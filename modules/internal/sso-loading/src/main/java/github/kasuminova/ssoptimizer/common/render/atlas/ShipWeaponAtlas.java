@@ -9,38 +9,39 @@ import com.fs.starfarer.loading.specs.MissileSpec;
 import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.util.ResourceLoader;
+import github.kasuminova.ssoptimizer.api.loading.WeaponAtlasTextureUpload;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.loading.LazyTextureManager;
+import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
-import github.kasuminova.ssoptimizer.common.loading.LazyTextureManager;
-import github.kasuminova.ssoptimizer.common.loading.TexturePixelConversionResult;
-import github.kasuminova.ssoptimizer.common.loading.TexturePixelConverter;
-import github.kasuminova.ssoptimizer.common.loading.TextureUploadHelper;
-import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 
 import javax.imageio.ImageIO;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 
 public final class ShipWeaponAtlas {
     public static final String ENABLED_PROPERTY = "ssoptimizer.atlas.shipweapon";
     public static final String DUMP_DIR_PROPERTY = "ssoptimizer.atlas.shipweapon.dumpdir";
+    private static final String PARALLEL_COMPOSE_PROPERTY = "ssoptimizer.atlas.shipweapon.parallelCompose";
 
     private static final Logger LOGGER = Logger.getLogger(ShipWeaponAtlas.class);
 
@@ -49,7 +50,7 @@ public final class ShipWeaponAtlas {
     private static final int DESIRED_ATLAS_SIZE = 8192;
     private static final int PADDING = 16;
 
-    private static final Map<String, Region> REGIONS = new ConcurrentHashMap<>();
+    private static volatile Map<String, Region> regions = Map.of();
     private static volatile boolean built = false;
 
     public record Region(int textureId, int atlasSize, int x, int y) {
@@ -59,13 +60,10 @@ public final class ShipWeaponAtlas {
     }
 
     public static Region lookup(final String texturePath) {
-        if (texturePath == null || REGIONS.isEmpty()) {
-            return null;
-        }
-        return REGIONS.get(texturePath);
+        return texturePath == null ? null : regions.get(texturePath);
     }
 
-    // 必须在持有 GL 上下文的主线程调用，重复调用直接返回。
+    /** 由加载线程调用，纹理操作按当前渲染模式执行。 */
     public static void build() {
         if (built) {
             return;
@@ -95,23 +93,51 @@ public final class ShipWeaponAtlas {
                         pathAffinity.getOrDefault(path, ""))));
         final int pageSize = resolvePageSize();
         final AtlasPacker.Result packed = AtlasPacker.pack(entries, pageSize, PADDING);
-        final java.nio.file.Path dumpDir = resolveDumpDir();
-
+        final Path dumpDir = resolveDumpDir();
+        final List<AtlasPacker.Page> pages = packed.pages();
+        final Map<String, Region> readyRegions = new HashMap<>(images.size());
+        final boolean parallel = Runtime.getRuntime().availableProcessors() > 1
+                && Boolean.parseBoolean(System.getProperty(PARALLEL_COMPOSE_PROPERTY, "true"));
+        final WeaponAtlasTextureUpload textureUpload = ServiceRegistry.require(WeaponAtlasTextureUpload.class);
+        final int[] textureIds = new int[pages.size()];
         int regionCount = 0;
         long contentArea = 0L;
         long cellArea = 0L;
-        for (AtlasPacker.Page page : packed.pages()) {
-            final int textureId = composeAndUpload(page, images, pageSize, dumpDir);
-            LOGGER.info("[SSOptimizer] Ship/weapon texture atlas page " + page.index()
-                    + " uploaded: textureId=" + textureId + " regions=" + page.placements().size());
-            for (AtlasPacker.Placement placement : page.placements()) {
-                // 图像空间（左上原点）→ GL 空间（左下原点）：gY = atlasSize - y - height
-                REGIONS.put(placement.path(), new Region(
-                        textureId, pageSize, placement.x(), pageSize - placement.y() - placement.height()));
-                regionCount++;
-                contentArea += (long) placement.width() * placement.height();
-                cellArea += (long) (placement.width() + PADDING * 2) * (placement.height() + PADDING * 2);
+        Future<BufferedImage> prepared = null;
+        try {
+            for (int i = 0; i < pages.size(); i++) {
+                final AtlasPacker.Page page = pages.get(i);
+                final ByteBuffer pixels = prepareUpload(page, images, pageSize, dumpDir, prepared);
+                prepared = null;
+                if (parallel && i + 1 < pages.size()) {
+                    final AtlasPacker.Page nextPage = pages.get(i + 1);
+                    prepared = VtWorkers.submit(() -> composePage(nextPage, images, pageSize, dumpDir));
+                }
+                final int textureId = textureUpload.upload(pageSize, pixels);
+                textureIds[i] = textureId;
+                LOGGER.info("[SSOptimizer] Ship/weapon texture atlas page " + page.index()
+                        + " uploaded: textureId=" + textureId + " regions=" + page.placements().size());
+                for (AtlasPacker.Placement placement : page.placements()) {
+                    readyRegions.put(placement.path(), new Region(
+                            textureId, pageSize, placement.x(), pageSize - placement.y() - placement.height()));
+                    regionCount++;
+                    contentArea += (long) placement.width() * placement.height();
+                    cellArea += (long) (placement.width() + PADDING * 2) * (placement.height() + PADDING * 2);
+                }
             }
+            regions = Collections.unmodifiableMap(readyRegions);
+        } catch (RuntimeException | Error failure) {
+            if (prepared != null) {
+                prepared.cancel(true);
+            }
+            try {
+                textureUpload.delete(textureIds);
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != failure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+            }
+            throw failure;
         }
         images.clear();
 
@@ -290,33 +316,31 @@ public final class ShipWeaponAtlas {
         }
     }
 
-    private static int composeAndUpload(final AtlasPacker.Page page, final Map<String, BufferedImage> images,
-                                        final int pageSize, final java.nio.file.Path dumpDir) {
-        final BufferedImage atlasImage = new BufferedImage(pageSize, pageSize, BufferedImage.TYPE_INT_ARGB);
-        final Graphics2D graphics = atlasImage.createGraphics();
-        try {
-            for (AtlasPacker.Placement placement : page.placements()) {
-                drawWithPadding(graphics, images.get(placement.path()), placement);
-            }
-        } finally {
-            graphics.dispose();
-        }
-        dumpPage(atlasImage, dumpDir, page.index());
-
-        final TexturePixelConversionResult converted = TexturePixelConverter.convert(atlasImage);
-        final java.nio.IntBuffer idBuffer = BufferUtils.createIntBuffer(1);
-        GL11.glGenTextures(idBuffer);
-        final int textureId = idBuffer.get(0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_TRUE);
-        TextureUploadHelper.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA,
-                pageSize, pageSize, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, converted.buffer());
-        return textureId;
+    private static ByteBuffer prepareUpload(final AtlasPacker.Page page, final Map<String, BufferedImage> images,
+                                            final int pageSize, final Path dumpDir, final Future<BufferedImage> prepared) {
+        final BufferedImage atlas = prepared == null ? composePage(page, images, pageSize, dumpDir) : awaitPage(prepared);
+        return AtlasPagePixels.encode(atlas, page.placements(), PADDING);
     }
 
-    private static void dumpPage(final BufferedImage atlasImage, final java.nio.file.Path dumpDir,
+    private static BufferedImage composePage(final AtlasPacker.Page page, final Map<String, BufferedImage> images,
+                                             final int pageSize, final Path dumpDir) {
+        final BufferedImage atlas = AtlasPagePixels.compose(page, images, pageSize, PADDING);
+        dumpPage(atlas, dumpDir, page.index());
+        return atlas;
+    }
+
+    private static BufferedImage awaitPage(final Future<BufferedImage> prepared) {
+        try {
+            return prepared.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("[SSOptimizer] Atlas page composition interrupted", e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("[SSOptimizer] Atlas page composition failed", e.getCause());
+        }
+    }
+
+    private static void dumpPage(final BufferedImage atlasImage, final Path dumpDir,
                                  final int pageIndex) {
         if (dumpDir == null) {
             return;
@@ -329,22 +353,5 @@ public final class ShipWeaponAtlas {
             LOGGER.error("[SSOptimizer] Ship/weapon texture atlas: failed to dump page " + pageIndex
                     + " to " + dumpDir, e);
         }
-    }
-
-    private static void drawWithPadding(final Graphics2D graphics, final BufferedImage image,
-                                        final AtlasPacker.Placement placement) {
-        final int cx = placement.x();
-        final int cy = placement.y();
-        final int w = placement.width();
-        final int h = placement.height();
-        graphics.drawImage(image, cx, cy, cx + w, cy + h, 0, 0, w, h, null);
-        graphics.drawImage(image, cx - PADDING, cy, cx, cy + h, 0, 0, 1, h, null);
-        graphics.drawImage(image, cx + w, cy, cx + w + PADDING, cy + h, w - 1, 0, w, h, null);
-        graphics.drawImage(image, cx, cy - PADDING, cx + w, cy, 0, 0, w, 1, null);
-        graphics.drawImage(image, cx, cy + h, cx + w, cy + h + PADDING, 0, h - 1, w, h, null);
-        graphics.drawImage(image, cx - PADDING, cy - PADDING, cx, cy, 0, 0, 1, 1, null);
-        graphics.drawImage(image, cx + w, cy - PADDING, cx + w + PADDING, cy, w - 1, 0, w, 1, null);
-        graphics.drawImage(image, cx - PADDING, cy + h, cx, cy + h + PADDING, 0, h - 1, 1, h, null);
-        graphics.drawImage(image, cx + w, cy + h, cx + w + PADDING, cy + h + PADDING, w - 1, h - 1, w, h, null);
     }
 }

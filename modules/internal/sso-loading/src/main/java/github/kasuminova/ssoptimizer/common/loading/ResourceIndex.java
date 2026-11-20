@@ -37,9 +37,30 @@ public final class ResourceIndex {
     private static final long   PREFETCH_FILE_MAX_BYTES      = 1L << 20;
     private static final String PREFETCH_PREFIX              = "data/";
 
-    private static final ConcurrentMap<String, RootSnapshot> SNAPSHOTS        = new ConcurrentHashMap<>();
-    private static final ConcurrentMap<String, byte[]>       PREFETCHED       = new ConcurrentHashMap<>();
-    private static final AtomicLong                          PREFETCHED_BYTES = new AtomicLong();
+    private static final ThreadLocal<LookupPath> LAST_PATH = new ThreadLocal<>();
+    private static volatile State state = new State();
+
+    private static final class State {
+        final ConcurrentMap<String, RootSnapshot> roots = new ConcurrentHashMap<>();
+        final ConcurrentMap<File, byte[]> prefetched = new ConcurrentHashMap<>();
+        final AtomicLong prefetchedBytes = new AtomicLong();
+    }
+
+    private static final class LookupPath {
+        final String input;
+        final String normalized;
+        String lowercase;
+
+        LookupPath(String input) {
+            this.input = input;
+            this.normalized = normalize(input);
+        }
+
+        String lowercase() {
+            if (lowercase == null) lowercase = normalized.toLowerCase(Locale.ROOT);
+            return lowercase;
+        }
+    }
 
     private ResourceIndex() {
     }
@@ -49,12 +70,17 @@ public final class ResourceIndex {
     }
 
     public static InputStream open(final File root, final String relPath) throws IOException {
-        final Entry entry = lookup(root, relPath);
+        return openDirectory(root.getPath(), relPath);
+    }
+
+    public static InputStream openDirectory(final String root, final String relPath) throws IOException {
+        final State current = state;
+        final Entry entry = lookup(current, root, relPath);
         if (entry == null || entry.directory()) {
             return null;
         }
 
-        final byte[] prefetched = PREFETCHED.get(entry.file().getAbsolutePath());
+        final byte[] prefetched = current.prefetched.get(entry.file());
         if (prefetched != null) {
             return new ByteArrayInputStream(prefetched);
         }
@@ -62,21 +88,21 @@ public final class ResourceIndex {
     }
 
     public static File file(final File root, final String relPath) {
-        final Entry entry = lookup(root, relPath);
+        final Entry entry = lookup(state, root.getPath(), relPath);
         return entry == null ? null : entry.file();
     }
 
     public static long lastModified(final File root, final String relPath) {
-        final Entry entry = lookup(root, relPath);
+        final Entry entry = lookup(state, root.getPath(), relPath);
         return entry == null ? 0L : entry.lastModified();
     }
 
     public static boolean exists(final File root, final String relPath) {
-        return lookup(root, relPath) != null;
+        return lookup(state, root.getPath(), relPath) != null;
     }
 
     public static List<Entry> children(final File root, final String relDir) {
-        final RootSnapshot snapshot = snapshot(root);
+        final RootSnapshot snapshot = snapshot(state, root.getPath());
         if (snapshot == null) {
             return directChildren(root, relDir);
         }
@@ -84,11 +110,12 @@ public final class ResourceIndex {
     }
 
     public static void warmupAsync(final Collection<File> roots) {
+        final State current = state;
         for (final File root : roots) {
             if (root == null) {
                 continue;
             }
-            submitBackground("snapshot warmup " + root.getAbsolutePath(), () -> snapshot(root));
+            submitBackground("snapshot warmup " + root.getAbsolutePath(), () -> snapshot(current, root.getPath()));
         }
     }
 
@@ -96,16 +123,19 @@ public final class ResourceIndex {
     }
 
     static void clear() {
-        SNAPSHOTS.clear();
-        PREFETCHED.clear();
-        PREFETCHED_BYTES.set(0L);
+        state = new State();
     }
 
     static String normalize(final String relPath) {
         if (relPath == null || relPath.isEmpty()) {
             return "";
         }
-        // 快照键需与 File 的词法归一一致；保留逃逸根目录的 .. 段使查询必然未命中。
+        if (relPath.charAt(0) != '/' && relPath.charAt(relPath.length() - 1) != '/'
+                && relPath.indexOf('\\') < 0 && !relPath.contains("//")
+                && !relPath.startsWith(".") && !relPath.contains("/.")) {
+            return relPath;
+        }
+        // 保留逃出根目录的 .. 段，使其与索引中的根内路径区分。
         final String[] segments = relPath.replace('\\', '/').split("/");
         final List<String> stack = new ArrayList<>(segments.length);
         for (final String segment : segments) {
@@ -126,36 +156,34 @@ public final class ResourceIndex {
         return String.join("/", stack);
     }
 
-    private static Entry lookup(final File root, final String relPath) {
-        final RootSnapshot snapshot = snapshot(root);
-        if (snapshot == null) {
-            return directEntry(root, relPath);
+    private static Entry lookup(final State current, final String root, final String relPath) {
+        LookupPath path = LAST_PATH.get();
+        if (path == null || path.input != relPath) {
+            path = new LookupPath(relPath);
+            LAST_PATH.set(path);
         }
-        return snapshot.lookup(normalize(relPath));
+        final RootSnapshot indexed = snapshot(current, root);
+        return indexed == null ? directEntry(new File(root), path.normalized) : indexed.lookup(path);
     }
 
-    private static RootSnapshot snapshot(final File root) {
-        final RootSnapshot cached = SNAPSHOTS.get(root.getAbsolutePath());
-        if (cached != null) {
-            return cached == RootSnapshot.UNINDEXED ? null : cached;
+    private static RootSnapshot snapshot(final State current, final String root) {
+        RootSnapshot result = current.roots.get(root);
+        if (result == null) {
+            final File file = new File(root);
+            final String absolute = file.getAbsolutePath();
+            result = current.roots.computeIfAbsent(absolute, key -> {
+                try {
+                    RootSnapshot snapshot = build(file);
+                    if (snapshot != RootSnapshot.UNINDEXED) schedulePrefetch(current, snapshot);
+                    return snapshot;
+                } catch (UncheckedIOException | SecurityException error) {
+                    LOGGER.error("无法索引资源目录 " + absolute, error);
+                    return RootSnapshot.UNINDEXED;
+                }
+            });
+            if (!absolute.equals(root)) current.roots.putIfAbsent(root, result);
         }
-
-        RootSnapshot built;
-        try {
-            built = build(root);
-        } catch (final UncheckedIOException | SecurityException e) {
-            LOGGER.error("[SSOptimizer] Failed to index resource root " + root.getAbsolutePath()
-                    + ", falling back to direct file access", e);
-            built = RootSnapshot.UNINDEXED;
-        }
-        final RootSnapshot existing = SNAPSHOTS.putIfAbsent(root.getAbsolutePath(), built);
-        if (existing != null) {
-            return existing == RootSnapshot.UNINDEXED ? null : existing;
-        }
-        if (built != RootSnapshot.UNINDEXED) {
-            schedulePrefetch(built);
-        }
-        return built;
+        return result == RootSnapshot.UNINDEXED ? null : result;
     }
 
     private static RootSnapshot build(final File root) {
@@ -199,7 +227,7 @@ public final class ResourceIndex {
 
         return new RootSnapshot(entries, children);
     }
-    private static void schedulePrefetch(final RootSnapshot snapshot) {
+    private static void schedulePrefetch(final State current, final RootSnapshot snapshot) {
         final long budget = Long.getLong(PREFETCH_BUDGET_MB_PROPERTY, DEFAULT_PREFETCH_BUDGET_MB) << 20;
         if (budget <= 0) {
             return;
@@ -220,16 +248,21 @@ public final class ResourceIndex {
 
         submitBackground("prefetch " + snapshot.entries().size() + " entries", () -> {
             for (final Entry entry : eligible) {
-                final long remaining = budget - PREFETCHED_BYTES.get();
+                if (state != current) return;
+                final long remaining = budget - current.prefetchedBytes.get();
                 if (remaining < entry.size()) {
                     LOGGER.info("[SSOptimizer] Resource prefetch budget exhausted at "
-                            + (PREFETCHED_BYTES.get() >> 20) + "MB, skipping the rest");
+                            + (current.prefetchedBytes.get() >> 20) + "MB, skipping the rest");
                     return;
                 }
                 try {
                     final byte[] bytes = Files.readAllBytes(entry.file().toPath());
-                    PREFETCHED.putIfAbsent(entry.file().getAbsolutePath(), bytes);
-                    PREFETCHED_BYTES.addAndGet(bytes.length);
+                    synchronized (current.prefetchedBytes) {
+                        if (bytes.length <= budget - current.prefetchedBytes.get()
+                                && current.prefetched.putIfAbsent(entry.file(), bytes) == null) {
+                            current.prefetchedBytes.addAndGet(bytes.length);
+                        }
+                    }
                 } catch (final IOException e) {
                     LOGGER.warn("[SSOptimizer] Failed to prefetch " + entry.relPath() + ": " + e.getMessage());
                 }
@@ -249,22 +282,22 @@ public final class ResourceIndex {
     }
 
     private static Entry directEntry(final File root, final String relPath) {
-        final File file = new File(root, normalize(relPath));
+        final File file = new File(root, relPath);
         if (!file.exists()) {
             return null;
         }
         final boolean directory = file.isDirectory();
-        return new Entry(normalize(relPath), file, directory, file.lastModified(), directory ? 0L : file.length());
+        return new Entry(relPath, file, directory, file.lastModified(), directory ? 0L : file.length());
     }
 
     private static List<Entry> directChildren(final File root, final String relDir) {
-        final File dir = normalize(relDir).isEmpty() ? root : new File(root, normalize(relDir));
+        final String base = normalize(relDir);
+        final File dir = base.isEmpty() ? root : new File(root, base);
         final File[] files = dir.listFiles();
         if (files == null) {
             return Collections.emptyList();
         }
         final List<Entry> result = new ArrayList<>(files.length);
-        final String base = normalize(relDir);
         for (final File file : files) {
             final String rel = base.isEmpty() ? file.getName() : base + "/" + file.getName();
             final boolean directory = file.isDirectory();
@@ -291,12 +324,12 @@ public final class ResourceIndex {
             this.lowercaseEntries = lowercase;
         }
 
-        private Entry lookup(final String relPath) {
-            final Entry exact = entries.get(relPath);
+        private Entry lookup(final LookupPath path) {
+            final Entry exact = entries.get(path.normalized);
             if (exact != null) {
                 return exact;
             }
-            return lowercaseEntries.get(relPath.toLowerCase(Locale.ROOT));
+            return lowercaseEntries.get(path.lowercase());
         }
 
         private List<Entry> children(final String relDir) {

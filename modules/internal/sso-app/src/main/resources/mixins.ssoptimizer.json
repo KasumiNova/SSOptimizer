@@ -62,6 +62,7 @@
     "loading.SoundManagerMixin",
     "loading.SoundMonoPrintMixin",
     "loading.SpecStoreMixin",
+    "loading.WeaponSpecLoaderMixin",
     "loading.TextureLoaderMixin",
     "loading.TextureLoaderUploadMixin",
     "loading.TextureLoaderUploadDirectMixin",

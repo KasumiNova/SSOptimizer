@@ -68,7 +68,7 @@ public abstract class ResourceLoaderMixin {
                 if (ResourceIndex.isEnabled()) {
                     ssoptimizer$triggerWarmup();
                     try {
-                        return ResourceIndex.open(new File(spec.path), path);
+                        return ResourceIndex.openDirectory(spec.path, path);
                     } catch (final FileNotFoundException e) {
                         throw e;
                     } catch (final IOException e) {
@@ -282,7 +282,7 @@ public abstract class ResourceLoaderMixin {
 
     @Unique
     private void ssoptimizer$triggerWarmup() {
-        if (!ssoptimizer$warmupTriggered.compareAndSet(false, true)) {
+        if (ssoptimizer$warmupTriggered.get() || !ssoptimizer$warmupTriggered.compareAndSet(false, true)) {
             return;
         }
         final List<File> roots = new ArrayList<>(this.resourceSpecs.size());
