@@ -60,9 +60,20 @@ class ModCatalogTest {
         }
     }
 
-    @Test void rejectsMissingAndAmbiguousEnabledIds() throws IOException {
+    @Test void skipsUninstalledIdsAndKeepsResourceOnlyModsInLaunchOrder() throws IOException {
+        mod("assets", "art", "Art", "");
+        mod("scripts", "scripts", "Scripts", "\"modPlugin\":\"sample.Plugin\",");
+        enabled("'scripts','removed','art'");
+        var requested = ModCatalog.enabledIds(mods);
+        var selected = ModCatalog.selection(mods, payload, requested, "obf");
+        assertEquals(List.of("scripts", "art"), selected.enabledIds());
+        assertEquals(List.of("sample.Plugin"), selected.plugins());
+        assertTrue(ModCatalog.selection(mods, payload, List.of("removed"), "obf").enabledIds().isEmpty());
+        assertEquals(requested, ModCatalog.enabledIds(mods));
+    }
+
+    @Test void rejectsAmbiguousEnabledIds() throws IOException {
         enabled("'dup'");
-        assertTrue(assertThrows(IOException.class, this::scan).getMessage().contains("dup"));
         Path one = mod("one", "dup", "A", "");
         Path two = mod("two", "dup", "B", "");
         String message = assertThrows(IOException.class, this::scan).getMessage();

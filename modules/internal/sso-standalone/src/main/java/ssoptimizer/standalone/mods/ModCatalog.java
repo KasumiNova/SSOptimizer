@@ -27,7 +27,7 @@ public final class ModCatalog {
         Archive(String modId, Path path, boolean named) { this(modId, path, named, path, path.getParent()); }
     }
 
-    public record Selection(List<Archive> archives, List<String> plugins) {}
+    public record Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds) {}
 
     private record Mod(String id, String name, String sortKey, Path dir, JsonObject info) {}
 
@@ -48,7 +48,7 @@ public final class ModCatalog {
     public static Selection selection(Path modsDir, Path payload, List<String> enabledIds, String namespace) throws IOException {
         Path root = modsDir.toAbsolutePath().normalize();
         Set<String> enabled = new LinkedHashSet<>(enabledIds);
-        if (enabled.isEmpty()) return new Selection(List.of(), List.of());
+        if (enabled.isEmpty()) return new Selection(List.of(), List.of(), List.of());
         Map<String, Mod> selected = new LinkedHashMap<>();
         try (var entries = Files.list(root)) {
             for (Path dir : entries.filter(Files::isDirectory).toList()) {
@@ -73,7 +73,10 @@ public final class ModCatalog {
         }
         var missing = new LinkedHashSet<>(enabled);
         missing.removeAll(selected.keySet());
-        if (!missing.isEmpty()) throw new IOException(root + " 缺少已启用的模组：" + missing);
+        if (!missing.isEmpty()) {
+            LOG.log(System.Logger.Level.WARNING, "本次启动跳过未安装的模组：{0}", missing);
+            enabled.removeAll(missing);
+        }
 
         // RC8 先按名称，再按 sortString 稳定排序；完全相同时反向展开一级目录的发现顺序。
         var mods = new ArrayList<>(selected.values());
@@ -97,7 +100,7 @@ public final class ModCatalog {
                 archives.add(new Archive(mod.id, path, "named".equals(own ? namespace : source), declared, mod.dir));
             }
         }
-        return new Selection(List.copyOf(archives), List.copyOf(plugins));
+        return new Selection(List.copyOf(archives), List.copyOf(plugins), List.copyOf(enabled));
     }
 
     public static List<String> enabledIds(Path modsDir) throws IOException {

@@ -25,7 +25,7 @@ public final class LaunchFiles {
         try {
             enabled = ModCatalog.enabledIds(modsDir);
             var selection = ModCatalog.selection(modsDir, payload, enabled, ArchiveProfile.NAMESPACE);
-            plan = buildPlan(game, payload, home, libs, cache, enabled, selection.archives());
+            plan = buildPlan(game, payload, home, libs, cache, selection.enabledIds(), selection.archives());
             plan.setProperty("plugin.count", Integer.toString(selection.plugins().size()));
             for (int i = 0; i < selection.plugins().size(); i++) plan.setProperty("plugin." + i, selection.plugins().get(i));
         } catch (IOException failed) {
