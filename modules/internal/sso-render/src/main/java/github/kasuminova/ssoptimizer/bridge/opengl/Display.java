@@ -3,14 +3,17 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.DisplayMode;
+import org.lwjgl.opengl.OpenGLException;
 import org.lwjgl.opengl.PixelFormat;
 
 import java.nio.ByteBuffer;
 
 /** LWJGL 窗口由渲染线程创建。 */
 public final class Display {
+    private static final Logger LOGGER = Logger.getLogger(Display.class);
     private static Object presentationContext;
     private static long normalPresentationSequence;
     private static boolean overlayPending;
@@ -27,7 +30,6 @@ public final class Display {
         BridgeSupport.uninstall();
     }
 
-    /** 创建 LWJGL 窗口并等待渲染线程初始化上下文。 */
     public static void create() throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
             org.lwjgl.opengl.Display.create();
@@ -183,7 +185,19 @@ public final class Display {
     }
 
     public static void setVSyncEnabled(boolean vsync) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.Display.setVSyncEnabled(vsync));
+        // 存读档和新建战役在调用处捕获异常，必须在返回前报告 LWJGL 的检查结果。
+        OpenGLException failure = BridgeSupport.blockingGetResource(() -> {
+            try {
+                org.lwjgl.opengl.Display.setVSyncEnabled(vsync);
+                return null;
+            } catch (OpenGLException e) {
+                return e;
+            }
+        });
+        if (failure != null) {
+            LOGGER.warn("[SSOptimizer] 设置垂直同步时检测到 OpenGL 错误（vsync=" + vsync + "）", failure);
+            throw failure;
+        }
     }
 
     public static void makeCurrent() throws LWJGLException {
@@ -306,7 +320,7 @@ public final class Display {
                 return;
             }
         } catch (LWJGLException | RuntimeException failure) {
-            org.apache.log4j.Logger.getLogger(Display.class).warn("[SSOptimizer] 查询当前 Display 上下文失败，清除 uniform 位置缓存", failure);
+            LOGGER.warn("[SSOptimizer] 查询当前 Display 上下文失败，清除 uniform 位置缓存", failure);
         }
         UniformLookup.clear();
     }
