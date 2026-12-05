@@ -3,13 +3,16 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 val sources = rootProject.file("packaging/standalone")
 val base = layout.buildDirectory.dir("standalone")
 val versionId = providers.gradleProperty("standalone.version").orElse(project.version.toString()).get()
-require(versionId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")) && !versionId.endsWith('.') &&
-        !Regex("(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?").matches(versionId)) { "非法版本 ID：$versionId" }
 val os = System.getProperty("os.name").lowercase()
 val target = providers.gradleProperty("ssoptimizer.native.target").orElse(providers.gradleProperty("starsector.platform"))
     .orElse(if (os.contains("windows")) "windows" else "linux").get().lowercase()
-val nativeModules = mapOf("font" to "sso-font:native-font", "ime" to "sso-ime:native-ime", "render" to "sso-render:native-render",
-    "loading" to "sso-loading:native-loading", "texcompress" to "sso-loading:native-texcompress")
+val nativeModules = mapOf(
+    "font" to "sso-font:native-font",
+    "ime" to "sso-ime:native-ime",
+    "render" to "sso-render:native-render",
+    "loading" to "sso-loading:native-loading",
+    "texcompress" to "sso-loading:native-texcompress"
+)
 if (target == "windows" && os.contains("linux")) {
     project(":modules:internal:sso-font:native-font").run {
         pluginManager.withPlugin("ssoptimizer-native-module") {
@@ -21,10 +24,12 @@ if (target == "windows" && os.contains("linux")) {
 val flavors = listOf("obf", "dev")
 val abi = providers.gradleProperty("standalone.gameAbi").getOrElse("windows-rc8")
 require(abi.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) { "非法游戏 ABI：$abi" }
+
 repositories {
     maven { url = uri("https://maven.fabricmc.net/"); content { includeModule("net.fabricmc", "tiny-remapper") } }
     maven { url = uri("https://nexus.gtnewhorizons.com/repository/releases/"); content { includeGroup("com.gtnewhorizons.retrofuturabootstrap") } }
 }
+
 fun lockedLibraries(flavor: String, libraries: List<List<String>>) = listOf("lib", "game-lib").associateWith { domain ->
     configurations.create("standalone${flavor.replaceFirstChar(Char::uppercase)}" + if (domain == "lib") "SystemLibraries" else "GameLibraries") {
         isCanBeResolved = true
@@ -39,6 +44,7 @@ fun lockedLibraries(flavor: String, libraries: List<List<String>>) = listOf("lib
         }
     }.also { config -> libraries.filter { it[0] == domain }.forEach { dependencies.add(config.name, it[1] + "@jar") } }
 }
+
 val helper = sources.resolve("ReleaseFiles.java")
 fun Task.releaseTool(vararg args: String) {
     val java = File(System.getProperty("java.home"), if (os.contains("windows")) "bin/java.exe" else "bin/java")
@@ -47,35 +53,39 @@ fun Task.releaseTool(vararg args: String) {
     val status = process.waitFor()
     if (status != 0) throw GradleException("发行工具 ${args.first()} 退出：$status\n$diagnostic")
 }
+
 val mapping = rootProject.file(providers.gradleProperty("standalone.mapping").getOrElse("../Paragon/build/mappings/mappings-named.tiny"))
 val mapOut = base.map { it.file("prepared/mappings/game-full.tiny.gz").asFile }
 val prepareMapping = tasks.register("prepareStandaloneMapping") {
-    inputs.files(mapping, helper); outputs.file(mapOut)
+    inputs.files(mapping, helper)
+    outputs.file(mapOut)
     doLast { releaseTool("mapping", mapping.absolutePath, mapOut.get().absolutePath) }
 }
+
 val jdkHome = providers.gradleProperty("standalone.windowsJdk").orNull?.let(rootProject::file)
 val jdkZip = providers.gradleProperty("standalone.windowsJdkZip").orNull?.let(rootProject::file)
 val jdkUrl = providers.gradleProperty("standalone.windowsJdkUrl").orElse("https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip")
 val jdkOut = base.map { it.dir("prepared/runtime").asFile }
 val prepareJdk = tasks.register("prepareStandaloneWindowsJdk") {
-    inputs.file(helper); inputs.property("source", jdkUrl); jdkHome?.let { inputs.dir(it) }; jdkZip?.let { inputs.file(it) }; outputs.dir(jdkOut)
+    inputs.file(helper)
+    inputs.property("source", jdkUrl)
+    jdkHome?.let { inputs.dir(it) }
+    jdkZip?.let { inputs.file(it) }
+    outputs.dir(jdkOut)
     doLast {
         require(jdkHome == null || jdkZip == null) { "standalone.windowsJdk 与 standalone.windowsJdkZip 只能指定一项" }
-        val cache = gradle.gradleUserHomeDir.resolve("caches/ssoptimizer/zulu-25.0.5.1-win-x64.zip")
-        releaseTool("jdk", jdkOut.get().absolutePath, jdkHome?.absolutePath ?: "", jdkZip?.absolutePath ?: "", jdkUrl.get(), cache.absolutePath, gradle.startParameter.isOffline.toString())
+        val urlText = jdkUrl.get()
+        val cacheName = java.net.URI.create(urlText).path.substringAfterLast('/').ifBlank { "windows-jdk.zip" }
+        val cache = gradle.gradleUserHomeDir.resolve("caches/ssoptimizer/$cacheName")
+        releaseTool("jdk", jdkOut.get().absolutePath, jdkHome?.absolutePath ?: "", jdkZip?.absolutePath ?: "", urlText, cache.absolutePath, gradle.startParameter.isOffline.toString())
     }
 }
+
 fun moduleArchive(path: String, task: String) = provider {
     val archive = project(":modules:internal:$path").tasks.getByName(task) as AbstractArchiveTask
     archive.archiveFile.get().asFile
 }
-val signKey = providers.gradleProperty("standalone.signingKey").orElse(providers.environmentVariable("SSOPTIMIZER_SIGNING_KEY"))
-signKey.orNull?.let { key ->
-    val path = rootProject.file(key).canonicalFile.toPath()
-    require(!path.startsWith(rootProject.rootDir.canonicalFile.toPath()) && !path.startsWith(layout.buildDirectory.get().asFile.canonicalFile.toPath())) {
-        "签名私钥必须位于仓库和构建输出之外：$path"
-    }
-}
+
 val rfbName = "RetroFuturaBootstrap-1.0.12.jar"
 val rfbPatchSource = sources.resolve("PatchRfbDelegation.java")
 val rfbPatchLibraries = configurations.create("standaloneRfbPatchLibraries") {
@@ -94,6 +104,7 @@ val patchRfb = tasks.register<JavaExec>("patchStandaloneRfb") {
     outputs.file(patchedRfb)
     doFirst { args(upstreamRfb.get().absolutePath, patchedRfb.get().asFile.absolutePath) }
 }
+
 val reobf = layout.buildDirectory.dir("reobf/$abi")
 for (flavor in flavors) {
     val obf = flavor == "obf"
@@ -107,37 +118,57 @@ for (flavor in flavors) {
     val host = if (obf) reobf.map { it.file("host.jar").asFile } else moduleArchive("sso-host-standalone", "jar")
     val symbols = if (obf) "sso-obf" else "sso-remap"
     val symbolJar = moduleArchive(symbols, "jar")
+
     val stageTasks = listOf("linux", "windows").associateWith { platform ->
         val windows = platform == "windows"
-        val output = base.map { it.dir("$platform/$flavor/version") }
+        val output = base.map { it.dir("$platform/$flavor") }
         tasks.register<Sync>("stageStandalone${platform.replaceFirstChar(Char::uppercase)}$suffix") {
             group = "distribution"
-            description = "准备 Standalone $platform 的独立版本目录"
+            description = "准备 Standalone $platform ($flavor) 扁平运行目录"
             dependsOn(patchRfb, ":modules:internal:sso-standalone:$agentTask", ":modules:internal:$symbols:jar")
-            if (obf) dependsOn(":reobfRelease") else dependsOn(prepareMapping, ":modules:internal:sso-app:standalonePayload", ":modules:internal:sso-host-standalone:jar")
-            inputs.files(lockFile, helper); inputs.property("versionId", versionId); inputs.property("nativeTarget", target); inputs.property("gameAbi", abi)
-            into(output); duplicatesStrategy = DuplicatesStrategy.FAIL
-            preserve { include("work", "work/**") }
-            from(payload) { into("mod/jars"); rename { "payload.jar" } }; from(agent) { rename { "agent.jar" } }
-            from(host) { into("lib"); if (obf) rename { "sso-host-standalone-obf.jar" } }
-            from(symbolJar) { into("lib") }
-            if (!obf) from(mapOut) { into("mappings") }
-            from(sources.resolve("mod_info.json")) { into("mod"); expand("version" to versionId) }
-            from(rootProject.file("game-fonts/ttf")) { into("mod/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }
-            if (windows) { dependsOn(prepareJdk); from(jdkOut) { into("runtime") } }
-            else { from(sources.resolve("launch.sh")) { filePermissions { unix("rwxr-xr-x") } } }
-            for ((domain, config) in locked) from(config) {
-                into(domain)
-                exclude(rfbName)
+            if (obf) dependsOn(":reobfRelease")
+            else dependsOn(prepareMapping, ":modules:internal:sso-app:standalonePayload", ":modules:internal:sso-host-standalone:jar")
+            inputs.files(lockFile, helper)
+            inputs.property("versionId", versionId)
+            inputs.property("nativeTarget", target)
+            inputs.property("gameAbi", abi)
+            into(output)
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+            preserve {
+                include("ssoptimizer/work", "ssoptimizer/work/**", "ssoptimizer/runtime", "ssoptimizer/runtime/**")
             }
-            from(patchedRfb) { into("lib") }
-            from(sources.resolve("rfb-license")) { into("licenses/retrofuturabootstrap") }
-            from(rfbPatchSource) { into("licenses/retrofuturabootstrap") }
+
+            if (windows) {
+                from(sources.resolve("windows/launch-ssoptimizer.bat"))
+                from(sources.resolve("windows/Launch.cmd")) { into("ssoptimizer") }
+                from(sources.resolve("windows/Config.cmd")) { into("ssoptimizer") }
+            } else {
+                from(sources.resolve("launch-ssoptimizer.sh")) { filePermissions { unix("rwxr-xr-x") } }
+                from(sources.resolve("launch.sh")) { into("ssoptimizer"); filePermissions { unix("rwxr-xr-x") } }
+            }
+
+            from(payload) { into("ssoptimizer"); rename { "payload.jar" } }
+            from(agent) { into("ssoptimizer"); rename { "agent.jar" } }
+            from(host) { into("ssoptimizer/lib"); if (obf) rename { "sso-host-standalone-obf.jar" } }
+            from(symbolJar) { into("ssoptimizer/lib") }
+            if (!obf) from(mapOut) { into("ssoptimizer/mappings") }
+            from(rootProject.file("game-fonts/ttf")) { into("ssoptimizer/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }
+
+            for ((domain, config) in locked) {
+                from(config) {
+                    into("ssoptimizer/$domain")
+                    exclude(rfbName)
+                }
+            }
+            from(patchedRfb) { into("ssoptimizer/lib") }
+            from(sources.resolve("rfb-license")) { into("ssoptimizer/licenses/retrofuturabootstrap") }
+            from(rfbPatchSource) { into("ssoptimizer/licenses/retrofuturabootstrap") }
+
             for ((module, path) in nativeModules) {
                 val sub = project(":modules:internal:$path")
                 dependsOn("${sub.path}:" + if (windows && os.contains("linux")) "linkWindowsCrossSharedLibrary" else "assembleRelease")
                 val nativeFile = sub.layout.buildDirectory.file("lib/main/release/" + if (windows) "ssoptimizer_$module.dll" else "libssoptimizer_$module.so")
-                from(nativeFile) { into("native/$platform") }
+                from(nativeFile) { into("ssoptimizer/native/$platform") }
             }
             from(provider {
                 nativeModules.values.flatMap { path ->
@@ -145,36 +176,51 @@ for (flavor in flavors) {
                     @Suppress("UNCHECKED_CAST")
                     (if (windows) ext["windowsRuntimeDlls"] as List<File> else (ext["linuxRuntimeSharedLibs"] as Provider<List<File>>).get())
                 }.distinct()
-            }) { into("native/$platform") }
+            }) { into("ssoptimizer/native/$platform") }
+
             doFirst {
                 require(platform == target) { "构建 $platform 包时请设置 -Pssoptimizer.native.target=$platform" }
             }
         }
     }
-    val metadata = base.map { it.dir("windows/$flavor/signed").asFile }
-    val signRelease = tasks.register("signStandaloneWindows$suffix") {
-        dependsOn(stageTasks.getValue("windows"))
-        outputs.dir(metadata); outputs.upToDateWhen { false }
-        doLast {
-            val key = signKey.orNull ?: throw GradleException("Windows 发布需要发行者 RSA PKCS#8 私钥：-Pstandalone.signingKey=<文件>")
-            releaseTool("sign", base.get().dir("windows/$flavor/version").asFile.absolutePath, metadata.get().absolutePath, sources.resolve("windows").absolutePath, versionId, rootProject.file(key).absolutePath, flavor)
-        }
-    }
+
     tasks.register<Zip>("packageStandaloneWindows$suffix") {
-        group = "distribution"; description = "构建含签名清单和完整 Java 25 的 Windows x64 安装包"
-        dependsOn(signRelease); archiveFileName.set("SSOptimizer-Standalone-$versionId-windows-x64-$flavor.zip")
+        group = "distribution"
+        description = "构建不含 JDK 的 Windows x64 本体包（用于覆盖升级）"
+        dependsOn(stageTasks.getValue("windows"))
+        archiveFileName.set("SSOptimizer-Standalone-$versionId-windows-x64-$flavor.zip")
         destinationDirectory.set(layout.buildDirectory.dir("distributions"))
         isReproducibleFileOrder = true
         isPreserveFileTimestamps = true
-        from(base.map { it.dir("windows/$flavor/version") }) { into("version"); exclude("work", "work/**") }
-        from(metadata) { include("Install.cmd", "version/release.manifest", "version/release.sig", "version/mod/Launch.cmd", "version/mod/Manage.cmd", "version/mod/Manage.ps1") }
+        from(base.map { it.dir("windows/$flavor") }) {
+            exclude("ssoptimizer/work", "ssoptimizer/work/**", "ssoptimizer/runtime", "ssoptimizer/runtime/**")
+        }
+        duplicatesStrategy = DuplicatesStrategy.FAIL
+    }
+
+    tasks.register<Zip>("packageStandaloneWindows${suffix}WithJdk") {
+        group = "distribution"
+        description = "构建含 Zulu Java 25 的 Windows x64 完整安装包（用于首次安装）"
+        dependsOn(stageTasks.getValue("windows"), prepareJdk)
+        archiveFileName.set("SSOptimizer-Standalone-$versionId-windows-x64-$flavor-with-jdk.zip")
+        destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+        isReproducibleFileOrder = true
+        isPreserveFileTimestamps = true
+        from(base.map { it.dir("windows/$flavor") }) {
+            exclude("ssoptimizer/work", "ssoptimizer/work/**", "ssoptimizer/runtime", "ssoptimizer/runtime/**")
+        }
+        from(jdkOut) { into("ssoptimizer/runtime") }
         duplicatesStrategy = DuplicatesStrategy.FAIL
     }
 }
 
-for (prefix in listOf("stageStandaloneWindows", "stageStandaloneLinux", "signStandaloneWindows", "packageStandaloneWindows")) {
+for (prefix in listOf("stageStandaloneWindows", "stageStandaloneLinux", "packageStandaloneWindows")) {
     tasks.register(prefix) {
         group = "distribution"
         dependsOn(flavors.map { prefix + it.replaceFirstChar(Char::uppercase) })
     }
+}
+tasks.register("packageStandaloneWindowsWithJdk") {
+    group = "distribution"
+    dependsOn(flavors.map { "packageStandaloneWindows${it.replaceFirstChar(Char::uppercase)}WithJdk" })
 }

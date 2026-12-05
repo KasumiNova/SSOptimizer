@@ -192,14 +192,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         try {
             bytes = mod || game ? roots.normalizer.apply(name.substring(0, name.length() - 6), raw) : raw;
         } catch (IllegalArgumentException invalid) {
-            if (entry.getCodeSigners() != null) throw new LinkageError("签名类格式无效 " + source, invalid);
             return reject(name, source, invalid);
-        }
-        if (entry.getCodeSigners() != null) {
-            if (bytes != raw) throw new LinkageError("签名类需要改写 " + source);
-            if (name.indexOf('/') < 0 || name.startsWith("net/minecraft/")) {
-                throw new LinkageError("RFB 无法传递该包的类签名 " + source);
-            }
         }
         var connection = new JarURLConnection(source) {
             @Override public void connect() { }

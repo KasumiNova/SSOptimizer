@@ -9,6 +9,7 @@ import org.objectweb.asm.tree.*;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Path;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import java.util.HashMap;
 import java.util.Map;
@@ -37,7 +38,21 @@ public final class NamedLoaderUrls {
             originals.put("jar:" + file.toExternalForm() + "!/", original);
             urls.put("jar:" + file.toExternalForm() + "!/", file);
         }
-        locations = new Locations(launch, Map.copyOf(urls), Map.copyOf(originals));
+        locations = new Locations(launch, new java.util.concurrent.ConcurrentHashMap<>(urls),
+                new java.util.concurrent.ConcurrentHashMap<>(originals));
+    }
+
+    static void register(Path source, Path mounted) throws IOException {
+        Locations current = locations;
+        if (current == null) return;
+        URL file = mounted.toUri().toURL();
+        URL original = source.toUri().toURL();
+        if (!file.equals(original)) {
+            current.mounted().put(original.toExternalForm(), file);
+            current.originals().put(file.toExternalForm(), original);
+        }
+        current.originals().put("jar:" + file.toExternalForm() + "!/", original);
+        current.mounted().put("jar:" + file.toExternalForm() + "!/", file);
     }
 
     public static URL[] mounted(URL[] urls) {

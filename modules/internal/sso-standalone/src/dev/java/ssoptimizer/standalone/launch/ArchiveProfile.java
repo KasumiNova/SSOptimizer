@@ -12,17 +12,18 @@ import java.util.Map;
 
 final class ArchiveProfile {
     static final String FLAVOR = "dev", NAMESPACE = "named";
+
     private ArchiveProfile() {}
 
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, List<ModCatalog.Archive> mods,
-                                  List<Path> libraries, Path payload) throws IOException {
+                                  List<Path> libraries) throws IOException {
         var hierarchy = new ArrayList<>(libraries);
         hierarchy.add(game.core().resolve("lwjgl.jar"));
         hierarchy.add(game.core().resolve("lwjgl_util.jar"));
-        if (payload != null) hierarchy.add(payload);
         var named = new HashSet<Path>();
         for (var mod : mods) if (mod.named()) named.add(mod.path());
         var inputs = mods.stream().map(ModCatalog.Archive::path).toList();
-        return ArchivePreparation.prepare(cache.resolve("named"), home.resolve("mappings/game-full.tiny.gz"), game.gameJars(), inputs, hierarchy, named);
+        return ArchivePreparation.prepare(cache.resolve("dev"), home.resolve("mappings/game-full.tiny.gz"),
+                game.gameJars(), inputs, hierarchy, named);
     }
 }

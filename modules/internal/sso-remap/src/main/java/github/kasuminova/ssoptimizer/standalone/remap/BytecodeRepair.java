@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.standalone.remap;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.commons.ClassRemapper;
@@ -15,19 +16,45 @@ import java.util.HashSet;
 import java.util.Set;
 
 final class BytecodeRepair {
+    private static final Set<String> MOD_LOOKUP_OWNERS = Set.of(
+            "java/lang/Class",
+            "java/lang/ClassLoader",
+            "java/net/URLClassLoader",
+            "java/security/SecureClassLoader",
+            "java/lang/invoke/MethodHandles$Lookup",
+            "java/lang/invoke/MethodHandle",
+            "java/lang/reflect/Method",
+            "java/lang/reflect/Field",
+            "java/lang/reflect/Member",
+            "java/lang/String",
+            "java/util/Objects",
+            "kotlin/jvm/internal/Intrinsics"
+    );
+
     private BytecodeRepair() {
     }
 
     static String memberName(final String name, final boolean method) {
-        if (method && (name.equals("<init>") || name.equals("<clinit>"))) {
-            return name;
+        if (isInvalidName(name, method)) {
+            return "$sso$" + Digests.bytes(name.getBytes(StandardCharsets.UTF_8));
         }
-        boolean invalid = name.isEmpty();
+        return name;
+    }
+
+    private static boolean isInvalidName(final String name, final boolean method) {
+        if (method && (name.equals("<init>") || name.equals("<clinit>"))) {
+            return false;
+        }
+        if (name.isEmpty()) {
+            return true;
+        }
         for (int i = 0; i < name.length(); i++) {
             final char c = name.charAt(i);
-            invalid |= c == '.' || c == ';' || c == '[' || c == '/' || (method && (c == '<' || c == '>'));
+            if (c == '.' || c == ';' || c == '[' || c == '/' || (method && (c == '<' || c == '>'))) {
+                return true;
+            }
         }
-        return invalid ? "$sso$" + Digests.bytes(name.getBytes(StandardCharsets.UTF_8)) : name;
+        return false;
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release) {
@@ -40,9 +67,16 @@ final class BytecodeRepair {
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release,
-                          final MappingProjection mapping, boolean preserveFrames) {
+                          final MappingProjection mapping, final boolean preserveFrames) {
+        final ClassReader reader = new ClassReader(original);
+        final int majorVersion = reader.readUnsignedShort(6);
+        // 模组类大多不含非法标识符、旧版 JSR 或需要改写的反射调用，直接原样返回避免重建 ClassNode。
+        if (preserveFrames && !modNeedsRewrite(reader, majorVersion, mapping != null)) {
+            return original;
+        }
+
         final ClassNode node = new ClassNode();
-        new ClassReader(original).accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+        reader.accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
             @Override
             public String mapMethodName(final String owner, final String name, final String descriptor) {
                 return memberName(name, true);
@@ -53,6 +87,7 @@ final class BytecodeRepair {
                 return memberName(name, false);
             }
         }), preserveFrames ? ClassReader.EXPAND_FRAMES : ClassReader.SKIP_FRAMES);
+
         final int inputVersion = node.version & 0xffff;
         if (mapping != null && preserveFrames) {
             ClassNameLiterals.rewrite(node, mapping);
@@ -61,6 +96,7 @@ final class BytecodeRepair {
         } else if (mapping != null) {
             ClassNameCalls.rewrite(node, mapping);
         }
+
         final Set<String> fields = new HashSet<>();
         node.fields.forEach(field -> {
             if (!fields.add(field.name + ":" + field.desc)) {
@@ -73,6 +109,7 @@ final class BytecodeRepair {
                 throw new IllegalArgumentException("Sanitized method collision: " + node.name + "." + method.name + method.desc);
             }
         });
+
         for (var inner : node.innerClasses) {
             if (inner.innerName == null) {
                 continue;
@@ -86,7 +123,7 @@ final class BytecodeRepair {
                 inner.innerName = inner.name.substring(slash + 1);
             }
         }
-        // 模组可能引用未启用的依赖；保留已映射的验证帧，只更新改写后的最大栈深。
+
         final boolean keepFrames = preserveFrames && !(inputVersion <= Opcodes.V1_6 && (node.version & 0xffff) > inputVersion);
         final ClassWriter writer = new ClassWriter(keepFrames ? ClassWriter.COMPUTE_MAXS : ClassWriter.COMPUTE_FRAMES) {
             @Override
@@ -94,14 +131,82 @@ final class BytecodeRepair {
                 return hierarchy.commonType(left, right, release);
             }
         };
-        node.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+        if (inputVersion <= Opcodes.V1_5) {
+            node.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+                @Override
+                public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
+                                                 final String signature, final String[] exceptions) {
+                    return new JSRInlinerAdapter(super.visitMethod(access, name, descriptor, signature, exceptions),
+                            access, name, descriptor, signature, exceptions);
+                }
+            });
+        } else {
+            node.accept(writer);
+        }
+        return writer.toByteArray();
+    }
+
+    private static boolean modNeedsRewrite(final ClassReader reader, final int majorVersion, final boolean hasMapping) {
+        if (majorVersion <= Opcodes.V1_5) {
+            return true;
+        }
+        final char[] buffer = new char[reader.getMaxStringLength()];
+        final int itemCount = reader.getItemCount();
+        for (int i = 1; i < itemCount; i++) {
+            final int offset = reader.getItem(i);
+            if (offset == 0) {
+                continue;
+            }
+            final int tag = reader.readByte(offset - 1);
+            if (tag == 12) {
+                final String name = reader.readUTF8(offset, buffer);
+                final String desc = reader.readUTF8(offset + 2, buffer);
+                if (isInvalidName(name, desc.startsWith("("))) {
+                    return true;
+                }
+            } else if (hasMapping && tag == 7) {
+                final String owner = reader.readUTF8(offset, buffer);
+                if (MOD_LOOKUP_OWNERS.contains(owner)) {
+                    return true;
+                }
+            }
+        }
+        final boolean[] needsFix = {false};
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public void visitInnerClass(final String name, final String outerName, final String innerName, final int access) {
+                if (innerName == null || needsFix[0]) {
+                    return;
+                }
+                final int dollar = name.lastIndexOf('$');
+                final int slash = name.lastIndexOf('/');
+                if (dollar > slash) {
+                    if (!name.substring(0, dollar).equals(outerName) || !name.substring(dollar + 1).equals(innerName)) {
+                        needsFix[0] = true;
+                    }
+                } else if (!name.substring(slash + 1).equals(innerName)) {
+                    needsFix[0] = true;
+                }
+            }
+
+            @Override
+            public FieldVisitor visitField(final int access, final String name, final String descriptor,
+                                           final String signature, final Object value) {
+                if (isInvalidName(name, false)) {
+                    needsFix[0] = true;
+                }
+                return null;
+            }
+
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
                                              final String signature, final String[] exceptions) {
-                return new JSRInlinerAdapter(super.visitMethod(access, name, descriptor, signature, exceptions),
-                        access, name, descriptor, signature, exceptions);
+                if (isInvalidName(name, true)) {
+                    needsFix[0] = true;
+                }
+                return null;
             }
-        });
-        return writer.toByteArray();
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return needsFix[0];
     }
 }

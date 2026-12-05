@@ -3,10 +3,13 @@ package ssoptimizer.standalone.mods;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,10 +21,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import static ssoptimizer.standalone.mods.GameJson.array;
-import static ssoptimizer.standalone.mods.GameJson.id;
-import static ssoptimizer.standalone.mods.GameJson.string;
-
 public final class ModCatalog {
     public record Archive(String modId, Path path, boolean named, Path declaredPath, Path modRoot) {
         Archive(String modId, Path path, boolean named) { this(modId, path, named, path, path.getParent()); }
@@ -31,46 +30,35 @@ public final class ModCatalog {
 
     private record Mod(String id, String name, String sortKey, Path dir, JsonObject info) {}
 
-    private ModCatalog() {}
-
-    public static final String OPTIMIZER_ID = "ssoptimizer";
     private static final System.Logger LOG = System.getLogger(ModCatalog.class.getName());
 
-    /** 只收集启用的游戏模组；declaredPath 保留游戏声明的拼写。 */
-    public static List<Archive> scan(Path modsDir, Path payload, List<String> enabledIds) throws IOException {
-        return scan(modsDir, payload, enabledIds, "named");
-    }
+    private ModCatalog() {}
 
-    public static List<Archive> scan(Path modsDir, Path payload, List<String> enabledIds, String namespace) throws IOException {
-        return selection(modsDir, payload, enabledIds, namespace).archives();
-    }
-
-    public static Selection selection(Path modsDir, Path payload, List<String> enabledIds, String namespace) throws IOException {
+    public static Selection selection(Path modsDir, List<String> enabledIds) throws IOException {
         Path root = modsDir.toAbsolutePath().normalize();
         Set<String> enabled = new LinkedHashSet<>(enabledIds);
-        if (enabled.isEmpty()) return new Selection(List.of(), List.of(), List.of());
+        if (enabled.isEmpty() || !Files.isDirectory(root)) return new Selection(List.of(), List.of(), List.of());
+
         Map<String, Mod> selected = new LinkedHashMap<>();
         try (var entries = Files.list(root)) {
             for (Path dir : entries.filter(Files::isDirectory).toList()) {
                 Path file = dir.resolve("mod_info.json");
-                if (Files.notExists(file)) continue;
-                JsonObject info;
-                String id;
-                try {
-                    info = GameJson.read(file);
-                    id = id(info.get("id"), file + ": id");
-                } catch (IOException invalid) {
-                    LOG.log(System.Logger.Level.WARNING, "无法识别模组元数据：" + file, invalid);
-                    continue;
+                if (!Files.isRegularFile(file)) continue;
+                JsonObject info = readJsonObject(file);
+                if (info == null) continue;
+                String id = stringOrNull(info.get("id"));
+                if (id == null || id.isBlank() || !enabled.contains(id)) continue;
+                String name = stringOrNull(info.get("name"));
+                if (name == null) name = id;
+                String sort = stringOrNull(info.get("sortString"));
+                Mod mod = new Mod(id, name, (sort == null || sort.isEmpty()) ? name : sort, dir, info);
+                Mod existing = selected.putIfAbsent(id, mod);
+                if (existing != null) {
+                    LOG.log(System.Logger.Level.WARNING, "重复的模组 id {0}，保留 {1}，跳过 {2}", id, existing.dir, dir);
                 }
-                if (!enabled.contains(id)) continue;
-                String name = string(info.get("name"), file + ": name");
-                String sort = info.has("sortString") ? string(info.get("sortString"), file + ": sortString") : "";
-                Mod mod = new Mod(id, name, sort.isEmpty() ? name : sort, dir, info);
-                Mod other = selected.putIfAbsent(id, mod);
-                if (other != null) throw new IOException("已启用 id 重复：" + id + "，目录：" + other.dir + "、" + dir);
             }
         }
+
         var missing = new LinkedHashSet<>(enabled);
         missing.removeAll(selected.keySet());
         if (!missing.isEmpty()) {
@@ -78,26 +66,33 @@ public final class ModCatalog {
             enabled.removeAll(missing);
         }
 
-        // RC8 先按名称，再按 sortString 稳定排序；完全相同时反向展开一级目录的发现顺序。
         var mods = new ArrayList<>(selected.values());
         mods.sort(Comparator.comparing(Mod::sortKey).thenComparing(Mod::name));
         var archives = new ArrayList<Archive>();
         var plugins = new ArrayList<String>();
         var seen = new LinkedHashSet<Path>();
         for (Mod mod : mods.reversed()) {
-            String where = mod.dir.resolve("mod_info.json") + " [" + mod.id + "]";
-            boolean own = mod.id.equals(OPTIMIZER_ID);
-            JsonArray jars = mod.info.has("jars") ? array(mod.info.get("jars"), where + ": jars") : new JsonArray();
-            String source = mod.info.has("ssoptimizerNamespace")
-                    ? string(mod.info.get("ssoptimizerNamespace"), where + ": ssoptimizerNamespace") : null;
-            if (mod.info.has("modPlugin")) plugins.add(string(mod.info.get("modPlugin"), where + ": modPlugin"));
-            for (JsonElement item : jars) {
-                Path declared = declaredPath(mod.dir, string(item, where + ": jars"));
-                Path path = jarPath(mod.dir, declared);
-                if (!path.equals(declared)) LOG.log(System.Logger.Level.WARNING,
-                        "模组 {0} 的 jar 路径大小写不匹配：声明 {1}，实际 {2}", mod.id, declared, path);
-                if (!seen.add(path)) continue;
-                archives.add(new Archive(mod.id, path, "named".equals(own ? namespace : source), declared, mod.dir));
+            String plugin = stringOrNull(mod.info.get("modPlugin"));
+            if (plugin != null && !plugin.isBlank()) plugins.add(plugin);
+            String namespace = stringOrNull(mod.info.get("ssoptimizerNamespace"));
+            boolean named = "named".equals(namespace);
+            JsonElement jarsEl = mod.info.get("jars");
+            if (jarsEl == null || !jarsEl.isJsonArray()) continue;
+            for (JsonElement item : jarsEl.getAsJsonArray()) {
+                String jarEntry = stringOrNull(item);
+                if (jarEntry == null || jarEntry.isBlank()) continue;
+                Path declared = mod.dir.resolve(jarEntry).normalize();
+                Path resolved = resolveJarPath(mod.dir, declared);
+                if (resolved == null) {
+                    LOG.log(System.Logger.Level.WARNING, "模组 {0} 声明的 jar 不存在，已跳过：{1}", mod.id, declared);
+                    continue;
+                }
+                if (!resolved.equals(declared)) {
+                    LOG.log(System.Logger.Level.WARNING, "模组 {0} 的 jar 路径大小写不匹配：声明 {1}，实际 {2}", mod.id, declared, resolved);
+                }
+                if (seen.add(resolved)) {
+                    archives.add(new Archive(mod.id, resolved, named, declared, mod.dir));
+                }
             }
         }
         return new Selection(List.copyOf(archives), List.copyOf(plugins), List.copyOf(enabled));
@@ -105,51 +100,93 @@ public final class ModCatalog {
 
     public static List<String> enabledIds(Path modsDir) throws IOException {
         Path file = modsDir.resolve("enabled_mods.json");
-        if (Files.notExists(file)) return List.of();
-        JsonArray list = array(GameJson.read(file).get("enabledMods"), file + ": enabledMods");
+        if (!Files.isRegularFile(file)) return List.of();
+        JsonObject root = readJsonObject(file);
+        if (root == null) return List.of();
+        JsonElement list = root.get("enabledMods");
+        if (list == null || !list.isJsonArray()) return List.of();
         var ids = new LinkedHashSet<String>();
-        for (JsonElement item : list) ids.add(id(item, file + ": enabledMods"));
+        for (JsonElement item : list.getAsJsonArray()) {
+            String id = stringOrNull(item);
+            if (id != null && !id.isBlank()) ids.add(id);
+        }
         return List.copyOf(ids);
     }
 
-    public static String modId(Path modDir) throws IOException {
-        Path file = modDir.resolve("mod_info.json");
-        return id(GameJson.read(file).get("id"), file + ": id");
-    }
-
-    private static Path declaredPath(Path dir, String jar) throws IOException {
+    private static JsonObject readJsonObject(Path path) {
         try {
-            Path entry = Path.of(jar);
-            Path path = dir.resolve(entry).normalize();
-            if (entry.isAbsolute() || jar.matches("^[a-zA-Z]:.*") || jar.startsWith("\\") || !path.startsWith(dir)) {
-                throw new IOException(dir + " 引用了模组目录外的路径：" + jar);
+            String text = stripTrailingCommas(Files.readString(path));
+            try (JsonReader reader = new JsonReader(new StringReader(text))) {
+                reader.setStrictness(Strictness.LENIENT);
+                JsonElement element = JsonParser.parseReader(reader);
+                return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
             }
-            return path;
-        } catch (InvalidPathException e) {
-            throw new IOException(dir + " 的 jar 路径无效：" + jar, e);
+        } catch (Exception e) {
+            LOG.log(System.Logger.Level.WARNING, "无法解析 JSON 文件，已跳过：" + path, e);
+            return null;
         }
     }
 
-    private static Path jarPath(Path mod, Path declared) throws IOException {
+    // Gson 宽松模式会把数组尾逗号解析成 null，先清除紧邻右括号前的逗号并跳过字符串和注释。
+    private static String stripTrailingCommas(String text) {
+        char[] chars = text.toCharArray();
+        char quote = 0;
+        int last = -1;
+        for (int i = 0; i < chars.length; i++) {
+            char c = chars[i];
+            if (quote != 0) {
+                if (c == '\\') i++;
+                else if (c == quote) { quote = 0; last = i; }
+                continue;
+            }
+            if (c == '\'' || c == '"') { quote = c; continue; }
+            if (Character.isWhitespace(c)) continue;
+            char next = i + 1 < chars.length ? chars[i + 1] : 0;
+            if (c == '#' || (c == '/' && next == '/')) {
+                while (i < chars.length && chars[i] != '\n' && chars[i] != '\r') chars[i++] = ' ';
+                i--;
+                continue;
+            }
+            if (c == '/' && next == '*') {
+                int end = text.indexOf("*/", i + 2);
+                int limit = end < 0 ? chars.length - 1 : end + 1;
+                for (; i <= limit; i++) {
+                    if (chars[i] != '\r' && chars[i] != '\n') chars[i] = ' ';
+                }
+                i--;
+                continue;
+            }
+            if ((c == ']' || c == '}') && last >= 0 && chars[last] == ',') chars[last] = ' ';
+            last = i;
+        }
+        return new String(chars);
+    }
+
+    private static String stringOrNull(JsonElement element) {
+        return element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()
+                ? element.getAsString() : null;
+    }
+
+    private static Path resolveJarPath(Path modDir, Path declared) throws IOException {
         if (Files.isRegularFile(declared)) return declared;
-        Path current = mod;
-        for (Path component : mod.relativize(declared)) {
+        if (!declared.startsWith(modDir)) return null;
+        Path current = modDir;
+        for (Path component : modDir.relativize(declared)) {
             String name = component.toString();
             Path exact = current.resolve(name);
             if (Files.exists(exact, LinkOption.NOFOLLOW_LINKS)) {
                 current = exact;
                 continue;
             }
+            if (!Files.isDirectory(current)) return null;
             String folded = name.toLowerCase(Locale.ROOT);
             try (var entries = Files.list(current)) {
                 var matches = entries.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).equals(folded))
                         .sorted().toList();
-                if (matches.isEmpty()) throw new IOException("模组声明的 jar 缺失：" + declared + "，在 " + current + " 中找不到 " + name);
-                if (matches.size() > 1) throw new IOException("模组 jar 路径大小写不明确：" + declared + "，候选：" + matches);
+                if (matches.isEmpty()) return null;
                 current = matches.getFirst();
             }
         }
-        if (!Files.isRegularFile(current)) throw new IOException("模组声明的 jar 不是普通文件：" + current);
-        return current;
+        return Files.isRegularFile(current) ? current : null;
     }
 }

@@ -16,8 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
+import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -26,15 +28,26 @@ final class ArchiveRemapper {
     private ArchiveRemapper() {
     }
 
-    static void remap(Path mappingFile, List<Source> sources, List<Path> hierarchyPaths,
-                      List<Path> namedPaths, List<Path> order, Path output) throws IOException {
+    static void remap(final Path mappingFile, final List<Source> sources, final List<Path> hierarchyPaths,
+                      final List<Path> namedPaths, final List<Path> order, final Path output) throws IOException {
+        remap(mappingFile, sources, hierarchyPaths, namedPaths, Map.of(), order, output);
+    }
+
+    /**
+     * 仅对 sources 中的归档执行重映射与写出；contextObfToNamed 中的其他 obf 归档（键为原始 obf 路径，值为对应已缓存的 named 路径）
+     * 仅参与类归属、TinyRemapper 类路径与 ClassHierarchy 公共超类解析。
+     */
+    static void remap(final Path mappingFile, final List<Source> sources, final List<Path> hierarchyPaths,
+                      final List<Path> namedPaths, final Map<Path, Path> contextObfToNamed, final List<Path> order,
+                      final Path output) throws IOException {
         final MappingProjection mapping = MappingProjection.read(mappingFile);
-        var byPath = new HashMap<Path, Source>();
+        final var byPath = new HashMap<Path, Source>();
         for (Source source : sources) {
             byPath.put(source.original(), source);
         }
-        var hierarchy = new ClassHierarchy();
-        var owners = new HashMap<String, Path>();
+        final var namedSet = new HashSet<>(namedPaths);
+        final var hierarchy = new ClassHierarchy();
+        final var owners = new HashMap<String, Path>();
         for (Path path : hierarchyPaths) {
             ArchiveEntries.readClasses(path, (entry, bytes) -> {
                 if (!ModuleMetadata.isDescriptor(entry)) {
@@ -43,42 +56,64 @@ final class ArchiveRemapper {
                 }
             });
         }
-        var namedHeaders = new TreeMap<String,byte[]>();
-        var descriptors = new HashMap<Source,Map<String,byte[]>>();
-        var originalEntries = new HashMap<Source,Set<String>>();
-        var classInputs = new LinkedHashMap<Source,Path>();
+
+        final var namedHeaders = new TreeMap<String, byte[]>();
+        final var descriptors = new HashMap<Source, Map<String, byte[]>>();
+        final var originalEntries = new HashMap<Source, Set<String>>();
+        final var classInputs = new LinkedHashMap<Source, Path>();
+        final var extraObfClassPath = new ArrayList<Path>();
+        int inputIndex = 0;
+
         for (Path path : order) {
-            Source source = byPath.get(path);
+            final Source source = byPath.get(path);
             if (source == null) {
-                ArchiveEntries.readClasses(path, (entry, bytes) -> {
-                    if (ModuleMetadata.isDescriptor(entry)) return;
-                    Path owner = owners.computeIfAbsent(ArchiveEntries.className(entry), ignored -> path);
-                    if (!owner.equals(path)) return;
-                    hierarchy.add(bytes, ArchiveEntries.release(entry), path.toString());
-                    namedHeaders.putIfAbsent(entry, NamedHierarchy.header(bytes));
-                });
+                if (namedSet.contains(path)) {
+                    ArchiveEntries.readClasses(path, (entry, bytes) -> {
+                        if (ModuleMetadata.isDescriptor(entry)) return;
+                        final Path owner = owners.computeIfAbsent(ArchiveEntries.className(entry), ignored -> path);
+                        if (!owner.equals(path)) return;
+                        hierarchy.add(bytes, ArchiveEntries.release(entry), path.toString());
+                        namedHeaders.putIfAbsent(entry, NamedHierarchy.header(bytes));
+                    });
+                } else if (contextObfToNamed.containsKey(path)) {
+                    ArchiveEntries.readClasses(path, (entry, bytes) -> {
+                        if (ModuleMetadata.isDescriptor(entry)) return;
+                        final String target = mapping.mapClass(ArchiveEntries.className(entry));
+                        owners.putIfAbsent(target, path);
+                    });
+                    final Path namedArchive = contextObfToNamed.get(path);
+                    if (namedArchive != null && Files.isRegularFile(namedArchive)) {
+                        ArchiveEntries.readClasses(namedArchive, (entry, bytes) -> {
+                            if (!ModuleMetadata.isDescriptor(entry)) {
+                                hierarchy.add(bytes, ArchiveEntries.release(entry), namedArchive.toString());
+                            }
+                        });
+                    }
+                    extraObfClassPath.add(path);
+                }
                 continue;
             }
-            var modules = new TreeMap<String,byte[]>();
-            Set<String> entries = new HashSet<>();
-            Path classes = output.getParent().resolve("classes-" + source.outputName());
+            final var modules = new TreeMap<String, byte[]>();
+            final Set<String> entries = new HashSet<>();
+            final Path classes = output.getParent().resolve("classes-" + (inputIndex++) + "-" + source.outputName());
             try (var filtered = new ZipOutputStream(Files.newOutputStream(classes))) {
+                final CRC32 crc = new CRC32();
                 ArchiveEntries.readClasses(path, (entry, bytes) -> {
                     if (ModuleMetadata.isDescriptor(entry)) {
                         modules.put(entry, bytes);
                         return;
                     }
-                    String target = mapping.mapClass(ArchiveEntries.className(entry));
+                    final String target = mapping.mapClass(ArchiveEntries.className(entry));
                     if (!owners.computeIfAbsent(target, ignored -> path).equals(path) || !entries.add(entry)) return;
-                    filtered.putNextEntry(new ZipEntry(entry));
-                    filtered.write(bytes);
-                    filtered.closeEntry();
+                    putStored(filtered, crc, entry, bytes);
                 });
             }
             descriptors.put(source, modules);
             originalEntries.put(source, entries);
             classInputs.put(source, classes);
         }
+
+        final int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
         final TinyRemapper remapper = TinyRemapper.newRemapper()
                 .withMappings(mapping.provider())
                 .ignoreConflicts(false)
@@ -87,16 +122,20 @@ final class ArchiveRemapper {
                 .rebuildSourceFilenames(true)
                 .removeFrames(false)
                 .fixPackageAccess(true)
-                .threads(Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors())))
+                .threads(threads)
                 .build();
         final Map<Source, Map<String, byte[]>> transformed = new LinkedHashMap<>();
         try {
             final List<Path> analysisPaths = new ArrayList<>();
-            if (!namedPaths.isEmpty()) {
-                analysisPaths.add(NamedHierarchy.project(mapping, namedHeaders, hierarchyPaths, output.getParent().resolve("named-hierarchy.jar")));
+            if (!namedHeaders.isEmpty()) {
+                analysisPaths.add(NamedHierarchy.project(mapping, namedHeaders, hierarchyPaths,
+                        output.getParent().resolve("named-hierarchy.jar")));
             }
             analysisPaths.addAll(hierarchyPaths);
-            remapper.readClassPath(analysisPaths.toArray(Path[]::new));
+            analysisPaths.addAll(extraObfClassPath);
+            if (!analysisPaths.isEmpty()) {
+                remapper.readClassPath(analysisPaths.toArray(Path[]::new));
+            }
             final Map<Source, InputTag> tags = new LinkedHashMap<>();
             for (Source source : sources) {
                 final InputTag tag = remapper.createInputTag();
@@ -104,13 +143,14 @@ final class ArchiveRemapper {
                 remapper.readInputs(tag, classInputs.get(source));
             }
             for (Source source : sources) {
-                final Map<String, byte[]> classes = new TreeMap<>();
+                final Map<String, byte[]> classes = new ConcurrentHashMap<>();
                 remapper.apply((name, bytes) -> {
                     final String entry = (name.startsWith("/META-INF/versions/") ? name.substring(1) : name) + ".class";
                     classes.put(entry, bytes);
                 }, tags.get(source));
                 transformed.put(source, classes);
-                classes.forEach((entry, bytes) -> hierarchy.add(bytes, ArchiveEntries.release(entry), source.original() + "!" + entry));
+                classes.forEach((entry, bytes) -> hierarchy.add(bytes, ArchiveEntries.release(entry),
+                        source.original() + "!" + entry));
             }
         } catch (RuntimeException error) {
             throw new PreparationException.Conflict("Remapping failed for " + sources.stream().map(Source::original).toList()
@@ -118,17 +158,25 @@ final class ArchiveRemapper {
         } finally {
             remapper.finish();
         }
+
         for (Source source : sources) {
-            final Map<String, byte[]> repaired = new TreeMap<>();
-            for (var entry : transformed.get(source).entrySet()) {
-                try {
-                    boolean mod = source.mod();
-                    repaired.put(entry.getKey(), BytecodeRepair.rewrite(entry.getValue(), hierarchy, ArchiveEntries.release(entry.getKey()), mapping, mod));
-                } catch (RuntimeException error) {
-                    throw new PreparationException.Conflict("Bytecode repair failed for " + source.original() + "!" + entry.getKey()
-                            + ": " + error.getMessage(), error);
-                }
+            final boolean mod = source.mod();
+            final Map<String, byte[]> sourceClasses = transformed.get(source);
+            final Map<String, byte[]> repairedMap = new ConcurrentHashMap<>(sourceClasses.size());
+            try {
+                sourceClasses.entrySet().parallelStream().forEach(entry -> {
+                    try {
+                        repairedMap.put(entry.getKey(),
+                                BytecodeRepair.rewrite(entry.getValue(), hierarchy, ArchiveEntries.release(entry.getKey()), mapping, mod));
+                    } catch (RuntimeException error) {
+                        throw new RepairFailure(source.original() + "!" + entry.getKey(), error);
+                    }
+                });
+            } catch (RepairFailure failure) {
+                throw new PreparationException.Conflict("Bytecode repair failed for " + failure.where
+                        + ": " + failure.getCause().getMessage(), failure.getCause());
             }
+            final Map<String, byte[]> repaired = new TreeMap<>(repairedMap);
             for (var descriptor : descriptors.get(source).entrySet()) {
                 try {
                     repaired.put(descriptor.getKey(), ModuleMetadata.rewrite(descriptor.getValue(), originalEntries.get(source), mapping));
@@ -144,9 +192,10 @@ final class ArchiveRemapper {
     private static void write(final Source source, final Path output, final Map<String, byte[]> classes,
                               final MappingProjection mapping) throws IOException {
         final Set<String> written = new HashSet<>();
+        final CRC32 crc = new CRC32();
         try (ZipFile input = new ZipFile(source.original().toFile());
              ZipOutputStream target = new ZipOutputStream(Files.newOutputStream(output))) {
-            boolean multi = ArchiveEntries.multiRelease(input);
+            final boolean multi = ArchiveEntries.multiRelease(input);
             final ZipEntry originalManifest = ArchiveEntries.manifestEntry(input);
             final Manifest manifest;
             if (originalManifest == null) {
@@ -170,15 +219,16 @@ final class ArchiveRemapper {
             attributes.putValue("SSOptimizer-Remap-ABI", ArchivePreparation.REMAP_ABI);
             final ByteArrayOutputStream manifestBytes = new ByteArrayOutputStream();
             manifest.write(manifestBytes);
-            put(target, written, "META-INF/MANIFEST.MF", manifestBytes.toByteArray(), source.original());
+            put(target, crc, written, "META-INF/MANIFEST.MF", manifestBytes.toByteArray(), source.original());
             for (var entry : classes.entrySet()) {
-                put(target, written, entry.getKey(), entry.getValue(), source.original());
+                put(target, crc, written, entry.getKey(), entry.getValue(), source.original());
             }
             final var entries = input.entries();
             while (entries.hasMoreElements()) {
                 final ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
-                if (name.endsWith(".class") && (ArchiveEntries.visible(name, multi) || ModuleMetadata.isDescriptor(name)) || ArchiveEntries.isManifest(name)
+                if (name.endsWith(".class") && (ArchiveEntries.visible(name, multi) || ModuleMetadata.isDescriptor(name))
+                        || ArchiveEntries.isManifest(name)
                         || ArchiveEntries.invalidSignature(name)) {
                     continue;
                 }
@@ -190,7 +240,7 @@ final class ArchiveRemapper {
                     name = "META-INF/services/" + mapping.mapClass(name.substring(18).replace('.', '/')).replace('/', '.');
                     bytes = serviceProviders(bytes, mapping);
                 }
-                put(target, written, name, bytes, source.original());
+                put(target, crc, written, name, bytes, source.original());
             }
         }
     }
@@ -214,7 +264,7 @@ final class ArchiveRemapper {
         return output.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static void put(final ZipOutputStream stream, final Set<String> written, final String name,
+    private static void put(final ZipOutputStream stream, final CRC32 crc, final Set<String> written, final String name,
                             final byte[] bytes, final Path origin) throws IOException {
         ArchiveEntries.validateName(name);
         for (int slash = name.indexOf('/'); slash >= 0; slash = name.indexOf('/', slash + 1)) {
@@ -225,6 +275,10 @@ final class ArchiveRemapper {
             if (written.add(directory)) {
                 final ZipEntry directoryEntry = new ZipEntry(directory);
                 directoryEntry.setTime(0);
+                directoryEntry.setMethod(ZipEntry.STORED);
+                directoryEntry.setSize(0);
+                directoryEntry.setCompressedSize(0);
+                directoryEntry.setCrc(0);
                 stream.putNextEntry(directoryEntry);
                 stream.closeEntry();
             }
@@ -235,11 +289,31 @@ final class ArchiveRemapper {
         if (written.contains(name + "/") || !written.add(name)) {
             throw new PreparationException.Conflict("Output resource collision in " + origin + ": " + name);
         }
+        putStored(stream, crc, name, bytes);
+    }
+
+    private static void putStored(final ZipOutputStream stream, final CRC32 crc, final String name,
+                                  final byte[] bytes) throws IOException {
         final ZipEntry entry = new ZipEntry(name);
         entry.setTime(0);
+        entry.setMethod(ZipEntry.STORED);
+        entry.setSize(bytes.length);
+        entry.setCompressedSize(bytes.length);
+        crc.reset();
+        crc.update(bytes);
+        entry.setCrc(crc.getValue());
         stream.putNextEntry(entry);
         stream.write(bytes);
         stream.closeEntry();
+    }
+
+    private static final class RepairFailure extends RuntimeException {
+        final String where;
+
+        RepairFailure(final String where, final RuntimeException cause) {
+            super(cause);
+            this.where = where;
+        }
     }
 
     record Source(Path original, boolean mod, String outputName) {}

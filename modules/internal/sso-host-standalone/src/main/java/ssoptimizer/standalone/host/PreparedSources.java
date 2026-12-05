@@ -9,7 +9,6 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 public final class PreparedSources {
     private static volatile PreparedSources active;
@@ -26,19 +25,22 @@ public final class PreparedSources {
         active = new PreparedSources(plan, loader);
     }
 
-    public static Set<String> enabledIds() { return active.plan.enabled; }
-
-    public static String selectionProblem() { return active.plan.selectionProblem; }
-
     public static ClassLoader scriptParent(ClassLoader original, List<String> jarFiles) {
         PreparedSources sources = active;
         try {
             var resolved = new ArrayList<Path>();
             for (String jar : jarFiles) {
                 Path source = Path.of(jar);
-                Path named = sources.plan.namedSource(source);
-                if (named == null) throw new IllegalStateException("模组不在已准备的清单中，请重新启动: " + source);
-                resolved.add(named);
+                Path mounted = sources.plan.namedSource(source);
+                if (mounted == null) {
+                    synchronized (sources) {
+                        mounted = sources.plan.namedSource(source);
+                        if (mounted == null) {
+                            mounted = FlavorHost.prepareDynamicMod(sources.plan, source, sources.launch);
+                        }
+                    }
+                }
+                resolved.add(mounted);
             }
             ClassLoader parent = original;
             if (original.getClass() == URLClassLoader.class) {

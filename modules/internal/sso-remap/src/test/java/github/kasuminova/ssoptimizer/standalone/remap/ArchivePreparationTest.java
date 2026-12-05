@@ -194,6 +194,74 @@ class ArchivePreparationTest {
         assertThrows(PreparationException.Conflict.class, () -> MappingProjection.read(duplicateMethod));
     }
 
+    @Test
+    void modUpdatesReuseGameLayerAndUnchangedModsAndCleanReplacedCache() throws Exception {
+        final Path mapping = mapping("tiny\t2\t0\tobf\tnamed\nc\ta/A\tnamed/Base\n\tm\t()I\ta\tvalue\nc\ta/B\tnamed/Sub\n");
+        final Path base = jar("base.jar", Map.of("a/A.class", type("a/A", "java/lang/Object", true, 7)));
+        final Path child = jar("child.jar", Map.of("a/B.class", type("a/B", "a/A", true, 8)));
+        final Path mod1 = jar("mod1.jar", Map.of("mod1/Caller.class", caller()));
+        final Path mod2 = jar("mod2.jar", Map.of("mod2/Helper.class", type("mod2/Helper", "a/A", false, 0)));
+        final Path cache = temp.resolve("layered-cache");
+
+        final Map<Path, Path> first = ArchivePreparation.prepare(cache, mapping, List.of(base, child), List.of(mod1, mod2), List.of());
+        final var baseTime = Files.getLastModifiedTime(first.get(base));
+        final var mod2Time = Files.getLastModifiedTime(first.get(mod2));
+        final Path oldMod1Cache = first.get(mod1);
+
+        jar("mod1.jar", Map.of("mod1/Caller.class", caller(), "extra.txt", "v2".getBytes(StandardCharsets.UTF_8)));
+        final Map<Path, Path> second = ArchivePreparation.prepare(cache, mapping, List.of(base, child), List.of(mod1, mod2), List.of());
+        assertEquals(first.get(base), second.get(base));
+        assertEquals(baseTime, Files.getLastModifiedTime(second.get(base)));
+        assertEquals(first.get(mod2), second.get(mod2));
+        assertEquals(mod2Time, Files.getLastModifiedTime(second.get(mod2)));
+        assertNotEquals(oldMod1Cache, second.get(mod1));
+        assertFalse(Files.exists(oldMod1Cache));
+        assertArrayEquals("v2".getBytes(StandardCharsets.UTF_8), entry(second.get(mod1), "extra.txt"));
+
+        final Path mod3 = jar("mod3.jar", Map.of("mod3/Extra.class", type("mod3/Extra", "a/B", false, 0)));
+        final Path preparedMod3 = ArchivePreparation.prepareSingleMod(cache, mapping, List.of(base, child), mod3, List.of(mod1, mod2), List.of());
+        assertEquals("named/Sub", node(entry(preparedMod3, "mod3/Extra.class")).superName);
+        assertEquals(baseTime, Files.getLastModifiedTime(first.get(base)));
+    }
+
+    @Test
+    void incrementalModRemapResolvesCachedGameHierarchyAndHandlesShadowingAndDuplicateJars() throws Exception {
+        final Path mapping = mapping("tiny\t2\t0\tobf\tnamed\nc\ta/A\tnamed/Base\nc\ta/B\tnamed/Sub\n");
+        final Path base = jar("base.jar", Map.of("a/A.class", type("a/A", "java/lang/Object", false, 0)));
+        final Path child = jar("child.jar", Map.of("a/B.class", type("a/B", "a/A", false, 0)));
+        final Path cache = temp.resolve("shadow-cache");
+
+        ArchivePreparation.prepare(cache, mapping, List.of(base, child), List.of(), List.of());
+
+        final Path dirA = Files.createDirectory(temp.resolve("modA"));
+        final Path dirB = Files.createDirectory(temp.resolve("modB"));
+        final byte[] sharedClass = type("shared/Util", "java/lang/Object", false, 0);
+        final Path dupA = jarAt(dirA.resolve("lib.jar"), Map.of("shared/Util.class", sharedClass));
+        final Path dupB = jarAt(dirB.resolve("lib.jar"), Map.of("shared/Util.class", sharedClass));
+        final var both = ArchivePreparation.prepare(cache, mapping, List.of(base, child), List.of(dupA, dupB), List.of());
+        assertNotEquals(both.get(dupA), both.get(dupB));
+        try (ZipFile zA = new ZipFile(both.get(dupA).toFile()); ZipFile zB = new ZipFile(both.get(dupB).toFile())) {
+            assertNotNull(zA.getEntry("shared/Util.class"));
+            assertNull(zB.getEntry("shared/Util.class"));
+        }
+
+        final var onlyB = ArchivePreparation.prepare(cache, mapping, List.of(base, child), List.of(dupB), List.of());
+        try (ZipFile zBOnly = new ZipFile(onlyB.get(dupB).toFile())) {
+            assertNotNull(zBOnly.getEntry("shared/Util.class"));
+        }
+    }
+
+    private Path jarAt(final Path path, final Map<String, byte[]> entries) throws Exception {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(path))) {
+            for (var entry : new java.util.TreeMap<>(entries).entrySet()) {
+                out.putNextEntry(new ZipEntry(entry.getKey()));
+                out.write(entry.getValue());
+                out.closeEntry();
+            }
+        }
+        return path;
+    }
+
     private Path mapping(final String text) throws Exception {
         final Path path = temp.resolve("mapping.tiny");
         Files.writeString(path, text);

@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 final class LaunchPlan {
     static final String PAYLOAD_PACKAGE = "github.kasuminova.ssoptimizer.";
@@ -21,49 +23,57 @@ final class LaunchPlan {
             "javax.swing.", "org.lwjgl.", "org.apache.log4j.", "org.apache.logging.", "org.slf4j.", "org.objectweb.asm.",
             "org.spongepowered.asm.", "net.minecraft.launchwrapper.", "com.gtnewhorizons.retrofuturabootstrap.",
             "ssoptimizer.standalone.host.", FlavorHost.SYSTEM_PACKAGE);
+
     final List<Path> game;
+    final List<Path> gameSources;
+    final List<Path> libraries;
     final List<Path> archives;
     final List<Path> mods;
+    final List<Path> modSources;
     final Set<Path> modRoots;
-    final Set<String> enabled;
-    final String selectionProblem;
     final Path payload;
-    private final Map<Path, Path> prepared;
+    final Path cacheDir;
     final Map<Path, Path> origins;
-    private final Map<Path, Path> declaredSources;
     final List<String> plugins;
+    private final Map<Path, Path> prepared;
+    private final Map<Path, Path> declaredSources;
 
     LaunchPlan(Properties p) throws IOException {
         var order = new LinkedHashSet<Path>();
         game = paths(p, "game");
         plugins = strings(p, "plugin");
-        List<Path> libraries = paths(p, "library");
+        libraries = paths(p, "library");
         mods = paths(p, "mod");
-        selectionProblem = p.getProperty("selection.problem");
-        enabled = p.containsKey("enabled.count") ? Set.copyOf(strings(p, "enabled")) : null;
-        var replacements = new HashMap<Path, Path>();
-        var sources = new HashMap<Path, Path>();
+        String cache = p.getProperty("cache.dir");
+        cacheDir = cache == null || cache.isBlank() ? null : Path.of(cache).toAbsolutePath().normalize();
+
+        var replacements = new ConcurrentHashMap<Path, Path>();
+        var sources = new ConcurrentHashMap<Path, Path>();
         var aliases = new HashMap<Path, Path>();
+        var gameOriginList = new ArrayList<Path>(game.size());
         for (int i = 0; i < game.size(); i++) {
             Path mounted = game.get(i);
             Path source = origin(p, "game", i, mounted);
+            gameOriginList.add(source);
             sources.put(mounted, source);
             sources.put(source, source);
             replacements.put(source, mounted);
             replacements.put(mounted, mounted);
         }
+        gameSources = List.copyOf(gameOriginList);
+
         payload = p.containsKey("payload") ? path(p, "payload") : null;
         if (payload != null) {
             replacements.put(payload, payload);
-            Path source = path(p, "payload.source");
-            replacements.put(source, payload);
-            declared(p, "payload.declared", source, aliases);
             order.add(payload);
         }
-        var roots = new HashSet<Path>();
+
+        var roots = ConcurrentHashMap.<Path>newKeySet();
+        var modOriginList = new ArrayList<Path>(mods.size());
         for (int i = 0; i < mods.size(); i++) {
             Path source = origin(p, "mod", i, mods.get(i));
-            if ("obf".equals(p.getProperty("namespace"))) {
+            modOriginList.add(source);
+            if ("obf".equals(p.getProperty("namespace")) && p.containsKey("mod.root." + i)) {
                 roots.add(path(p, "mod.root." + i));
             }
             Path named = mods.get(i);
@@ -73,9 +83,10 @@ final class LaunchPlan {
             sources.put(source, source);
             declared(p, "mod.declared." + i, source, aliases);
         }
-        modRoots = Set.copyOf(roots);
-        prepared = Map.copyOf(replacements);
-        origins = Map.copyOf(sources);
+        modSources = new CopyOnWriteArrayList<>(modOriginList);
+        modRoots = roots;
+        prepared = replacements;
+        origins = sources;
         declaredSources = Map.copyOf(aliases);
         order.addAll(game);
         order.addAll(libraries);
@@ -96,6 +107,21 @@ final class LaunchPlan {
         } catch (NoSuchFileException missing) {
             Path declared = declaredSources.get(source.toAbsolutePath().normalize());
             return declared == null ? null : prepared.get(declared);
+        }
+    }
+
+    void registerDynamicMod(Path source, Path mounted) throws IOException {
+        Path realSource = source.toRealPath();
+        Path realMounted = mounted.toRealPath();
+        prepared.put(realSource, realMounted);
+        prepared.put(realMounted, realMounted);
+        origins.put(realMounted, realSource);
+        origins.put(realSource, realSource);
+        if (!modSources.contains(realSource)) {
+            modSources.add(realSource);
+        }
+        if (realSource.getParent() != null) {
+            modRoots.add(realSource.getParent());
         }
     }
 

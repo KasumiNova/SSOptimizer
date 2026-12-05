@@ -13,16 +13,22 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class ClassHierarchy {
     private final Map<String, NavigableMap<Integer, Header>> headers = new HashMap<>();
+    private final ConcurrentHashMap<String, Header> jdkHeaders = new ConcurrentHashMap<>();
 
     void add(final byte[] bytes, final int release, final String origin) {
-        final ClassReader reader = new ClassReader(bytes);
-        final Header header = new Header(reader.getClassName(), reader.getSuperName(), List.of(reader.getInterfaces()),
-                (reader.getAccess() & Opcodes.ACC_INTERFACE) != 0, origin);
+        final Header header = parseHeader(bytes, origin);
         final var versions = headers.computeIfAbsent(header.name(), ignored -> new TreeMap<>());
         versions.putIfAbsent(release, header);
+    }
+
+    private static Header parseHeader(final byte[] bytes, final String origin) {
+        final ClassReader reader = new ClassReader(bytes);
+        return new Header(reader.getClassName(), reader.getSuperName(), List.of(reader.getInterfaces()),
+                (reader.getAccess() & Opcodes.ACC_INTERFACE) != 0, origin);
     }
 
     String commonType(final String left, final String right, final int release) {
@@ -98,17 +104,18 @@ final class ClassHierarchy {
     }
 
     private Header header(final String name, final int release) {
-        NavigableMap<Integer, Header> versions = headers.get(name);
+        final NavigableMap<Integer, Header> versions = headers.get(name);
         if (versions == null) {
-            try (InputStream stream = ClassLoader.getPlatformClassLoader().getResourceAsStream(name + ".class")) {
-                if (stream == null) {
-                    throw new IllegalArgumentException("Missing hierarchy class " + name + "; include its defining archive in hierarchyJars");
+            return jdkHeaders.computeIfAbsent(name, key -> {
+                try (InputStream stream = ClassLoader.getPlatformClassLoader().getResourceAsStream(key + ".class")) {
+                    if (stream == null) {
+                        throw new IllegalArgumentException("Missing hierarchy class " + key + "; include its defining archive in hierarchyJars");
+                    }
+                    return parseHeader(stream.readAllBytes(), "JDK " + Runtime.version());
+                } catch (IOException error) {
+                    throw new IllegalStateException("Cannot read JDK hierarchy class " + key, error);
                 }
-                add(stream.readAllBytes(), 0, "JDK " + Runtime.version());
-                versions = headers.get(name);
-            } catch (IOException error) {
-                throw new IllegalStateException("Cannot read JDK hierarchy class " + name, error);
-            }
+            });
         }
         final var entry = versions.floorEntry(Math.max(release, Runtime.version().feature()));
         if (entry == null) {

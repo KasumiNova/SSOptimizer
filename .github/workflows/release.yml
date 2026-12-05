@@ -1,4 +1,4 @@
-name: Publish signed standalone release
+name: Publish standalone release
 
 on:
   workflow_dispatch:
@@ -15,48 +15,18 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: zulu
-          java-version: '25'
-
-      - name: Verify and publish the sole draft asset
+      - name: Publish draft release for tag
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLIC_KEY_DER_BASE64: ${{ vars.SSOPTIMIZER_RELEASE_PUBLIC_KEY_DER_BASE64 }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           [[ "$tag" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]
-          [[ -n "$PUBLIC_KEY_DER_BASE64" ]]
-          version="${tag#v}"
-          asset="SSOptimizer-Standalone-${version}-windows-x64-obf.zip"
-          temporary_dir="$(mktemp -d)"
-          archive="$temporary_dir/$asset"
           api="repos/$GITHUB_REPOSITORY/releases"
 
           release_id="$(gh api --paginate --slurp "$api?per_page=100" |
             jq -er --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] |
               select(length == 1 and .[0].draft) | .[0].id')"
 
-          draft_asset_id() {
-            gh api --paginate --slurp "$api/$release_id/assets?per_page=100" |
-              jq -er --arg name "$asset" \
-                '[.[][]] | select(length == 1 and .[0].name == $name and
-                  .[0].state == "uploaded") | .[0].id'
-          }
-
-          asset_id="$(draft_asset_id)"
-          gh api -H 'Accept: application/octet-stream' "$api/assets/$asset_id" > "$archive"
-          printf '%s' "$PUBLIC_KEY_DER_BASE64" | base64 --decode > "$temporary_dir/public.der"
-
-          java packaging/standalone/ReleaseFiles.java verify "$archive" packaging/standalone/windows \
-            "$version" obf "$temporary_dir/public.der"
-          gh api "$api/$release_id" | jq -e --arg tag "$tag" '.draft and .tag_name == $tag'
-          [[ "$(draft_asset_id)" == "$asset_id" ]]
           gh api --method PATCH "$api/$release_id" --field draft=false --jq .html_url

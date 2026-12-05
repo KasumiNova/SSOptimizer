@@ -10,6 +10,8 @@ import java.lang.invoke.MethodType;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
@@ -18,6 +20,8 @@ import java.util.function.Predicate;
 final class FlavorHost {
     static final String NAMESPACE = "obf";
     static final String SYSTEM_PACKAGE = "github.kasuminova.ssoptimizer.standalone.obf.";
+    private static volatile ObfClasses.EntryNormalizer activeNormalizer;
+    private static volatile Predicate<URL> activeIsMod;
 
     private FlavorHost() {}
 
@@ -25,6 +29,7 @@ final class FlavorHost {
         System.setProperty("ssoptimizer.disable.save.terrain.zstd", "true");
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
         var normalizer = ObfClasses.entriesFor(plan.game);
+        activeNormalizer = normalizer;
         var modLocations = new ConcurrentHashMap<URL, Boolean>();
         Predicate<URL> isMod = location -> "file".equals(location.getProtocol()) && modLocations.computeIfAbsent(location, url -> {
             try {
@@ -36,7 +41,8 @@ final class FlavorHost {
                 throw new IllegalArgumentException("无效的模组归档 URL " + url, failure);
             }
         });
-        ArchiveClassPath.mount(loader, plan.archives, Set.copyOf(plan.game), java.util.Map.of(), isMod, normalizer::apply);
+        activeIsMod = isMod;
+        ArchiveClassPath.mount(loader, plan.archives, Set.copyOf(plan.game), Map.of(), isMod, normalizer::apply);
         if (plan.payload == null) return;
         BiFunction<String, byte[], byte[]> normalizeMod = normalizer::apply;
         try {
@@ -48,5 +54,12 @@ final class FlavorHost {
         } catch (Throwable failure) {
             throw new IllegalStateException("无法安装模组私有类修正器", failure);
         }
+    }
+
+    static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader) throws IOException {
+        Path real = source.toRealPath();
+        plan.registerDynamicMod(real, real);
+        ArchiveClassPath.mount(loader, List.of(real), Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+        return real;
     }
 }
