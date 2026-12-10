@@ -141,12 +141,17 @@ public final class GameMixinSignatures {
     public static final class CampaignFleetMemberView {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.fleet.CampaignFleetMemberView";
         public static final String ADVANCE = "advance(FLcom/fs/starfarer/campaign/fleet/CampaignFleetView;)V";
+        public static final String RENDER_SINGLE = "renderSingle(FFFLjava/awt/Color;FF)V";
+        public static final String RENDER_WEAPONS =
+                "renderWeapons(Lcom/fs/starfarer/campaign/fleet/FleetMember;FFFFFZ)V";
         public static final String COLOR_SHIFTER_ADVANCE_TARGET = "Lcom/fs/starfarer/util/ColorShifter;advance(F)V";
         public static final String VALUE_SHIFTER_ADVANCE_TARGET = "Lcom/fs/starfarer/util/ValueShifter;advance(F)V";
         public static final String FLEET_GET_TRAVEL_SPEED_TARGET =
                 "Lcom/fs/starfarer/campaign/fleet/CampaignFleet;getTravelSpeed()F";
         public static final String FLEET_IS_IN_CURRENT_LOCATION_TARGET =
                 "Lcom/fs/starfarer/campaign/fleet/CampaignFleet;isInCurrentLocation()Z";
+        public static final String IS_JITTERING_TARGET =
+                "Lcom/fs/starfarer/campaign/fleet/CampaignFleetMemberView;isJittering()Z";
 
         private CampaignFleetMemberView() {
         }
@@ -155,6 +160,7 @@ public final class GameMixinSignatures {
     public static final class CampaignFleetView {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.fleet.CampaignFleetView";
         public static final String ADVANCE = "advance(F)V";
+        public static final String RENDER = "render(F)V";
         public static final String CONTRAIL_ADVANCE_TARGET = "Lcom/fs/starfarer/campaign/fleet/ContrailEngineV2;advance(F)V";
         public static final String CONTRAIL_RENDER_TARGET = "Lcom/fs/starfarer/campaign/fleet/ContrailEngineV2;render(F)V";
 
@@ -202,6 +208,8 @@ public final class GameMixinSignatures {
 
     public static final class CampaignEngine {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.CampaignEngine";
+        public static final String ADVANCE = "advance(FLcom/fs/starfarer/util/InputEventList;)V";
+        public static final String READ_RESOLVE = "readResolve()Ljava/lang/Object;";
         public static final String REPORT_BATTLE_OCCURRED =
                 "reportBattleOccurred(Lcom/fs/starfarer/api/campaign/CampaignFleetAPI;Lcom/fs/starfarer/api/campaign/BattleAPI;)V";
         public static final String GET_EVENT_LISTENERS_TARGET =
@@ -272,8 +280,21 @@ public final class GameMixinSignatures {
         public static final String ADVANCE = "advance(F)V";
         public static final String GET_LIST_TARGET =
                 "Lcom/fs/util/container/repo/ObjectRepository;getList(Ljava/lang/Class;)Ljava/util/List;";
+        public static final String FLEET_GET_FLEET_POINTS_TARGET =
+                "Lcom/fs/starfarer/campaign/fleet/CampaignFleet;getFleetPoints()I";
+        public static final String PICK_ENCOUNTER_OPTION =
+                "pickEncounterOption(Lcom/fs/starfarer/api/campaign/FleetEncounterContextPlugin;Lcom/fs/starfarer/api/campaign/CampaignFleetAPI;Z)Lcom/fs/starfarer/api/campaign/ai/CampaignFleetAIAPI$EncounterOption;";
 
         private TacticalModule() {
+        }
+    }
+
+    public static final class DModManager {
+        public static final String TARGET_CLASS = "com.fs.starfarer.api.impl.campaign.DModManager";
+        public static final String GET_NUM_DMODS =
+                "getNumDMods(Lcom/fs/starfarer/api/combat/ShipVariantAPI;)I";
+
+        private DModManager() {
         }
     }
 

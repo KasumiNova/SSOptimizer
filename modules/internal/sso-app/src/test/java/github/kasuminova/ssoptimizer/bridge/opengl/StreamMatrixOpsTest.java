@@ -306,12 +306,34 @@ class StreamMatrixOpsTest {
 
     @Test
     void pendingMatrixOpsBreakStateDedupAdjacency() {
+        // shadow 模式：纯矩阵操作不修改 2D 纹理绑定，但会打断未纳入 shadow 的单槽相邻状态。
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
         GL11.glPushMatrix();
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(3, queue.recorded.size(),
-                "挂起流内矩阵指令必须打断相邻性：bind + 流批次 + bind 重新入队");
-        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(1));
+        assertEquals(1, queue.recorded.size(),
+                "shadow 模式下挂起纯矩阵不使 2D 纹理缓存失效，重复绑定直接跳过");
+
+        GL11.glLineWidth(2.0f);
+        GL11.glPushMatrix();
+        GL11.glLineWidth(2.0f);
+        assertEquals(5, queue.recorded.size(),
+                "未纳入 shadow 的单槽状态在挂起矩阵后必须重新入队（并先后刷出两段矩阵流）");
+        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(3));
+
+        // 关闭 shadow 模式时回退为单槽相邻去重，挂起矩阵打断 glBindTexture 相邻性。
+        boolean savedShadow = BridgeSupport.shadowStateDedupEnabled;
+        try {
+            BridgeSupport.shadowStateDedupEnabled = false;
+            int base = queue.recorded.size();
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 99);
+            GL11.glPushMatrix();
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 99);
+            assertEquals(base + 3, queue.recorded.size(),
+                    "关闭 shadow 后挂起流内矩阵指令打断相邻性：bind + 流批次 + bind 重新入队");
+            assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(base + 1));
+        } finally {
+            BridgeSupport.shadowStateDedupEnabled = savedShadow;
+        }
     }
 
     @Test

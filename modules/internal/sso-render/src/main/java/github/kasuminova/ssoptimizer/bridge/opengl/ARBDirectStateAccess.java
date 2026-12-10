@@ -6,6 +6,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glBindTextureUnit(int p0, int p1) {
+        BridgeSupport.invalidateStateTex2d();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBDirectStateAccess.glBindTextureUnit(p0, p1));
     }
 

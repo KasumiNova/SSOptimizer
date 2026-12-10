@@ -6,14 +6,17 @@ public final class EXTDrawBuffers2 {
     }
 
     public static void glColorMaskIndexedEXT(int p0, boolean p1, boolean p2, boolean p3, boolean p4) {
+        BridgeSupport.invalidateStateColorMask();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.EXTDrawBuffers2.glColorMaskIndexedEXT(p0, p1, p2, p3, p4));
     }
 
     public static void glDisableIndexedEXT(int p0, int p1) {
+        BridgeSupport.invalidateStateCap(p0);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.EXTDrawBuffers2.glDisableIndexedEXT(p0, p1));
     }
 
     public static void glEnableIndexedEXT(int p0, int p1) {
+        BridgeSupport.invalidateStateCap(p0);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.EXTDrawBuffers2.glEnableIndexedEXT(p0, p1));
     }
 

@@ -6,7 +6,7 @@ public final class ARBMultitexture {
     }
 
     public static void glActiveTextureARB(int p0) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBMultitexture.glActiveTextureARB(p0));
+        BridgeSupport.enqueueActiveTexture(p0, () -> org.lwjgl.opengl.ARBMultitexture.glActiveTextureARB(p0));
     }
 
     public static void glClientActiveTextureARB(int p0) {

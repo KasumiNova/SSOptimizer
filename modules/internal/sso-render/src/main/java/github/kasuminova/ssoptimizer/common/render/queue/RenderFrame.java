@@ -33,10 +33,15 @@ public final class RenderFrame {
         commitSeq++;
     }
 
-    /** 调用方必须持有 RenderQueueImpl.frameLock，由该锁保证互斥与可见性。 */
-    void addUnlocked(GlCommand command) {
+    public synchronized int addAndGetSeq(GlCommand command) {
         commands.add(command);
-        commitSeq++;
+        return ++commitSeq;
+    }
+
+    /** 调用方必须持有 RenderQueueImpl.frameLock，由该锁保证互斥与可见性。 */
+    int addUnlocked(GlCommand command) {
+        commands.add(command);
+        return ++commitSeq;
     }
 
     public int commitSeq() {

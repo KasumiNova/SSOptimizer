@@ -16,7 +16,7 @@ public final class GL13 extends GL13Gen {
 
     public static void glActiveTexture(int texture) {
         BridgeSupport.simulatedState().onActiveTexture(texture);
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL13.glActiveTexture(texture));
+        BridgeSupport.enqueueActiveTexture(texture, () -> org.lwjgl.opengl.GL13.glActiveTexture(texture));
     }
 
     public static void glCompressedTexImage2D(int target, int level, int internalformat, int width, int height,

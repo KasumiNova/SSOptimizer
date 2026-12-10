@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.tessellation;
 
+import java.util.Arrays;
+
 public final class EarClippingTriangulator implements Triangulator {
 
     private static final float[] EMPTY = new float[0];
@@ -23,7 +25,8 @@ public final class EarClippingTriangulator implements Triangulator {
         }
 
         double areaX2 = signedAreaX2(pts);
-        if (Math.abs(areaX2) <= bboxExtentX2(pts) * DEGENERATE_AREA_RATIO) {
+        double extentX2 = bboxExtentX2(pts);
+        if (Math.abs(areaX2) <= extentX2 * DEGENERATE_AREA_RATIO) {
             return null;
         }
         if (areaX2 < 0) {
@@ -33,7 +36,7 @@ public final class EarClippingTriangulator implements Triangulator {
         if (isConvex(pts)) {
             return triangleFan(pts);
         }
-        return earClip(pts);
+        return earClip(pts, extentX2 * DEGENERATE_AREA_RATIO);
     }
 
     private static float[] preprocess(float[] xy, int vertexCount) {
@@ -59,16 +62,27 @@ public final class EarClippingTriangulator implements Triangulator {
         int rounds = 0;
         while (changed && m >= 3 && rounds++ <= m) {
             changed = false;
+            int deduped = compactConsecutiveNear(pts, m);
+            if (deduped != m) {
+                m = deduped;
+                changed = true;
+                if (m < 3) {
+                    break;
+                }
+            }
             for (int i = 0; i < m && m >= 3; i++) {
                 int prev = (i - 1 + m) % m;
                 int next = (i + 1) % m;
-                if (collinear(pts, prev, i, next)) {
+                if (collinearOrSpike(pts, prev, i, next)) {
                     System.arraycopy(pts, (i + 1) * 2, pts, i * 2, (m - i - 1) * 2);
                     m--;
                     changed = true;
                     i--;
                 }
             }
+        }
+        if (m >= 2) {
+            m = compactConsecutiveNear(pts, m);
         }
 
         if (m == n && rounds == 1 && !changed) {
@@ -79,11 +93,32 @@ public final class EarClippingTriangulator implements Triangulator {
         return trimmed;
     }
 
+    private static int compactConsecutiveNear(float[] pts, int m) {
+        int out = 0;
+        for (int i = 0; i < m; i++) {
+            float x = pts[i * 2];
+            float y = pts[i * 2 + 1];
+            if (out > 0 && near(pts[(out - 1) * 2], pts[(out - 1) * 2 + 1], x, y)) {
+                continue;
+            }
+            if (out != i) {
+                pts[out * 2] = x;
+                pts[out * 2 + 1] = y;
+            }
+            out++;
+        }
+        while (out > 1 && near(pts[0], pts[1], pts[(out - 1) * 2], pts[(out - 1) * 2 + 1])) {
+            out--;
+        }
+        return out;
+    }
+
     private static boolean near(float ax, float ay, float bx, float by) {
         return Math.abs(ax - bx) < EPSILON && Math.abs(ay - by) < EPSILON;
     }
 
-    private static boolean collinear(float[] pts, int prev, int cur, int next) {
+    /** 0 度共线冗余点与 180 度折返零面积尖刺均应剔除。 */
+    private static boolean collinearOrSpike(float[] pts, int prev, int cur, int next) {
         double ux = pts[cur * 2] - pts[prev * 2];
         double uy = pts[cur * 2 + 1] - pts[prev * 2 + 1];
         double vx = pts[next * 2] - pts[cur * 2];
@@ -93,8 +128,7 @@ public final class EarClippingTriangulator implements Triangulator {
             return true;
         }
         double cross = ux * vy - uy * vx;
-        double dot = ux * vx + uy * vy;
-        return dot > 0 && Math.abs(cross) <= COLLINEAR_SIN * lenProduct;
+        return Math.abs(cross) <= COLLINEAR_SIN * lenProduct;
     }
 
     private static double signedAreaX2(float[] pts) {
@@ -163,7 +197,7 @@ public final class EarClippingTriangulator implements Triangulator {
         return out;
     }
 
-    private static float[] earClip(float[] pts) {
+    private static float[] earClip(float[] pts, double degenerateAreaEps) {
         int n = pts.length >>> 1;
         int[] prev = new int[n];
         int[] next = new int[n];
@@ -198,15 +232,43 @@ public final class EarClippingTriangulator implements Triangulator {
                 v = next[v];
             }
             if (!clipped) {
-                return null;
+                // 切耳后新相邻的共线顶点会导致 earArea 归零卡死，移除该零面积顶点以继续推进。
+                int degenerateVertex = findDegenerateCollinearVertex(pts, cursor, remaining, prev, next, degenerateAreaEps);
+                if (degenerateVertex < 0) {
+                    return null;
+                }
+                int a = prev[degenerateVertex];
+                int b = next[degenerateVertex];
+                next[a] = b;
+                prev[b] = a;
+                remaining--;
+                cursor = a;
             }
             if (++iterations > maxIterations) {
                 return null;
             }
         }
 
-        emit(out, outPos, pts, prev[cursor], cursor, next[cursor]);
-        return out;
+        if (remaining == 3 && Math.abs(cross(pts, prev[cursor], cursor, next[cursor])) > degenerateAreaEps) {
+            emit(out, outPos, pts, prev[cursor], cursor, next[cursor]);
+            outPos += 6;
+        }
+        return outPos == out.length ? out : Arrays.copyOf(out, outPos);
+    }
+
+    private static int findDegenerateCollinearVertex(float[] pts, int cursor, int remaining,
+                                                     int[] prev, int[] next, double degenerateAreaEps) {
+        int v = cursor;
+        for (int k = 0; k < remaining; k++) {
+            int a = prev[v];
+            int b = next[v];
+            double earArea = cross(pts, a, v, b);
+            if (Math.abs(earArea) <= degenerateAreaEps) {
+                return v;
+            }
+            v = next[v];
+        }
+        return -1;
     }
 
     private static boolean isEar(float[] pts, int a, int v, int b, int[] prev, int[] next) {

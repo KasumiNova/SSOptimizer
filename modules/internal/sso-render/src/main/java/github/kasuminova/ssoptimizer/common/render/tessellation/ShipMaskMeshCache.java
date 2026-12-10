@@ -10,20 +10,40 @@ import org.lwjgl.util.glu.GLU;
 import org.lwjgl.util.glu.GLUtessellatorCallbackAdapter;
 import org.lwjgl.util.glu.tessellation.GLUtessellatorImpl;
 
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class ShipMaskMeshCache {
-    private static final ShipMaskMeshCache INSTANCE = new ShipMaskMeshCache(new EarClippingTriangulator());
+    private static final ShipMaskMeshCache INSTANCE = new ShipMaskMeshCache(new EarClippingTriangulator(), true);
     private static final Logger LOGGER = Logger.getLogger(ShipMaskMeshCache.class);
     private static final long WARN_INTERVAL_NS = 10_000_000_000L;
+    private static final int SHARED_CONTOUR_CACHE_MAX = 512;
+    private static final float[] EMPTY_TRIANGLES = new float[0];
     private static final GluMaskCallback GLU_CALLBACK = new GluMaskCallback();
 
     private final Triangulator triangulator;
+    private final boolean shareByContour;
     private final WeakHashMap<Bounds, CachedMesh> cache = new WeakHashMap<>();
+    private final Map<ContourKey, float[]> sharedContourCache;
 
     public ShipMaskMeshCache(Triangulator triangulator) {
+        this(triangulator, false);
+    }
+
+    ShipMaskMeshCache(Triangulator triangulator, boolean shareByContour) {
         this.triangulator = triangulator;
+        this.shareByContour = shareByContour;
+        this.sharedContourCache = shareByContour
+                ? new LinkedHashMap<>(64, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<ContourKey, float[]> eldest) {
+                        return size() > SHARED_CONTOUR_CACHE_MAX;
+                    }
+                }
+                : null;
     }
 
     public static void render(Bounds bounds, float r, float g, float b) {
@@ -48,10 +68,28 @@ public final class ShipMaskMeshCache {
             CachedMesh mesh = cache.get(bounds);
             if (mesh == null || mesh.fingerprint != fingerprint) {
                 WarningWindow warnings = mesh == null ? new WarningWindow() : mesh.warnings;
-                mesh = new CachedMesh(fingerprint, extractVertices(segments), warnings, triangulator);
+                mesh = new CachedMesh(fingerprint, extractVertices(segments), warnings, triangulator, this);
                 cache.put(bounds, mesh);
             }
             return mesh;
+        }
+    }
+
+    private float[] lookupSharedTriangles(final long fingerprint, final float[] contour) {
+        if (!shareByContour) {
+            return null;
+        }
+        synchronized (sharedContourCache) {
+            return sharedContourCache.get(new ContourKey(fingerprint, contour));
+        }
+    }
+
+    private void storeSharedTriangles(final long fingerprint, final float[] contour, final float[] triangles) {
+        if (!shareByContour || triangles == null) {
+            return;
+        }
+        synchronized (sharedContourCache) {
+            sharedContourCache.put(new ContourKey(fingerprint, contour), triangles);
         }
     }
 
@@ -79,7 +117,7 @@ public final class ShipMaskMeshCache {
 
     private static float[] extractVertices(List<Bounds.BoundsSegment> segments) {
         if (segments.isEmpty()) {
-            return new float[0];
+            return EMPTY_TRIANGLES;
         }
         float[] xy = new float[(segments.size() + 1) * 2];
         Bounds.BoundsSegment first = segments.get(0);
@@ -102,6 +140,37 @@ public final class ShipMaskMeshCache {
             hash = hash * 31 + Float.floatToRawIntBits(seg.p2.y);
         }
         return hash;
+    }
+
+    static float[] triangulateWithGlu(float[] xy) {
+        if (xy == null || xy.length < 6) {
+            return EMPTY_TRIANGLES;
+        }
+        GluTriangleCapture capture = new GluTriangleCapture(Math.max(18, xy.length * 3));
+        GLUtessellatorImpl tess = (GLUtessellatorImpl) GLU.gluNewTess();
+        try {
+            tess.gluTessCallback(GLU.GLU_TESS_BEGIN, capture);
+            tess.gluTessCallback(GLU.GLU_TESS_VERTEX, capture);
+            tess.gluTessCallback(GLU.GLU_TESS_END, capture);
+            tess.gluTessCallback(GLU.GLU_TESS_COMBINE, capture);
+            // 注册 GLU_TESS_EDGE_FLAG 强制 GLU 仅输出独立 GL_TRIANGLES。
+            tess.gluTessCallback(GLU.GLU_TESS_EDGE_FLAG, capture);
+            tess.gluTessProperty(GLU.GLU_TESS_WINDING_RULE, GLU.GLU_TESS_WINDING_ODD);
+            tess.gluTessBeginPolygon(null);
+            tess.gluTessBeginContour();
+            for (int i = 0; i < xy.length; i += 2) {
+                double[] data = {xy[i], xy[i + 1], 0.0};
+                tess.gluTessVertex(data, 0, data);
+            }
+            tess.gluTessEndContour();
+            tess.gluTessEndPolygon();
+            return capture.finish();
+        } catch (Throwable t) {
+            LOGGER.warn("SSOptimizer: GLU 一次性三角化捕获异常，回退逐帧 GLU 绘制", t);
+            return null;
+        } finally {
+            tess.gluDeleteTess();
+        }
     }
 
     public static void renderWithGlu(Bounds bounds, float r, float g, float b) {
@@ -138,6 +207,64 @@ public final class ShipMaskMeshCache {
         }
     }
 
+    private static final class GluTriangleCapture extends GLUtessellatorCallbackAdapter {
+        private float[] coords;
+        private int length;
+        private int currentType = -1;
+        private boolean invalidPrimitive;
+
+        private GluTriangleCapture(int initialCapacity) {
+            this.coords = new float[initialCapacity];
+        }
+
+        @Override
+        public void begin(int type) {
+            this.currentType = type;
+            if (type != GL11.GL_TRIANGLES) {
+                this.invalidPrimitive = true;
+            }
+        }
+
+        @Override
+        public void edgeFlag(boolean boundaryEdge) {
+        }
+
+        @Override
+        public void vertex(Object vertexData) {
+            if (invalidPrimitive || currentType != GL11.GL_TRIANGLES) {
+                return;
+            }
+            double[] vertex = (double[]) vertexData;
+            if (length + 2 > coords.length) {
+                coords = Arrays.copyOf(coords, coords.length * 2);
+            }
+            coords[length++] = (float) vertex[0];
+            coords[length++] = (float) vertex[1];
+        }
+
+        @Override
+        public void end() {
+            this.currentType = -1;
+        }
+
+        @Override
+        public void combine(double[] coords, Object[] data, float[] weight, Object[] outData) {
+            for (int i = 0; i < outData.length; i++) {
+                outData[i] = new double[]{coords[0], coords[1], coords[2]};
+            }
+        }
+
+        private float[] finish() {
+            if (invalidPrimitive || (length % 6) != 0) {
+                return null;
+            }
+            if (length == 0) {
+                return EMPTY_TRIANGLES;
+            }
+            return length == coords.length ? coords : Arrays.copyOf(coords, length);
+        }
+    }
+
     private static final class GluMaskCallback extends GLUtessellatorCallbackAdapter {
         @Override
         public void begin(int type) {
@@ -164,24 +291,67 @@ public final class ShipMaskMeshCache {
         }
     }
 
+    private static final class ContourKey {
+        private final long fingerprint;
+        private final float[] contour;
+
+        private ContourKey(final long fingerprint, final float[] contour) {
+            this.fingerprint = fingerprint;
+            this.contour = contour;
+        }
+
+        @Override
+        public int hashCode() {
+            return Long.hashCode(fingerprint) * 31 + contour.length;
+        }
+
+        @Override
+        public boolean equals(final Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof ContourKey other)) {
+                return false;
+            }
+            return this.fingerprint == other.fingerprint && Arrays.equals(this.contour, other.contour);
+        }
+    }
+
     static final class CachedMesh {
         private final long fingerprint;
         private final float[] contour;
         private final WarningWindow warnings;
         private final Triangulator triangulator;
+        private final ShipMaskMeshCache owner;
         private volatile float[] triangles;
         private boolean resolved;
 
-        private CachedMesh(long fingerprint, float[] contour, WarningWindow warnings, Triangulator triangulator) {
+        private CachedMesh(long fingerprint, float[] contour, WarningWindow warnings,
+                           Triangulator triangulator, ShipMaskMeshCache owner) {
             this.fingerprint = fingerprint;
             this.contour = contour;
             this.warnings = warnings;
             this.triangulator = triangulator;
+            this.owner = owner;
         }
 
         synchronized float[] resolve() {
             if (!resolved) {
-                triangles = triangulator.triangulate(contour, contour.length >>> 1);
+                float[] result = owner.lookupSharedTriangles(fingerprint, contour);
+                if (result == null) {
+                    result = triangulator.triangulate(contour, contour.length >>> 1);
+                    if (result == null) {
+                        result = triangulateWithGlu(contour);
+                        if (result != null) {
+                            LOGGER.debug("SSOptimizer: 船体蒙版耳切未命中，已通过 GLU 一次性剖分并缓存；轮廓段数 "
+                                    + Math.max(0, (contour.length >>> 1) - 1));
+                        }
+                    }
+                    if (result != null) {
+                        owner.storeSharedTriangles(fingerprint, contour, result);
+                    }
+                }
+                triangles = result;
                 resolved = true;
             }
             return triangles;
@@ -195,7 +365,7 @@ public final class ShipMaskMeshCache {
             long now = System.nanoTime();
             if (lastWarn == Long.MIN_VALUE || now - lastWarn >= WARN_INTERVAL_NS) {
                 lastWarn = now;
-                LOGGER.warn("SSOptimizer: 船体蒙版耳切三角化失败，使用 GLU 剖分；轮廓段数 " + segmentCount);
+                LOGGER.warn("SSOptimizer: 船体蒙版耳切与 GLU 缓存三角化均失败，回退逐帧 GLU 剖分；轮廓段数 " + segmentCount);
             }
         }
     }

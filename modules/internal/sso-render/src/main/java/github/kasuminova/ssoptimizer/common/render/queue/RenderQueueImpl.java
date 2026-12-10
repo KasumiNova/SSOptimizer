@@ -115,6 +115,11 @@ public final class RenderQueueImpl implements RenderQueue {
 
     @Override
     public void submit(GlCommand command) {
+        submitAndGetSeq(command);
+    }
+
+    @Override
+    public int submitAndGetSeq(GlCommand command) {
         Thread producer = Thread.currentThread();
         synchronized (frameLock) {
             ensureRunning();
@@ -125,7 +130,7 @@ public final class RenderQueueImpl implements RenderQueue {
                     && !(command instanceof MergedBatchCommand)) {
                 command = new ProbeSiteCommand(command);
             }
-            currentFrame.addUnlocked(command);
+            return currentFrame.addUnlocked(command);
         }
     }
 

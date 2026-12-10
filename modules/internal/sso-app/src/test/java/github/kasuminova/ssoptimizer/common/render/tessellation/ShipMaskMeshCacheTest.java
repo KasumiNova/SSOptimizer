@@ -105,6 +105,40 @@ class ShipMaskMeshCacheTest {
                 "段数变化后指纹应不同");
     }
 
+    @Test
+    void selfIntersectingContourCachesGluTriangulationOnce() {
+        CountingTriangulator counting = new CountingTriangulator();
+        ShipMaskMeshCache cache = new ShipMaskMeshCache(counting);
+        Bounds bowtie = new Bounds();
+        bowtie.addSegment(0, 0, 20, 20);
+        bowtie.addSegment(20, 20, 0, 20);
+        bowtie.addSegment(0, 20, 20, 0);
+        bowtie.addSegment(20, 0, 0, 0);
+
+        float[] first = cache.capture(bowtie).resolve();
+        float[] second = cache.capture(bowtie).resolve();
+
+        assertEquals(1, counting.calls, "GLU 一次性缓存后不应重复三角化");
+        assertNotNull(first, "自交轮廓应通过 GLU 一次性捕获为三角形数组");
+        assertSame(first, second);
+        assertEquals(0, first.length % 6);
+        assertEquals(200.0, soupArea(first), 1e-2);
+    }
+
+    @Test
+    void sharedContourCacheReusesTrianglesAcrossBoundsInstances() {
+        CountingTriangulator counting = new CountingTriangulator();
+        ShipMaskMeshCache cache = new ShipMaskMeshCache(counting, true);
+        Bounds a = rectBounds();
+        Bounds b = rectBounds();
+
+        float[] meshA = cache.capture(a).resolve();
+        float[] meshB = cache.capture(b).resolve();
+
+        assertEquals(1, counting.calls, "二级轮廓缓存应避免同型多艘船重复三角化");
+        assertSame(meshA, meshB);
+    }
+
     private static double soupArea(float[] soup) {
         double sum = 0;
         for (int i = 0; i + 5 < soup.length; i += 6) {

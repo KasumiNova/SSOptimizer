@@ -1,10 +1,12 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
 import java.util.AbstractList;
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.RandomAccess;
 
-/** 尾迹段的数组后备列表，仅在游戏主线程使用。 */
-public final class ContrailSegmentStore extends AbstractList<Object> {
+/** 尾迹段的数组后备列表。 */
+public final class ContrailSegmentStore extends AbstractList<Object> implements RandomAccess {
     private static final int INITIAL_CAPACITY = 8;
 
     private Object[] elements;
@@ -55,6 +57,22 @@ public final class ContrailSegmentStore extends AbstractList<Object> {
         }
         elements[--size] = null;
         return removed;
+    }
+
+    /** 一次性移除头部 {@code count} 个过期段，避免循环单步移除导致的多次数组搬移。 */
+    public void removeHead(int count) {
+        if (count <= 0) {
+            return;
+        }
+        if (count > size) {
+            throw new IndexOutOfBoundsException("removeHead count " + count + " > size " + size);
+        }
+        int remaining = size - count;
+        if (remaining > 0) {
+            System.arraycopy(elements, count, elements, 0, remaining);
+        }
+        Arrays.fill(elements, remaining, size, null);
+        size = remaining;
     }
 
     private void grow() {

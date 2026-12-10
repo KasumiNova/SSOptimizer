@@ -15,15 +15,19 @@ public final class CampaignContrailAdvanceHelper {
     private CampaignContrailAdvanceHelper() {
     }
 
-    public static void advance(Map<Object, ContrailEngineV2.Contrail> contrails, float amount) {
+    public static boolean advance(Map<Object, ContrailEngineV2.Contrail> contrails, float amount) {
         List<Object> removals = REMOVALS;
         removals.clear();
         for (ContrailEngineV2.Contrail contrail : contrails.values()) {
             advanceContrail(contrail, amount, removals);
         }
+        if (removals.isEmpty()) {
+            return false;
+        }
         for (Object key : removals) {
             contrails.remove(key);
         }
+        return true;
     }
 
     static void advanceContrail(ContrailEngineV2.Contrail contrail, float amount, List<Object> removals) {
@@ -64,8 +68,26 @@ public final class CampaignContrailAdvanceHelper {
             advancePoint(point, amount, removeExtraAge, fadeOutStep, remove, mode, widthMultiplier);
         }
 
-        if (points.size() >= 3) {
-            while (points.size() >= 3 && contrail.removeFirstIfNecessary()) {
+        int remainingSize = points.size();
+        if (remainingSize >= 3) {
+            int removeCount = 0;
+            float totalLength = contrail.totalLength;
+            while (remainingSize - removeCount >= 3) {
+                ContrailEngineV2.ContrailPoint p0 = points.get(removeCount);
+                ContrailEngineV2.ContrailPoint p1 = points.get(removeCount + 1);
+                ContrailEngineV2.ContrailPoint p2 = points.get(removeCount + 2);
+                if (p0.elapsed >= p0.duration && p1.elapsed >= p1.duration && p2.elapsed >= p2.duration) {
+                    totalLength -= p1.distToPrev;
+                    p1.distToPrev = 0.0f;
+                    removeCount++;
+                } else {
+                    p0.maxBrightness = 0.0f;
+                    break;
+                }
+            }
+            if (removeCount > 0) {
+                contrail.totalLength = totalLength;
+                points.subList(0, removeCount).clear();
             }
         }
         if ((remove || contrail.autoCleanup) && points.size() < 3) {

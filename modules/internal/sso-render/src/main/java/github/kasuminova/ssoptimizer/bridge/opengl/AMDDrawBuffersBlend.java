@@ -14,10 +14,12 @@ public final class AMDDrawBuffersBlend {
     }
 
     public static void glBlendFuncIndexedAMD(int p0, int p1, int p2) {
+        BridgeSupport.invalidateStateBlend();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.AMDDrawBuffersBlend.glBlendFuncIndexedAMD(p0, p1, p2));
     }
 
     public static void glBlendFuncSeparateIndexedAMD(int p0, int p1, int p2, int p3, int p4) {
+        BridgeSupport.invalidateStateBlend();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.AMDDrawBuffersBlend.glBlendFuncSeparateIndexedAMD(p0, p1, p2, p3, p4));
     }
 }

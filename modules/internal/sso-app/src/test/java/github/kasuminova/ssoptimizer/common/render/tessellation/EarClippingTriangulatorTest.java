@@ -138,6 +138,42 @@ class EarClippingTriangulatorTest {
     }
 
     @Test
+    void zeroAreaFoldbackSpikeIsRemovedDuringPreprocess() {
+        // 矩形底边向内/外伸出一个 180 度折返零面积尖刺 (25,0)->(25,-15)->(25,0)。
+        float[] xy = {
+                0, 0,
+                25, 0,
+                25, -15,
+                25, 0,
+                50, 0,
+                50, 20,
+                0, 20
+        };
+        float[] soup = triangulator.triangulate(xy, 7);
+        assertNotNull(soup, "180 度零面积折返尖刺应在预处理被消除并成功耳切");
+        assertEquals(2, soup.length / 6);
+        assertEquals(1000.0, soupArea(soup), 1000.0 * AREA_TOLERANCE);
+    }
+
+    @Test
+    void collinearVertexExposedDuringEarClippingDoesNotStall() {
+        // 切掉顶部突耳 (20,30)-(30,40)-(40,30) 后，(0,30)-(20,30)-(40,30)-(60,30) 上形成共线顶点。
+        float[] xy = {
+                0, 0,
+                60, 0,
+                60, 30,
+                40, 30,
+                30, 40,
+                20, 30,
+                0, 30
+        };
+        float[] soup = triangulator.triangulate(xy, 7);
+        assertNotNull(soup);
+        assertAreaConsistent(xy, 7, soup);
+        assertSamplingOwnership(xy, 7, soup);
+    }
+
+    @Test
     void vanillaShipHullBoundsTriangulateWithConsistentArea() throws IOException {
         Path hullsDir = Paths.get("/mnt/store/Games/Starsector098-linux/data/data/hulls");
         Assumptions.assumeTrue(Files.isDirectory(hullsDir), "vanilla 游戏目录不存在，跳过真实船体语料测试");

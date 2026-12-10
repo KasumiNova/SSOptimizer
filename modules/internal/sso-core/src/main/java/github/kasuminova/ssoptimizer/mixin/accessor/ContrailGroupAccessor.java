@@ -41,6 +41,15 @@ public interface ContrailGroupAccessor {
     @Accessor(value = "segmentDuration", remap = false)
     float ssoptimizer$getSegmentDuration();
 
+    @Accessor(value = "width", remap = false)
+    float ssoptimizer$getWidth();
+
+    @Accessor(value = "totalLength", remap = false)
+    float ssoptimizer$getTotalLength();
+
+    @Accessor(value = "totalLength", remap = false)
+    void ssoptimizer$setTotalLength(float totalLength);
+
     @Accessor(value = "key", remap = false)
     Object ssoptimizer$getKey();
 

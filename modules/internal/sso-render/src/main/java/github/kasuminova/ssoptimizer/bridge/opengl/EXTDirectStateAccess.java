@@ -6,6 +6,7 @@ public final class EXTDirectStateAccess {
     }
 
     public static void glBindMultiTextureEXT(int p0, int p1, int p2) {
+        BridgeSupport.invalidateStateTex2d();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.EXTDirectStateAccess.glBindMultiTextureEXT(p0, p1, p2));
     }
 
@@ -162,6 +163,7 @@ public final class EXTDirectStateAccess {
     }
 
     public static void glDisableIndexedEXT(int p0, int p1) {
+        BridgeSupport.invalidateStateCap(p0);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.EXTDirectStateAccess.glDisableIndexedEXT(p0, p1));
     }
 
@@ -182,6 +184,7 @@ public final class EXTDirectStateAccess {
     }
 
     public static void glEnableIndexedEXT(int p0, int p1) {
+        BridgeSupport.invalidateStateCap(p0);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.EXTDirectStateAccess.glEnableIndexedEXT(p0, p1));
     }
 

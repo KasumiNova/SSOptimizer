@@ -46,6 +46,22 @@ public final class CampaignEngineGlowRenderHelper {
                               ViewportAPI viewport, GlowGeometryCache geometryCache) {
         float fullBrightness = fullFader.getBrightness();
         GlowScales scales = computeScales(fullBrightness, accelFader.getBrightness());
+        boolean drawHitGlow = fleet == null || viewport == null
+                || !shouldSkipHitGlow(fleet.isInCurrentLocation(), fleet.getLocation(), viewport);
+
+        if (CampaignEngineGlowBatcher.isBatching()) {
+            CampaignEngineGlowBatcher.enqueueShipGlow(
+                    slots, glowTexture, hitGlow,
+                    view.getEngineColor().getCurr(),
+                    view.getEngineWidthMult().getCurr(),
+                    view.getEngineHeightMult().getCurr(),
+                    fullBrightness, scales.lengthScale(), alphaMult,
+                    drawHitGlow, view.getEngineGlowColor().getCurr(),
+                    scales.sizeScale(), view.getEngineGlowSizeMult().getCurr(),
+                    facing, geometryCache);
+            return;
+        }
+
         hitGlow.setAlphaMult(alphaMult);
         GL11.glPushMatrix();
         try {
@@ -54,11 +70,52 @@ public final class CampaignEngineGlowRenderHelper {
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
             glowTexture.bind();
-            renderGlowQuads(slots, view.getEngineColor().getCurr(), view.getEngineWidthMult().getCurr(),
-                    view.getEngineHeightMult().getCurr(), fullBrightness, scales.lengthScale(), alphaMult, geometryCache);
-            if (fleet == null || viewport == null || !shouldSkipHitGlow(fleet.isInCurrentLocation(), fleet.getLocation(), viewport)) {
-                renderHitGlowSprites(hitGlow, slots, view.getEngineGlowColor().getCurr(), scales.sizeScale(),
-                        view.getEngineGlowSizeMult().getCurr(), alphaMult);
+            if (slots.isEmpty()) {
+                return;
+            }
+            boolean drewTexturedHitGlow = false;
+            GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+            try {
+                enableArrays();
+                Color engineColor = view.getEngineColor().getCurr();
+                byte er = (byte) engineColor.getRed();
+                byte eg = (byte) engineColor.getGreen();
+                byte eb = (byte) engineColor.getBlue();
+                byte eZero = (byte) (engineColor.getAlpha() * 0.0f);
+                byte eFull = (byte) (engineColor.getAlpha() * alphaMult);
+                encodeSlots(slots, geometryCache,
+                        view.getEngineWidthMult().getCurr(), view.getEngineHeightMult().getCurr(),
+                        fullBrightness, scales.lengthScale(), er, eg, eb, eZero, eFull,
+                        CampaignEngineGlowRenderHelper::draw);
+                GL11.glColor4ub(er, eg, eb, eZero);
+
+                if (drawHitGlow) {
+                    Color hitColor = view.getEngineGlowColor().getCurr();
+                    hitGlow.setColor(hitColor);
+                    byte hr = (byte) hitColor.getRed();
+                    byte hg = (byte) hitColor.getGreen();
+                    byte hb = (byte) hitColor.getBlue();
+                    byte ha = (byte) (int) (hitColor.getAlpha() * alphaMult);
+                    TextureObject hitTexture = hitGlow.getTexture();
+                    if (hitTexture == null) {
+                        encodeHitGlowQuads(hitGlow, slots, scales.sizeScale(),
+                                view.getEngineGlowSizeMult().getCurr(), false, hr, hg, hb, ha,
+                                CampaignEngineGlowRenderHelper::draw);
+                    } else {
+                        hitTexture.bind();
+                        GL11.glBlendFunc(hitGlow.getBlendSrc(), hitGlow.getBlendDest());
+                        encodeHitGlowQuads(hitGlow, slots, scales.sizeScale(),
+                                view.getEngineGlowSizeMult().getCurr(), true, hr, hg, hb, ha,
+                                CampaignEngineGlowRenderHelper::draw);
+                        GL11.glColor4ub(hr, hg, hb, ha);
+                        drewTexturedHitGlow = true;
+                    }
+                }
+            } finally {
+                GL11.glPopClientAttrib();
+            }
+            if (drewTexturedHitGlow) {
+                GL11.glDisable(GL11.GL_BLEND);
             }
         } finally {
             GL11.glPopMatrix();
@@ -74,22 +131,6 @@ public final class CampaignEngineGlowRenderHelper {
     private static void draw(CampaignArrayMesh mesh) {
         if (GlDispatch.canSubmitOwnedDraw()) CampaignArrayDraw.submit(mesh);
         else DIRECT.get().drawRecorded(mesh);
-    }
-
-    private static void renderGlowQuads(List<?> slots, Color color, float widthMult, float heightMult,
-                                        float fullBrightness, float lengthScale, float alphaMult, GlowGeometryCache cache) {
-        if (slots.isEmpty()) return;
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-        try {
-            enableArrays();
-            byte r = (byte) color.getRed(), g = (byte) color.getGreen(), b = (byte) color.getBlue();
-            byte zero = (byte) (color.getAlpha() * 0.0f), full = (byte) (color.getAlpha() * alphaMult);
-            encodeSlots(slots, cache, widthMult, heightMult, fullBrightness, lengthScale, r, g, b, zero, full,
-                    CampaignEngineGlowRenderHelper::draw);
-            GL11.glColor4ub(r, g, b, zero);
-        } finally {
-            GL11.glPopClientAttrib();
-        }
     }
 
     static void encodeSlots(List<?> slots, GlowGeometryCache cache, float widthMult, float heightMult,
@@ -113,7 +154,7 @@ public final class CampaignEngineGlowRenderHelper {
         output.accept(new GlowQuads(group, count, zero, full));
     }
 
-    private record GlowSlot(float x, float y, float dirX, float dirY, float halfWidth, float length) {
+    record GlowSlot(float x, float y, float dirX, float dirY, float halfWidth, float length) {
         void expand(CampaignArrayMesh.Vertex out, int zero, int full) {
             float tailX = dirX * length + x, tailY = dirY * length + y;
             float headX = dirX * -HEAD_BACKOFF + x, headY = dirY * -HEAD_BACKOFF + y;
@@ -217,7 +258,7 @@ public final class CampaignEngineGlowRenderHelper {
 
         public int slotCount() { return slots.length; }
 
-        private GlowSlot capture(int index, EngineGlowSlotAccessor slot, float widthMult,
+        GlowSlot capture(int index, EngineGlowSlotAccessor slot, float widthMult,
                                  float lengthScale, float heightMult, float fullBrightness) {
             int width = Float.floatToRawIntBits(widthMult), length = Float.floatToRawIntBits(lengthScale);
             int height = Float.floatToRawIntBits(heightMult), brightness = Float.floatToRawIntBits(fullBrightness);

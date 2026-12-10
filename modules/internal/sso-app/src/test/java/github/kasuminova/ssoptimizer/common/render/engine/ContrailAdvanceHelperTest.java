@@ -270,6 +270,8 @@ class ContrailAdvanceHelperTest {
         boolean ended;
         ContrailEngine.ContrailWidthMode widthMode;
         float widthMultiplier;
+        float width;
+        float totalLength;
         Object key;
 
         boolean removeExpiredFromStore() {
@@ -277,6 +279,7 @@ class ContrailAdvanceHelperTest {
             FakeSegment s1 = (FakeSegment) segments.get(1);
             if (s0.u >= s0.maxAge && s1.u >= s1.maxAge) {
                 segments.remove(0);
+                totalLength -= s1.length;
                 s1.length = 0;
                 return true;
             }
@@ -327,6 +330,21 @@ class ContrailAdvanceHelperTest {
         @Override
         public float ssoptimizer$getSegmentDuration() {
             return 0f;
+        }
+
+        @Override
+        public float ssoptimizer$getWidth() {
+            return width;
+        }
+
+        @Override
+        public float ssoptimizer$getTotalLength() {
+            return totalLength;
+        }
+
+        @Override
+        public void ssoptimizer$setTotalLength(float totalLength) {
+            this.totalLength = totalLength;
         }
 
         @Override
@@ -399,6 +417,21 @@ class ContrailAdvanceHelperTest {
         @Override
         public float ssoptimizer$getAlphaMult() {
             return alphaMult;
+        }
+
+        @Override
+        public void ssoptimizer$setAlphaMult(float alphaMult) {
+            this.alphaMult = alphaMult;
+        }
+
+        @Override
+        public float ssoptimizer$getLength() {
+            return length;
+        }
+
+        @Override
+        public void ssoptimizer$setLength(float length) {
+            this.length = length;
         }
 
         @Override

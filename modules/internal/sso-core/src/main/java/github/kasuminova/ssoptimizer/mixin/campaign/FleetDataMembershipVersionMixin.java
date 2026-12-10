@@ -1,10 +1,12 @@
 package github.kasuminova.ssoptimizer.mixin.campaign;
 
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import com.fs.starfarer.campaign.fleet.CampaignFleet;
 import com.fs.starfarer.campaign.fleet.FleetData;
 import github.kasuminova.ssoptimizer.common.campaign.FleetMembershipVersionBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -13,6 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.FLEET_DATA_DOTTED, remap = false)
 public abstract class FleetDataMembershipVersionMixin implements FleetMembershipVersionBridge {
+    @Shadow
+    private CampaignFleet fleet;
+    @Shadow
+    private boolean needsSync;
+    @Shadow
+    private transient boolean forceNoSync;
+
     @Unique
     private transient int ssoptimizer$membershipVersion;
 
@@ -41,10 +50,20 @@ public abstract class FleetDataMembershipVersionMixin implements FleetMembership
             "clear(Z)V",
             "sort()V",
             "sort(Lcom/fs/starfarer/api/combat/ShipAPI$HullSize;)V",
-            "sortToMatchOrder(Ljava/util/List;)V",
-            "syncIfNeeded()V"
+            "sortToMatchOrder(Ljava/util/List;)V"
     }, at = @At("RETURN"), remap = false)
     private void ssoptimizer$bumpOnMemberMutation(final CallbackInfo ci) {
+        this.ssoptimizer$membershipVersion++;
+    }
+
+    @Inject(method = "syncIfNeeded()V", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$bumpOnActualSync(final CallbackInfo ci) {
+        if (!this.needsSync || this.forceNoSync) {
+            return;
+        }
+        if (this.fleet != null && this.fleet.getStats() == null) {
+            return;
+        }
         this.ssoptimizer$membershipVersion++;
     }
 

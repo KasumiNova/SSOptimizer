@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.campaign;
 
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.StatBonus;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
@@ -34,12 +35,6 @@ public abstract class CampaignFleetUpdateCountsMixin implements FleetCountsCache
 
     @Shadow
     public abstract boolean isPlayerFleet();
-
-    @Shadow
-    public abstract void setSensorProfile(Float value);
-
-    @Shadow
-    public abstract void setSensorStrength(Float value);
 
     @Unique
     private transient boolean ssoptimizer$countsCacheValid;
@@ -83,10 +78,11 @@ public abstract class CampaignFleetUpdateCountsMixin implements FleetCountsCache
                 && this.ssoptimizer$lastIsPlayerFleet == player) {
             final float profile = this.stats.getSensorProfileMod().computeEffective(this.ssoptimizer$cachedBaseProfile);
             final float strength = this.stats.getSensorStrengthMod().computeEffective(this.ssoptimizer$cachedBaseStrength);
+            final SectorEntityToken self = (SectorEntityToken) (Object) this;
             if (this.forceNoSensorProfileUpdate == null || !this.forceNoSensorProfileUpdate) {
-                this.setSensorProfile(profile);
+                self.setSensorProfile(profile);
             }
-            this.setSensorStrength(strength);
+            self.setSensorStrength(strength);
             ci.cancel();
             return;
         }

@@ -10,6 +10,12 @@ public interface RenderQueue {
     /** 线程安全。正常返回后由队列持有命令；抛出异常时仍由调用方持有。跨线程顺序由 FrameFence 协调。 */
     void submit(GlCommand command);
 
+    /** 线程安全。提交命令并返回本次入队时在目标帧内分配的精确提交序号。 */
+    default int submitAndGetSeq(GlCommand command) {
+        submit(command);
+        return currentFrame().commitSeq();
+    }
+
     void swapFrames();
 
     /** 上一帧失败时向主线程抛出 IllegalStateException，cause 为原始异常。 */

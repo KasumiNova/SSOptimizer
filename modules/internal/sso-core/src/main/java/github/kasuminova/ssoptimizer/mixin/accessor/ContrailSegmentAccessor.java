@@ -37,6 +37,15 @@ public interface ContrailSegmentAccessor {
     @Accessor(value = "alphaMult", remap = false)
     float ssoptimizer$getAlphaMult();
 
+    @Accessor(value = "alphaMult", remap = false)
+    void ssoptimizer$setAlphaMult(float alphaMult);
+
+    @Accessor(value = "length", remap = false)
+    float ssoptimizer$getLength();
+
+    @Accessor(value = "length", remap = false)
+    void ssoptimizer$setLength(float length);
+
     @Accessor(value = "texU", remap = false)
     float ssoptimizer$getU();
 

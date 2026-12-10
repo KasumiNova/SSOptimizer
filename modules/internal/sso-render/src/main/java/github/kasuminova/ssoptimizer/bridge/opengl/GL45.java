@@ -6,6 +6,7 @@ public final class GL45 {
     }
 
     public static void glBindTextureUnit(int p0, int p1) {
+        BridgeSupport.invalidateStateTex2d();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL45.glBindTextureUnit(p0, p1));
     }
 

@@ -5,10 +5,23 @@ import java.util.BitSet;
 
 public final class CampaignTrailPairs implements CampaignArrayMesh {
     private static final int STRIDE = 6;
-    private float[] points = new float[32 * STRIDE];
-    private int[] colors = new int[32];
+    private static final int MIN_CAPACITY = 32;
+    private static final int MAX_INITIAL_CAPACITY = 4096;
+
+    private float[] points;
+    private int[] colors;
     private final BitSet joins = new BitSet();
     private int pairs;
+
+    CampaignTrailPairs() {
+        this(MIN_CAPACITY);
+    }
+
+    CampaignTrailPairs(final int estimatedPairs) {
+        final int capacity = Math.max(MIN_CAPACITY, Math.min(MAX_INITIAL_CAPACITY, estimatedPairs));
+        this.points = new float[capacity * STRIDE];
+        this.colors = new int[capacity];
+    }
 
     int size() { return pairs; }
 

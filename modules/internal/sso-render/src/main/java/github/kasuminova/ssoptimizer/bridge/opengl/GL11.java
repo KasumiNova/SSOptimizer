@@ -41,23 +41,31 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void streamEnable(int cap) {
-        // 流内状态在录制点更新簿记，保证 getter 按命令流顺序读取。
-        BridgeSupport.simulatedState().onEnable(cap);
-        BridgeSupport.recordingContext().vertexStream.enable(cap);
+        // 流内状态在录制点更新簿记，保证 getter 与 shadow state 按命令流顺序一致。
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onEnable(cap);
+        ctx.stateDedup.invalidateCap(cap);
+        ctx.vertexStream.enable(cap);
     }
 
     public static void streamDisable(int cap) {
-        BridgeSupport.simulatedState().onDisable(cap);
-        BridgeSupport.recordingContext().vertexStream.disable(cap);
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onDisable(cap);
+        ctx.stateDedup.invalidateCap(cap);
+        ctx.vertexStream.disable(cap);
     }
 
     public static void streamBlendFunc(int src, int dst) {
-        BridgeSupport.recordingContext().vertexStream.blendFunc(src, dst);
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.stateDedup.invalidateBlend();
+        ctx.vertexStream.blendFunc(src, dst);
     }
 
     public static void streamBindTexture(int texture) {
-        BridgeSupport.simulatedState().onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
-        BridgeSupport.recordingContext().vertexStream.bindTexture(texture);
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
+        ctx.stateDedup.invalidateActiveTex2d();
+        ctx.vertexStream.bindTexture(texture);
     }
 
     public static void streamSpriteQuad(
@@ -143,6 +151,7 @@ public final class GL11 extends GL11Gen {
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onMatrixMode(mode);
         if (BridgeSupport.shouldStreamMatrixOps(ctx)) {
+            ctx.stateDedup.invalidateMatrixMode();
             ctx.vertexStream.matrixMode(mode);
             return;
         }
@@ -448,6 +457,7 @@ public final class GL11 extends GL11Gen {
 
     public static void glPopAttrib() {
         BridgeSupport.simulatedState().onPopAttrib();
+        BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glPopAttrib);
     }
 
@@ -703,6 +713,7 @@ public final class GL11 extends GL11Gen {
 
     public static void glDeleteTextures(int texture) {
         BridgeSupport.simulatedState().onDeleteTexture(texture);
+        BridgeSupport.onDeleteTexture(texture);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glDeleteTextures(texture));
     }
 
@@ -711,6 +722,7 @@ public final class GL11 extends GL11Gen {
         for (int i = textures.position(); i < textures.limit(); i++) {
             BridgeSupport.simulatedState().onDeleteTexture(textures.get(i));
         }
+        BridgeSupport.onDeleteTextures(textures);
         BridgeSupport.enqueueSnapshot(textures, snapshot ->
                 org.lwjgl.opengl.GL11.glDeleteTextures(snapshot.asIntBuffer()));
     }
@@ -954,6 +966,7 @@ public final class GL11 extends GL11Gen {
     /** 显示列表编译期间逐指令回放，防止列表引用复用的客户端数组。 */
     public static void glNewList(int list, int mode) {
         RecordingContext context = BridgeSupport.recordingContext();
+        context.stateDedup.invalidate();
         if (context.auxNative) {
             BridgeSupport.enqueue(context, () -> org.lwjgl.opengl.GL11.glNewList(list, mode));
             return;
@@ -968,6 +981,7 @@ public final class GL11 extends GL11Gen {
 
     public static void glEndList() {
         RecordingContext context = BridgeSupport.recordingContext();
+        context.stateDedup.invalidate();
         if (context.auxNative) {
             BridgeSupport.enqueue(context, org.lwjgl.opengl.GL11::glEndList);
             return;
@@ -980,7 +994,25 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallList(int list) {
+        BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glCallList(list));
+    }
+
+    public static void glCallLists(ByteBuffer lists) {
+        BridgeSupport.invalidateStateDedup();
+        BridgeSupport.enqueueSnapshot(lists, org.lwjgl.opengl.GL11::glCallLists);
+    }
+
+    public static void glCallLists(IntBuffer lists) {
+        BridgeSupport.invalidateStateDedup();
+        BridgeSupport.enqueueSnapshot(lists, snapshot ->
+                org.lwjgl.opengl.GL11.glCallLists(snapshot.asIntBuffer()));
+    }
+
+    public static void glCallLists(ShortBuffer lists) {
+        BridgeSupport.invalidateStateDedup();
+        BridgeSupport.enqueueSnapshot(lists, snapshot ->
+                org.lwjgl.opengl.GL11.glCallLists(snapshot.asShortBuffer()));
     }
 
     public static void glDeleteLists(int list, int range) {

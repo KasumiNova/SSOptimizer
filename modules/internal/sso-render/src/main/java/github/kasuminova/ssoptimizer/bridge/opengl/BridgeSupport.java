@@ -34,6 +34,9 @@ final class BridgeSupport {
     static volatile boolean stateDedupEnabled =
             Boolean.parseBoolean(System.getProperty("ssoptimizer.render.statededup", "true"));
 
+    static volatile boolean shadowStateDedupEnabled =
+            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.statededup.shadow", "true"));
+
     static volatile boolean deferredGlEndEnabled =
             Boolean.parseBoolean(System.getProperty("ssoptimizer.render.deferredGlEnd", "true"));
 
@@ -180,12 +183,69 @@ final class BridgeSupport {
 
     /** 帧边界重置去重缓存，状态命令不得跨帧去重。 */
     private static void refreshMainRecordingContext() {
+        RecordingContext ctx = RECORDING_CONTEXT.get();
+        ctx.dedupFrame = queue().currentFrame();
+        ctx.stateDedup.invalidate();
         if (RenderQueueImpl.isMainThread()) {
-            RecordingContext ctx = RECORDING_CONTEXT.get();
             mainRecordingContext = ctx;
-            ctx.dedupFrame = queue().currentFrame();
-            ctx.stateDedup.invalidate();
         }
+    }
+
+    static void invalidateStateDedup() {
+        recordingContext().stateDedup.invalidate();
+    }
+
+    static void enqueueActiveTexture(int textureEnum, GlCommand command) {
+        RecordingContext ctx = recordingContext();
+        if (!stateDedupEnabled || ctx.auxNative || ctx.isRecordingDisplayList()
+                || isCompilingDisplayList() || queue().isRenderThread()) {
+            ctx.stateDedup.invalidate();
+            enqueue(ctx, command);
+            return;
+        }
+        RenderFrame frame = currentDedupFrame(ctx);
+        int committedSeq = enqueueReturningSeq(ctx, command);
+        ctx.stateDedup.onActiveTexture(frame, committedSeq, textureEnum);
+    }
+
+    static void onDeleteTexture(int textureId) {
+        recordingContext().stateDedup.onDeleteTexture(textureId);
+    }
+
+    static void onDeleteTextures(IntBuffer textures) {
+        StateDedup dedup = recordingContext().stateDedup;
+        for (int i = textures.position(); i < textures.limit(); i++) {
+            dedup.onDeleteTexture(textures.get(i));
+        }
+    }
+
+    static void invalidateStateTex2d() {
+        recordingContext().stateDedup.invalidateTex2d();
+    }
+
+    static void invalidateStateCap(int cap) {
+        recordingContext().stateDedup.invalidateCap(cap);
+    }
+
+    static void invalidateStateBlend() {
+        recordingContext().stateDedup.invalidateBlend();
+    }
+
+    static void invalidateStateColorMask() {
+        recordingContext().stateDedup.invalidateColorMask();
+    }
+
+    static void invalidateStateMatrixMode() {
+        recordingContext().stateDedup.invalidateMatrixMode();
+    }
+
+    private static RenderFrame currentDedupFrame(RecordingContext ctx) {
+        RenderFrame frame = ctx.dedupFrame;
+        if (frame == null) {
+            frame = queue().currentFrame();
+            ctx.dedupFrame = frame;
+        }
+        return frame;
     }
 
     static void enqueue(GlCommand command) {
@@ -194,39 +254,50 @@ final class BridgeSupport {
 
     /** 命令须排在当前顶点流之后；aux 线程在自己的共享上下文执行。 */
     static void enqueue(RecordingContext ctx, GlCommand command) {
+        enqueueReturningSeq(ctx, command);
+    }
+
+    private static int enqueueReturningSeq(RecordingContext ctx, GlCommand command) {
         flushVertexStream(ctx);
         if (ctx.auxNative) {
             command.execute();
-            return;
+            return -1;
         }
         // 包装 MergedBatchCommand 会打断渲染线程的串合并判定
         if (GL_ERROR_PROBE_COMMAND && !(command instanceof MergedBatchCommand)) {
             command = new ProbeSiteCommand(command);
         }
-        queue().submit(command);
+        RenderFrame frame = currentDedupFrame(ctx);
+        int seqBefore = frame.commitSeq();
+        int committedSeq = queue().submitAndGetSeq(command);
+        ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+        return committedSeq;
     }
 
-    /** 仅跳过同一帧内相邻且参数相同的状态命令，任何状态改动插入都必须使去重失效。 */
+    /** 状态命令去重入队；编译显示列表、aux 原生线程与渲染线程直调禁止跳过。 */
     static void enqueueState(int type, int a, int b, int c, int d, GlCommand command) {
         RecordingContext ctx = recordingContext();
-        if (!stateDedupEnabled) {
-            enqueue(command);
+        if (!stateDedupEnabled || ctx.auxNative || ctx.isRecordingDisplayList()
+                || isCompilingDisplayList() || queue().isRenderThread()) {
+            ctx.stateDedup.invalidate();
+            enqueue(ctx, command);
             return;
         }
-        RenderFrame frame = ctx.dedupFrame;
-        if (frame == null) {
-            frame = queue().currentFrame();
-        }
+        RenderFrame frame = currentDedupFrame(ctx);
         StateDedup dedup = ctx.stateDedup;
-        // 挂起顶点流会改变真实状态但不推进 commitSeq，必须使相邻性缓存失效
+        // 挂起顶点流含状态操作时：shadow 模式下流内非矩阵状态已在录制点失效，挂起矩阵仅打断相邻性。
         if (ctx.vertexStream.hasPendingStateOps()) {
-            dedup.invalidate();
+            if (shadowStateDedupEnabled) {
+                dedup.breakAdjacency();
+            } else {
+                dedup.invalidate();
+            }
         }
-        if (dedup.shouldSkip(frame, type, a, b, c, d)) {
+        if (dedup.shouldSkip(frame, type, a, b, c, d, shadowStateDedupEnabled)) {
             return;
         }
-        enqueue(command);
-        dedup.record(frame, type, a, b, c, d);
+        int committedSeq = enqueueReturningSeq(ctx, command);
+        dedup.record(frame, committedSeq, type, a, b, c, d);
     }
 
     static RecordingContext recordingContext() {
@@ -285,7 +356,10 @@ final class BridgeSupport {
         }
         VertexBatchCommand batch = vertexBatches.acquire();
         batch.setData(data, length, startsOpen || endsOpen, ctx.returnedVertexBuffers);
-        queue().submit(batch);
+        RenderFrame frame = currentDedupFrame(ctx);
+        int seqBefore = frame.commitSeq();
+        int committedSeq = queue().submitAndGetSeq(batch);
+        ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
     }
 
     /** 非渲染线程先落帧并提交当前帧，保证 getter 读取此前全部命令执行后的状态。 */
@@ -545,6 +619,7 @@ final class BridgeSupport {
     static void onContextRecreated() {
         simulatedState().onContextRecreated();
         final RecordingContext ctx = recordingContext();
+        ctx.stateDedup.invalidate();
         ctx.framebufferBinding[0] = 0;
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
         bufferIdStash = new ConcurrentLinkedQueue<>();
@@ -716,7 +791,7 @@ final class BridgeSupport {
         return vertexStreamBuffers;
     }
 
-    /** inbox 中的缓冲仍计为在途借出，只有进入全局池时才递减 inFlight。 */
+    /** inbox 中的缓冲仍计入已借出数量，只有归还到全局池时才递减 inFlight。 */
     static void releaseVertexStreamBuffer(byte[] data,
                                           org.jctools.queues.SpscArrayQueue<byte[]> returnTo) {
         if (returnTo == null || !returnTo.offer(data)) {

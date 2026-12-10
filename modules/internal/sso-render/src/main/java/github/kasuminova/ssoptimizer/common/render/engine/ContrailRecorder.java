@@ -7,6 +7,7 @@ import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
 import java.util.List;
+import java.util.RandomAccess;
 import java.util.function.Consumer;
 
 final class ContrailRecorder implements AutoCloseable {
@@ -29,24 +30,43 @@ final class ContrailRecorder implements AutoCloseable {
         int argb = (color.getAlpha() << 24) | (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
         float duration = group.ssoptimizer$getSegmentDuration();
         Vector2f tail = group.ssoptimizer$getTail();
-        int remaining = segments.size();
-        ContrailBatch batch = startGroup(argb, duration, remaining, tail != null);
+        int size = segments.size();
+        int remaining = size;
+        boolean hasTail = tail != null;
+        ContrailBatch batch = startGroup(argb, duration, remaining, hasTail);
         ContrailSegmentAccessor last = null;
-        for (Object value : segments) {
-            ContrailSegmentAccessor segment = (ContrailSegmentAccessor) value;
-            Vector2f pos = segment.ssoptimizer$getPosition();
-            Vector2f normal = segment.ssoptimizer$getNormal();
-            if (pos != null && normal != null) {
-                if (batch.full()) {
-                    batch = startGroup(argb, duration, remaining, tail != null);
+        if (segments instanceof RandomAccess) {
+            for (int i = 0; i < size; i++) {
+                ContrailSegmentAccessor segment = (ContrailSegmentAccessor) segments.get(i);
+                Vector2f pos = segment.ssoptimizer$getPosition();
+                Vector2f normal = segment.ssoptimizer$getNormal();
+                if (pos != null && normal != null) {
+                    if (batch.full()) {
+                        batch = startGroup(argb, duration, remaining, hasTail);
+                    }
+                    batch.segment(pos.x, pos.y, normal.x, normal.y, segment.ssoptimizer$getWidth(),
+                            segment.ssoptimizer$getU(), segment.ssoptimizer$getProgress(), segment.ssoptimizer$getAlphaMult());
+                    last = segment;
                 }
-                batch.segment(pos.x, pos.y, normal.x, normal.y, segment.ssoptimizer$getWidth(),
-                        segment.ssoptimizer$getU(), segment.ssoptimizer$getProgress(), segment.ssoptimizer$getAlphaMult());
-                last = segment;
+                remaining--;
             }
-            remaining--;
+        } else {
+            for (Object value : segments) {
+                ContrailSegmentAccessor segment = (ContrailSegmentAccessor) value;
+                Vector2f pos = segment.ssoptimizer$getPosition();
+                Vector2f normal = segment.ssoptimizer$getNormal();
+                if (pos != null && normal != null) {
+                    if (batch.full()) {
+                        batch = startGroup(argb, duration, remaining, hasTail);
+                    }
+                    batch.segment(pos.x, pos.y, normal.x, normal.y, segment.ssoptimizer$getWidth(),
+                            segment.ssoptimizer$getU(), segment.ssoptimizer$getProgress(), segment.ssoptimizer$getAlphaMult());
+                    last = segment;
+                }
+                remaining--;
+            }
         }
-        if (tail != null && last != null) {
+        if (hasTail && last != null) {
             if (batch.full()) {
                 batch = startGroup(argb, duration, 0, true);
             }

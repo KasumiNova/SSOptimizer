@@ -16,7 +16,27 @@ public final class CampaignContrailFrame {
     public static final int CONTRAIL_FAR_ADVANCE_STRIDE = Math.max(
             1, Integer.getInteger("ssoptimizer.render.contrail.lod.far.stride", 4));
 
+    public static final int FLEET_VIEW_FAR_ADVANCE_STRIDE = Math.max(
+            1, Integer.getInteger("ssoptimizer.render.fleetview.lod.far.stride", CONTRAIL_FAR_ADVANCE_STRIDE));
+
+    public static final float CONTRAIL_ZOOM_SEG_PX =
+            Float.parseFloat(System.getProperty("ssoptimizer.render.contrail.lod.zoom.segpx", "2.5"));
+
     private CampaignContrailFrame() {
+    }
+
+    public static float effectiveMinSegLength(final float baseMinSeg, final float viewMult) {
+        return effectiveMinSegLength(baseMinSeg, viewMult, CONTRAIL_ZOOM_SEG_PX);
+    }
+
+    public static float effectiveMinSegLength(final float baseMinSeg,
+                                              final float viewMult,
+                                              final float zoomSegPx) {
+        if (zoomSegPx <= 0.0f || !(viewMult > 0.0f)) {
+            return baseMinSeg;
+        }
+        final float adaptive = viewMult * zoomSegPx;
+        return adaptive > baseMinSeg ? adaptive : baseMinSeg;
     }
 
     public static boolean isNearViewportForContrails(final Vector2f fleetLocation,
@@ -59,6 +79,10 @@ public final class CampaignContrailFrame {
         private float pendingDt;
         private int skippedFrames;
 
+        public boolean hasPending() {
+            return skippedFrames > 0 || pendingDt != 0.0f;
+        }
+
         public void reset() {
             pendingDt = 0.0f;
             skippedFrames = 0;
@@ -94,7 +118,7 @@ public final class CampaignContrailFrame {
         if (!hasActiveContrails(contrails)) {
             return;
         }
-        if (CONTRAIL_LOD_ENABLED && !viewport.isNearViewport(fleetLocation, CONTRAIL_LOD_MARGIN)) {
+        if (!isNearViewportForContrails(fleetLocation, viewport)) {
             return;
         }
         contrails.render(alphaMult);

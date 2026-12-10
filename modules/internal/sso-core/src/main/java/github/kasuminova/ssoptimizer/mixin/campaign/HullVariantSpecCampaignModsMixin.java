@@ -30,6 +30,10 @@ public abstract class HullVariantSpecCampaignModsMixin implements HullVariantCam
     private transient int ssoptimizer$cachedHullModSize = -1;
     @Unique
     private transient boolean ssoptimizer$campaignAdvanceDirty = true;
+    @Unique
+    private transient int ssoptimizer$cachedDModCount = -1;
+    @Unique
+    private transient int ssoptimizer$cachedDModHullModSize = -1;
 
     @Override
     public List<HullModSpec> ssoptimizer$getCampaignAdvanceMods() {
@@ -65,10 +69,38 @@ public abstract class HullVariantSpecCampaignModsMixin implements HullVariantCam
     }
 
     @Override
+    public int ssoptimizer$getDModCount() {
+        final LinkedHashSet<String> mods = this.hullMods;
+        if (mods == null || mods.isEmpty()) {
+            this.ssoptimizer$cachedDModCount = 0;
+            this.ssoptimizer$cachedDModHullModSize = 0;
+            return 0;
+        }
+        final int currentSize = mods.size();
+        if (this.ssoptimizer$cachedDModCount >= 0
+                && this.ssoptimizer$cachedDModHullModSize == currentSize) {
+            return this.ssoptimizer$cachedDModCount;
+        }
+
+        int count = 0;
+        for (final String modId : mods) {
+            final HullModSpec spec = SpecStore.getSpec(HullModSpec.class, modId);
+            if (spec != null && spec.hasTag("dmod")) {
+                count++;
+            }
+        }
+        this.ssoptimizer$cachedDModCount = count;
+        this.ssoptimizer$cachedDModHullModSize = currentSize;
+        return count;
+    }
+
+    @Override
     public void ssoptimizer$invalidateCampaignAdvanceMods() {
         this.ssoptimizer$campaignAdvanceMods = null;
         this.ssoptimizer$cachedHullModSize = -1;
         this.ssoptimizer$campaignAdvanceDirty = true;
+        this.ssoptimizer$cachedDModCount = -1;
+        this.ssoptimizer$cachedDModHullModSize = -1;
     }
 
     @Inject(method = {

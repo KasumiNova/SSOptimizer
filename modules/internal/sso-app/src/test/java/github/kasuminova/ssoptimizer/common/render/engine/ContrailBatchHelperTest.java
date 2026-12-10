@@ -276,6 +276,20 @@ class ContrailBatchHelperTest {
         }
 
         @Override
+        public float ssoptimizer$getWidth() {
+            return 0f;
+        }
+
+        @Override
+        public float ssoptimizer$getTotalLength() {
+            return 0f;
+        }
+
+        @Override
+        public void ssoptimizer$setTotalLength(float totalLength) {
+        }
+
+        @Override
         public Object ssoptimizer$getKey() {
             return key;
         }
@@ -345,6 +359,20 @@ class ContrailBatchHelperTest {
         @Override
         public float ssoptimizer$getAlphaMult() {
             return alphaMult;
+        }
+
+        @Override
+        public void ssoptimizer$setAlphaMult(float alphaMult) {
+            this.alphaMult = alphaMult;
+        }
+
+        @Override
+        public float ssoptimizer$getLength() {
+            return 0f;
+        }
+
+        @Override
+        public void ssoptimizer$setLength(float length) {
         }
 
         @Override

@@ -18,6 +18,9 @@ public interface EngineGlowSlotAccessor {
     @Accessor(value = "width", remap = false)
     float ssoptimizer$getWidth();
 
+    @Accessor(value = "weight", remap = false)
+    float ssoptimizer$getWeight();
+
     @Accessor(value = "offset", remap = false)
     Vector2f ssoptimizer$getOffset();
 }

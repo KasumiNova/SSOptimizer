@@ -295,6 +295,86 @@ class CampaignEngineGlowRenderHelperTest {
         assertEquals(expected, actual);
     }
 
+    @Test
+    void fleetBatchTransformMatchesShipMatrixRotationAndTranslation() {
+        Random random = new Random(0xBA7C_4E1L);
+        for (int trial = 0; trial < 200; trial++) {
+            FakeSlot slot = randomSlot(random);
+            float shipX = random.nextFloat() * 400f - 200f;
+            float shipY = random.nextFloat() * 400f - 200f;
+            float facing = random.nextFloat() * 720f - 360f;
+            double rad = Math.toRadians(facing);
+            float cos = (float) Math.cos(rad);
+            float sin = (float) Math.sin(rad);
+
+            Color color = new Color(random.nextInt(256), random.nextInt(256),
+                    random.nextInt(256), random.nextInt(256));
+            float alphaMult = random.nextFloat();
+            float fullBrightness = random.nextFloat();
+            float lengthScale = 0.5f + random.nextFloat() * 2f;
+            float widthMult = 0.5f + random.nextFloat() * 2f;
+            float heightMult = 0.5f + random.nextFloat() * 2f;
+
+            // 先用单船局部参考编码，再对每个顶点做 T(shipX, shipY) * R(facing) 变换。
+            List<RecordedVertex> localGlow = new ArrayList<>();
+            referenceEncode(List.of(slot), color, alphaMult, fullBrightness, lengthScale,
+                    widthMult, heightMult, localGlow);
+
+            float effWidthMult = widthMult > 1.0f ? 1.0f + (widthMult - 1.0f) * fullBrightness : widthMult;
+            CampaignEngineGlowRenderHelper.GlowGeometryCache cache =
+                    new CampaignEngineGlowRenderHelper.GlowGeometryCache(1);
+            CampaignEngineGlowRenderHelper.GlowSlot gs = cache.capture(
+                    0, slot, effWidthMult, lengthScale, heightMult, fullBrightness);
+            int rgb = (color.getRed() & 255) << 24 | (color.getGreen() & 255) << 16 | (color.getBlue() & 255) << 8;
+            int zero = rgb | ((byte) (color.getAlpha() * 0.0f) & 255);
+            int full = rgb | ((byte) (color.getAlpha() * alphaMult) & 255);
+
+            actual.clear();
+            sample(CampaignEngineGlowBatcher.createTransformedGlowMesh(
+                    gs.x(), gs.y(), gs.dirX(), gs.dirY(), gs.halfWidth(), gs.length(),
+                    shipX, shipY, facing, zero, full));
+            assertEquals(localGlow.size(), actual.size());
+            for (int i = 0; i < localGlow.size(); i++) {
+                RecordedVertex lv = localGlow.get(i);
+                RecordedVertex av = actual.get(i);
+                float expX = shipX + lv.x() * cos - lv.y() * sin;
+                float expY = shipY + lv.x() * sin + lv.y() * cos;
+                assertEquals(expX, av.x(), 1e-3f, "glow trial " + trial + " v" + i + " x");
+                assertEquals(expY, av.y(), 1e-3f, "glow trial " + trial + " v" + i + " y");
+                assertEquals(lv.u(), av.u(), 0.0f);
+                assertEquals(lv.v(), av.v(), 0.0f);
+                assertEquals(lv.r(), av.r());
+                assertEquals(lv.g(), av.g());
+                assertEquals(lv.b(), av.b());
+                assertEquals(lv.a(), av.a());
+            }
+
+            float sizeScale = 0.5f + random.nextFloat();
+            float glowSizeMult = 0.5f + random.nextFloat();
+            List<RecordedVertex> localHit = new ArrayList<>();
+            referenceHitGlow(List.of(slot), sizeScale, glowSizeMult, alphaMult,
+                    0.1f, 0.2f, 0.3f, 0.4f, color, localHit);
+            int hitRgba = rgb | ((byte) (int) (color.getAlpha() * alphaMult) & 255);
+
+            actual.clear();
+            sample(CampaignEngineGlowBatcher.createTransformedHitMesh(
+                    slot.offset.x, slot.offset.y, slot.glowSize * sizeScale * glowSizeMult,
+                    0, 0, shipX, shipY, facing, 0.1f, 0.2f, 0.4f, 0.6f, hitRgba));
+            assertEquals(localHit.size(), actual.size());
+            for (int i = 0; i < localHit.size(); i++) {
+                RecordedVertex lv = localHit.get(i);
+                RecordedVertex av = actual.get(i);
+                float expX = shipX + lv.x() * cos - lv.y() * sin;
+                float expY = shipY + lv.x() * sin + lv.y() * cos;
+                assertEquals(expX, av.x(), 1e-3f, "hit trial " + trial + " v" + i + " x");
+                assertEquals(expY, av.y(), 1e-3f, "hit trial " + trial + " v" + i + " y");
+                assertEquals(lv.u(), av.u(), 1e-6f);
+                assertEquals(lv.v(), av.v(), 1e-6f);
+                assertEquals(lv.a(), av.a());
+            }
+        }
+    }
+
     private static void referenceEncode(final List<FakeSlot> slots,
                                         final Color var7,
                                         final float var3,
@@ -398,6 +478,11 @@ class CampaignEngineGlowRenderHelperTest {
         @Override
         public float ssoptimizer$getWidth() {
             return width;
+        }
+
+        @Override
+        public float ssoptimizer$getWeight() {
+            return 1.0f;
         }
 
         @Override

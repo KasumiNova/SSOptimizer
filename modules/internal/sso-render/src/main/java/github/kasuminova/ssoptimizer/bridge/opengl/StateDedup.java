@@ -1,10 +1,19 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 
-/** 仅跳过同一录制帧内与上一条完全相邻且参数相同的状态命令；实例按生产者线程隔离。 */
+/**
+ * 录制侧状态去重器；实例按生产者线程隔离。
+ * 开启 shadow-state 模式时追踪核心 GL 状态并在无冲突/无外部插队时跨命令去重；
+ * 关闭时回退为单槽相邻去重。
+ */
 final class StateDedup {
     private static final int UNKNOWN = -1;
+    private static final int MAX_TRACKED_TEX_UNITS = 8;
+    private static final int UNIT_UNKNOWN_STABLE = -1;
+    private static final int UNIT_OUT_OF_RANGE = -2;
 
     static final int TYPE_BIND_TEXTURE = 0;
     static final int TYPE_ENABLE = 1;
@@ -32,31 +41,325 @@ final class StateDedup {
     static final int TYPE_MATRIX_MODE = 23;
     static final int TYPE_CLEAR_DEPTH = 24;
     static final int TYPE_DEPTH_RANGE = 25;
+    static final int TYPE_BLEND_FUNC_SEPARATE = 26;
 
     private int lastType = UNKNOWN;
     private int lastA;
     private int lastB;
     private int lastC;
     private int lastD;
-    private int lastCommitSeq;
+    private int lastAdjacentCommitSeq;
+
+    private RenderFrame trackedFrame;
+    private int expectedCommitSeq;
+
+    private int capKnownMask;
+    private int capEnabledMask;
+
+    private boolean blendKnown;
+    private int blendSrcRgb;
+    private int blendDstRgb;
+    private int blendSrcAlpha;
+    private int blendDstAlpha;
+
+    private int activeTexUnit = UNIT_UNKNOWN_STABLE;
+    private int tex2dKnownMask;
+    private final int[] boundTex2d = new int[MAX_TRACKED_TEX_UNITS];
+    private boolean unknownUnitTex2dKnown;
+    private int unknownUnitTex2d;
+
+    private boolean colorMaskKnown;
+    private int colorMaskBits;
+    private boolean depthMaskKnown;
+    private boolean depthMaskValue;
+    private boolean matrixModeKnown;
+    private int matrixModeValue;
 
     boolean shouldSkip(RenderFrame frame, int type, int a, int b, int c, int d) {
+        return shouldSkip(frame, type, a, b, c, d, BridgeSupport.shadowStateDedupEnabled);
+    }
+
+    boolean shouldSkip(RenderFrame frame, int type, int a, int b, int c, int d, boolean shadowEnabled) {
+        int commitSeq = frame.commitSeq();
+        if (trackedFrame != frame || commitSeq != expectedCommitSeq) {
+            invalidate();
+            return false;
+        }
+        if (shadowEnabled) {
+            switch (type) {
+                case TYPE_ENABLE -> {
+                    int bit = capBit(a);
+                    if (bit != 0) {
+                        return (capKnownMask & bit) != 0 && (capEnabledMask & bit) != 0;
+                    }
+                }
+                case TYPE_DISABLE -> {
+                    int bit = capBit(a);
+                    if (bit != 0) {
+                        return (capKnownMask & bit) != 0 && (capEnabledMask & bit) == 0;
+                    }
+                }
+                case TYPE_BLEND_FUNC -> {
+                    return blendKnown
+                            && blendSrcRgb == a
+                            && blendDstRgb == b
+                            && blendSrcAlpha == a
+                            && blendDstAlpha == b;
+                }
+                case TYPE_BLEND_FUNC_SEPARATE -> {
+                    return blendKnown
+                            && blendSrcRgb == a
+                            && blendDstRgb == b
+                            && blendSrcAlpha == c
+                            && blendDstAlpha == d;
+                }
+                case TYPE_BIND_TEXTURE -> {
+                    if (a == GL11.GL_TEXTURE_2D) {
+                        if (activeTexUnit >= 0) {
+                            int bit = 1 << activeTexUnit;
+                            return (tex2dKnownMask & bit) != 0 && boundTex2d[activeTexUnit] == b;
+                        }
+                        if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+                            return unknownUnitTex2dKnown && unknownUnitTex2d == b;
+                        }
+                    }
+                }
+                case TYPE_COLOR_MASK -> {
+                    int bits = packColorMask(a, b, c, d);
+                    return colorMaskKnown && colorMaskBits == bits;
+                }
+                case TYPE_DEPTH_MASK -> {
+                    return depthMaskKnown && depthMaskValue == (a != 0);
+                }
+                case TYPE_MATRIX_MODE -> {
+                    return matrixModeKnown && matrixModeValue == a;
+                }
+                default -> {
+                    // 未纳入 shadow-state 的命令走下方相邻去重。
+                }
+            }
+        }
         if (lastType != type || lastA != a || lastB != b || lastC != c || lastD != d) {
             return false;
         }
-        return frame.commitSeq() == lastCommitSeq;
+        return commitSeq == lastAdjacentCommitSeq;
     }
 
     void record(RenderFrame frame, int type, int a, int b, int c, int d) {
+        record(frame, frame.commitSeq(), type, a, b, c, d);
+    }
+
+    void record(RenderFrame frame, int committedSeq, int type, int a, int b, int c, int d) {
+        if (trackedFrame != frame) {
+            invalidate();
+            trackedFrame = frame;
+        }
         lastType = type;
         lastA = a;
         lastB = b;
         lastC = c;
         lastD = d;
-        lastCommitSeq = frame.commitSeq();
+        lastAdjacentCommitSeq = committedSeq;
+        expectedCommitSeq = committedSeq;
+
+        switch (type) {
+            case TYPE_ENABLE -> {
+                int bit = capBit(a);
+                if (bit != 0) {
+                    capKnownMask |= bit;
+                    capEnabledMask |= bit;
+                }
+            }
+            case TYPE_DISABLE -> {
+                int bit = capBit(a);
+                if (bit != 0) {
+                    capKnownMask |= bit;
+                    capEnabledMask &= ~bit;
+                }
+            }
+            case TYPE_BLEND_FUNC -> {
+                blendKnown = true;
+                blendSrcRgb = a;
+                blendDstRgb = b;
+                blendSrcAlpha = a;
+                blendDstAlpha = b;
+            }
+            case TYPE_BLEND_FUNC_SEPARATE -> {
+                blendKnown = true;
+                blendSrcRgb = a;
+                blendDstRgb = b;
+                blendSrcAlpha = c;
+                blendDstAlpha = d;
+            }
+            case TYPE_BIND_TEXTURE -> {
+                if (a == GL11.GL_TEXTURE_2D) {
+                    if (activeTexUnit >= 0) {
+                        boundTex2d[activeTexUnit] = b;
+                        tex2dKnownMask |= (1 << activeTexUnit);
+                    } else if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+                        unknownUnitTex2d = b;
+                        unknownUnitTex2dKnown = true;
+                    }
+                }
+            }
+            case TYPE_COLOR_MASK -> {
+                colorMaskKnown = true;
+                colorMaskBits = packColorMask(a, b, c, d);
+            }
+            case TYPE_DEPTH_MASK -> {
+                depthMaskKnown = true;
+                depthMaskValue = (a != 0);
+            }
+            case TYPE_MATRIX_MODE -> {
+                matrixModeKnown = true;
+                matrixModeValue = a;
+            }
+            default -> {
+                // 仅由单槽相邻缓存记录。
+            }
+        }
+    }
+
+    /**
+     * 主线程提交非冲突命令后同步帧提交序号；若提交前后检测到换帧或 aux 线程插队则全量失效。
+     */
+    void onMainCommandSubmitted(RenderFrame frame, int seqBefore, int seqAfter) {
+        if (trackedFrame == null) {
+            return;
+        }
+        if (trackedFrame != frame || seqBefore != expectedCommitSeq || seqAfter != seqBefore + 1) {
+            invalidate();
+            return;
+        }
+        expectedCommitSeq = seqAfter;
+        lastType = UNKNOWN;
+    }
+
+    void onActiveTexture(RenderFrame frame, int committedSeq, int textureEnum) {
+        if (trackedFrame != frame) {
+            invalidate();
+            trackedFrame = frame;
+            expectedCommitSeq = committedSeq;
+        } else {
+            expectedCommitSeq = committedSeq;
+        }
+        onActiveTexture(textureEnum);
+    }
+
+    void onActiveTexture(int textureEnum) {
+        int unit = textureEnum - GL13.GL_TEXTURE0;
+        if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+            if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+                unknownUnitTex2dKnown = false;
+                tex2dKnownMask = 0;
+            }
+            activeTexUnit = unit;
+        } else {
+            unknownUnitTex2dKnown = false;
+            activeTexUnit = UNIT_OUT_OF_RANGE;
+        }
+        lastType = UNKNOWN;
+    }
+
+    void onDeleteTexture(int textureId) {
+        if (textureId == 0) {
+            return;
+        }
+        if (unknownUnitTex2dKnown && unknownUnitTex2d == textureId) {
+            unknownUnitTex2dKnown = false;
+        }
+        int mask = tex2dKnownMask;
+        if (mask != 0) {
+            for (int i = 0; i < MAX_TRACKED_TEX_UNITS; i++) {
+                int bit = 1 << i;
+                if ((mask & bit) != 0 && boundTex2d[i] == textureId) {
+                    tex2dKnownMask &= ~bit;
+                }
+            }
+        }
+        if (lastType == TYPE_BIND_TEXTURE && lastB == textureId) {
+            lastType = UNKNOWN;
+        }
+    }
+
+    void invalidateTex2d() {
+        tex2dKnownMask = 0;
+        unknownUnitTex2dKnown = false;
+        if (lastType == TYPE_BIND_TEXTURE) {
+            lastType = UNKNOWN;
+        }
+    }
+
+    void invalidateActiveTex2d() {
+        if (activeTexUnit >= 0) {
+            tex2dKnownMask &= ~(1 << activeTexUnit);
+        } else {
+            unknownUnitTex2dKnown = false;
+        }
+        lastType = UNKNOWN;
+    }
+
+    void invalidateCap(int cap) {
+        int bit = capBit(cap);
+        if (bit != 0) {
+            capKnownMask &= ~bit;
+        }
+        lastType = UNKNOWN;
+    }
+
+    void invalidateBlend() {
+        blendKnown = false;
+        lastType = UNKNOWN;
+    }
+
+    void invalidateColorMask() {
+        colorMaskKnown = false;
+        lastType = UNKNOWN;
+    }
+
+    void invalidateMatrixMode() {
+        matrixModeKnown = false;
+        lastType = UNKNOWN;
+    }
+
+    void breakAdjacency() {
+        lastType = UNKNOWN;
     }
 
     void invalidate() {
         lastType = UNKNOWN;
+        trackedFrame = null;
+        expectedCommitSeq = 0;
+        capKnownMask = 0;
+        capEnabledMask = 0;
+        blendKnown = false;
+        activeTexUnit = UNIT_UNKNOWN_STABLE;
+        tex2dKnownMask = 0;
+        unknownUnitTex2dKnown = false;
+        colorMaskKnown = false;
+        depthMaskKnown = false;
+        matrixModeKnown = false;
+    }
+
+    private static int capBit(int cap) {
+        return switch (cap) {
+            case GL11.GL_BLEND -> 1 << 0;
+            case GL11.GL_TEXTURE_2D -> 1 << 1;
+            case GL11.GL_DEPTH_TEST -> 1 << 2;
+            case GL11.GL_ALPHA_TEST -> 1 << 3;
+            case GL11.GL_SCISSOR_TEST -> 1 << 4;
+            case GL11.GL_CULL_FACE -> 1 << 5;
+            case GL11.GL_STENCIL_TEST -> 1 << 6;
+            case GL11.GL_LIGHTING -> 1 << 7;
+            case GL11.GL_LINE_SMOOTH -> 1 << 8;
+            default -> 0;
+        };
+    }
+
+    private static int packColorMask(int r, int g, int b, int a) {
+        return (r != 0 ? 1 : 0)
+                | (g != 0 ? 2 : 0)
+                | (b != 0 ? 4 : 0)
+                | (a != 0 ? 8 : 0);
     }
 }

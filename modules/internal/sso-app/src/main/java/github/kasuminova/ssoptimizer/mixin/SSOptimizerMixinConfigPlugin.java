@@ -47,7 +47,16 @@ public final class SSOptimizerMixinConfigPlugin implements IMixinConfigPlugin {
             Map.entry(".render.CampaignFleetMemberViewContrailLodMixin", "contrailadvanceopt"),
             Map.entry(".campaign.CharacterStatsEffectsCacheMixin", "characterstatscache"),
             Map.entry(".campaign.CampaignFleetUpdateCountsMixin", "fleetupdatecounts"),
-            Map.entry(".campaign.FleetDataMembershipVersionMixin", "fleetupdatecounts"));
+            Map.entry(".campaign.FleetDataMembershipVersionMixin", "fleetupdatecounts"),
+            Map.entry(".campaign.DModManagerCacheMixin", "dmodcountcache"),
+            Map.entry(".campaign.CampaignEngineFrameMixin", "tacticalaicache"),
+            Map.entry(".campaign.CampaignFleetStrengthCacheMixin", "tacticalaicache"),
+            Map.entry(".campaign.TacticalModuleStrengthCacheMixin", "tacticalaicache"),
+            Map.entry(".campaign.TacticalModuleRangeCullMixin", "tacticalairangecull"),
+            Map.entry(".campaign.HullVariantSpecWeaponRenderCacheMixin", "fleetviewrenderopt"),
+            Map.entry(".render.CampaignFleetViewRenderOptMixin", "fleetviewrenderopt"),
+            Map.entry(".render.CampaignFleetMemberViewRenderOptMixin", "fleetviewrenderopt"),
+            Map.entry(".render.DynamicParticleGroupMixin", "particlegroupopt"));
 
     @Override
     public void onLoad(final String mixinPackage) {

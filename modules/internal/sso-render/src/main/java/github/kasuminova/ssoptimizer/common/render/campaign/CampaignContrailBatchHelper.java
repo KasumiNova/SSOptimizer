@@ -22,6 +22,8 @@ public final class CampaignContrailBatchHelper {
     private static final int   GL_ONE                 = 1;
     private static final int   GL_ONE_MINUS_SRC_ALPHA = 771;
     private static final float FULL_BRIGHTNESS_LENGTH = 50.0f;
+    private static final float FULL_BRIGHTNESS_LENGTH_SQ = FULL_BRIGHTNESS_LENGTH * FULL_BRIGHTNESS_LENGTH;
+    private static final int   MAX_ESTIMATED_PAIRS    = 4096;
 
     private static final ThreadLocal<DirectPairs> DIRECT = ThreadLocal.withInitial(DirectPairs::new);
     private static final ThreadLocal<QueuedPairs> QUEUED = ThreadLocal.withInitial(QueuedPairs::new);
@@ -39,7 +41,7 @@ public final class CampaignContrailBatchHelper {
         Pairs output;
         if (GlDispatch.canSubmitOwnedDraw()) {
             QueuedPairs queued = QUEUED.get();
-            queued.reset();
+            queued.reset(estimatePairCount(contrails));
             output = queued;
         } else {
             DirectPairs direct = DIRECT.get();
@@ -142,7 +144,7 @@ public final class CampaignContrailBatchHelper {
             }
             brightness *= alphaMult;
 
-            if (next != null) {
+            if (!point.fadeOut && next != null) {
                 float aMinX = 0.0f;
                 float aMinY = 0.0f;
                 float aMaxX = 0.0f;
@@ -217,12 +219,19 @@ public final class CampaignContrailBatchHelper {
             if (fadeSource != null) {
                 float dx = point.point.x - fadeSource.point.x;
                 float dy = point.point.y - fadeSource.point.y;
-                float dist = (float) Math.sqrt(dx * dx + dy * dy);
-                float fadeRatio = 1.0f;
-                if (fadeSource.origMax > 0.0f) {
-                    fadeRatio = 1.0f - fadeSource.maxBrightness / fadeSource.origMax;
+                float distSq = dx * dx + dy * dy;
+                float mult;
+                if (distSq >= FULL_BRIGHTNESS_LENGTH_SQ
+                        && (fadeSource.origMax <= 0.0f || fadeSource.maxBrightness <= fadeSource.origMax)) {
+                    mult = 1.0f;
+                } else {
+                    float dist = (float) Math.sqrt(distSq);
+                    float fadeRatio = 1.0f;
+                    if (fadeSource.origMax > 0.0f) {
+                        fadeRatio = 1.0f - fadeSource.maxBrightness / fadeSource.origMax;
+                    }
+                    mult = 1.0f - fadeRatio + fadeRatio * Math.min(1.0f, dist / FULL_BRIGHTNESS_LENGTH);
                 }
-                float mult = 1.0f - fadeRatio + fadeRatio * Math.min(1.0f, dist / FULL_BRIGHTNESS_LENGTH);
                 if (mult > point.lastProximityMult) {
                     mult = point.lastProximityMult;
                 }
@@ -312,20 +321,36 @@ public final class CampaignContrailBatchHelper {
         void restoreCurrentColor();
     }
 
+    private static int estimatePairCount(final Map<Object, ContrailEngineV2.Contrail> contrails) {
+        int total = 0;
+        for (final ContrailEngineV2.Contrail contrail : contrails.values()) {
+            final int size = contrail.points.size();
+            if (size > 1) {
+                total += size + (contrail.lastPoint != null ? 2 : 1);
+                if (total >= MAX_ESTIMATED_PAIRS) {
+                    return MAX_ESTIMATED_PAIRS;
+                }
+            }
+        }
+        return total;
+    }
+
     private static final class QueuedPairs implements Pairs {
         private CampaignTrailPairs pending;
+        private int estimatedPairs;
         private boolean hasColor;
         private int lastColor;
 
-        void reset() {
+        void reset(final int estimatedPairs) {
             pending = null;
+            this.estimatedPairs = estimatedPairs;
             hasColor = false;
             lastColor = 0;
         }
 
         public void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
             if (pending != null && pending.size() == MAX_VERTICES / 2) flush();
-            if (pending == null) pending = new CampaignTrailPairs();
+            if (pending == null) pending = new CampaignTrailPairs(estimatedPairs);
             lastColor = r << 24 | g << 16 | b << 8 | a & 255;
             hasColor = true;
             pending.add(x, y, nx, ny, halfWidth, u, lastColor);

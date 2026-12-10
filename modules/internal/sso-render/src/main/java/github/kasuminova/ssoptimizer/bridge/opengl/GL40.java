@@ -21,10 +21,12 @@ public final class GL40 extends GL40Gen {
     }
 
     public static void glBlendFunci(int buf, int src, int dst) {
+        BridgeSupport.invalidateStateBlend();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL40.glBlendFunci(buf, src, dst));
     }
 
     public static void glBlendFuncSeparatei(int buf, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {
+        BridgeSupport.invalidateStateBlend();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL40.glBlendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha));
     }
 

@@ -156,6 +156,33 @@ class CampaignContrailAdvanceHelperTest {
         assertTrue(optimized.isEmpty(), "autoCleanup+全老化尾迹应被移除");
     }
 
+    @Test
+    void batchHeadRemovalMatchesSequentialRemoveFirstBitwiseOnLongContrails() {
+        Random random = new Random(0x51A7_EEL);
+        for (int trial = 0; trial < 200; trial++) {
+            Map<Object, ContrailEngineV2.Contrail> reference = new HashMap<>();
+            ContrailEngineV2.Contrail contrail = contrail("long-" + trial, false, false, 0);
+            int totalPoints = 5 + random.nextInt(40);
+            int agedPrefix = random.nextInt(totalPoints + 1);
+            for (int i = 0; i < totalPoints; i++) {
+                ContrailEngineV2.ContrailPoint p = randomPoint(random);
+                p.duration = 1.0f + random.nextFloat() * 2.0f;
+                p.elapsed = i < agedPrefix ? p.duration : random.nextFloat() * (p.duration * 0.5f);
+                p.distToPrev = 2.5f + random.nextFloat() * 15.0f;
+                contrail.points.add(p);
+                contrail.totalLength += p.distToPrev;
+            }
+            reference.put(contrail.source, contrail);
+
+            Map<Object, ContrailEngineV2.Contrail> optimized = copyOf(reference);
+            float amount = 0.05f;
+            referenceAdvanceAll(reference, amount);
+            CampaignContrailAdvanceHelper.advance(optimized, amount);
+
+            assertContrailsEqual(reference, optimized, "long trial " + trial);
+        }
+    }
+
     private static void referenceAdvancePoint(ContrailEngineV2.ContrailPoint p, float amount,
                                               boolean remove,
                                               ContrailEngine.ContrailWidthMode mode,

@@ -22,6 +22,7 @@ public final class ARBMultiBind {
     }
 
     public static void glBindTextures(int p0, int p1, java.nio.IntBuffer p2) {
+        BridgeSupport.invalidateStateTex2d();
         BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBMultiBind.glBindTextures(p0, p1, snapshot.asIntBuffer()));
     }
 

@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
 import github.kasuminova.ssoptimizer.asm.ime.*;
 import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
+import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.bridge.opengl.FontDrawImpl;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
@@ -128,11 +129,16 @@ public final class SharedBootstrap {
     }
 
     private static void registerGlobalProcessors() {
-        if (Boolean.getBoolean("ssoptimizer.disable.colorsanitize")) {
-            LOGGER.info("[SSOptimizer] Processor DISABLED via system property: colorsanitize");
+        registerGlobalIf("colorsanitize", new ColorCtorSanitizeProcessor());
+        registerGlobalIf("fastmathhypot", new FastMathHypotProcessor());
+    }
+
+    private static void registerGlobalIf(final String key, final AsmClassProcessor processor) {
+        if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
+            LOGGER.info("[SSOptimizer] Global processor DISABLED via system property: " + key);
             return;
         }
-        HybridWeaverTransformer.registerGlobalProcessor(new ColorCtorSanitizeProcessor());
+        HybridWeaverTransformer.registerGlobalProcessor(processor);
     }
 
     private static void registerIf(BiConsumer<String, AsmClassProcessor> registrator,

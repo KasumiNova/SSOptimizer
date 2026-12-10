@@ -23,6 +23,7 @@ public final class GlDispatch {
         try {
             BridgeSupport.flushVertexStream();
             BridgeSupport.queue().submit(command);
+            BridgeSupport.invalidateStateDedup();
         } catch (RuntimeException | Error failure) {
             if (ProbeSiteCommand.unwrap(command) instanceof DiscardableGlCommand owned) {
                 try {

@@ -29,8 +29,13 @@ final class FakeRenderQueue implements RenderQueue {
 
     @Override
     public void submit(GlCommand command) {
+        submitAndGetSeq(command);
+    }
+
+    @Override
+    public int submitAndGetSeq(GlCommand command) {
         recorded.add(command);
-        frame.add(command);
+        return frame.addAndGetSeq(command);
     }
 
     @Override

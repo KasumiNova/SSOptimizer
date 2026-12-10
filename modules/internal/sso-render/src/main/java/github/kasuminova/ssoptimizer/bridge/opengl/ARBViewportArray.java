@@ -14,10 +14,12 @@ public final class ARBViewportArray {
     }
 
     public static void glDisableIndexedEXT(int p0, int p1) {
+        BridgeSupport.invalidateStateCap(p0);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBViewportArray.glDisableIndexedEXT(p0, p1));
     }
 
     public static void glEnableIndexedEXT(int p0, int p1) {
+        BridgeSupport.invalidateStateCap(p0);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBViewportArray.glEnableIndexedEXT(p0, p1));
     }
 

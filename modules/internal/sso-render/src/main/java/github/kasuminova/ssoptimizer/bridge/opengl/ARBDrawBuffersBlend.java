@@ -14,10 +14,12 @@ public final class ARBDrawBuffersBlend {
     }
 
     public static void glBlendFuncSeparateiARB(int p0, int p1, int p2, int p3, int p4) {
+        BridgeSupport.invalidateStateBlend();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBDrawBuffersBlend.glBlendFuncSeparateiARB(p0, p1, p2, p3, p4));
     }
 
     public static void glBlendFunciARB(int p0, int p1, int p2) {
+        BridgeSupport.invalidateStateBlend();
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBDrawBuffersBlend.glBlendFunciARB(p0, p1, p2));
     }
 }
