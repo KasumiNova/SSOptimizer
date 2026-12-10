@@ -49,6 +49,8 @@
     "combat.ShieldAlwaysOnNullShieldMixin",
     "combat.ShieldRenderMixin",
     "combat.ShipDamageNaNGuardMixin",
+    "combat.ShipFacingGuardMixin",
+    "combat.WeaponFireControlFacingGuardMixin",
     "econ.CommodityOnMarketMixin",
     "econ.EconomyAdvanceThrottleMixin",
     "econ.MarketMixin",

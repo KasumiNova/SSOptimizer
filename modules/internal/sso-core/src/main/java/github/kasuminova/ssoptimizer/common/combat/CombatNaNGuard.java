@@ -26,6 +26,10 @@ public final class CombatNaNGuard {
     static final int SITE_FLUX = 8;
     static final int SITE_COLLISION = 16;
     static final int SITE_DAMAGE_INNER = 32;
+    static final int SITE_FACING = 64;
+    static final int SITE_ANGULAR_VELOCITY = 128;
+
+    static final float EXTREME_FACING_THRESHOLD = 1_000_000.0F;
 
     static final int SIGNATURE_SAMPLE_LIMIT = 3;
     static final int SIGNATURE_FRAMES = 8;
@@ -155,6 +159,69 @@ public final class CombatNaNGuard {
                 "[SSOptimizer] NaN/Inf 结构值写入已拒绝: " + sample,
                 "[SSOptimizer] 结构守卫签名后续命中已抑制，仅保留周期汇总");
         return true;
+    }
+
+    public static boolean shouldRejectFacing(final float value, final Object entity) {
+        if (!isBad(value)) {
+            return false;
+        }
+        final String sample = describe(entity) + " facing=" + value;
+        report(hit(SITE_FACING, entity, sample),
+                "[SSOptimizer] NaN/Inf 朝向写入已拒绝: " + sample,
+                "[SSOptimizer] 朝向守卫签名后续命中已抑制，仅保留周期汇总");
+        return true;
+    }
+
+    public static boolean shouldRejectAngularVelocity(final float value, final Object entity) {
+        if (!isBad(value)) {
+            return false;
+        }
+        final String sample = describe(entity) + " angularVelocity=" + value;
+        report(hit(SITE_ANGULAR_VELOCITY, entity, sample),
+                "[SSOptimizer] NaN/Inf 角速度写入已拒绝: " + sample,
+                "[SSOptimizer] 角速度守卫签名后续命中已抑制，仅保留周期汇总");
+        return true;
+    }
+
+    public static float normalizeFacing(final float value) {
+        if (isBad(value)) {
+            return 0.0F;
+        }
+        float mod = value % 360.0F;
+        if (mod < 0.0F) {
+            mod += 360.0F;
+        }
+        if (mod >= 360.0F || mod == 0.0F) {
+            return 0.0F;
+        }
+        return mod;
+    }
+
+    public static float normalizeFacing(final float value, final Object entity) {
+        final float normalized = normalizeFacing(value);
+        if (!isBad(value) && Math.abs(value) >= EXTREME_FACING_THRESHOLD) {
+            final String sample = describe(entity) + " facing=" + value + " -> " + normalized;
+            report(hit(SITE_FACING, entity, sample),
+                    "[SSOptimizer] 异常大朝向已 O(1) 归一化: " + sample,
+                    "[SSOptimizer] 朝向守卫签名后续命中已抑制，仅保留周期汇总");
+        }
+        return normalized;
+    }
+
+    public static void sanitizeShipFacing(final ShipAPI ship) {
+        final float facing = ship.getFacing();
+        if (facing >= 0.0F && facing < 360.0F) {
+            return;
+        }
+        if (isBad(facing)) {
+            final String sample = describe(ship) + " facing=" + facing + " -> 0.0";
+            report(hit(SITE_FACING, ship, sample),
+                    "[SSOptimizer] AI 角度循环前发现 NaN/Inf 朝向并已归零: " + sample,
+                    "[SSOptimizer] 朝向守卫签名后续命中已抑制，仅保留周期汇总");
+            ship.setFacing(0.0F);
+            return;
+        }
+        ship.setFacing(normalizeFacing(facing, ship));
     }
 
     public static boolean shouldRejectFlux(final float amount, final Object tracker, final Object owner) {

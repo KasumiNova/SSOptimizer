@@ -15,4 +15,18 @@ public abstract class BaseEntityNaNGuardMixin {
             ci.cancel();
         }
     }
+
+    @Inject(method = "setFacing(F)V", at = @At("HEAD"), cancellable = true)
+    private void ssoptimizer$nanFacingGuard(final float value, final CallbackInfo ci) {
+        if (CombatNaNGuard.shouldRejectFacing(value, this)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setAngularVelocity(F)V", at = @At("HEAD"), cancellable = true)
+    private void ssoptimizer$nanAngularVelocityGuard(final float value, final CallbackInfo ci) {
+        if (CombatNaNGuard.shouldRejectAngularVelocity(value, this)) {
+            ci.cancel();
+        }
+    }
 }

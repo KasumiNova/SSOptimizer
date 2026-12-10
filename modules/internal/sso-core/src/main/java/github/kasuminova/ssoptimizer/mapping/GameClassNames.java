@@ -148,6 +148,7 @@ public final class GameClassNames {
     public static final String SHIP_SYSTEM_SCRIPT_ADAPTER_DOTTED   = "com.fs.starfarer.loading.specs.ShipSystemSpec$SystemAIScriptAdapter";
     public static final String HULL_VARIANT_SPEC_DOTTED            = "com.fs.starfarer.loading.specs.HullVariantSpec";
     public static final String MISSILE_AI_DOTTED                   = "com.fs.starfarer.combat.ai.missile.MissileAI";
+    public static final String WEAPON_FIRE_CONTROL_HELPER_DOTTED   = "com.fs.starfarer.combat.ai.movement.maneuvers.WeaponFireControlHelper";
 
     private GameClassNames() {
     }

@@ -126,6 +126,40 @@ class CombatNaNGuardTest {
         assertEquals(0, s.summarizedTotal, "周期未到不得输出汇总");
     }
 
+    @Test
+    void normalizeFacingHandlesFullFloatDomainInO1() {
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(0.0F));
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(-0.0F));
+        assertEquals(0, Float.floatToRawIntBits(CombatNaNGuard.normalizeFacing(-0.0F)));
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(360.0F));
+        assertEquals(0.5F, CombatNaNGuard.normalizeFacing(360.5F), 1e-6F);
+        assertEquals(350.0F, CombatNaNGuard.normalizeFacing(-10.0F), 1e-6F);
+        assertEquals(350.0F, CombatNaNGuard.normalizeFacing(-730.0F), 1e-6F);
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(-1.0e-20F));
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(Float.NaN));
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(Float.POSITIVE_INFINITY));
+        assertEquals(0.0F, CombatNaNGuard.normalizeFacing(Float.NEGATIVE_INFINITY));
+
+        float[] extremes = {
+                -9.597865e8F, -1.0583163e10F, -2.7795694e9F,
+                1.0990688e10F, Float.MAX_VALUE, -Float.MAX_VALUE
+        };
+        for (float angle : extremes) {
+            float normalized = CombatNaNGuard.normalizeFacing(angle);
+            assertTrue(normalized >= 0.0F && normalized < 360.0F,
+                    "归一化结果必须落在 [0, 360): angle=" + angle + " -> " + normalized);
+        }
+    }
+
+    @Test
+    void facingAndAngularVelocitySitesAreIsolated() {
+        assertTrue(CombatNaNGuard.shouldRejectFacing(Float.NEGATIVE_INFINITY, new Object()));
+        assertTrue(CombatNaNGuard.shouldRejectAngularVelocity(Float.POSITIVE_INFINITY, new Object()));
+        assertFalse(CombatNaNGuard.shouldRejectFacing(-1.0583163e10F, new Object()));
+        assertFalse(CombatNaNGuard.shouldRejectAngularVelocity(1.0e9F, new Object()));
+        assertEquals(2, CombatNaNGuard.snapshotStats().size());
+    }
+
     private CombatNaNGuard.ReportLevel hitViaHelperA(final Object key) {
         return CombatNaNGuard.hit(CombatNaNGuard.SITE_FLUX, key, "sampleA");
     }
