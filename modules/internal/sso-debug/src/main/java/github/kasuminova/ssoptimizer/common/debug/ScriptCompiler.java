@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
+import net.minecraft.launchwrapper.LaunchClassLoader;
+
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.FileObject;
@@ -10,9 +12,12 @@ import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -74,24 +79,63 @@ public final class ScriptCompiler {
     }
 
     private static String compilationClasspath() {
+        return compilationClasspath(
+                ScriptCompiler.class.getClassLoader(),
+                System.getProperty("java.class.path", ""));
+    }
+
+    static String compilationClasspath(final ClassLoader startLoader, final String systemClasspath) {
         final Set<String> entries = new LinkedHashSet<>(List.of(
-                System.getProperty("java.class.path", "").split(java.io.File.pathSeparator)));
-        for (ClassLoader loader = ScriptCompiler.class.getClassLoader();
-             loader != null; loader = loader.getParent()) {
+                systemClasspath.split(File.pathSeparator)));
+        for (ClassLoader loader = startLoader; loader != null; loader = loader.getParent()) {
+            if (loader instanceof LaunchClassLoader launchLoader) {
+                for (final URL url : launchLoader.getSources()) {
+                    addClasspathEntry(entries, url);
+                }
+            }
             if (loader instanceof URLClassLoader urlClassLoader) {
-                for (final java.net.URL url : urlClassLoader.getURLs()) {
-                    if ("file".equals(url.getProtocol())) {
-                        try {
-                            entries.add(new java.io.File(url.toURI()).getAbsolutePath());
-                        } catch (final java.net.URISyntaxException e) {
-                            throw new IllegalStateException("[SSOptimizer] Bad classpath URL: " + url, e);
-                        }
-                    }
+                for (final URL url : urlClassLoader.getURLs()) {
+                    addClasspathEntry(entries, url);
                 }
             }
         }
         entries.remove("");
-        return String.join(java.io.File.pathSeparator, entries);
+        return String.join(File.pathSeparator, entries);
+    }
+
+    private static void addClasspathEntry(final Set<String> entries, final URL url) {
+        final String path = toClasspathEntry(url);
+        if (path != null && !path.isEmpty()) {
+            entries.add(path);
+        }
+    }
+
+    static String toClasspathEntry(final URL url) {
+        if (url == null) {
+            return null;
+        }
+        final String protocol = url.getProtocol();
+        if ("file".equals(protocol)) {
+            return fileUriToPath(url);
+        }
+        if ("jar".equals(protocol)) {
+            final String file = url.getFile();
+            final int sep = file.indexOf("!/");
+            final String inner = sep >= 0 ? file.substring(0, sep) : file;
+            final URI innerUri = URI.create(inner);
+            if ("file".equals(innerUri.getScheme())) {
+                return new File(innerUri).getAbsolutePath();
+            }
+        }
+        return null;
+    }
+
+    private static String fileUriToPath(final URL url) {
+        try {
+            return new File(url.toURI()).getAbsolutePath();
+        } catch (final URISyntaxException e) {
+            throw new IllegalStateException("[SSOptimizer] Bad classpath URL: " + url, e);
+        }
     }
 
     public static final class ScriptCompileException extends RuntimeException {
