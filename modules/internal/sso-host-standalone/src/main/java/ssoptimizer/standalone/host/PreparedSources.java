@@ -9,11 +9,15 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class PreparedSources {
     private static volatile PreparedSources active;
     private final LaunchPlan plan;
     private final LaunchClassLoader launch;
+    private final ConcurrentHashMap<String, Boolean> launchManaged = new ConcurrentHashMap<>();
+    private final AtomicInteger dynamicModGeneration = new AtomicInteger();
 
     private PreparedSources(LaunchPlan plan, LaunchClassLoader launch) {
         this.plan = plan;
@@ -37,6 +41,8 @@ public final class PreparedSources {
                         mounted = sources.plan.namedSource(source);
                         if (mounted == null) {
                             mounted = FlavorHost.prepareDynamicMod(sources.plan, source, sources.launch);
+                            sources.dynamicModGeneration.incrementAndGet();
+                            sources.launchManaged.values().removeIf(managed -> !managed);
                         }
                     }
                 }
@@ -59,14 +65,30 @@ public final class PreparedSources {
         ScriptParent(URL[] urls, ClassLoader parent) { super("SSOptimizer-ScriptParent", urls, parent); }
 
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            Class<?> loaded = findLoadedClass(name);
+            if (loaded != null) {
+                if (resolve) resolveClass(loaded);
+                return loaded;
+            }
             if (LaunchPlan.isSystem(name)) return super.loadClass(name, resolve);
-            URL resource = launch.findResource(name.replace('.', '/') + ".class");
-            if (resource == null) return super.loadClass(name, resolve);
+            Boolean managed = launchManaged.get(name);
+            URL resource = null;
+            if (managed == null) {
+                int genBefore = dynamicModGeneration.get();
+                resource = launch.findResource(name.replace('.', '/') + ".class");
+                managed = resource != null;
+                // 仅在负查找期间未挂载新动态模组时写入负缓存，避免并发挂载残留过期 false。
+                if (managed || dynamicModGeneration.get() == genBefore) {
+                    launchManaged.put(name, managed);
+                }
+            }
+            if (!managed) return super.loadClass(name, resolve);
             try {
                 // 必须经过游戏的脚本访问检查，受管理的类由其父级 Launch 定义。
                 return getParent().loadClass(name);
             } catch (ClassNotFoundException failure) {
-                String message = "Launch 定义失败，已阻止脚本加载器重新定义: " + name + "，资源=" + resource + "，加载器=" + launch;
+                URL actualResource = resource != null ? resource : launch.findResource(name.replace('.', '/') + ".class");
+                String message = "Launch 定义失败，已阻止脚本加载器重新定义: " + name + "，资源=" + actualResource + "，加载器=" + launch;
                 LogManager.getLogger(PreparedSources.class).error(message, failure);
                 throw new LinkageError(message, failure);
             }

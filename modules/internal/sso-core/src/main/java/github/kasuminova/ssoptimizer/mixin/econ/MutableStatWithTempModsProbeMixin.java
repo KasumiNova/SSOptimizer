@@ -1,0 +1,43 @@
+package github.kasuminova.ssoptimizer.mixin.econ;
+
+import com.fs.starfarer.api.combat.MutableStatWithTempMods;
+import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
+import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.LinkedHashMap;
+
+@Mixin(targets = GameMixinSignatures.MutableStatWithTempMods.TARGET_CLASS, remap = false)
+public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbeBridge {
+    @Shadow
+    private LinkedHashMap<String, MutableStatWithTempMods.TemporaryStatMod> tempMods;
+
+    @Unique
+    private transient Runnable ssoptimizer$tempModAddedListener;
+
+    @Override
+    public boolean ssoptimizer$hasTempMods() {
+        return this.tempMods != null && !this.tempMods.isEmpty();
+    }
+
+    @Override
+    public void ssoptimizer$setTempModAddedListener(final Runnable listener) {
+        this.ssoptimizer$tempModAddedListener = listener;
+    }
+
+    @Inject(method = "getMod(Ljava/lang/String;F)Lcom/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod;",
+            at = @At("RETURN"), remap = false)
+    private void ssoptimizer$notifyTempModAdded(final String source,
+                                                final float durInDays,
+                                                final CallbackInfoReturnable<MutableStatWithTempMods.TemporaryStatMod> cir) {
+        final Runnable listener = this.ssoptimizer$tempModAddedListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+}

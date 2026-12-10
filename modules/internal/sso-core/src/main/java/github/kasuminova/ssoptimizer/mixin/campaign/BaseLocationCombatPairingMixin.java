@@ -100,11 +100,16 @@ public abstract class BaseLocationCombatPairingMixin {
                 } else {
                     entity.setContainingLocation(self);
                     Color entityLightColor = this.lightColor;
-                    entity.setContainingLocation(self);
                     final MemoryAPI entityMemory = entity.getMemoryWithoutUpdate();
-                    final SectorEntityToken lightSourceOverride =
-                            (SectorEntityToken) entityMemory.get("$lightSourceOverride");
-                    final Color lightColorOverride = (Color) entityMemory.get("$lightColorOverride");
+                    final SectorEntityToken lightSourceOverride;
+                    final Color lightColorOverride;
+                    if (entityMemory != null && !entityMemory.isEmpty()) {
+                        lightSourceOverride = (SectorEntityToken) entityMemory.get("$lightSourceOverride");
+                        lightColorOverride = (Color) entityMemory.get("$lightColorOverride");
+                    } else {
+                        lightSourceOverride = null;
+                        lightColorOverride = null;
+                    }
                     if (lightSourceOverride != null && lightColorOverride != null) {
                         entity.setLightSource(lightSourceOverride, lightColorOverride);
                     } else if (self instanceof StarSystem) {

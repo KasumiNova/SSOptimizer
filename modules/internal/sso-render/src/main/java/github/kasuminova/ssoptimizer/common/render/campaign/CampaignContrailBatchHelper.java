@@ -24,6 +24,7 @@ public final class CampaignContrailBatchHelper {
     private static final float FULL_BRIGHTNESS_LENGTH = 50.0f;
 
     private static final ThreadLocal<DirectPairs> DIRECT = ThreadLocal.withInitial(DirectPairs::new);
+    private static final ThreadLocal<QueuedPairs> QUEUED = ThreadLocal.withInitial(QueuedPairs::new);
 
     private CampaignContrailBatchHelper() {
     }
@@ -37,7 +38,9 @@ public final class CampaignContrailBatchHelper {
 
         Pairs output;
         if (GlDispatch.canSubmitOwnedDraw()) {
-            output = new QueuedPairs();
+            QueuedPairs queued = QUEUED.get();
+            queued.reset();
+            output = queued;
         } else {
             DirectPairs direct = DIRECT.get();
             direct.beginStrip();
@@ -313,6 +316,12 @@ public final class CampaignContrailBatchHelper {
         private CampaignTrailPairs pending;
         private boolean hasColor;
         private int lastColor;
+
+        void reset() {
+            pending = null;
+            hasColor = false;
+            lastColor = 0;
+        }
 
         public void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
             if (pending != null && pending.size() == MAX_VERTICES / 2) flush();

@@ -73,8 +73,18 @@ public final class GameMixinSignatures {
         public static final String ADVANCE = "advance(F)V";
         public static final String MARKET_ADVANCE_TARGET =
                 "Lcom/fs/starfarer/api/campaign/econ/MarketAPI;advance(F)V";
+        public static final String SET_LOCATION_CACHE_NEEDS_UPDATE_TARGET =
+                "Lcom/fs/starfarer/campaign/econ/reach/ReachEconomy;setLocationCacheNeedsUpdate(Z)V";
 
         private Economy() {
+        }
+    }
+
+    public static final class ReachEconomy {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.econ.reach.ReachEconomy";
+        public static final String UPDATE_LOCATION_MAP = "updateLocationMap()V";
+
+        private ReachEconomy() {
         }
     }
 
@@ -104,6 +114,20 @@ public final class GameMixinSignatures {
         }
     }
 
+    public static final class MutableStatWithTempMods {
+        public static final String TARGET_CLASS = "com.fs.starfarer.api.combat.MutableStatWithTempMods";
+
+        private MutableStatWithTempMods() {
+        }
+    }
+
+    public static final class BaseIndustry {
+        public static final String TARGET_CLASS = "com.fs.starfarer.api.impl.campaign.econ.impl.BaseIndustry";
+
+        private BaseIndustry() {
+        }
+    }
+
     public static final class SoundManager {
         public static final String TARGET_CLASS = "sound.SoundManager";
         public static final String LOAD_OBJECT_FAMILY = "loadObjectFamily(Ljava/lang/String;)Lsound/Audio;";
@@ -115,18 +139,55 @@ public final class GameMixinSignatures {
     }
 
     public static final class CampaignFleetMemberView {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.fleet.CampaignFleetMemberView";
+        public static final String ADVANCE = "advance(FLcom/fs/starfarer/campaign/fleet/CampaignFleetView;)V";
         public static final String COLOR_SHIFTER_ADVANCE_TARGET = "Lcom/fs/starfarer/util/ColorShifter;advance(F)V";
         public static final String VALUE_SHIFTER_ADVANCE_TARGET = "Lcom/fs/starfarer/util/ValueShifter;advance(F)V";
+        public static final String FLEET_GET_TRAVEL_SPEED_TARGET =
+                "Lcom/fs/starfarer/campaign/fleet/CampaignFleet;getTravelSpeed()F";
+        public static final String FLEET_IS_IN_CURRENT_LOCATION_TARGET =
+                "Lcom/fs/starfarer/campaign/fleet/CampaignFleet;isInCurrentLocation()Z";
 
         private CampaignFleetMemberView() {
         }
     }
 
     public static final class CampaignFleetView {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.fleet.CampaignFleetView";
+        public static final String ADVANCE = "advance(F)V";
         public static final String CONTRAIL_ADVANCE_TARGET = "Lcom/fs/starfarer/campaign/fleet/ContrailEngineV2;advance(F)V";
         public static final String CONTRAIL_RENDER_TARGET = "Lcom/fs/starfarer/campaign/fleet/ContrailEngineV2;render(F)V";
 
         private CampaignFleetView() {
+        }
+    }
+
+    public static final class CampaignFleet {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.fleet.CampaignFleet";
+        public static final String ADVANCE = "advance(F)V";
+        public static final String UPDATE_COUNTS = "updateCounts()V";
+
+        private CampaignFleet() {
+        }
+    }
+
+    public static final class HullVariantSpec {
+        public static final String GET_ALL_MODS_TARGET =
+                "Lcom/fs/starfarer/loading/specs/HullVariantSpec;getAllMods()Ljava/util/List;";
+
+        private HullVariantSpec() {
+        }
+    }
+
+    public static final class BaseCampaignEntity {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.BaseCampaignEntity";
+        public static final String ADVANCE = "advance(F)V";
+        public static final String GET_CONTACT_INDICATOR_TARGET =
+                "Lcom/fs/starfarer/campaign/BaseCampaignEntity;getContactIndicator()Lcom/fs/starfarer/campaign/SensorContactIndicatorManager;";
+        public static final String CONTACT_INDICATOR_ADVANCE_TARGET =
+                "Lcom/fs/starfarer/campaign/SensorContactIndicatorManager;advance(F)V";
+
+        private BaseCampaignEntity() {
         }
     }
 
@@ -199,6 +260,8 @@ public final class GameMixinSignatures {
     public static final class BaseLocation {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.BaseLocation";
         public static final String ADVANCE = "advance(FLcom/fs/starfarer/util/InputEventList;)V";
+        public static final String ADVANCE_EVEN_IF_PAUSED =
+                "advanceEvenIfPaused(FLcom/fs/starfarer/util/InputEventList;)V";
 
         private BaseLocation() {
         }

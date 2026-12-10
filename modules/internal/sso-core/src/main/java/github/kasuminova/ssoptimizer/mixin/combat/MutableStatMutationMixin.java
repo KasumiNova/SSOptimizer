@@ -19,6 +19,9 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
     @Unique
     private transient int ssoptimizer$mutationGeneration;
 
+    @Unique
+    private transient Runnable ssoptimizer$mutationListener;
+
     @Redirect(
             method = {
                     "readResolve()Ljava/lang/Object;",
@@ -46,11 +49,20 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
         needsRecompute = value;
         if (value) {
             ssoptimizer$mutationGeneration++;
+            final Runnable listener = ssoptimizer$mutationListener;
+            if (listener != null) {
+                listener.run();
+            }
         }
     }
 
     @Override
     public int ssoptimizer$getMutationGeneration() {
         return ssoptimizer$mutationGeneration;
+    }
+
+    @Override
+    public void ssoptimizer$setMutationListener(final Runnable listener) {
+        this.ssoptimizer$mutationListener = listener;
     }
 }

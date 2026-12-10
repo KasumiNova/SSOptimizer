@@ -67,6 +67,20 @@ class CampaignContrailFrameTest {
         assertEquals(1, viewport.nearChecks);
     }
 
+    @Test
+    void farFleetThrottleStateAccumulatesDtAndFlushesOnStrideOrReentry() {
+        final CampaignContrailFrame.LodThrottleState state = new CampaignContrailFrame.LodThrottleState();
+
+        assertEquals(-1.0f, state.accumulateAndPoll(0.25f, 4));
+        assertEquals(-1.0f, state.accumulateAndPoll(0.25f, 4));
+        assertEquals(-1.0f, state.accumulateAndPoll(0.25f, 4));
+        assertEquals(1.0f, state.accumulateAndPoll(0.25f, 4), 1e-6f);
+
+        assertEquals(-1.0f, state.accumulateAndPoll(0.5f, 4));
+        assertEquals(0.75f, state.consume(0.25f), 1e-6f);
+        assertEquals(0.1f, state.consume(0.1f), 1e-6f);
+    }
+
     private static TrackingContrails nonEmptyContrails() {
         final Map<Object, Object> data = new HashMap<>();
         data.put("fleet", new Object());

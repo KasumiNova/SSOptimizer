@@ -13,7 +13,18 @@ public final class CampaignContrailFrame {
     public static final float CONTRAIL_LOD_MARGIN =
             Float.parseFloat(System.getProperty("ssoptimizer.render.contrail.lod.margin", "3000"));
 
+    public static final int CONTRAIL_FAR_ADVANCE_STRIDE = Math.max(
+            1, Integer.getInteger("ssoptimizer.render.contrail.lod.far.stride", 4));
+
     private CampaignContrailFrame() {
+    }
+
+    public static boolean isNearViewportForContrails(final Vector2f fleetLocation,
+                                                     final ViewportAPI viewport) {
+        if (!CONTRAIL_LOD_ENABLED || fleetLocation == null || viewport == null) {
+            return true;
+        }
+        return viewport.isNearViewport(fleetLocation, CONTRAIL_LOD_MARGIN);
     }
 
     public static void advanceContrailsIfNeeded(final ContrailEngineV2 contrails,
@@ -22,6 +33,58 @@ public final class CampaignContrailFrame {
             return;
         }
         contrails.advance(amount);
+    }
+
+    public static void advanceContrailsIfNeeded(final ContrailEngineV2 contrails,
+                                                final float amount,
+                                                final Vector2f fleetLocation,
+                                                final ViewportAPI viewport,
+                                                final LodThrottleState throttleState) {
+        if (!hasActiveContrails(contrails)) {
+            throttleState.reset();
+            return;
+        }
+        if (isNearViewportForContrails(fleetLocation, viewport) || CONTRAIL_FAR_ADVANCE_STRIDE <= 1) {
+            final float totalAmount = throttleState.consume(amount);
+            contrails.advance(totalAmount);
+            return;
+        }
+        final float dueAmount = throttleState.accumulateAndPoll(amount, CONTRAIL_FAR_ADVANCE_STRIDE);
+        if (dueAmount >= 0.0f) {
+            contrails.advance(dueAmount);
+        }
+    }
+
+    public static final class LodThrottleState {
+        private float pendingDt;
+        private int skippedFrames;
+
+        public void reset() {
+            pendingDt = 0.0f;
+            skippedFrames = 0;
+        }
+
+        public float consume(final float amount) {
+            final float total = pendingDt + amount;
+            pendingDt = 0.0f;
+            skippedFrames = 0;
+            return total;
+        }
+
+        public float accumulateAndPoll(final float amount, final int stride) {
+            if (amount < 0.0f) {
+                return consume(amount);
+            }
+            pendingDt += amount;
+            skippedFrames++;
+            if (skippedFrames >= stride) {
+                final float total = pendingDt;
+                pendingDt = 0.0f;
+                skippedFrames = 0;
+                return total;
+            }
+            return -1.0f;
+        }
     }
 
     public static void renderContrailsIfNeeded(final ContrailEngineV2 contrails,

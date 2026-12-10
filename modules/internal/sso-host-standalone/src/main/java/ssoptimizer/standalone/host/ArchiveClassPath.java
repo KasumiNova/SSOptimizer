@@ -33,6 +33,13 @@ import java.util.zip.ZipException;
 
 final class ArchiveClassPath extends URLStreamHandler {
     private static final System.Logger LOG = System.getLogger(ArchiveClassPath.class.getName());
+    /** URLClassPath 以 FileNotFoundException 表示条目未命中；复用的无栈实例可避免每 jar 采集堆栈。 */
+    private static final FileNotFoundException MISSING_ENTRY = new FileNotFoundException("entry not found") {
+        @Override
+        public Throwable fillInStackTrace() {
+            return this;
+        }
+    };
     private final Roots roots;
     private final URL origin;
     private final URL definition;
@@ -174,14 +181,14 @@ final class ArchiveClassPath extends URLStreamHandler {
         String name = resourceName(url);
         if (directory != null) {
             URL file = directory.findResource(name);
-            if (file == null) throw new FileNotFoundException(name);
+            if (file == null) throw MISSING_ENTRY;
             return file.openConnection();
         }
-        if (jar == null || rejected.contains(name)) throw new FileNotFoundException(name);
+        if (jar == null || rejected.contains(name)) throw MISSING_ENTRY;
         var cached = recent.get(name);
         if (cached != null) return cached;
         JarEntry entry = jar.getJarEntry(name);
-        if (entry == null) throw new FileNotFoundException(name);
+        if (entry == null) throw MISSING_ENTRY;
         URL source = resource(entry.getRealName());
         if (!name.endsWith(".class") || name.startsWith("META-INF/")) return source.openConnection();
         byte[] raw;

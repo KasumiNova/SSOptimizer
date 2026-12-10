@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.combat.entities.ContrailEngine;
+import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,14 +33,35 @@ public final class CampaignContrailAdvanceHelper {
         float widthMultiplier = contrail.widthMultiplier;
         float removeExtraAge = amount / 3.0f;
         float fadeOutStep = amount * 2.0f;
+        boolean nonNegativeAmount = amount >= 0.0f;
+        float widenScale = mode == ContrailEngine.ContrailWidthMode.WIDEN ? (widthMultiplier + 1.0f) : 0.0f;
 
-        boolean agedSteady = amount >= 0.0f
-                && allPointsAgedSteady(points, remove, mode, widthMultiplier);
-        if (!agedSteady) {
-            int size = points.size();
-            for (int i = 0; i < size; i++) {
-                advancePoint(points.get(i), amount, removeExtraAge, fadeOutStep, remove, mode, widthMultiplier);
+        int size = points.size();
+        for (int i = 0; i < size; i++) {
+            ContrailEngineV2.ContrailPoint point = points.get(i);
+            float duration = point.duration;
+            // 单遍遍历内联已完全老化稳态点短路，避免先预扫描全表再逐点推进的双遍开销。
+            if (nonNegativeAmount
+                    && point.elapsed == duration
+                    && duration != 0.0f
+                    && point.progress == 1.0f
+                    && point.fadeOut
+                    && Float.floatToRawIntBits(point.maxBrightness) == 0) {
+                if (mode == ContrailEngine.ContrailWidthMode.WIDEN) {
+                    point.width = point.maxWidth * widenScale;
+                } else if (mode == ContrailEngine.ContrailWidthMode.NARROW) {
+                    point.width = point.maxWidth * 0.25f;
+                }
+                if (!remove) {
+                    Vector2f vel = point.vel;
+                    if (vel.x != 0.0f || vel.y != 0.0f) {
+                        point.point.x = point.point.x + vel.x * amount;
+                        point.point.y = point.point.y + vel.y * amount;
+                    }
+                }
+                continue;
             }
+            advancePoint(point, amount, removeExtraAge, fadeOutStep, remove, mode, widthMultiplier);
         }
 
         if (points.size() >= 3) {
@@ -58,36 +80,6 @@ public final class CampaignContrailAdvanceHelper {
                 removals.add(contrail.source);
             }
         }
-    }
-
-    private static boolean allPointsAgedSteady(List<ContrailEngineV2.ContrailPoint> points,
-                                               boolean remove,
-                                               ContrailEngine.ContrailWidthMode mode,
-                                               float widthMultiplier) {
-        int size = points.size();
-        for (int i = 0; i < size; i++) {
-            ContrailEngineV2.ContrailPoint point = points.get(i);
-            float duration = point.duration;
-            if (point.elapsed != duration || duration == 0.0f || point.progress != 1.0f) {
-                return false;
-            }
-            if (!point.fadeOut || Float.floatToRawIntBits(point.maxBrightness) != 0) {
-                return false;
-            }
-            if (mode == ContrailEngine.ContrailWidthMode.WIDEN) {
-                if (point.width != point.maxWidth * (widthMultiplier + 1.0f)) {
-                    return false;
-                }
-            } else if (mode == ContrailEngine.ContrailWidthMode.NARROW) {
-                if (point.width != point.maxWidth * 0.25f) {
-                    return false;
-                }
-            }
-            if (!remove && (point.vel.x != 0.0f || point.vel.y != 0.0f)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     static void advancePoint(ContrailEngineV2.ContrailPoint point, float amount,

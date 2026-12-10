@@ -1,0 +1,101 @@
+package github.kasuminova.ssoptimizer.mixin.campaign;
+
+import com.fs.starfarer.loading.SpecStore;
+import com.fs.starfarer.loading.specs.HullModSpec;
+import com.fs.starfarer.loading.specs.HullVariantSpec;
+import github.kasuminova.ssoptimizer.common.campaign.CampaignHookClassifier;
+import github.kasuminova.ssoptimizer.common.campaign.HullVariantCampaignModsBridge;
+import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+
+@Mixin(targets = GameClassNames.HULL_VARIANT_SPEC_DOTTED, remap = false)
+public abstract class HullVariantSpecCampaignModsMixin implements HullVariantCampaignModsBridge {
+    @Shadow
+    private LinkedHashSet<String> hullMods;
+
+    @Unique
+    private transient List<HullModSpec> ssoptimizer$campaignAdvanceMods;
+    @Unique
+    private transient int ssoptimizer$cachedHullModSize = -1;
+    @Unique
+    private transient boolean ssoptimizer$campaignAdvanceDirty = true;
+
+    @Override
+    public List<HullModSpec> ssoptimizer$getCampaignAdvanceMods() {
+        final LinkedHashSet<String> mods = this.hullMods;
+        if (mods == null || mods.isEmpty()) {
+            this.ssoptimizer$campaignAdvanceMods = Collections.emptyList();
+            this.ssoptimizer$cachedHullModSize = 0;
+            this.ssoptimizer$campaignAdvanceDirty = false;
+            return Collections.emptyList();
+        }
+        final int currentSize = mods.size();
+        if (!this.ssoptimizer$campaignAdvanceDirty
+                && this.ssoptimizer$campaignAdvanceMods != null
+                && this.ssoptimizer$cachedHullModSize == currentSize) {
+            return this.ssoptimizer$campaignAdvanceMods;
+        }
+
+        List<HullModSpec> active = null;
+        for (final String modId : mods) {
+            final HullModSpec spec = SpecStore.getSpec(HullModSpec.class, modId);
+            if (spec != null && CampaignHookClassifier.hasShipCampaignAdvance(spec.getEffect())) {
+                if (active == null) {
+                    active = new ArrayList<>(2);
+                }
+                active.add(spec);
+            }
+        }
+        final List<HullModSpec> result = active == null ? Collections.emptyList() : active;
+        this.ssoptimizer$campaignAdvanceMods = result;
+        this.ssoptimizer$cachedHullModSize = currentSize;
+        this.ssoptimizer$campaignAdvanceDirty = false;
+        return result;
+    }
+
+    @Override
+    public void ssoptimizer$invalidateCampaignAdvanceMods() {
+        this.ssoptimizer$campaignAdvanceMods = null;
+        this.ssoptimizer$cachedHullModSize = -1;
+        this.ssoptimizer$campaignAdvanceDirty = true;
+    }
+
+    @Inject(method = {
+            "addMod(Ljava/lang/String;)V",
+            "removeMod(Ljava/lang/String;)V",
+            "clearHullMods()V",
+            "addPermaMod(Ljava/lang/String;)V",
+            "addPermaMod(Ljava/lang/String;Z)V",
+            "removePermaMod(Ljava/lang/String;)V",
+            "clearPermaMods()V",
+            "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V"
+    }, at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onHullModsMutated(final CallbackInfo ci) {
+        ssoptimizer$invalidateCampaignAdvanceMods();
+    }
+
+    @Inject(method = "readResolve()Ljava/lang/Object;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onReadResolve(final CallbackInfoReturnable<Object> cir) {
+        ssoptimizer$invalidateCampaignAdvanceMods();
+    }
+
+    @Inject(method = "clone()Lcom/fs/starfarer/loading/specs/HullVariantSpec;",
+            at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onClone(final CallbackInfoReturnable<HullVariantSpec> cir) {
+        final HullVariantSpec cloned = cir.getReturnValue();
+        if (cloned instanceof HullVariantCampaignModsBridge bridge) {
+            bridge.ssoptimizer$invalidateCampaignAdvanceMods();
+        }
+    }
+}

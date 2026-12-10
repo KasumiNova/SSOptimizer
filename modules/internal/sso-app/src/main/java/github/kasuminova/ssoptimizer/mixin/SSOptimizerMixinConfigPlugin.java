@@ -18,15 +18,36 @@ public final class SSOptimizerMixinConfigPlugin implements IMixinConfigPlugin {
 
     public static final String AI_PARALLEL_DISABLE_PROPERTY = "ssoptimizer.disable.aiparallel";
 
-    private static final Map<String, String> DISABLE_KEYS = Map.of(
-            ".ime.TooltipTextFieldFactoryMixin", "tooltiptextfieldime",
-            ".ime.SettingsTextFieldFactoryMixin", "settingstextfieldime",
-            ".ime.TextFieldImplementationMixin", "textfieldimplime",
-            ".render.OriginalFontResourceStreamMixin", "originalfontstream",
-            ".loading.TextureLoaderMixin", "textureloader",
-            ".loading.TextureLoaderUploadMixin", "textureloader",
-            ".loading.TextureLoaderUploadDirectMixin", "textureloader",
-            ".loading.ResourceLoaderOpenStreamFallbackMixin", "caseinsensitiveresource");
+    private static final Map<String, String> DISABLE_KEYS = Map.ofEntries(
+            Map.entry(".ime.TooltipTextFieldFactoryMixin", "tooltiptextfieldime"),
+            Map.entry(".ime.SettingsTextFieldFactoryMixin", "settingstextfieldime"),
+            Map.entry(".ime.TextFieldImplementationMixin", "textfieldimplime"),
+            Map.entry(".render.OriginalFontResourceStreamMixin", "originalfontstream"),
+            Map.entry(".loading.TextureLoaderMixin", "textureloader"),
+            Map.entry(".loading.TextureLoaderUploadMixin", "textureloader"),
+            Map.entry(".loading.TextureLoaderUploadDirectMixin", "textureloader"),
+            Map.entry(".loading.ResourceLoaderOpenStreamFallbackMixin", "caseinsensitiveresource"),
+            Map.entry(".campaign.HullVariantSpecCampaignModsMixin", "campaignhullmodfilter"),
+            Map.entry(".campaign.CampaignFleetHullModFilterMixin", "campaignhullmodfilter"),
+            Map.entry(".campaign.BaseLocationTagIndexMixin", "locationtagindex"),
+            Map.entry(".campaign.BaseCampaignEntityTagIndexMixin", "locationtagindex"),
+            Map.entry(".campaign.BaseLocationPausedDedupMixin", "locationpauseddedup"),
+            Map.entry(".campaign.BaseCampaignEntityScimFastPathMixin", "staticentityscim"),
+            Map.entry(".campaign.CampaignFleetViewTravelSpeedMixin", "fleetviewtravelspeed"),
+            Map.entry(".campaign.CampaignFleetMemberViewTravelSpeedMixin", "fleetviewtravelspeed"),
+            Map.entry(".campaign.TimeoutTrackerMapAdvanceMixin", "timeouttrackermap"),
+            Map.entry(".econ.ReachEconomyLocationCacheMixin", "reacheconomylocationcache"),
+            Map.entry(".econ.EconomyLocationCacheMixin", "reacheconomylocationcache"),
+            Map.entry(".econ.MarketLocationDirtyMixin", "reacheconomylocationcache"),
+            Map.entry(".econ.BaseCampaignEntityLocationDirtyMixin", "reacheconomylocationcache"),
+            Map.entry(".econ.MarketAdvanceOptMixin", "marketadvanceopt"),
+            Map.entry(".econ.BaseCampaignEntityPlanetMarketMixin", "planetmarketthrottle"),
+            Map.entry(".econ.BaseIndustryDisruptedMixin", "marketadvanceopt"),
+            Map.entry(".econ.MutableStatWithTempModsProbeMixin", "marketadvanceopt"),
+            Map.entry(".render.CampaignFleetMemberViewContrailLodMixin", "contrailadvanceopt"),
+            Map.entry(".campaign.CharacterStatsEffectsCacheMixin", "characterstatscache"),
+            Map.entry(".campaign.CampaignFleetUpdateCountsMixin", "fleetupdatecounts"),
+            Map.entry(".campaign.FleetDataMembershipVersionMixin", "fleetupdatecounts"));
 
     @Override
     public void onLoad(final String mixinPackage) {
