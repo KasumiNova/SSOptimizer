@@ -49,19 +49,6 @@ public final class CampaignEngineGlowRenderHelper {
         boolean drawHitGlow = fleet == null || viewport == null
                 || !shouldSkipHitGlow(fleet.isInCurrentLocation(), fleet.getLocation(), viewport);
 
-        if (CampaignEngineGlowBatcher.isBatching()) {
-            CampaignEngineGlowBatcher.enqueueShipGlow(
-                    slots, glowTexture, hitGlow,
-                    view.getEngineColor().getCurr(),
-                    view.getEngineWidthMult().getCurr(),
-                    view.getEngineHeightMult().getCurr(),
-                    fullBrightness, scales.lengthScale(), alphaMult,
-                    drawHitGlow, view.getEngineGlowColor().getCurr(),
-                    scales.sizeScale(), view.getEngineGlowSizeMult().getCurr(),
-                    facing, geometryCache);
-            return;
-        }
-
         hitGlow.setAlphaMult(alphaMult);
         GL11.glPushMatrix();
         try {

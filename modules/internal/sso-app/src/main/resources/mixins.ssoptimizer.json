@@ -119,7 +119,6 @@
     "render.CampaignFleetMemberViewMixin",
     "render.CampaignFleetMemberViewRenderOptMixin",
     "render.CampaignFleetViewMixin",
-    "render.CampaignFleetViewRenderOptMixin",
     "render.CampaignShipEngineGlowMixin",
     "render.ContrailEngineMixin",
     "render.ContrailEngineV2Mixin",
