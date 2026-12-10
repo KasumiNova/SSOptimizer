@@ -87,6 +87,9 @@ final class UniformLookup {
     }
 
     private static int lookup(int program, String key, boolean arb, IntSupplier driver) {
+        if (program <= 0) {
+            return -1;
+        }
         ContextCapabilities caps = capabilities;
         IntSupplier read = () -> BridgeSupport.blockingGetResource(driver::getAsInt);
         if (key == null || caps == null || !(arb ? caps.GL_ARB_shader_objects : caps.OpenGL20)
@@ -168,26 +171,28 @@ final class UniformLookup {
         }
 
         @Override public void execute() {
+            boolean queried = false;
             boolean success = false;
             try {
                 LOCATIONS.beginLink(token);
                 operation.run();
                 if (canQuery && token.knownProgram() && BridgeSupport.queue().isRenderThread()) {
                     success = linked(program, observeCapabilities(), arb);
+                    queried = true;
                 }
             } finally {
-                finish(success);
+                finish(queried, success);
             }
         }
 
         @Override public void discard() {
-            if (!finished) finish(false);
+            if (!finished) finish(false, false);
         }
 
-        private void finish(boolean linked) {
+        private void finish(boolean queried, boolean linked) {
             finished = true;
             try {
-                LOCATIONS.finishLink(token, linked);
+                LOCATIONS.finishLink(token, queried, linked);
             } finally {
                 if (pool != null) pool.release(snapshot);
             }

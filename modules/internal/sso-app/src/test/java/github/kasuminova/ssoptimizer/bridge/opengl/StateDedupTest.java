@@ -275,6 +275,33 @@ class StateDedupTest {
         assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 55, 0, 0, true));
     }
 
+    @Test
+    void streamedStateOpsKeepShadowDedupConsistentForTrackedAndUntrackedCaps() {
+        StateDedup dedup = new StateDedup();
+        RenderFrame frame = new RenderFrame();
+
+        // 流内写入 4 类受跟踪状态：重复调用应命中 shadow 去重，不同值则放行并更新 shadow
+        dedup.recordStreamEnable(frame, GL11.GL_BLEND);
+        dedup.recordStreamBlendFunc(frame, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        dedup.recordStreamBindTexture(frame, 42);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_BLEND, 0, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BLEND_FUNC, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0, true));
+
+        dedup.recordStreamDisable(frame, GL11.GL_BLEND);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_BLEND, 0, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0, true));
+
+        // 未纳入 shadow 位图的 cap（如 GL_FOG）：流内写入必须打断单槽相邻去重，不得误跳过后续同类调用
+        submitAndRecord(dedup, frame, StateDedup.TYPE_ENABLE, GL11.GL_FOG, 0, 0, 0);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_FOG, 0, 0, 0, true));
+        dedup.recordStreamDisable(frame, GL11.GL_FOG);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_FOG, 0, 0, 0, true),
+                "流内修改未纳入 shadow 的 cap 后，不得误跳过后续相同的 enqueueState");
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_FOG, 0, 0, 0, true));
+    }
+
     private static void submitAndRecord(StateDedup dedup, RenderFrame frame, int type, int a, int b, int c, int d) {
         int before = frame.commitSeq();
         frame.add(() -> {

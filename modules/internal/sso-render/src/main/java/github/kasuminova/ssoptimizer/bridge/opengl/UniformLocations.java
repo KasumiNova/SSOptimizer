@@ -19,6 +19,7 @@ final class UniformLocations {
             Program state = programs.computeIfAbsent(program, ignored -> new Program());
             state.revision++;
             state.known = true;
+            state.linkFailed = false;
             state.locations = linked && state.pending == 0 ? new ConcurrentHashMap<>() : null;
         }
     }
@@ -44,8 +45,8 @@ final class UniformLocations {
         }
     }
 
-    /** 执行结束后以真实链接状态完成；未执行的令牌以 false 完成。 */
-    synchronized void finishLink(LinkToken token, boolean linked) {
+    /** 执行结束后以真实链接状态完成；未查询或未执行的令牌须传 queried=false，回退驱动查询而不误判失败。 */
+    synchronized void finishLink(LinkToken token, boolean queried, boolean linked) {
         if (token.finished) {
             throw new IllegalStateException("链接令牌已结束");
         }
@@ -53,9 +54,15 @@ final class UniformLocations {
         Program state = token.recorded;
         state.pending--;
         // 已请求删除的 program 可能仍是当前程序，链接成功也不能重新确认其生命周期。
-        if (linked && state.known && token.executing == state && token.revision == state.revision
+        if (queried && state.known && token.executing == state && token.revision == state.revision
                 && state.pending == 0 && !state.overlap && programs.get(token.program) == state) {
-            state.locations = new ConcurrentHashMap<>();
+            if (linked) {
+                state.linkFailed = false;
+                state.locations = new ConcurrentHashMap<>();
+            } else {
+                state.locations = null;
+                state.linkFailed = true;
+            }
         }
         finishPending(token.program, state);
         if (token.executing != null && token.executing != state) {
@@ -68,6 +75,7 @@ final class UniformLocations {
         Program state = programs.get(program);
         if (state != null) {
             state.locations = null;
+            state.linkFailed = false;
             state.revision++;
             state.known = false;
             finishPending(program, state);
@@ -79,8 +87,17 @@ final class UniformLocations {
     }
 
     int resolve(int program, String name, IntSupplier query) {
+        if (program <= 0) {
+            return -1;
+        }
         Program state = programs.get(program);
-        ConcurrentHashMap<String, Integer> locations = state == null ? null : state.locations;
+        if (state == null) {
+            return query.getAsInt();
+        }
+        if (state.linkFailed) {
+            return -1;
+        }
+        ConcurrentHashMap<String, Integer> locations = state.locations;
         if (locations == null) {
             return query.getAsInt();
         }
@@ -97,6 +114,7 @@ final class UniformLocations {
 
     private static void registerLink(Program state) {
         state.locations = null;
+        state.linkFailed = false;
         if (++state.pending > 1) {
             state.overlap = true;
         }
@@ -133,6 +151,7 @@ final class UniformLocations {
 
     private static final class Program {
         private volatile ConcurrentHashMap<String, Integer> locations;
+        private volatile boolean linkFailed;
         private long revision;
         private int pending;
         private boolean overlap;

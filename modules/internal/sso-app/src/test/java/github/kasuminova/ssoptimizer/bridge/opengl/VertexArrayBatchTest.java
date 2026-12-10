@@ -460,4 +460,53 @@ class VertexArrayBatchTest {
         assertEquals(0, batch.opArg(0, 1));
         assertEquals(6, batch.opArg(0, 2));
     }
+
+    @Test
+    void lookaheadSkipsIdempotentStatesBeforeSpriteAndPreservesBoundaries() {
+        VertexArrayBatch batch = new VertexArrayBatch();
+        batch.startReplay();
+        batch.sprite(VertexStream.SPRITE_FLAG_BIND_TEXTURE, 10, 0xFFFFFFFF,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                0, 0, 16, 16, 8, 8, 0, 0, 0, 1, 1);
+        batch.enable(GL11.GL_TEXTURE_2D);
+        batch.disable(GL11.GL_BLEND);
+        batch.enable(GL11.GL_BLEND);
+        batch.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        batch.bindTexture(99);
+        batch.sprite(VertexStream.SPRITE_FLAG_BIND_TEXTURE, 11, 0xFFFFFFFF,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                16, 0, 16, 16, 8, 8, 0, 0, 0, 1, 1);
+        batch.bindTexture(77);
+        batch.sprite(0, 0, 0xFFFFFFFF,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                32, 0, 16, 16, 8, 8, 0, 0, 0, 1, 1);
+        batch.enable(GL11.GL_ALPHA_TEST);
+        batch.sprite(VertexStream.SPRITE_FLAG_BIND_TEXTURE, 12, 0xFFFFFFFF,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                48, 0, 16, 16, 8, 8, 0, 0, 0, 1, 1);
+        batch.enable(GL11.GL_BLEND);
+        batch.finishReplay();
+
+        assertEquals(VertexArrayBatch.OP_SPRITE, batch.opKind(0));
+        int idx = 1;
+        while (batch.opKind(idx) != VertexArrayBatch.OP_SPRITE) {
+            assertTrue(batch.canSkipSpriteRedundantStateOp(idx),
+                    "直达带 BIND_TEXTURE 的 OP_SPRITE 前的幂等状态应可跳过 (idx=" + idx + ")");
+            idx++;
+        }
+        int bindBeforeNoBind = idx + 1;
+        assertEquals(VertexArrayBatch.OP_BIND_TEXTURE, batch.opKind(bindBeforeNoBind));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(bindBeforeNoBind),
+                "后续 OP_SPRITE 不带 BIND_TEXTURE 时禁止跳过 OP_BIND_TEXTURE");
+
+        int alphaEnable = bindBeforeNoBind + 2;
+        assertEquals(VertexArrayBatch.OP_ENABLE, batch.opKind(alphaEnable));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(alphaEnable),
+                "非 Sprite 覆盖能力 GL_ALPHA_TEST 禁止跳过");
+
+        int trailingBlend = batch.opCount() - 1;
+        assertEquals(VertexArrayBatch.OP_ENABLE, batch.opKind(trailingBlend));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(trailingBlend),
+                "流末尾无后续 OP_SPRITE 时不得跳过状态，确保离开末态一致");
+    }
 }

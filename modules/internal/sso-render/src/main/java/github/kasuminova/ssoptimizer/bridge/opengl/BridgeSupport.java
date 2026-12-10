@@ -43,8 +43,16 @@ final class BridgeSupport {
     static volatile boolean streamMatrixOpsEnabled =
             Boolean.parseBoolean(System.getProperty("ssoptimizer.render.streamMatrixOps", "true"));
 
+    static volatile boolean streamStateOpsEnabled =
+            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.streamStateOps", "true"));
+
     static volatile int deferredGlEndThresholdBytes =
             Integer.getInteger("ssoptimizer.render.deferredGlEnd.thresholdBytes", 1 << 20);
+
+    static final String TRACE_BREAKS_PROPERTY = "ssoptimizer.render.sprite.traceBreaks";
+    static final String TRACE_SAMPLE_MASK_PROPERTY = "ssoptimizer.render.sprite.traceSampleMask";
+    static final boolean TRACE_BREAKS = Boolean.parseBoolean(System.getProperty(TRACE_BREAKS_PROPERTY, "false"));
+    private static final int TRACE_SAMPLE_MASK = Math.max(0, Integer.getInteger(TRACE_SAMPLE_MASK_PROPERTY, 63));
 
     private static final boolean GL_ERROR_PROBE_COMMAND = "command".equals(
             System.getProperty(RenderQueueImpl.GL_ERROR_PROBE_PROPERTY, "off"));
@@ -370,10 +378,64 @@ final class BridgeSupport {
         return streamMatrixOpsEnabled && !ctx.auxNative;
     }
 
+    static boolean shouldStreamStateOps(RecordingContext ctx) {
+        return streamStateOpsEnabled
+                && streamMatrixOpsEnabled
+                && stateDedupEnabled
+                && !ctx.auxNative
+                && !ctx.vertexStream.hasOpenSegment()
+                && !ctx.isRecordingDisplayList()
+                && !isCompilingDisplayList()
+                && queue != null
+                && !queue.isRenderThread();
+    }
+
+    /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */
+    static void streamStateOp(RecordingContext ctx, int type, int a, int b) {
+        final RenderFrame frame = currentDedupFrame(ctx);
+        final StateDedup dedup = ctx.stateDedup;
+        if (ctx.vertexStream.hasPendingUntrackedStateOps()) {
+            dedup.invalidate();
+        } else if (ctx.vertexStream.hasPendingMatrixOps()) {
+            if (shadowStateDedupEnabled) {
+                dedup.breakAdjacency();
+            } else {
+                dedup.invalidate();
+            }
+        }
+        if (dedup.shouldSkip(frame, type, a, b, 0, 0, shadowStateDedupEnabled)) {
+            return;
+        }
+        if (shadowStateDedupEnabled) {
+            switch (type) {
+                case StateDedup.TYPE_ENABLE -> dedup.recordStreamEnable(frame, a);
+                case StateDedup.TYPE_DISABLE -> dedup.recordStreamDisable(frame, a);
+                case StateDedup.TYPE_BLEND_FUNC -> dedup.recordStreamBlendFunc(frame, a, b);
+                case StateDedup.TYPE_BIND_TEXTURE -> dedup.recordStreamBindTexture(frame, b);
+                default -> dedup.invalidate();
+            }
+        } else {
+            dedup.invalidate();
+        }
+        switch (type) {
+            case StateDedup.TYPE_ENABLE -> ctx.vertexStream.enable(a);
+            case StateDedup.TYPE_DISABLE -> ctx.vertexStream.disable(a);
+            case StateDedup.TYPE_BLEND_FUNC -> ctx.vertexStream.blendFunc(a, b);
+            case StateDedup.TYPE_BIND_TEXTURE -> ctx.vertexStream.bindTexture(b);
+            default -> throw new IllegalArgumentException("不支持流式编码的状态类型: " + type);
+        }
+        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+    }
+
     static void flushVertexStream(RecordingContext ctx) {
         VertexStream stream = ctx.vertexStream;
         if (stream.isEmpty()) {
             return;
+        }
+        if (TRACE_BREAKS && stream.spriteCount() > 0) {
+            SpriteBreakTracer.recordMainThreadFlush(stream.spriteCount(), TRACE_SAMPLE_MASK);
         }
         int length = stream.length();
         // 跨批次开放的 begin/end 段必须逐指令回放，不能走数组合并

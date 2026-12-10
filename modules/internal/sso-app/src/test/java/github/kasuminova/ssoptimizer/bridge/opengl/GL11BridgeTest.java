@@ -132,8 +132,8 @@ class GL11BridgeTest {
         GL11.glOrtho(0, 800, 600, 0, -1, 1);
         GL11.glFlush();
         GL11.glFinish();
-        assertEquals(10, queue.recorded.size());
-        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(5), "流内矩阵指令落帧为一条流回放命令");
+        assertEquals(6, queue.recorded.size());
+        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(2), "高频状态与矩阵指令合并为一条流回放命令");
     }
 
     @Test
@@ -289,28 +289,39 @@ class GL11BridgeTest {
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
         GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
         GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        assertEquals(2, queue.recorded.size(), "连续相同状态命令只入队一次");
+        GL11.glFlush();
+        assertEquals(2, queue.recorded.size());
+        VertexBatchCommand batch = assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
+        VertexArrayBatch replayed = new VertexArrayBatch();
+        VertexStream.replay(batch.data(), batch.length(), replayed);
+        assertEquals(2, replayed.opCount(), "连续相同状态命令在流式编码中同样只写入一次");
+        assertEquals(VertexArrayBatch.OP_BIND_TEXTURE, replayed.opKind(0));
+        assertEquals(42, replayed.opArg(0, 0));
+        assertEquals(VertexArrayBatch.OP_ENABLE, replayed.opKind(1));
+        assertEquals(org.lwjgl.opengl.GL11.GL_BLEND, replayed.opArg(1, 0));
     }
 
     @Test
     void stateCommandDedupAcrossInterleavedCommandsAndLegacyFallback() {
-        GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(2, queue.recorded.size(), "shadow 模式跨非冲突状态命令跳过重复 2D 绑定");
-
-        // glPopAttrib 与 glCallList 必须使 shadow 状态全量失效。
-        GL11.glPopAttrib();
-        GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(4, queue.recorded.size(), "glPopAttrib 后必须重新绑定纹理");
-
-        GL11.glCallList(1);
-        GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(6, queue.recorded.size(), "glCallList 后必须重新绑定纹理");
-
-        // 关闭 shadow 模式时回退 1 槽相邻去重。
+        boolean savedStreamState = BridgeSupport.streamStateOpsEnabled;
         boolean savedShadow = BridgeSupport.shadowStateDedupEnabled;
         try {
+            BridgeSupport.streamStateOpsEnabled = false;
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
+            assertEquals(2, queue.recorded.size(), "shadow 模式跨非冲突状态命令跳过重复 2D 绑定");
+
+            // glPopAttrib 与 glCallList 必须使 shadow 状态全量失效。
+            GL11.glPopAttrib();
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
+            assertEquals(4, queue.recorded.size(), "glPopAttrib 后必须重新绑定纹理");
+
+            GL11.glCallList(1);
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
+            assertEquals(6, queue.recorded.size(), "glCallList 后必须重新绑定纹理");
+
+            // 关闭 shadow 模式时回退 1 槽相邻去重。
             BridgeSupport.shadowStateDedupEnabled = false;
             int base = queue.recorded.size();
             GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 77);
@@ -319,6 +330,7 @@ class GL11BridgeTest {
             assertEquals(base + 3, queue.recorded.size(), "关闭 shadow 模式后插入命令打断相邻去重");
         } finally {
             BridgeSupport.shadowStateDedupEnabled = savedShadow;
+            BridgeSupport.streamStateOpsEnabled = savedStreamState;
         }
     }
 
@@ -329,15 +341,20 @@ class GL11BridgeTest {
         queue.frame.add(() -> {
         });
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(2, queue.recorded.size(), "aux 提交必须打断相邻性并失效 shadow，第二条绑定重新入队");
+        GL11.glFlush();
+        VertexBatchCommand batch = assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
+        // 两笔 bindTexture 各占 5 字节（op + int），未去重时总长 10 字节
+        assertEquals(10, batch.length(), "aux 提交必须打断相邻性并失效 shadow，第二条绑定重新写入");
     }
 
     @Test
     void stateCommandDedupAcrossVertexStreamFlushAndLegacyFallback() {
         boolean savedDeferred = BridgeSupport.deferredGlEndEnabled;
         boolean savedShadow = BridgeSupport.shadowStateDedupEnabled;
+        boolean savedStreamState = BridgeSupport.streamStateOpsEnabled;
         try {
             BridgeSupport.deferredGlEndEnabled = false;
+            BridgeSupport.streamStateOpsEnabled = false;
             GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
             GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
             GL11.glVertex2f(0f, 0f);
@@ -364,6 +381,7 @@ class GL11BridgeTest {
         } finally {
             BridgeSupport.deferredGlEndEnabled = savedDeferred;
             BridgeSupport.shadowStateDedupEnabled = savedShadow;
+            BridgeSupport.streamStateOpsEnabled = savedStreamState;
         }
     }
 

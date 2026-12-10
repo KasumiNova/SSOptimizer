@@ -118,7 +118,7 @@ class StreamMatrixOpsTest {
 
         @Override
         public void bindTexture(int texture) {
-            throw new UnsupportedOperationException();
+            events.add("bindTexture:" + texture);
         }
 
         @Override
@@ -199,8 +199,8 @@ class StreamMatrixOpsTest {
         GL11.glPushMatrix();
         recordSegment(3f);
         GL11.glPopMatrix();
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        assertEquals(2, queue.recorded.size(), "流批次先于 enable 命令落帧");
+        GL11.glLineWidth(2.0f);
+        assertEquals(2, queue.recorded.size(), "流批次先于非流命令落帧");
         VertexBatchCommand batch = assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
 
         RecordingSink sink = new RecordingSink();
@@ -306,24 +306,30 @@ class StreamMatrixOpsTest {
 
     @Test
     void pendingMatrixOpsBreakStateDedupAdjacency() {
-        // shadow 模式：纯矩阵操作不修改 2D 纹理绑定，但会打断未纳入 shadow 的单槽相邻状态。
+        // shadow 模式：纯矩阵操作不修改 2D 纹理绑定，流内重复绑定直接跳过，但打断未纳入 shadow 的单槽相邻状态。
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
         GL11.glPushMatrix();
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(1, queue.recorded.size(),
-                "shadow 模式下挂起纯矩阵不使 2D 纹理缓存失效，重复绑定直接跳过");
+        assertEquals(0, queue.recorded.size(), "流式状态与矩阵均保留在挂起顶点流中");
 
         GL11.glLineWidth(2.0f);
         GL11.glPushMatrix();
         GL11.glLineWidth(2.0f);
-        assertEquals(5, queue.recorded.size(),
-                "未纳入 shadow 的单槽状态在挂起矩阵后必须重新入队（并先后刷出两段矩阵流）");
-        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(3));
+        assertEquals(4, queue.recorded.size(),
+                "先后落帧：流1(bind+push) + lineWidth + 流2(push) + lineWidth");
+        VertexBatchCommand firstBatch = assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
+        RecordingSink sink = new RecordingSink();
+        VertexStream.replayBody(firstBatch.data(), firstBatch.length(), sink);
+        assertEquals(List.of("bindTexture:42", "pushMatrix"), sink.events,
+                "shadow 模式下挂起矩阵不使 2D 纹理缓存失效，重复绑定跳过");
+        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(2));
 
-        // 关闭 shadow 模式时回退为单槽相邻去重，挂起矩阵打断 glBindTexture 相邻性。
+        // 关闭 shadow 与流式状态后回退单槽相邻去重，挂起矩阵打断 glBindTexture 相邻性。
         boolean savedShadow = BridgeSupport.shadowStateDedupEnabled;
+        boolean savedStreamState = BridgeSupport.streamStateOpsEnabled;
         try {
             BridgeSupport.shadowStateDedupEnabled = false;
+            BridgeSupport.streamStateOpsEnabled = false;
             int base = queue.recorded.size();
             GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 99);
             GL11.glPushMatrix();
@@ -333,6 +339,7 @@ class StreamMatrixOpsTest {
             assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(base + 1));
         } finally {
             BridgeSupport.shadowStateDedupEnabled = savedShadow;
+            BridgeSupport.streamStateOpsEnabled = savedStreamState;
         }
     }
 

@@ -361,4 +361,52 @@ class SpriteBatchPlannerTest {
         state.onBindTextureUnit(2, 0);
         assertEquals(16, state.availableTextureSlots(16));
     }
+
+    @Test
+    void deferredSmallBatchSelectionAndFlushReasonClassification() {
+        // 未进入 Instanced 会话且单纹理小批（count < 3）时降级小批 VBO；已在 Instanced 会话或多纹理时不降级
+        assertTrue(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, false, 1, 1, 3, true));
+        assertTrue(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, false, 1, 2, 3, true));
+        assertFalse(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, false, 1, 3, 3, true));
+        assertFalse(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, true, 1, 1, 3, true));
+        assertFalse(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, false, 2, 2, 3, true));
+        assertFalse(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, false, 1, 1, 1, true));
+        assertFalse(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.INSTANCED, false, 1, 1, 3, false));
+        assertFalse(ModernSpriteBackend.shouldDowngradeToSmallBatchVbo(
+                SpriteBatchPlanner.Mode.VBO, false, 1, 1, 3, true));
+
+        // 验证 SpriteBatchPlanner 各类拆批原因精确归类
+        SpriteBatchPlanner planner = new SpriteBatchPlanner(2, 2, 2);
+        SpriteBatchPlanner.PlanResult res = new SpriteBatchPlanner.PlanResult();
+
+        planner.accept(SpriteBatchPlanner.Mode.INSTANCED, true, 10, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        planner.plan(SpriteBatchPlanner.Mode.INSTANCED, true, false, 10, GL11.GL_SRC_ALPHA, GL11.GL_ONE, res);
+        assertEquals(SpriteBatchPlanner.FlushReason.BLEND_CHANGE, res.flushReason);
+
+        planner.plan(SpriteBatchPlanner.Mode.INSTANCED, false, false, 0, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
+        assertEquals(SpriteBatchPlanner.FlushReason.BIND_TEX_CHANGE, res.flushReason);
+
+        planner.plan(SpriteBatchPlanner.Mode.INSTANCED, true, true, 10, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
+        assertEquals(SpriteBatchPlanner.FlushReason.CLAMP, res.flushReason);
+
+        planner.plan(SpriteBatchPlanner.Mode.VBO, true, false, 10, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
+        assertEquals(SpriteBatchPlanner.FlushReason.MODE_SWITCH, res.flushReason);
+
+        planner.accept(SpriteBatchPlanner.Mode.INSTANCED, true, 11, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        planner.plan(SpriteBatchPlanner.Mode.INSTANCED, true, false, 10, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
+        assertEquals(SpriteBatchPlanner.FlushReason.BATCH_FULL, res.flushReason);
+
+        SpriteBatchPlanner slotPlanner = new SpriteBatchPlanner(2, 100, 100);
+        slotPlanner.accept(SpriteBatchPlanner.Mode.INSTANCED, true, 10, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        slotPlanner.accept(SpriteBatchPlanner.Mode.INSTANCED, true, 11, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        slotPlanner.plan(SpriteBatchPlanner.Mode.INSTANCED, true, false, 12, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
+        assertEquals(SpriteBatchPlanner.FlushReason.SLOT_FULL, res.flushReason);
+    }
 }

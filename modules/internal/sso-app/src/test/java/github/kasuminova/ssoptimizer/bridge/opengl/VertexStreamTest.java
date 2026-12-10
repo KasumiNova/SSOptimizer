@@ -347,6 +347,7 @@ class VertexStreamTest {
                 12.5f, -34.25f, 64f, 32f, 16f, 8f, 45.5f,
                 0.125f, 0.25f, 0.5f, 0.75f);
         assertEquals(VertexStream.OP_SPRITE_BYTES, stream.length());
+        assertEquals(1, stream.spriteCount());
         assertTrue(stream.hasPendingMatrixOps());
         assertFalse(stream.hasPendingUntrackedStateOps());
 
@@ -355,5 +356,8 @@ class VertexStreamTest {
         assertEquals(List.of("sprite:" + flags + ",777," + rgba + ","
                 + org.lwjgl.opengl.GL11.GL_SRC_ALPHA + "," + org.lwjgl.opengl.GL11.GL_ONE
                 + ",12.5,-34.25,64.0,32.0,16.0,8.0,45.5,0.125,0.25,0.5,0.75"), sink.calls);
+
+        stream.transferBuffer();
+        assertEquals(0, stream.spriteCount());
     }
 }

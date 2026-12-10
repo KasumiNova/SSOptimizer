@@ -9,10 +9,24 @@ final class SpriteBatchPlanner {
         INSTANCED
     }
 
+    enum FlushReason {
+        END_OF_BATCH,
+        OP_DRAW,
+        NON_SPRITE_STATE,
+        BLEND_CHANGE,
+        BIND_TEX_CHANGE,
+        CLAMP,
+        MODE_SWITCH,
+        SLOT_FULL,
+        BATCH_FULL,
+        MATRIX_SYNC
+    }
+
     static final class PlanResult {
         boolean flushBefore;
         boolean isolatedClamp;
         int textureSlot;
+        FlushReason flushReason;
     }
 
     private final int maxInstancedSlots;
@@ -48,21 +62,29 @@ final class SpriteBatchPlanner {
         out.flushBefore = false;
         out.isolatedClamp = false;
         out.textureSlot = 0;
+        out.flushReason = null;
 
         if (clamp) {
             out.flushBefore = spriteCount > 0;
+            out.flushReason = out.flushBefore ? FlushReason.CLAMP : null;
             out.isolatedClamp = true;
             return;
         }
 
         if (spriteCount > 0) {
             final int maxSize = activeMode == Mode.INSTANCED ? maxInstancedBatchSize : maxVboBatchSize;
-            if (activeMode != requestedMode
-                    || activeBindTexture != bindTexture
-                    || activeBlendSrc != blendSrc
-                    || activeBlendDest != blendDest
-                    || spriteCount >= maxSize) {
+            if (activeMode != requestedMode) {
                 out.flushBefore = true;
+                out.flushReason = FlushReason.MODE_SWITCH;
+            } else if (activeBindTexture != bindTexture) {
+                out.flushBefore = true;
+                out.flushReason = FlushReason.BIND_TEX_CHANGE;
+            } else if (activeBlendSrc != blendSrc || activeBlendDest != blendDest) {
+                out.flushBefore = true;
+                out.flushReason = FlushReason.BLEND_CHANGE;
+            } else if (spriteCount >= maxSize) {
+                out.flushBefore = true;
+                out.flushReason = FlushReason.BATCH_FULL;
             } else if (bindTexture) {
                 final int slot = findSlot(textureId);
                 if (slot >= 0) {
@@ -73,6 +95,7 @@ final class SpriteBatchPlanner {
                 final int slotLimit = activeMode == Mode.INSTANCED ? instancedLimit : 1;
                 if (slotCount >= slotLimit) {
                     out.flushBefore = true;
+                    out.flushReason = FlushReason.SLOT_FULL;
                 }
             }
         }

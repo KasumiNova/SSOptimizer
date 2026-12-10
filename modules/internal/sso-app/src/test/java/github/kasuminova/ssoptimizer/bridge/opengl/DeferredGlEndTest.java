@@ -131,7 +131,7 @@ class DeferredGlEndTest {
 
         @Override
         public void bindTexture(int texture) {
-            throw new UnsupportedOperationException();
+            events.add("bindTexture:" + texture);
         }
     }
 
@@ -168,10 +168,10 @@ class DeferredGlEndTest {
     @Test
     void nonStreamCommandFlushesPendingStreamBeforeItself() {
         recordSegment(0f);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        assertEquals(2, queue.recorded.size(), "流段批次先于状态命令落帧");
+        GL11.glLineWidth(2.0f);
+        assertEquals(2, queue.recorded.size(), "流段批次先于非流状态命令落帧");
         assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0),
-                "帧列表首条必须是顶点流批次（流段录制在 enable 之前）");
+                "帧列表首条必须是顶点流批次（流段录制在 lineWidth 之前）");
         RecordingSink sink = new RecordingSink();
         VertexBatchCommand batch = (VertexBatchCommand) queue.recorded.get(0);
         VertexStream.replayBody(batch.data(), batch.length(), sink);
@@ -226,9 +226,13 @@ class DeferredGlEndTest {
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
         GL11.streamBindTexture(7);
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(3, queue.recorded.size(),
-                "挂起流内状态指令必须打断相邻性：bind + 流批次 + bind 重新入队");
-        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(1));
+        GL11.glFlush();
+        assertEquals(2, queue.recorded.size(), "三笔 2D 绑定同入一条顶点流并在 glFlush 前落帧");
+        VertexBatchCommand batch = assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
+        RecordingSink sink = new RecordingSink();
+        VertexStream.replayBody(batch.data(), batch.length(), sink);
+        assertEquals(List.of("bindTexture:42", "bindTexture:7", "bindTexture:42"), sink.events,
+                "streamBindTexture(7) 后再次绑定 42 不得被误跳过");
     }
 
     @Test
@@ -236,10 +240,13 @@ class DeferredGlEndTest {
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
         recordSegment(0f);
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 42);
-        assertEquals(1, queue.recorded.size(), "纯顶点挂起流不打断相邻性，重复 bind 被去重");
         GL11.glFlush();
-        assertEquals(3, queue.recorded.size());
-        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(1));
+        assertEquals(2, queue.recorded.size(), "流式绑定与纯顶点段合并为一条批次，重复绑定被 shadow 去重");
+        VertexBatchCommand batch = assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
+        RecordingSink sink = new RecordingSink();
+        VertexStream.replayBody(batch.data(), batch.length(), sink);
+        assertEquals(1, sink.events.stream().filter(e -> e.startsWith("bindTexture:")).count(),
+                "纯顶点挂起流不破坏 2D 纹理去重，重复绑定 42 应跳过");
     }
 
     @Test

@@ -34,21 +34,46 @@ class UniformLocationsTest {
     }
 
     @Test
-    void failedLinksAndInvalidNamesDoNotSuppressDriverLookups() {
+    void failedLinksAndNonPositiveProgramsReturnMissingWithoutBlockingDriver() {
         locations.createdLinked(1);
         assertEquals(5, locations.resolve(1, "color", () -> 5));
         link(1, false);
         UniformLocations.LinkToken invalid = locations.recordLink(0);
         locations.beginLink(invalid);
         assertFalse(invalid.knownProgram());
-        locations.finishLink(invalid, false);
+        locations.finishLink(invalid, false, false);
 
+        // program <= 0 与明确链接失败的已知 program 直接返回 -1，不再穿透阻塞驱动查询
+        assertEquals(-1, locations.resolve(0, "color", UniformLocationsTest::unexpectedLookup));
+        assertEquals(-1, locations.resolve(-5, "color", UniformLocationsTest::unexpectedLookup));
+        assertEquals(-1, locations.resolve(1, "color", UniformLocationsTest::unexpectedLookup));
+        assertEquals(-1, locations.resolve(1, "other", UniformLocationsTest::unexpectedLookup));
+
+        // 未知 program 2 仍走驱动查询
         AtomicInteger calls = new AtomicInteger();
-        for (int program : new int[]{0, 1, 2}) {
-            assertEquals(-1, locations.resolve(program, "color", () -> missing(calls)));
-            assertEquals(-1, locations.resolve(program, "color", () -> missing(calls)));
-        }
-        assertEquals(6, calls.get());
+        assertEquals(-1, locations.resolve(2, "color", () -> missing(calls)));
+        assertEquals(-1, locations.resolve(2, "color", () -> missing(calls)));
+        assertEquals(2, calls.get());
+
+        // 失败程序再次成功链接后恢复正常查询与缓存
+        link(1, true);
+        assertEquals(9, locations.resolve(1, "color", () -> 9));
+        assertEquals(9, locations.resolve(1, "color", UniformLocationsTest::unexpectedLookup));
+    }
+
+    @Test
+    void unqueriedLinkCompletionDoesNotShortCircuitAsFailed() {
+        locations.createdLinked(1);
+        assertEquals(5, locations.resolve(1, "color", () -> 5));
+
+        // 模拟 aux 非渲染线程 / !canQuery / 异常导致未查询真实 GL_LINK_STATUS（queried=false）
+        UniformLocations.LinkToken unqueried = locations.recordLink(1);
+        locations.beginLink(unqueried);
+        locations.finishLink(unqueried, false, false);
+
+        // 不得误短路为 -1，必须回退驱动查询
+        assertEquals(8, locations.resolve(1, "color", () -> 8));
+        assertEquals(11, locations.resolve(1, "color", () -> 11));
     }
 
     @Test
@@ -90,7 +115,7 @@ class UniformLocationsTest {
         UniformLocations.LinkToken pending = locations.recordLink(1);
         assertEquals(-1, locations.resolve(1, "color", () -> {
             locations.beginLink(pending);
-            locations.finishLink(pending, true);
+            locations.finishLink(pending, true, true);
             return -1;
         }));
         assertEquals(16, locations.resolve(1, "color", () -> 16));
@@ -104,11 +129,11 @@ class UniformLocationsTest {
         UniformLocations.LinkToken first = locations.recordLink(1);
         UniformLocations.LinkToken second = locations.recordLink(1);
         locations.beginLink(second);
-        locations.finishLink(second, true);
+        locations.finishLink(second, true, true);
         assertEquals(6, locations.resolve(1, "color", () -> 6));
         assertEquals(6, locations.resolve(1, "color", () -> 6));
         locations.beginLink(first);
-        locations.finishLink(first, true);
+        locations.finishLink(first, true, true);
         assertEquals(7, locations.resolve(1, "color", () -> 7));
         assertEquals(8, locations.resolve(1, "color", () -> 8));
 
@@ -128,7 +153,7 @@ class UniformLocationsTest {
 
         locations.beginLink(old);
         assertEquals(11, locations.resolve(1, "color", () -> 11));
-        locations.finishLink(old, true);
+        locations.finishLink(old, true, true);
         assertEquals(12, locations.resolve(1, "color", () -> 12));
         assertEquals(13, locations.resolve(1, "color", () -> 13));
 
@@ -141,7 +166,7 @@ class UniformLocationsTest {
     void abandonedLinkReleasesPendingStateWithoutPublishingItsResult() {
         locations.createdLinked(1);
         UniformLocations.LinkToken abandoned = locations.recordLink(1);
-        locations.finishLink(abandoned, false);
+        locations.finishLink(abandoned, false, false);
         assertEquals(6, locations.resolve(1, "color", () -> 6));
         assertEquals(7, locations.resolve(1, "color", () -> 7));
 
@@ -153,7 +178,7 @@ class UniformLocationsTest {
     private void link(int program, boolean linked) {
         UniformLocations.LinkToken token = locations.recordLink(program);
         locations.beginLink(token);
-        locations.finishLink(token, linked);
+        locations.finishLink(token, true, linked);
     }
 
     private static int missing(AtomicInteger calls) {

@@ -374,8 +374,13 @@ public final class GL11 extends GL11Gen {
 
 
     public static void glEnable(int cap) {
-        // 状态仿真簿记先行：enqueueState 去重丢弃重复命令时簿记仍正确（enable 幂等）
-        BridgeSupport.simulatedState().onEnable(cap);
+        // 状态仿真簿记先行：去重丢弃重复命令时簿记仍正确（enable 幂等）
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onEnable(cap);
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_ENABLE, cap, 0);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_ENABLE, cap, 0, 0, 0, () -> {
             org.lwjgl.opengl.GL11.glEnable(cap);
             BridgeSupport.onExecutedEnable(cap);
@@ -383,7 +388,12 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDisable(int cap) {
-        BridgeSupport.simulatedState().onDisable(cap);
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onDisable(cap);
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_DISABLE, cap, 0);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_DISABLE, cap, 0, 0, 0, () -> {
             org.lwjgl.opengl.GL11.glDisable(cap);
             BridgeSupport.onExecutedDisable(cap);
@@ -391,6 +401,11 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glBlendFunc(int sfactor, int dfactor) {
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_BLEND_FUNC, sfactor, dfactor);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_BLEND_FUNC, sfactor, dfactor, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glBlendFunc(sfactor, dfactor));
     }
@@ -819,7 +834,12 @@ public final class GL11 extends GL11Gen {
         github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
                 "BIND_TEX", target, texture, 0, null);
         github.kasuminova.ssoptimizer.common.render.queue.RtTrace.traceBindWatch(target, texture);
-        BridgeSupport.simulatedState().onBindTexture(target, texture);
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onBindTexture(target, texture);
+        if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D && BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_BIND_TEXTURE, target, texture);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_BIND_TEXTURE, target, texture, 0, 0, () -> {
             org.lwjgl.opengl.GL11.glBindTexture(target, texture);
             BridgeSupport.onExecutedBindTexture(target, texture);

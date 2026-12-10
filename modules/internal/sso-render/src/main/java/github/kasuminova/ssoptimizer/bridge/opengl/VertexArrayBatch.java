@@ -608,6 +608,48 @@ final class VertexArrayBatch implements VertexSink {
         return posBytes.capacity() / 12;
     }
 
+    /**
+     * 判断 ops[startIndex] 是否为可被后续 OP_SPRITE 完整覆盖的幂等状态指令。
+     * 仅当从 startIndex 起连续仅由可覆盖状态与 OP_NOOP 组成并直达 OP_SPRITE 时返回 true；
+     * 若区间内含 OP_BIND_TEXTURE，目标 OP_SPRITE 必须带 SPRITE_FLAG_BIND_TEXTURE。
+     */
+    boolean canSkipSpriteRedundantStateOp(final int startIndex) {
+        boolean sawBindTexture = false;
+        for (int j = startIndex; j < opCount; j++) {
+            final int base = j * OP_STRIDE;
+            switch (ops[base]) {
+                case OP_NOOP -> {
+                }
+                case OP_ENABLE -> {
+                    final int cap = ops[base + 1];
+                    if (cap != GL11.GL_TEXTURE_2D && cap != GL11.GL_BLEND) {
+                        return false;
+                    }
+                }
+                case OP_DISABLE -> {
+                    if (ops[base + 1] != GL11.GL_BLEND) {
+                        return false;
+                    }
+                }
+                case OP_BLEND_FUNC -> {
+                }
+                case OP_BIND_TEXTURE -> sawBindTexture = true;
+                case OP_SPRITE -> {
+                    if (!sawBindTexture) {
+                        return true;
+                    }
+                    final int spriteIdx = ops[base + 1];
+                    final int flags = spriteInts[spriteIdx * SPRITE_INT_STRIDE];
+                    return (flags & VertexStream.SPRITE_FLAG_BIND_TEXTURE) != 0;
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
     /** 执行后恢复客户端数组状态，并同步流内最终 current 值。 */
     void executeGl() {
         if (opCount == 0) {
@@ -670,7 +712,7 @@ final class VertexArrayBatch implements VertexSink {
                                 spriteFloats[fBase + 10]);
                     }
                     case OP_DRAW -> {
-                        spriteBackend.flushAndSyncMatrix(execState);
+                        spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.OP_DRAW);
                         if (!pointersSet) {
                             if (streamBinding != 0 && !arrayBufferUnboundForClient) {
                                 org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, 0);
@@ -697,43 +739,55 @@ final class VertexArrayBatch implements VertexSink {
                         GL11.glDrawArrays(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
                     case OP_ENABLE -> {
-                        spriteBackend.flushSprites(execState);
+                        if (canSkipSpriteRedundantStateOp(i)) {
+                            break;
+                        }
+                        spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
                         final int cap = ops[base + 1];
                         GL11.glEnable(cap);
                         execState.onEnable(cap);
                     }
                     case OP_DISABLE -> {
-                        spriteBackend.flushSprites(execState);
+                        if (canSkipSpriteRedundantStateOp(i)) {
+                            break;
+                        }
+                        spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
                         final int cap = ops[base + 1];
                         GL11.glDisable(cap);
                         execState.onDisable(cap);
                     }
                     case OP_BLEND_FUNC -> {
-                        spriteBackend.flushSprites(execState);
+                        if (canSkipSpriteRedundantStateOp(i)) {
+                            break;
+                        }
+                        spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
                         GL11.glBlendFunc(ops[base + 1], ops[base + 2]);
                     }
                     case OP_BIND_TEXTURE -> {
-                        spriteBackend.flushSprites(execState);
+                        if (canSkipSpriteRedundantStateOp(i)) {
+                            break;
+                        }
+                        spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
                         final int tex = ops[base + 1];
                         GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
                         execState.onBindTexture(GL11.GL_TEXTURE_2D, tex);
                     }
                     case OP_PUSH_MATRIX -> {
                         if (!spriteBackend.tryFoldPushMatrix(execState)) {
-                            spriteBackend.flushAndSyncMatrix(execState);
+                            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                             GL11.glPushMatrix();
                             execState.onPushMatrix();
                         }
                     }
                     case OP_POP_MATRIX -> {
                         if (!spriteBackend.tryFoldPopMatrix(execState)) {
-                            spriteBackend.flushAndSyncMatrix(execState);
+                            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                             GL11.glPopMatrix();
                             execState.onPopMatrix();
                         }
                     }
                     case OP_LOAD_IDENTITY -> {
-                        spriteBackend.flushAndSyncMatrix(execState);
+                        spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                         GL11.glLoadIdentity();
                         execState.onMatrixLoadIdentity();
                     }
@@ -742,7 +796,7 @@ final class VertexArrayBatch implements VertexSink {
                         final float ty = Float.intBitsToFloat(ops[base + 2]);
                         final float tz = Float.intBitsToFloat(ops[base + 3]);
                         if (!spriteBackend.tryFoldTranslate(execState, tx, ty, tz)) {
-                            spriteBackend.flushAndSyncMatrix(execState);
+                            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                             GL11.glTranslatef(tx, ty, tz);
                             execState.onMatrixModified();
                         }
@@ -753,7 +807,7 @@ final class VertexArrayBatch implements VertexSink {
                         final float ry = Float.intBitsToFloat(ops[base + 3]);
                         final float rz = Float.intBitsToFloat(ops[base + 4]);
                         if (!spriteBackend.tryFoldRotate(execState, angle, rx, ry, rz)) {
-                            spriteBackend.flushAndSyncMatrix(execState);
+                            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                             GL11.glRotatef(angle, rx, ry, rz);
                             execState.onMatrixModified();
                         }
@@ -763,13 +817,13 @@ final class VertexArrayBatch implements VertexSink {
                         final float sy = Float.intBitsToFloat(ops[base + 2]);
                         final float sz = Float.intBitsToFloat(ops[base + 3]);
                         if (!spriteBackend.tryFoldScale(execState, sx, sy, sz)) {
-                            spriteBackend.flushAndSyncMatrix(execState);
+                            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                             GL11.glScalef(sx, sy, sz);
                             execState.onMatrixModified();
                         }
                     }
                     case OP_MATRIX_MODE -> {
-                        spriteBackend.flushAndSyncMatrix(execState);
+                        spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.MATRIX_SYNC);
                         final int mode = ops[base + 1];
                         GL11.glMatrixMode(mode);
                         execState.onMatrixMode(mode);
@@ -783,8 +837,9 @@ final class VertexArrayBatch implements VertexSink {
                             ops[base], ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i]));
                 }
             }
-            spriteBackend.flushAndSyncMatrix(execState);
+            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.END_OF_BATCH);
         } finally {
+            spriteBackend.endSpriteSession(execState);
             disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
             if (arrayBufferUnboundForClient) {
                 org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);

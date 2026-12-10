@@ -42,6 +42,7 @@ final class VertexStream {
     private byte[] buffer;
     private int pos;
     private int beginDepth;
+    private int spriteCount;
     /** 挂起流含矩阵操作或已同步至 shadow-state 的状态指令时，仅打断相邻单槽去重。 */
     private boolean pendingMatrixOps;
     /** 挂起流含未同步至 shadow-state 的状态指令时，必须使 shadow-state 失效。 */
@@ -276,7 +277,12 @@ final class VertexStream {
         writeIntUnchecked(buf, p + 54, Float.floatToRawIntBits(texWidth));
         writeIntUnchecked(buf, p + 58, Float.floatToRawIntBits(texHeight));
         pos = p + OP_SPRITE_BYTES;
+        spriteCount++;
         pendingMatrixOps = true;
+    }
+
+    int spriteCount() {
+        return spriteCount;
     }
 
     void spriteQuad(
@@ -317,6 +323,7 @@ final class VertexStream {
         recordBatchLength(pos);
         buffer = BridgeSupport.acquireVertexStreamBuffer(prewarmCapacity, returnInbox);
         pos = 0;
+        spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
         return out;
@@ -340,6 +347,7 @@ final class VertexStream {
 
     void reset() {
         pos = 0;
+        spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
     }
