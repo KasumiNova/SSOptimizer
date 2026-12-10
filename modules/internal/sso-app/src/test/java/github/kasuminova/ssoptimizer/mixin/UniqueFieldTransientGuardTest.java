@@ -27,7 +27,15 @@ class UniqueFieldTransientGuardTest {
             "github.kasuminova.ssoptimizer.mixin.econ.MarketMixin",
             "Market",
             "github.kasuminova.ssoptimizer.mixin.combat.MutableStatMutationMixin",
-            "MutableStat");
+            "MutableStat",
+            "github.kasuminova.ssoptimizer.mixin.combat.MutableStatFastPathMixin",
+            "MutableStat",
+            "github.kasuminova.ssoptimizer.mixin.combat.ObjectRepositoryBatchRemoveMixin",
+            "ObjectRepository",
+            "github.kasuminova.ssoptimizer.mixin.combat.LayeredRendererFastMixin",
+            "LayeredRenderer",
+            "github.kasuminova.ssoptimizer.mixin.combat.ShipEngineControllerUnmodifyMixin",
+            "ShipEngineController");
 
     @Test
     void uniqueInstanceFieldsOnSaveSerializedTargetsAreTransient() {

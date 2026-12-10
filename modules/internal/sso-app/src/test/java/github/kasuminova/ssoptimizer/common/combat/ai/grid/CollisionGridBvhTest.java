@@ -186,6 +186,84 @@ class CollisionGridBvhTest {
         }
     }
 
+    @Test
+    void inlineSingleRectSplitFullRemovalAndGhostMatchReference() {
+        final VanillaGridReference ref = new VanillaGridReference(0, 6000, 0, 6000, CELL);
+        final CollisionGridBvhImpl bvh = newBvh(0, 6000, 0, 6000, CELL);
+        final Object exact = new Object();
+        final Object split = new Object();
+
+        // 精确单矩形完全移除（零分裂快路径）与中心挖洞分裂为 4 块后再逐块消耗至空。
+        ref.addObject(exact, 900, 900, 600, 600);
+        bvh.addObject(exact, 900, 900, 600, 600);
+        ref.addObject(split, 3000, 3000, 1800, 1800);
+        bvh.addObject(split, 3000, 3000, 1800, 1800);
+
+        // 先触发 BVH 构建，再做构建后移除。
+        assertEquals(drainToSet(ref.getCheckIterator(3000, 3000, 6000, 6000)),
+                drainToSet(bvh.getCheckIterator(3000, 3000, 6000, 6000)));
+
+        ref.removeObject(exact, 900, 900, 600, 600);
+        bvh.removeObject(exact, 900, 900, 600, 600);
+        assertFalse(drainToSet(bvh.getCheckIterator(900, 900, 1200, 1200)).contains(exact));
+
+        // 中心挖洞分裂为 4 块。
+        ref.removeObject(split, 3000, 3000, 600, 600);
+        bvh.removeObject(split, 3000, 3000, 600, 600);
+        assertFalse(drainToSet(bvh.getCheckIterator(3000, 3000, 100, 100)).contains(split));
+        assertTrue(drainToSet(bvh.getCheckIterator(2200, 3000, 100, 100)).contains(split));
+        assertTrue(drainToSet(bvh.getCheckIterator(3800, 3000, 100, 100)).contains(split));
+        assertTrue(drainToSet(bvh.getCheckIterator(3000, 2200, 100, 100)).contains(split));
+        assertTrue(drainToSet(bvh.getCheckIterator(3000, 3800, 100, 100)).contains(split));
+
+        // 整体清除剩余全部块。
+        ref.removeObject(split, 3000, 3000, 2400, 2400);
+        bvh.removeObject(split, 3000, 3000, 2400, 2400);
+        assertEquals(drainToSet(ref.getCheckIterator(3000, 3000, 6000, 6000)),
+                drainToSet(bvh.getCheckIterator(3000, 3000, 6000, 6000)));
+        assertTrue(drainToSet(bvh.getCheckIterator(3000, 3000, 6000, 6000)).isEmpty());
+    }
+
+    @Test
+    void primaryTraversalStackHandlesReentrantNestedQueries() {
+        final CollisionGridBvhImpl bvh = newBvh(0, 6000, 0, 6000, CELL);
+        final Object innerTarget = new Object();
+        final List<HashSet<Object>> nestedSnapshots = new ArrayList<>();
+        final boolean[] armed = {false};
+        final Object reentrantKey = new Object() {
+            private boolean triggered;
+
+            @Override
+            public int hashCode() {
+                if (armed[0] && !triggered) {
+                    triggered = true;
+                    nestedSnapshots.add(drainToSet(bvh.getCheckIterator(4500, 4500, 600, 600)));
+                }
+                return 17;
+            }
+
+            @Override
+            public boolean equals(final Object other) {
+                return this == other;
+            }
+        };
+
+        bvh.addObject(reentrantKey, 900, 900, 300, 300);
+        bvh.addObject(innerTarget, 4500, 4500, 300, 300);
+        for (int i = 0; i < 30; i++) {
+            bvh.addObject(new Object(), 300 + i * 150, 300 + i * 150, 120, 120);
+        }
+        // 仅在 BVH 查询遍历期间触发嵌套查询，验证主线程遍历栈重入保护。
+        armed[0] = true;
+
+        final HashSet<Object> outer = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
+        assertTrue(outer.contains(reentrantKey));
+        assertEquals(1, nestedSnapshots.size());
+        assertTrue(nestedSnapshots.get(0).contains(innerTarget));
+        // 重入退出后主线程栈仍可继续复用且结果一致。
+        assertTrue(drainToSet(bvh.getCheckIterator(4500, 4500, 600, 600)).contains(innerTarget));
+    }
+
     private static void validateNode(final CollisionGridBvhBuild.Tree tree,
                                      final int node,
                                      final int[] minX, final int[] minY,

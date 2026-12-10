@@ -57,7 +57,12 @@ public final class SSOptimizerMixinConfigPlugin implements IMixinConfigPlugin {
             Map.entry(".render.CampaignFleetViewRenderOptMixin", "fleetviewrenderopt"),
             Map.entry(".render.CampaignFleetMemberViewRenderOptMixin", "fleetviewrenderopt"),
             Map.entry(".render.DynamicParticleGroupMixin", "particlegroupopt"),
-            Map.entry(".render.SpriteMixin", "spriterender"));
+            Map.entry(".render.SpriteMixin", "spriterender"),
+            Map.entry(".combat.CombatEngineFastMembershipMixin", "combatmembership"),
+            Map.entry(".combat.LayeredRendererFastMixin", "layeredrenderer"),
+            Map.entry(".combat.ObjectRepositoryBatchRemoveMixin", "objectrepobatchremove"),
+            Map.entry(".combat.MutableStatFastPathMixin", "mutablestatfastpath"),
+            Map.entry(".combat.ShipEngineControllerUnmodifyMixin", "shipengineunmodify"));
 
     @Override
     public void onLoad(final String mixinPackage) {

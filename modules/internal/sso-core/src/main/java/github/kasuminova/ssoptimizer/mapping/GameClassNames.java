@@ -149,6 +149,9 @@ public final class GameClassNames {
     public static final String HULL_VARIANT_SPEC_DOTTED            = "com.fs.starfarer.loading.specs.HullVariantSpec";
     public static final String MISSILE_AI_DOTTED                   = "com.fs.starfarer.combat.ai.missile.MissileAI";
     public static final String WEAPON_FIRE_CONTROL_HELPER_DOTTED   = "com.fs.starfarer.combat.ai.movement.maneuvers.WeaponFireControlHelper";
+    public static final String LAYERED_RENDERER_DOTTED             = "com.fs.graphics.LayeredRenderer";
+    public static final String OBJECT_REPOSITORY_DOTTED            = "com.fs.util.container.repo.ObjectRepository";
+    public static final String SHIP_ENGINE_CONTROLLER_DOTTED       = "com.fs.starfarer.combat.entities.ship.ShipEngineController";
 
     private GameClassNames() {
     }

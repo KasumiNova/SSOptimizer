@@ -13,17 +13,38 @@ import java.nio.FloatBuffer;
 
 public final class ParticleBatchHelper {
     static final int MAX_PARTICLES = 16384;
-    private static final ThreadLocal<Batch> SMOOTH = local(Kind.SMOOTH);
-    private static final ThreadLocal<Batch> NEGATIVE = local(Kind.NEGATIVE);
-    private static final ThreadLocal<Batch> SMOKE = local(Kind.SMOKE);
-    private static final ThreadLocal<Batch> GENERIC = local(Kind.GENERIC);
-    private static final ThreadLocal<Batch> NEBULA = local(Kind.NEBULA);
+
+    private static final ThreadLocal<BatchSet> FALLBACK_BATCHES = ThreadLocal.withInitial(BatchSet::new);
+    private static volatile PrimaryOwner primaryOwner;
 
     private ParticleBatchHelper() {
     }
 
-    private static ThreadLocal<Batch> local(Kind kind) {
-        return ThreadLocal.withInitial(() -> new Batch(kind));
+    private static BatchSet currentBatches() {
+        final Thread current = Thread.currentThread();
+        final PrimaryOwner owner = primaryOwner;
+        if (owner != null) {
+            if (owner.thread == current) {
+                return owner.batches;
+            }
+            return FALLBACK_BATCHES.get();
+        }
+        return bindPrimaryOrFallback(current);
+    }
+
+    private static BatchSet bindPrimaryOrFallback(final Thread current) {
+        synchronized (ParticleBatchHelper.class) {
+            PrimaryOwner owner = primaryOwner;
+            if (owner == null) {
+                owner = new PrimaryOwner(current, new BatchSet());
+                primaryOwner = owner;
+                return owner.batches;
+            }
+            if (owner.thread == current) {
+                return owner.batches;
+            }
+        }
+        return FALLBACK_BATCHES.get();
     }
 
     public static Color adjustBrightness(Color color, float brightness) {
@@ -43,11 +64,11 @@ public final class ParticleBatchHelper {
         return Math.max(0, Math.min(255, Math.round(component * brightness)));
     }
 
-    public static void beginSmoothBatch() { SMOOTH.get().begin(); }
-    public static void beginNegativeBatch() { NEGATIVE.get().begin(); }
-    public static void beginSmokeBatch() { SMOKE.get().begin(); }
-    public static void beginGenericTextureBatch() { GENERIC.get().begin(); }
-    public static void beginNebulaBatch() { NEBULA.get().begin(); }
+    public static void beginSmoothBatch() { currentBatches().smooth.begin(); }
+    public static void beginNegativeBatch() { currentBatches().negative.begin(); }
+    public static void beginSmokeBatch() { currentBatches().smoke.begin(); }
+    public static void beginGenericTextureBatch() { currentBatches().generic.begin(); }
+    public static void beginNebulaBatch() { currentBatches().nebula.begin(); }
 
     public static void addSmoothParticle(int r, int g, int b, int a, float x, float y,
                                          float offsetX, float offsetY, float size) {
@@ -55,23 +76,23 @@ public final class ParticleBatchHelper {
     }
 
     public static void addSmoothParticle(int color, float x, float y, float offsetX, float offsetY, float size) {
-        SMOOTH.get().writable().axis(color, x + offsetX, y + offsetY, size);
+        currentBatches().smooth.writable().axis(color, x + offsetX, y + offsetY, size);
     }
 
     public static void addNegativeParticle(int r, int g, int b, int a, float x, float y,
                                            float offsetX, float offsetY, float size) {
-        NEGATIVE.get().writable().axis(ParticleParameters.rgba(r, g, b, a), x + offsetX, y + offsetY, size);
+        currentBatches().negative.writable().axis(ParticleParameters.rgba(r, g, b, a), x + offsetX, y + offsetY, size);
     }
 
     public static void addSmokeParticle(int r, int g, int b, int a, float x, float y, float angle,
                                         float offsetX, float offsetY, float size) {
-        SMOKE.get().writable().smoke(ParticleParameters.rgba(r, g, b, a), x, y, angle, offsetX, offsetY, size);
+        currentBatches().smoke.writable().smoke(ParticleParameters.rgba(r, g, b, a), x, y, angle, offsetX, offsetY, size);
     }
 
     public static void addGenericTextureParticle(int r, int g, int b, int a, int blendSrc, int blendDst,
                                                  float x, float y, float angle, float offsetX, float offsetY,
                                                  float width, float height, float tw, float th, int renderCount) {
-        Batch batch = GENERIC.get();
+        Batch batch = currentBatches().generic;
         batch.blend(blendSrc, blendDst);
         int color = ParticleParameters.rgba(r, g, b, a);
         for (int first = 0; first < renderCount;) {
@@ -85,17 +106,28 @@ public final class ParticleBatchHelper {
     public static void addNebulaParticle(int r, int g, int b, int a, int blendSrc, int blendDst,
                                          float x, float y, float angle, float offsetX, float offsetY,
                                          float width, float height, float u0, float v0, float u1, float v1) {
-        Batch batch = NEBULA.get();
+        Batch batch = currentBatches().nebula;
         batch.blend(blendSrc, blendDst);
         batch.writable().nebula(ParticleParameters.rgba(r, g, b, a), x, y, angle, offsetX, offsetY,
                 width, height, u0, v0, u1, v1);
     }
 
-    public static void flushSmoothBatch() { SMOOTH.get().flush(); }
-    public static void flushNegativeBatch() { NEGATIVE.get().flush(); }
-    public static void flushSmokeBatch() { SMOKE.get().flush(); }
-    public static void flushGenericTextureBatch() { GENERIC.get().flush(); }
-    public static void flushNebulaBatch() { NEBULA.get().flush(); }
+    public static void flushSmoothBatch() { currentBatches().smooth.flush(); }
+    public static void flushNegativeBatch() { currentBatches().negative.flush(); }
+    public static void flushSmokeBatch() { currentBatches().smoke.flush(); }
+    public static void flushGenericTextureBatch() { currentBatches().generic.flush(); }
+    public static void flushNebulaBatch() { currentBatches().nebula.flush(); }
+
+    private record PrimaryOwner(Thread thread, BatchSet batches) {
+    }
+
+    private static final class BatchSet {
+        final Batch smooth = new Batch(Kind.SMOOTH);
+        final Batch negative = new Batch(Kind.NEGATIVE);
+        final Batch smoke = new Batch(Kind.SMOKE);
+        final Batch generic = new Batch(Kind.GENERIC);
+        final Batch nebula = new Batch(Kind.NEBULA);
+    }
 
     private static final class Batch {
         private final Kind kind;
