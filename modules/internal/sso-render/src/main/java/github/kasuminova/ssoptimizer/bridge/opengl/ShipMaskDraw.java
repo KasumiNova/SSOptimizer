@@ -13,11 +13,13 @@ public final class ShipMaskDraw extends GLUtessellatorCallbackAdapter {
     }
 
     public static void submit(Consumer<ShipMaskDraw> draw) {
-        GlDispatch.submit(VertexBatchCommand.owned(sink -> draw.accept(new ShipMaskDraw(sink))));
+        GlDispatch.submit(VertexBatchCommand.owned(sink -> draw.accept(new ShipMaskDraw(sink))),
+                GlDispatch.STATE_IMPACT_NONE);
     }
 
     public static void submitTriangles(float[] xy, float r, float g, float b) {
-        GlDispatch.submit(VertexBatchCommand.owned(sink -> triangles(sink, xy, r, g, b)));
+        GlDispatch.submit(VertexBatchCommand.owned(sink -> triangles(sink, xy, r, g, b)),
+                GlDispatch.STATE_IMPACT_NONE);
     }
 
     public void triangles(float[] xy, float r, float g, float b) {

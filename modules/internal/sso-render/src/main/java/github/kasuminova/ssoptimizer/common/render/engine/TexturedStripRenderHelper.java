@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.engine;
 
 import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
+import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import org.lwjgl.opengl.GL11;
 
@@ -41,7 +42,7 @@ public final class TexturedStripRenderHelper {
         if (GlDispatch.canSubmitOwnedDraw()) {
             EffectVertices.submit(out -> emit(out, startX, startY, endX, endY, startWidth, endWidth,
                     red, green, blue, alpha, startEdgeAlphaScale, centerAlphaScale, endEdgeAlphaScale));
-        } else if (SpriteRenderHelper.isNativeLoaded()) {
+        } else if (NativeRuntime.isGlReady()) {
             nativeRenderTexturedStrip(startX, startY, endX, endY,
                     startWidth, endWidth,
                     red, green, blue, alpha,
@@ -160,7 +161,7 @@ public final class TexturedStripRenderHelper {
             System.arraycopy(geometry, 0, input, 0, input.length);
             System.arraycopy(colors, 0, rgba, 0, stripCount);
             EffectVertices.submit(out -> emitBatch(out, input, rgba, stripCount));
-        } else if (SpriteRenderHelper.isNativeLoaded()) {
+        } else if (NativeRuntime.isGlReady()) {
             nativeRenderTexturedStripBatch(geometry, colors, stripCount);
         } else {
             emitBatch(EffectVertices.RECORDED, geometry, colors, stripCount);

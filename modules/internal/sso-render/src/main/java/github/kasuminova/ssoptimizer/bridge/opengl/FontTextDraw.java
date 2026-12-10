@@ -40,7 +40,10 @@ final class FontTextDraw {
         return snapshot == null ? null : new FontTextDraw(snapshot, atlas, blendSrc, blendDst);
     }
 
-    void updateRecordingState(final SimulatedGlState state) {
+    void updateRecordingState(final RecordingContext ctx) {
+        final SimulatedGlState state = ctx.simulatedState;
+        boolean hasTexture = false;
+        int lastTexture = 0;
         if (atlas) {
             state.onEnable(GL_TEXTURE_2D);
             for (final GlyphVertices[] quads : passes) {
@@ -49,16 +52,25 @@ final class FontTextDraw {
                 }
                 int texture = quads[0].textureId();
                 state.onBindTexture(GL_TEXTURE_2D, texture);
+                hasTexture = true;
+                lastTexture = texture;
                 for (int i = 1; i < quads.length; i++) {
                     final int next = quads[i].textureId();
                     if (texture != next) {
                         state.onBindTexture(GL_TEXTURE_2D, next);
                         texture = next;
+                        lastTexture = next;
                     }
                 }
             }
         }
         state.onDisable(GL_BLEND);
+        if (BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordFontTextState(
+                    BridgeSupport.currentDedupFrame(ctx), atlas, hasTexture, lastTexture, blendSrc, blendDst);
+        } else {
+            ctx.stateDedup.invalidate();
+        }
     }
 
     void replay(final VertexSink sink) {

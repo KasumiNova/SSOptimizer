@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.common.render.tessellation;
 import com.fs.starfarer.combat.Bounds;
 import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.opengl.ShipMaskDraw;
-import github.kasuminova.ssoptimizer.common.render.spritebatch.SpriteBatch;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.glu.GLU;
@@ -47,7 +46,6 @@ public final class ShipMaskMeshCache {
     }
 
     public static void render(Bounds bounds, float r, float g, float b) {
-        SpriteBatch.getInstance().flushPending();
         CachedMesh mesh = INSTANCE.capture(bounds);
         if (!GlDispatch.canSubmitOwnedDraw()) {
             draw(mesh, r, g, b, null);
@@ -179,7 +177,6 @@ public final class ShipMaskMeshCache {
             return;
         }
         if (GlDispatch.canSubmitOwnedDraw()) {
-            SpriteBatch.getInstance().flushPending();
             ShipMaskDraw.submit(target -> renderWithGlu(xy, r, g, b, target));
         } else {
             renderWithGlu(xy, r, g, b, GLU_CALLBACK);

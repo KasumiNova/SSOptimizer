@@ -11,6 +11,10 @@ final class VertexBatchCommand implements MergedBatchCommand {
         VERTEX_ARRAYS.onExternalStateChange();
     }
 
+    static void onContextRecreated() {
+        VERTEX_ARRAYS.onContextRecreated();
+    }
+
     /** 快照由调用方独占捕获，不从顶点流池借用缓冲。 */
     static VertexBatchCommand owned(final Consumer<VertexSink> draw) {
         return new VertexBatchCommand(draw);

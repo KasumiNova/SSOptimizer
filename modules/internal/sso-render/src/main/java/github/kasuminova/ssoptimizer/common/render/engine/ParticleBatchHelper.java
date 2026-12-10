@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.opengl.ParticleBatchGl;
 import github.kasuminova.ssoptimizer.common.render.engine.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.common.render.engine.ParticleParameters.Vertices;
+import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
@@ -159,7 +160,7 @@ public final class ParticleBatchHelper {
         FloatBuffer positions = vertices.positions(), uv = vertices.texCoords();
         int numVertices = positions.remaining() / 2;
         if (params.smooth()) {
-            if (SpriteRenderHelper.isNativeLoaded()) {
+            if (NativeRuntime.isGlReady()) {
                 nativeRenderImmediateQuads(colors, positions, uv, numVertices);
                 return;
             }

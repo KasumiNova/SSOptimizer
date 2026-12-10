@@ -26,8 +26,10 @@ final class TextureResidency {
     private static final AtomicLong PENDING_EVICTED_TEXTURES = new AtomicLong();
     private static final AtomicLong HOT_RELOADED_TEXTURES = new AtomicLong();
     private static final Queue<PendingCompressionUpgrade> PENDING_COMPRESSION_UPGRADES = new ConcurrentLinkedQueue<>();
+    private static final AtomicLong FAST_READY_INVALIDATION_EPOCH = new AtomicLong();
     private static final long HOT_RELOAD_DRAIN_INTERVAL_NANOS = 5_000_000L;
     private static final int HOT_RELOAD_DRAIN_BUDGET = 8;
+    private static volatile boolean strictTrackingActive = computeStrictTrackingActive();
     private static volatile long nextSweepNanos = 0L;
     private static volatile long nextCompositionReportNanos = 0L;
     private static volatile long nextManagementLogNanos = 0L;
@@ -209,22 +211,39 @@ final class TextureResidency {
                 }
                 if (entry.compressedUpgradeKey == null) {
                     entry.compressedUpgradeKey = key;
+                    invalidateFastReady(texture);
                     PENDING_COMPRESSION_UPGRADES.add(new PendingCompressionUpgrade(texture, key));
                 }
             });
         }
     }
 
-    // 热重传后必须恢复调用方绑定；渲染分离下逐次 capture 为空转。
     static void drainCompressionUpgrades(final int target,
                                          final int expectedBinding,
                                          final long now) {
+        drainCompressionUpgrades(target, expectedBinding, now, false);
+    }
+
+    // 热重传后必须恢复调用方绑定；restoreBinding=true 时保护调用方原有绑定不被破坏。
+    static void drainCompressionUpgrades(final int target,
+                                         final int expectedBinding,
+                                         final long now,
+                                         final boolean restoreBinding) {
         if (PENDING_COMPRESSION_UPGRADES.isEmpty() || now < nextHotReloadDrainNanos) {
             return;
         }
         nextHotReloadDrainNanos = now + HOT_RELOAD_DRAIN_INTERVAL_NANOS;
         if (!TextureContextTracker.hasCurrentOpenGlContext()) {
             return;
+        }
+
+        final int previousBinding;
+        if (restoreBinding) {
+            previousBinding = target == TARGET_2D
+                    ? GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+                    : TextureContextTracker.captureBoundTexture(target);
+        } else {
+            previousBinding = expectedBinding;
         }
 
         boolean upgradedAny = false;
@@ -251,12 +270,59 @@ final class TextureResidency {
             }
         }
         if (upgradedAny) {
-            GL11.glBindTexture(target, expectedBinding);
+            if (restoreBinding) {
+                if (previousBinding != Integer.MIN_VALUE) {
+                    GL11.glBindTexture(target, Math.max(previousBinding, 0));
+                }
+            } else {
+                GL11.glBindTexture(target, expectedBinding);
+            }
         }
     }
 
     static int pendingCompressionUpgradeCountForTests() {
         return PENDING_COMPRESSION_UPGRADES.size();
+    }
+
+    static boolean hasPendingCompressionUpgrades() {
+        return !PENDING_COMPRESSION_UPGRADES.isEmpty();
+    }
+
+    static long fastReadyInvalidationEpoch() {
+        return FAST_READY_INVALIDATION_EPOCH.get();
+    }
+
+    static boolean requiresStrictTracking() {
+        return strictTrackingActive;
+    }
+
+    static void refreshStrictTrackingMode() {
+        strictTrackingActive = computeStrictTrackingActive();
+    }
+
+    private static boolean computeStrictTrackingActive() {
+        if (TextureResidencyPolicy.idleUnloadMillis() > 0L) {
+            return true;
+        }
+        if ((System.getProperty(LazyTextureManager.COMPOSITION_REPORT_FILE_PROPERTY) != null
+                || System.getProperty(LazyTextureManager.COMPOSITION_REPORT_INTERVAL_MILLIS_PROPERTY) != null)
+                && TextureResidencyPolicy.compositionReportIntervalMillis() > 0L) {
+            return true;
+        }
+        return System.getProperty(LazyTextureManager.MANAGEMENT_LOG_INTERVAL_MILLIS_PROPERTY) != null
+                && TextureResidencyPolicy.managementLogIntervalMillis() > 0L;
+    }
+
+    static boolean isPendingOrUpgrading(final com.fs.graphics.TextureObject texture) {
+        final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
+        return entry != null && (entry.pendingUpload() || entry.compressedUpgradeKey != null);
+    }
+
+    static void invalidateFastReady(final com.fs.graphics.TextureObject texture) {
+        FAST_READY_INVALIDATION_EPOCH.incrementAndGet();
+        if (texture instanceof TextureFastState fast) {
+            fast.ssoptimizer$setFastReadyContextGen(Long.MIN_VALUE);
+        }
     }
 
     private static void maybeUpgradeToCompressed(final com.fs.graphics.TextureObject texture,
@@ -388,6 +454,7 @@ final class TextureResidency {
                              final TextureResourceLoader.LazyTextureMetadata metadata,
                              final long now,
                              final boolean evictable) {
+        invalidateFastReady(texture);
         MANAGED_TEXTURES.put(texture,
                 ManagedTextureEntry.pending(resourcePath, sourceHash, metadata, now, evictable));
     }
@@ -539,6 +606,9 @@ final class TextureResidency {
 
     static void setTextureId(final com.fs.graphics.TextureObject texture,
                              final int textureId) {
+        if (textureId <= 0) {
+            invalidateFastReady(texture);
+        }
         textureIdAccess.write(texture, textureId);
     }
 

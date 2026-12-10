@@ -10,7 +10,10 @@ public final class ARBSeparateShaderObjects {
     }
 
     public static void glBindProgramPipeline(int p0) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBSeparateShaderObjects.glBindProgramPipeline(p0));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.ARBSeparateShaderObjects.glBindProgramPipeline(p0);
+            BridgeSupport.onExecutedBindProgramPipeline(p0);
+        });
     }
 
     public static int glCreateShaderProgram(int p0, java.lang.CharSequence p1) {

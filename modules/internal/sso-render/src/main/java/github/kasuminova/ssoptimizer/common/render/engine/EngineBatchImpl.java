@@ -18,7 +18,6 @@ import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollecto
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
 import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
-import github.kasuminova.ssoptimizer.common.render.spritebatch.SpriteBatch;
 import github.kasuminova.ssoptimizer.mixin.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.accessor.EngineStateAccessor;
@@ -119,7 +118,6 @@ public final class EngineBatchImpl implements EngineBatch {
 
     @Override
     public void render(Object engineObject, float alphaScale) {
-        SpriteBatch.getInstance().flushPending();
         if (!enabled) {
             EngineRenderHelper.renderEngines(engineObject, alphaScale);
             return;

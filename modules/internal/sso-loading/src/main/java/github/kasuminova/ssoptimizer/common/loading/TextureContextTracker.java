@@ -43,8 +43,11 @@ final class TextureContextTracker {
         CONTEXT_RELOAD_GUARD.remove();
         CONTEXT_RELOAD_GUARD_ACTIVE.set(0);
         TextureBinding.clearCurrentBoundTexture();
-        lastOpenGlContextToken = null;
-        currentOpenGlContextGeneration = 0L;
+        synchronized (CONTEXT_GENERATION_LOCK) {
+            lastOpenGlContextToken = null;
+            // 单调递增世代号而非归零，避免残留缓存与清零后的新世代碰撞。
+            currentOpenGlContextGeneration++;
+        }
     }
 
     static void noteTextureLoadedForContext(final com.fs.graphics.TextureObject texture,
@@ -83,6 +86,20 @@ final class TextureContextTracker {
 
     static boolean hasCurrentOpenGlContext() {
         return currentOpenGlContextToken() != null;
+    }
+
+    static long fastContextGeneration() {
+        final long gen = currentOpenGlContextGeneration;
+        return gen > 0L && lastOpenGlContextToken != null ? gen : 0L;
+    }
+
+    static boolean isCurrentContextTokenMatching() {
+        final Object last = lastOpenGlContextToken;
+        return last != null && currentOpenGlContextToken() == last;
+    }
+
+    static boolean anyContextReloadInProgress() {
+        return CONTEXT_RELOAD_GUARD_ACTIVE.get() > 0;
     }
 
     static long observeCurrentOpenGlContextGeneration() {

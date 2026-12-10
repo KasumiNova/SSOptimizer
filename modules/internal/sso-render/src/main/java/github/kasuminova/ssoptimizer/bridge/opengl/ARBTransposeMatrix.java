@@ -6,10 +6,16 @@ public final class ARBTransposeMatrix {
     }
 
     public static void glLoadTransposeMatrixARB(java.nio.FloatBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBTransposeMatrix.glLoadTransposeMatrixARB(snapshot.asFloatBuffer()));
+        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
+            org.lwjgl.opengl.ARBTransposeMatrix.glLoadTransposeMatrixARB(snapshot.asFloatBuffer());
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glMultTransposeMatrixARB(java.nio.FloatBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBTransposeMatrix.glMultTransposeMatrixARB(snapshot.asFloatBuffer()));
+        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
+            org.lwjgl.opengl.ARBTransposeMatrix.glMultTransposeMatrixARB(snapshot.asFloatBuffer());
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 }

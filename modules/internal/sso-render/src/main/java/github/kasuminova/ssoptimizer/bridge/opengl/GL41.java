@@ -14,6 +14,13 @@ public final class GL41 extends GL41Gen {
         BridgeSupport.uninstall();
     }
 
+    public static void glBindProgramPipeline(int pipeline) {
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL41.glBindProgramPipeline(pipeline);
+            BridgeSupport.onExecutedBindProgramPipeline(pipeline);
+        });
+    }
+
     public static void glClearDepthf(float d) {
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL41.glClearDepthf(d));
     }

@@ -199,7 +199,10 @@ public final class ARBShaderObjects {
     }
 
     public static void glUseProgramObjectARB(int p0) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBShaderObjects.glUseProgramObjectARB(p0));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.ARBShaderObjects.glUseProgramObjectARB(p0);
+            BridgeSupport.onExecutedUseProgram(p0);
+        });
     }
 
     public static void glValidateProgramARB(int p0) {

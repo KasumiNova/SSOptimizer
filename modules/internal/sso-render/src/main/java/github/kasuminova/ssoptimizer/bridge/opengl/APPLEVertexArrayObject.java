@@ -6,7 +6,10 @@ public final class APPLEVertexArrayObject {
     }
 
     public static void glBindVertexArrayAPPLE(int p0) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.APPLEVertexArrayObject.glBindVertexArrayAPPLE(p0));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.APPLEVertexArrayObject.glBindVertexArrayAPPLE(p0);
+            BridgeSupport.onExecutedBindVertexArray(p0);
+        });
     }
 
     public static void glDeleteVertexArraysAPPLE(int p0) {

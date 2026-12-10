@@ -1,11 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.bridge.opengl.SpriteDraw;
-import github.kasuminova.ssoptimizer.common.render.atlas.AtlasTextureResolver;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
-import github.kasuminova.ssoptimizer.common.render.engine.SpriteRenderHelper;
-import github.kasuminova.ssoptimizer.common.render.spritebatch.SpriteBatchStats;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -70,21 +67,34 @@ public abstract class SpriteMixin {
 
     @Overwrite(remap = false)
     public void render(float x, float y) {
-        ssoptimizer$render(x, y, true);
+        if (texture == null) {
+            return;
+        }
+        final int textureId = ((AtlasUvState) this).ssoptimizer$resolveSpriteTextureId();
+        final float w = width;
+        final float h = height;
+        final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
+        ssoptimizer$emit(textureId, true, texClamp,
+                x + offsetX, y + offsetY, w, h,
+                hasCenter ? centerX : w * 0.5f,
+                hasCenter ? centerY : h * 0.5f,
+                texX, texY, texWidth, texHeight);
     }
 
     @Overwrite(remap = false)
     public void renderNoBind(float x, float y) {
-        ssoptimizer$render(x, y, false);
-    }
-
-    @Unique
-    private void ssoptimizer$render(float x, float y, boolean bindTexture) {
         if (texture == null) {
             return;
         }
-        ((AtlasUvState) this).ssoptimizer$ensureAtlasRemapped(bindTexture ? "render" : "renderNoBind");
-        ssoptimizer$submit(x, y, bindTexture, texClamp, texX, texY, null);
+        ((AtlasUvState) this).ssoptimizer$ensureAtlasRemapped("renderNoBind");
+        final float w = width;
+        final float h = height;
+        final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
+        ssoptimizer$emit(0, false, texClamp,
+                x + offsetX, y + offsetY, w, h,
+                hasCenter ? centerX : w * 0.5f,
+                hasCenter ? centerY : h * 0.5f,
+                texX, texY, texWidth, texHeight);
     }
 
     @Overwrite(remap = false)
@@ -93,29 +103,56 @@ public abstract class SpriteMixin {
         if (texture == null) {
             return;
         }
-        AtlasUvState atlas = (AtlasUvState) this;
-        boolean remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
-        float insetU = remapped ? atlas.ssoptimizer$atlasInsetU() : 0.001f;
-        float insetV = remapped ? atlas.ssoptimizer$atlasInsetV() : 0.001f;
-        ssoptimizer$submit(x, y, bindTexture, false, texX, texY,
-                new SpriteDraw.Region(regionX, regionY, regionWidth, regionHeight, insetU, insetV, remapped));
+        final AtlasUvState atlas = (AtlasUvState) this;
+        final int textureId;
+        final boolean remapped;
+        if (bindTexture) {
+            textureId = atlas.ssoptimizer$resolveSpriteTextureId();
+            remapped = atlas.ssoptimizer$isAtlasRemapped();
+        } else {
+            remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
+            textureId = 0;
+        }
+        final float insetU = remapped ? atlas.ssoptimizer$atlasInsetU() : 0.001f;
+        final float insetV = remapped ? atlas.ssoptimizer$atlasInsetV() : 0.001f;
+
+        float u0 = regionX * texWidth + insetU;
+        float v0 = regionY * texHeight + insetV;
+        float u1 = (regionX + regionWidth) * texWidth - insetU;
+        float v1 = (regionY + regionHeight) * texHeight - insetV;
+        if (remapped) {
+            u0 += texX;
+            u1 += texX;
+            v0 += texY;
+            v1 += texY;
+        }
+        final float w = width;
+        final float h = height;
+        final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
+        final float pivotX = hasCenter ? centerX : w * 0.5f;
+        final float pivotY = hasCenter ? centerY : h * 0.5f;
+        final float subWidth = regionWidth * w;
+        final float subHeight = regionHeight * h;
+
+        ssoptimizer$emit(textureId, bindTexture, false,
+                x + offsetX + (w - subWidth) * 0.5f,
+                y + offsetY + (h - subHeight) * 0.5f,
+                subWidth, subHeight,
+                pivotX - regionX * w,
+                pivotY - regionY * h,
+                u0, v0, u1 - u0, v1 - v0);
     }
 
     @Unique
-    private void ssoptimizer$submit(float x, float y, boolean bindTexture, boolean clamp,
-                                    float u, float v, SpriteDraw.Region region) {
-        boolean collectStats = SpriteBatchStats.isEnabled();
-        int textureId = bindTexture || collectStats ? AtlasTextureResolver.textureIdForSpriteRender(texture) : 0;
-        int src = blendSrc;
-        int dest = blendDest;
-        if (collectStats) {
-            SpriteBatchStats.onSpriteRender(textureId, src, dest, !bindTexture);
-        }
-        Color drawColor = color;
-        int rgba = (drawColor.getRed() << 24) | (drawColor.getGreen() << 16) | (drawColor.getBlue() << 8)
-                | ((int) (drawColor.getAlpha() * alphaMult) & 0xff);
-        SpriteRenderHelper.renderSprite(new SpriteDraw(textureId, bindTexture, clamp, rgba, src, dest,
-                x + offsetX, y + offsetY, width, height, centerX, centerY, angle,
-                u, v, texWidth, texHeight, region));
+    private void ssoptimizer$emit(int textureId, boolean bindTexture, boolean clamp,
+                                  float x, float y, float w, float h, float cx, float cy,
+                                  float u, float v, float tw, float th) {
+        final Color drawColor = color;
+        final int rgba = (drawColor.getRed() << 24)
+                | (drawColor.getGreen() << 16)
+                | (drawColor.getBlue() << 8)
+                | ((int) (drawColor.getAlpha() * alphaMult) & 0xFF);
+        GL11.streamSprite(textureId, bindTexture, clamp, rgba, blendSrc, blendDest,
+                x, y, w, h, cx, cy, angle, u, v, tw, th);
     }
 }

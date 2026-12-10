@@ -4,7 +4,6 @@ import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
-import github.kasuminova.ssoptimizer.common.render.spritebatch.SpriteBatch;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
@@ -75,7 +74,6 @@ public final class ShieldRenderHelper {
     }
 
     public static void render(final Params p) {
-        SpriteBatch.getInstance().flushPending();
         float arcDeg = (p.arc + 10.0F) * p.chargeLevel;
         if (arcDeg <= 0.0F) {
             return;

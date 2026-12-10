@@ -15,15 +15,27 @@ public final class GlDispatch {
     private static final Logger LOGGER = Logger.getLogger(GlDispatch.class);
     private static final boolean RENDER_THREAD_ENABLED = RenderThreadMode.isEnabled();
 
+    public static final int STATE_IMPACT_NONE = 0;
+    public static final int STATE_IMPACT_TEXTURE_2D = 1 << 0;
+    public static final int STATE_IMPACT_BLEND = 1 << 1;
+    public static final int STATE_IMPACT_BLEND_FUNC = 1 << 2;
+    public static final int STATE_IMPACT_ACTIVE_TEX_2D = 1 << 3;
+    public static final int STATE_IMPACT_COLOR_MASK = 1 << 4;
+    public static final int STATE_IMPACT_MATRIX_MODE = 1 << 5;
+    public static final int STATE_IMPACT_ALL = -1;
+
     private GlDispatch() {
     }
 
-    /** 接管命令参数快照；提交失败时立即归还。可在任意生产者线程调用。 */
+    /** 接管命令参数快照；提交失败时立即归还。默认保守清空全部录制侧状态去重缓存。 */
     public static void submit(final GlCommand command) {
+        submit(command, STATE_IMPACT_ALL);
+    }
+
+    /** 接管命令参数快照并按 stateInvalidationMask 精确失效录制侧状态去重槽位。 */
+    public static void submit(final GlCommand command, final int stateInvalidationMask) {
         try {
-            BridgeSupport.flushVertexStream();
-            BridgeSupport.queue().submit(command);
-            BridgeSupport.invalidateStateDedup();
+            BridgeSupport.submitWithStateImpact(command, stateInvalidationMask);
         } catch (RuntimeException | Error failure) {
             if (ProbeSiteCommand.unwrap(command) instanceof DiscardableGlCommand owned) {
                 try {

@@ -122,11 +122,17 @@ public final class GL30 extends GL30Gen {
     }
 
     public static void glBindVertexArray(int array) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL30.glBindVertexArray(array));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL30.glBindVertexArray(array);
+            BridgeSupport.onExecutedBindVertexArray(array);
+        });
     }
 
     public static void glDeleteVertexArrays(int array) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL30.glDeleteVertexArrays(array));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL30.glDeleteVertexArrays(array);
+            BridgeSupport.onExecutedDeleteVertexArray(array);
+        });
     }
 
     public static int glGetInteger(int pname, int index) {
@@ -223,8 +229,14 @@ public final class GL30 extends GL30Gen {
     }
 
     public static void glDeleteVertexArrays(IntBuffer arrays) {
-        BridgeSupport.enqueueSnapshot(arrays, snapshot ->
-                org.lwjgl.opengl.GL30.glDeleteVertexArrays(snapshot.asIntBuffer()));
+        BridgeSupport.enqueueSnapshot(arrays, snapshot -> {
+            final IntBuffer view = snapshot.asIntBuffer();
+            final int count = view.remaining();
+            org.lwjgl.opengl.GL30.glDeleteVertexArrays(view);
+            for (int i = 0; i < count; i++) {
+                BridgeSupport.onExecutedDeleteVertexArray(view.get(i));
+            }
+        });
     }
 
     public static void glBindFragDataLocation(int program, int colorNumber, CharSequence name) {

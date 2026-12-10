@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.common.render.hud;
 import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureManager;
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.common.render.spritebatch.SpriteBatch;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -78,8 +77,6 @@ public final class RadarCompositeCacheImpl implements RadarCompositeCache {
         if (!available) {
             return;
         }
-        // 切换 FBO/视口/矩阵前必须提交 HUD 待绘批次。
-        SpriteBatch.getInstance().flushPending();
 
         final int cellX = (cell % COLUMNS) * CELL_SIZE;
         final int cellY = (cell / COLUMNS) * CELL_SIZE;

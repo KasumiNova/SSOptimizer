@@ -6,15 +6,28 @@ public final class ARBVertexArrayObject {
     }
 
     public static void glBindVertexArray(int p0) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBVertexArrayObject.glBindVertexArray(p0));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.ARBVertexArrayObject.glBindVertexArray(p0);
+            BridgeSupport.onExecutedBindVertexArray(p0);
+        });
     }
 
     public static void glDeleteVertexArrays(int p0) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBVertexArrayObject.glDeleteVertexArrays(p0));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.ARBVertexArrayObject.glDeleteVertexArrays(p0);
+            BridgeSupport.onExecutedDeleteVertexArray(p0);
+        });
     }
 
     public static void glDeleteVertexArrays(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBVertexArrayObject.glDeleteVertexArrays(snapshot.asIntBuffer()));
+        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
+            final java.nio.IntBuffer view = snapshot.asIntBuffer();
+            final int count = view.remaining();
+            org.lwjgl.opengl.ARBVertexArrayObject.glDeleteVertexArrays(view);
+            for (int i = 0; i < count; i++) {
+                BridgeSupport.onExecutedDeleteVertexArray(view.get(i));
+            }
+        });
     }
 
     public static int glGenVertexArrays() {

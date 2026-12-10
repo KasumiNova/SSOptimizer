@@ -7,7 +7,10 @@ public final class GL45 {
 
     public static void glBindTextureUnit(int p0, int p1) {
         BridgeSupport.invalidateStateTex2d();
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL45.glBindTextureUnit(p0, p1));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL45.glBindTextureUnit(p0, p1);
+            BridgeSupport.onExecutedBindTextureUnit(p0, p1);
+        });
     }
 
     public static void glBlitNamedFramebuffer(int p0, int p1, int p2, int p3, int p4, int p5, int p6, int p7, int p8, int p9, int p10, int p11) {
@@ -135,11 +138,22 @@ public final class GL45 {
     }
 
     public static int glCreateTextures(int p0) {
-        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.GL45.glCreateTextures(p0));
+        return BridgeSupport.blockingGetResource(() -> {
+            final int texture = org.lwjgl.opengl.GL45.glCreateTextures(p0);
+            BridgeSupport.onExecutedCreateTexture(p0, texture);
+            return texture;
+        });
     }
 
     public static void glCreateTextures(int p0, java.nio.IntBuffer p1) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.GL45.glCreateTextures(p0, snapshot.asIntBuffer()));
+        final int base = p1.position();
+        final int count = p1.remaining();
+        BridgeSupport.blockingWaitResource(() -> {
+            org.lwjgl.opengl.GL45.glCreateTextures(p0, p1);
+            for (int i = base; i < base + count; i++) {
+                BridgeSupport.onExecutedCreateTexture(p0, p1.get(i));
+            }
+        });
     }
 
     public static int glCreateTransformFeedbacks() {

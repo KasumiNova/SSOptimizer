@@ -28,9 +28,30 @@ final class TextureBinding {
             BIND_PATH_STATS ? new ConcurrentHashMap<>() : null;
     private static final String TRACE_PATH = System.getProperty(LazyTextureManager.TRACE_PATH_PROPERTY, "");
     private static final Set<String> TRACE_ALL_SEEN = ConcurrentHashMap.newKeySet();
+    private static final int PERIODIC_SAMPLE_MASK = 0x3FFF;
+    private static int fastPathPeriodicCounter;
     private static volatile long nextBindStatsLogNanos = 0L;
 
     private TextureBinding() {
+    }
+
+    static long fastReadyGeneration() {
+        return TextureContextTracker.fastContextGeneration();
+    }
+
+    static boolean canUseGetTextureIdFastPath() {
+        if (!TRACE_PATH.isEmpty()
+                || TextureContextTracker.anyContextReloadInProgress()
+                || TextureResidency.hasPendingCompressionUpgrades()
+                || TextureResidency.requiresStrictTracking()
+                || !TextureContextTracker.isCurrentContextTokenMatching()) {
+            return false;
+        }
+        if (((++fastPathPeriodicCounter) & PERIODIC_SAMPLE_MASK) == 0) {
+            TextureResidency.refreshStrictTrackingMode();
+            return false;
+        }
+        return true;
     }
 
     static void bindTexture(final com.fs.graphics.TextureObject texture,
@@ -44,6 +65,20 @@ final class TextureBinding {
             BIND_STATS_ATLAS.incrementAndGet();
             maybeLogBindStats();
             return;
+        }
+        if (!BIND_PATH_STATS
+                && TRACE_PATH.isEmpty()
+                && !TextureResidency.requiresStrictTracking()
+                && texture instanceof TextureFastState fast
+                && fast.ssoptimizer$getFastReadyContextGen() == fastReadyGeneration()
+                && canUseGetTextureIdFastPath()) {
+            final int fastId = TextureResidency.readTextureId(texture, -1);
+            if (fastId > 0) {
+                bindTextureDeduped(target, fastId);
+                final String trackedPath = fast.ssoptimizer$getFastTrackedPath();
+                CURRENT_BOUND_TEXTURE_PATH.set(trackedPath != null ? trackedPath : "");
+                return;
+            }
         }
         if (TextureContextTracker.isContextReloadInProgress(texture)) {
             traceTextureAccess("bindTexture", texture,
@@ -115,11 +150,30 @@ final class TextureBinding {
         }
 
         final long now = System.nanoTime();
+        final long invalidationEpochBefore = TextureResidency.fastReadyInvalidationEpoch();
         final int ensuredTextureId = TextureResidency.ensureTextureReady(texture, target, now, true);
         TextureResidency.noteTextureIdExternalized(texture, now);
         TextureResidency.maybeSweepIdleTextures(texture, now);
-        TextureResidency.maybeEmitTextureDiagnostics(now);
         final int result = ensuredTextureId >= 0 ? ensuredTextureId : currentTextureId;
+        if (TextureResidency.hasPendingCompressionUpgrades() && TextureContextTracker.hasCurrentOpenGlContext()) {
+            TextureResidency.drainCompressionUpgrades(target, Math.max(result, 0), now, true);
+        }
+        TextureResidency.maybeEmitTextureDiagnostics(now);
+        TextureResidency.refreshStrictTrackingMode();
+        final long contextGen = TextureContextTracker.fastContextGeneration();
+        if (result > 0
+                && contextGen > 0L
+                && TRACE_PATH.isEmpty()
+                && !TextureResidency.requiresStrictTracking()
+                && !TextureContextTracker.anyContextReloadInProgress()
+                && !TextureResidency.isPendingOrUpgrading(texture)
+                && TextureResidency.fastReadyInvalidationEpoch() == invalidationEpochBefore
+                && texture instanceof TextureFastState fast) {
+            fast.ssoptimizer$setFastReadyContextGen(contextGen);
+            if (fast.ssoptimizer$getFastTrackedPath() == null) {
+                fast.ssoptimizer$setFastTrackedPath(resolveTrackedResourcePath(texture));
+            }
+        }
         traceTextureAccess("getTextureId", texture, result, false);
         return result;
     }

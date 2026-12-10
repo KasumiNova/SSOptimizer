@@ -27,7 +27,7 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
         ParticleBatchGl command = POOL.acquire();
         command.params = params;
         command.normal = params.smooth() ? null : BridgeSupport.pointerState().retainNormal();
-        GlDispatch.submit(command);
+        GlDispatch.submit(command, GlDispatch.STATE_IMPACT_NONE);
     }
 
     @Override

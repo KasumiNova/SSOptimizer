@@ -241,6 +241,40 @@ class StateDedupTest {
         assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 99, 0, 0, true));
     }
 
+    @Test
+    void streamSpriteUpdatesShadowStateWithoutClearingUnrelatedSlots() {
+        StateDedup dedup = new StateDedup();
+        RenderFrame frame = new RenderFrame();
+
+        submitAndRecord(dedup, frame, StateDedup.TYPE_COLOR_MASK, 1, 0, 1, 1);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_DEPTH_MASK, 0, 0, 0, 0);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_MATRIX_MODE, GL11.GL_MODELVIEW, 0, 0, 0);
+        dedup.onActiveTexture(GL13.GL_TEXTURE1);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 88, 0, 0);
+        dedup.onActiveTexture(GL13.GL_TEXTURE0);
+
+        dedup.recordStreamSpriteState(frame, true, 55, GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_BLEND, 0, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BLEND_FUNC, GL11.GL_SRC_ALPHA, GL11.GL_ONE, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 55, 0, 0, true));
+        // 非 0 纹理单元已知标记必须被清除，避免多纹理合批后误跳过外部绑定
+        dedup.onActiveTexture(GL13.GL_TEXTURE1);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 88, 0, 0, true));
+        dedup.onActiveTexture(GL13.GL_TEXTURE0);
+        // 无关 shadow-state 槽位保持有效
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_COLOR_MASK, 1, 0, 1, 1, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_DEPTH_MASK, 0, 0, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_MATRIX_MODE, GL11.GL_MODELVIEW, 0, 0, 0, true));
+
+        // 精确状态影响只失效指定槽位
+        dedup.applyStateImpact(GlDispatch.STATE_IMPACT_BLEND_FUNC);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BLEND_FUNC, GL11.GL_SRC_ALPHA, GL11.GL_ONE, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 55, 0, 0, true));
+    }
+
     private static void submitAndRecord(StateDedup dedup, RenderFrame frame, int type, int a, int b, int c, int d) {
         int before = frame.commitSeq();
         frame.add(() -> {

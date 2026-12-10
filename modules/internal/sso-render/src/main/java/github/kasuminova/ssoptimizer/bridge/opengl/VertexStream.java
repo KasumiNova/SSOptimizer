@@ -30,6 +30,11 @@ final class VertexStream {
     private static final byte OP_ROTATE_F = 24;
     private static final byte OP_SCALE_F = 25;
     private static final byte OP_MATRIX_MODE = 26;
+    private static final byte OP_SPRITE = 27;
+
+    static final int SPRITE_FLAG_BIND_TEXTURE = 1;
+    static final int SPRITE_FLAG_CLAMP = 2;
+    static final int OP_SPRITE_BYTES = 62;
 
     private static final int INITIAL_CAPACITY = 4096;
     static final int PREWARM_WINDOW = 64;
@@ -37,8 +42,10 @@ final class VertexStream {
     private byte[] buffer;
     private int pos;
     private int beginDepth;
-    /** 挂起流含状态指令时必须使相邻状态去重失效。 */
-    private boolean pendingStateOps;
+    /** 挂起流含矩阵操作或已同步至 shadow-state 的状态指令时，仅打断相邻单槽去重。 */
+    private boolean pendingMatrixOps;
+    /** 挂起流含未同步至 shadow-state 的状态指令时，必须使 shadow-state 失效。 */
+    private boolean pendingUntrackedStateOps;
     private final int[] recentBatchLengths = new int[PREWARM_WINDOW];
     private int recentIndex;
     private int prewarmCapacity = INITIAL_CAPACITY;
@@ -65,7 +72,19 @@ final class VertexStream {
     }
 
     boolean hasPendingStateOps() {
-        return pendingStateOps;
+        return pendingMatrixOps || pendingUntrackedStateOps;
+    }
+
+    boolean hasPendingMatrixOps() {
+        return pendingMatrixOps;
+    }
+
+    boolean hasPendingUntrackedStateOps() {
+        return pendingUntrackedStateOps;
+    }
+
+    void markUntrackedStateOp() {
+        pendingUntrackedStateOps = true;
     }
 
     void begin(int mode) {
@@ -164,41 +183,41 @@ final class VertexStream {
     void enable(int cap) {
         putOp(OP_ENABLE);
         putInt(cap);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void disable(int cap) {
         putOp(OP_DISABLE);
         putInt(cap);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void blendFunc(int src, int dst) {
         putOp(OP_BLEND_FUNC);
         putInt(src);
         putInt(dst);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void bindTexture(int texture) {
         putOp(OP_BIND_TEXTURE);
         putInt(texture);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void pushMatrix() {
         putOp(OP_PUSH_MATRIX);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void popMatrix() {
         putOp(OP_POP_MATRIX);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void loadIdentity() {
         putOp(OP_LOAD_IDENTITY);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void translatef(float x, float y, float z) {
@@ -206,7 +225,7 @@ final class VertexStream {
         putFloat(x);
         putFloat(y);
         putFloat(z);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void rotatef(float angle, float x, float y, float z) {
@@ -215,7 +234,7 @@ final class VertexStream {
         putFloat(x);
         putFloat(y);
         putFloat(z);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void scalef(float x, float y, float z) {
@@ -223,13 +242,41 @@ final class VertexStream {
         putFloat(x);
         putFloat(y);
         putFloat(z);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
     }
 
     void matrixMode(int mode) {
         putOp(OP_MATRIX_MODE);
         putInt(mode);
-        pendingStateOps = true;
+        pendingMatrixOps = true;
+    }
+
+    void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
+                float x, float y, float width, float height,
+                float centerX, float centerY, float angle,
+                float u, float v, float texWidth, float texHeight) {
+        ensure(OP_SPRITE_BYTES);
+        final byte[] buf = buffer;
+        int p = pos;
+        buf[p] = OP_SPRITE;
+        buf[p + 1] = (byte) flags;
+        writeIntUnchecked(buf, p + 2, textureId);
+        writeIntUnchecked(buf, p + 6, rgba);
+        writeIntUnchecked(buf, p + 10, blendSrc);
+        writeIntUnchecked(buf, p + 14, blendDest);
+        writeIntUnchecked(buf, p + 18, Float.floatToRawIntBits(x));
+        writeIntUnchecked(buf, p + 22, Float.floatToRawIntBits(y));
+        writeIntUnchecked(buf, p + 26, Float.floatToRawIntBits(width));
+        writeIntUnchecked(buf, p + 30, Float.floatToRawIntBits(height));
+        writeIntUnchecked(buf, p + 34, Float.floatToRawIntBits(centerX));
+        writeIntUnchecked(buf, p + 38, Float.floatToRawIntBits(centerY));
+        writeIntUnchecked(buf, p + 42, Float.floatToRawIntBits(angle));
+        writeIntUnchecked(buf, p + 46, Float.floatToRawIntBits(u));
+        writeIntUnchecked(buf, p + 50, Float.floatToRawIntBits(v));
+        writeIntUnchecked(buf, p + 54, Float.floatToRawIntBits(texWidth));
+        writeIntUnchecked(buf, p + 58, Float.floatToRawIntBits(texHeight));
+        pos = p + OP_SPRITE_BYTES;
+        pendingMatrixOps = true;
     }
 
     void spriteQuad(
@@ -270,7 +317,8 @@ final class VertexStream {
         recordBatchLength(pos);
         buffer = BridgeSupport.acquireVertexStreamBuffer(prewarmCapacity, returnInbox);
         pos = 0;
-        pendingStateOps = false;
+        pendingMatrixOps = false;
+        pendingUntrackedStateOps = false;
         return out;
     }
 
@@ -292,7 +340,8 @@ final class VertexStream {
 
     void reset() {
         pos = 0;
-        pendingStateOps = false;
+        pendingMatrixOps = false;
+        pendingUntrackedStateOps = false;
     }
 
     static void replay(byte[] data, int length, VertexSink sink) {
@@ -405,6 +454,27 @@ final class VertexStream {
                     sink.matrixMode(readInt(data, p));
                     p += 4;
                 }
+                case OP_SPRITE -> {
+                    final int flags = data[p] & 0xFF;
+                    sink.sprite(
+                            flags,
+                            readInt(data, p + 1),
+                            readInt(data, p + 5),
+                            readInt(data, p + 9),
+                            readInt(data, p + 13),
+                            readFloat(data, p + 17),
+                            readFloat(data, p + 21),
+                            readFloat(data, p + 25),
+                            readFloat(data, p + 29),
+                            readFloat(data, p + 33),
+                            readFloat(data, p + 37),
+                            readFloat(data, p + 41),
+                            readFloat(data, p + 45),
+                            readFloat(data, p + 49),
+                            readFloat(data, p + 53),
+                            readFloat(data, p + 57));
+                    p += OP_SPRITE_BYTES - 1;
+                }
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
             }
         }
@@ -446,6 +516,13 @@ final class VertexStream {
     private void putByte(byte value) {
         ensure(1);
         buffer[pos++] = value;
+    }
+
+    private static void writeIntUnchecked(final byte[] buf, final int offset, final int value) {
+        buf[offset] = (byte) (value >>> 24);
+        buf[offset + 1] = (byte) (value >>> 16);
+        buf[offset + 2] = (byte) (value >>> 8);
+        buf[offset + 3] = (byte) value;
     }
 
     private void putInt(int value) {

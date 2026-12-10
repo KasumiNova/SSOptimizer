@@ -44,28 +44,86 @@ public final class GL11 extends GL11Gen {
         // 流内状态在录制点更新簿记，保证 getter 与 shadow state 按命令流顺序一致。
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onEnable(cap);
-        ctx.stateDedup.invalidateCap(cap);
+        if (BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordStreamEnable(BridgeSupport.currentDedupFrame(ctx), cap);
+        } else {
+            ctx.stateDedup.invalidateCap(cap);
+        }
         ctx.vertexStream.enable(cap);
     }
 
     public static void streamDisable(int cap) {
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onDisable(cap);
-        ctx.stateDedup.invalidateCap(cap);
+        if (BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordStreamDisable(BridgeSupport.currentDedupFrame(ctx), cap);
+        } else {
+            ctx.stateDedup.invalidateCap(cap);
+        }
         ctx.vertexStream.disable(cap);
     }
 
     public static void streamBlendFunc(int src, int dst) {
         RecordingContext ctx = BridgeSupport.recordingContext();
-        ctx.stateDedup.invalidateBlend();
+        if (BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordStreamBlendFunc(BridgeSupport.currentDedupFrame(ctx), src, dst);
+        } else {
+            ctx.stateDedup.invalidateBlend();
+        }
         ctx.vertexStream.blendFunc(src, dst);
     }
 
     public static void streamBindTexture(int texture) {
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
-        ctx.stateDedup.invalidateActiveTex2d();
+        if (BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordStreamBindTexture(BridgeSupport.currentDedupFrame(ctx), texture);
+        } else {
+            ctx.stateDedup.invalidateActiveTex2d();
+        }
         ctx.vertexStream.bindTexture(texture);
+    }
+
+    public static void streamSprite(
+            int textureId, boolean bindTexture, boolean clamp, int rgba, int blendSrc, int blendDest,
+            float x, float y, float width, float height,
+            float centerX, float centerY, float angle,
+            float u, float v, float texWidth, float texHeight) {
+        final int flags = (bindTexture ? VertexStream.SPRITE_FLAG_BIND_TEXTURE : 0)
+                | (clamp ? VertexStream.SPRITE_FLAG_CLAMP : 0);
+        final RenderQueue q = BridgeSupport.installedQueue();
+        if (q == null || q.isRenderThread()) {
+            ImmediateVertexSink.INSTANCE.sprite(flags, textureId, rgba, blendSrc, blendDest,
+                    x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
+            return;
+        }
+        final RecordingContext ctx = BridgeSupport.recordingContext();
+        if (ctx.auxNative) {
+            BridgeSupport.flushVertexStream(ctx);
+            ImmediateVertexSink.INSTANCE.sprite(flags, textureId, rgba, blendSrc, blendDest,
+                    x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
+            return;
+        }
+        final SimulatedGlState sim = ctx.simulatedState;
+        if (bindTexture) {
+            sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
+        }
+        sim.onEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        sim.onDisable(org.lwjgl.opengl.GL11.GL_BLEND);
+
+        if (!ctx.isRecordingDisplayList()
+                && !ctx.vertexStream.hasOpenSegment()
+                && BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordStreamSpriteState(
+                    BridgeSupport.currentDedupFrame(ctx), bindTexture, textureId, blendSrc, blendDest);
+        } else {
+            ctx.stateDedup.invalidate();
+        }
+        ctx.vertexStream.sprite(flags, textureId, rgba, blendSrc, blendDest,
+                x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
+        if (ctx.vertexStream.length() >= BridgeSupport.deferredGlEndThresholdBytes) {
+            BridgeSupport.flushVertexStream(ctx);
+        }
     }
 
     public static void streamSpriteQuad(
@@ -151,12 +209,18 @@ public final class GL11 extends GL11Gen {
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onMatrixMode(mode);
         if (BridgeSupport.shouldStreamMatrixOps(ctx)) {
-            ctx.stateDedup.invalidateMatrixMode();
+            if (BridgeSupport.canTrackStreamShadowState(ctx)) {
+                ctx.stateDedup.recordStreamMatrixMode(BridgeSupport.currentDedupFrame(ctx), mode);
+            } else {
+                ctx.stateDedup.invalidateMatrixMode();
+            }
             ctx.vertexStream.matrixMode(mode);
             return;
         }
-        BridgeSupport.enqueueState(StateDedup.TYPE_MATRIX_MODE, mode, 0, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glMatrixMode(mode));
+        BridgeSupport.enqueueState(StateDedup.TYPE_MATRIX_MODE, mode, 0, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glMatrixMode(mode);
+            BridgeSupport.onExecutedMatrixMode(mode);
+        });
     }
 
     public static void glLoadIdentity() {
@@ -166,12 +230,25 @@ public final class GL11 extends GL11Gen {
             ctx.vertexStream.loadIdentity();
             return;
         }
-        BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glLoadIdentity);
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glLoadIdentity();
+            BridgeSupport.onExecutedMatrixLoadIdentity();
+        });
     }
 
     public static void glOrtho(double left, double right, double bottom, double top, double zNear, double zFar) {
         BridgeSupport.simulatedState().onOrtho(left, right, bottom, top, zNear, zFar);
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glOrtho(left, right, bottom, top, zNear, zFar));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glOrtho(left, right, bottom, top, zNear, zFar);
+            BridgeSupport.onExecutedMatrixModified();
+        });
+    }
+
+    public static void glFrustum(double left, double right, double bottom, double top, double zNear, double zFar) {
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glFrustum(left, right, bottom, top, zNear, zFar);
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glPushMatrix() {
@@ -181,7 +258,10 @@ public final class GL11 extends GL11Gen {
             ctx.vertexStream.pushMatrix();
             return;
         }
-        BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glPushMatrix);
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glPushMatrix();
+            BridgeSupport.onExecutedPushMatrix();
+        });
     }
 
     public static void glPopMatrix() {
@@ -191,7 +271,10 @@ public final class GL11 extends GL11Gen {
             ctx.vertexStream.popMatrix();
             return;
         }
-        BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glPopMatrix);
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glPopMatrix();
+            BridgeSupport.onExecutedPopMatrix();
+        });
     }
 
     public static void glTranslatef(float x, float y, float z) {
@@ -201,12 +284,18 @@ public final class GL11 extends GL11Gen {
             ctx.vertexStream.translatef(x, y, z);
             return;
         }
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTranslatef(x, y, z));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glTranslatef(x, y, z);
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glTranslated(double x, double y, double z) {
         BridgeSupport.simulatedState().onTranslate(x, y, z);
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTranslated(x, y, z));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glTranslated(x, y, z);
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glRotatef(float angle, float x, float y, float z) {
@@ -216,7 +305,18 @@ public final class GL11 extends GL11Gen {
             ctx.vertexStream.rotatef(angle, x, y, z);
             return;
         }
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glRotatef(angle, x, y, z));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glRotatef(angle, x, y, z);
+            BridgeSupport.onExecutedMatrixModified();
+        });
+    }
+
+    public static void glRotated(double angle, double x, double y, double z) {
+        BridgeSupport.simulatedState().onRotate(angle, x, y, z);
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glRotated(angle, x, y, z);
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glScalef(float x, float y, float z) {
@@ -226,45 +326,68 @@ public final class GL11 extends GL11Gen {
             ctx.vertexStream.scalef(x, y, z);
             return;
         }
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glScalef(x, y, z));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glScalef(x, y, z);
+            BridgeSupport.onExecutedMatrixModified();
+        });
+    }
+
+    public static void glScaled(double x, double y, double z) {
+        BridgeSupport.simulatedState().onScale(x, y, z);
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glScaled(x, y, z);
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glLoadMatrix(FloatBuffer matrix) {
         BridgeSupport.simulatedState().onLoadMatrix(matrix);
-        BridgeSupport.enqueueSnapshot(matrix, snapshot ->
-                org.lwjgl.opengl.GL11.glLoadMatrix(snapshot.asFloatBuffer()));
+        BridgeSupport.enqueueSnapshot(matrix, snapshot -> {
+            org.lwjgl.opengl.GL11.glLoadMatrix(snapshot.asFloatBuffer());
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glLoadMatrix(DoubleBuffer matrix) {
         BridgeSupport.simulatedState().onLoadMatrix(matrix);
-        BridgeSupport.enqueueSnapshot(matrix, snapshot ->
-                org.lwjgl.opengl.GL11.glLoadMatrix(snapshot.asDoubleBuffer()));
+        BridgeSupport.enqueueSnapshot(matrix, snapshot -> {
+            org.lwjgl.opengl.GL11.glLoadMatrix(snapshot.asDoubleBuffer());
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glMultMatrix(FloatBuffer matrix) {
         BridgeSupport.simulatedState().onMultMatrix(matrix);
-        BridgeSupport.enqueueSnapshot(matrix, snapshot ->
-                org.lwjgl.opengl.GL11.glMultMatrix(snapshot.asFloatBuffer()));
+        BridgeSupport.enqueueSnapshot(matrix, snapshot -> {
+            org.lwjgl.opengl.GL11.glMultMatrix(snapshot.asFloatBuffer());
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
     public static void glMultMatrix(DoubleBuffer matrix) {
         BridgeSupport.simulatedState().onMultMatrix(matrix);
-        BridgeSupport.enqueueSnapshot(matrix, snapshot ->
-                org.lwjgl.opengl.GL11.glMultMatrix(snapshot.asDoubleBuffer()));
+        BridgeSupport.enqueueSnapshot(matrix, snapshot -> {
+            org.lwjgl.opengl.GL11.glMultMatrix(snapshot.asDoubleBuffer());
+            BridgeSupport.onExecutedMatrixModified();
+        });
     }
 
 
     public static void glEnable(int cap) {
         // 状态仿真簿记先行：enqueueState 去重丢弃重复命令时簿记仍正确（enable 幂等）
         BridgeSupport.simulatedState().onEnable(cap);
-        BridgeSupport.enqueueState(StateDedup.TYPE_ENABLE, cap, 0, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glEnable(cap));
+        BridgeSupport.enqueueState(StateDedup.TYPE_ENABLE, cap, 0, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glEnable(cap);
+            BridgeSupport.onExecutedEnable(cap);
+        });
     }
 
     public static void glDisable(int cap) {
         BridgeSupport.simulatedState().onDisable(cap);
-        BridgeSupport.enqueueState(StateDedup.TYPE_DISABLE, cap, 0, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glDisable(cap));
+        BridgeSupport.enqueueState(StateDedup.TYPE_DISABLE, cap, 0, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glDisable(cap);
+            BridgeSupport.onExecutedDisable(cap);
+        });
     }
 
     public static void glBlendFunc(int sfactor, int dfactor) {
@@ -452,13 +575,19 @@ public final class GL11 extends GL11Gen {
 
     public static void glPushAttrib(int mask) {
         BridgeSupport.simulatedState().onPushAttrib(mask);
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glPushAttrib(mask));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glPushAttrib(mask);
+            BridgeSupport.onExecutedPushAttrib(mask);
+        });
     }
 
     public static void glPopAttrib() {
         BridgeSupport.simulatedState().onPopAttrib();
         BridgeSupport.invalidateStateDedup();
-        BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glPopAttrib);
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glPopAttrib();
+            BridgeSupport.onExecutedPopAttrib();
+        });
     }
 
     public static void glPushClientAttrib(int mask) {
@@ -691,8 +820,10 @@ public final class GL11 extends GL11Gen {
                 "BIND_TEX", target, texture, 0, null);
         github.kasuminova.ssoptimizer.common.render.queue.RtTrace.traceBindWatch(target, texture);
         BridgeSupport.simulatedState().onBindTexture(target, texture);
-        BridgeSupport.enqueueState(StateDedup.TYPE_BIND_TEXTURE, target, texture, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glBindTexture(target, texture));
+        BridgeSupport.enqueueState(StateDedup.TYPE_BIND_TEXTURE, target, texture, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glBindTexture(target, texture);
+            BridgeSupport.onExecutedBindTexture(target, texture);
+        });
     }
 
     public static int glGenTextures() {
@@ -714,7 +845,10 @@ public final class GL11 extends GL11Gen {
     public static void glDeleteTextures(int texture) {
         BridgeSupport.simulatedState().onDeleteTexture(texture);
         BridgeSupport.onDeleteTexture(texture);
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glDeleteTextures(texture));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glDeleteTextures(texture);
+            BridgeSupport.onExecutedDeleteTexture(texture);
+        });
     }
 
     public static void glDeleteTextures(IntBuffer textures) {
@@ -723,8 +857,14 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.simulatedState().onDeleteTexture(textures.get(i));
         }
         BridgeSupport.onDeleteTextures(textures);
-        BridgeSupport.enqueueSnapshot(textures, snapshot ->
-                org.lwjgl.opengl.GL11.glDeleteTextures(snapshot.asIntBuffer()));
+        BridgeSupport.enqueueSnapshot(textures, snapshot -> {
+            final IntBuffer view = snapshot.asIntBuffer();
+            final int count = view.remaining();
+            org.lwjgl.opengl.GL11.glDeleteTextures(view);
+            for (int i = 0; i < count; i++) {
+                BridgeSupport.onExecutedDeleteTexture(view.get(i));
+            }
+        });
     }
 
     public static void glTexImage1D(int target, int level, int internalformat, int width,
@@ -922,7 +1062,31 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexEnvf(int target, int pname, float param) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexEnvf(target, pname, param));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glTexEnvf(target, pname, param);
+            BridgeSupport.onExecutedTexEnv(target, pname, (int) param);
+        });
+    }
+
+    public static void glTexEnvi(int target, int pname, int param) {
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glTexEnvi(target, pname, param);
+            BridgeSupport.onExecutedTexEnv(target, pname, param);
+        });
+    }
+
+    public static void glTexEnv(int target, int pname, FloatBuffer params) {
+        BridgeSupport.enqueueSnapshot(params, snapshot -> {
+            org.lwjgl.opengl.GL11.glTexEnv(target, pname, snapshot.asFloatBuffer());
+            BridgeSupport.onExecutedTexEnvBuffer(target, pname);
+        });
+    }
+
+    public static void glTexEnv(int target, int pname, IntBuffer params) {
+        BridgeSupport.enqueueSnapshot(params, snapshot -> {
+            org.lwjgl.opengl.GL11.glTexEnv(target, pname, snapshot.asIntBuffer());
+            BridgeSupport.onExecutedTexEnvBuffer(target, pname);
+        });
     }
 
     /** 已簿记纹理的 level 0 属性在主线程本地读取，其余情况阻塞查询。 */
@@ -975,6 +1139,7 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.enqueue(context, () -> {
             org.lwjgl.opengl.GL11.glNewList(list, mode);
             BridgeSupport.onDisplayListCompileStart();
+            BridgeSupport.onExecutedNewList(list, mode);
         });
         context.displayListContextToken = contextToken;
     }
@@ -988,35 +1153,58 @@ public final class GL11 extends GL11Gen {
         }
         BridgeSupport.enqueue(context, () -> {
             org.lwjgl.opengl.GL11.glEndList();
+            BridgeSupport.onExecutedEndList();
             BridgeSupport.onDisplayListCompileEnd();
         });
         context.displayListContextToken = null;
     }
 
+    public static void glListBase(int base) {
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glListBase(base);
+            BridgeSupport.onExecutedListBase(base);
+        });
+    }
+
     public static void glCallList(int list) {
         BridgeSupport.invalidateStateDedup();
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glCallList(list));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glCallList(list);
+            BridgeSupport.onExecutedCallList(list);
+        });
     }
 
     public static void glCallLists(ByteBuffer lists) {
         BridgeSupport.invalidateStateDedup();
-        BridgeSupport.enqueueSnapshot(lists, org.lwjgl.opengl.GL11::glCallLists);
+        BridgeSupport.enqueueSnapshot(lists, snapshot -> {
+            org.lwjgl.opengl.GL11.glCallLists(snapshot);
+            BridgeSupport.onExecutedCallLists(snapshot);
+        });
     }
 
     public static void glCallLists(IntBuffer lists) {
         BridgeSupport.invalidateStateDedup();
-        BridgeSupport.enqueueSnapshot(lists, snapshot ->
-                org.lwjgl.opengl.GL11.glCallLists(snapshot.asIntBuffer()));
+        BridgeSupport.enqueueSnapshot(lists, snapshot -> {
+            final IntBuffer intBuf = snapshot.asIntBuffer();
+            org.lwjgl.opengl.GL11.glCallLists(intBuf);
+            BridgeSupport.onExecutedCallLists(intBuf);
+        });
     }
 
     public static void glCallLists(ShortBuffer lists) {
         BridgeSupport.invalidateStateDedup();
-        BridgeSupport.enqueueSnapshot(lists, snapshot ->
-                org.lwjgl.opengl.GL11.glCallLists(snapshot.asShortBuffer()));
+        BridgeSupport.enqueueSnapshot(lists, snapshot -> {
+            final ShortBuffer shortBuf = snapshot.asShortBuffer();
+            org.lwjgl.opengl.GL11.glCallLists(shortBuf);
+            BridgeSupport.onExecutedCallLists(shortBuf);
+        });
     }
 
     public static void glDeleteLists(int list, int range) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glDeleteLists(list, range));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL11.glDeleteLists(list, range);
+            BridgeSupport.onExecutedDeleteLists(list, range);
+        });
     }
 
 

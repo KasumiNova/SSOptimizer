@@ -58,9 +58,7 @@ final class JvmSettings {
                 """);
         text.append("""
                 -Dssoptimizer.font.ttf.enable=true
-                -Dssoptimizer.render.spritebatch.stats=false
                 -Dssoptimizer.renderthread.enable=true
-                -Dssoptimizer.render.spritebatch.enable=false
                 -Dssoptimizer.texcompress.enable=false
                 -Dssoptimizer.debug.buffermap=false
                 -Dssoptimizer.atlas.shipweapon=true

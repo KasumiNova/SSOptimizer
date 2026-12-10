@@ -87,4 +87,12 @@ interface VertexSink {
         vertex2f(x3, y3);
         end();
     }
+
+    default void sprite(
+            int flags, int textureId, int rgba, int blendSrc, int blendDest,
+            float x, float y, float width, float height,
+            float centerX, float centerY, float angle,
+            float u, float v, float texWidth, float texHeight) {
+        throw new UnsupportedOperationException("sink 不支持流内紧凑 Sprite 指令");
+    }
 }

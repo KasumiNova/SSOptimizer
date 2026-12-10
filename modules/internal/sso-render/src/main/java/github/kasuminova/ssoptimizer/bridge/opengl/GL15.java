@@ -38,6 +38,8 @@ public final class GL15 extends GL15Gen {
             if (target == org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER) {
                 // 执行侧同步记录绑定与录制线程，供 pointer 快照恢复和失败诊断。
                 BridgeSupport.executedArrayBufferBinding(buffer, "GL15", recordThread);
+            } else if (target == org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER) {
+                BridgeSupport.onExecutedBindElementArrayBuffer(buffer);
             }
         });
     }
@@ -144,6 +146,7 @@ public final class GL15 extends GL15Gen {
             if (BridgeSupport.executedArrayBufferBinding() == buffer) {
                 BridgeSupport.executedArrayBufferBinding(0, "GL15.glDeleteBuffers", recordThread);
             }
+            BridgeSupport.onExecutedDeleteBuffer(buffer);
         });
     }
 
@@ -162,14 +165,16 @@ public final class GL15 extends GL15Gen {
             final int count = view.remaining();
             org.lwjgl.opengl.GL15.glDeleteBuffers(view);
             for (int i = 0; i < count; i++) {
-                if (BridgeSupport.executedArrayBufferBinding() == view.get(i)) {
+                final int id = view.get(i);
+                if (BridgeSupport.executedArrayBufferBinding() == id) {
                     BridgeSupport.executedArrayBufferBinding(0, "GL15.glDeleteBuffers", recordThread);
                 }
+                BridgeSupport.onExecutedDeleteBuffer(id);
             }
         });
     }
 
-    /** 仿真映射在此快照上传；真实映射先失效令牌再阻塞解除，防止在途写入访问已释放内存。 */
+    /** 仿真映射在此快照上传；真实映射先失效令牌再阻塞解除，防止延迟写入访问已释放内存。 */
     public static boolean glUnmapBuffer(int target) {
         BufferMapEmulator.PendingUpload upload = BufferMapEmulator.pollEmulatedUnmap(target);
         if (upload != null) {

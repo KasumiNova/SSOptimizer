@@ -13,7 +13,8 @@ public final class CampaignArrayDraw {
     private CampaignArrayDraw() {}
 
     public static void submit(CampaignArrayMesh mesh) {
-        GlDispatch.submit(new Batch(mesh, BridgeSupport.pointerState().retainNormal()));
+        GlDispatch.submit(new Batch(mesh, BridgeSupport.pointerState().retainNormal()),
+                GlDispatch.STATE_IMPACT_NONE);
     }
 
     private record Batch(CampaignArrayMesh mesh, PointerSnapshot normal) implements DiscardableGlCommand {

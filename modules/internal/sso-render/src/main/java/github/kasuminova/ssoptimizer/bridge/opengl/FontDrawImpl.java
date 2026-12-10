@@ -17,8 +17,8 @@ public final class FontDrawImpl implements FontDraw {
         if (draw == null) {
             return false;
         }
-        GlDispatch.submit(VertexBatchCommand.owned(draw::replay));
-        draw.updateRecordingState(BridgeSupport.simulatedState());
+        GlDispatch.submit(VertexBatchCommand.owned(draw::replay), GlDispatch.STATE_IMPACT_NONE);
+        draw.updateRecordingState(BridgeSupport.recordingContext());
         return true;
     }
 }

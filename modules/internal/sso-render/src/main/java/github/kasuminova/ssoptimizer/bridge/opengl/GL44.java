@@ -48,7 +48,17 @@ public final class GL44 extends GL44Gen {
 
     public static void glBindTextures(int first, int count, java.nio.IntBuffer textures) {
         BridgeSupport.invalidateStateTex2d();
-        BridgeSupport.enqueueSnapshot(textures, snapshot ->
-                org.lwjgl.opengl.GL44.glBindTextures(first, count, snapshot.asIntBuffer()));
+        if (textures == null) {
+            BridgeSupport.enqueue(() -> {
+                org.lwjgl.opengl.GL44.glBindTextures(first, count, null);
+                BridgeSupport.onExecutedBindTextures(first, count, null);
+            });
+            return;
+        }
+        BridgeSupport.enqueueSnapshot(textures, snapshot -> {
+            final java.nio.IntBuffer view = snapshot.asIntBuffer();
+            org.lwjgl.opengl.GL44.glBindTextures(first, count, view);
+            BridgeSupport.onExecutedBindTextures(first, count, view);
+        });
     }
 }

@@ -20,7 +20,8 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
 
         public void restore(boolean queued) {
             if (queued) {
-                GlDispatch.submit(VertexBatchCommand.owned(sink -> sink.color4ub(r, g, b, a)));
+                GlDispatch.submit(VertexBatchCommand.owned(sink -> sink.color4ub(r, g, b, a)),
+                        GlDispatch.STATE_IMPACT_NONE);
             } else {
                 GL11.glColor4ub(r, g, b, a);
             }
@@ -38,7 +39,7 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
             discard();
             throw failure;
         }
-        GlDispatch.submit(this);
+        GlDispatch.submit(this, GlDispatch.STATE_IMPACT_NONE);
     }
 
     @Override

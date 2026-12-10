@@ -23,7 +23,18 @@ public final class ARBMultiBind {
 
     public static void glBindTextures(int p0, int p1, java.nio.IntBuffer p2) {
         BridgeSupport.invalidateStateTex2d();
-        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBMultiBind.glBindTextures(p0, p1, snapshot.asIntBuffer()));
+        if (p2 == null) {
+            BridgeSupport.enqueue(() -> {
+                org.lwjgl.opengl.ARBMultiBind.glBindTextures(p0, p1, null);
+                BridgeSupport.onExecutedBindTextures(p0, p1, null);
+            });
+            return;
+        }
+        BridgeSupport.enqueueSnapshot(p2, snapshot -> {
+            final java.nio.IntBuffer view = snapshot.asIntBuffer();
+            org.lwjgl.opengl.ARBMultiBind.glBindTextures(p0, p1, view);
+            BridgeSupport.onExecutedBindTextures(p0, p1, view);
+        });
     }
 
     public static void glBindVertexBuffers(int p0, int p1, java.nio.IntBuffer p2, org.lwjgl.PointerBuffer p3, java.nio.IntBuffer p4) {

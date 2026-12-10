@@ -109,9 +109,12 @@ final class SimulatedGlState {
         }
     }
 
+    private static final int FAST_TEXTURE_ID_LIMIT = 65536;
+
     private final java.util.Set<Integer> programNames = new java.util.HashSet<>();
     private final java.util.Set<Integer> pendingDeletePrograms = new java.util.HashSet<>();
-    private final java.util.Set<Integer> textureNames = new java.util.HashSet<>();
+    private final java.util.BitSet textureNameBits = new java.util.BitSet(1024);
+    private java.util.Set<Integer> overflowTextureNames;
     private final java.util.Map<Integer, int[]> texLevel0Params = new java.util.HashMap<>();
     /** GL_MAX_* 常量缓存，在上下文重建时清空。 */
     private final java.util.Map<Integer, Integer> capsCache = new java.util.HashMap<>();
@@ -134,11 +137,42 @@ final class SimulatedGlState {
     }
 
     boolean isTexture(final int texture) {
-        return textureNames.contains(texture);
+        if (texture >= 0 && texture < FAST_TEXTURE_ID_LIMIT) {
+            return textureNameBits.get(texture);
+        }
+        return overflowTextureNames != null && overflowTextureNames.contains(texture);
     }
 
     void onGenTexture(final int texture) {
-        textureNames.add(texture);
+        addTextureName(texture);
+    }
+
+    private void addTextureName(final int texture) {
+        if (texture >= 0 && texture < FAST_TEXTURE_ID_LIMIT) {
+            textureNameBits.set(texture);
+            return;
+        }
+        if (overflowTextureNames == null) {
+            overflowTextureNames = new java.util.HashSet<>();
+        }
+        overflowTextureNames.add(texture);
+    }
+
+    private void removeTextureName(final int texture) {
+        if (texture >= 0 && texture < FAST_TEXTURE_ID_LIMIT) {
+            textureNameBits.clear(texture);
+            return;
+        }
+        if (overflowTextureNames != null) {
+            overflowTextureNames.remove(texture);
+        }
+    }
+
+    private void clearTextureNames() {
+        textureNameBits.clear();
+        if (overflowTextureNames != null) {
+            overflowTextureNames.clear();
+        }
     }
 
     void onActiveTexture(final int texture) {
@@ -171,7 +205,7 @@ final class SimulatedGlState {
         // glIsTexture 簿记：名字被 bind 即创建纹理对象（GL1.x 语义），与 target 无关；
         // 名字 0 是「无纹理」占位而非纹理对象，不入册
         if (texture != 0) {
-            textureNames.add(texture);
+            addTextureName(texture);
         }
         if (target != GL11.GL_TEXTURE_2D) {
             return;
@@ -183,7 +217,7 @@ final class SimulatedGlState {
     }
 
     void onDeleteTexture(final int texture) {
-        textureNames.remove(texture);
+        removeTextureName(texture);
         texLevel0Params.remove(texture);
         for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
             if (texture2dBinding[unit] == texture) {
@@ -650,7 +684,7 @@ final class SimulatedGlState {
         clientDepth = 0;
         programNames.clear();
         pendingDeletePrograms.clear();
-        textureNames.clear();
+        clearTextureNames();
         texLevel0Params.clear();
         capsCache.clear();
     }

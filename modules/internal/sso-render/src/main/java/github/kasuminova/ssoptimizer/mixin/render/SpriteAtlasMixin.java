@@ -79,10 +79,17 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     @Unique
     private transient boolean ssoptimizer$diagAtlased;
 
+    @Unique
+    private transient int ssoptimizer$atlasTextureId;
+    @Unique
+    private transient TextureObject ssoptimizer$checkedTexture;
+
     @Inject(method = "setTexture", at = @At("RETURN"), remap = false)
     private void ssoptimizer$remapToAtlas(final TextureObject newTexture, final CallbackInfo ci) {
         if (newTexture == null) {
             this.ssoptimizer$atlasRemapped = false;
+            this.ssoptimizer$atlasTextureId = 0;
+            this.ssoptimizer$checkedTexture = null;
             this.ssoptimizer$clearAtlasOriginCache();
             return;
         }
@@ -107,6 +114,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     private void ssoptimizer$remapToAtlasAfterDeserialize(final CallbackInfoReturnable<Object> cir) {
         if (this.texture == null) {
             this.ssoptimizer$atlasRemapped = false;
+            this.ssoptimizer$atlasTextureId = 0;
+            this.ssoptimizer$checkedTexture = null;
             this.ssoptimizer$clearAtlasOriginCache();
             return;
         }
@@ -160,14 +169,24 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Override
     public boolean ssoptimizer$ensureAtlasRemapped(final String renderMethod) {
-        if (this.ssoptimizer$atlasRemapped) {
+        if (this.ssoptimizer$atlasRemapped && this.texture == this.ssoptimizer$checkedTexture) {
             return true;
         }
         if (this.texture == null) {
+            this.ssoptimizer$atlasRemapped = false;
+            this.ssoptimizer$atlasTextureId = 0;
+            this.ssoptimizer$checkedTexture = null;
+            return false;
+        }
+        if (this.texture == this.ssoptimizer$checkedTexture) {
             return false;
         }
         final String path = this.texture.getTexturePath();
         if (path == null) {
+            if (RenderThreadMode.isLoadingFinished()) {
+                this.ssoptimizer$checkedTexture = this.texture;
+                this.ssoptimizer$atlasTextureId = 0;
+            }
             return false;
         }
         if (!path.equals(this.ssoptimizer$diagCheckedPath)) {
@@ -177,17 +196,42 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             if (atlased || RenderThreadMode.isLoadingFinished()) {
                 this.ssoptimizer$diagCheckedPath = path;
                 this.ssoptimizer$diagAtlased = atlased;
+                if (!atlased) {
+                    this.ssoptimizer$checkedTexture = this.texture;
+                    this.ssoptimizer$atlasTextureId = 0;
+                }
             }
             if (!atlased) {
                 return false;
             }
         } else if (!this.ssoptimizer$diagAtlased) {
+            if (RenderThreadMode.isLoadingFinished()) {
+                this.ssoptimizer$checkedTexture = this.texture;
+                this.ssoptimizer$atlasTextureId = 0;
+            }
             return false;
         }
         AtlasRenderDiag.warnUnremappedSample(path, renderMethod,
                 this.texX, this.texY, this.texWidth, this.texHeight);
         this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(this.texture);
         return this.ssoptimizer$atlasRemapped;
+    }
+
+    @Override
+    public int ssoptimizer$resolveSpriteTextureId() {
+        final TextureObject current = this.texture;
+        if (current == null) {
+            return 0;
+        }
+        if (current == this.ssoptimizer$checkedTexture) {
+            return this.ssoptimizer$atlasRemapped
+                    ? this.ssoptimizer$atlasTextureId
+                    : current.getTextureId();
+        }
+        if (this.ssoptimizer$ensureAtlasRemapped("resolveSpriteTextureId")) {
+            return this.ssoptimizer$atlasTextureId;
+        }
+        return current.getTextureId();
     }
 
     private boolean ssoptimizer$cacheOriginAndRemap(final TextureObject source) {
@@ -210,6 +254,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
                 .lookupRegion(source.getTexturePath());
         if (region == null) {
             this.ssoptimizer$clearAtlasOriginCache();
+            this.ssoptimizer$atlasTextureId = 0;
+            this.ssoptimizer$checkedTexture = RenderThreadMode.isLoadingFinished() ? source : null;
             return false;
         }
         final float srcW = source.getImageWidth() / source.getUScale();
@@ -230,6 +276,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         this.ssoptimizer$atlasScaleV = uv.scaleV();
         this.ssoptimizer$atlasLastTexX = this.texX;
         this.ssoptimizer$atlasLastTexY = this.texY;
+        this.ssoptimizer$atlasTextureId = region.textureId();
+        this.ssoptimizer$checkedTexture = source;
         return true;
     }
 

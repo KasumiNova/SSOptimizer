@@ -124,8 +124,8 @@ public final class NativeRuntime {
                     // 主线程没有 GL context，分离模式下仅初始化渲染线程使用的 glad 通道。
                     glReady = false;
                     LOGGER.info("[SSOptimizer] 渲染线程分离模式：跳过 glad 初始化，"
-                            + "native GL 加速路径（SpriteBatch/SpriteRenderHelper/EngineBatch/"
-                            + "TexturedStrip/BitmapFont 等）全部降级为 Java 录制路径");
+                            + "native GL 加速路径（EngineBatch/TexturedStrip/BitmapFont 等）"
+                            + "全部降级为 Java 录制路径");
                 } else {
                     glReady = nativeInitGl();
                     if (!glReady) {

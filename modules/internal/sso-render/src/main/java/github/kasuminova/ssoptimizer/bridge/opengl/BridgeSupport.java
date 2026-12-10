@@ -62,6 +62,7 @@ final class BridgeSupport {
     private static volatile ConcurrentLinkedQueue<Integer> bufferIdStash = new ConcurrentLinkedQueue<>();
     private static volatile AtomicInteger bufferIdStashCount = new AtomicInteger();
     private static volatile int executedArrayBufferBinding;
+    private static final RenderExecutionState EXECUTION_STATE = new RenderExecutionState();
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
     private static final int[] clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
     private static final int[] clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
@@ -117,8 +118,8 @@ final class BridgeSupport {
         }
         queue = renderQueue;
         if (renderQueue instanceof RenderQueueImpl) {
-            ((RenderQueueImpl) renderQueue).setFrameFailureHook(
-                    BridgeSupport::reconcileArrayBufferBindingAfterFailure);
+            final RenderQueueImpl impl = (RenderQueueImpl) renderQueue;
+            impl.setFrameFailureHook(BridgeSupport::reconcileArrayBufferBindingAfterFailure);
         } else if (renderQueue != null) {
             LOGGER.warn("[SSOptimizer] 命令消费者不是 RenderQueueImpl（"
                     + renderQueue.getClass().getName() + "），帧失败簿记自愈钩子未注册");
@@ -127,13 +128,16 @@ final class BridgeSupport {
 
     static void uninstall() {
         if (queue instanceof RenderQueueImpl) {
-            ((RenderQueueImpl) queue).setFrameFailureHook(null);
+            final RenderQueueImpl impl = (RenderQueueImpl) queue;
+            impl.setFrameFailureHook(null);
         }
         queue = null;
         CONTEXT_RECREATED_LISTENERS.clear();
         RECORDING_CONTEXT.remove();
         mainRecordingContext = null;
         executedArrayBufferBinding = 0;
+        EXECUTION_STATE.onContextRecreated();
+        VertexBatchCommand.onContextRecreated();
         clientAttribDepth = 0;
         BIND_TRACE_SEQ.set(0);
         for (final BindTraceEvent event : BIND_TRACE) {
@@ -239,13 +243,43 @@ final class BridgeSupport {
         recordingContext().stateDedup.invalidateMatrixMode();
     }
 
-    private static RenderFrame currentDedupFrame(RecordingContext ctx) {
+    static RenderFrame currentDedupFrame(RecordingContext ctx) {
         RenderFrame frame = ctx.dedupFrame;
         if (frame == null) {
             frame = queue().currentFrame();
             ctx.dedupFrame = frame;
         }
         return frame;
+    }
+
+    static boolean canTrackStreamShadowState(RecordingContext ctx) {
+        return stateDedupEnabled
+                && shadowStateDedupEnabled
+                && !ctx.auxNative
+                && !ctx.isRecordingDisplayList()
+                && !isCompilingDisplayList()
+                && queue != null
+                && !queue.isRenderThread();
+    }
+
+    static void submitWithStateImpact(GlCommand command, int stateInvalidationMask) {
+        final RecordingContext ctx = recordingContext();
+        flushVertexStream(ctx);
+        if (stateInvalidationMask == GlDispatch.STATE_IMPACT_ALL
+                || !stateDedupEnabled
+                || ctx.auxNative
+                || ctx.isRecordingDisplayList()
+                || isCompilingDisplayList()
+                || queue().isRenderThread()) {
+            queue().submit(command);
+            ctx.stateDedup.invalidate();
+            return;
+        }
+        final RenderFrame frame = currentDedupFrame(ctx);
+        final int seqBefore = frame.commitSeq();
+        final int committedSeq = queue().submitAndGetSeq(command);
+        ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+        ctx.stateDedup.applyStateImpact(stateInvalidationMask);
     }
 
     static void enqueue(GlCommand command) {
@@ -285,8 +319,10 @@ final class BridgeSupport {
         }
         RenderFrame frame = currentDedupFrame(ctx);
         StateDedup dedup = ctx.stateDedup;
-        // 挂起顶点流含状态操作时：shadow 模式下流内非矩阵状态已在录制点失效，挂起矩阵仅打断相邻性。
-        if (ctx.vertexStream.hasPendingStateOps()) {
+        // 挂起顶点流含状态操作时：已同步进 shadow-state 的状态或纯矩阵仅打断相邻去重；未跟踪状态则全量失效。
+        if (ctx.vertexStream.hasPendingUntrackedStateOps()) {
+            dedup.invalidate();
+        } else if (ctx.vertexStream.hasPendingMatrixOps()) {
             if (shadowStateDedupEnabled) {
                 dedup.breakAdjacency();
             } else {
@@ -605,6 +641,9 @@ final class BridgeSupport {
             LOGGER.warn("[SSOptimizer] 渲染线程 glad 未就绪，sync ops 保持 LWJGL 路径");
             return;
         }
+        EXECUTION_STATE.configureStackLimits(
+                org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_STACK_DEPTH),
+                org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MAX_ATTRIB_STACK_DEPTH));
         if (!NativeSyncOpsImpl.isSupported()) {
             LOGGER.warn("[SSOptimizer] 渲染线程驱动缺少 sync/memoryBarrier 函数指针，sync ops 保持 LWJGL 路径");
             return;
@@ -624,6 +663,8 @@ final class BridgeSupport {
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
         bufferIdStash = new ConcurrentLinkedQueue<>();
         bufferIdStashCount = new AtomicInteger();
+        EXECUTION_STATE.onContextRecreated();
+        VertexBatchCommand.onContextRecreated();
         // 单个监听器失败不得阻止其他资源持有者清理旧上下文状态
         for (final Runnable listener : CONTEXT_RECREATED_LISTENERS) {
             try {
@@ -649,6 +690,202 @@ final class BridgeSupport {
 
     static int executedArrayBufferBinding() {
         return executedArrayBufferBinding;
+    }
+
+    static RenderExecutionState executionState() {
+        return EXECUTION_STATE;
+    }
+
+    static void onExecutedUseProgram(final int program) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onUseProgram(program);
+        }
+    }
+
+    static void onExecutedBindProgramPipeline(final int pipeline) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindProgramPipeline(pipeline);
+        }
+    }
+
+    static void onExecutedActiveTexture(final int textureUnit) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onActiveTexture(textureUnit);
+        }
+    }
+
+    static void onExecutedMatrixMode(final int mode) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onMatrixMode(mode);
+        }
+    }
+
+    static void onExecutedMatrixLoadIdentity() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onMatrixLoadIdentity();
+        }
+    }
+
+    static void onExecutedMatrixModified() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onMatrixModified();
+        }
+    }
+
+    static void onExecutedPushMatrix() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPushMatrix();
+        }
+    }
+
+    static void onExecutedPopMatrix() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPopMatrix();
+        }
+    }
+
+    static void onExecutedEnable(final int cap) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onEnable(cap);
+        }
+    }
+
+    static void onExecutedDisable(final int cap) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDisable(cap);
+        }
+    }
+
+    static void onExecutedTexEnv(final int target, final int pname, final int param) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onTexEnv(target, pname, param);
+        }
+    }
+
+    static void onExecutedTexEnvBuffer(final int target, final int pname) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onTexEnvBuffer(target, pname);
+        }
+    }
+
+    static void onExecutedBindVertexArray(final int vao) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindVertexArray(vao);
+        }
+    }
+
+    static void onExecutedDeleteVertexArray(final int vao) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteVertexArray(vao);
+        }
+    }
+
+    static void onExecutedBindElementArrayBuffer(final int buffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindElementArrayBuffer(buffer);
+        }
+    }
+
+    static void onExecutedDeleteBuffer(final int buffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteBuffer(buffer);
+        }
+    }
+
+    static void onExecutedBindTexture(final int target, final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindTexture(target, texture);
+        }
+    }
+
+    static void onExecutedCreateTexture(final int target, final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCreateTexture(target, texture);
+        }
+    }
+
+    static void onExecutedBindTextureUnit(final int unit, final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindTextureUnit(unit, texture);
+        }
+    }
+
+    static void onExecutedBindTextures(final int first, final int count, final IntBuffer textures) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindTextures(first, count, textures);
+        }
+    }
+
+    static void onExecutedDeleteTexture(final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteTexture(texture);
+        }
+    }
+
+    static void onExecutedPushAttrib(final int mask) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPushAttrib(mask);
+        }
+    }
+
+    static void onExecutedPopAttrib() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPopAttrib();
+        }
+    }
+
+    static void onExecutedNewList(final int list, final int mode) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onNewList(list, mode);
+        }
+    }
+
+    static void onExecutedEndList() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onEndList();
+        }
+    }
+
+    static void onExecutedDeleteLists(final int list, final int range) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteLists(list, range);
+        }
+    }
+
+    static void onExecutedListBase(final int base) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onListBase(base);
+        }
+    }
+
+    static void onExecutedCallList(final int list) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallList(list);
+        }
+    }
+
+    static void onExecutedCallLists(final ByteBuffer lists) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallLists(lists);
+        }
+    }
+
+    static void onExecutedCallLists(final ShortBuffer lists) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallLists(lists);
+        }
+    }
+
+    static void onExecutedCallLists(final IntBuffer lists) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallLists(lists);
+        }
+    }
+
+    static void onExecutedUnknownExternalState() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onUnknownExternalState();
+        }
     }
 
     /** 渲染线程 bind 命令更新绑定并记录溯源；净效果为零的恢复性绑定不得调用此方法。 */

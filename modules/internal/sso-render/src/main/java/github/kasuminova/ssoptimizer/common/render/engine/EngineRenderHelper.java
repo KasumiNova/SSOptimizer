@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.engine;
 import com.fs.graphics.Sprite;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.loading.specs.EngineSlot;
+import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
 import github.kasuminova.ssoptimizer.mixin.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.accessor.EngineStateAccessor;
@@ -337,7 +338,7 @@ public final class EngineRenderHelper {
                                                 int red, int green, int blue,
                                                 float colorAlphaScale,
                                                 boolean exactAlphaPath) {
-        if (SpriteRenderHelper.isNativeLoaded()) {
+        if (NativeRuntime.isGlReady()) {
             nativeRenderEngineStripBatch(posX, posY, angle, angularRotation, spreadRotation,
                     passCount, layerCount, texUStart, texSpan, textureAdvance,
                     innerLength, stripLength, stripWidth,
@@ -395,7 +396,7 @@ public final class EngineRenderHelper {
                                              float stripWidth,
                                              int red, int green, int blue, int alpha,
                                              boolean exactAlphaPath) {
-        if (SpriteRenderHelper.isNativeLoaded()) {
+        if (NativeRuntime.isGlReady()) {
             nativeRenderEngineCorePass(posX, posY, angle, stateRotation, omegaRotation,
                     stripLength, stripWidth,
                     red, green, blue, alpha, exactAlphaPath);

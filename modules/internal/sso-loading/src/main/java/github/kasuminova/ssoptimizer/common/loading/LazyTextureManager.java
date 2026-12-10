@@ -71,6 +71,14 @@ public final class LazyTextureManager {
         return TextureBinding.getTextureId(texture, target, currentTextureId);
     }
 
+    public static long fastReadyContextGeneration() {
+        return TextureBinding.fastReadyGeneration();
+    }
+
+    public static boolean canUseGetTextureIdFastPath() {
+        return TextureBinding.canUseGetTextureIdFastPath();
+    }
+
     static boolean isTextureEvictable(final com.fs.graphics.TextureObject texture) {
         return TextureResidency.isTextureEvictable(texture);
     }

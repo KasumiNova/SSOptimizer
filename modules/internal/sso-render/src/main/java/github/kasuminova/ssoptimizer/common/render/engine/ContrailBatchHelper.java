@@ -8,7 +8,6 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
-import github.kasuminova.ssoptimizer.common.render.spritebatch.SpriteBatch;
 import github.kasuminova.ssoptimizer.mixin.accessor.ContrailGroupAccessor;
 import org.lwjgl.opengl.GL11;
 
@@ -52,7 +51,6 @@ public final class ContrailBatchHelper {
             }
         }
 
-        SpriteBatch.getInstance().flushPending();
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
         boolean blendSet = false;

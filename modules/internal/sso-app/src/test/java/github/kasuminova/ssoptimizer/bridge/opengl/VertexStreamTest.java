@@ -107,6 +107,17 @@ class VertexStreamTest {
         public void bindTexture(int texture) {
             calls.add("bindTexture:" + texture);
         }
+
+        @Override
+        public void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
+                           float x, float y, float width, float height,
+                           float centerX, float centerY, float angle,
+                           float u, float v, float texWidth, float texHeight) {
+            calls.add("sprite:" + flags + "," + textureId + "," + rgba + "," + blendSrc + "," + blendDest
+                    + "," + x + "," + y + "," + width + "," + height
+                    + "," + centerX + "," + centerY + "," + angle
+                    + "," + u + "," + v + "," + texWidth + "," + texHeight);
+        }
     }
 
     @Test
@@ -324,5 +335,25 @@ class VertexStreamTest {
             stream.transferBuffer();
         }
         assertTrue(stream.prewarmCapacity() < large, "峰值滑出窗口后预热容量必须回落");
+    }
+
+    @Test
+    void opSpriteEncodes62BytesAndRoundtripsExactPayloadAndFlags() {
+        VertexStream stream = new VertexStream();
+        int flags = VertexStream.SPRITE_FLAG_BIND_TEXTURE | VertexStream.SPRITE_FLAG_CLAMP;
+        int rgba = 0x12345678;
+        stream.sprite(flags, 777, rgba,
+                org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE,
+                12.5f, -34.25f, 64f, 32f, 16f, 8f, 45.5f,
+                0.125f, 0.25f, 0.5f, 0.75f);
+        assertEquals(VertexStream.OP_SPRITE_BYTES, stream.length());
+        assertTrue(stream.hasPendingMatrixOps());
+        assertFalse(stream.hasPendingUntrackedStateOps());
+
+        RecordingSink sink = new RecordingSink();
+        replayInto(stream, sink);
+        assertEquals(List.of("sprite:" + flags + ",777," + rgba + ","
+                + org.lwjgl.opengl.GL11.GL_SRC_ALPHA + "," + org.lwjgl.opengl.GL11.GL_ONE
+                + ",12.5,-34.25,64.0,32.0,16.0,8.0,45.5,0.125,0.25,0.5,0.75"), sink.calls);
     }
 }

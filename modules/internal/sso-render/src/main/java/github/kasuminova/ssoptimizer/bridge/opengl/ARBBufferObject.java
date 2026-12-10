@@ -18,6 +18,8 @@ public final class ARBBufferObject {
             org.lwjgl.opengl.ARBBufferObject.glBindBufferARB(p0, p1);
             if (p0 == org.lwjgl.opengl.ARBVertexBufferObject.GL_ARRAY_BUFFER_ARB) {
                 BridgeSupport.executedArrayBufferBinding(p1, "ARBBufferObject", recordThread);
+            } else if (p0 == org.lwjgl.opengl.ARBVertexBufferObject.GL_ELEMENT_ARRAY_BUFFER_ARB) {
+                BridgeSupport.onExecutedBindElementArrayBuffer(p1);
             }
         });
     }
@@ -76,6 +78,7 @@ public final class ARBBufferObject {
             if (BridgeSupport.executedArrayBufferBinding() == p0) {
                 BridgeSupport.executedArrayBufferBinding(0, "ARBBufferObject.glDeleteBuffersARB", recordThread);
             }
+            BridgeSupport.onExecutedDeleteBuffer(p0);
         });
     }
 
@@ -92,9 +95,11 @@ public final class ARBBufferObject {
             final int count = view.remaining();
             org.lwjgl.opengl.ARBBufferObject.glDeleteBuffersARB(view);
             for (int i = 0; i < count; i++) {
-                if (BridgeSupport.executedArrayBufferBinding() == view.get(i)) {
+                final int id = view.get(i);
+                if (BridgeSupport.executedArrayBufferBinding() == id) {
                     BridgeSupport.executedArrayBufferBinding(0, "ARBBufferObject.glDeleteBuffersARB", recordThread);
                 }
+                BridgeSupport.onExecutedDeleteBuffer(id);
             }
         });
     }

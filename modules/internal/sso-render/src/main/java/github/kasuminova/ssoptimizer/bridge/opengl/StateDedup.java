@@ -80,9 +80,11 @@ final class StateDedup {
     }
 
     boolean shouldSkip(RenderFrame frame, int type, int a, int b, int c, int d, boolean shadowEnabled) {
-        int commitSeq = frame.commitSeq();
+        final int commitSeq = frame.commitSeq();
         if (trackedFrame != frame || commitSeq != expectedCommitSeq) {
-            invalidate();
+            if (trackedFrame != null) {
+                invalidate();
+            }
             return false;
         }
         if (shadowEnabled) {
@@ -324,6 +326,146 @@ final class StateDedup {
 
     void breakAdjacency() {
         lastType = UNKNOWN;
+    }
+
+    private void ensureSyncedToFrame(RenderFrame frame) {
+        final int commitSeq = frame.commitSeq();
+        if (trackedFrame != frame || commitSeq != expectedCommitSeq) {
+            if (trackedFrame != null) {
+                invalidate();
+            }
+            trackedFrame = frame;
+            expectedCommitSeq = commitSeq;
+        }
+    }
+
+    void recordStreamSpriteState(RenderFrame frame, boolean bindTexture, int textureId,
+                                 int blendSrc, int blendDest) {
+        ensureSyncedToFrame(frame);
+        final int texBit = 1 << 1; // GL_TEXTURE_2D
+        final int blendBit = 1 << 0; // GL_BLEND
+        capKnownMask |= (texBit | blendBit);
+        capEnabledMask = (capEnabledMask | texBit) & ~blendBit;
+        blendKnown = true;
+        blendSrcRgb = blendSrc;
+        blendDstRgb = blendDest;
+        blendSrcAlpha = blendSrc;
+        blendDstAlpha = blendDest;
+        // 渲染线程多纹理合批可能临时使用非 0 纹理单元，录制侧清除 TEXTURE1..7 已知标记防止误去重。
+        tex2dKnownMask &= 1;
+        if (bindTexture) {
+            if (activeTexUnit == 0) {
+                boundTex2d[0] = textureId;
+                tex2dKnownMask |= 1;
+            } else if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+                unknownUnitTex2d = textureId;
+                unknownUnitTex2dKnown = true;
+            }
+        }
+        lastType = UNKNOWN;
+    }
+
+    void recordStreamEnable(RenderFrame frame, int cap) {
+        ensureSyncedToFrame(frame);
+        final int bit = capBit(cap);
+        if (bit != 0) {
+            capKnownMask |= bit;
+            capEnabledMask |= bit;
+        }
+        lastType = UNKNOWN;
+    }
+
+    void recordStreamDisable(RenderFrame frame, int cap) {
+        ensureSyncedToFrame(frame);
+        final int bit = capBit(cap);
+        if (bit != 0) {
+            capKnownMask |= bit;
+            capEnabledMask &= ~bit;
+        }
+        lastType = UNKNOWN;
+    }
+
+    void recordStreamBlendFunc(RenderFrame frame, int src, int dst) {
+        ensureSyncedToFrame(frame);
+        blendKnown = true;
+        blendSrcRgb = src;
+        blendDstRgb = dst;
+        blendSrcAlpha = src;
+        blendDstAlpha = dst;
+        lastType = UNKNOWN;
+    }
+
+    void recordStreamBindTexture(RenderFrame frame, int textureId) {
+        ensureSyncedToFrame(frame);
+        recordBoundTex2d(textureId);
+        lastType = UNKNOWN;
+    }
+
+    void recordStreamMatrixMode(RenderFrame frame, int mode) {
+        ensureSyncedToFrame(frame);
+        matrixModeKnown = true;
+        matrixModeValue = mode;
+        lastType = UNKNOWN;
+    }
+
+    void recordFontTextState(RenderFrame frame, boolean atlas, boolean hasTexture, int lastTextureId,
+                             int blendSrc, int blendDest) {
+        ensureSyncedToFrame(frame);
+        final int blendBit = 1 << 0;
+        capKnownMask |= blendBit;
+        capEnabledMask &= ~blendBit;
+        if (atlas) {
+            final int texBit = 1 << 1;
+            capKnownMask |= texBit;
+            capEnabledMask |= texBit;
+            if (hasTexture) {
+                recordBoundTex2d(lastTextureId);
+            }
+        }
+        blendKnown = true;
+        blendSrcRgb = blendSrc;
+        blendDstRgb = blendDest;
+        blendSrcAlpha = blendSrc;
+        blendDstAlpha = blendDest;
+        lastType = UNKNOWN;
+    }
+
+    void applyStateImpact(int mask) {
+        if (mask == GlDispatch.STATE_IMPACT_NONE) {
+            return;
+        }
+        if (mask == GlDispatch.STATE_IMPACT_ALL) {
+            invalidate();
+            return;
+        }
+        if ((mask & GlDispatch.STATE_IMPACT_TEXTURE_2D) != 0) {
+            invalidateCap(GL11.GL_TEXTURE_2D);
+        }
+        if ((mask & GlDispatch.STATE_IMPACT_BLEND) != 0) {
+            invalidateCap(GL11.GL_BLEND);
+        }
+        if ((mask & GlDispatch.STATE_IMPACT_BLEND_FUNC) != 0) {
+            invalidateBlend();
+        }
+        if ((mask & GlDispatch.STATE_IMPACT_ACTIVE_TEX_2D) != 0) {
+            invalidateActiveTex2d();
+        }
+        if ((mask & GlDispatch.STATE_IMPACT_COLOR_MASK) != 0) {
+            invalidateColorMask();
+        }
+        if ((mask & GlDispatch.STATE_IMPACT_MATRIX_MODE) != 0) {
+            invalidateMatrixMode();
+        }
+    }
+
+    private void recordBoundTex2d(int textureId) {
+        if (activeTexUnit >= 0) {
+            boundTex2d[activeTexUnit] = textureId;
+            tex2dKnownMask |= (1 << activeTexUnit);
+        } else if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+            unknownUnitTex2d = textureId;
+            unknownUnitTex2dKnown = true;
+        }
     }
 
     void invalidate() {

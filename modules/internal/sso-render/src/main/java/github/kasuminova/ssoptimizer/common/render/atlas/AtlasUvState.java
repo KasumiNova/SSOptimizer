@@ -8,4 +8,6 @@ public interface AtlasUvState {
     float ssoptimizer$atlasInsetV();
 
     boolean ssoptimizer$ensureAtlasRemapped(String renderMethod);
+
+    int ssoptimizer$resolveSpriteTextureId();
 }

@@ -32,10 +32,13 @@ final class VertexArrayBatch implements VertexSink {
     static final int OP_ROTATE_F      = 9;  // a/b/c/d = angle/x/y/z 的 float 位模式
     static final int OP_SCALE_F       = 10; // a/b/c = x/y/z 的 float 位模式
     static final int OP_MATRIX_MODE   = 11; // a=mode
+    static final int OP_SPRITE        = 12; // a=spriteIndex
     static final int OP_NOOP         = -1;
 
     private static final int SEG_STRIDE = 4; // mode, first, count, flags
     private static final int OP_STRIDE  = 5; // kind, a, b, c, d（DRAW 的标志在 opFlags 平行数组）
+    private static final int SPRITE_INT_STRIDE = 5;   // flags, textureId, rgba, blendSrc, blendDest
+    private static final int SPRITE_FLOAT_STRIDE = 11; // x, y, w, h, cx, cy, angle, u, v, tw, th
 
     private ByteBuffer  posBytes;
     private ByteBuffer  texBytes;
@@ -51,6 +54,11 @@ final class VertexArrayBatch implements VertexSink {
     private int[] ops = new int[OP_STRIDE * 128];
     private int[] opFlags = new int[128];
     private int   opCount;
+    private int[]   spriteInts   = new int[SPRITE_INT_STRIDE * 64];
+    private float[] spriteFloats = new float[SPRITE_FLOAT_STRIDE * 64];
+    private int     spriteCount;
+
+    private final ModernSpriteBackend spriteBackend = new ModernSpriteBackend();
 
     private int vertexCount;
 
@@ -113,6 +121,7 @@ final class VertexArrayBatch implements VertexSink {
         normBuf.clear();
         segmentCount = 0;
         opCount = 0;
+        spriteCount = 0;
         vertexCount = 0;
         definedFlags = 0;
         curS = 0.0f;
@@ -364,6 +373,49 @@ final class VertexArrayBatch implements VertexSink {
         addOp(OP_MATRIX_MODE, mode, 0, 0, 0, 0);
     }
 
+    @Override
+    public void sprite(
+            final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
+            final float x, final float y, final float width, final float height,
+            final float centerX, final float centerY, final float angle,
+            final float u, final float v, final float texWidth, final float texHeight) {
+        flushSegmentsToOps();
+        if (spriteCount * SPRITE_INT_STRIDE == spriteInts.length) {
+            spriteInts = Arrays.copyOf(spriteInts, spriteInts.length * 2);
+            spriteFloats = Arrays.copyOf(spriteFloats, spriteFloats.length * 2);
+        }
+        final int idx = spriteCount++;
+        final int iBase = idx * SPRITE_INT_STRIDE;
+        spriteInts[iBase] = flags;
+        spriteInts[iBase + 1] = textureId;
+        spriteInts[iBase + 2] = rgba;
+        spriteInts[iBase + 3] = blendSrc;
+        spriteInts[iBase + 4] = blendDest;
+        final int fBase = idx * SPRITE_FLOAT_STRIDE;
+        spriteFloats[fBase] = x;
+        spriteFloats[fBase + 1] = y;
+        spriteFloats[fBase + 2] = width;
+        spriteFloats[fBase + 3] = height;
+        spriteFloats[fBase + 4] = centerX;
+        spriteFloats[fBase + 5] = centerY;
+        spriteFloats[fBase + 6] = angle;
+        spriteFloats[fBase + 7] = u;
+        spriteFloats[fBase + 8] = v;
+        spriteFloats[fBase + 9] = texWidth;
+        spriteFloats[fBase + 10] = texHeight;
+
+        capEntryCount = 0;
+        blendKnown = false;
+        bindKnown = false;
+        drawStamp++;
+        definedFlags |= FLAG_COLOR;
+        curR = (byte) (rgba >>> 24);
+        curG = (byte) (rgba >>> 16);
+        curB = (byte) (rgba >>> 8);
+        curA = (byte) rgba;
+        addOp(OP_SPRITE, idx, 0, 0, 0, 0);
+    }
+
     private int findCap(final int cap) {
         for (int i = 0; i < capEntryCount; i++) {
             if (capIds[i] == cap) {
@@ -562,24 +614,68 @@ final class VertexArrayBatch implements VertexSink {
             syncCurrentValues();
             return;
         }
-        sealBuffers();
-
-        // client pointer 要求未绑定 ARRAY_BUFFER，批末必须恢复命令流簿记值。
-        final int streamBinding = BridgeSupport.executedArrayBufferBinding();
-        if (streamBinding != 0) {
-            org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, 0);
+        if (vertexCount > 0) {
+            sealBuffers();
         }
+
+        final RenderExecutionState execState = BridgeSupport.executionState();
+        final int streamBinding = BridgeSupport.executedArrayBufferBinding();
+        boolean arrayBufferUnboundForClient = false;
+        boolean pointersSet = false;
+        boolean vertexArrayOn = false;
+        boolean texOn = false;
+        boolean colorOn = false;
+        boolean normOn = false;
+
         try {
-            boolean pointersSet = false;
-            boolean vertexArrayOn = false;
-            boolean texOn = false;
-            boolean colorOn = false;
-            boolean normOn = false;
             for (int i = 0; i < opCount; i++) {
                 final int base = i * OP_STRIDE;
                 switch (ops[base]) {
+                    case OP_SPRITE -> {
+                        if (pointersSet) {
+                            disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
+                            pointersSet = false;
+                            vertexArrayOn = false;
+                            texOn = false;
+                            colorOn = false;
+                            normOn = false;
+                            if (arrayBufferUnboundForClient) {
+                                org.lwjgl.opengl.GL15.glBindBuffer(
+                                        org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
+                                arrayBufferUnboundForClient = false;
+                            }
+                        }
+                        final int idx = ops[base + 1];
+                        final int iBase = idx * SPRITE_INT_STRIDE;
+                        final int fBase = idx * SPRITE_FLOAT_STRIDE;
+                        final int flags = spriteInts[iBase];
+                        spriteBackend.submitSprite(
+                                execState,
+                                (flags & VertexStream.SPRITE_FLAG_BIND_TEXTURE) != 0,
+                                (flags & VertexStream.SPRITE_FLAG_CLAMP) != 0,
+                                spriteInts[iBase + 1],
+                                spriteInts[iBase + 2],
+                                spriteInts[iBase + 3],
+                                spriteInts[iBase + 4],
+                                spriteFloats[fBase],
+                                spriteFloats[fBase + 1],
+                                spriteFloats[fBase + 2],
+                                spriteFloats[fBase + 3],
+                                spriteFloats[fBase + 4],
+                                spriteFloats[fBase + 5],
+                                spriteFloats[fBase + 6],
+                                spriteFloats[fBase + 7],
+                                spriteFloats[fBase + 8],
+                                spriteFloats[fBase + 9],
+                                spriteFloats[fBase + 10]);
+                    }
                     case OP_DRAW -> {
+                        spriteBackend.flushAndSyncMatrix(execState);
                         if (!pointersSet) {
+                            if (streamBinding != 0 && !arrayBufferUnboundForClient) {
+                                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, 0);
+                                arrayBufferUnboundForClient = true;
+                            }
                             GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
                             probeOpError("enableClientState(VERTEX_ARRAY)");
                             vertexArrayOn = true;
@@ -600,27 +696,84 @@ final class VertexArrayBatch implements VertexSink {
                         normOn = switchClientState(GL11.GL_NORMAL_ARRAY, (flags & FLAG_NORM) != 0, normOn);
                         GL11.glDrawArrays(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
-                    case OP_ENABLE -> GL11.glEnable(ops[base + 1]);
-                    case OP_DISABLE -> GL11.glDisable(ops[base + 1]);
-                    case OP_BLEND_FUNC -> GL11.glBlendFunc(ops[base + 1], ops[base + 2]);
-                    case OP_BIND_TEXTURE -> GL11.glBindTexture(GL11.GL_TEXTURE_2D, ops[base + 1]);
-                    case OP_PUSH_MATRIX -> GL11.glPushMatrix();
-                    case OP_POP_MATRIX -> GL11.glPopMatrix();
-                    case OP_LOAD_IDENTITY -> GL11.glLoadIdentity();
-                    case OP_TRANSLATE_F -> GL11.glTranslatef(
-                            Float.intBitsToFloat(ops[base + 1]),
-                            Float.intBitsToFloat(ops[base + 2]),
-                            Float.intBitsToFloat(ops[base + 3]));
-                    case OP_ROTATE_F -> GL11.glRotatef(
-                            Float.intBitsToFloat(ops[base + 1]),
-                            Float.intBitsToFloat(ops[base + 2]),
-                            Float.intBitsToFloat(ops[base + 3]),
-                            Float.intBitsToFloat(ops[base + 4]));
-                    case OP_SCALE_F -> GL11.glScalef(
-                            Float.intBitsToFloat(ops[base + 1]),
-                            Float.intBitsToFloat(ops[base + 2]),
-                            Float.intBitsToFloat(ops[base + 3]));
-                    case OP_MATRIX_MODE -> GL11.glMatrixMode(ops[base + 1]);
+                    case OP_ENABLE -> {
+                        spriteBackend.flushSprites(execState);
+                        final int cap = ops[base + 1];
+                        GL11.glEnable(cap);
+                        execState.onEnable(cap);
+                    }
+                    case OP_DISABLE -> {
+                        spriteBackend.flushSprites(execState);
+                        final int cap = ops[base + 1];
+                        GL11.glDisable(cap);
+                        execState.onDisable(cap);
+                    }
+                    case OP_BLEND_FUNC -> {
+                        spriteBackend.flushSprites(execState);
+                        GL11.glBlendFunc(ops[base + 1], ops[base + 2]);
+                    }
+                    case OP_BIND_TEXTURE -> {
+                        spriteBackend.flushSprites(execState);
+                        final int tex = ops[base + 1];
+                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+                        execState.onBindTexture(GL11.GL_TEXTURE_2D, tex);
+                    }
+                    case OP_PUSH_MATRIX -> {
+                        if (!spriteBackend.tryFoldPushMatrix(execState)) {
+                            spriteBackend.flushAndSyncMatrix(execState);
+                            GL11.glPushMatrix();
+                            execState.onPushMatrix();
+                        }
+                    }
+                    case OP_POP_MATRIX -> {
+                        if (!spriteBackend.tryFoldPopMatrix(execState)) {
+                            spriteBackend.flushAndSyncMatrix(execState);
+                            GL11.glPopMatrix();
+                            execState.onPopMatrix();
+                        }
+                    }
+                    case OP_LOAD_IDENTITY -> {
+                        spriteBackend.flushAndSyncMatrix(execState);
+                        GL11.glLoadIdentity();
+                        execState.onMatrixLoadIdentity();
+                    }
+                    case OP_TRANSLATE_F -> {
+                        final float tx = Float.intBitsToFloat(ops[base + 1]);
+                        final float ty = Float.intBitsToFloat(ops[base + 2]);
+                        final float tz = Float.intBitsToFloat(ops[base + 3]);
+                        if (!spriteBackend.tryFoldTranslate(execState, tx, ty, tz)) {
+                            spriteBackend.flushAndSyncMatrix(execState);
+                            GL11.glTranslatef(tx, ty, tz);
+                            execState.onMatrixModified();
+                        }
+                    }
+                    case OP_ROTATE_F -> {
+                        final float angle = Float.intBitsToFloat(ops[base + 1]);
+                        final float rx = Float.intBitsToFloat(ops[base + 2]);
+                        final float ry = Float.intBitsToFloat(ops[base + 3]);
+                        final float rz = Float.intBitsToFloat(ops[base + 4]);
+                        if (!spriteBackend.tryFoldRotate(execState, angle, rx, ry, rz)) {
+                            spriteBackend.flushAndSyncMatrix(execState);
+                            GL11.glRotatef(angle, rx, ry, rz);
+                            execState.onMatrixModified();
+                        }
+                    }
+                    case OP_SCALE_F -> {
+                        final float sx = Float.intBitsToFloat(ops[base + 1]);
+                        final float sy = Float.intBitsToFloat(ops[base + 2]);
+                        final float sz = Float.intBitsToFloat(ops[base + 3]);
+                        if (!spriteBackend.tryFoldScale(execState, sx, sy, sz)) {
+                            spriteBackend.flushAndSyncMatrix(execState);
+                            GL11.glScalef(sx, sy, sz);
+                            execState.onMatrixModified();
+                        }
+                    }
+                    case OP_MATRIX_MODE -> {
+                        spriteBackend.flushAndSyncMatrix(execState);
+                        final int mode = ops[base + 1];
+                        GL11.glMatrixMode(mode);
+                        execState.onMatrixMode(mode);
+                    }
                     case OP_NOOP -> {
                     }
                     default -> throw new IllegalStateException("[SSOptimizer] 顶点数组批次损坏：未知操作种类 " + ops[base]);
@@ -630,28 +783,46 @@ final class VertexArrayBatch implements VertexSink {
                             ops[base], ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i]));
                 }
             }
-            if (texOn) {
-                GL11.glDisableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-            }
-            if (colorOn) {
-                GL11.glDisableClientState(GL11.GL_COLOR_ARRAY);
-            }
-            if (normOn) {
-                GL11.glDisableClientState(GL11.GL_NORMAL_ARRAY);
-            }
-            if (vertexArrayOn) {
-                GL11.glDisableClientState(GL11.GL_VERTEX_ARRAY);
-            }
+            spriteBackend.flushAndSyncMatrix(execState);
         } finally {
-            // 异常时也必须恢复绑定，避免真实状态与命令流簿记分离。
-            if (streamBinding != 0) {
+            disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
+            if (arrayBufferUnboundForClient) {
                 org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
+            }
+            if (spriteBackend.hasPendingMatrixState()) {
+                spriteBackend.syncMatrixStackToGl();
             }
         }
         syncCurrentValues();
         opCount = 0;
+        spriteCount = 0;
         segmentCount = 0;
         vertexCount = 0;
+    }
+
+    private static void disableClientArrays(final boolean texOn, final boolean colorOn,
+                                            final boolean normOn, final boolean vertexArrayOn) {
+        if (texOn) {
+            GL11.glDisableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+        }
+        if (colorOn) {
+            GL11.glDisableClientState(GL11.GL_COLOR_ARRAY);
+        }
+        if (normOn) {
+            GL11.glDisableClientState(GL11.GL_NORMAL_ARRAY);
+        }
+        if (vertexArrayOn) {
+            GL11.glDisableClientState(GL11.GL_VERTEX_ARRAY);
+        }
+    }
+
+    void onContextRecreated() {
+        spriteBackend.signalContextRecreated();
+        onExternalStateChange();
+    }
+
+    int spriteCount() {
+        return spriteCount;
     }
 
     private static void probeOpError(final String site) {
