@@ -338,6 +338,22 @@ class VertexStreamTest {
     }
 
     @Test
+    void prewarmCapacityIsCappedAtMaxPrewarmCapacity() {
+        VertexStream stream = new VertexStream();
+        stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+        for (int i = 0; i < 6000; i++) {
+            stream.vertex3d(i, i, i);
+        }
+        stream.end();
+        assertTrue(stream.length() > 128 * 1024, "测试批次应超过 128KB");
+
+        byte[] handed = stream.transferBuffer();
+        assertNotNull(handed);
+        assertEquals(VertexStream.MAX_PREWARM_CAPACITY, stream.prewarmCapacity(),
+                "超大批次后预热容量必须封顶在 MAX_PREWARM_CAPACITY，避免向后续小批扩散大缓冲");
+    }
+
+    @Test
     void opSpriteEncodes62BytesAndRoundtripsExactPayloadAndFlags() {
         VertexStream stream = new VertexStream();
         int flags = VertexStream.SPRITE_FLAG_BIND_TEXTURE | VertexStream.SPRITE_FLAG_CLAMP;

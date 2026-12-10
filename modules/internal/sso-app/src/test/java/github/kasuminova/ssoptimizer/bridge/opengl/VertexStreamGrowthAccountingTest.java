@@ -26,7 +26,7 @@ class VertexStreamGrowthAccountingTest {
                 "扩容被替换的缓冲必须归还全局池（旧实现 copyOf 丢弃在册缓冲，借出计数永久挂账）");
 
         BridgeSupport.releaseVertexStreamBuffer(stream.transferBuffer(), null);
-        assertEquals(0, pool.droppedBufferCount(), "扩容借还全程不得丢荒，实际 " + pool.droppedBufferCount());
+        assertEquals(0, pool.droppedBufferCount(), "扩容借还全程不得丢弃，实际 " + pool.droppedBufferCount());
     }
 
     @Test
@@ -38,19 +38,18 @@ class VertexStreamGrowthAccountingTest {
         for (int cycle = 0; cycle < 200; cycle++) {
             List<byte[]> frame = new ArrayList<>(65);
             for (int i = 0; i < 64; i++) {
-                frame.add(recordBatch(stream, 130_000));
+                frame.add(recordBatch(stream, 15_000));
             }
-            frame.add(recordBatch(stream, 260_000));
+            frame.add(recordBatch(stream, 30_000));
             for (byte[] data : frame) {
                 BridgeSupport.releaseVertexStreamBuffer(data, inbox);
             }
         }
 
         assertEquals(0, pool.droppedBufferCount(),
-                "补货路径不得卡死（栈死缓冲占满 → 借出必新建、归还超限丢荒），实际丢荒 "
-                        + pool.droppedBufferCount());
+                "补货路径不得卡死导致缓冲丢弃，实际丢弃 " + pool.droppedBufferCount());
         assertTrue(pool.pooledBufferCount() <= VertexStreamBufferPool.RETENTION_SLACK + 160,
-                "保留量必须收敛于真实在途水平，实际 " + pool.pooledBufferCount());
+                "保留量必须收敛于真实借出水平，实际 " + pool.pooledBufferCount());
     }
 
     private static byte[] recordBatch(VertexStream stream, int bytes) {

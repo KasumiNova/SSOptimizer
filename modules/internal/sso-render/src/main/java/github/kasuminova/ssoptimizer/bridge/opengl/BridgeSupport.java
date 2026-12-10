@@ -390,6 +390,92 @@ final class BridgeSupport {
                 && !queue.isRenderThread();
     }
 
+    static boolean shouldStreamUniformOps(RecordingContext ctx) {
+        return streamStateOpsEnabled
+                && streamMatrixOpsEnabled
+                && !ctx.auxNative
+                && !ctx.vertexStream.hasOpenSegment()
+                && !ctx.isRecordingDisplayList()
+                && !isCompilingDisplayList()
+                && queue != null
+                && !queue.isRenderThread();
+    }
+
+    static boolean tryStreamUniform1i(int location, int v0) {
+        final RecordingContext ctx = recordingContext();
+        if (!shouldStreamUniformOps(ctx)) {
+            return false;
+        }
+        if (stateDedupEnabled) {
+            ctx.stateDedup.breakAdjacency();
+        }
+        ctx.vertexStream.uniform1i(location, v0);
+        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+        return true;
+    }
+
+    static boolean tryStreamUniform1f(int location, float v0) {
+        final RecordingContext ctx = recordingContext();
+        if (!shouldStreamUniformOps(ctx)) {
+            return false;
+        }
+        if (stateDedupEnabled) {
+            ctx.stateDedup.breakAdjacency();
+        }
+        ctx.vertexStream.uniform1f(location, v0);
+        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+        return true;
+    }
+
+    static boolean tryStreamUniform2f(int location, float v0, float v1) {
+        final RecordingContext ctx = recordingContext();
+        if (!shouldStreamUniformOps(ctx)) {
+            return false;
+        }
+        if (stateDedupEnabled) {
+            ctx.stateDedup.breakAdjacency();
+        }
+        ctx.vertexStream.uniform2f(location, v0, v1);
+        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+        return true;
+    }
+
+    static boolean tryStreamUniform3f(int location, float v0, float v1, float v2) {
+        final RecordingContext ctx = recordingContext();
+        if (!shouldStreamUniformOps(ctx)) {
+            return false;
+        }
+        if (stateDedupEnabled) {
+            ctx.stateDedup.breakAdjacency();
+        }
+        ctx.vertexStream.uniform3f(location, v0, v1, v2);
+        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+        return true;
+    }
+
+    static boolean tryStreamUniform4f(int location, float v0, float v1, float v2, float v3) {
+        final RecordingContext ctx = recordingContext();
+        if (!shouldStreamUniformOps(ctx)) {
+            return false;
+        }
+        if (stateDedupEnabled) {
+            ctx.stateDedup.breakAdjacency();
+        }
+        ctx.vertexStream.uniform4f(location, v0, v1, v2, v3);
+        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+        return true;
+    }
+
     /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */
     static void streamStateOp(RecordingContext ctx, int type, int a, int b) {
         final RenderFrame frame = currentDedupFrame(ctx);

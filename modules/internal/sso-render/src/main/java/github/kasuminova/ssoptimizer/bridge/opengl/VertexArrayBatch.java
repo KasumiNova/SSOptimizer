@@ -33,10 +33,15 @@ final class VertexArrayBatch implements VertexSink {
     static final int OP_SCALE_F       = 10; // a/b/c = x/y/z 的 float 位模式
     static final int OP_MATRIX_MODE   = 11; // a=mode
     static final int OP_SPRITE        = 12; // a=spriteIndex
+    static final int OP_UNIFORM_1I    = 13; // a=location, b=v0
+    static final int OP_UNIFORM_1F    = 14; // a=location, b=v0 的 float 位模式
+    static final int OP_UNIFORM_2F    = 15; // a=location, b/c=v0/v1 的 float 位模式
+    static final int OP_UNIFORM_3F    = 16; // a=location, b/c/d=v0/v1/v2 的 float 位模式
+    static final int OP_UNIFORM_4F    = 17; // a=location, b/c/d/e=v0/v1/v2/v3 的 float 位模式
     static final int OP_NOOP         = -1;
 
     private static final int SEG_STRIDE = 4; // mode, first, count, flags
-    private static final int OP_STRIDE  = 5; // kind, a, b, c, d（DRAW 的标志在 opFlags 平行数组）
+    private static final int OP_STRIDE  = 6; // kind, a, b, c, d, e（DRAW 的标志在 opFlags 平行数组）
     private static final int SPRITE_INT_STRIDE = 5;   // flags, textureId, rgba, blendSrc, blendDest
     private static final int SPRITE_FLOAT_STRIDE = 11; // x, y, w, h, cx, cy, angle, u, v, tw, th
 
@@ -63,10 +68,12 @@ final class VertexArrayBatch implements VertexSink {
     private int vertexCount;
 
     private int drawStamp;
-    private int[]     capIds       = new int[8];
-    private int[]     capOpIndex   = new int[8];
-    private int[]     capDrawStamp = new int[8];
-    private boolean[] capIsEnable  = new boolean[8];
+    private int[]     capIds            = new int[8];
+    private int[]     capOpIndex        = new int[8];
+    private int[]     capDrawStamp      = new int[8];
+    private boolean[] capIsEnable       = new boolean[8];
+    private boolean[] capObservedKnown  = new boolean[8];
+    private boolean[] capObservedEnable = new boolean[8];
     private int       capEntryCount;
     private boolean blendKnown;
     private int     lastBlendSrc;
@@ -251,38 +258,47 @@ final class VertexArrayBatch implements VertexSink {
 
     @Override
     public void enable(final int cap) {
-        flushSegmentsToOps();
-        final int idx = findCap(cap);
-        if (idx >= 0) {
-            if (capIsEnable[idx]) {
-                return;
-            }
-            if (capDrawStamp[idx] == drawStamp) {
-                ops[capOpIndex[idx] * OP_STRIDE] = OP_NOOP;
-                removeCapEntry(idx);
-                return;
-            }
-        }
-        addOp(OP_ENABLE, cap, 0, 0, 0, 0);
-        putCapEntry(cap, opCount - 1, true);
+        applyCap(cap, true);
     }
 
     @Override
     public void disable(final int cap) {
+        applyCap(cap, false);
+    }
+
+    /**
+     * 合并同一绘制间隔内的能力开关：仅当新目标态恰好回退到此前已由更早 OP_DRAW 观测生效的
+     * GPU 状态时才抵消为 OP_NOOP；若批前真实 GPU 状态未知或翻向非观测态，则原地覆写前一条待发操作。
+     */
+    private void applyCap(final int cap, final boolean wantEnable) {
         flushSegmentsToOps();
         final int idx = findCap(cap);
         if (idx >= 0) {
-            if (!capIsEnable[idx]) {
+            if (capIsEnable[idx] == wantEnable) {
                 return;
             }
             if (capDrawStamp[idx] == drawStamp) {
-                ops[capOpIndex[idx] * OP_STRIDE] = OP_NOOP;
-                removeCapEntry(idx);
+                if (capObservedKnown[idx] && capObservedEnable[idx] == wantEnable) {
+                    ops[capOpIndex[idx] * OP_STRIDE] = OP_NOOP;
+                    capIsEnable[idx] = wantEnable;
+                    capDrawStamp[idx] = -1;
+                    capOpIndex[idx] = -1;
+                    return;
+                }
+                ops[capOpIndex[idx] * OP_STRIDE] = wantEnable ? OP_ENABLE : OP_DISABLE;
+                capIsEnable[idx] = wantEnable;
                 return;
             }
+            capObservedKnown[idx] = true;
+            capObservedEnable[idx] = capIsEnable[idx];
+            addOp(wantEnable ? OP_ENABLE : OP_DISABLE, cap, 0, 0, 0, 0);
+            capOpIndex[idx] = opCount - 1;
+            capDrawStamp[idx] = drawStamp;
+            capIsEnable[idx] = wantEnable;
+            return;
         }
-        addOp(OP_DISABLE, cap, 0, 0, 0, 0);
-        putCapEntry(cap, opCount - 1, false);
+        addOp(wantEnable ? OP_ENABLE : OP_DISABLE, cap, 0, 0, 0, 0);
+        appendCapEntry(cap, opCount - 1, wantEnable);
     }
 
     @Override
@@ -374,6 +390,38 @@ final class VertexArrayBatch implements VertexSink {
     }
 
     @Override
+    public void uniform1i(final int location, final int v0) {
+        flushSegmentsToOps();
+        addOp(OP_UNIFORM_1I, location, v0, 0, 0, 0, 0);
+    }
+
+    @Override
+    public void uniform1f(final int location, final float v0) {
+        flushSegmentsToOps();
+        addOp(OP_UNIFORM_1F, location, Float.floatToRawIntBits(v0), 0, 0, 0, 0);
+    }
+
+    @Override
+    public void uniform2f(final int location, final float v0, final float v1) {
+        flushSegmentsToOps();
+        addOp(OP_UNIFORM_2F, location, Float.floatToRawIntBits(v0), Float.floatToRawIntBits(v1), 0, 0, 0);
+    }
+
+    @Override
+    public void uniform3f(final int location, final float v0, final float v1, final float v2) {
+        flushSegmentsToOps();
+        addOp(OP_UNIFORM_3F, location, Float.floatToRawIntBits(v0), Float.floatToRawIntBits(v1),
+                Float.floatToRawIntBits(v2), 0, 0);
+    }
+
+    @Override
+    public void uniform4f(final int location, final float v0, final float v1, final float v2, final float v3) {
+        flushSegmentsToOps();
+        addOp(OP_UNIFORM_4F, location, Float.floatToRawIntBits(v0), Float.floatToRawIntBits(v1),
+                Float.floatToRawIntBits(v2), Float.floatToRawIntBits(v3), 0);
+    }
+
+    @Override
     public void sprite(
             final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
             final float x, final float y, final float width, final float height,
@@ -425,35 +473,23 @@ final class VertexArrayBatch implements VertexSink {
         return -1;
     }
 
-    private void putCapEntry(final int cap, final int opIndex, final boolean isEnable) {
-        final int idx = findCap(cap);
-        if (idx >= 0) {
-            capOpIndex[idx] = opIndex;
-            capDrawStamp[idx] = drawStamp;
-            capIsEnable[idx] = isEnable;
-            return;
-        }
+    private void appendCapEntry(final int cap, final int opIndex, final boolean isEnable) {
         if (capEntryCount == capIds.length) {
             final int grown = capIds.length * 2;
             capIds = Arrays.copyOf(capIds, grown);
             capOpIndex = Arrays.copyOf(capOpIndex, grown);
             capDrawStamp = Arrays.copyOf(capDrawStamp, grown);
             capIsEnable = Arrays.copyOf(capIsEnable, grown);
+            capObservedKnown = Arrays.copyOf(capObservedKnown, grown);
+            capObservedEnable = Arrays.copyOf(capObservedEnable, grown);
         }
         capIds[capEntryCount] = cap;
         capOpIndex[capEntryCount] = opIndex;
         capDrawStamp[capEntryCount] = drawStamp;
         capIsEnable[capEntryCount] = isEnable;
+        capObservedKnown[capEntryCount] = false;
+        capObservedEnable[capEntryCount] = false;
         capEntryCount++;
-    }
-
-    private void removeCapEntry(final int idx) {
-        final int last = capEntryCount - 1;
-        capIds[idx] = capIds[last];
-        capOpIndex[idx] = capOpIndex[last];
-        capDrawStamp[idx] = capDrawStamp[last];
-        capIsEnable[idx] = capIsEnable[last];
-        capEntryCount = last;
     }
 
     /** 属性在段中首次出现时先切分图元段，避免同段混用两种数组语义。 */
@@ -535,6 +571,11 @@ final class VertexArrayBatch implements VertexSink {
     }
 
     private void addOp(final int kind, final int a, final int b, final int c, final int d, final int flags) {
+        addOp(kind, a, b, c, d, 0, flags);
+    }
+
+    private void addOp(final int kind, final int a, final int b, final int c, final int d, final int e,
+                       final int flags) {
         if (kind == OP_DRAW) {
             // 只能跨已抵消状态合并相邻 DRAW，且不得跨矩阵操作或图元边界。
             int prev = opCount - 1;
@@ -566,6 +607,7 @@ final class VertexArrayBatch implements VertexSink {
         ops[base + 2] = b;
         ops[base + 3] = c;
         ops[base + 4] = d;
+        ops[base + 5] = e;
         opFlags[opCount] = flags;
         opCount++;
     }
@@ -827,6 +869,38 @@ final class VertexArrayBatch implements VertexSink {
                         final int mode = ops[base + 1];
                         GL11.glMatrixMode(mode);
                         execState.onMatrixMode(mode);
+                    }
+                    case OP_UNIFORM_1I -> {
+                        spriteBackend.flushBeforeUniform(execState);
+                        org.lwjgl.opengl.GL20.glUniform1i(ops[base + 1], ops[base + 2]);
+                    }
+                    case OP_UNIFORM_1F -> {
+                        spriteBackend.flushBeforeUniform(execState);
+                        org.lwjgl.opengl.GL20.glUniform1f(ops[base + 1], Float.intBitsToFloat(ops[base + 2]));
+                    }
+                    case OP_UNIFORM_2F -> {
+                        spriteBackend.flushBeforeUniform(execState);
+                        org.lwjgl.opengl.GL20.glUniform2f(
+                                ops[base + 1],
+                                Float.intBitsToFloat(ops[base + 2]),
+                                Float.intBitsToFloat(ops[base + 3]));
+                    }
+                    case OP_UNIFORM_3F -> {
+                        spriteBackend.flushBeforeUniform(execState);
+                        org.lwjgl.opengl.GL20.glUniform3f(
+                                ops[base + 1],
+                                Float.intBitsToFloat(ops[base + 2]),
+                                Float.intBitsToFloat(ops[base + 3]),
+                                Float.intBitsToFloat(ops[base + 4]));
+                    }
+                    case OP_UNIFORM_4F -> {
+                        spriteBackend.flushBeforeUniform(execState);
+                        org.lwjgl.opengl.GL20.glUniform4f(
+                                ops[base + 1],
+                                Float.intBitsToFloat(ops[base + 2]),
+                                Float.intBitsToFloat(ops[base + 3]),
+                                Float.intBitsToFloat(ops[base + 4]),
+                                Float.intBitsToFloat(ops[base + 5]));
                     }
                     case OP_NOOP -> {
                     }

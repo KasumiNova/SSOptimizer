@@ -35,7 +35,9 @@ class ShaderBridgeTest {
         GL20.glValidateProgram(1);
         GL20.glDeleteShader(2);
         GL20.glDeleteProgram(1);
-        assertEquals(12, queue.recorded.size());
+        // 5 条连续标量/向量 glUniform* 合并进入同一 VertexBatchCommand，紧接 glCompileShader 时统一提交。
+        assertEquals(8, queue.recorded.size());
+        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(1));
         assertEquals(0, queue.getCallCount);
     }
 

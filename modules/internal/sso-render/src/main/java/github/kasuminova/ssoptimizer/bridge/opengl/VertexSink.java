@@ -95,4 +95,24 @@ interface VertexSink {
             float u, float v, float texWidth, float texHeight) {
         throw new UnsupportedOperationException("sink 不支持流内紧凑 Sprite 指令");
     }
+
+    default void uniform1i(int location, int v0) {
+        throw new UnsupportedOperationException("sink 不支持流内 Uniform 指令 uniform1i");
+    }
+
+    default void uniform1f(int location, float v0) {
+        throw new UnsupportedOperationException("sink 不支持流内 Uniform 指令 uniform1f");
+    }
+
+    default void uniform2f(int location, float v0, float v1) {
+        throw new UnsupportedOperationException("sink 不支持流内 Uniform 指令 uniform2f");
+    }
+
+    default void uniform3f(int location, float v0, float v1, float v2) {
+        throw new UnsupportedOperationException("sink 不支持流内 Uniform 指令 uniform3f");
+    }
+
+    default void uniform4f(int location, float v0, float v1, float v2, float v3) {
+        throw new UnsupportedOperationException("sink 不支持流内 Uniform 指令 uniform4f");
+    }
 }

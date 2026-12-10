@@ -509,4 +509,91 @@ class VertexArrayBatchTest {
         assertFalse(batch.canSkipSpriteRedundantStateOp(trailingBlend),
                 "流末尾无后续 OP_SPRITE 时不得跳过状态，确保离开末态一致");
     }
+
+    @Test
+    void unknownInitialEnableThenDisableOverwritesToDisableInsteadOfNoop() {
+        VertexStream stream = new VertexStream();
+        stream.enable(GL11.GL_TEXTURE_2D);
+        stream.disable(GL11.GL_TEXTURE_2D);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(0.0f, 0.0f);
+        stream.vertex2f(1.0f, 0.0f);
+        stream.vertex2f(1.0f, 1.0f);
+        stream.vertex2f(0.0f, 1.0f);
+        stream.end();
+
+        VertexArrayBatch batch = replay(stream);
+
+        assertEquals(2, batch.opCount());
+        assertEquals(VertexArrayBatch.OP_DISABLE, batch.opKind(0),
+                "批前真实状态未知时 enable->disable 必须覆写保留 OP_DISABLE，禁止抵消为 OP_NOOP");
+        assertEquals(GL11.GL_TEXTURE_2D, batch.opArg(0, 0));
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(1));
+    }
+
+    @Test
+    void unknownInitialDisableThenEnableOverwritesToEnableInsteadOfNoop() {
+        VertexStream stream = new VertexStream();
+        stream.disable(GL11.GL_BLEND);
+        stream.enable(GL11.GL_BLEND);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(0.0f, 0.0f);
+        stream.end();
+
+        VertexArrayBatch batch = replay(stream);
+
+        assertEquals(2, batch.opCount());
+        assertEquals(VertexArrayBatch.OP_ENABLE, batch.opKind(0),
+                "批前真实状态未知时 disable->enable 必须覆写保留 OP_ENABLE，禁止抵消为 OP_NOOP");
+        assertEquals(GL11.GL_BLEND, batch.opArg(0, 0));
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(1));
+    }
+
+    @Test
+    void capFlipAfterSpriteClearsTablePreservesFinalState() {
+        VertexStream stream = new VertexStream();
+        stream.sprite(VertexStream.SPRITE_FLAG_BIND_TEXTURE, 5, 0xFFFFFFFF,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                0.0f, 0.0f, 10.0f, 10.0f, 5.0f, 5.0f, 0.0f,
+                0.0f, 0.0f, 1.0f, 1.0f);
+        stream.enable(GL11.GL_TEXTURE_2D);
+        stream.disable(GL11.GL_TEXTURE_2D);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(0.0f, 0.0f);
+        stream.end();
+
+        VertexArrayBatch batch = replay(stream);
+
+        assertEquals(3, batch.opCount());
+        assertEquals(VertexArrayBatch.OP_SPRITE, batch.opKind(0));
+        assertEquals(VertexArrayBatch.OP_DISABLE, batch.opKind(1),
+                "OP_SPRITE 清空状态表后 enable->disable 必须保留 OP_DISABLE");
+        assertEquals(GL11.GL_TEXTURE_2D, batch.opArg(1, 0));
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(2));
+    }
+
+    @Test
+    void tripleCapFlipAfterObservedDrawCancelsFirstPairAndEmitsFinalDisable() {
+        VertexStream stream = new VertexStream();
+        stream.enable(GL11.GL_BLEND);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(0.0f, 0.0f);
+        stream.end();
+        stream.disable(GL11.GL_BLEND);
+        stream.enable(GL11.GL_BLEND);
+        stream.disable(GL11.GL_BLEND);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(1.0f, 1.0f);
+        stream.end();
+
+        VertexArrayBatch batch = replay(stream);
+
+        assertEquals(5, batch.opCount());
+        assertEquals(VertexArrayBatch.OP_ENABLE, batch.opKind(0));
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(1));
+        assertEquals(VertexArrayBatch.OP_NOOP, batch.opKind(2), "翻回已观测状态的前两次操作应安全抵消");
+        assertEquals(VertexArrayBatch.OP_DISABLE, batch.opKind(3), "第三次翻转脱离观测态，必须发出 OP_DISABLE");
+        assertEquals(GL11.GL_BLEND, batch.opArg(3, 0));
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(4));
+    }
 }

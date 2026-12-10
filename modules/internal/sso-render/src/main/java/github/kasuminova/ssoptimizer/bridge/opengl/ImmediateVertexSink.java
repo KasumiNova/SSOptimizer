@@ -144,6 +144,31 @@ enum ImmediateVertexSink implements VertexSink {
     }
 
     @Override
+    public void uniform1i(int location, int v0) {
+        org.lwjgl.opengl.GL20.glUniform1i(location, v0);
+    }
+
+    @Override
+    public void uniform1f(int location, float v0) {
+        org.lwjgl.opengl.GL20.glUniform1f(location, v0);
+    }
+
+    @Override
+    public void uniform2f(int location, float v0, float v1) {
+        org.lwjgl.opengl.GL20.glUniform2f(location, v0, v1);
+    }
+
+    @Override
+    public void uniform3f(int location, float v0, float v1, float v2) {
+        org.lwjgl.opengl.GL20.glUniform3f(location, v0, v1, v2);
+    }
+
+    @Override
+    public void uniform4f(int location, float v0, float v1, float v2, float v3) {
+        org.lwjgl.opengl.GL20.glUniform4f(location, v0, v1, v2, v3);
+    }
+
+    @Override
     public void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
                        float x, float y, float width, float height,
                        float centerX, float centerY, float angle,

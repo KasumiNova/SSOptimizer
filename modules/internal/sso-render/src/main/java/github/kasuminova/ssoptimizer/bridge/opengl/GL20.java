@@ -56,22 +56,52 @@ public final class GL20 extends GL20Gen {
     }
 
     public static void glUniform1i(int location, int v0) {
+        if (location == -1) {
+            return;
+        }
+        if (BridgeSupport.tryStreamUniform1i(location, v0)) {
+            return;
+        }
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL20.glUniform1i(location, v0));
     }
 
     public static void glUniform1f(int location, float v0) {
+        if (location == -1) {
+            return;
+        }
+        if (BridgeSupport.tryStreamUniform1f(location, v0)) {
+            return;
+        }
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL20.glUniform1f(location, v0));
     }
 
     public static void glUniform2f(int location, float v0, float v1) {
+        if (location == -1) {
+            return;
+        }
+        if (BridgeSupport.tryStreamUniform2f(location, v0, v1)) {
+            return;
+        }
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL20.glUniform2f(location, v0, v1));
     }
 
     public static void glUniform3f(int location, float v0, float v1, float v2) {
+        if (location == -1) {
+            return;
+        }
+        if (BridgeSupport.tryStreamUniform3f(location, v0, v1, v2)) {
+            return;
+        }
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL20.glUniform3f(location, v0, v1, v2));
     }
 
     public static void glUniform4f(int location, float v0, float v1, float v2, float v3) {
+        if (location == -1) {
+            return;
+        }
+        if (BridgeSupport.tryStreamUniform4f(location, v0, v1, v2, v3)) {
+            return;
+        }
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL20.glUniform4f(location, v0, v1, v2, v3));
     }
 

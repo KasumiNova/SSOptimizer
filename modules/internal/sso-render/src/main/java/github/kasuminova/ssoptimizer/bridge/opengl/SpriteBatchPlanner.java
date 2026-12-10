@@ -19,7 +19,8 @@ final class SpriteBatchPlanner {
         MODE_SWITCH,
         SLOT_FULL,
         BATCH_FULL,
-        MATRIX_SYNC
+        MATRIX_SYNC,
+        UNIFORM
     }
 
     static final class PlanResult {

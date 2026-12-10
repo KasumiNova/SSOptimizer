@@ -31,12 +31,18 @@ final class VertexStream {
     private static final byte OP_SCALE_F = 25;
     private static final byte OP_MATRIX_MODE = 26;
     private static final byte OP_SPRITE = 27;
+    private static final byte OP_UNIFORM_1I = 28;
+    private static final byte OP_UNIFORM_1F = 29;
+    private static final byte OP_UNIFORM_2F = 30;
+    private static final byte OP_UNIFORM_3F = 31;
+    private static final byte OP_UNIFORM_4F = 32;
 
     static final int SPRITE_FLAG_BIND_TEXTURE = 1;
     static final int SPRITE_FLAG_CLAMP = 2;
     static final int OP_SPRITE_BYTES = 62;
 
     private static final int INITIAL_CAPACITY = 4096;
+    static final int MAX_PREWARM_CAPACITY = 32768;
     static final int PREWARM_WINDOW = 64;
 
     private byte[] buffer;
@@ -252,6 +258,67 @@ final class VertexStream {
         pendingMatrixOps = true;
     }
 
+    void uniform1i(int location, int v0) {
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_UNIFORM_1I;
+        writeIntUnchecked(buf, p + 1, location);
+        writeIntUnchecked(buf, p + 5, v0);
+        pos = p + 9;
+        pendingMatrixOps = true;
+    }
+
+    void uniform1f(int location, float v0) {
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_UNIFORM_1F;
+        writeIntUnchecked(buf, p + 1, location);
+        writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(v0));
+        pos = p + 9;
+        pendingMatrixOps = true;
+    }
+
+    void uniform2f(int location, float v0, float v1) {
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_UNIFORM_2F;
+        writeIntUnchecked(buf, p + 1, location);
+        writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(v0));
+        writeIntUnchecked(buf, p + 9, Float.floatToRawIntBits(v1));
+        pos = p + 13;
+        pendingMatrixOps = true;
+    }
+
+    void uniform3f(int location, float v0, float v1, float v2) {
+        ensure(17);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_UNIFORM_3F;
+        writeIntUnchecked(buf, p + 1, location);
+        writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(v0));
+        writeIntUnchecked(buf, p + 9, Float.floatToRawIntBits(v1));
+        writeIntUnchecked(buf, p + 13, Float.floatToRawIntBits(v2));
+        pos = p + 17;
+        pendingMatrixOps = true;
+    }
+
+    void uniform4f(int location, float v0, float v1, float v2, float v3) {
+        ensure(21);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_UNIFORM_4F;
+        writeIntUnchecked(buf, p + 1, location);
+        writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(v0));
+        writeIntUnchecked(buf, p + 9, Float.floatToRawIntBits(v1));
+        writeIntUnchecked(buf, p + 13, Float.floatToRawIntBits(v2));
+        writeIntUnchecked(buf, p + 17, Float.floatToRawIntBits(v3));
+        pos = p + 21;
+        pendingMatrixOps = true;
+    }
+
     void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
                 float x, float y, float width, float height,
                 float centerX, float centerY, float angle,
@@ -330,11 +397,12 @@ final class VertexStream {
     }
 
     private void recordBatchLength(int length) {
+        final int capped = Math.min(length, MAX_PREWARM_CAPACITY);
         int evicted = recentBatchLengths[recentIndex];
-        recentBatchLengths[recentIndex] = length;
+        recentBatchLengths[recentIndex] = capped;
         recentIndex = (recentIndex + 1) % PREWARM_WINDOW;
-        if (length >= prewarmCapacity) {
-            prewarmCapacity = length;
+        if (capped >= prewarmCapacity) {
+            prewarmCapacity = capped;
         } else if (evicted == prewarmCapacity) {
             prewarmCapacity = INITIAL_CAPACITY;
             for (int windowLength : recentBatchLengths) {
@@ -482,6 +550,28 @@ final class VertexStream {
                             readFloat(data, p + 53),
                             readFloat(data, p + 57));
                     p += OP_SPRITE_BYTES - 1;
+                }
+                case OP_UNIFORM_1I -> {
+                    sink.uniform1i(readInt(data, p), readInt(data, p + 4));
+                    p += 8;
+                }
+                case OP_UNIFORM_1F -> {
+                    sink.uniform1f(readInt(data, p), readFloat(data, p + 4));
+                    p += 8;
+                }
+                case OP_UNIFORM_2F -> {
+                    sink.uniform2f(readInt(data, p), readFloat(data, p + 4), readFloat(data, p + 8));
+                    p += 12;
+                }
+                case OP_UNIFORM_3F -> {
+                    sink.uniform3f(readInt(data, p), readFloat(data, p + 4),
+                            readFloat(data, p + 8), readFloat(data, p + 12));
+                    p += 16;
+                }
+                case OP_UNIFORM_4F -> {
+                    sink.uniform4f(readInt(data, p), readFloat(data, p + 4),
+                            readFloat(data, p + 8), readFloat(data, p + 12), readFloat(data, p + 16));
+                    p += 20;
                 }
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
             }

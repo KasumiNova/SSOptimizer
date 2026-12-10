@@ -44,7 +44,7 @@ final class ModernSpriteBackend {
     static final String PERSISTENT_PROPERTY = "ssoptimizer.render.sprite.persistent";
     static final String STATS_PROPERTY = "ssoptimizer.render.sprite.stats";
 
-    private enum SessionMode {
+    enum SessionMode {
         NONE,
         INSTANCED,
         VBO
@@ -465,6 +465,21 @@ final class ModernSpriteBackend {
     void flushAndEndSession(final RenderExecutionState state, final SpriteBatchPlanner.FlushReason reason) {
         flushSprites(state, reason);
         endSpriteSession(state);
+    }
+
+    /**
+     * 在更新自定义着色器 Uniform 前仅提交待绘制 Sprite，保留 VBO 会话以避免重复启停状态；
+     * 若当前处于 Instanced 会话则结束会话以恢复固定管线，防止污染内部着色器 Uniform。
+     */
+    void flushBeforeUniform(final RenderExecutionState state) {
+        flushSprites(state, SpriteBatchPlanner.FlushReason.UNIFORM);
+        if (sessionMode == SessionMode.INSTANCED) {
+            endSpriteSession(state);
+        }
+    }
+
+    static boolean shouldPreserveSessionOnUniform(final SessionMode mode) {
+        return mode == SessionMode.VBO || mode == SessionMode.NONE;
     }
 
     void flushAndSyncMatrix(final RenderExecutionState state, final SpriteBatchPlanner.FlushReason reason) {
@@ -1344,7 +1359,7 @@ final class ModernSpriteBackend {
         if (traceBreaksEnabled) {
             msg.append(String.format(
                     ", flushReasons(endOfBatch=%d opDraw=%d nonSpriteState=%d blend=%d bindTex=%d"
-                            + " clamp=%d mode=%d slotFull=%d batchFull=%d matrixSync=%d)",
+                            + " clamp=%d mode=%d slotFull=%d batchFull=%d matrixSync=%d uniform=%d)",
                     flushReasonCounts[SpriteBatchPlanner.FlushReason.END_OF_BATCH.ordinal()],
                     flushReasonCounts[SpriteBatchPlanner.FlushReason.OP_DRAW.ordinal()],
                     flushReasonCounts[SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE.ordinal()],
@@ -1354,7 +1369,8 @@ final class ModernSpriteBackend {
                     flushReasonCounts[SpriteBatchPlanner.FlushReason.MODE_SWITCH.ordinal()],
                     flushReasonCounts[SpriteBatchPlanner.FlushReason.SLOT_FULL.ordinal()],
                     flushReasonCounts[SpriteBatchPlanner.FlushReason.BATCH_FULL.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.MATRIX_SYNC.ordinal()]));
+                    flushReasonCounts[SpriteBatchPlanner.FlushReason.MATRIX_SYNC.ordinal()],
+                    flushReasonCounts[SpriteBatchPlanner.FlushReason.UNIFORM.ordinal()]));
             Arrays.fill(flushReasonCounts, 0);
         }
         LOGGER.info(msg.toString());
