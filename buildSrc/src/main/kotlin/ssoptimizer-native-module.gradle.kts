@@ -325,7 +325,7 @@ library {
 }
 
 tasks.withType<CppCompile>().configureEach {
-    dependsOn(":modules:internal:sso-app:compileJava")
+    dependsOn(":modules:platform:sso-app:compileJava")
     val enableLibpng = ssoNative.libpng.get()
     val enableFreetype = ssoNative.freetype.get()
     val enableX11 = ssoNative.x11.get()
@@ -442,7 +442,7 @@ if (useWindowsCrossCompileTask) {
     val compileWindowsCrossObjects = tasks.register("compileWindowsCrossObjects") {
         group = "build"
         description = "Compile Windows native objects on Linux using a MinGW-compatible cross toolchain"
-        dependsOn(":modules:internal:sso-app:compileJava")
+        dependsOn(":modules:platform:sso-app:compileJava")
 
         val compilerArgs = providers.provider {
             val commonArgs = mutableListOf(

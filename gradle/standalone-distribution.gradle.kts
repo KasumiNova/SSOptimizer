@@ -14,7 +14,7 @@ val nativeModules = mapOf(
     "texcompress" to "sso-loading:native-texcompress"
 )
 if (target == "windows" && os.contains("linux")) {
-    project(":modules:internal:sso-font:native-font").run {
+    project(":modules:features:sso-font:native-font").run {
         pluginManager.withPlugin("ssoptimizer-native-module") {
             extensions.getByType<SsoNativeExtension>().libpng.set(true)
         }
@@ -82,7 +82,7 @@ val prepareJdk = tasks.register("prepareStandaloneWindowsJdk") {
 }
 
 fun moduleArchive(path: String, task: String) = provider {
-    val archive = project(":modules:internal:$path").tasks.getByName(task) as AbstractArchiveTask
+    val archive = project(":modules:platform:$path").tasks.getByName(task) as AbstractArchiveTask
     archive.archiveFile.get().asFile
 }
 
@@ -130,9 +130,9 @@ for (flavor in flavors) {
         tasks.register<Sync>("stageStandalone${platform.replaceFirstChar(Char::uppercase)}$suffix") {
             group = "distribution"
             description = "准备 Standalone $platform ($flavor) 扁平运行目录"
-            dependsOn(patchRfb, ":modules:common:sso-util:jar", ":modules:internal:sso-standalone:$agentTask", ":modules:internal:$symbols:jar")
+            dependsOn(patchRfb, ":modules:common:sso-util:jar", ":modules:platform:sso-standalone:$agentTask", ":modules:platform:$symbols:jar")
             if (obf) dependsOn(":reobfRelease")
-            else dependsOn(prepareMapping, ":modules:internal:sso-app:standalonePayload", ":modules:internal:sso-host-standalone:jar")
+            else dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
             inputs.files(lockFile, helper)
             inputs.property("versionId", versionId)
             inputs.property("nativeTarget", target)
@@ -171,14 +171,14 @@ for (flavor in flavors) {
             from(rfbPatchSource) { into("ssoptimizer/licenses/retrofuturabootstrap") }
 
             for ((module, path) in nativeModules) {
-                val sub = project(":modules:internal:$path")
+                val sub = project(":modules:features:$path")
                 dependsOn("${sub.path}:" + if (windows && os.contains("linux")) "linkWindowsCrossSharedLibrary" else "assembleRelease")
                 val nativeFile = sub.layout.buildDirectory.file("lib/main/release/" + if (windows) "ssoptimizer_$module.dll" else "libssoptimizer_$module.so")
                 from(nativeFile) { into("ssoptimizer/native/$platform") }
             }
             from(provider {
                 nativeModules.values.flatMap { path ->
-                    val ext = project(":modules:internal:$path").extensions.extraProperties
+                    val ext = project(":modules:features:$path").extensions.extraProperties
                     @Suppress("UNCHECKED_CAST")
                     (if (windows) ext["windowsRuntimeDlls"] as List<File> else (ext["linuxRuntimeSharedLibs"] as Provider<List<File>>).get())
                 }.distinct()

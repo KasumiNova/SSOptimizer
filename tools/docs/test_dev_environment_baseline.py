@@ -45,8 +45,8 @@ REQUIRED_FILES = {
 
 REQUIRED_SNIPPETS = [
     "./gradlew doctor",
-    "./gradlew :modules:internal:sso-app:test",
-    "./gradlew :modules:internal:sso-app:run",
+    "./gradlew :modules:platform:sso-app:test",
+    "./gradlew :modules:platform:sso-app:run",
     "./gradlew docsCheck",
 ]
 

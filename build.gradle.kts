@@ -35,7 +35,7 @@ tasks.register("doctor") {
 tasks.register("docsCheck") {
     group = "verification"
     description = "Validate development-environment baseline docs contract (JUnit)"
-    dependsOn(":modules:internal:sso-app:docsTest")
+    dependsOn(":modules:platform:sso-app:docsTest")
 }
 
 tasks.register("bootstrapDev") {
@@ -50,7 +50,7 @@ tasks.register("bootstrapDev") {
 tasks.register("qualityGateLocal") {
     group = "dev workflow"
     description = "Run all quality gates (docs + tests + diagnostics)"
-    dependsOn("docsCheck", ":modules:internal:sso-app:test", "doctor")
+    dependsOn("docsCheck", ":modules:platform:sso-app:test", "doctor")
     doLast {
         println("✓ All local quality gates passed")
     }
@@ -59,7 +59,7 @@ tasks.register("qualityGateLocal") {
 tasks.register("devCycle") {
     group = "dev workflow"
     description = "Daily development cycle: quality gates + build"
-    dependsOn("qualityGateLocal", ":modules:internal:sso-app:classes")
+    dependsOn("qualityGateLocal", ":modules:platform:sso-app:classes")
     doLast {
         println("✓ Dev cycle complete")
     }

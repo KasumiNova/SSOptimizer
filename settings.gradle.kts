@@ -13,31 +13,35 @@ plugins {
 rootProject.name = "SSOptimizer"
 
 include(":modules:common:sso-util")
+include(":modules:common:sso-core")
 include(":modules:api:sso-api")
-include(":modules:internal:sso-core")
-include(":modules:internal:sso-ai")
-include(":modules:internal:sso-ime")
-include(":modules:internal:sso-save")
-include(":modules:internal:sso-automation")
-include(":modules:internal:sso-debug")
-include(":modules:internal:sso-loading")
-include(":modules:internal:sso-render")
-include(":modules:internal:sso-font")
-include(":modules:internal:sso-app")
-include(":modules:internal:sso-remap")
-include(":modules:internal:sso-obf")
+
+include(":modules:features:sso-render")
+include(":modules:features:sso-campaign")
+include(":modules:features:sso-combat")
+include(":modules:features:sso-loading")
+include(":modules:features:sso-font")
+include(":modules:features:sso-ime")
+include(":modules:features:sso-save")
+include(":modules:features:sso-automation")
+include(":modules:features:sso-debug")
+
+include(":modules:platform:sso-app")
+include(":modules:platform:sso-remap")
+include(":modules:platform:sso-obf")
+include(":modules:platform:sso-host-standalone")
+include(":modules:platform:sso-standalone")
+
 include(":tools:reobf")
-include(":modules:internal:sso-host-standalone")
-include(":modules:internal:sso-standalone")
 
 // native 子模块必须显式改名，避免多个项目使用相同的 Gradle 项目名。
-include(":modules:internal:sso-render:native")
-project(":modules:internal:sso-render:native").name = "native-render"
-include(":modules:internal:sso-loading:native")
-project(":modules:internal:sso-loading:native").name = "native-loading"
-include(":modules:internal:sso-loading:native-texcompress")
-project(":modules:internal:sso-loading:native-texcompress").name = "native-texcompress"
-include(":modules:internal:sso-font:native")
-project(":modules:internal:sso-font:native").name = "native-font"
-include(":modules:internal:sso-ime:native")
-project(":modules:internal:sso-ime:native").name = "native-ime"
+include(":modules:features:sso-render:native")
+project(":modules:features:sso-render:native").name = "native-render"
+include(":modules:features:sso-loading:native")
+project(":modules:features:sso-loading:native").name = "native-loading"
+include(":modules:features:sso-loading:native-texcompress")
+project(":modules:features:sso-loading:native-texcompress").name = "native-texcompress"
+include(":modules:features:sso-font:native")
+project(":modules:features:sso-font:native").name = "native-font"
+include(":modules:features:sso-ime:native")
+project(":modules:features:sso-ime:native").name = "native-ime"

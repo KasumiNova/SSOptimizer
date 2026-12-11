@@ -10,7 +10,7 @@ PROJECT_ROOT=$(dirname "$SCRIPT_DIR")
 LOG4J_JAR=$(find /mnt/data/hikari_nova/.gradle /home/hikari_nova/.gradle \
     -path '*/modules-2/files-2.1/log4j/log4j/1.2.17/*/log4j-1.2.17.jar' 2>/dev/null | head -n 1)
 if [ -z "$LOG4J_JAR" ]; then
-    echo "ERROR: 未找到 log4j-1.2.17.jar（先执行 ./gradlew :modules:internal:sso-app:test 下载依赖）" >&2
+    echo "ERROR: 未找到 log4j-1.2.17.jar（先执行 ./gradlew :modules:platform:sso-app:test 下载依赖）" >&2
     exit 1
 fi
 
@@ -23,10 +23,10 @@ if [ -z "$LOG4J_API_JAR" ] || [ -z "$LOG4J_CORE_JAR" ]; then
     exit 1
 fi
 
-CLASSES_DIR="$PROJECT_ROOT/modules/internal/sso-app/build/classes/java/main"
-CORE_CLASSES_DIR="$PROJECT_ROOT/modules/internal/sso-core/build/classes/java/main"
+CLASSES_DIR="$PROJECT_ROOT/modules/platform/sso-app/build/classes/java/main"
+CORE_CLASSES_DIR="$PROJECT_ROOT/modules/common/sso-core/build/classes/java/main"
 if [ ! -d "$CLASSES_DIR" ] || [ ! -d "$CORE_CLASSES_DIR" ]; then
-    echo "ERROR: 未找到编译产物 $CLASSES_DIR / $CORE_CLASSES_DIR（先执行 ./gradlew :modules:internal:sso-app:compileJava）" >&2
+    echo "ERROR: 未找到编译产物 $CLASSES_DIR / $CORE_CLASSES_DIR（先执行 ./gradlew :modules:platform:sso-app:compileJava）" >&2
     exit 1
 fi
 MAIN_CLASSPATH="$CLASSES_DIR:$CORE_CLASSES_DIR"
