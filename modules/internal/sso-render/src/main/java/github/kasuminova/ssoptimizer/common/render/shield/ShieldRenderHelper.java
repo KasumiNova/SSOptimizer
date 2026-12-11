@@ -4,18 +4,18 @@ import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-import java.util.logging.Logger;
 
 public final class ShieldRenderHelper {
     public static final String ENABLE_PROPERTY = "ssoptimizer.render.shield.enable";
 
-    private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class);
 
     private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty(ENABLE_PROPERTY, "true"));
 
@@ -33,7 +33,7 @@ public final class ShieldRenderHelper {
     private static float[]     bandVertices = new float[ShieldArcGeometry.INITIAL_MAX_SEGMENTS * 4];
 
     static {
-        LOGGER.info("[SSOptimizer] Shield render optimization enabled=" + ENABLED
+        LOGGER.debug("[SSOptimizer] Shield render optimization enabled=" + ENABLED
                 + ", algo=" + (ShieldArcGeometry.useRaycast() ? "raycast" : "recurrence")
                 + " (toggle: -D" + ENABLE_PROPERTY + ", -D" + ShieldArcGeometry.ALGO_PROPERTY + ")");
     }
@@ -319,7 +319,7 @@ public final class ShieldRenderHelper {
         while (newCapacity < required) {
             newCapacity *= 2;
         }
-        LOGGER.info("[SSOptimizer] Shield render buffers grow to " + newCapacity + " vertices (segmentCount="
+        LOGGER.debug("[SSOptimizer] Shield render buffers grow to " + newCapacity + " vertices (segmentCount="
                 + segmentCount + ")");
 
         colorBuf = ByteBuffer.allocateDirect(newCapacity * 4).order(ByteOrder.nativeOrder());

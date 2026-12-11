@@ -72,7 +72,7 @@ public final class VramProbe {
             return "vram " + procStatus + " (fdinfo)";
         }
         if (UNSUPPORTED_LOGGED.compareAndSet(false, true)) {
-            LOGGER.info("[SSOptimizer] VRAM 探测不可用：驱动不支持 GL_NVX_gpu_memory_info / "
+            LOGGER.debug("[SSOptimizer] VRAM 探测不可用：驱动不支持 GL_NVX_gpu_memory_info / "
                     + "GL_ATI_meminfo，且非 Linux DRM sysfs 环境");
         }
         return null;

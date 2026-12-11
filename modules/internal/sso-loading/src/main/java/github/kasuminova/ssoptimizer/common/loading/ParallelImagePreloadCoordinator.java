@@ -32,7 +32,7 @@ public final class ParallelImagePreloadCoordinator {
             worker.start();
         }
 
-        LOGGER.info("[SSOptimizer] Started " + parallelism + " deferred image preload worker(s)");
+        LOGGER.debug("[SSOptimizer] Started " + parallelism + " deferred image preload worker(s)");
     }
 
     public static synchronized void stopWorkers() {

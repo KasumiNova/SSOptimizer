@@ -31,6 +31,7 @@ public final class LoadingNoiseAggregator {
             noise("^Loading hullmod ", "hullmods"),
             noise("^Loading CSV data from ", "CSV files"),
             noise("^Loading projectile ", "projectile specs"),
+            noise("^Loading ship system-specific weapon ", "ship system weapon specs"),
             noise("^Loading ship system ", "ship system specs"),
             noise("^Loading wing ", "fighter wings"),
             noise("^Loading skill ", "skills"),

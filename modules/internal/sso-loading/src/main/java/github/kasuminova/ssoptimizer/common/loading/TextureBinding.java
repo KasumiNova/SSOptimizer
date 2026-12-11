@@ -23,7 +23,10 @@ final class TextureBinding {
     private static final AtomicLong BIND_STATS_REAL = new AtomicLong();
     private static final AtomicLong BIND_STATS_DEDUPED = new AtomicLong();
     private static final AtomicLong BIND_STATS_ATLAS = new AtomicLong();
+    private static final String BIND_STATS_PROPERTY = "ssoptimizer.render.bindstats";
     private static final boolean BIND_PATH_STATS = Boolean.getBoolean("ssoptimizer.bindstats.paths");
+    private static final boolean BIND_STATS_ENABLED =
+            Boolean.getBoolean(BIND_STATS_PROPERTY) || BIND_PATH_STATS;
     private static final ConcurrentHashMap<String, AtomicLong> BIND_PATH_COUNTS =
             BIND_PATH_STATS ? new ConcurrentHashMap<>() : null;
     private static final String TRACE_PATH = System.getProperty(LazyTextureManager.TRACE_PATH_PROPERTY, "");
@@ -216,15 +219,23 @@ final class TextureBinding {
     }
 
     private static void maybeLogBindStats() {
+        if (!BIND_STATS_ENABLED && !LOGGER.isDebugEnabled()) {
+            return;
+        }
         final long now = System.nanoTime();
         if (now < nextBindStatsLogNanos) {
             return;
         }
         nextBindStatsLogNanos = now + 10_000_000_000L;
-        LOGGER.info("[SSOptimizer] texture binds: calls=" + BIND_STATS_CALLS.get()
+        final String summary = "[SSOptimizer] texture binds: calls=" + BIND_STATS_CALLS.get()
                 + " real=" + BIND_STATS_REAL.get()
                 + " deduped=" + BIND_STATS_DEDUPED.get()
-                + " atlas=" + BIND_STATS_ATLAS.get());
+                + " atlas=" + BIND_STATS_ATLAS.get();
+        if (BIND_STATS_ENABLED) {
+            LOGGER.info(summary);
+        } else {
+            LOGGER.debug(summary);
+        }
         if (BIND_PATH_COUNTS != null) {
             final StringBuilder top = new StringBuilder("[SSOptimizer] top non-atlas bind paths:");
             BIND_PATH_COUNTS.entrySet().stream()
@@ -232,7 +243,11 @@ final class TextureBinding {
                             (left, right) -> Long.compare(right.get(), left.get())))
                     .limit(15)
                     .forEach(entry -> top.append(' ').append(entry.getKey()).append('=').append(entry.getValue().get()));
-            LOGGER.info(top.toString());
+            if (BIND_STATS_ENABLED) {
+                LOGGER.info(top.toString());
+            } else {
+                LOGGER.debug(top.toString());
+            }
         }
     }
 

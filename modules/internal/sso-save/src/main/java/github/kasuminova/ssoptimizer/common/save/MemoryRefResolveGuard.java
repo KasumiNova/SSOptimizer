@@ -75,7 +75,12 @@ public final class MemoryRefResolveGuard {
                 LOGGER.error("[SSOptimizer] Memory 引用重放解析失败", t);
             }
         }
-        LOGGER.info(String.format(
-                "[SSOptimizer] 读档窗口守卫：重放 %d 个 Memory 的引用解析（失败 %d）", batch.size(), failures));
+        final String summary = String.format(
+                "[SSOptimizer] 读档窗口守卫：重放 %d 个 Memory 的引用解析（失败 %d）", batch.size(), failures);
+        if (failures > 0) {
+            LOGGER.warn(summary);
+        } else {
+            LOGGER.debug(summary);
+        }
     }
 }

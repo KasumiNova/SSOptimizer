@@ -9,6 +9,6 @@ public final class App {
     }
 
     static void main(String[] args) {
-        LOGGER.info("[SSOptimizer] SSOptimizer bootstrap running on Java " + Runtime.version());
+        LOGGER.debug("[SSOptimizer] SSOptimizer bootstrap running on Java " + Runtime.version());
     }
 }

@@ -18,6 +18,6 @@ public final class ImageIoConfigurator {
         }
 
         ImageIO.setUseCache(false);
-        LOGGER.info("[SSOptimizer] Disabled ImageIO disk cache for startup resource loading");
+        LOGGER.debug("[SSOptimizer] Disabled ImageIO disk cache for startup resource loading");
     }
 }

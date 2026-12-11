@@ -31,7 +31,7 @@ public final class FramePool {
             if (frame != null) {
                 return frame;
             }
-            LOGGER.info("[SSOptimizer] FramePool 空闲帧耗尽，新建帧（稳态不应超过双缓冲+在途=3，请检查是否存在超额并发持帧）");
+            LOGGER.debug("[SSOptimizer] FramePool 空闲帧耗尽，新建帧（稳态不应超过双缓冲+使用中=3，请检查是否存在超额并发持帧）");
             return new RenderFrame(prewarmCapacity);
         }
     }
@@ -42,7 +42,7 @@ public final class FramePool {
         synchronized (idle) {
             recordFrameSize(frameSize);
             if (idle.size() >= capacity) {
-                LOGGER.info("[SSOptimizer] FramePool 已满，归还的帧被丢弃（峰值瞬态，不扩容）");
+                LOGGER.debug("[SSOptimizer] FramePool 已满，归还的帧被丢弃（峰值瞬态，不扩容）");
                 return;
             }
             idle.offer(frame);

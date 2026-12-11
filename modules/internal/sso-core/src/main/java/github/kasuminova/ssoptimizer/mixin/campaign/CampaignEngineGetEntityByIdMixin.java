@@ -43,7 +43,7 @@ public abstract class CampaignEngineGetEntityByIdMixin {
         }
         if (!this.ssoptimizer$fastPathLogged) {
             this.ssoptimizer$fastPathLogged = true;
-            org.apache.log4j.Logger.getLogger("ssoptimizer.mixin").info(
+            org.apache.log4j.Logger.getLogger("ssoptimizer.mixin").debug(
                     "[SSOptimizer] CampaignEngine getEntityById 快速路径已生效");
         }
 

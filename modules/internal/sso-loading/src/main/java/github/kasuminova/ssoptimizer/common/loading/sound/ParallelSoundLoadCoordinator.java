@@ -189,7 +189,7 @@ public final class ParallelSoundLoadCoordinator {
                     });
         }
 
-        LOGGER.info("[SSOptimizer] Parallel sound preload scheduled: resources="
+        LOGGER.debug("[SSOptimizer] Parallel sound preload scheduled: resources="
                 + resources.size()
                 + " parallelism=" + configuredParallelism());
     }

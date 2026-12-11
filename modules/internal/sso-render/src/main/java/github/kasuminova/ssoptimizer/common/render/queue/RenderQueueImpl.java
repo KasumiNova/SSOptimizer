@@ -295,7 +295,7 @@ public final class RenderQueueImpl implements RenderQueue {
         final Thread existing = mainThread;
         if (existing != current) {
             mainThread = current;
-            LOGGER.info("[SSOptimizer] 主录制线程认领：\"" + existing.getName()
+            LOGGER.debug("[SSOptimizer] 主录制线程认领：\"" + existing.getName()
                     + "\" -> \"" + current.getName() + "\"");
         }
     }

@@ -34,6 +34,8 @@ import org.apache.log4j.Logger;
 
 import java.io.InputStream;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
@@ -42,6 +44,7 @@ import java.util.function.UnaryOperator;
 public final class SharedBootstrap {
     private static final Logger LOGGER = Logger.getLogger(SharedBootstrap.class);
     private static boolean installed;
+    private static List<String> activeDisabledProcessors;
 
     private SharedBootstrap() { }
 
@@ -62,11 +65,21 @@ public final class SharedBootstrap {
         VanillaLogNoiseConfigurator.configure();
         installRenderThreadSeparation();
         registerModuleServices();
-        registerEngineProcessors(HybridWeaverTransformer::registerProcessor, systemTransforms);
-        registerGlobalProcessors();
+        final List<String> disabledProcessors = new ArrayList<>();
+        activeDisabledProcessors = disabledProcessors;
+        try {
+            registerEngineProcessors(HybridWeaverTransformer::registerProcessor, systemTransforms);
+            registerGlobalProcessors();
+        } finally {
+            activeDisabledProcessors = null;
+        }
         DebugServerBootstrap.startIfEnabled();
-        LOGGER.info("[SSOptimizer] 共享处理器注册完成: "
+        LOGGER.debug("[SSOptimizer] 共享处理器注册完成: "
                 + HybridWeaverTransformer.getProcessorCount() + " 个处理器");
+        LOGGER.info("[SSOptimizer] Loaded (Java " + Runtime.version()
+                + ", renderThread=" + (RenderThreadMode.isEnabled() ? "on" : "off")
+                + (disabledProcessors.isEmpty() ? "" : ", disabled=" + String.join(",", disabledProcessors))
+                + ")");
     }
 
     private static void registerModuleServices() {
@@ -113,7 +126,7 @@ public final class SharedBootstrap {
                 github.kasuminova.ssoptimizer.bridge.opengl.MappedWriteBridgeImpl.get());
         RenderQueueImpl.frameEndMarkerHook(
                 github.kasuminova.ssoptimizer.bridge.opengl.MappedWriteBridgeImpl::frameEndMarker);
-        LOGGER.info("[SSOptimizer] 渲染线程分离模式已启用：RenderQueue 已安装，"
+        LOGGER.debug("[SSOptimizer] 渲染线程分离模式已启用：RenderQueue 已安装，"
                 + "GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }
 
@@ -135,7 +148,8 @@ public final class SharedBootstrap {
 
     private static void registerGlobalIf(final String key, final AsmClassProcessor processor) {
         if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
-            LOGGER.info("[SSOptimizer] Global processor DISABLED via system property: " + key);
+            recordDisabled(key);
+            LOGGER.debug("[SSOptimizer] Global processor DISABLED via system property: " + key);
             return;
         }
         HybridWeaverTransformer.registerGlobalProcessor(processor);
@@ -144,7 +158,8 @@ public final class SharedBootstrap {
     private static void registerIf(BiConsumer<String, AsmClassProcessor> registrator,
                                    String key, String className, AsmClassProcessor processor) {
         if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
-            LOGGER.info("[SSOptimizer] Processor DISABLED via system property: " + key);
+            recordDisabled(key);
+            LOGGER.debug("[SSOptimizer] Processor DISABLED via system property: " + key);
             return;
         }
         registrator.accept(className, processor);
@@ -153,11 +168,19 @@ public final class SharedBootstrap {
     private static void registerSystemIf(BiConsumer<String, UnaryOperator<byte[]>> systemTransforms,
                                          String key, String className, AsmClassProcessor processor) {
         if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
-            LOGGER.info("[SSOptimizer] System ASM processor DISABLED via system property: " + key);
+            recordDisabled(key);
+            LOGGER.debug("[SSOptimizer] System ASM processor DISABLED via system property: " + key);
             return;
         }
         systemTransforms.accept(className, processor::process);
-        LOGGER.info("[SSOptimizer] Registered system-domain ASM processor '" + key + "' for " + className);
+        LOGGER.debug("[SSOptimizer] Registered system-domain ASM processor '" + key + "' for " + className);
+    }
+
+    private static void recordDisabled(final String key) {
+        final List<String> disabled = activeDisabledProcessors;
+        if (disabled != null) {
+            disabled.add(key);
+        }
     }
 
 }

@@ -98,7 +98,7 @@ public final class EngineBatchImpl implements EngineBatch {
         this.queueNativeEnabled = !"false".equalsIgnoreCase(
                 System.getProperty(QUEUE_PROPERTY, "true").trim());
         if (enable && queueNativeEnabled && RenderThreadMode.isEnabled()) {
-            LOGGER.info("[SSOptimizer] 渲染线程分离模式：引擎合批走渲染队列 native 命令通道");
+            LOGGER.debug("[SSOptimizer] 渲染线程分离模式：引擎合批走渲染队列 native 命令通道");
         }
         this.statsEnabled = Boolean.parseBoolean(System.getProperty(STATS_PROPERTY, "false"));
 
@@ -127,7 +127,7 @@ public final class EngineBatchImpl implements EngineBatch {
             displayListFallbacks++;
             if (!buildingListLogged) {
                 buildingListLogged = true;
-                LOGGER.info("[SSOptimizer] 检测到 display list 编译，引擎合批退回立即模式");
+                LOGGER.debug("[SSOptimizer] 检测到 display list 编译，引擎合批退回立即模式");
             }
             EngineRenderHelper.renderEngines(engineObject, alphaScale);
             return;
@@ -202,7 +202,7 @@ public final class EngineBatchImpl implements EngineBatch {
                         "样本[pos=(%.1f,%.1f) len=%.2f halfW=%.2f alphaMid=%d tex=%d]",
                         s.posX(), s.posY(), s.stripLength(), s.halfWidth(), s.alphaMid(), s.textureId());
             }
-            LOGGER.info(String.format(
+            LOGGER.debug(String.format(
                     "[SSOptimizer] 引擎合批首批次：mode=%s strips=%d cores=%d glows=%d %s",
                     mode, stripCount, coreCount, glowCount, sample));
         }

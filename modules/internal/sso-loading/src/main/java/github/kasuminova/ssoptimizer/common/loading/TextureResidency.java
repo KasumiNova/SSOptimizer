@@ -40,6 +40,9 @@ final class TextureResidency {
 
     static void installCompositionReportHookIfConfigured() {
         final String configured = TextureResidencyPolicy.configuredCompositionReportPath();
+        if (configured == null || configured.isBlank()) {
+            return;
+        }
         if (!COMPOSITION_REPORT_HOOK_INSTALLED.compareAndSet(false, true)) {
             return;
         }
@@ -304,8 +307,7 @@ final class TextureResidency {
         if (TextureResidencyPolicy.idleUnloadMillis() > 0L) {
             return true;
         }
-        if ((System.getProperty(LazyTextureManager.COMPOSITION_REPORT_FILE_PROPERTY) != null
-                || System.getProperty(LazyTextureManager.COMPOSITION_REPORT_INTERVAL_MILLIS_PROPERTY) != null)
+        if (TextureResidencyPolicy.configuredCompositionReportPath() != null
                 && TextureResidencyPolicy.compositionReportIntervalMillis() > 0L) {
             return true;
         }
@@ -356,7 +358,7 @@ final class TextureResidency {
             entry.compressedUpgradeKey = null;
             final long reloaded = HOT_RELOADED_TEXTURES.incrementAndGet();
             if (reloaded == 1L || reloaded % 64L == 0L) {
-                LOGGER.info("[SSOptimizer] 纹理热重传进度：已原地升级为压缩形态 " + reloaded + " 张");
+                LOGGER.debug("[SSOptimizer] 纹理热重传进度：已原地升级为压缩形态 " + reloaded + " 张");
             }
         } finally {
             if (restoreBinding) {
@@ -490,10 +492,13 @@ final class TextureResidency {
         final Instant generatedAt = Instant.now();
 
         if (shouldWriteReport) {
-            try {
-                TextureManagementReport.exportTextureCompositionReport(snapshot, TextureResidencyPolicy.configuredCompositionReportPath(), generatedAt);
-            } catch (IOException e) {
-                LOGGER.warn("[SSOptimizer] Failed to refresh texture composition report", e);
+            final String reportPath = TextureResidencyPolicy.configuredCompositionReportPath();
+            if (reportPath != null) {
+                try {
+                    TextureManagementReport.exportTextureCompositionReport(snapshot, reportPath, generatedAt);
+                } catch (IOException e) {
+                    LOGGER.warn("[SSOptimizer] Failed to refresh texture composition report", e);
+                }
             }
         }
 
@@ -513,6 +518,9 @@ final class TextureResidency {
     }
 
     private static boolean shouldWriteCompositionReport(final long now) {
+        if (TextureResidencyPolicy.configuredCompositionReportPath() == null) {
+            return false;
+        }
         final long intervalMillis = TextureResidencyPolicy.compositionReportIntervalMillis();
         if (intervalMillis <= 0L) {
             return false;

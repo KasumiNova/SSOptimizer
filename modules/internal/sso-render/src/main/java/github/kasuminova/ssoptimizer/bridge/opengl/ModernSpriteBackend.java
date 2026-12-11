@@ -615,7 +615,7 @@ final class ModernSpriteBackend {
 
         if (!instancedFirstDrawLogged) {
             instancedFirstDrawLogged = true;
-            LOGGER.info("[SSOptimizer] Sprite Instanced Shader 首次批绘制生效（slots=" + slotCount
+            LOGGER.debug("[SSOptimizer] Sprite Instanced Shader 首次批绘制生效（slots=" + slotCount
                     + ", instances=" + count + "）");
         }
 
@@ -954,7 +954,7 @@ final class ModernSpriteBackend {
                 MAX_INSTANCED_BATCH,
                 MAX_VBO_QUADS);
 
-        LOGGER.info("[SSOptimizer] Sprite 现代渲染管线已初始化：instanced=" + instancedAvailable
+        LOGGER.debug("[SSOptimizer] Sprite 现代渲染管线已初始化：instanced=" + instancedAvailable
                 + " (slots=" + maxTextureSlots + ", baseInstance=" + (gl42BaseInstance || arbBaseInstance)
                 + ", persistent=" + persistentInstanceActive + ")"
                 + ", vbo=" + vboAvailable + " (persistent=" + persistentVboActive + ")"

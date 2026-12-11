@@ -24,7 +24,7 @@ public final class SharedFrameWorkers {
                 local = instance;
                 if (local == null) {
                     final int threads = resolveThreadCount(System.getProperty(THREADS_PROPERTY));
-                    LOGGER.info("[SSOptimizer] Shared frame workers created with " + threads + " thread(s)");
+                    LOGGER.debug("[SSOptimizer] Shared frame workers created with " + threads + " thread(s)");
                     local = new FrameParallelExecutorImpl("Shared", threads);
                     instance = local;
                 }

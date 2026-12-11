@@ -96,19 +96,19 @@ public final class SSOptimizerMixinConfigPlugin implements IMixinConfigPlugin {
         for (final java.util.Map.Entry<String, String> entry : DISABLE_KEYS.entrySet()) {
             if (mixinClassName.endsWith(entry.getKey())
                     && Boolean.getBoolean("ssoptimizer.disable." + entry.getValue())) {
-                LOGGER.info("[SSOptimizer] Mixin DISABLED via -Dssoptimizer.disable." + entry.getValue()
+                LOGGER.debug("[SSOptimizer] Mixin DISABLED via -Dssoptimizer.disable." + entry.getValue()
                         + "=true: " + mixinClassName);
                 return false;
             }
         }
         if (mixinClassName.endsWith(".render.EngineRenderMixin") && !ShipEngineRenderToggle.isEnabled()) {
-            LOGGER.info("[SSOptimizer] Ship engine render optimization mixin disabled via -D"
+            LOGGER.debug("[SSOptimizer] Ship engine render optimization mixin disabled via -D"
                 + ShipEngineRenderToggle.ENABLE_PROPERTY + "=false");
             return false;
         }
         if (!RenderThreadMode.isEnabled()
                 && mixinClassName.endsWith(".render.SpriteMixin")) {
-            LOGGER.info("[SSOptimizer] 渲染线程分离模式已关闭，禁用依赖 bridge 的 Mixin: " + mixinClassName);
+            LOGGER.debug("[SSOptimizer] 渲染线程分离模式已关闭，禁用依赖 bridge 的 Mixin: " + mixinClassName);
             return false;
         }
         if (mixinClassName.endsWith(".loading.TextureLoaderUploadMixin") && !RenderThreadMode.isEnabled()) {
@@ -125,7 +125,7 @@ public final class SSOptimizerMixinConfigPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.contains(".mixin.ai.")
                 && Boolean.getBoolean(AI_PARALLEL_DISABLE_PROPERTY)) {
-            LOGGER.info("[SSOptimizer] Parallel AI mixin disabled via -D" + AI_PARALLEL_DISABLE_PROPERTY
+            LOGGER.debug("[SSOptimizer] Parallel AI mixin disabled via -D" + AI_PARALLEL_DISABLE_PROPERTY
                 + "=true: " + mixinClassName);
             return false;
         }
@@ -139,10 +139,10 @@ public final class SSOptimizerMixinConfigPlugin implements IMixinConfigPlugin {
     private static boolean hasXStreamMembers(String mixin, String type, java.util.function.Predicate<ClassNode> test) {
         try {
             if (test.test(MixinService.getService().getBytecodeProvider().getClassNode(type, false))) return true;
-            LOGGER.info("[SSOptimizer] 当前 XStream 的成员签名与 " + mixin + " 不匹配，使用原库实现：" + type);
+            LOGGER.debug("[SSOptimizer] 当前 XStream 的成员签名与 " + mixin + " 不匹配，使用原库实现：" + type);
             return false;
         } catch (ClassNotFoundException ex) {
-            LOGGER.info("[SSOptimizer] 当前 XStream 缺少 " + type + "，跳过 " + mixin);
+            LOGGER.debug("[SSOptimizer] 当前 XStream 缺少 " + type + "，跳过 " + mixin);
             return false;
         } catch (IOException ex) {
             throw new IllegalStateException("读取 XStream 类结构失败：" + type, ex);

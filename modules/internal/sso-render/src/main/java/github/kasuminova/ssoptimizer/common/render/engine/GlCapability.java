@@ -40,7 +40,7 @@ public final class GlCapability {
                     "[SSOptimizer] 引擎合批模式 %s 不可用（GL15=%s），降级为 %s",
                     requested, gl15, resolved));
         } else {
-            LOGGER.info(String.format(
+            LOGGER.debug(String.format(
                     "[SSOptimizer] 引擎合批模式 %s 已启用（GL15=%s）", resolved, gl15));
         }
         return resolved;

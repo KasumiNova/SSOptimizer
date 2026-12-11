@@ -359,7 +359,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 final int to = Math.min(codePoints.size(), from + WARMUP_BATCH_SIZE);
                 rasterized += warmupBatch(codePoints.subList(from, to), bucketMillis);
             }
-            LOGGER.info("[SSOptimizer] TTF 字形源预热完成: " + faceKey
+            LOGGER.debug("[SSOptimizer] TTF 字形源预热完成: " + faceKey
                     + " glyphs=" + rasterized + "/" + codePoints.size()
                     + " bucket=" + TextScaleBuckets.bucketLabel(bucketMillis)
                     + " elapsed=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos) + "ms");
@@ -542,7 +542,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                         ? primaryCalibrationFactorLocked(probe)
                         : fallbackCalibrationFactorLocked(probe);
                 if (factor != 1f) {
-                    LOGGER.info("[SSOptimizer] TTF 运行期校准: " + fontFiles.get(index).getFileName()
+                    LOGGER.debug("[SSOptimizer] TTF 运行期校准: " + fontFiles.get(index).getFileName()
                             + " face=" + faceKey + " factor=" + factor);
                 }
             } finally {

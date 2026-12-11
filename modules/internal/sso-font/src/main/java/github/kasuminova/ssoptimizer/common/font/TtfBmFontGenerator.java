@@ -101,7 +101,7 @@ final class TtfBmFontGenerator {
             return source;
         }
 
-        LOGGER.info("[SSOptimizer] Font " + spec.originalFontPath() + " receives " + donatedCount
+        LOGGER.debug("[SSOptimizer] Font " + spec.originalFontPath() + " receives " + donatedCount
                 + " donated code points from " + donorPaths);
         return new SourceBmFont(source.infoSize(), source.antiAlias(), source.lineHeight(), source.base(),
                 source.scaleWidth(), source.scaleHeight(),
@@ -1128,7 +1128,7 @@ final class TtfBmFontGenerator {
 
         resources.put(spec.normalizedOriginalFontPath(),
                 fnt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        LOGGER.info("[SSOptimizer] Generated TTF-backed BMFont override for " + spec.originalFontPath()
+        LOGGER.debug("[SSOptimizer] Generated TTF-backed BMFont override for " + spec.originalFontPath()
                 + " with " + layout.pages().size() + " page(s) at " + Instant.now());
         return new GeneratedFontPack(
                 resources,

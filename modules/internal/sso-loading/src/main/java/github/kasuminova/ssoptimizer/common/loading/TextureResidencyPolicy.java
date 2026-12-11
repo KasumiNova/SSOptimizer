@@ -9,8 +9,8 @@ final class TextureResidencyPolicy {
     private static final long DEFAULT_IDLE_UNLOAD_MILLIS = 0L;
     private static final long DEFAULT_PREVIEW_PROTECT_MILLIS = 300_000L;
     private static final long DEFAULT_SWEEP_INTERVAL_MILLIS = 1_000L;
-    private static final long DEFAULT_COMPOSITION_REPORT_INTERVAL_MILLIS = 5_000L;
-    private static final long DEFAULT_MANAGEMENT_LOG_INTERVAL_MILLIS = 15_000L;
+    private static final long DEFAULT_COMPOSITION_REPORT_INTERVAL_MILLIS = 0L;
+    private static final long DEFAULT_MANAGEMENT_LOG_INTERVAL_MILLIS = 0L;
     private static final boolean DEFAULT_MINIMAL_STARTUP = true;
     private static final String GRAPHICS_PREFIX = "graphics/";
     private static final String[] PREVIEW_PROTECTED_PREFIXES = {
@@ -33,7 +33,7 @@ final class TextureResidencyPolicy {
     static String configuredCompositionReportPath() {
         final String configured = System.getProperty(LazyTextureManager.COMPOSITION_REPORT_FILE_PROPERTY);
         if (configured == null || configured.isBlank()) {
-            return LazyTextureManager.DEFAULT_COMPOSITION_REPORT_FILE;
+            return null;
         }
         return configured.trim();
     }

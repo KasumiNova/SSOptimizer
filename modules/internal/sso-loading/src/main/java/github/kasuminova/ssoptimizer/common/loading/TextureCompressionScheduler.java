@@ -35,6 +35,7 @@ public final class TextureCompressionScheduler {
     private static final Set<String>               IN_FLIGHT      = ConcurrentHashMap.newKeySet();
     private static final AtomicBoolean             STARTED        = new AtomicBoolean(false);
     private static final AtomicBoolean             HOOK_REGISTERED = new AtomicBoolean(false);
+    private static final AtomicBoolean             NATIVE_UNAVAILABLE_LOGGED = new AtomicBoolean(false);
     private static final AtomicLong                SUBMITTED      = new AtomicLong();
     private static final AtomicLong                COMPLETED      = new AtomicLong();
     private static final AtomicLong                FAILED         = new AtomicLong();
@@ -152,7 +153,7 @@ public final class TextureCompressionScheduler {
                                            final int height,
                                            final Format format) {
         if (SUBMITTED.get() == 1L) {
-            LOGGER.info("[SSOptimizer] 后台纹理压缩调度器已启动，首个任务: " + resourcePath
+            LOGGER.debug("[SSOptimizer] 后台纹理压缩调度器已启动，首个任务: " + resourcePath
                     + " (" + width + 'x' + height + ", " + format.tag() + ')');
         }
     }
@@ -265,7 +266,7 @@ public final class TextureCompressionScheduler {
         }
         final int dropped = drainQueue();
         if (dropped > 0) {
-            LOGGER.info("[SSOptimizer] 游戏退出，丢弃 " + dropped + " 个未完成的纹理压缩任务");
+            LOGGER.debug("[SSOptimizer] 游戏退出，丢弃 " + dropped + " 个未完成的纹理压缩任务");
         }
     }
 
@@ -290,8 +291,10 @@ public final class TextureCompressionScheduler {
         if (!NativeTextureCompressor.isAvailable()) {
             closed = true;
             final int dropped = drainQueue();
-            LOGGER.info("[SSOptimizer] native BC 压缩器不可用，后台压缩调度器停用（丢弃 "
-                    + dropped + " 个待压任务），纹理解码/上传不受影响");
+            if (NATIVE_UNAVAILABLE_LOGGED.compareAndSet(false, true)) {
+                LOGGER.warn("[SSOptimizer] native BC 压缩器不可用，后台压缩调度器停用（丢弃 "
+                        + dropped + " 个待压任务），纹理解码/上传不受影响");
+            }
             return;
         }
 
@@ -329,7 +332,7 @@ public final class TextureCompressionScheduler {
 
         final int dropped = drainQueue();
         if (dropped > 0) {
-            LOGGER.info("[SSOptimizer] 纹理压缩调度器停止，丢弃 " + dropped + " 个未完成的任务");
+            LOGGER.debug("[SSOptimizer] 纹理压缩调度器停止，丢弃 " + dropped + " 个未完成的任务");
         }
     }
 
@@ -449,7 +452,7 @@ public final class TextureCompressionScheduler {
                 + ": " + inputBytes + " -> " + container.length + " bytes, "
                 + elapsedMillis + " ms");
         if (completed == 1L || completed % PROGRESS_LOG_INTERVAL == 0L) {
-            LOGGER.info("[SSOptimizer] 纹理压缩进度：已完成 " + completed
+            LOGGER.debug("[SSOptimizer] 纹理压缩进度：已完成 " + completed
                     + "，失败 " + FAILED.get() + "，在队 " + QUEUE.size());
         }
     }

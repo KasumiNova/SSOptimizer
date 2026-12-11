@@ -198,7 +198,7 @@ public final class RenderThreadRedirector {
                     for (Set<String> methods : mirrorTable.values()) {
                         total += methods.size();
                     }
-                    LOGGER.info("[SSOptimizer] 渲染线程重定向镜像表就绪：" + total + " 个方法");
+                    LOGGER.debug("[SSOptimizer] 渲染线程重定向镜像表就绪：" + total + " 个方法");
                 }
             }
         }

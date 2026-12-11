@@ -44,7 +44,7 @@ public final class SystemTransforms implements RfbPlugin {
             ClassNode replacement = new ClassNode();
             new ClassReader(result).accept(replacement, 0);
             node.setNode(replacement);
-            LogManager.getLogger(SystemTransforms.class).info("已变换 {} (SYSTEM)", name);
+            LogManager.getLogger(SystemTransforms.class).debug("已变换 {} (SYSTEM)", name);
         }
     }
 }

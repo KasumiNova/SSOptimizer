@@ -40,7 +40,7 @@ public final class CollisionGridBvhImpl implements CollisionGridBvh {
             Boolean.parseBoolean(System.getProperty("ssoptimizer.collisionGridBvh", "true"));
 
     static {
-        LOGGER.info("[SSOptimizer] CollisionGrid BVH 查询优化: " + (ENABLED ? "启用" : "关闭（回退 fastutil 网格收集器）"));
+        LOGGER.debug("[SSOptimizer] CollisionGrid BVH 查询优化: " + (ENABLED ? "启用" : "关闭（回退 fastutil 网格收集器）"));
     }
 
     private final int   baseX;

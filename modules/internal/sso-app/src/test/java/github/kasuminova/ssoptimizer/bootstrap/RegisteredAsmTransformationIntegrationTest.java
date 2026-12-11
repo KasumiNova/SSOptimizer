@@ -33,7 +33,7 @@ class RegisteredAsmTransformationIntegrationTest {
 
     private static Map<String, AsmClassProcessor> registeredProcessors() {
         Map<String, AsmClassProcessor> processors = new LinkedHashMap<>();
-        SSOptimizerCorePlugin.registerEngineProcessors(processors::put);
+        SharedBootstrap.registerEngineProcessors(processors::put, (name, transform) -> {});
         return processors;
     }
 

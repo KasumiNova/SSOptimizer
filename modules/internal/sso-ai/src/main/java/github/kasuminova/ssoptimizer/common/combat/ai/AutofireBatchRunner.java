@@ -55,7 +55,7 @@ public final class AutofireBatchRunner {
     private static long currentEpoch;
 
     static {
-        LOGGER.info("[SSOptimizer] Autofire batch 模式: " + MODE.name().toLowerCase(Locale.ROOT));
+        LOGGER.debug("[SSOptimizer] Autofire batch 模式: " + MODE.name().toLowerCase(Locale.ROOT));
     }
 
     private AutofireBatchRunner() {

@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 受限加载不得读写仅以资源路径为键的缓存，避免跨模组结果泄漏；受限未命中也不写负缓存。
@@ -19,6 +20,8 @@ public final class CaseInsensitiveResourceFallback {
     private static final Logger LOGGER = Logger.getLogger(CaseInsensitiveResourceFallback.class);
 
     private static final Set<String> WARNED_PATHS = ConcurrentHashMap.newKeySet();
+
+    private static final AtomicInteger CASE_MISMATCH_COUNT = new AtomicInteger();
 
     private static final Map<String, String> RESOLVED_CACHE = new ConcurrentHashMap<>();
 
@@ -90,12 +93,18 @@ public final class CaseInsensitiveResourceFallback {
 
                 if (WARNED_PATHS.add(normalizedPath)) {
                     if (match.caseCorrected()) {
-                        LOGGER.warn("[SSOptimizer] 资源路径大小写不匹配: 请求 [" + normalizedPath
-                                + "] -> 实际 [" + root.relativize(match.path()) + "] "
-                                + "(模组开发者应修正路径大小写以确保跨平台兼容)");
+                        final int count = CASE_MISMATCH_COUNT.incrementAndGet();
+                        if (count == 1) {
+                            LOGGER.warn("[SSOptimizer] 资源路径大小写不匹配: 请求 [" + normalizedPath
+                                    + "] -> 实际 [" + root.relativize(match.path()) + "] "
+                                    + "(模组开发者应修正路径大小写以确保跨平台兼容；后续同类路径仅记录 DEBUG 日志)");
+                        } else {
+                            LOGGER.debug("[SSOptimizer] 资源路径大小写不匹配 (#" + count + "): 请求 [" + normalizedPath
+                                    + "] -> 实际 [" + root.relativize(match.path()) + "]");
+                        }
                     } else {
-                        LOGGER.info("[SSOptimizer] 资源 [" + normalizedPath
-                                + "] 精确路径存在但游戏原加载失败，已由大小写兜底通道提供");
+                        LOGGER.debug("[SSOptimizer] 资源 [" + normalizedPath
+                                + "] 精确路径存在但游戏原加载失败，已由大小写兼容通道提供");
                     }
                 }
 

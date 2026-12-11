@@ -50,7 +50,7 @@ public final class SnapshotRetry {
         long now = System.currentTimeMillis();
         long last = LAST_CME_LOG_MS.get();
         if (now - last >= LOG_INTERVAL_MS && LAST_CME_LOG_MS.compareAndSet(last, now)) {
-            LOGGER.warn("[SSOptimizer] " + what + " 快照遇并发修改，重试（竞态为瞬时写，重试通常立即成功）");
+            LOGGER.debug("[SSOptimizer] " + what + " 快照遇并发修改，重试（竞态为瞬时写，重试通常立即成功）");
         }
     }
 }

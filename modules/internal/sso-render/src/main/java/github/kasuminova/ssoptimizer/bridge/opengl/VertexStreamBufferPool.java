@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 按 2 的幂分桶的跨线程顶点流缓冲池。
- * 线程本地缓存按桶独立分栈以消除跨尺寸互相驱逐，全局池由每桶保底/上限与全局总字节硬帽共同约束。
+ * 线程本地缓存按桶独立分栈以消除跨尺寸互相驱逐，全局池由每桶保底/上限与全局总字节上限共同约束。
  */
 final class VertexStreamBufferPool {
     static final int MIN_CAPACITY = 512;
@@ -32,8 +32,8 @@ final class VertexStreamBufferPool {
     static final int BUCKET_COUNT = Integer.numberOfTrailingZeros(MAX_CAPACITY) - MIN_SHIFT + 1;
 
     // 桶索引 0..13 依次对应 512B, 1KB, 2KB, 4KB, 8KB, 16KB, 32KB, 64KB, 128KB, 256KB, 512KB, 1MB, 2MB, 4MB。
-    // 大桶（>= 64KB，桶 7..13）总保留硬上限合计精确 16 MiB，避免挤占 512B..32KB 主力工作集；
-    // 全池总占用严格受 MAX_TOTAL_POOLED_BYTES（128 MiB）硬帽约束。
+    // 大桶（>= 64KB，桶 7..13）总保留上限合计精确 16 MiB，避免挤占 512B..32KB 主力工作集；
+    // 全池总占用严格受 MAX_TOTAL_POOLED_BYTES（128 MiB）上限约束。
     private static final int[] LOCAL_CAPACITIES = {
             256, 256, 256, 256,
             128, 128, 64,
@@ -155,7 +155,7 @@ final class VertexStreamBufferPool {
         return created;
     }
 
-    /** 只能归还借自本池的同一数组；超出保留上限、总字节硬帽或非标准档位的缓冲被丢弃。 */
+    /** 只能归还借自本池的同一数组；超出保留上限、总字节上限或非标准档位的缓冲被丢弃。 */
     void release(final byte[] buffer) {
         final int capacity = buffer.length;
         if (!isPoolableCapacity(capacity)) {
@@ -374,13 +374,15 @@ final class VertexStreamBufferPool {
                     topBucket = i;
                 }
             }
-            LOGGER.warn(String.format(
-                    "[SSOptimizer] VertexStreamBufferPool 丢弃 %d 个缓冲（累计 %d，累计新建 %d，pooledMiB=%.1f，"
-                            + "主要丢弃桶=%dB 丢弃=%d peak=%d pooled=%d）",
-                    sinceLast, total, allocations.get(),
-                    totalPooledBytes.get() / (1024.0 * 1024.0),
-                    capacityForBucket(topBucket), topDrops,
-                    peakInFlight[topBucket].get(), pooledCounts[topBucket].get()));
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug(String.format(
+                        "[SSOptimizer] VertexStreamBufferPool 丢弃 %d 个缓冲（累计 %d，累计新建 %d，pooledMiB=%.1f，"
+                                + "主要丢弃桶=%dB 丢弃=%d peak=%d pooled=%d）",
+                        sinceLast, total, allocations.get(),
+                        totalPooledBytes.get() / (1024.0 * 1024.0),
+                        capacityForBucket(topBucket), topDrops,
+                        peakInFlight[topBucket].get(), pooledCounts[topBucket].get()));
+            }
         }
     }
 

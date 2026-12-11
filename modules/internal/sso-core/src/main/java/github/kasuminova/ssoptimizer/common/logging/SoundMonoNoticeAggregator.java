@@ -5,7 +5,7 @@ import org.apache.log4j.Logger;
 import java.util.function.Consumer;
 
 /**
- * 聚合 {@code sound.Sound} 构造器的控制台消息，按分类计数输出汇总 INFO。
+ * 聚合 {@code sound.Sound} 构造器的控制台消息，按分类计数输出汇总 DEBUG。
  * 计数状态由同步方法保护，加载结束时必须调用 {@link #flushPending()} 输出剩余计数。
  */
 public final class SoundMonoNoticeAggregator {
@@ -14,7 +14,7 @@ public final class SoundMonoNoticeAggregator {
     private static final Logger LOGGER = Logger.getLogger(SoundMonoNoticeAggregator.class);
 
     private static final SoundMonoNoticeAggregator INSTANCE =
-            new SoundMonoNoticeAggregator(LOGGER::info);
+            new SoundMonoNoticeAggregator(LOGGER::debug);
 
     private long pendingNotMono;
     private long pendingUiMono;

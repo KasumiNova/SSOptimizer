@@ -330,7 +330,7 @@ public final class TextureConversionCache {
         }
 
         final long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-        LOGGER.info("[SSOptimizer] Texture cache warmup complete: "
+        LOGGER.debug("[SSOptimizer] Texture cache warmup complete: "
                 + dataCount + " data file(s) (" + (totalBytes >> 10) + " KiB), "
                 + indexCount + " index file(s), "
                 + elapsedMs + " ms");

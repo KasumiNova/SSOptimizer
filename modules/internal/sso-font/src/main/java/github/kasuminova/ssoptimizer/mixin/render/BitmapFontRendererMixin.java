@@ -26,6 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.awt.Color;
 import java.nio.FloatBuffer;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mixin(targets = GameClassNames.BITMAP_FONT_RENDERER_DOTTED)
 public abstract class BitmapFontRendererMixin implements FloatingTextFont {
@@ -41,6 +42,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     }
 
     private static final Logger SSOPTIMIZER$LOGGER = Logger.getLogger(BitmapFontRendererMixin.class);
+    @Unique private static final AtomicBoolean SSOPTIMIZER$NULL_FONT_LOGGED = new AtomicBoolean(false);
 
     @Shadow(remap = false) private BitmapFont font;
     @Shadow(remap = false) private float requestedFontSize;
@@ -84,7 +86,9 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         }
         if (renderText != null && font == null) {
             ci.cancel();
-            SSOPTIMIZER$LOGGER.info("trying to render non-null text with a null font");
+            if (SSOPTIMIZER$NULL_FONT_LOGGED.compareAndSet(false, true)) {
+                SSOPTIMIZER$LOGGER.warn("[SSOptimizer] trying to render non-null text with a null font (subsequent occurrences suppressed)");
+            }
             return;
         }
         GlyphProvider selected = FontGlyphSources.resolve(font, ssoptimizer$floatingGlyphs);

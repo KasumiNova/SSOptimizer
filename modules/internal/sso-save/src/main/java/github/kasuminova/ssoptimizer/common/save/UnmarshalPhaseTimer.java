@@ -26,7 +26,7 @@ public final class UnmarshalPhaseTimer {
         }
         beginNanos = -1;
         lastUnmarshalMs = (System.nanoTime() - begin) / 1_000_000;
-        LOGGER.info(String.format(Locale.ROOT, "[SSO-Save] campaign.xml unmarshal: %d ms", lastUnmarshalMs));
+        LOGGER.debug(String.format(Locale.ROOT, "[SSO-Save] campaign.xml unmarshal: %d ms", lastUnmarshalMs));
     }
 
     public static long lastUnmarshalMs() {

@@ -4,7 +4,7 @@ import org.apache.log4j.Logger;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** fence 未完成时悬挂余下命令而不阻塞；放行后调用 onSignaled，续跑时允许重复调用。 */
+/** fence 未完成时悬挂余下命令而不阻塞；触发后调用 onSignaled，续跑时允许重复调用。 */
 public final class WaitFenceCommand implements GlCommand {
     private static final Logger LOGGER = Logger.getLogger(WaitFenceCommand.class);
 
@@ -30,7 +30,7 @@ public final class WaitFenceCommand implements GlCommand {
             return;
         }
         if (suspendWarned.compareAndSet(false, true)) {
-            LOGGER.warn("[SSOptimizer] 渲染 fence 尚未完成，剩余帧命令将在 fence 完成后继续执行");
+            LOGGER.debug("[SSOptimizer] 渲染 fence 尚未完成，剩余帧命令将在 fence 完成后继续执行");
         }
         throw SuspendFrameException.INSTANCE;
     }

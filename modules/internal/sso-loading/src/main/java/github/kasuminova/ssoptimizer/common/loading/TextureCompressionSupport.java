@@ -124,13 +124,13 @@ public final class TextureCompressionSupport {
                 return new ProbeResult(false, false);
             }
             cachedProbe = result;
-            LOGGER.info("[SSOptimizer] 纹理压缩 GL 能力探测：bc7(bptc)=" + result.bptc()
+            LOGGER.debug("[SSOptimizer] 纹理压缩 GL 能力探测：bc7(bptc)=" + result.bptc()
                     + " bc3/bc1(s3tc)=" + result.s3tc()
                     + " enabled=" + isEnabled()
                     + " preferred=" + preferredFormat());
             final String vram = VramProbe.queryStatus();
             if (vram != null) {
-                LOGGER.info("[SSOptimizer] VRAM 基线: " + vram);
+                LOGGER.debug("[SSOptimizer] VRAM 基线: " + vram);
             }
             return result;
         }

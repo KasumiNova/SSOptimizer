@@ -22,7 +22,7 @@ val toolClasspath = configurations.create("releaseReobfTool") {
 dependencies.add(toolClasspath.name, project(":tools:reobf"))
 val app = project(":modules:internal:sso-app")
 val host = project(":modules:internal:sso-host-standalone")
-val jobs = listOf(Triple("Payload", app, "standalonePayload"), Triple("Host", host, "obfJar"), Triple("Coremod", app, "jar")).map { (kind, component, jarTask) ->
+val jobs = listOf(Triple("Payload", app, "standalonePayload"), Triple("Host", host, "obfJar")).map { (kind, component, jarTask) ->
     val input = provider { component.tasks.named<Jar>(jarTask).get().archiveFile.get().asFile }
     val dest = output.map { it.file("${kind.lowercase()}.jar").asFile }
     val libraries = provider {

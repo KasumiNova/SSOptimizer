@@ -31,7 +31,7 @@ public final class ServiceRegistry {
                     "[SSOptimizer] 服务重复注册：" + type.getName() + "（已有 " + prev.getClass().getName()
                             + "，新注册 " + impl.getClass().getName() + "）");
         }
-        LOGGER.info("[SSOptimizer] 服务已注册：" + type.getSimpleName() + " -> " + impl.getClass().getName());
+        LOGGER.debug("[SSOptimizer] 服务已注册：" + type.getSimpleName() + " -> " + impl.getClass().getName());
     }
 
     /**

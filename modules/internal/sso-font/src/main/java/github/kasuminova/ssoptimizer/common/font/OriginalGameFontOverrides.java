@@ -103,13 +103,13 @@ public final class OriginalGameFontOverrides {
 
             final Map<String, byte[]> generated = new HashMap<>();
             final Path fontDir = resolveFontDir();
-            LOGGER.info("[SSOptimizer] Original font override profile=" + DEFAULT_PROFILE.name()
+            LOGGER.debug("[SSOptimizer] Original font override profile=" + DEFAULT_PROFILE.name()
                     + " fontDir=" + fontDir);
             for (FontOverrideSpec spec : OVERRIDES.values()) {
                 try {
                     final TtfBmFontGenerator.GeneratedFontPack pack = TtfBmFontGenerator.generate(spec, fontDir);
                     generated.putAll(pack.resources());
-                    LOGGER.info("[SSOptimizer] Font override ready for " + spec.originalFontPath()
+                    LOGGER.debug("[SSOptimizer] Font override ready for " + spec.originalFontPath()
                             + " backend=" + pack.report().backendName()
                             + (pack.report().backendDetails().isBlank() ? "" : " details=" + pack.report().backendDetails())
                             + " fonts=" + String.join(", ", pack.report().selectedFontSources())
@@ -119,7 +119,7 @@ public final class OriginalGameFontOverrides {
                         try {
                             final Path exportRoot = FontArtifactExporter.exportConfigured(spec, pack);
                             if (exportRoot != null) {
-                                LOGGER.info("[SSOptimizer] Exported generated font artifacts for " + spec.originalFontPath()
+                                LOGGER.debug("[SSOptimizer] Exported generated font artifacts for " + spec.originalFontPath()
                                         + " to " + exportRoot);
                             }
                         } catch (IOException exportFailure) {
@@ -136,7 +136,7 @@ public final class OriginalGameFontOverrides {
             generatedResources = generated;
 
             if (!generated.isEmpty()) {
-                LOGGER.info("[SSOptimizer] Generated " + generated.size() + " TTF-backed original font resource(s)");
+                LOGGER.debug("[SSOptimizer] Generated " + generated.size() + " TTF-backed original font resource(s)");
             }
         }
     }

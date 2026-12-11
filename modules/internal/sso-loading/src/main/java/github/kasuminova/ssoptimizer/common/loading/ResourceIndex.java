@@ -251,7 +251,7 @@ public final class ResourceIndex {
                 if (state != current) return;
                 final long remaining = budget - current.prefetchedBytes.get();
                 if (remaining < entry.size()) {
-                    LOGGER.info("[SSOptimizer] Resource prefetch budget exhausted at "
+                    LOGGER.debug("[SSOptimizer] Resource prefetch budget exhausted at "
                             + (current.prefetchedBytes.get() >> 20) + "MB, skipping the rest");
                     return;
                 }

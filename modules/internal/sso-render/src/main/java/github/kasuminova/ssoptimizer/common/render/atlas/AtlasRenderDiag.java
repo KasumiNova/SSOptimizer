@@ -20,10 +20,14 @@ public final class AtlasRenderDiag {
         if (!LOGGED.add(texturePath + '|' + renderMethod)) {
             return;
         }
-        LOGGER.warn("[SSOptimizer][AtlasDiag] 未重映射精灵采样图集纹理（将惰性重映射治愈）：path="
+        final String message = "[SSOptimizer][AtlasDiag] 未重映射精灵采样图集纹理（将惰性重映射治愈）：path="
                 + texturePath + " render=" + renderMethod
-                + " uv=(" + texX + "," + texY + "," + texWidth + "," + texHeight + ")",
-                new Throwable("AtlasDiag 调用栈溯源"));
+                + " uv=(" + texX + "," + texY + "," + texWidth + "," + texHeight + ")";
+        if (LOGGER.isTraceEnabled()) {
+            LOGGER.debug(message, new Throwable("AtlasDiag 调用栈溯源"));
+        } else {
+            LOGGER.debug(message);
+        }
     }
 
     public static int loggedCount() {

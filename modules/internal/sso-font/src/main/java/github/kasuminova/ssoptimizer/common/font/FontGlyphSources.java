@@ -10,12 +10,14 @@ import org.apache.log4j.Logger;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class FontGlyphSources {
     private static final Logger LOGGER = Logger.getLogger(FontGlyphSources.class);
 
-    private static final Map<String, GlyphProvider> CACHE      = new ConcurrentHashMap<>();
-    private static final Object                     ATLAS_LOCK = new Object();
+    private static final Map<String, GlyphProvider> CACHE                    = new ConcurrentHashMap<>();
+    private static final Object                     ATLAS_LOCK               = new Object();
+    private static final AtomicBoolean              NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
 
     private static volatile DynamicGlyphAtlas sharedAtlas;
 
@@ -60,13 +62,17 @@ public final class FontGlyphSources {
             return new BitmapFontGlyphProvider(font);
         }
         if (!NativeFontRasterizer.isAvailable()) {
-            LOGGER.info("[SSOptimizer] native 字体栅格化不可用，使用位图字形源: " + path);
+            if (NATIVE_UNAVAILABLE_WARNED.compareAndSet(false, true)) {
+                LOGGER.warn("[SSOptimizer] native 字体栅格化不可用，所有字体回退位图字形源（首个: " + path + "）");
+            } else {
+                LOGGER.debug("[SSOptimizer] native 字体栅格化不可用，使用位图字形源: " + path);
+            }
             return new BitmapFontGlyphProvider(font);
         }
         try {
             final TtfGlyphProvider provider =
                     new TtfGlyphProvider(font, spec, OriginalGameFontOverrides.currentFontDir(), FontGlyphSources::sharedAtlas);
-            LOGGER.info("[SSOptimizer] TTF 动态图集字形源就绪: " + path + " fontFile=" + provider.fontFileName());
+            LOGGER.debug("[SSOptimizer] TTF 动态图集字形源就绪: " + path + " fontFile=" + provider.fontFileName());
             return provider;
         } catch (RuntimeException e) {
             LOGGER.warn("[SSOptimizer] TTF 字形源创建失败，回退位图字形源: " + path, e);
@@ -91,6 +97,7 @@ public final class FontGlyphSources {
 
     static void resetForTests() {
         CACHE.clear();
+        NATIVE_UNAVAILABLE_WARNED.set(false);
         synchronized (ATLAS_LOCK) {
             sharedAtlas = null;
         }

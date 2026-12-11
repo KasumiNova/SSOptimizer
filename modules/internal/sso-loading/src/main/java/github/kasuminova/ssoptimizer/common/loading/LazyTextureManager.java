@@ -22,7 +22,6 @@ public final class LazyTextureManager {
     static final String COMPOSITION_REPORT_INTERVAL_MILLIS_PROPERTY = "ssoptimizer.texturecomposition.reportintervalmillis";
     static final String MANAGEMENT_LOG_INTERVAL_MILLIS_PROPERTY = "ssoptimizer.texturemanager.logintervalmillis";
     static final String HOT_RELOAD_PROPERTY = "ssoptimizer.texcompress.hotreload";
-    static final String DEFAULT_COMPOSITION_REPORT_FILE = "ssoptimizer-texture-composition.tsv";
     static final String TRACE_PATH_PROPERTY = "ssoptimizer.texture.tracepath";
 
     static {

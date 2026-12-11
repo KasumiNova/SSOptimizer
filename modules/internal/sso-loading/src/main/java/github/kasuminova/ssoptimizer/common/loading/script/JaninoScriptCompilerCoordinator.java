@@ -184,7 +184,7 @@ public final class JaninoScriptCompilerCoordinator {
                     }
                 }));
 
-        LOGGER.info("[SSOptimizer] Janino script cache warmup scheduled: classes="
+        LOGGER.debug("[SSOptimizer] Janino script cache warmup scheduled: classes="
                 + discoveredClasses.size()
                 + " parallelism=" + parallelism
                 + " cacheDir=" + cacheDirectory);

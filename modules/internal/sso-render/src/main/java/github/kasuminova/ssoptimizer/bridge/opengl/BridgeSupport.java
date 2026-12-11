@@ -756,7 +756,7 @@ final class BridgeSupport {
         ctx.auxResyncSeq = frameSubmitSeq;
         if (!auxResyncLogged) {
             auxResyncLogged = true;
-            LOGGER.info("[SSOptimizer] 检测到其他线程提交 GL 命令，主线程每帧最多重新读取一次 GL 状态");
+            LOGGER.debug("[SSOptimizer] 检测到其他线程提交 GL 命令，主线程每帧最多重新读取一次 GL 状态");
         }
     }
 
@@ -798,7 +798,7 @@ final class BridgeSupport {
         }
         if (syncOps != NativeSyncOpsImpl.INSTANCE) {
             syncOps = NativeSyncOpsImpl.INSTANCE;
-            LOGGER.info("[SSOptimizer] 渲染线程 glad 就绪：sync ops 切换 native 直调");
+            LOGGER.debug("[SSOptimizer] 渲染线程 glad 就绪：sync ops 切换 native 直调");
         }
     }
 

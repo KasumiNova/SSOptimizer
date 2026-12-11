@@ -16,6 +16,6 @@ public class SSOptimizerModPlugin extends BaseModPlugin {
         TextureConversionCache.warmupMemoryCache();
         LazyTextureManager.installCompositionReportHookIfConfigured();
         AutomationReporter.logProfileIfEnabled();
-        LOGGER.info("[SSOptimizer] Loaded on Java " + Runtime.version());
+        LOGGER.debug("[SSOptimizer] Loaded on Java " + Runtime.version());
     }
 }

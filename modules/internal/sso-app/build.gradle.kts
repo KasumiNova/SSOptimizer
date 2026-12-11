@@ -1,12 +1,6 @@
 plugins {
     application
-    id("io.github.nanoforged.sectordevgradle.nanoforge") version "0.1.0-SNAPSHOT"
-}
-
-java {
-    toolchain {
-        languageVersion.set(JavaLanguageVersion.of(25))
-    }
+    id("ssoptimizer-module")
 }
 
 val namedGameJarBaseNames = listOf("starfarer_obf", "starfarer.api", "fs.common_obf", "fs.sound_obf")
@@ -15,22 +9,15 @@ val shade = configurations.create("shade") {
     isCanBeConsumed = false
 }
 
-// gameLibraries 由 SDG 在 afterEvaluate 中创建，扩展 testRuntimeClasspath 必须延后。
+// gameLibraries 由 SDG 在 afterEvaluate 中创建，扩展测试 classpath 必须延后。
 project.afterEvaluate {
+    val gameLibraries = configurations.named("gameLibraries").get()
+    configurations.testCompileClasspath {
+        extendsFrom(gameLibraries)
+    }
     configurations.testRuntimeClasspath {
-        extendsFrom(configurations.named("gameLibraries").get())
+        extendsFrom(gameLibraries)
     }
-}
-
-repositories {
-    maven {
-        url = uri("https://nexus.gtnewhorizons.com/repository/releases/")
-    }
-}
-
-tasks.withType<JavaCompile>().configureEach {
-    options.encoding = "UTF-8"
-    options.release.set(25)
 }
 
 tasks.named<JavaCompile>("compileJava") {
@@ -39,57 +26,6 @@ tasks.named<JavaCompile>("compileJava") {
 
 application {
     mainClass.set("github.kasuminova.ssoptimizer.App")
-}
-
-starsector {
-    modId.set("ssoptimizer")
-    modName.set("SSOptimizer")
-    author.set("Hikari_Nova")
-    description.set("Starsector rendering & performance optimizer")
-    gameVersion.set("0.98a-RC8")
-    modPlugin.set("github.kasuminova.ssoptimizer.SSOptimizerModPlugin")
-    gameDir.set(layout.dir(providers.gradleProperty("starsector.gameDir")
-        .orElse(providers.environmentVariable("SSOPTIMIZER_GAME_DIR"))
-        .filter { it.isNotBlank() }
-        .map { file(it) }))
-    manageEnabledMods.set(false)
-    providers.gradleProperty("sourcesector.namedRepo").orNull?.let { sourceRepo.set(file(it)) }
-}
-
-val modDeployDirectory = starsector.gameDir.zip(starsector.deployDirName) { gameDir, modDirName ->
-    if (!gameDir.asFile.isDirectory) {
-        throw GradleException("starsector.gameDir 不存在：${gameDir.asFile}")
-    }
-    gameDir.dir("mods/$modDirName")
-}.orElse(providers.provider { throw GradleException("未设置 starsector.gameDir 或 SSOPTIMIZER_GAME_DIR。") })
-
-val copyModDeployment = tasks.register<Copy>("copyModDeployment") {
-    dependsOn("modProduction")
-    from(layout.buildDirectory.dir("mod_production"))
-    into(modDeployDirectory)
-    doNotTrackState("The deployed mod directory also contains player-owned files")
-}
-
-// SDG 先清理部署目录，再执行 Sync；保留任务入口和 NanoForge 的 coremod 复制任务。
-tasks.named("cleanDeploy") {
-    enabled = false
-}
-
-tasks.named("deployMod") {
-    enabled = false
-    dependsOn(copyModDeployment)
-    description = "Copy mod files without removing files from the game installation"
-}
-
-nanoforge {
-    coremod.set(true)
-    pluginClass.set("github.kasuminova.ssoptimizer.bootstrap.SSOptimizerCorePlugin")
-    authors.set(listOf("kasuminova"))
-    asmTransformers.set(listOf(
-        "github.kasuminova.ssoptimizer.bootstrap.HybridWeaverTransformer",
-        "github.kasuminova.ssoptimizer.bootstrap.RenderThreadRedirectTransformer"
-    ))
-    mixinConfigs.set(listOf("mixins.ssoptimizer.json"))
 }
 
 dependencies {
@@ -120,22 +56,10 @@ dependencies {
         isTransitive = false
     }
 
-    compileOnly("io.github.nanoforged:NanoForge:0.1.0-SNAPSHOT") {
-        isTransitive = false
-    }
     compileOnly("com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap:1.0.12") {
         isTransitive = false
     }
-    compileOnly("org.ow2.asm:asm:9.8")
-    compileOnly("org.ow2.asm:asm-commons:9.8")
-    compileOnly("org.ow2.asm:asm-tree:9.8")
-    compileOnly("net.fabricmc:sponge-mixin:0.16.3+mixin.0.8.7")
-    compileOnly("org.apache.logging.log4j:log4j-1.2-api:2.25.2")
-    compileOnly("org.apache.logging.log4j:log4j-api:2.25.2")
 
-    testImplementation("io.github.nanoforged:NanoForge:0.1.0-SNAPSHOT") {
-        isTransitive = false
-    }
     testImplementation("com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap:1.0.12") {
         isTransitive = false
     }
@@ -160,12 +84,7 @@ tasks.test {
     jvmArgs("-Djdk.attach.allowAttachSelf=true")
     // nativeIT 的 native 库与模块加载缓存会驻留测试 JVM，必须与普通测试隔离。
     exclude("**/*IT.class")
-    dependsOn(tasks.named("jar"))
-    dependsOn("modProduction")
     systemProperty("project.rootDir", rootProject.rootDir.absolutePath)
-    doFirst {
-        systemProperty("ssoptimizer.coremod.jar", tasks.named<Jar>("jar").get().archiveFile.get().asFile.absolutePath)
-    }
     // JDK 25 的 XStream 集成测试需要与游戏运行时相同的模块开放。
     jvmArgs(
         "--add-opens=java.base/java.util=ALL-UNNAMED",
@@ -301,18 +220,13 @@ tasks.register<JavaExec>("jmh") {
     )
 }
 
-tasks.named<Sync>("copyJars") {
-    exclude("SSOptimizer-payload.jar")
-}
-
 tasks.register<Jar>("standalonePayload") {
     destinationDirectory.set(layout.buildDirectory.dir("standalone"))
     archiveFileName.set("SSOptimizer-payload.jar")
     from(sourceSets.main.get().output)
     from({ configurations.runtimeClasspath.get().filter { it.extension == "jar" }.map { zipTree(it) } })
     dependsOn(configurations.runtimeClasspath)
-    exclude("github/kasuminova/ssoptimizer/bootstrap/SSOptimizerCorePlugin*.class",
-        "coremod.toml", "nanoforge.mod.toml", "module-info.class", "META-INF/versions/**",
+    exclude("module-info.class", "META-INF/versions/**",
         "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF")
     manifest.attributes("SSOptimizer-Namespace" to "named")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

@@ -1,9 +1,5 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
-import org.apache.log4j.AppenderSkeleton;
-import org.apache.log4j.Level;
-import org.apache.log4j.Logger;
-import org.apache.log4j.spi.LoggingEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,8 +9,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -104,100 +98,6 @@ class CaseInsensitiveResourceFallbackTest {
         assertNull(CaseInsensitiveResourceFallback.tryResolve(
                 "graphics/icons/cargo/definitely_missing.png", exception, null, false),
                 "文件在所有根目录下都不存在时必须返回 null");
-    }
-
-    @Test
-    void exactCaseMatchLogsInfoInsteadOfCaseMismatchWarn() throws Exception {
-        final Path target = gameDir.resolve("data/hulls/skins/exact_case_fallback.skin");
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, "skin-json", StandardCharsets.UTF_8);
-
-        final RuntimeException exception = new RuntimeException(
-                "Error loading [data/hulls/skins/exact_case_fallback.skin] resource, not found in ["
-                        + modDir.toAbsolutePath() + ",CLASSPATH]");
-
-        final Logger logger = Logger.getLogger(CaseInsensitiveResourceFallback.class);
-        final List<LoggingEvent> events = new CopyOnWriteArrayList<>();
-        final AppenderSkeleton appender = new AppenderSkeleton() {
-            @Override
-            protected void append(final LoggingEvent event) {
-                events.add(event);
-            }
-
-            @Override
-            public void close() {
-            }
-
-            @Override
-            public boolean requiresLayout() {
-                return false;
-            }
-        };
-        logger.addAppender(appender);
-        try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "data/hulls/skins/exact_case_fallback.skin", exception, null, false)) {
-            assertNotNull(stream);
-        } finally {
-            logger.removeAppender(appender);
-        }
-
-        final List<LoggingEvent> warns = events.stream()
-                .filter(e -> e.getLevel().toInt() >= Level.WARN_INT).toList();
-        assertTrue(warns.isEmpty(), "全段精确命中不得打大小写不匹配 WARN: " + warns);
-
-        final List<LoggingEvent> infos = events.stream()
-                .filter(e -> e.getLevel() == Level.INFO)
-                .filter(e -> String.valueOf(e.getMessage()).contains("精确路径存在"))
-                .toList();
-        assertEquals(1, infos.size(), "精确命中兜底必须打一条可观测性 INFO");
-    }
-
-    @Test
-    void caseCorrectedMatchStillLogsCaseMismatchWarn() throws Exception {
-        final Path target = gameDir.resolve("data/hulls/skins/case_fixed_fallback.skin");
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, "skin-json", StandardCharsets.UTF_8);
-
-        final RuntimeException exception = new RuntimeException(
-                "Error loading [DATA/hulls/skins/case_fixed_fallback.skin] resource, not found in ["
-                        + modDir.toAbsolutePath() + "]");
-
-        final Logger logger = Logger.getLogger(CaseInsensitiveResourceFallback.class);
-        final List<LoggingEvent> events = new CopyOnWriteArrayList<>();
-        final AppenderSkeleton appender = new AppenderSkeleton() {
-            @Override
-            protected void append(final LoggingEvent event) {
-                events.add(event);
-            }
-
-            @Override
-            public void close() {
-            }
-
-            @Override
-            public boolean requiresLayout() {
-                return false;
-            }
-        };
-        logger.addAppender(appender);
-        try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "DATA/hulls/skins/case_fixed_fallback.skin", exception, null, false)) {
-            assertNotNull(stream);
-        } finally {
-            logger.removeAppender(appender);
-        }
-
-        final List<LoggingEvent> warns = events.stream()
-                .filter(e -> e.getLevel() == Level.WARN)
-                .filter(e -> String.valueOf(e.getMessage()).contains("大小写不匹配"))
-                .toList();
-        assertEquals(1, warns.size(), "发生大小写修正时必须保留 WARN 告警");
-
-        final List<LoggingEvent> infos = events.stream()
-                .filter(e -> e.getLevel() == Level.INFO)
-                .filter(e -> String.valueOf(e.getMessage()).contains("精确路径存在"))
-                .toList();
-        assertTrue(infos.isEmpty(), "大小写修正场景不得打精确命中 INFO");
     }
 
     private Path[] createTwoModRoots() throws Exception {

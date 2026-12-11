@@ -88,9 +88,13 @@ public final class ColorSanitizer {
         if (!WARNED_SITES.add(site)) {
             return;
         }
-        LOGGER.warn("[SSOptimizer][ColorSanitize] AWT Color 构造参数越界已规范化：site="
-                + site + " 原值=(" + original + ") 规范化=(" + clamped + ")",
-                new Throwable("ColorSanitize 调用栈溯源"));
+        final String message = "[SSOptimizer][ColorSanitize] AWT Color 构造参数越界已规范化：site="
+                + site + " 原值=(" + original + ") 规范化=(" + clamped + ")";
+        if (LOGGER.isDebugEnabled()) {
+            LOGGER.warn(message, new Throwable("ColorSanitize 调用栈溯源"));
+        } else {
+            LOGGER.warn(message);
+        }
     }
 
     public static int warnedSiteCount() {

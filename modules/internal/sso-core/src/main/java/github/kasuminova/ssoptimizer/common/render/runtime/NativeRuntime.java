@@ -109,7 +109,7 @@ public final class NativeRuntime {
         try {
             final Path nativePath = NativeLibraryResolver.resolve(moduleName);
             if (nativePath == null) {
-                LOGGER.info("[SSOptimizer] Native module '" + moduleName + "' not found; using Java fallbacks.");
+                LOGGER.warn("[SSOptimizer] Native module '" + moduleName + "' not found; using Java fallbacks.");
                 return false;
             }
 
@@ -118,12 +118,12 @@ public final class NativeRuntime {
             if (!hasCompatibleAbi(moduleName)) {
                 return false;
             }
-            LOGGER.info("[SSOptimizer] Native library loaded: " + nativePath);
+            LOGGER.debug("[SSOptimizer] Native library loaded: " + nativePath);
             if (MAIN_MODULE.equals(moduleName)) {
                 if (RenderThreadMode.isEnabled()) {
                     // 主线程没有 GL context，分离模式下仅初始化渲染线程使用的 glad 通道。
                     glReady = false;
-                    LOGGER.info("[SSOptimizer] 渲染线程分离模式：跳过 glad 初始化，"
+                    LOGGER.debug("[SSOptimizer] 渲染线程分离模式：跳过 glad 初始化，"
                             + "native GL 加速路径（EngineBatch/TexturedStrip/BitmapFont 等）"
                             + "全部降级为 Java 录制路径");
                 } else {

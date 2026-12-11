@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ShipWeaponAtlas {
     public static final String ENABLED_PROPERTY = "ssoptimizer.atlas.shipweapon";
@@ -70,11 +71,11 @@ public final class ShipWeaponAtlas {
         }
         built = true;
         if (!ENABLED) {
-            LOGGER.info("[SSOptimizer] Ship/weapon texture atlas disabled via -D" + ENABLED_PROPERTY + "=false");
+            LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas disabled via -D" + ENABLED_PROPERTY + "=false");
             return;
         }
         if (LazyTextureManager.isOriginalLazyModeEnabled()) {
-            LOGGER.info("[SSOptimizer] Ship/weapon texture atlas skipped: original lazy loading mode "
+            LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas skipped: original lazy loading mode "
                     + "has no texture metadata at setTexture time");
             return;
         }
@@ -115,7 +116,7 @@ public final class ShipWeaponAtlas {
                 }
                 final int textureId = textureUpload.upload(pageSize, pixels);
                 textureIds[i] = textureId;
-                LOGGER.info("[SSOptimizer] Ship/weapon texture atlas page " + page.index()
+                LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas page " + page.index()
                         + " uploaded: textureId=" + textureId + " regions=" + page.placements().size());
                 for (AtlasPacker.Placement placement : page.placements()) {
                     readyRegions.put(placement.path(), new Region(
@@ -142,7 +143,7 @@ public final class ShipWeaponAtlas {
         images.clear();
 
         final double totalArea = (double) packed.pages().size() * pageSize * pageSize;
-        LOGGER.info(String.format(
+        LOGGER.debug(String.format(
                 "[SSOptimizer] Ship/weapon texture atlas built: %d regions in %d page(s) of %d², %d skipped (oversize),"
                         + " fill=%.1f%% (cell), content=%.1f%%, %d ms",
                 regionCount, packed.pages().size(), pageSize, packed.skipped().size(),
@@ -211,7 +212,7 @@ public final class ShipWeaponAtlas {
         final int beforeExclude = paths.size();
         paths.keySet().removeAll(settingsGraphics);
         if (beforeExclude != paths.size()) {
-            LOGGER.info("[SSOptimizer] Ship/weapon texture atlas: excluded "
+            LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas: excluded "
                     + (beforeExclude - paths.size()) + " settings.json graphics sprite(s)");
         }
         return paths;
@@ -277,6 +278,9 @@ public final class ShipWeaponAtlas {
     private static Map<String, BufferedImage> decodeAll(final Set<String> paths) {
         final Map<String, BufferedImage> images = new ConcurrentHashMap<>();
         final Semaphore gate = new Semaphore(Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors())));
+        final AtomicInteger missingCount = new AtomicInteger();
+        final AtomicInteger unreadableCount = new AtomicInteger();
+        final AtomicInteger undecodableCount = new AtomicInteger();
         final List<Future<?>> futures = new ArrayList<>(paths.size());
         for (String path : paths) {
             futures.add(VtWorkers.submit(() -> {
@@ -287,7 +291,7 @@ public final class ShipWeaponAtlas {
                     throw new IllegalStateException("[SSOptimizer] Atlas decode interrupted", e);
                 }
                 try {
-                    final BufferedImage image = decode(path);
+                    final BufferedImage image = decode(path, missingCount, unreadableCount, undecodableCount);
                     if (image != null) {
                         images.put(path, image);
                     }
@@ -297,21 +301,37 @@ public final class ShipWeaponAtlas {
             }));
         }
         VtWorkers.awaitAll(futures.toArray(new Future[0]));
+        final int missing = missingCount.get();
+        final int unreadable = unreadableCount.get();
+        final int undecodable = undecodableCount.get();
+        final int totalSkipped = missing + unreadable + undecodable;
+        if (totalSkipped > 0) {
+            LOGGER.warn("[SSOptimizer] Ship/weapon texture atlas skipped " + totalSkipped
+                    + " sprite(s) (missing=" + missing
+                    + ", unreadable=" + unreadable
+                    + ", undecodable=" + undecodable + ")");
+        }
         return images;
     }
 
-    private static BufferedImage decode(final String path) {
+    private static BufferedImage decode(final String path,
+                                        final AtomicInteger missingCount,
+                                        final AtomicInteger unreadableCount,
+                                        final AtomicInteger undecodableCount) {
         try (InputStream stream = ResourceLoader.getInstance().openStream(path)) {
             final BufferedImage image = ImageIO.read(stream);
             if (image == null) {
-                LOGGER.warn("[SSOptimizer] Atlas: undecodable image skipped: " + path);
+                undecodableCount.incrementAndGet();
+                LOGGER.debug("[SSOptimizer] Atlas: undecodable image skipped: " + path);
             }
             return image;
         } catch (IOException e) {
-            LOGGER.warn("[SSOptimizer] Atlas: image not readable, skipped: " + path + " (" + e.getMessage() + ")");
+            unreadableCount.incrementAndGet();
+            LOGGER.debug("[SSOptimizer] Atlas: image not readable, skipped: " + path + " (" + e.getMessage() + ")");
             return null;
         } catch (RuntimeException e) {
-            LOGGER.warn("[SSOptimizer] Atlas: image resource missing, skipped: " + path + " (" + e.getMessage() + ")");
+            missingCount.incrementAndGet();
+            LOGGER.debug("[SSOptimizer] Atlas: image resource missing, skipped: " + path + " (" + e.getMessage() + ")");
             return null;
         }
     }

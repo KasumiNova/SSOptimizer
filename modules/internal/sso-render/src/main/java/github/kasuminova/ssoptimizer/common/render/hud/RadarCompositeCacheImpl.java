@@ -209,7 +209,7 @@ public final class RadarCompositeCacheImpl implements RadarCompositeCache {
         gridSize = grid.getWidth();
 
         available = true;
-        LOGGER.info("[SSOptimizer] Radar composite cache initialized: " + TEXTURE_SIZE + "², "
+        LOGGER.debug("[SSOptimizer] Radar composite cache initialized: " + TEXTURE_SIZE + "², "
                 + CELL_COUNT + " cells of " + CELL_SIZE + "²");
     }
 }

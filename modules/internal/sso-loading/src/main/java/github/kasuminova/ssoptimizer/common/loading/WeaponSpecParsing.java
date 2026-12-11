@@ -70,7 +70,7 @@ public final class WeaponSpecParsing {
         try {
             final JSONObject json = request.json().get();
             if (REPORTED.compareAndSet(false, true)) {
-                LOGGER.info("[SSOptimizer] Parallel weapon spec parsing active");
+                LOGGER.debug("[SSOptimizer] Parallel weapon spec parsing active");
             }
             return json;
         } catch (final InterruptedException e) {

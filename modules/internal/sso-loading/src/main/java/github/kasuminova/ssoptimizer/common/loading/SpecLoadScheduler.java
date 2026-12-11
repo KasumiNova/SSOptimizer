@@ -65,7 +65,7 @@ public final class SpecLoadScheduler {
                     tasks.put(entry.getKey(), schedule(gate, entry.getKey(), entry.getValue(), depNames.get(entry.getKey())));
                 }
                 CompletableFuture.allOf(tasks.values().toArray(new CompletableFuture[0])).join();
-                LOGGER.info("[SSOptimizer] Parallel spec loading finished in "
+                LOGGER.debug("[SSOptimizer] Parallel spec loading finished in "
                         + ((System.nanoTime() - startedAt) / 1_000_000L) + "ms with " + tasks.size() + " tasks");
             } catch (final CompletionException e) {
                 Throwable cause = e.getCause();

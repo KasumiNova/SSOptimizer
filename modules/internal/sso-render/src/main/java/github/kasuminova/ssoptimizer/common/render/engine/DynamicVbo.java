@@ -78,7 +78,7 @@ public final class DynamicVbo {
 
     private void grow(int requiredBytes) {
         int newCapacity = Math.max(capacityBytes * 2, requiredBytes);
-        LOGGER.info(String.format("[SSOptimizer] 引擎合批 VBO 扩容：%d -> %d 字节", capacityBytes, newCapacity));
+        LOGGER.debug(String.format("[SSOptimizer] 引擎合批 VBO 扩容：%d -> %d 字节", capacityBytes, newCapacity));
         GL15.glBindBuffer(target, bufferId);
         GL15.glBufferData(target, newCapacity, usage);
         GL15.glBindBuffer(target, 0);

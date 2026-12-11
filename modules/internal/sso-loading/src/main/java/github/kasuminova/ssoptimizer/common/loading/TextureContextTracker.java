@@ -112,7 +112,7 @@ final class TextureContextTracker {
             if (currentToken != lastOpenGlContextToken) {
                 lastOpenGlContextToken = currentToken;
                 currentOpenGlContextGeneration++;
-                LOGGER.info("[SSOptimizer] Detected OpenGL context change; cached textures will reload on next bind (generation="
+                LOGGER.debug("[SSOptimizer] Detected OpenGL context change; cached textures will reload on next bind (generation="
                         + currentOpenGlContextGeneration
                         + ", tracked=" + trackedContextBoundTextureCount() + ')');
             }

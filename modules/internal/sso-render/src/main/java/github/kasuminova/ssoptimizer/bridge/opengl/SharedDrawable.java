@@ -80,7 +80,7 @@ public final class SharedDrawable implements Drawable {
                     created.makeCurrent();
                     real = created;
                     ctx = created;
-                    LOGGER.info("[SSOptimizer] aux 线程 \"" + Thread.currentThread().getName()
+                    LOGGER.debug("[SSOptimizer] aux 线程 \"" + Thread.currentThread().getName()
                             + "\" 已持有真实共享 GL 上下文，其 GL 调用切换为原生直执（不再经渲染队列）");
                 }
             }
