@@ -19,7 +19,6 @@ class SsoConfigTest {
     @TempDir
     Path tempDir;
 
-    private final List<String> touchedProperties = new ArrayList<>();
     private final List<Consumer<SsoConfigData>> registeredListeners = new ArrayList<>();
 
     @AfterEach
@@ -28,17 +27,8 @@ class SsoConfigTest {
             SsoConfig.removeChangeListener(listener);
         }
         registeredListeners.clear();
-        for (final String key : touchedProperties) {
-            System.clearProperty(key);
-        }
-        touchedProperties.clear();
         System.clearProperty(SsoConfig.CONFIG_FILE_PROPERTY);
         SsoConfig.resetForTests();
-    }
-
-    private void setProp(final String key, final String value) {
-        touchedProperties.add(key);
-        System.setProperty(key, value);
     }
 
     @Test
@@ -95,71 +85,10 @@ class SsoConfigTest {
     }
 
     @Test
-    void threeTierPrioritySystemPropertyOverridesFileAndDefault() throws Exception {
-        final Path file = tempDir.resolve("priority.json");
-        Files.writeString(file, """
-                {
-                  "schemaVersion": 1,
-                  "values": {
-                    "render.shieldOpt": false,
-                    "loading.texCompressFormat": "bc3",
-                    "loading.specPrefetchMb": 256
-                  }
-                }
-                """, StandardCharsets.UTF_8);
-
-        SsoConfig.reloadFrom(file);
-        assertFalse(SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
-        assertEquals("bc3", SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_FORMAT));
-        assertEquals(256, SsoConfig.getInt(SsoConfigSchema.LOADING_SPEC_PREFETCH_MB));
-        assertFalse(SsoConfig.isOverriddenBySystemProperty(SsoConfigSchema.RENDER_SHIELD_OPT));
-
-        setProp("ssoptimizer.render.shield.enable", "true");
-        setProp("ssoptimizer.texcompress.format", "bc7");
-        setProp("ssoptimizer.spec.prefetch.mb", "1024");
-
-        assertTrue(SsoConfig.isOverriddenBySystemProperty(SsoConfigSchema.RENDER_SHIELD_OPT));
-        assertTrue(SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
-        assertEquals("bc7", SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_FORMAT));
-        assertEquals(1024, SsoConfig.getInt(SsoConfigSchema.LOADING_SPEC_PREFETCH_MB));
-
-        assertFalse(SsoConfig.fileSnapshot().getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
-        assertTrue(SsoConfig.current().getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
-    }
-
-    @Test
-    void invertedDisablePropertySemantics() throws Exception {
-        final Path file = tempDir.resolve("inverted.json");
-        Files.writeString(file, """
-                {
-                  "schemaVersion": 1,
-                  "values": {
-                    "combat.aiParallel": false,
-                    "ime.enable": true
-                  }
-                }
-                """, StandardCharsets.UTF_8);
-        SsoConfig.reloadFrom(file);
-
-        assertFalse(SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL));
-        assertTrue(SsoConfig.getBoolean(SsoConfigSchema.IME_ENABLE));
-
-        setProp("ssoptimizer.disable.aiparallel", "false");
-        setProp("ssoptimizer.disable.ime", "true");
-
-        assertTrue(SsoConfig.isOverriddenBySystemProperty(SsoConfigSchema.COMBAT_AI_PARALLEL));
-        assertTrue(SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL));
-        assertTrue(SsoConfig.isOverriddenBySystemProperty(SsoConfigSchema.IME_ENABLE));
-        assertFalse(SsoConfig.getBoolean(SsoConfigSchema.IME_ENABLE));
-    }
-
-    @Test
-    void saveAndApplyWritesAtomicallyNotifiesLiveListenersAndPreservesLockedProperties() throws Exception {
+    void saveAndApplyWritesAtomicallyNotifiesLiveListenersAndDetectsRestartRequired() throws Exception {
         final Path file = tempDir.resolve("roundtrip.json");
         SsoConfig.reloadFrom(file);
         assertFalse(Files.exists(file), "reloadFrom 默认不应在磁盘创建不存在的文件");
-
-        setProp("ssoptimizer.renderthread.enable", "false");
 
         final List<SsoConfigData> received = new ArrayList<>();
         final Consumer<SsoConfigData> listener = received::add;
@@ -168,12 +97,11 @@ class SsoConfigTest {
 
         final SsoConfigData liveDraft = SsoConfig.fileSnapshot()
                 .with(SsoConfigSchema.RENDER_SHIELD_OPT, false)
-                .with(SsoConfigSchema.SAVE_PROGRESS_FPS, 60)
-                .with(SsoConfigSchema.RENDER_THREAD_SEPARATION, false);
+                .with(SsoConfigSchema.SAVE_PROGRESS_FPS, 60);
 
         final SsoConfig.SaveResult liveResult = SsoConfig.saveAndApply(liveDraft);
         assertTrue(liveResult.success());
-        assertFalse(liveResult.restartRequired(), "仅改动 LIVE 项且系统属性锁定的项应忽略时不应要求重启");
+        assertFalse(liveResult.restartRequired(), "仅改动 LIVE 项时不应要求重启");
         assertEquals(List.of(SsoConfigSchema.RENDER_SHIELD_OPT, SsoConfigSchema.SAVE_PROGRESS_FPS),
                 liveResult.changedOptions());
         assertEquals(1, received.size());
@@ -181,14 +109,11 @@ class SsoConfigTest {
         assertEquals(60, received.getFirst().getInt(SsoConfigSchema.SAVE_PROGRESS_FPS));
         assertTrue(Files.exists(file));
 
-        // 验证被系统属性锁定的选项未覆写文件原值，且磁盘 JSON 往返解析一致
         final SsoConfigData reloadedFromDisk = SsoConfig.parseJson(
                 Files.readString(file, StandardCharsets.UTF_8), file.toString());
-        assertTrue(reloadedFromDisk.getBoolean(SsoConfigSchema.RENDER_THREAD_SEPARATION));
         assertFalse(reloadedFromDisk.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
         assertEquals(60, reloadedFromDisk.getInt(SsoConfigSchema.SAVE_PROGRESS_FPS));
 
-        // 再修改一个 RESTART_REQUIRED 项，确认识别重启需求
         final SsoConfigData restartDraft = SsoConfig.fileSnapshot()
                 .with(SsoConfigSchema.LOADING_TEX_COMPRESS, true);
         final SsoConfig.SaveResult restartResult = SsoConfig.saveAndApply(restartDraft);
@@ -202,7 +127,7 @@ class SsoConfigTest {
     void explicitConfigFilePropertyAutoCreatesDefaultFileOnInit() throws Exception {
         final Path explicitFile = tempDir.resolve("nested/auto-created.json");
         assertFalse(Files.exists(explicitFile));
-        setProp(SsoConfig.CONFIG_FILE_PROPERTY, explicitFile.toString());
+        System.setProperty(SsoConfig.CONFIG_FILE_PROPERTY, explicitFile.toString());
 
         SsoConfig.resetForTests();
 

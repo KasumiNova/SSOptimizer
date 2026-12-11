@@ -9,8 +9,7 @@ import java.io.IOException;
 public final class NativePngDecoder {
     private static final Logger LOGGER = Logger.getLogger(NativePngDecoder.class);
 
-    private static final String DISABLE_PROPERTY = "ssoptimizer.disable.nativepngdecoder";
-    private static final int[]  ARGB_MASKS       = {
+    private static final int[]  ARGB_MASKS = {
             0x00FF0000,
             0x0000FF00,
             0x000000FF,
@@ -59,9 +58,6 @@ public final class NativePngDecoder {
     }
 
     public static boolean isAvailable() {
-        if (Boolean.getBoolean(DISABLE_PROPERTY)) {
-            return false;
-        }
         if (!NativeRuntime.loadModule("loading")) {
             return false;
         }

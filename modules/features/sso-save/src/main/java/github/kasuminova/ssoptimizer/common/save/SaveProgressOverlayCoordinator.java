@@ -25,10 +25,6 @@ public final class SaveProgressOverlayCoordinator {
     private static final int  MIN_TARGET_FPS = 30;
     private static final int  MAX_TARGET_FPS = 240;
 
-    public static final String DISABLE_SAVE_OVERLAY_PROPERTY = "ssoptimizer.disable.save.progress.overlay";
-
-    public static final String SAVE_OVERLAY_FPS_OVERRIDE_PROPERTY = "ssoptimizer.save.progress.fps";
-
     private static final long        PUMP_HINT_INTERVAL_MASK   = 0x7FL;
     private static final AtomicLong  UPDATE_SEQUENCE           = new AtomicLong();
     private static final AtomicLong  PUMP_HINT_COUNTER         = new AtomicLong();
@@ -65,10 +61,9 @@ public final class SaveProgressOverlayCoordinator {
                                         final long expectedBytes,
                                         final float phaseStart,
                                         final float phaseEnd) {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
+        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_PROGRESS_OVERLAY)) {
             return;
         }
-
         attachStreamDialog(progressDialog);
         active = true;
         completed = false;
@@ -91,9 +86,6 @@ public final class SaveProgressOverlayCoordinator {
     }
 
     public static void attachStreamDialog(final CampaignSaveProgressDialog progressDialog) {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
-            return;
-        }
         releaseStreamDialog();
         dialog = progressDialog;
         if (progressDialog != null) {
@@ -111,7 +103,7 @@ public final class SaveProgressOverlayCoordinator {
     }
 
     public static void onBytesWritten(final long bytesWritten) {
-        if (!active || Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
+        if (!active) {
             return;
         }
 
@@ -122,10 +114,8 @@ public final class SaveProgressOverlayCoordinator {
     public static void reportProgress(final CampaignSaveProgressDialog progressDialog,
                                       final String text,
                                       final float progressValue) {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
-            return;
-        }
-        if (!isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
+        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_PROGRESS_OVERLAY)
+                || !isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
             return;
         }
 
@@ -146,10 +136,8 @@ public final class SaveProgressOverlayCoordinator {
 
     public static void reportProgress(final CampaignSaveProgressDialog progressDialog,
                                       final float progressValue) {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
-            return;
-        }
-        if (!isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
+        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_PROGRESS_OVERLAY)
+                || !isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
             return;
         }
 
@@ -165,7 +153,7 @@ public final class SaveProgressOverlayCoordinator {
     }
 
     public static void hintMainThreadPump() {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY) || (!active && !completed)) {
+        if (!active && !completed) {
             return;
         }
 
@@ -185,10 +173,6 @@ public final class SaveProgressOverlayCoordinator {
     }
 
     public static void complete() {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
-            return;
-        }
-
         if (!active && !completed) {
             return;
         }
@@ -201,9 +185,6 @@ public final class SaveProgressOverlayCoordinator {
     }
 
     public static void maybePumpFrame() {
-        if (Boolean.getBoolean(DISABLE_SAVE_OVERLAY_PROPERTY)) {
-            return;
-        }
         if ((!active && !completed) || RENDER_GUARD.get()) {
             return;
         }

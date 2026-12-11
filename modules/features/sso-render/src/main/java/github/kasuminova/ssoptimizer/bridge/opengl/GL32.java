@@ -43,12 +43,10 @@ public final class GL32 extends GL32Gen {
                 BridgeSupport.syncOps().deleteSync(real);
             }
         }));
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                "FENCE_SIG", System.identityHashCode(fence), 0, 0, null);
         return handle;
     }
 
-    /** 主线程在 fence 放行后追加真实 glWaitSync；aux 原生线程在 sync 未附着时告警并跳过。 */
+    /** 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程在 sync 未附着时告警并跳过。 */
     public static void glWaitSync(GLSync sync, int flags, long timeout) {
         if (BridgeSupport.recordingContext().auxNative) {
             Object real = sync.realSync();
@@ -64,8 +62,6 @@ public final class GL32 extends GL32Gen {
             BridgeSupport.syncOps().waitSync(real, flags, timeout);
             return;
         }
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                "FENCE_WAIT", System.identityHashCode(sync.fence()), 0, 0, null);
         BridgeSupport.enqueue(new WaitFenceCommand(sync.fence(), () -> {
             Object real = sync.realSync();
             if (real != null) {

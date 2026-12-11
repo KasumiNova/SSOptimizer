@@ -23,46 +23,6 @@ public final class EngineRenderHelper {
     private EngineRenderHelper() {
     }
 
-    private static final boolean DEBUG_ENGINE_STYLE =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.debug.enginestyle", "false"));
-    private static final java.util.Set<Integer> DEBUG_LOGGED_TEXTURES =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static final java.util.Set<String> DEBUG_LOGGED_GLOW_TYPES =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    private static void debugLogGlowTexture(final com.fs.graphics.TextureObject texture, final boolean primary) {
-        if (!DEBUG_ENGINE_STYLE || texture == null) {
-            if (DEBUG_ENGINE_STYLE && texture == null && DEBUG_LOGGED_TEXTURES.add(-1)) {
-                org.apache.log4j.Logger.getLogger(EngineRenderHelper.class).warn(
-                        "[SSOptimizer] engine glow texture is NULL (primary=" + primary + ")");
-            }
-            return;
-        }
-        if (DEBUG_LOGGED_TEXTURES.add(System.identityHashCode(texture))) {
-            org.apache.log4j.Logger.getLogger(EngineRenderHelper.class).info(
-                    "[SSOptimizer] engine glow texture: primary=" + primary
-                            + " path=" + texture.getTexturePath()
-                            + " id=" + texture.getTextureId());
-        }
-    }
-
-    private static void debugLogGlowType(final Object glowType) {
-        if (glowType == null) {
-            if (DEBUG_LOGGED_GLOW_TYPES.add("null")) {
-                org.apache.log4j.Logger.getLogger(EngineRenderHelper.class).info(
-                        "[SSOptimizer] engine slot glowType=null");
-            }
-            return;
-        }
-        if (DEBUG_LOGGED_GLOW_TYPES.add(glowType.getClass().getName())) {
-            org.apache.log4j.Logger.getLogger(EngineRenderHelper.class).info(
-                    "[SSOptimizer] engine slot glowType class=" + glowType.getClass().getName()
-                            + " value=" + glowType
-                            + " constants=" + java.util.Arrays.toString(
-                                    glowType.getClass().getEnumConstants()));
-        }
-    }
-
     public static void renderEngines(Object engineObject, float alphaScale) {
         EngineBridge engine = (EngineBridge) engineObject;
         EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
@@ -183,14 +143,9 @@ public final class EngineRenderHelper {
         float innerLength = Math.min(innerWidth * 0.5f, stripLength * 0.25f);
         float texSpan = stripLength == 0.0f ? 0.0f : innerLength / stripLength;
 
-        if (DEBUG_ENGINE_STYLE) {
-            debugLogGlowType(slotAccessor.ssoptimizer$getGlowType());
-        }
         if (isPrimaryGlowType(slotAccessor.ssoptimizer$getGlowType())) {
-            debugLogGlowTexture(engine.ssoptimizer$getPrimaryGlowTexture(), true);
             engine.ssoptimizer$getPrimaryGlowTexture().bind();
         } else {
-            debugLogGlowTexture(engine.ssoptimizer$getSecondaryGlowTexture(), false);
             engine.ssoptimizer$getSecondaryGlowTexture().bind();
         }
 

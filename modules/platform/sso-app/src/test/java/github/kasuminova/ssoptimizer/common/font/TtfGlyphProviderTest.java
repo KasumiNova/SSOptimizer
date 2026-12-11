@@ -108,7 +108,7 @@ class TtfGlyphProviderTest {
     void setUp() throws Exception {
         queue = new StubRenderQueue();
         GL11.install(queue);
-        System.setProperty(EffectiveScreenScale.OVERRIDE_PROPERTY, "1.0");
+        EffectiveScreenScale.setOverrideForTesting(1.0f);
         Files.createFile(fontDir.resolve("Oxanium-Medium.ttf"));
         Files.createFile(fontDir.resolve("lte50549.ttf"));
     }
@@ -116,7 +116,7 @@ class TtfGlyphProviderTest {
     @AfterEach
     void tearDown() {
         GL11.uninstall();
-        System.clearProperty(EffectiveScreenScale.OVERRIDE_PROPERTY);
+        EffectiveScreenScale.clearOverrideForTesting();
     }
 
     private static BitmapGlyph glyph(final int id, final int width, final int height,

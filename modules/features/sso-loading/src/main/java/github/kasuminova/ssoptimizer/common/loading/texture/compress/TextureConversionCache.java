@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
 import com.github.luben.zstd.ZstdInputStream;
@@ -30,10 +32,7 @@ import java.util.stream.Stream;
  * 缓存以源内容哈希校验；loadMetadata 不解压像素，load 才分配 DirectBuffer。
  */
 public final class TextureConversionCache {
-    public static final String DISABLE_PROPERTY          = "ssoptimizer.disable.texturecache";
-    public static final String DIRECTORY_PROPERTY        = "ssoptimizer.texturecache.dir";
-    public static final String MEMORY_MAX_BYTES_PROPERTY = "ssoptimizer.texturecache.memory.maxbytes";
-    public static final String DISABLE_WARMUP_PROPERTY   = "ssoptimizer.disable.texturecache.warmup";
+    public static final String DIRECTORY_PROPERTY = "ssoptimizer.texturecache.dir";
 
     private static final Logger                        LOGGER                   = Logger.getLogger(TextureConversionCache.class);
     private static final String                        MAGIC                    = "SSOTEX";
@@ -42,7 +41,7 @@ public final class TextureConversionCache {
     private static final int                           INDEX_VERSION            = 1;
     private static final String                        FILE_EXTENSION           = ".ssotex.zst";
     private static final String                        INDEX_EXTENSION          = ".ssotexidx";
-    private static final long                          DEFAULT_MEMORY_MAX_BYTES = 64L << 20;
+    private static final long                          MEMORY_MAX_BYTES         = 64L << 20;
     private static final Map<String, Object>           LOCKS                    = new ConcurrentHashMap<>();
     private static final Object                        MEMORY_CACHE_LOCK        = new Object();
     private static final LinkedHashMap<String, byte[]> MEMORY_CACHE             = new LinkedHashMap<>(16, 0.75f, true);
@@ -56,7 +55,7 @@ public final class TextureConversionCache {
     }
 
     public static boolean isEnabled() {
-        return !Boolean.getBoolean(DISABLE_PROPERTY);
+        return SsoConfig.getBoolean(SsoConfigSchema.LOADING_TEX_CONVERSION_CACHE);
     }
 
     public static CachedTextureData load(final String sourceHash) {
@@ -236,9 +235,7 @@ public final class TextureConversionCache {
     }
 
     public static void warmupMemoryCache() {
-        if (!isEnabled()
-                || Boolean.getBoolean(DISABLE_WARMUP_PROPERTY)
-                || !WARMUP_STARTED.compareAndSet(false, true)) {
+        if (!isEnabled() || !WARMUP_STARTED.compareAndSet(false, true)) {
             return;
         }
 
@@ -385,7 +382,7 @@ public final class TextureConversionCache {
     }
 
     private static long maximumMemoryBytes() {
-        return Math.max(0L, Long.getLong(MEMORY_MAX_BYTES_PROPERTY, DEFAULT_MEMORY_MAX_BYTES));
+        return MEMORY_MAX_BYTES;
     }
 
     private static byte[] lookupCompressed(final String sourceHash) {

@@ -101,10 +101,8 @@ public final class RenderThreadRedirector {
     private RenderThreadRedirector() {
     }
 
-    /** 直接读取开关常量，避免变换 {@code RenderThreadMode} 自身时触发其类加载。 */
     public static byte[] redirect(final String internalClassName, final byte[] classBytes) {
-        if ("false".equalsIgnoreCase(System.getProperty(RenderThreadMode.ENABLE_PROPERTY, "true"))
-                || classBytes == null) {
+        if (!RenderThreadMode.isEnabled() || classBytes == null) {
             return classBytes;
         }
         if (internalClassName != null && isExcluded(internalClassName.replace('.', '/'))) {
@@ -128,8 +126,7 @@ public final class RenderThreadRedirector {
     }
 
     public static Map<String, byte[]> redirectAll(final Map<String, byte[]> bytecodes) {
-        if ("false".equalsIgnoreCase(System.getProperty(RenderThreadMode.ENABLE_PROPERTY, "true"))
-                || bytecodes == null || bytecodes.isEmpty()) {
+        if (!RenderThreadMode.isEnabled() || bytecodes == null || bytecodes.isEmpty()) {
             return bytecodes;
         }
         Map<String, byte[]> result = new LinkedHashMap<>(bytecodes.size());
@@ -146,7 +143,8 @@ public final class RenderThreadRedirector {
         return internalClassName.startsWith(LWJGL_PREFIX)
                 || internalClassName.startsWith(BRIDGE_PACKAGE)
                 || internalClassName.startsWith("github/kasuminova/ssoptimizer/bootstrap/")
-                || internalClassName.equals("github/kasuminova/ssoptimizer/asm/render/RenderThreadRedirector");
+                || internalClassName.startsWith("github/kasuminova/ssoptimizer/asm/")
+                || internalClassName.startsWith("github/kasuminova/ssoptimizer/common/render/asm/");
     }
 
     private static boolean containsRedirectableReference(final byte[] bytes) {

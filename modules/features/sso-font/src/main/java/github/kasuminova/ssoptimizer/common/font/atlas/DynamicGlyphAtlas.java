@@ -13,9 +13,6 @@ import java.util.Map;
 public final class DynamicGlyphAtlas {
     private static final Logger LOGGER = Logger.getLogger(DynamicGlyphAtlas.class);
 
-    public static final String PAGE_SIZE_PROPERTY  = "ssoptimizer.font.atlas.pageSize";
-    public static final String MAX_PAGES_PROPERTY  = "ssoptimizer.font.atlas.maxPages";
-
     private static final int DEFAULT_PAGE_SIZE = 2048;
     private static final int DEFAULT_MAX_PAGES = 32;
 
@@ -37,7 +34,7 @@ public final class DynamicGlyphAtlas {
     }
 
     public DynamicGlyphAtlas() {
-        this(configuredPageSize(), configuredMaxPages());
+        this(DEFAULT_PAGE_SIZE, DEFAULT_MAX_PAGES);
     }
 
     public DynamicGlyphAtlas(final int pageSize, final int maxPages) {
@@ -160,14 +157,6 @@ public final class DynamicGlyphAtlas {
     synchronized List<GlyphAtlasPage> pagesOfGroup(final String faceKey, final int sizeBucketMillis, final int strokeBucketMillis) {
         final Group group = groups.get(new GroupKey(faceKey, sizeBucketMillis, strokeBucketMillis));
         return group == null ? List.of() : List.copyOf(group.pages);
-    }
-
-    private static int configuredPageSize() {
-        return Integer.parseInt(System.getProperty(PAGE_SIZE_PROPERTY, String.valueOf(DEFAULT_PAGE_SIZE)));
-    }
-
-    private static int configuredMaxPages() {
-        return Integer.parseInt(System.getProperty(MAX_PAGES_PROPERTY, String.valueOf(DEFAULT_MAX_PAGES)));
     }
 
     private void evictLeastRecentlyUsedGroups(final GroupKey activeGroup) {

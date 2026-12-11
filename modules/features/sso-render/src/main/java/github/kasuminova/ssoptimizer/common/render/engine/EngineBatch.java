@@ -39,43 +39,12 @@ import java.util.List;
 public final class EngineBatch {
     private static final Logger LOGGER = Logger.getLogger(EngineBatch.class);
 
-    public static final String ENABLE_PROPERTY = "ssoptimizer.render.shipengine.enable";
-    public static final String MODE_PROPERTY   = "ssoptimizer.render.shipengine.mode";
-    public static final String STATS_PROPERTY  = "ssoptimizer.render.shipengine.stats";
-    public static final String QUEUE_PROPERTY  = "ssoptimizer.render.shipengine.queue";
-
-    private static final boolean DEBUG_ENGINE_STYLE =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.debug.enginestyle", "false"));
-    private static final java.util.Set<Object> DEBUG_LOGGED =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    private static void debugLogTexture(final String label, final TextureObject texture) {
-        if (!DEBUG_ENGINE_STYLE) {
-            return;
-        }
-        if (texture == null) {
-            if (DEBUG_LOGGED.add("null:" + label)) {
-                LOGGER.warn("[SSOptimizer] engine batch texture NULL: " + label);
-            }
-            return;
-        }
-        if (DEBUG_LOGGED.add(System.identityHashCode(texture))) {
-            LOGGER.info("[SSOptimizer] engine batch texture: " + label
-                    + " path=" + texture.getTexturePath()
-                    + " id=" + texture.getTextureId()
-                    + " deferred=" + texture.isDeferredLoadingEnabled());
-        }
-    }
-
     private static final EngineBatch INSTANCE = new EngineBatch();
 
     private static final int VERTEX_VBO_CAPACITY   = 512 * 1024;
     private static final int INDEX_VBO_CAPACITY    = 128 * 1024;
 
     private final boolean enabled;
-    private final boolean queueNativeEnabled;
-    private final boolean statsEnabled;
-    private final GlCapability.Mode requestedMode;
 
     private volatile GlCapability.Mode activeMode;
 
@@ -90,28 +59,14 @@ public final class EngineBatch {
     private int nativeIndexWriteOffset;
 
     private boolean buildingListLogged;
-    private volatile int displayListFallbacks;
-    private int  framesSinceStatsLog;
     private boolean firstBatchLogged;
 
     private EngineBatch() {
         boolean enable = ShipEngineRenderToggle.isEnabled();
         this.enabled = enable;
-        this.queueNativeEnabled = !"false".equalsIgnoreCase(
-                System.getProperty(QUEUE_PROPERTY, "true").trim());
-        if (enable && queueNativeEnabled && RenderThreadMode.isEnabled()) {
+        if (enable && RenderThreadMode.isEnabled()) {
             LOGGER.debug("[SSOptimizer] 渲染线程分离模式：引擎合批走渲染队列 native 命令通道");
         }
-        this.statsEnabled = Boolean.parseBoolean(System.getProperty(STATS_PROPERTY, "false"));
-
-        String rawMode = System.getProperty(MODE_PROPERTY, "vbo");
-        GlCapability.Mode parsed = GlCapability.parseConfiguredMode(rawMode);
-        if (parsed == null) {
-            LOGGER.warn(String.format(
-                    "[SSOptimizer] 无法识别的引擎合批模式 '%s'，使用默认 vbo", rawMode));
-            parsed = GlCapability.Mode.VBO_BATCH;
-        }
-        this.requestedMode = parsed;
     }
 
     public static EngineBatch getInstance() {
@@ -125,7 +80,6 @@ public final class EngineBatch {
         }
         if (GLListManager.buildingList) {
             // display list 编译窗口不能使用 VBO 或 native 命令，相关调用不可编译。
-            displayListFallbacks++;
             if (!buildingListLogged) {
                 buildingListLogged = true;
                 LOGGER.debug("[SSOptimizer] 检测到 display list 编译，引擎合批退回立即模式");
@@ -134,7 +88,7 @@ public final class EngineBatch {
             return;
         }
         if (RenderThreadMode.isEnabled()) {
-            if (queueNativeEnabled && GlDispatch.canSubmitOwnedDraw() && NativeRuntime.isQueueGlReady()) {
+            if (GlDispatch.canSubmitOwnedDraw() && NativeRuntime.isQueueGlReady()) {
                 renderQueuedNative((EngineBridge) engineObject, alphaScale);
             } else {
                 EngineRenderHelper.renderEngines(engineObject, alphaScale);
@@ -142,7 +96,7 @@ public final class EngineBatch {
             return;
         }
         if (activeMode == null) {
-            activeMode = GlCapability.detectBest(requestedMode);
+            activeMode = GlCapability.detectBest(GlCapability.Mode.VBO_BATCH);
         }
         GlCapability.Mode mode = activeMode;
         if (mode == GlCapability.Mode.IMMEDIATE) {
@@ -176,11 +130,10 @@ public final class EngineBatch {
     }
 
     void logBatchStats(GlCapability.Mode mode, CollectedBatch batch) {
-        boolean first = !firstBatchLogged && !batch.isEmpty();
-        boolean periodic = statsEnabled && ++framesSinceStatsLog >= 300;
-        if (!first && !periodic) {
+        if (firstBatchLogged || batch.isEmpty()) {
             return;
         }
+        firstBatchLogged = true;
         int stripCount = 0;
         for (StripGroup group : batch.strips) {
             stripCount += group.instances().size();
@@ -194,26 +147,16 @@ public final class EngineBatch {
             glowCount += group.instances().size();
         }
 
-        if (first) {
-            firstBatchLogged = true;
-            String sample = "无条带样本";
-            if (!batch.strips.isEmpty() && !batch.strips.get(0).instances().isEmpty()) {
-                StripInstance s = batch.strips.get(0).instances().get(0);
-                sample = String.format(
-                        "样本[pos=(%.1f,%.1f) len=%.2f halfW=%.2f alphaMid=%d tex=%d]",
-                        s.posX(), s.posY(), s.stripLength(), s.halfWidth(), s.alphaMid(), s.textureId());
-            }
-            LOGGER.debug(String.format(
-                    "[SSOptimizer] 引擎合批首批次：mode=%s strips=%d cores=%d glows=%d %s",
-                    mode, stripCount, coreCount, glowCount, sample));
+        String sample = "无条带样本";
+        if (!batch.strips.isEmpty() && !batch.strips.get(0).instances().isEmpty()) {
+            StripInstance s = batch.strips.get(0).instances().get(0);
+            sample = String.format(
+                    "样本[pos=(%.1f,%.1f) len=%.2f halfW=%.2f alphaMid=%d tex=%d]",
+                    s.posX(), s.posY(), s.stripLength(), s.halfWidth(), s.alphaMid(), s.textureId());
         }
-
-        if (periodic) {
-            framesSinceStatsLog = 0;
-            LOGGER.info(String.format(
-                    "[SSOptimizer] 引擎合批统计：mode=%s strips=%d cores=%d glows=%d displayList回退=%d",
-                    mode, stripCount, coreCount, glowCount, displayListFallbacks));
-        }
+        LOGGER.debug(String.format(
+                "[SSOptimizer] 引擎合批首批次：mode=%s strips=%d cores=%d glows=%d %s",
+                mode, stripCount, coreCount, glowCount, sample));
     }
 
     private EngineNativeRenderCommand captureInputs(EngineBridge engine, float alphaScale) {
@@ -231,11 +174,6 @@ public final class EngineBatch {
         TextureObject flame = engine.ssoptimizer$getFlameTexture();
         Sprite glowSprite = engine.ssoptimizer$getGlowSprite();
         TextureObject glowTexture = glowSprite == null ? null : glowSprite.getTexture();
-
-        debugLogTexture("primaryGlow", primaryGlow);
-        debugLogTexture("secondaryGlow", secondaryGlow);
-        debugLogTexture("flame", flame);
-        debugLogTexture("glowSpriteTex", glowTexture);
 
         FrameInput frame = new FrameInput(
                 alphaScale,

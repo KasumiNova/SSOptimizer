@@ -20,6 +20,7 @@ final class FlavorHost {
     private FlavorHost() {}
 
     static void initialize(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
+        System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
         NamedLoaderUrls.install(plan, loader);
         MOD_URLS.clear();
         for (Path path : plan.mods) MOD_URLS.add(path.toUri().toURL());

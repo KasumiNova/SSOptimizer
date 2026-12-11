@@ -37,31 +37,21 @@ class TextureCompressionEligibilityTest {
 
     @Test
     void bptcAvailablePrefersBc7ForEverything() {
-        System.setProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY, "");
-        try {
-            assertEquals(Format.BC7, select("graphics/backgrounds/nebula.png", 2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false));
-            assertEquals(Format.BC7, select(SHIP, 256, 256, AlphaKind.OPAQUE, Format.BC7, true, false));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.BINARY, Format.BC7, true, false));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.FULL, Format.BC7, true, false));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, null, Format.BC7, true, false));
-        } finally {
-            System.clearProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY);
-        }
+        assertEquals(Format.BC7, select("graphics/backgrounds/nebula.png", 2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 256, 256, AlphaKind.OPAQUE, Format.BC7, true, false, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.BINARY, Format.BC7, true, false, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.FULL, Format.BC7, true, false, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, null, Format.BC7, true, false, new String[0]));
     }
 
     @Test
-    void bc1ForOpaquePropertyOptsIntoBc1ForOpaqueLarge() {
-        System.setProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY, "");
-        try {
-            assertEquals(Format.BC1, select("graphics/backgrounds/nebula.png", 2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, true));
-            assertEquals(Format.BC1, select(SHIP, 256, 256, AlphaKind.OPAQUE, Format.BC7, true, true));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.BINARY, Format.BC7, true, true));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.FULL, Format.BC7, true, true));
-            assertEquals(Format.BC7, select(SHIP, 255, 255, AlphaKind.OPAQUE, Format.BC7, true, true));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.OPAQUE, Format.BC7, false, true));
-        } finally {
-            System.clearProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY);
-        }
+    void bc1ForOpaqueOptionOptsIntoBc1ForOpaqueLarge() {
+        assertEquals(Format.BC1, select("graphics/backgrounds/nebula.png", 2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, true, new String[0]));
+        assertEquals(Format.BC1, select(SHIP, 256, 256, AlphaKind.OPAQUE, Format.BC7, true, true, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.BINARY, Format.BC7, true, true, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.FULL, Format.BC7, true, true, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 255, 255, AlphaKind.OPAQUE, Format.BC7, true, true, new String[0]));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.OPAQUE, Format.BC7, false, true, new String[0]));
     }
 
     @Test
@@ -119,28 +109,31 @@ class TextureCompressionEligibilityTest {
         return TextureCompressionEligibility.selectFormat(path, width, height, alphaKind, preferred, s3tc, bc1ForOpaque);
     }
 
-    @Test
-    void excludePathsPropertyDisablesCompression() {
-        System.setProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY, "backgrounds, fx/");
-        try {
-            assertEquals(Format.NONE, select("graphics/backgrounds/nebula.png",
-                    2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false));
-            assertEquals(Format.NONE, select("graphics/BACKGROUNDS/Nebula.PNG",
-                    2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false));
-            assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.FULL, Format.BC7, true, false));
-        } finally {
-            System.clearProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY);
-        }
+    private static Format select(final String path,
+                                 final int width,
+                                 final int height,
+                                 final AlphaKind alphaKind,
+                                 final Format preferred,
+                                 final boolean s3tc,
+                                 final boolean bc1ForOpaque,
+                                 final String[] excludedPatterns) {
+        return TextureCompressionEligibility.selectFormat(
+                path, width, height, alphaKind, preferred, s3tc, bc1ForOpaque, excludedPatterns);
     }
 
     @Test
-    void emptyExcludePathsPropertyKeepsEverythingEligible() {
-        System.setProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY, "");
-        try {
-            assertEquals(Format.BC7, select("graphics/backgrounds/nebula.png",
-                    2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false));
-        } finally {
-            System.clearProperty(TextureCompressionEligibility.EXCLUDED_PATHS_PROPERTY);
-        }
+    void excludePathPatternsDisableCompression() {
+        final String[] excluded = TextureCompressionScheduler.splitPatterns("backgrounds, fx/");
+        assertEquals(Format.NONE, select("graphics/backgrounds/nebula.png",
+                2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false, excluded));
+        assertEquals(Format.NONE, select("graphics/BACKGROUNDS/Nebula.PNG",
+                2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false, excluded));
+        assertEquals(Format.BC7, select(SHIP, 512, 512, AlphaKind.FULL, Format.BC7, true, false, excluded));
+    }
+
+    @Test
+    void emptyExcludePathPatternsKeepEverythingEligible() {
+        assertEquals(Format.BC7, select("graphics/backgrounds/nebula.png",
+                2048, 2048, AlphaKind.OPAQUE, Format.BC7, true, false, new String[0]));
     }
 }

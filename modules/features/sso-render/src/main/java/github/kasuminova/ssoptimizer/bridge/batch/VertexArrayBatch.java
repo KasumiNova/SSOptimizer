@@ -21,10 +21,6 @@ public final class VertexArrayBatch implements VertexSink {
     static final int RETAINED_SHRINK_TARGET = 65536;
     static final int SHRINK_HYSTERESIS_REPLAYS = 16;
 
-    private static final boolean OP_PROBE = "command".equals(System.getProperty(
-            github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl.GL_ERROR_PROBE_PROPERTY, "off"));
-    private static final org.apache.log4j.Logger OP_PROBE_LOG = org.apache.log4j.Logger.getLogger(VertexArrayBatch.class);
-
     static final int FLAG_TEX   = 1;
     static final int FLAG_COLOR = 2;
     static final int FLAG_NORM  = 4;
@@ -791,17 +787,12 @@ public final class VertexArrayBatch implements VertexSink {
                                 arrayBufferUnboundForClient = true;
                             }
                             GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-                            probeOpError("enableClientState(VERTEX_ARRAY)");
                             vertexArrayOn = true;
                             GL11.glVertexPointer(3, 0, posBuf);
-                            probeOpError("glVertexPointer(3,0,pos)");
                             GL11.glTexCoordPointer(2, 0, texBuf);
-                            probeOpError("glTexCoordPointer(2,0,tex)");
                             GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, colorBuf);
-                            probeOpError("glColorPointer(4,UB,0,color)");
                             // LWJGL2 双参重载 glNormalPointer(int stride, FloatBuffer)：首参是 stride 而非 type（type 硬编码 GL_FLOAT）
                             GL11.glNormalPointer(0, normBuf);
-                            probeOpError("glNormalPointer(0,norm)");
                             pointersSet = true;
                         }
                         final int flags = opFlags[i];
@@ -936,10 +927,6 @@ public final class VertexArrayBatch implements VertexSink {
                     }
                     default -> throw new IllegalStateException("[SSOptimizer] 顶点数组批次损坏：未知操作种类 " + ops[base]);
                 }
-                if (OP_PROBE) {
-                    probeOpError(String.format("op=%d a=%d b=%d c=%d flags=%d",
-                            ops[base], ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i]));
-                }
             }
             spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.END_OF_BATCH);
             completed = true;
@@ -989,16 +976,6 @@ public final class VertexArrayBatch implements VertexSink {
 
     int spriteCount() {
         return spriteCount;
-    }
-
-    private static void probeOpError(final String site) {
-        if (!OP_PROBE) {
-            return;
-        }
-        final int err = GL11.glGetError();
-        if (err != org.lwjgl.opengl.GL11.GL_NO_ERROR) {
-            OP_PROBE_LOG.warn(String.format("[SSOptimizer] 逐操作探针：%s 之后 GL 错误 0x%08X", site, err));
-        }
     }
 
     private void syncCurrentValues() {

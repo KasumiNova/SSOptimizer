@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class FontPackCache {
-    public static final String DISABLE_PROPERTY   = "ssoptimizer.disable.fontcache";
     public static final String DIRECTORY_PROPERTY = "ssoptimizer.fontcache.dir";
 
     private static final String              MAGIC               = "SSOFONT";
@@ -28,10 +27,6 @@ public final class FontPackCache {
     private static final Map<String, Long>   LAST_WARNINGS       = new ConcurrentHashMap<>();
 
     private FontPackCache() {
-    }
-
-    public static boolean isEnabled() {
-        return !Boolean.getBoolean(DISABLE_PROPERTY);
     }
 
     public static String buildCacheKey(final OriginalGameFontOverrides.FontOverrideSpec spec,
@@ -72,7 +67,7 @@ public final class FontPackCache {
 
     public static TtfBmFontGenerator.GeneratedFontPack load(final String cacheKey,
                                                             final OriginalGameFontOverrides.FontOverrideSpec spec) throws IOException {
-        if (!isEnabled() || cacheKey == null || cacheKey.isBlank() || spec == null) {
+        if (cacheKey == null || cacheKey.isBlank() || spec == null) {
             return null;
         }
 
@@ -101,7 +96,7 @@ public final class FontPackCache {
     public static void store(final String cacheKey,
                              final OriginalGameFontOverrides.FontOverrideSpec spec,
                              final TtfBmFontGenerator.GeneratedFontPack pack) throws IOException {
-        if (!isEnabled() || cacheKey == null || cacheKey.isBlank() || spec == null || pack == null) {
+        if (cacheKey == null || cacheKey.isBlank() || spec == null || pack == null) {
             return;
         }
 

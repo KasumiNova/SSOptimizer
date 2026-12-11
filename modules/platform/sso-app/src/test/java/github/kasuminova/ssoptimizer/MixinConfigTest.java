@@ -3,19 +3,17 @@ package github.kasuminova.ssoptimizer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import github.kasuminova.ssoptimizer.common.render.engine.ShipEngineRenderToggle;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
-import github.kasuminova.ssoptimizer.mixin.CampaignMixinConfigPlugin;
-import github.kasuminova.ssoptimizer.mixin.CombatMixinConfigPlugin;
-import github.kasuminova.ssoptimizer.mixin.FontMixinConfigPlugin;
-import github.kasuminova.ssoptimizer.mixin.ImeMixinConfigPlugin;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.mixin.LoadingMixinConfigPlugin;
 import github.kasuminova.ssoptimizer.mixin.RenderMixinConfigPlugin;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -81,21 +79,13 @@ class MixinConfigTest {
         return MixinConfigTest.class.getClassLoader().getResource(className.replace('.', '/') + ".class") != null;
     }
 
-    private static void withProperty(final String key, final String value, final Runnable action) {
-        final String previous = System.getProperty(key);
+    private static void withConfig(final Path file, final String json, final Runnable action) throws IOException {
+        Files.writeString(file, json, StandardCharsets.UTF_8);
         try {
-            if (value == null) {
-                System.clearProperty(key);
-            } else {
-                System.setProperty(key, value);
-            }
+            SsoConfig.reloadFrom(file);
             action.run();
         } finally {
-            if (previous == null) {
-                System.clearProperty(key);
-            } else {
-                System.setProperty(key, previous);
-            }
+            SsoConfig.resetForTests();
         }
     }
 
@@ -125,41 +115,7 @@ class MixinConfigTest {
     }
 
     @Test
-    void disablePropertiesGateModuleMixins() {
-        final var campaign = new CampaignMixinConfigPlugin();
-        final String weaponCache = "github.kasuminova.ssoptimizer.mixin.campaign.HullVariantSpecWeaponRenderCacheMixin";
-        withProperty("ssoptimizer.disable.fleetviewrenderopt", null, () ->
-                assertTrue(campaign.shouldApplyMixin("target", weaponCache)));
-        withProperty("ssoptimizer.disable.fleetviewrenderopt", "true", () ->
-                assertFalse(campaign.shouldApplyMixin("target", weaponCache)));
-
-        final var font = new FontMixinConfigPlugin();
-        final String fontStream = "github.kasuminova.ssoptimizer.mixin.font.OriginalFontResourceStreamMixin";
-        withProperty("ssoptimizer.disable.originalfontstream", null, () ->
-                assertTrue(font.shouldApplyMixin("target", fontStream)));
-        withProperty("ssoptimizer.disable.originalfontstream", "true", () ->
-                assertFalse(font.shouldApplyMixin("target", fontStream)));
-
-        final var ime = new ImeMixinConfigPlugin();
-        final String imeMixin = "github.kasuminova.ssoptimizer.mixin.ime.TextFieldImplementationMixin";
-        withProperty("ssoptimizer.disable.textfieldimplime", null, () ->
-                assertTrue(ime.shouldApplyMixin("target", imeMixin)));
-        withProperty("ssoptimizer.disable.textfieldimplime", "true", () ->
-                assertFalse(ime.shouldApplyMixin("target", imeMixin)));
-
-        final var combat = new CombatMixinConfigPlugin();
-        final String aiMixin = "github.kasuminova.ssoptimizer.mixin.ai.CombatEngineAiParallelMixin";
-        final String unmodifyMixin = "github.kasuminova.ssoptimizer.mixin.combat.ShipEngineControllerUnmodifyMixin";
-        withProperty(CombatMixinConfigPlugin.AI_PARALLEL_DISABLE_PROPERTY, null, () ->
-                assertTrue(combat.shouldApplyMixin("target", aiMixin)));
-        withProperty(CombatMixinConfigPlugin.AI_PARALLEL_DISABLE_PROPERTY, "true", () ->
-                assertFalse(combat.shouldApplyMixin("target", aiMixin)));
-        withProperty("ssoptimizer.disable.shipengineunmodify", "true", () ->
-                assertFalse(combat.shouldApplyMixin("target", unmodifyMixin)));
-    }
-
-    @Test
-    void renderAndLoadingPluginsSelectBridgeOrDirectVariantByRenderThreadMode() {
+    void renderAndLoadingPluginsSelectBridgeOrDirectVariantByRenderThreadMode(@TempDir final Path tempDir) throws IOException {
         final var render = new RenderMixinConfigPlugin();
         final var loading = new LoadingMixinConfigPlugin();
         final String sprite = "github.kasuminova.ssoptimizer.mixin.render.SpriteMixin";
@@ -169,32 +125,38 @@ class MixinConfigTest {
         final String uploadDirect = "github.kasuminova.ssoptimizer.mixin.loading.TextureLoaderUploadDirectMixin";
         final String engineRender = "github.kasuminova.ssoptimizer.mixin.render.EngineRenderMixin";
 
-        withProperty(RenderThreadMode.ENABLE_PROPERTY, "true", () -> {
+        withConfig(tempDir.resolve("render-on.json"), """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "render.threadSeparation": true,
+                    "render.shipEngineBatch": true
+                  }
+                }
+                """, () -> {
             assertTrue(render.shouldApplyMixin("target", sprite));
             assertTrue(render.shouldApplyMixin("target", traversalBridge));
             assertFalse(render.shouldApplyMixin("target", traversalDirect));
             assertTrue(loading.shouldApplyMixin("target", uploadBridge));
             assertFalse(loading.shouldApplyMixin("target", uploadDirect));
+            assertTrue(render.shouldApplyMixin("target", engineRender));
         });
 
-        withProperty(RenderThreadMode.ENABLE_PROPERTY, "false", () -> {
+        withConfig(tempDir.resolve("render-off.json"), """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "render.threadSeparation": false,
+                    "render.shipEngineBatch": false
+                  }
+                }
+                """, () -> {
             assertFalse(render.shouldApplyMixin("target", sprite));
             assertFalse(render.shouldApplyMixin("target", traversalBridge));
             assertTrue(render.shouldApplyMixin("target", traversalDirect));
             assertFalse(loading.shouldApplyMixin("target", uploadBridge));
             assertTrue(loading.shouldApplyMixin("target", uploadDirect));
+            assertFalse(render.shouldApplyMixin("target", engineRender));
         });
-
-        withProperty("ssoptimizer.disable.textureloader", "true", () -> {
-            withProperty(RenderThreadMode.ENABLE_PROPERTY, "true", () ->
-                    assertFalse(loading.shouldApplyMixin("target", uploadBridge)));
-            withProperty(RenderThreadMode.ENABLE_PROPERTY, "false", () ->
-                    assertFalse(loading.shouldApplyMixin("target", uploadDirect)));
-        });
-
-        withProperty(ShipEngineRenderToggle.ENABLE_PROPERTY, "true", () ->
-                assertTrue(render.shouldApplyMixin("target", engineRender)));
-        withProperty(ShipEngineRenderToggle.ENABLE_PROPERTY, "false", () ->
-                assertFalse(render.shouldApplyMixin("target", engineRender)));
     }
 }

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 
 import java.util.Locale;
@@ -7,8 +9,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 public final class FontAtlasDiagnostics {
-    public static final String DEBUG_PROPERTY = "ssoptimizer.font.atlas.debug";
-
     private static final Logger     LOGGER                  = Logger.getLogger(FontAtlasDiagnostics.class);
     private static final long       LOG_INTERVAL_NANOS      = 5_000_000_000L;
 
@@ -25,7 +25,7 @@ public final class FontAtlasDiagnostics {
     }
 
     public static boolean isEnabled() {
-        return Boolean.getBoolean(DEBUG_PROPERTY);
+        return SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE) || LOGGER.isDebugEnabled();
     }
 
     public static void recordHit() {
@@ -92,6 +92,6 @@ public final class FontAtlasDiagnostics {
         if (!NEXT_LOG_NANOS.compareAndSet(scheduled, now + LOG_INTERVAL_NANOS)) {
             return;
         }
-        LOGGER.info(snapshotSummary());
+        LOGGER.debug(snapshotSummary());
     }
 }

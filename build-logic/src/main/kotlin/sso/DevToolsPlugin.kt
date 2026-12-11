@@ -164,6 +164,10 @@ class DevToolsPlugin : Plugin<Project> {
                 if (extraJvmRaw != null) {
                     assembledJvmArgs.addAll(splitCommandArgs(extraJvmRaw))
                 }
+                val hasConfigFile = assembledJvmArgs.any { it.trim().startsWith("-Dssoptimizer.config.file=") }
+                if (!hasConfigFile) {
+                    assembledJvmArgs.add("-Dssoptimizer.config.file=${File(workDir, "ssoptimizer.json").absolutePath}")
+                }
                 jvmArgs(assembledJvmArgs)
 
                 val extraGameRaw = project.providers.gradleProperty("ssoptimizer.runClient.gameArgs").orNull

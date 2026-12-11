@@ -1,12 +1,12 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import github.kasuminova.ssoptimizer.util.math.MathBits;
+import org.apache.log4j.Logger;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GLContext;
 
 public final class TextureDimensionSupport {
-    public static final String DISABLE_PROPERTY = "ssoptimizer.disable.npot";
-    public static final String FORCE_PROPERTY   = "ssoptimizer.force.npot";
+    private static final Logger LOGGER = Logger.getLogger(TextureDimensionSupport.class);
 
     private static final int UNKNOWN  = 0;
     private static final int ENABLED  = 1;
@@ -28,13 +28,6 @@ public final class TextureDimensionSupport {
     }
 
     static boolean useNpotTextures() {
-        if (Boolean.getBoolean(DISABLE_PROPERTY)) {
-            return false;
-        }
-        if (Boolean.getBoolean(FORCE_PROPERTY)) {
-            return true;
-        }
-
         final int cached = cachedSupport;
         if (cached != UNKNOWN) {
             return cached == ENABLED;
@@ -45,7 +38,8 @@ public final class TextureDimensionSupport {
             final boolean supported = capabilities.OpenGL20 || capabilities.GL_ARB_texture_non_power_of_two;
             cachedSupport = supported ? ENABLED : DISABLED;
             return supported;
-        } catch (Throwable ignored) {
+        } catch (Throwable e) {
+            LOGGER.debug("[SSOptimizer] 当前线程无 OpenGL 上下文，NPOT 纹理探测暂按不支持处理: " + e.getMessage());
             return false;
         }
     }

@@ -38,9 +38,6 @@ class JaninoScriptCompilerCoordinatorTest {
     void tearDown() {
         JaninoScriptCompilerCoordinator.resetJaninoAccessForTests();
         System.clearProperty(JaninoScriptCompilerCoordinator.CACHE_DIR_PROPERTY);
-        System.clearProperty(JaninoScriptCompilerCoordinator.DISABLE_CACHE_PROPERTY);
-        System.clearProperty(JaninoScriptCompilerCoordinator.DISABLE_PREWARM_PROPERTY);
-        System.clearProperty(JaninoScriptCompilerCoordinator.PARALLELISM_PROPERTY);
         JaninoScriptCompilerCoordinator.clearWarmupStateForTests();
     }
 
@@ -82,7 +79,6 @@ class JaninoScriptCompilerCoordinatorTest {
                 StandardCharsets.UTF_8);
 
         System.setProperty(JaninoScriptCompilerCoordinator.CACHE_DIR_PROPERTY, cacheDir.toString());
-        System.setProperty(JaninoScriptCompilerCoordinator.PARALLELISM_PROPERTY, "2");
 
         final ExposedJavaSourceClassLoader loader = new ExposedJavaSourceClassLoader(sourceRoot.toFile());
 

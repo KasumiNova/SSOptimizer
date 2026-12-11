@@ -10,8 +10,6 @@ import org.apache.log4j.Logger;
  * 相同 stripeKey 的任务按身份哈希分配到同一工作线程串行执行。
  */
 public final class SharedFrameWorkers {
-    public static final String THREADS_PROPERTY = "ssoptimizer.workers.threads";
-
     private static final Logger LOGGER = Logger.getLogger(SharedFrameWorkers.class);
 
     private static volatile FrameParallelExecutor instance;
@@ -44,28 +42,5 @@ public final class SharedFrameWorkers {
     static int resolveThreadCount(final int configured) {
         final int defaultCount = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
         return configured > 0 ? configured : defaultCount;
-    }
-
-    static int resolveThreadCount(final String raw) {
-        final int defaultCount = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
-        if (raw == null) {
-            return defaultCount;
-        }
-
-        final int parsed;
-        try {
-            parsed = Integer.parseInt(raw);
-        } catch (final NumberFormatException e) {
-            LOGGER.warn("[SSOptimizer] " + THREADS_PROPERTY + " 取值 \"" + raw
-                    + "\" 无法解析，按默认 " + defaultCount + " 处理", e);
-            return defaultCount;
-        }
-
-        if (parsed < 1) {
-            LOGGER.warn("[SSOptimizer] " + THREADS_PROPERTY + " 取值 " + parsed
-                    + " 非法（必须 ≥1），按默认 " + defaultCount + " 处理");
-            return defaultCount;
-        }
-        return parsed;
     }
 }

@@ -1,7 +1,13 @@
 package github.kasuminova.ssoptimizer.common.save;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -10,8 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SaveProgressOverlayCoordinatorTest {
     @AfterEach
     void resetCoordinator() {
-        System.clearProperty(SaveProgressOverlayCoordinator.DISABLE_SAVE_OVERLAY_PROPERTY);
-        System.clearProperty(SaveProgressOverlayCoordinator.SAVE_OVERLAY_FPS_OVERRIDE_PROPERTY);
+        SsoConfig.resetForTests();
         SaveProgressOverlayCoordinator.resetForTests();
     }
 
@@ -59,14 +64,23 @@ class SaveProgressOverlayCoordinatorTest {
     }
 
     @Test
-    void disabledOverlaySuppressesStatePublication() {
-        System.setProperty(SaveProgressOverlayCoordinator.DISABLE_SAVE_OVERLAY_PROPERTY, "true");
+    void disabledOverlaySuppressesStatePublication(@TempDir final Path tempDir) throws Exception {
+        final Path configFile = tempDir.resolve("overlay-off.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "save.progressOverlay": false
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
         SaveProgressOverlayCoordinator.beginStreamPhase(64L, 0.0f, 1.0f);
         SaveProgressOverlayCoordinator.reportProgress("保存中...", 50.0f);
 
         SaveProgressOverlayCoordinator.SaveProgressSnapshot snapshot = SaveProgressOverlayCoordinator.snapshot();
 
-        assertFalse(snapshot.visible(), "disabled overlay property should suppress all published state");
+        assertFalse(snapshot.visible(), "disabled overlay config should suppress all published state");
     }
 
     @Test

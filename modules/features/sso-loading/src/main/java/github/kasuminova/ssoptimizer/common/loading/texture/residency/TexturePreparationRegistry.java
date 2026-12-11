@@ -11,8 +11,6 @@ import java.util.concurrent.ExecutionException;
 public final class TexturePreparationRegistry {
     private static final Logger LOGGER = Logger.getLogger(TexturePreparationRegistry.class);
 
-    public static final String DISABLE_PROPERTY = "ssoptimizer.disable.texturepreparation";
-
     private static final ConcurrentMap<String, CompletableFuture<Prepared>> PENDING = new ConcurrentHashMap<>();
 
     private TexturePreparationRegistry() {
@@ -24,7 +22,7 @@ public final class TexturePreparationRegistry {
     }
 
     public static boolean isEnabled() {
-        return TextureConversionCache.isEnabled() && !Boolean.getBoolean(DISABLE_PROPERTY);
+        return TextureConversionCache.isEnabled();
     }
 
     public static void track(final String path) {

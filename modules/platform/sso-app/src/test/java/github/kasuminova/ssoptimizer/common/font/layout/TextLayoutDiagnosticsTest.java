@@ -1,16 +1,24 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextLayoutDiagnosticsTest {
+    @TempDir
+    Path tempDir;
+
     @AfterEach
     void tearDown() {
-        System.clearProperty(TextLayoutDiagnostics.ENABLE_PROPERTY);
-        System.clearProperty(TextLayoutDiagnostics.LOG_INTERVAL_PROPERTY);
+        SsoConfig.resetForTests();
         TextLayoutDiagnostics.resetForTests();
     }
 
@@ -22,9 +30,17 @@ class TextLayoutDiagnosticsTest {
     }
 
     @Test
-    void enabledDiagnosticsAggregateV2RenderStats() {
-        System.setProperty(TextLayoutDiagnostics.ENABLE_PROPERTY, "true");
-        System.setProperty(TextLayoutDiagnostics.LOG_INTERVAL_PROPERTY, "0");
+    void enabledDiagnosticsAggregateV2RenderStats() throws Exception {
+        final Path configFile = tempDir.resolve("verbose.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "log.verbose": true
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
 
         TextLayoutDiagnostics.recordV2Render(3, 42, 15.0f);
         TextLayoutDiagnostics.recordV2Render(1, 10, 15.0f);

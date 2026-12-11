@@ -19,8 +19,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public final class CampaignEngineGlowRenderHelper {
-    public static final float HIT_GLOW_LOD_MARGIN =
-            Float.parseFloat(System.getProperty("ssoptimizer.render.engineglow.lod.margin", "3000"));
+    public static final float HIT_GLOW_LOD_MARGIN = 3000.0f;
     private static final int MAX_VERTICES = 8192;
     private static final float HEAD_BACKOFF = 3.0f;
     private static final ThreadLocal<CampaignMeshBuffers> DIRECT = ThreadLocal.withInitial(CampaignMeshBuffers::new);

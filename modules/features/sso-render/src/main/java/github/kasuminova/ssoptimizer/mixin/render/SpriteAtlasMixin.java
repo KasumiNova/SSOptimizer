@@ -148,7 +148,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
                     target = "Lgithub/kasuminova/ssoptimizer/bridge/opengl/GL11;glTexCoord2f(FF)V"),
             remap = false, require = 0, expect = 0)
     private void ssoptimizer$texCoordWithAtlasOriginBridged(final float u, final float v) {
-        ssoptimizer$texCoordWithAtlasOrigin(u, v);
+        if (this.ssoptimizer$ensureAtlasRemapped("texCoordOriginFixup")) {
+            github.kasuminova.ssoptimizer.bridge.opengl.GL11.glTexCoord2f(u + this.texX, v + this.texY);
+        } else {
+            github.kasuminova.ssoptimizer.bridge.opengl.GL11.glTexCoord2f(u, v);
+        }
     }
 
     @Override

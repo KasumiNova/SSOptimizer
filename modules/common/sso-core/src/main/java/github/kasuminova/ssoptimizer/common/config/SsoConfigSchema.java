@@ -14,7 +14,6 @@ public final class SsoConfigSchema {
     // 渲染与性能
     public static final ConfigOption RENDER_THREAD_SEPARATION = ConfigOption.boolOption(
             "render.threadSeparation",
-            "ssoptimizer.renderthread.enable",
             ConfigCategory.RENDER,
             ConfigEffect.RESTART_REQUIRED,
             "渲染线程分离",
@@ -24,7 +23,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption RENDER_SPRITE_INSTANCED = ConfigOption.boolOption(
             "render.spriteInstanced",
-            "ssoptimizer.render.sprite.instanced",
             ConfigCategory.RENDER,
             ConfigEffect.RESTART_REQUIRED,
             "Sprite 实例化合批",
@@ -34,7 +32,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption RENDER_SHIP_ENGINE_BATCH = ConfigOption.boolOption(
             "render.shipEngineBatch",
-            "ssoptimizer.render.shipengine.enable",
             ConfigCategory.RENDER,
             ConfigEffect.RESTART_REQUIRED,
             "舰船引擎合批渲染",
@@ -44,7 +41,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption RENDER_SHIELD_OPT = ConfigOption.boolOption(
             "render.shieldOpt",
-            "ssoptimizer.render.shield.enable",
             ConfigCategory.RENDER,
             ConfigEffect.LIVE,
             "护盾渲染优化",
@@ -54,7 +50,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption RENDER_SHIP_MASK_TESS = ConfigOption.boolOption(
             "render.shipMaskTess",
-            "ssoptimizer.render.shipmasktess.enable",
             ConfigCategory.RENDER,
             ConfigEffect.RESTART_REQUIRED,
             "舰船遮罩三角化缓存",
@@ -64,7 +59,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption RENDER_WARROOM_TASKS = ConfigOption.boolOption(
             "render.warroomTasks",
-            "ssoptimizer.render.warroomtasks.enable",
             ConfigCategory.RENDER,
             ConfigEffect.RESTART_REQUIRED,
             "战术界面命令连线合批",
@@ -74,7 +68,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption RENDER_CONTRAIL_LOD = ConfigOption.boolOption(
             "render.contrailLod",
-            "ssoptimizer.render.contrail.lod",
             ConfigCategory.RENDER,
             ConfigEffect.LIVE,
             "星系尾迹视距分级",
@@ -82,9 +75,29 @@ public final class SsoConfigSchema {
             true
     );
 
+    public static final ConfigOption RENDER_CONTRAIL_MAX_POINTS = ConfigOption.intOption(
+            "render.contrailMaxPoints",
+            ConfigCategory.RENDER,
+            ConfigEffect.LIVE,
+            "星系尾迹最大点数",
+            "限制单条星系舰队尾迹保留的最大顶点数量，兼顾尾迹长度与绘制开销。",
+            256,
+            64,
+            1024,
+            32
+    );
+
+    public static final ConfigOption RENDER_COMBAT_CONTRAIL_PARALLEL = ConfigOption.boolOption(
+            "render.combatContrailParallel",
+            ConfigCategory.RENDER,
+            ConfigEffect.LIVE,
+            "战斗尾迹并行推进",
+            "在工作线程池中并行更新战斗场景中的大量尾迹段。",
+            true
+    );
+
     public static final ConfigOption RENDER_WEAPON_ATLAS = ConfigOption.boolOption(
             "render.weaponAtlas",
-            "ssoptimizer.atlas.shipweapon",
             ConfigCategory.RENDER,
             ConfigEffect.RESTART_REQUIRED,
             "舰船与武器纹理图集",
@@ -93,9 +106,8 @@ public final class SsoConfigSchema {
     );
 
     // 战役与战斗
-    public static final ConfigOption COMBAT_AI_PARALLEL = ConfigOption.invertedDisableOption(
+    public static final ConfigOption COMBAT_AI_PARALLEL = ConfigOption.boolOption(
             "combat.aiParallel",
-            "ssoptimizer.disable.aiparallel",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.RESTART_REQUIRED,
             "战斗 AI 并行计算",
@@ -105,7 +117,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption COMBAT_AUTOFIRE_BATCH = ConfigOption.boolOption(
             "combat.autofireBatch",
-            "ssoptimizer.autofire.batch",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.LIVE,
             "自动开火并行批处理",
@@ -115,7 +126,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption COMBAT_AUTOFIRE_MODE = ConfigOption.enumOption(
             "combat.autofireMode",
-            "ssoptimizer.autofire.batch.mode",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.LIVE,
             "自动开火并行范围",
@@ -126,7 +136,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption COMBAT_COLLISION_BVH = ConfigOption.boolOption(
             "combat.collisionBvh",
-            "ssoptimizer.collisionGridBvh",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.RESTART_REQUIRED,
             "碰撞网格 BVH 加速",
@@ -136,7 +145,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption CAMPAIGN_COMBAT_PAIRING = ConfigOption.boolOption(
             "campaign.combatPairing",
-            "ssoptimizer.campaign.combatPairing",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.LIVE,
             "战役交战配对格网剪枝",
@@ -146,7 +154,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption CAMPAIGN_TACTICAL_PREFILTER = ConfigOption.boolOption(
             "campaign.tacticalPrefilter",
-            "ssoptimizer.campaign.tacticalPrefilter",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.LIVE,
             "战役可见性距离预筛选",
@@ -154,9 +161,20 @@ public final class SsoConfigSchema {
             false
     );
 
+    public static final ConfigOption CAMPAIGN_MARKET_ADVANCE_INTERVAL = ConfigOption.intOption(
+            "campaign.marketAdvanceInterval",
+            ConfigCategory.CAMPAIGN_COMBAT,
+            ConfigEffect.LIVE,
+            "市场经济推进间隔",
+            "合并市场经济推进的帧间隔；1 为原版每帧推进，默认每 2 帧合并推进一次。",
+            2,
+            1,
+            8,
+            1
+    );
+
     public static final ConfigOption RUNTIME_WORKER_THREADS = ConfigOption.intOption(
             "runtime.workerThreads",
-            "ssoptimizer.workers.threads",
             ConfigCategory.CAMPAIGN_COMBAT,
             ConfigEffect.RESTART_REQUIRED,
             "帧内并行工作线程数",
@@ -170,7 +188,6 @@ public final class SsoConfigSchema {
     // 加载与显存
     public static final ConfigOption LOADING_TEX_COMPRESS = ConfigOption.boolOption(
             "loading.texCompress",
-            "ssoptimizer.texcompress.enable",
             ConfigCategory.LOADING,
             ConfigEffect.RESTART_REQUIRED,
             "BC 纹理显存压缩",
@@ -180,7 +197,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption LOADING_TEX_COMPRESS_FORMAT = ConfigOption.enumOption(
             "loading.texCompressFormat",
-            "ssoptimizer.texcompress.format",
             ConfigCategory.LOADING,
             ConfigEffect.RESTART_REQUIRED,
             "纹理压缩格式",
@@ -191,7 +207,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption LOADING_TEX_COMPRESS_QUALITY = ConfigOption.enumOption(
             "loading.texCompressQuality",
-            "ssoptimizer.texcompress.quality",
             ConfigCategory.LOADING,
             ConfigEffect.RESTART_REQUIRED,
             "纹理压缩质量",
@@ -200,9 +215,53 @@ public final class SsoConfigSchema {
             List.of("fast", "normal", "high")
     );
 
+    public static final ConfigOption LOADING_TEX_COMPRESS_BC1_OPAQUE = ConfigOption.boolOption(
+            "loading.texCompressBc1Opaque",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "不透明纹理优先 BC1 压缩",
+            "开启 BC 纹理压缩时对无透明通道贴图优先使用 BC1，进一步降低显存占用。",
+            false
+    );
+
+    public static final ConfigOption LOADING_LAZY_TEXTURE = ConfigOption.boolOption(
+            "loading.lazyTexture",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "纹理按需驻留与懒加载",
+            "推迟非关键贴图的显存上传时机，加快游戏启动并降低初始显存占用。",
+            true
+    );
+
+    public static final ConfigOption LOADING_TEX_CONVERSION_CACHE = ConfigOption.boolOption(
+            "loading.texConversionCache",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "纹理磁盘转换缓存",
+            "将解码后的贴图缓存至磁盘，显著缩短后续启动时的纹理加载时间。",
+            true
+    );
+
+    public static final ConfigOption LOADING_SCRIPT_CACHE = ConfigOption.boolOption(
+            "loading.scriptCache",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "脚本编译磁盘缓存",
+            "缓存 Janino 动态编译生成的模组脚本字节码，加快二次启动速度。",
+            true
+    );
+
+    public static final ConfigOption LOADING_PARALLEL_SOUND = ConfigOption.boolOption(
+            "loading.parallelSound",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "音频文件异步预加载",
+            "启动期后台并行读取音频流，缩短音效与音乐资源加载耗时。",
+            true
+    );
+
     public static final ConfigOption LOADING_SPEC_PREFETCH_MB = ConfigOption.intOption(
             "loading.specPrefetchMb",
-            "ssoptimizer.spec.prefetch.mb",
             ConfigCategory.LOADING,
             ConfigEffect.RESTART_REQUIRED,
             "资源预读内存上限 (MB)",
@@ -216,7 +275,6 @@ public final class SsoConfigSchema {
     // 字体与输入法
     public static final ConfigOption FONT_TTF_ENABLE = ConfigOption.boolOption(
             "font.ttfEnable",
-            "ssoptimizer.font.ttf.enable",
             ConfigCategory.FONT_IME,
             ConfigEffect.RESTART_REQUIRED,
             "TrueType 动态字体渲染",
@@ -224,9 +282,28 @@ public final class SsoConfigSchema {
             true
     );
 
-    public static final ConfigOption IME_ENABLE = ConfigOption.invertedDisableOption(
+    public static final ConfigOption FONT_RASTERIZER = ConfigOption.enumOption(
+            "font.rasterizer",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.RESTART_REQUIRED,
+            "字体光栅化后端",
+            "选择字形光栅化模式：auto 自动探测 FreeType 原生库，native 强制使用原生库。",
+            "auto",
+            List.of("auto", "native")
+    );
+
+    public static final ConfigOption FONT_HINTING = ConfigOption.enumOption(
+            "font.hinting",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.RESTART_REQUIRED,
+            "TTF 字体微调策略",
+            "控制 FreeType 字形微调方式：auto 自动，或显式指定 light / normal / mono / none。",
+            "auto",
+            List.of("auto", "light", "normal", "mono", "none")
+    );
+
+    public static final ConfigOption IME_ENABLE = ConfigOption.boolOption(
             "ime.enable",
-            "ssoptimizer.disable.ime",
             ConfigCategory.FONT_IME,
             ConfigEffect.RESTART_REQUIRED,
             "系统输入法支持",
@@ -234,10 +311,46 @@ public final class SsoConfigSchema {
             true
     );
 
+    public static final ConfigOption IME_BACKEND = ConfigOption.enumOption(
+            "ime.backend",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.RESTART_REQUIRED,
+            "输入法后端",
+            "选择系统输入法后端：auto 按系统自动识别，或显式指定 xim / imm / none。",
+            "auto",
+            List.of("auto", "xim", "imm", "none")
+    );
+
     // 存档优化
+    public static final ConfigOption SAVE_TERRAIN_ZSTD = ConfigOption.boolOption(
+            "save.terrainZstd",
+            ConfigCategory.SAVE,
+            ConfigEffect.LIVE,
+            "地形瓦片 Zstd 压缩",
+            "在 dev 环境下使用 Zstd 加速存档内星云与地形瓦片编解码（obf 模式自动使用原版格式）。",
+            true
+    );
+
+    public static final ConfigOption SAVE_QUEUED_XML_WRITER = ConfigOption.boolOption(
+            "save.queuedXmlWriter",
+            ConfigCategory.SAVE,
+            ConfigEffect.LIVE,
+            "存档 XML 异步写入",
+            "使用后台缓冲队列异步写出存档 XML 流，降低保存时的主线程等待。",
+            true
+    );
+
+    public static final ConfigOption SAVE_PROGRESS_OVERLAY = ConfigOption.boolOption(
+            "save.progressOverlay",
+            ConfigCategory.SAVE,
+            ConfigEffect.LIVE,
+            "轻量存读档进度条",
+            "在存读档期间使用低开销进度条更新机制，减少 UI 重绘阻塞。",
+            true
+    );
+
     public static final ConfigOption SAVE_PROGRESS_FPS = ConfigOption.intOption(
             "save.progressFps",
-            "ssoptimizer.save.progress.fps",
             ConfigCategory.SAVE,
             ConfigEffect.LIVE,
             "存档进度弹窗刷新帧率",
@@ -251,7 +364,6 @@ public final class SsoConfigSchema {
     // 诊断与日志
     public static final ConfigOption LOG_VERBOSE = ConfigOption.boolOption(
             "log.verbose",
-            "ssoptimizer.log.verbose",
             ConfigCategory.DIAGNOSTICS,
             ConfigEffect.LIVE,
             "详细调试日志",
@@ -261,7 +373,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption LOG_SPRITE_STATS = ConfigOption.boolOption(
             "log.spriteStats",
-            "ssoptimizer.render.sprite.stats",
             ConfigCategory.DIAGNOSTICS,
             ConfigEffect.LIVE,
             "Sprite 管线统计日志",
@@ -271,7 +382,6 @@ public final class SsoConfigSchema {
 
     public static final ConfigOption LOG_BIND_STATS = ConfigOption.boolOption(
             "log.bindStats",
-            "ssoptimizer.render.bindstats",
             ConfigCategory.DIAGNOSTICS,
             ConfigEffect.LIVE,
             "纹理绑定统计日志",
@@ -287,6 +397,8 @@ public final class SsoConfigSchema {
             RENDER_SHIP_MASK_TESS,
             RENDER_WARROOM_TASKS,
             RENDER_CONTRAIL_LOD,
+            RENDER_CONTRAIL_MAX_POINTS,
+            RENDER_COMBAT_CONTRAIL_PARALLEL,
             RENDER_WEAPON_ATLAS,
             COMBAT_AI_PARALLEL,
             COMBAT_AUTOFIRE_BATCH,
@@ -294,13 +406,25 @@ public final class SsoConfigSchema {
             COMBAT_COLLISION_BVH,
             CAMPAIGN_COMBAT_PAIRING,
             CAMPAIGN_TACTICAL_PREFILTER,
+            CAMPAIGN_MARKET_ADVANCE_INTERVAL,
             RUNTIME_WORKER_THREADS,
             LOADING_TEX_COMPRESS,
             LOADING_TEX_COMPRESS_FORMAT,
             LOADING_TEX_COMPRESS_QUALITY,
+            LOADING_TEX_COMPRESS_BC1_OPAQUE,
+            LOADING_LAZY_TEXTURE,
+            LOADING_TEX_CONVERSION_CACHE,
+            LOADING_SCRIPT_CACHE,
+            LOADING_PARALLEL_SOUND,
             LOADING_SPEC_PREFETCH_MB,
             FONT_TTF_ENABLE,
+            FONT_RASTERIZER,
+            FONT_HINTING,
             IME_ENABLE,
+            IME_BACKEND,
+            SAVE_TERRAIN_ZSTD,
+            SAVE_QUEUED_XML_WRITER,
+            SAVE_PROGRESS_OVERLAY,
             SAVE_PROGRESS_FPS,
             LOG_VERBOSE,
             LOG_SPRITE_STATS,

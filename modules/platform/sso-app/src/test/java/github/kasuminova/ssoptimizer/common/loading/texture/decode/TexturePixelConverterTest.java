@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
@@ -11,6 +12,7 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
@@ -29,10 +31,8 @@ class TexturePixelConverterTest {
 
     @AfterEach
     void tearDown() {
+        SsoConfig.resetForTests();
         System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        System.clearProperty(TextureConversionCache.DISABLE_PROPERTY);
-        System.clearProperty(TextureDimensionSupport.DISABLE_PROPERTY);
-        System.clearProperty(TextureDimensionSupport.FORCE_PROPERTY);
         TextureDimensionSupport.resetCachedSupport();
     }
 
@@ -90,22 +90,19 @@ class TexturePixelConverterTest {
     }
 
     @Test
-    void usesSourceDimensionsWhenNpotIsForced() {
-        System.setProperty(TextureDimensionSupport.FORCE_PROPERTY, "true");
-
-        BufferedImage image = new BufferedImage(513, 129, BufferedImage.TYPE_INT_ARGB);
-        image.setRGB(0, 0, new Color(1, 2, 3, 255).getRGB());
-
-        TexturePixelConversionResult result = TexturePixelConverter.convert(image);
-
-        assertEquals(513, result.textureWidth());
-        assertEquals(129, result.textureHeight());
-    }
-
-    @Test
     void canDisableTextureCacheForLiveReconversion() throws IOException {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.toString());
-        System.setProperty(TextureConversionCache.DISABLE_PROPERTY, "true");
+        final Path cacheDir = tempDir.resolve("cache");
+        final Path configFile = tempDir.resolve("cache-off.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "loading.texConversionCache": false
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
+        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, cacheDir.toString());
 
         BufferedImage source = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
         source.setRGB(0, 0, new Color(10, 20, 30, 255).getRGB());
@@ -129,7 +126,8 @@ class TexturePixelConverterTest {
 
         assertEquals(10, Byte.toUnsignedInt(first.buffer().get(0)));
         assertEquals(200, Byte.toUnsignedInt(second.buffer().get(0)));
-        assertFalse(containsCacheFile(tempDir), "Disabled cache should not write persistent files");
+        assertFalse(Files.exists(cacheDir) && containsCacheFile(cacheDir),
+                "Disabled cache should not write persistent files");
     }
 
     @Test

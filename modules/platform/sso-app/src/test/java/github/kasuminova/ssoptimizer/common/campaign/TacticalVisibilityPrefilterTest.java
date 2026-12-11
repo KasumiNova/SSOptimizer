@@ -11,15 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TacticalVisibilityPrefilterTest {
 
     @Test
-    void parseEnabledDefaultsAndFallback() {
-        assertFalse(TacticalVisibilityPrefilter.parseEnabled(null), "未设置时默认关闭");
-        assertTrue(TacticalVisibilityPrefilter.parseEnabled("true"));
-        assertTrue(TacticalVisibilityPrefilter.parseEnabled("TRUE"));
-        assertFalse(TacticalVisibilityPrefilter.parseEnabled("false"));
-        assertFalse(TacticalVisibilityPrefilter.parseEnabled("1"), "非法取值回退默认关闭");
-    }
-
-    @Test
     void boundaryAtExactMaxRangeIsNotFiltered() {
         final float sensorMax = 3000.0F;
         final float ext = 500.0F;

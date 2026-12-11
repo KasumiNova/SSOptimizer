@@ -10,10 +10,6 @@ plugins {
 
 val gameWorkspace = rootProject.extensions.getByType<GameWorkspaceExtension>()
 
-val shade = configurations.create("shade") {
-    isCanBeConsumed = false
-}
-
 val gameLibraries = configurations.named("gameLibraries")
 configurations.testCompileClasspath {
     extendsFrom(gameLibraries.get())
@@ -55,9 +51,6 @@ dependencies {
     implementation(libs.jctools.core)
     implementation(libs.zstd.jni)
     implementation(libs.async.profiler)
-    shade(libs.log4j12.api) {
-        isTransitive = false
-    }
 
     compileOnly(libs.rfb) {
         isTransitive = false
@@ -270,14 +263,18 @@ tasks.register<Jar>("standalonePayload") {
     destinationDirectory.set(layout.buildDirectory.dir("standalone"))
     archiveFileName.set("SSOptimizer-payload.jar")
     val utilArchive = project(":modules:common:sso-util").tasks.named<Jar>("jar").flatMap { it.archiveFile }
+    val projectRuntimeFiles = configurations.runtimeClasspath.map { config ->
+        config.incoming.artifactView {
+            componentFilter { it is ProjectComponentIdentifier }
+        }.files
+    }
     from(sourceSets.main.get().output)
-    from({
+    from(projectRuntimeFiles.map { files ->
         val excludedUtil = utilArchive.get().asFile
-        configurations.runtimeClasspath.get()
-            .filter { it.extension == "jar" && it != excludedUtil }
+        files.filter { it.extension == "jar" && it != excludedUtil }
             .map { zipTree(it) }
     })
-    dependsOn(configurations.runtimeClasspath)
+    dependsOn(projectRuntimeFiles, utilArchive)
     exclude(
         "module-info.class", "META-INF/versions/**",
         "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF"
@@ -292,16 +289,5 @@ tasks.named<Jar>("jar") {
     archiveBaseName.set("SSOptimizer")
     archiveVersion.set("")
     archiveClassifier.set("")
-
-    dependsOn(configurations.runtimeClasspath, shade)
-    from({
-        (configurations.runtimeClasspath.get().files + shade.resolve())
-            .filter { it.name.endsWith(".jar") }
-            .map { zipTree(it) }
-    })
-
-    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
-    // RFB 会将含 module-info 的 jar 按命名模块加载，且不解析 multi-release 变体，必须剔除这两类条目。
     exclude("module-info.class", "META-INF/versions/**")
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

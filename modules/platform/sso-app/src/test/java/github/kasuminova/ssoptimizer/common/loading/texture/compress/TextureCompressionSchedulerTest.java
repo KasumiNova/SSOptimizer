@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
@@ -31,11 +33,9 @@ class TextureCompressionSchedulerTest {
     @AfterEach
     void tearDown() {
         TextureCompressionScheduler.resetForTests();
+        SsoConfig.resetForTests();
         System.clearProperty(CompressedTextureCache.DIRECTORY_PROPERTY);
         System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        System.clearProperty(TextureCompressionScheduler.QUALITY_PROPERTY);
-        System.clearProperty(TextureCompressionScheduler.HIGH_QUALITY_PATHS_PROPERTY);
-        System.clearProperty(TextureCompressionScheduler.DEFERRED_PREPASS_PROPERTY);
         TextureConversionCache.clearMemoryCache();
     }
 
@@ -121,46 +121,48 @@ class TextureCompressionSchedulerTest {
     }
 
     @Test
-    void deferredPrepassSwitchDisablesSubmission() {
-        System.setProperty(TextureCompressionScheduler.DEFERRED_PREPASS_PROPERTY, "false");
-        try {
-            assertFalse(TextureCompressionScheduler.submitDeferredPrepass(
-                    "graphics/ships/kite.png", "hash-off", 64, 64, true, Format.BC7, false),
-                    "deferredPrepass=false 时不得入队");
-            assertEquals(0L, TextureCompressionScheduler.submittedCount());
-        } finally {
-            System.clearProperty(TextureCompressionScheduler.DEFERRED_PREPASS_PROPERTY);
-        }
-    }
-
-    @Test
-    void parsesQualityProperty() {
+    void parsesQualityConfigValues() throws IOException {
         assertEquals(NativeTextureCompressor.QUALITY_FAST, TextureCompressionScheduler.parseQuality("fast"));
         assertEquals(NativeTextureCompressor.QUALITY_NORMAL, TextureCompressionScheduler.parseQuality("normal"));
         assertEquals(NativeTextureCompressor.QUALITY_HIGH, TextureCompressionScheduler.parseQuality("high"));
         assertEquals(NativeTextureCompressor.QUALITY_NORMAL, TextureCompressionScheduler.parseQuality(null));
         assertEquals(NativeTextureCompressor.QUALITY_NORMAL, TextureCompressionScheduler.parseQuality("garbage"));
 
-        System.setProperty(TextureCompressionScheduler.QUALITY_PROPERTY, "high");
+        final Path configFile = tempDir.resolve("quality-high.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "loading.texCompressQuality": "high"
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
         assertEquals(NativeTextureCompressor.QUALITY_HIGH, TextureCompressionScheduler.currentQuality());
     }
 
     @Test
     void resolveQualityForcesHighForConfiguredPatterns() {
-        System.setProperty(TextureCompressionScheduler.HIGH_QUALITY_PATHS_PROPERTY,
+        final String[] patterns = TextureCompressionScheduler.splitPatterns(
                 "background,starscape,nebula,illustration,/fx/");
         assertEquals(NativeTextureCompressor.QUALITY_HIGH,
-                TextureCompressionScheduler.resolveQuality("graphics/backgrounds/nebula01.jpg"));
+                TextureCompressionScheduler.resolveQuality("graphics/backgrounds/nebula01.jpg",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_HIGH,
-                TextureCompressionScheduler.resolveQuality("graphics/illustrations/rat_genesis.jpg"));
+                TextureCompressionScheduler.resolveQuality("graphics/illustrations/rat_genesis.jpg",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_HIGH,
-                TextureCompressionScheduler.resolveQuality("graphics/starscape/bg.png"));
+                TextureCompressionScheduler.resolveQuality("graphics/starscape/bg.png",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_HIGH,
-                TextureCompressionScheduler.resolveQuality("graphics/aEP_Background/x.png"));
+                TextureCompressionScheduler.resolveQuality("graphics/aEP_Background/x.png",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_NORMAL,
-                TextureCompressionScheduler.resolveQuality("graphics/ships/kite.png"));
+                TextureCompressionScheduler.resolveQuality("graphics/ships/kite.png",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_NORMAL,
-                TextureCompressionScheduler.resolveQuality("graphics/sfx/explosion.png"));
+                TextureCompressionScheduler.resolveQuality("graphics/sfx/explosion.png",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
     }
 
     @Test
@@ -171,21 +173,24 @@ class TextureCompressionSchedulerTest {
 
     @Test
     void resolveQualityPrefersPathTierOverGlobalQuality() {
-        System.setProperty(TextureCompressionScheduler.QUALITY_PROPERTY, "fast");
-        System.setProperty(TextureCompressionScheduler.HIGH_QUALITY_PATHS_PROPERTY, "background");
+        final String[] patterns = TextureCompressionScheduler.splitPatterns("background");
         assertEquals(NativeTextureCompressor.QUALITY_FAST,
-                TextureCompressionScheduler.resolveQuality("graphics/ships/kite.png"));
+                TextureCompressionScheduler.resolveQuality("graphics/ships/kite.png",
+                        NativeTextureCompressor.QUALITY_FAST, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_HIGH,
-                TextureCompressionScheduler.resolveQuality("graphics/backgrounds/nebula01.jpg"));
+                TextureCompressionScheduler.resolveQuality("graphics/backgrounds/nebula01.jpg",
+                        NativeTextureCompressor.QUALITY_FAST, patterns));
     }
 
     @Test
     void highQualityPathPatternsAreConfigurable() {
-        System.setProperty(TextureCompressionScheduler.HIGH_QUALITY_PATHS_PROPERTY, "precious/");
+        final String[] patterns = TextureCompressionScheduler.splitPatterns("precious/");
         assertEquals(NativeTextureCompressor.QUALITY_HIGH,
-                TextureCompressionScheduler.resolveQuality("graphics/precious/x.png"));
+                TextureCompressionScheduler.resolveQuality("graphics/precious/x.png",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
         assertEquals(NativeTextureCompressor.QUALITY_NORMAL,
-                TextureCompressionScheduler.resolveQuality("graphics/backgrounds/nebula01.jpg"));
+                TextureCompressionScheduler.resolveQuality("graphics/backgrounds/nebula01.jpg",
+                        NativeTextureCompressor.QUALITY_NORMAL, patterns));
     }
 
     @Test

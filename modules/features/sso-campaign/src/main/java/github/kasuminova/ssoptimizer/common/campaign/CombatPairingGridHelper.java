@@ -2,7 +2,6 @@ package github.kasuminova.ssoptimizer.common.campaign;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import org.apache.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,11 +14,6 @@ import java.util.Map;
  * 枚举顺序保持原索引升序，回调后必须回查双方战斗状态；仅限战役主线程调用。
  */
 public final class CombatPairingGridHelper {
-    public static final String ENABLED_PROPERTY = "ssoptimizer.campaign.combatPairing";
-    public static final boolean DEFAULT_ENABLED = true;
-
-    private static final Logger LOGGER = Logger.getLogger(CombatPairingGridHelper.class);
-
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.CAMPAIGN_COMBAT_PAIRING);
 
     static {
@@ -31,21 +25,6 @@ public final class CombatPairingGridHelper {
 
     public static boolean isEnabled() {
         return enabled;
-    }
-
-    public static boolean parseEnabled(final String raw) {
-        if (raw == null) {
-            return DEFAULT_ENABLED;
-        }
-        if ("true".equalsIgnoreCase(raw)) {
-            return true;
-        }
-        if ("false".equalsIgnoreCase(raw)) {
-            return false;
-        }
-        LOGGER.warn("[SSOptimizer] " + ENABLED_PROPERTY + " 取值 \"" + raw
-                + "\" 无法识别（仅支持 true/false），按默认 " + DEFAULT_ENABLED + " 处理");
-        return DEFAULT_ENABLED;
     }
 
     public interface PairExaminer {

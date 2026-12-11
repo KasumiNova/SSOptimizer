@@ -21,7 +21,6 @@ final class FloatingGlyphAtlas {
     private static final Logger LOG = Logger.getLogger(FloatingGlyphAtlas.class);
     private static final int SIZE = 1024, MAX_PAGES = 4, MAX_READY = 8192, MAX_JOBS = 48;
     private static final int MAX_DEMAND = 2048;
-    private static final boolean DIAGNOSTICS = Boolean.getBoolean("ssoptimizer.font.floating.stats");
     private static final class Holder { static final FloatingGlyphAtlas ATLAS = new FloatingGlyphAtlas(); }
     static FloatingGlyphAtlas shared() { return Holder.ATLAS; }
 
@@ -53,7 +52,6 @@ final class FloatingGlyphAtlas {
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(MAX_JOBS), Thread.ofVirtual().name("SSOptimizer-FloatingGlyph").factory());
     private int epoch, entries;
-    private long exact, adjacent, cold, original, queued, uploaded, rejected, lastLog;
 
     private FloatingGlyphAtlas() {
         GlDispatch.registerContextRecreatedListener(this::invalidate);
@@ -73,22 +71,13 @@ final class FloatingGlyphAtlas {
     synchronized Choice lookup(Shape shape, int bucket, GlyphMetrics base) {
         var sizes = ready.get(shape);
         var best = sizes == null ? null : FloatingGlyphDemand.nearest(sizes, bucket);
-        Choice selected;
         if (best != null && best.getKey() == bucket) {
-            exact++;
-            selected = best.getValue();
-        } else if (request(new Key(shape, bucket), base, best == null) == FloatingGlyphDemand.Action.ORIGINAL) {
-            original++;
-            selected = ORIGINAL;
-        } else {
-            if (best == null) cold++; else adjacent++;
-            selected = best == null ? COLD : best.getValue();
+            return best.getValue();
         }
-        if (DIAGNOSTICS && ((cold + exact + adjacent + original) & 255) == 0 && System.nanoTime() - lastLog > 5_000_000_000L) {
-            lastLog = System.nanoTime();
-            LOG.info(summary());
+        if (request(new Key(shape, bucket), base, best == null) == FloatingGlyphDemand.Action.ORIGINAL) {
+            return ORIGINAL;
         }
-        return selected;
+        return best == null ? COLD : best.getValue();
     }
 
     synchronized void prewarm(Shape shape, int bucket, GlyphMetrics base) {
@@ -103,10 +92,8 @@ final class FloatingGlyphAtlas {
         Ticket ticket = new Ticket(key, base, epoch);
         try {
             worker.execute(() -> rasterize(ticket));
-            queued++;
         } catch (RejectedExecutionException ex) {
             pending.remove(key);
-            rejected++;
             return FloatingGlyphDemand.Action.WAIT;
         }
         return action;
@@ -178,7 +165,6 @@ final class FloatingGlyphAtlas {
                 ready.computeIfAbsent(key.shape(), k -> new TreeMap<>()).put(key.bucket(), new Choice(glyph,false));
                 entries++;
                 if (entries == MAX_READY) demand.filled();
-                uploaded++;
             }
             failed = false;
         } catch (RuntimeException ex) {
@@ -191,18 +177,12 @@ final class FloatingGlyphAtlas {
     private synchronized void finish(Ticket job, boolean failed) {
         if (job.epoch() == epoch) {
             pending.remove(job.key());
-            if (failed) { rejected++; demand.failed(job.key()); }
+            if (failed) demand.failed(job.key());
         }
     }
 
     static GlyphMetrics geometry(GlyphMetrics base, float stroke, float u, float v, float uw, float vh, int texture) {
         return new GlyphMetrics(base.xOffset() - stroke, base.xAdvance() + stroke, base.bearingY() - stroke,
                 base.width() + 2 * stroke, base.height() + 2 * stroke, u, v, uw, vh, texture);
-    }
-
-    synchronized String summary() {
-        return "[SSOptimizer] Floating glyphs: exact=" + exact + " nearest=" + adjacent + " cold=" + cold
-                + " original=" + original + " queued=" + queued + " uploaded=" + uploaded + " rejected=" + rejected
-                + " pending=" + pending.size() + " entries=" + entries + " pages=" + pages.size() + " full=" + demand.full();
     }
 }

@@ -28,10 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 提交时复制像素，源缓冲在提交后即可复用。
  */
 public final class TextureCompressionScheduler {
-    static final String QUALITY_PROPERTY = "ssoptimizer.texcompress.quality";
-    static final String HIGH_QUALITY_PATHS_PROPERTY = "ssoptimizer.texcompress.highQualityPaths";
-    static final String DEFAULT_HIGH_QUALITY_PATHS = "";
-    static final String DEFERRED_PREPASS_PROPERTY = "ssoptimizer.texcompress.deferredPrepass";
+    private static final String[] EMPTY_PATTERNS = new String[0];
 
     private static final String THREAD_NAME = "SSOptimizer-TexCompress";
 
@@ -166,7 +163,7 @@ public final class TextureCompressionScheduler {
     }
 
     public static boolean isDeferredPrepassEnabled() {
-        return !"false".equalsIgnoreCase(System.getProperty(DEFERRED_PREPASS_PROPERTY, "true"));
+        return true;
     }
 
     public static int currentQuality() {
@@ -174,14 +171,20 @@ public final class TextureCompressionScheduler {
     }
 
     public static int resolveQuality(final String resourcePath) {
-        if (pathMatchesAny(resourcePath, highQualityPathPatterns())) {
+        return resolveQuality(resourcePath, currentQuality(), highQualityPathPatterns());
+    }
+
+    static int resolveQuality(final String resourcePath,
+                              final int defaultQuality,
+                              final String[] highQualityPatterns) {
+        if (pathMatchesAny(resourcePath, highQualityPatterns)) {
             return NativeTextureCompressor.QUALITY_HIGH;
         }
-        return currentQuality();
+        return defaultQuality;
     }
 
     static String[] highQualityPathPatterns() {
-        return splitPatterns(System.getProperty(HIGH_QUALITY_PATHS_PROPERTY, DEFAULT_HIGH_QUALITY_PATHS));
+        return EMPTY_PATTERNS;
     }
 
     static String[] splitPatterns(final String value) {

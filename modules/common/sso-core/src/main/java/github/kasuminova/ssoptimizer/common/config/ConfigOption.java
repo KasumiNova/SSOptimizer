@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * 强类型配置项定义，描述 JSON 键、对应 JVM 系统属性、值类型、取值范围与生效时机。
+ * 强类型配置项定义，描述 JSON 键、值类型、取值范围与生效时机。
  * 实例不可变，可安全在多线程间共享。
  */
 public final class ConfigOption {
@@ -17,8 +17,6 @@ public final class ConfigOption {
     }
 
     private final String key;
-    private final String propertyKey;
-    private final boolean invertProperty;
     private final ConfigCategory category;
     private final ConfigEffect effect;
     private final String title;
@@ -31,8 +29,6 @@ public final class ConfigOption {
     private final List<String> enumValues;
 
     private ConfigOption(final String key,
-                         final String propertyKey,
-                         final boolean invertProperty,
                          final ConfigCategory category,
                          final ConfigEffect effect,
                          final String title,
@@ -46,15 +42,10 @@ public final class ConfigOption {
         if (key == null || key.isBlank()) {
             throw new IllegalArgumentException("配置项 key 不能为空");
         }
-        if (propertyKey == null || propertyKey.isBlank()) {
-            throw new IllegalArgumentException("配置项 propertyKey 不能为空: " + key);
-        }
         if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("配置项 title 不能为空: " + key);
         }
         this.key = key;
-        this.propertyKey = propertyKey;
-        this.invertProperty = invertProperty;
         this.category = Objects.requireNonNull(category, "category");
         this.effect = Objects.requireNonNull(effect, "effect");
         this.title = title;
@@ -68,31 +59,17 @@ public final class ConfigOption {
     }
 
     public static ConfigOption boolOption(final String key,
-                                          final String propertyKey,
                                           final ConfigCategory category,
                                           final ConfigEffect effect,
                                           final String title,
                                           final String description,
                                           final boolean defaultValue) {
         return new ConfigOption(
-                key, propertyKey, false, category, effect, title, description,
-                ValueType.BOOLEAN, defaultValue, 0, 1, 1, List.of());
-    }
-
-    public static ConfigOption invertedDisableOption(final String key,
-                                                     final String disablePropertyKey,
-                                                     final ConfigCategory category,
-                                                     final ConfigEffect effect,
-                                                     final String title,
-                                                     final String description,
-                                                     final boolean defaultValue) {
-        return new ConfigOption(
-                key, disablePropertyKey, true, category, effect, title, description,
+                key, category, effect, title, description,
                 ValueType.BOOLEAN, defaultValue, 0, 1, 1, List.of());
     }
 
     public static ConfigOption enumOption(final String key,
-                                          final String propertyKey,
                                           final ConfigCategory category,
                                           final ConfigEffect effect,
                                           final String title,
@@ -119,12 +96,11 @@ public final class ConfigOption {
             throw new IllegalArgumentException("枚举默认值不在候选列表中: " + key + " -> " + defaultValue);
         }
         return new ConfigOption(
-                key, propertyKey, false, category, effect, title, description,
+                key, category, effect, title, description,
                 ValueType.ENUM, normalizedDefault, 0, 0, 0, normalized);
     }
 
     public static ConfigOption intOption(final String key,
-                                         final String propertyKey,
                                          final ConfigCategory category,
                                          final ConfigEffect effect,
                                          final String title,
@@ -143,20 +119,12 @@ public final class ConfigOption {
             throw new IllegalArgumentException("整数配置项默认值越界: " + key + " default=" + defaultValue);
         }
         return new ConfigOption(
-                key, propertyKey, false, category, effect, title, description,
+                key, category, effect, title, description,
                 ValueType.INT, defaultValue, minValue, maxValue, step, List.of());
     }
 
     public String key() {
         return key;
-    }
-
-    public String propertyKey() {
-        return propertyKey;
-    }
-
-    public boolean invertProperty() {
-        return invertProperty;
     }
 
     public ConfigCategory category() {

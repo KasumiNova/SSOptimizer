@@ -1,6 +1,8 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirector;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoDirectoryResourceFinderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceClassLoaderAccessor;
@@ -48,11 +50,7 @@ import java.util.stream.Stream;
  * 缓存以各顶层类自身源码 SHA-256 校验；批量编译结果不得共用请求类哈希，渲染分离模式使用独立缓存目录。
  */
 public final class JaninoScriptCompilerCoordinator {
-    public static final String CACHE_DIR_PROPERTY       = "ssoptimizer.scriptcache.dir";
-    public static final String DISABLE_CACHE_PROPERTY   = "ssoptimizer.disable.scriptcache";
-    public static final String DISABLE_PREWARM_PROPERTY = "ssoptimizer.disable.scriptprewarm";
-    public static final String PARALLELISM_PROPERTY     = "ssoptimizer.scriptcompile.parallelism";
-    public static final String DEBUG_PROPERTY           = "ssoptimizer.debug.scriptcache";
+    public static final String CACHE_DIR_PROPERTY = "ssoptimizer.scriptcache.dir";
 
     private static final Logger LOGGER = Logger.getLogger(JaninoScriptCompilerCoordinator.class);
 
@@ -81,7 +79,8 @@ public final class JaninoScriptCompilerCoordinator {
 
     public static Map<String, byte[]> tryLoadCachedBytecodes(final JavaSourceClassLoader loader,
                                                              final String className) {
-        if (loader == null || className == null || className.isBlank() || Boolean.getBoolean(DISABLE_CACHE_PROPERTY)) {
+        if (loader == null || className == null || className.isBlank()
+                || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_CACHE)) {
             return null;
         }
 
@@ -112,8 +111,8 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     private static void debugLog(final String className, final String verdict) {
-        if (Boolean.getBoolean(DEBUG_PROPERTY)) {
-            LOGGER.info("[SSOptimizer][ScriptCache] " + className + ": " + verdict);
+        if (LOGGER.isDebugEnabled()) {
+            LOGGER.debug("[SSOptimizer][ScriptCache] " + className + ": " + verdict);
         }
     }
 
@@ -125,7 +124,7 @@ public final class JaninoScriptCompilerCoordinator {
                 || className.isBlank()
                 || bytecodes == null
                 || bytecodes.isEmpty()
-                || Boolean.getBoolean(DISABLE_CACHE_PROPERTY)) {
+                || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_CACHE)) {
             return;
         }
 
@@ -138,7 +137,7 @@ public final class JaninoScriptCompilerCoordinator {
 
     public static void warmup(final JavaSourceClassLoader loader,
                               final String requestedClassName) {
-        if (loader == null || Boolean.getBoolean(DISABLE_PREWARM_PROPERTY)) {
+        if (loader == null || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_CACHE)) {
             return;
         }
 
@@ -448,9 +447,7 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     private static int configuredParallelism() {
-        final int configured = Integer.getInteger(PARALLELISM_PROPERTY,
-                Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
-        return Math.max(1, configured);
+        return Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
     }
 
     private static WarmupState warmupState(final JavaSourceClassLoader loader) {

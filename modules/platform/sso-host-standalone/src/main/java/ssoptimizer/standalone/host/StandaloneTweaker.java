@@ -41,8 +41,19 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
             loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);
             loader.addClassLoaderExclusion("org.apache.log4j.");
+            loader.addClassLoaderExclusion("com.google.gson.");
+            loader.addClassLoaderExclusion("it.unimi.dsi.fastutil.");
+            loader.addClassLoaderExclusion("org.jctools.");
+            loader.addClassLoaderExclusion("com.github.luben.zstd.");
+            loader.addClassLoaderExclusion("one.profiler.");
             loader.addTransformerExclusion("org.spongepowered.");
             loader.addTransformerExclusion("com.llamalad7.mixinextras.");
+            loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.");
+            loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "asm.");
+            loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.config.");
+            loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.runtime.");
+            loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.render.asm.");
+            loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "mapping.");
             system.childDelegations.add("com.fs.");
             for (String plugin : plan.plugins) {
                 if (!LaunchPlan.isSystem(plugin)) system.childDelegations.add(plugin);

@@ -7,13 +7,12 @@ import com.fs.starfarer.combat.entities.Missile;
 import com.fs.starfarer.combat.entities.Ship;
 import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.FighterAIAccessor;
 
 public final class ParallelAiDispatcher {
-    public static final String ENABLED_PROPERTY = "ssoptimizer.ai.parallel";
-
-    private static final boolean ENABLED = Boolean.parseBoolean(
-            System.getProperty(ENABLED_PROPERTY, "true"));
+    private static final boolean ENABLED = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
     private static final FrameParallelExecutor EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
 
     /** 工作线程的模组系统脚本与主线程内联模组 AI 必须通过此锁互斥。 */

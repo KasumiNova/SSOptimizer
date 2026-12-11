@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.common.save;
 
 import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import javax.xml.bind.DatatypeConverter;
 
 import java.io.ByteArrayInputStream;
@@ -14,7 +16,8 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 public final class TerrainTileCompressionHelper {
-    public static final String DISABLE_ZSTD_PROPERTY = "ssoptimizer.disable.save.terrain.zstd";
+    private static final String STANDALONE_NAMESPACE_PROPERTY = "ssoptimizer.standalone.namespace";
+    private static final String OBF_NAMESPACE = "obf";
 
     private static final String ZSTD_PREFIX = "SSOZ1:";
     private static final int    IO_BUFFER_SIZE = 256;
@@ -138,7 +141,8 @@ public final class TerrainTileCompressionHelper {
     }
 
     private static String encodePackedPayload(final byte[] packed) {
-        if (Boolean.getBoolean(DISABLE_ZSTD_PROPERTY)) {
+        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_TERRAIN_ZSTD)
+                || OBF_NAMESPACE.equals(System.getProperty(STANDALONE_NAMESPACE_PROPERTY))) {
             return encodeLegacyDeflaterPayload(packed);
         }
 

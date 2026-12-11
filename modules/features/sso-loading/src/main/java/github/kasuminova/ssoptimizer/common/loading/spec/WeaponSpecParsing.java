@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class WeaponSpecParsing {
     private static final Logger LOGGER = Logger.getLogger(WeaponSpecParsing.class);
-    private static final String PARALLELISM_PROPERTY = "ssoptimizer.loading.weaponSpecParallelism";
+    private static final int DEFAULT_PARALLELISM = 4;
     private static final ThreadLocal<Pending> CURRENT = new ThreadLocal<>();
     private static final AtomicBoolean REPORTED = new AtomicBoolean();
 
@@ -25,7 +25,7 @@ public final class WeaponSpecParsing {
 
     public static int parallelism() {
         final int processors = Runtime.getRuntime().availableProcessors();
-        return Math.clamp(Integer.getInteger(PARALLELISM_PROPERTY, 4), 1, processors);
+        return Math.clamp(DEFAULT_PARALLELISM, 1, processors);
     }
 
     public static void load(final List<String> paths, final int parallelism, final SpecLoader loader)

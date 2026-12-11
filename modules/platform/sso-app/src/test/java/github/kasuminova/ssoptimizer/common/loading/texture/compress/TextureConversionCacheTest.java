@@ -25,15 +25,12 @@ class TextureConversionCacheTest {
     @AfterEach
     void tearDown() {
         System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        System.clearProperty(TextureConversionCache.MEMORY_MAX_BYTES_PROPERTY);
-        System.clearProperty(TextureConversionCache.DISABLE_PROPERTY);
         TextureConversionCache.clearMemoryCache();
     }
 
     @Test
     void canReloadFromInMemoryCompressedCacheAfterDiskEntryIsDeleted() throws Exception {
         System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.toString());
-        System.setProperty(TextureConversionCache.MEMORY_MAX_BYTES_PROPERTY, Long.toString(1 << 20));
 
         final String sourceHash = seedTrackedConversion("graphics/portraits/test_captain.png", new byte[]{1, 2, 3, 4});
         final Path cacheFile = findCacheFile(sourceHash);
@@ -44,19 +41,6 @@ class TextureConversionCacheTest {
         assertNotNull(cached, "Compressed in-memory cache should satisfy reload after disk eviction");
         assertEquals(2, cached.imageWidth());
         assertEquals(2, cached.imageHeight());
-    }
-
-    @Test
-    void zeroMemoryBudgetDisablesInMemoryCompressedCache() throws Exception {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.toString());
-        System.setProperty(TextureConversionCache.MEMORY_MAX_BYTES_PROPERTY, "0");
-
-        final String sourceHash = seedTrackedConversion("graphics/portraits/test_officer.png", new byte[]{9, 8, 7, 6});
-        final Path cacheFile = findCacheFile(sourceHash);
-        Files.delete(cacheFile);
-
-        assertNull(TextureConversionCache.load(sourceHash),
-                "Without memory budget, cache reload should fail once the disk entry is gone");
     }
 
     @Test
@@ -82,26 +66,6 @@ class TextureConversionCacheTest {
         assertEquals(sourceBytes.length, hit.sourceByteLength());
         assertEquals(2, hit.metadata().imageWidth());
         assertEquals(2, hit.metadata().imageHeight());
-    }
-
-    @Test
-    void metadataSurvivesWithoutPixelPayload() throws Exception {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.toString());
-        System.setProperty(TextureConversionCache.MEMORY_MAX_BYTES_PROPERTY, "0");
-
-        final String sourceHash = seedTrackedConversion("graphics/portraits/test_metadata.png", new byte[]{5, 6, 7, 8});
-        Files.delete(findCacheFile(sourceHash));
-
-        assertNull(TextureConversionCache.load(sourceHash),
-                "Without memory budget and disk entry, pixel payload should be unreadable");
-
-        final TextureConversionCache.CachedTextureMetadata metadata = TextureConversionCache.loadMetadata(sourceHash);
-        assertNotNull(metadata, "Metadata index should survive independent of the pixel payload");
-        assertEquals(2, metadata.imageWidth());
-        assertEquals(2, metadata.imageHeight());
-        assertTrue(metadata.hasAlpha());
-        assertEquals(AlphaKind.OPAQUE, metadata.alphaKind(), "种子图 alpha 全 255，实际内容应为 OPAQUE");
-        assertEquals(metadata.textureWidth() * metadata.textureHeight() * 4, metadata.bufferLength());
     }
 
     @Test

@@ -375,26 +375,4 @@ class RenderQueueImplTest {
         assertEquals(42, (int) queue.get(() -> 42));
         assertEquals(43, (int) queue.get(() -> 43), "持续击穿期间后续调用仍须正常服务");
     }
-
-    @Test
-    void stallTripCrashPolicyThrows() {
-        RenderThreadMode.markLoadingFinished();
-        System.setProperty(RenderQueueImpl.STALL_POLICY_PROPERTY, "crash");
-        try {
-            queue = new RenderQueueImpl(new FramePool(FramePool.DEFAULT_CAPACITY), new StallDetector(2, 1));
-            IllegalStateException ex = assertThrows(IllegalStateException.class,
-                    () -> queue.get(() -> 42));
-            assertTrue(String.valueOf(ex.getMessage()).contains("top5"));
-        } finally {
-            System.clearProperty(RenderQueueImpl.STALL_POLICY_PROPERTY);
-        }
-    }
-
-    @Test
-    void stallPolicyParsing() {
-        assertTrue(RenderQueueImpl.parseStallTripCrash("crash"));
-        assertTrue(RenderQueueImpl.parseStallTripCrash(" CRASH ".trim()));
-        assertFalse(RenderQueueImpl.parseStallTripCrash("warn"));
-        assertFalse(RenderQueueImpl.parseStallTripCrash("verbose"), "非法值按 warn 处理");
-    }
 }

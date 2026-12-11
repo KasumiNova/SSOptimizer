@@ -26,7 +26,7 @@ final class FlavorHost {
     private FlavorHost() {}
 
     static void initialize(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
-        System.setProperty("ssoptimizer.disable.save.terrain.zstd", "true");
+        System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
         var normalizer = ObfClasses.entriesFor(plan.game);
         activeNormalizer = normalizer;

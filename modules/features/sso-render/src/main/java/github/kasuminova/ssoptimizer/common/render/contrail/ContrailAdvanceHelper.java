@@ -3,9 +3,10 @@ package github.kasuminova.ssoptimizer.common.render.contrail;
 import com.fs.starfarer.combat.entities.ContrailEngine;
 import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
-import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -15,18 +16,8 @@ import java.util.Map;
 import java.util.RandomAccess;
 
 public final class ContrailAdvanceHelper {
-
-    public static final String PARALLEL_PROPERTY = "ssoptimizer.render.combatcontrail.parallel";
-    public static final String PARALLEL_THRESHOLD_PROPERTY = "ssoptimizer.render.combatcontrail.parallel.threshold";
-
-    private static final Logger LOGGER = Logger.getLogger(ContrailAdvanceHelper.class);
-    private static final int DEFAULT_PARALLEL_THRESHOLD = 64;
+    private static final int PARALLEL_THRESHOLD = 64;
     private static final int MIN_PARALLEL_CHUNK = 16;
-
-    private static final boolean PARALLEL_ENABLED =
-            Boolean.parseBoolean(System.getProperty(PARALLEL_PROPERTY, "true"));
-    private static final int PARALLEL_THRESHOLD =
-            parsePositiveInt(PARALLEL_THRESHOLD_PROPERTY, DEFAULT_PARALLEL_THRESHOLD);
 
     private static final ThreadLocal<ArrayList<Object>> SCRATCH_REMOVALS =
             ThreadLocal.withInitial(() -> new ArrayList<>(32));
@@ -41,7 +32,9 @@ public final class ContrailAdvanceHelper {
         if (size == 0) {
             return;
         }
-        if (PARALLEL_ENABLED && size >= PARALLEL_THRESHOLD && !SharedFrameWorkers.isWorkerThread()) {
+        if (size >= PARALLEL_THRESHOLD
+                && SsoConfig.getBoolean(SsoConfigSchema.RENDER_COMBAT_CONTRAIL_PARALLEL)
+                && !SharedFrameWorkers.isWorkerThread()) {
             FrameParallelExecutor executor = SharedFrameWorkers.get();
             if (executor.threadCount() > 1) {
                 advanceParallel(groups, amount, executor);
@@ -308,22 +301,5 @@ public final class ContrailAdvanceHelper {
             position.x += vel.x * amount;
             position.y += vel.y * amount;
         }
-    }
-
-    private static int parsePositiveInt(String property, int fallback) {
-        String raw = System.getProperty(property);
-        if (raw == null || raw.isEmpty()) {
-            return fallback;
-        }
-        try {
-            int parsed = Integer.parseInt(raw.trim());
-            if (parsed > 0) {
-                return parsed;
-            }
-            LOGGER.warn("[SSOptimizer] " + property + " 取值 " + parsed + " 必须 > 0，按默认 " + fallback + " 处理");
-        } catch (NumberFormatException e) {
-            LOGGER.warn("[SSOptimizer] " + property + " 取值 \"" + raw + "\" 无法解析，按默认 " + fallback + " 处理", e);
-        }
-        return fallback;
     }
 }

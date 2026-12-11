@@ -4,7 +4,6 @@ import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.NativeTextureCompressor;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -12,11 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class TextureCompressionHotReloadTest {
-    @AfterEach
-    void tearDown() {
-        System.clearProperty(LazyTextureManager.HOT_RELOAD_PROPERTY);
-    }
-
     @Test
     void marksMatchingResidentEntryWithUpgradeKey() {
         final TextureObject texture = new TextureObject(3553, -1, "graphics/ships/hotreload_a.png");
@@ -73,19 +67,6 @@ class TextureCompressionHotReloadTest {
 
         assertNull(LazyTextureManager.compressedUpgradeKeyForTests(texture));
         assertEquals(queueBefore, LazyTextureManager.pendingCompressionUpgradeCountForTests());
-    }
-
-    @Test
-    void hotReloadSwitchDisablesMarking() {
-        System.setProperty(LazyTextureManager.HOT_RELOAD_PROPERTY, "false");
-        final TextureObject texture = new TextureObject(3553, -1, "graphics/ships/hotreload_d.png");
-        LazyTextureManager.trackResidentTextureForTests(texture, "graphics/ships/hotreload_d.png");
-
-        LazyTextureManager.noteCompressedTextureAvailable("graphics/ships/hotreload_d.png",
-                new CompressedTextureCache.Key("test-hash", 64, 64, true,
-                        TextureCompressionSupport.Format.BC7, NativeTextureCompressor.QUALITY_NORMAL));
-
-        assertNull(LazyTextureManager.compressedUpgradeKeyForTests(texture));
     }
 
     @Test

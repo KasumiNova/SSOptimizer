@@ -7,12 +7,13 @@ import java.util.Locale;
 import java.util.function.Function;
 
 public final class TextureCompressionEligibility {
-    static final int  MIN_MAX_DIMENSION   = 64;
-    static final long MIN_RGBA_BYTES      = 16L * 1024;
-    static final int  BC1_MIN_MAX_DIMENSION = 256;
-    static final String EXCLUDED_PATHS_PROPERTY = "ssoptimizer.texcompress.excludePaths";
+    static final int    MIN_MAX_DIMENSION     = 64;
+    static final long   MIN_RGBA_BYTES        = 16L * 1024;
+    static final int    BC1_MIN_MAX_DIMENSION = 256;
     static final String DEFAULT_EXCLUDED_PATHS = "background,starscape,nebula,illustration,/fx/";
 
+    private static final String[] DEFAULT_EXCLUDED_PATH_PATTERNS =
+            TextureCompressionScheduler.splitPatterns(DEFAULT_EXCLUDED_PATHS);
     private static final String[] EXCLUDED_NAME_SUFFIXES = {"_normal", "_surface", "_material"};
 
     private TextureCompressionEligibility() {
@@ -35,6 +36,18 @@ public final class TextureCompressionEligibility {
                                final Format glPreferredFormat,
                                final boolean s3tcAvailable,
                                final boolean bc1ForOpaque) {
+        return selectFormat(resourcePath, width, height, alphaKind, glPreferredFormat,
+                s3tcAvailable, bc1ForOpaque, DEFAULT_EXCLUDED_PATH_PATTERNS);
+    }
+
+    static Format selectFormat(final String resourcePath,
+                               final int width,
+                               final int height,
+                               final AlphaKind alphaKind,
+                               final Format glPreferredFormat,
+                               final boolean s3tcAvailable,
+                               final boolean bc1ForOpaque,
+                               final String[] excludedPathPatterns) {
         if (glPreferredFormat == null || glPreferredFormat == Format.NONE) {
             return Format.NONE;
         }
@@ -49,7 +62,7 @@ public final class TextureCompressionEligibility {
         if (hasExcludedNameSuffix(path)) {
             return Format.NONE;
         }
-        if (isPathExcludedByProperty(path)) {
+        if (TextureCompressionScheduler.pathMatchesAny(path, excludedPathPatterns)) {
             return Format.NONE;
         }
         if (LazyTextureManager.isFontAtlasWithoutMipmaps(path)) {
@@ -94,10 +107,8 @@ public final class TextureCompressionEligibility {
                         TextureCompressionScheduler.resolveQuality(resourcePath)));
     }
 
-    static boolean isPathExcludedByProperty(final String resourcePath) {
-        return TextureCompressionScheduler.pathMatchesAny(resourcePath,
-                TextureCompressionScheduler.splitPatterns(
-                        System.getProperty(EXCLUDED_PATHS_PROPERTY, DEFAULT_EXCLUDED_PATHS)));
+    static boolean isPathExcluded(final String resourcePath) {
+        return TextureCompressionScheduler.pathMatchesAny(resourcePath, DEFAULT_EXCLUDED_PATH_PATTERNS);
     }
 
     private static boolean hasExcludedNameSuffix(final String resourcePath) {

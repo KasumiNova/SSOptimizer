@@ -320,8 +320,7 @@ public final class TextureResidency {
                 && TextureResidencyPolicy.compositionReportIntervalMillis() > 0L) {
             return true;
         }
-        return System.getProperty(LazyTextureManager.MANAGEMENT_LOG_INTERVAL_MILLIS_PROPERTY) != null
-                && TextureResidencyPolicy.managementLogIntervalMillis() > 0L;
+        return TextureResidencyPolicy.managementLogIntervalMillis() > 0L;
     }
 
     static boolean isPendingOrUpgrading(final com.fs.graphics.TextureObject texture) {
@@ -480,14 +479,6 @@ public final class TextureResidency {
     static String managedResourcePath(final com.fs.graphics.TextureObject texture) {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         return entry == null ? null : entry.resourcePath;
-    }
-
-    static String traceState(final com.fs.graphics.TextureObject texture) {
-        final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
-        if (entry == null) {
-            return "unmanaged";
-        }
-        return entry.pendingUpload() ? "pending" : "resident";
     }
 
     static void maybeEmitTextureDiagnostics(final long now) {

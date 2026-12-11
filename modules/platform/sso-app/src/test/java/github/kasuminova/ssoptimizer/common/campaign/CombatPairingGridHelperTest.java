@@ -9,21 +9,10 @@ import java.util.Random;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CombatPairingGridHelperTest {
-
-    @Test
-    void parseEnabledDefaultsAndFallback() {
-        assertTrue(CombatPairingGridHelper.parseEnabled(null), "未设置时默认启用");
-        assertTrue(CombatPairingGridHelper.parseEnabled("true"));
-        assertTrue(CombatPairingGridHelper.parseEnabled("TRUE"));
-        assertFalse(CombatPairingGridHelper.parseEnabled("false"));
-        assertFalse(CombatPairingGridHelper.parseEnabled("False"));
-        assertTrue(CombatPairingGridHelper.parseEnabled("0"), "非法取值回退默认启用");
-    }
 
     @Test
     void emptyAndSingleFleetProduceNoPairs() {

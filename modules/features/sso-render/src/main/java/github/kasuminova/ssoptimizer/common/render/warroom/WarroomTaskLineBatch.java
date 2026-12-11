@@ -15,8 +15,6 @@ public final class WarroomTaskLineBatch {
                               float[] geometry, int[] colors, int stripCount);
     }
 
-    public static final String ENABLE_PROPERTY = "ssoptimizer.render.warroomtasks.enable";
-
     static final int FLOATS_PER_STRIP = 9;
 
     private static final int INITIAL_STRIP_CAPACITY = 256;

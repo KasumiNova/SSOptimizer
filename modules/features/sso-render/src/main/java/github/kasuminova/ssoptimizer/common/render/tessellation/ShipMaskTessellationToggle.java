@@ -4,8 +4,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class ShipMaskTessellationToggle {
-    public static final String ENABLE_PROPERTY = "ssoptimizer.render.shipmasktess.enable";
-
     private ShipMaskTessellationToggle() {
     }
 

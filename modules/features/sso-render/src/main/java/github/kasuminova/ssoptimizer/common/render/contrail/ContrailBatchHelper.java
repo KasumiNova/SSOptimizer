@@ -15,12 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 public final class ContrailBatchHelper {
-
-    public static final String CULL_PROPERTY = "ssoptimizer.render.combatcontrail.cull";
     static final float CULL_PADDING = 64.0f;
-
-    private static final boolean CULL_ENABLED =
-            Boolean.parseBoolean(System.getProperty(CULL_PROPERTY, "true"));
 
     private ContrailBatchHelper() {
     }
@@ -36,19 +31,17 @@ public final class ContrailBatchHelper {
         float viewMinY = 0.0f;
         float viewMaxX = 0.0f;
         float viewMaxY = 0.0f;
-        if (CULL_ENABLED) {
-            CombatEngineAPI engine = Global.getCombatEngine();
-            ViewportAPI viewport = engine != null ? engine.getViewport() : null;
-            if (viewport != null
-                    && !viewport.isEverythingNearViewport()
-                    && viewport.getVisibleWidth() > 0.0f
-                    && viewport.getVisibleHeight() > 0.0f) {
-                viewMinX = viewport.getLLX();
-                viewMinY = viewport.getLLY();
-                viewMaxX = viewMinX + viewport.getVisibleWidth();
-                viewMaxY = viewMinY + viewport.getVisibleHeight();
-                cullActive = true;
-            }
+        CombatEngineAPI engine = Global.getCombatEngine();
+        ViewportAPI viewport = engine != null ? engine.getViewport() : null;
+        if (viewport != null
+                && !viewport.isEverythingNearViewport()
+                && viewport.getVisibleWidth() > 0.0f
+                && viewport.getVisibleHeight() > 0.0f) {
+            viewMinX = viewport.getLLX();
+            viewMinY = viewport.getLLY();
+            viewMaxX = viewMinX + viewport.getVisibleWidth();
+            viewMaxY = viewMinY + viewport.getVisibleHeight();
+            cullActive = true;
         }
 
         GL11.glEnable(GL11.GL_TEXTURE_2D);

@@ -48,7 +48,6 @@ public final class GL20 extends GL20Gen {
     }
 
     public static void glUseProgram(int program) {
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace("USE_PROG", program, 0, 0, null);
         BridgeSupport.simulatedState().onUseProgram(program);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL20.glUseProgram(program);

@@ -15,11 +15,6 @@ import java.util.Locale;
  * GL 能力查询失败时不缓存结果，后续在持有 GL 上下文的线程上重试。
  */
 public final class TextureCompressionSupport {
-    static final String ENABLE_PROPERTY = "ssoptimizer.texcompress.enable";
-    static final String FORMAT_PROPERTY = "ssoptimizer.texcompress.format";
-    static final String BC1_FOR_OPAQUE_PROPERTY = "ssoptimizer.texcompress.bc1ForOpaque";
-    static final String MODE_PROPERTY   = "ssoptimizer.texcompress.mode";
-
     private static final Logger LOGGER = Logger.getLogger(TextureCompressionSupport.class);
 
     private static final String EXT_BPTC = "GL_ARB_texture_compression_bptc";
@@ -99,11 +94,11 @@ public final class TextureCompressionSupport {
     }
 
     public static boolean isBc1ForOpaqueEnabled() {
-        return Boolean.parseBoolean(System.getProperty(BC1_FOR_OPAQUE_PROPERTY, "false"));
+        return SsoConfig.getBoolean(SsoConfigSchema.LOADING_TEX_COMPRESS_BC1_OPAQUE);
     }
 
     public static boolean isEagerMode() {
-        return parseMode(System.getProperty(MODE_PROPERTY));
+        return false;
     }
 
     static boolean parseMode(final String modeProperty) {

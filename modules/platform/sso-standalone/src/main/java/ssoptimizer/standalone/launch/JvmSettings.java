@@ -53,15 +53,7 @@ final class JvmSettings {
                 -Djava.util.Arrays.useLegacyMergeSort=true
                 --enable-preview
 
-                # SSOptimizer：font.ttf.enable 启用 TrueType 字体和缺失汉字回退；renderthread.enable 启用渲染线程分离。
-                # texcompress.enable 建议保持 false，以保留原始纹理；atlas.shipweapon 控制舰船和武器图集。
-                """);
-        text.append("""
-                -Dssoptimizer.font.ttf.enable=true
-                -Dssoptimizer.renderthread.enable=true
-                -Dssoptimizer.texcompress.enable=false
-                -Dssoptimizer.debug.buffermap=false
-                -Dssoptimizer.atlas.shipweapon=true
+                # SSOptimizer 优化选项请在游戏内「设置 -> SSOptimizer」或工作目录 ssoptimizer.json 中调整。
                 """);
         text.append("\n# 分隔线之后每行一个传给游戏的参数；启动命令 -- 后的参数会追加到这些参数之后。\n--\n");
         String content = text.toString();

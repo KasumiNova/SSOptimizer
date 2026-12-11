@@ -4,8 +4,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class ShipEngineRenderToggle {
-    public static final String ENABLE_PROPERTY = "ssoptimizer.render.shipengine.enable";
-
     private ShipEngineRenderToggle() {
     }
 

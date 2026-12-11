@@ -20,14 +20,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
  * SSOptimizer 统一配置管理中心。
- * 遵循三层优先级：JVM 系统属性 &gt; JSON 配置文件 &gt; {@link ConfigOption#defaultValue()}。
+ * 遵循两层优先级：JSON 配置文件 &gt; {@link ConfigOption#defaultValue()}。
  * 线程安全：读取操作无锁，保存与重载通过内部锁保证内存状态与磁盘文件一致。
  */
 public final class SsoConfig {
@@ -43,7 +41,6 @@ public final class SsoConfig {
 
     private static final Object STATE_LOCK = new Object();
     private static final CopyOnWriteArrayList<Consumer<SsoConfigData>> LISTENERS = new CopyOnWriteArrayList<>();
-    private static final Set<String> WARNED_INVALID_PROPERTIES = ConcurrentHashMap.newKeySet();
 
     private static volatile Path configFile;
     private static volatile SsoConfigData fileSnapshot;
@@ -83,38 +80,29 @@ public final class SsoConfig {
         return SsoConfigData.defaults();
     }
 
-    /** 返回当前 JSON 文件快照（不含 JVM 系统属性覆盖）。 */
+    /** 返回当前 JSON 文件快照。 */
     public static SsoConfigData fileSnapshot() {
         return fileSnapshot;
     }
 
-    /** 返回叠加 JVM 系统属性后的当前有效配置快照。 */
+    /** 返回当前生效的配置快照。 */
     public static SsoConfigData current() {
-        return applySystemPropertyOverrides(fileSnapshot);
+        return fileSnapshot;
     }
 
     public static boolean getBoolean(final ConfigOption option) {
         requireType(option, ConfigOption.ValueType.BOOLEAN);
-        final Object override = parseSystemPropertyValue(option);
-        return override != null ? (Boolean) override : fileSnapshot.getBoolean(option);
+        return fileSnapshot.getBoolean(option);
     }
 
     public static int getInt(final ConfigOption option) {
         requireType(option, ConfigOption.ValueType.INT);
-        final Object override = parseSystemPropertyValue(option);
-        return override != null ? (Integer) override : fileSnapshot.getInt(option);
+        return fileSnapshot.getInt(option);
     }
 
     public static String getString(final ConfigOption option) {
         requireType(option, ConfigOption.ValueType.ENUM);
-        final Object override = parseSystemPropertyValue(option);
-        return override != null ? (String) override : fileSnapshot.getString(option);
-    }
-
-    /** 判断指定配置项当前是否正被合法的 JVM 系统属性覆盖。 */
-    public static boolean isOverriddenBySystemProperty(final ConfigOption option) {
-        Objects.requireNonNull(option, "option");
-        return parseSystemPropertyValue(option) != null;
+        return fileSnapshot.getString(option);
     }
 
     /**
@@ -132,46 +120,31 @@ public final class SsoConfig {
     }
 
     /**
-     * 将草稿配置原子写回 JSON 文件并通知所有已注册的热生效监听器。
-     * 当前被 JVM 系统属性锁定的选项保留文件原值，不覆写；写入失败时内存状态保持不变。
+     * 将草稿配置原子写回 JSON 文件并通知所有已注册的热生效监听器；写入失败时内存状态保持不变。
      */
     public static SaveResult saveAndApply(final SsoConfigData draft) {
         Objects.requireNonNull(draft, "draft");
-        final SsoConfigData nextEffective;
         final List<ConfigOption> changed;
         final boolean restartRequired;
 
         synchronized (STATE_LOCK) {
-            final SsoConfigData previousFile = fileSnapshot;
-            final SsoConfigData previousEffective = applySystemPropertyOverrides(previousFile);
-
-            final Map<String, Object> mergedFileValues = new LinkedHashMap<>(SsoConfigSchema.allOptions().size() * 2);
-            for (final ConfigOption option : SsoConfigSchema.allOptions()) {
-                if (isOverriddenBySystemProperty(option)) {
-                    mergedFileValues.put(option.key(), previousFile.getValue(option));
-                } else {
-                    mergedFileValues.put(option.key(), draft.getValue(option));
-                }
-            }
-
-            final SsoConfigData nextFile = SsoConfigData.fromNormalizedMap(mergedFileValues);
-            nextEffective = applySystemPropertyOverrides(nextFile);
-            changed = previousEffective.diffOptions(nextEffective);
-            restartRequired = previousEffective.hasRestartRequiredChanges(nextEffective);
+            final SsoConfigData previous = fileSnapshot;
+            changed = previous.diffOptions(draft);
+            restartRequired = previous.hasRestartRequiredChanges(draft);
 
             final Path target = configFile;
             try {
-                AtomicFileWriter.write(target, serializeJson(nextFile), false);
+                AtomicFileWriter.write(target, serializeJson(draft), false);
             } catch (final IOException e) {
                 LOGGER.error("[SSOptimizer] 保存配置文件失败: " + target, e);
                 return SaveResult.failed(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
             }
 
-            fileSnapshot = nextFile;
+            fileSnapshot = draft;
         }
 
         if (!changed.isEmpty()) {
-            notifyListeners(nextEffective);
+            notifyListeners(draft);
         }
         return SaveResult.ok(changed, restartRequired);
     }
@@ -190,24 +163,22 @@ public final class SsoConfig {
         Objects.requireNonNull(targetFile, "targetFile");
         final SsoConfigData effective;
         synchronized (STATE_LOCK) {
-            WARNED_INVALID_PROPERTIES.clear();
             final Path normalized = targetFile.toAbsolutePath().normalize();
             configFile = normalized;
             fileSnapshot = loadFromPath(normalized, createIfMissing);
-            effective = applySystemPropertyOverrides(fileSnapshot);
+            effective = fileSnapshot;
         }
         notifyListeners(effective);
     }
 
     /**
-     * 供单元测试复位配置状态，按当前环境变量重新初始化并刷新所有已注册监听器。
+     * 供单元测试复位配置状态，按当前配置文件路径重新初始化并刷新所有已注册监听器。
      */
     public static void resetForTests() {
         final SsoConfigData effective;
         synchronized (STATE_LOCK) {
-            WARNED_INVALID_PROPERTIES.clear();
             initializeFromEnvironmentLocked();
-            effective = applySystemPropertyOverrides(fileSnapshot);
+            effective = fileSnapshot;
         }
         notifyListeners(effective);
     }
@@ -325,70 +296,6 @@ public final class SsoConfig {
         } catch (final IOException e) {
             LOGGER.warn("[SSOptimizer] 读取配置文件失败，已回退默认配置: " + path, e);
             return SsoConfigData.defaults();
-        }
-    }
-
-    private static SsoConfigData applySystemPropertyOverrides(final SsoConfigData base) {
-        Map<String, Object> overridden = null;
-        for (final ConfigOption option : SsoConfigSchema.allOptions()) {
-            final Object propValue = parseSystemPropertyValue(option);
-            if (propValue != null && !Objects.equals(base.getValue(option), propValue)) {
-                if (overridden == null) {
-                    overridden = new LinkedHashMap<>(base.asMap());
-                }
-                overridden.put(option.key(), propValue);
-            }
-        }
-        return overridden == null ? base : SsoConfigData.fromNormalizedMap(overridden);
-    }
-
-    private static Object parseSystemPropertyValue(final ConfigOption option) {
-        final String raw = System.getProperty(option.propertyKey());
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        final String trimmed = raw.trim();
-        return switch (option.type()) {
-            case BOOLEAN -> {
-                if ("true".equalsIgnoreCase(trimmed)) {
-                    yield !option.invertProperty();
-                }
-                if ("false".equalsIgnoreCase(trimmed)) {
-                    yield option.invertProperty();
-                }
-                warnInvalidPropertyOnce(option, raw);
-                yield null;
-            }
-            case ENUM -> {
-                final String lower = trimmed.toLowerCase(Locale.ROOT);
-                if (option.enumValues().contains(lower)) {
-                    yield lower;
-                }
-                warnInvalidPropertyOnce(option, raw);
-                yield null;
-            }
-            case INT -> {
-                final int parsed;
-                try {
-                    parsed = Integer.parseInt(trimmed);
-                } catch (final NumberFormatException e) {
-                    warnInvalidPropertyOnce(option, raw);
-                    yield null;
-                }
-                if (parsed < option.minValue() || parsed > option.maxValue()) {
-                    warnInvalidPropertyOnce(option, raw);
-                    yield null;
-                }
-                yield parsed;
-            }
-        };
-    }
-
-    private static void warnInvalidPropertyOnce(final ConfigOption option, final String raw) {
-        final String dedupKey = option.propertyKey() + '=' + raw;
-        if (WARNED_INVALID_PROPERTIES.add(dedupKey)) {
-            LOGGER.warn("[SSOptimizer] 系统属性 -D" + option.propertyKey() + "=" + raw
-                    + " 取值非法，已忽略并回退至配置文件或默认值");
         }
     }
 

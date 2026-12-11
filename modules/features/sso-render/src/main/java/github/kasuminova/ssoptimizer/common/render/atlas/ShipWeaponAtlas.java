@@ -25,7 +25,6 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -41,10 +40,6 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ShipWeaponAtlas {
-    public static final String ENABLED_PROPERTY = "ssoptimizer.atlas.shipweapon";
-    public static final String DUMP_DIR_PROPERTY = "ssoptimizer.atlas.shipweapon.dumpdir";
-    private static final String PARALLEL_COMPOSE_PROPERTY = "ssoptimizer.atlas.shipweapon.parallelCompose";
-
     private static final Logger LOGGER = Logger.getLogger(ShipWeaponAtlas.class);
 
     private static final int DESIRED_ATLAS_SIZE = 8192;
@@ -70,8 +65,7 @@ public final class ShipWeaponAtlas {
         }
         built = true;
         if (!SsoConfig.getBoolean(SsoConfigSchema.RENDER_WEAPON_ATLAS)) {
-            LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas disabled via config or -D"
-                    + ENABLED_PROPERTY + "=false");
+            LOGGER.debug("[SSOptimizer] 配置已关闭舰船与武器纹理图集，跳过构建");
             return;
         }
         if (TextureManager.isLazyLoadingEnabled()) {
@@ -94,11 +88,9 @@ public final class ShipWeaponAtlas {
                         pathAffinity.getOrDefault(path, ""))));
         final int pageSize = resolvePageSize();
         final AtlasPacker.Result packed = AtlasPacker.pack(entries, pageSize, PADDING);
-        final Path dumpDir = resolveDumpDir();
         final List<AtlasPacker.Page> pages = packed.pages();
         final Map<String, Region> readyRegions = new HashMap<>(images.size());
-        final boolean parallel = Runtime.getRuntime().availableProcessors() > 1
-                && Boolean.parseBoolean(System.getProperty(PARALLEL_COMPOSE_PROPERTY, "true"));
+        final boolean parallel = Runtime.getRuntime().availableProcessors() > 1;
         final WeaponAtlasTextureUpload textureUpload = new WeaponAtlasTextureUpload();
         final int[] textureIds = new int[pages.size()];
         int regionCount = 0;
@@ -108,11 +100,11 @@ public final class ShipWeaponAtlas {
         try {
             for (int i = 0; i < pages.size(); i++) {
                 final AtlasPacker.Page page = pages.get(i);
-                final ByteBuffer pixels = prepareUpload(page, images, pageSize, dumpDir, prepared);
+                final ByteBuffer pixels = prepareUpload(page, images, pageSize, prepared);
                 prepared = null;
                 if (parallel && i + 1 < pages.size()) {
                     final AtlasPacker.Page nextPage = pages.get(i + 1);
-                    prepared = VtWorkers.submit(() -> composePage(nextPage, images, pageSize, dumpDir));
+                    prepared = VtWorkers.submit(() -> AtlasPagePixels.compose(nextPage, images, pageSize, PADDING));
                 }
                 final int textureId = textureUpload.upload(pageSize, pixels);
                 textureIds[i] = textureId;
@@ -149,14 +141,6 @@ public final class ShipWeaponAtlas {
                 regionCount, packed.pages().size(), pageSize, packed.skipped().size(),
                 cellArea / totalArea * 100.0, contentArea / totalArea * 100.0,
                 (System.nanoTime() - startNanos) / 1_000_000L));
-    }
-
-    private static java.nio.file.Path resolveDumpDir() {
-        final String configured = System.getProperty(DUMP_DIR_PROPERTY);
-        if (configured == null || configured.isBlank()) {
-            return null;
-        }
-        return java.nio.file.Paths.get(configured.trim());
     }
 
     private static int resolvePageSize() {
@@ -337,16 +321,11 @@ public final class ShipWeaponAtlas {
     }
 
     private static ByteBuffer prepareUpload(final AtlasPacker.Page page, final Map<String, BufferedImage> images,
-                                            final int pageSize, final Path dumpDir, final Future<BufferedImage> prepared) {
-        final BufferedImage atlas = prepared == null ? composePage(page, images, pageSize, dumpDir) : awaitPage(prepared);
+                                            final int pageSize, final Future<BufferedImage> prepared) {
+        final BufferedImage atlas = prepared == null
+                ? AtlasPagePixels.compose(page, images, pageSize, PADDING)
+                : awaitPage(prepared);
         return AtlasPagePixels.encode(atlas, page.placements(), PADDING);
-    }
-
-    private static BufferedImage composePage(final AtlasPacker.Page page, final Map<String, BufferedImage> images,
-                                             final int pageSize, final Path dumpDir) {
-        final BufferedImage atlas = AtlasPagePixels.compose(page, images, pageSize, PADDING);
-        dumpPage(atlas, dumpDir, page.index());
-        return atlas;
     }
 
     private static BufferedImage awaitPage(final Future<BufferedImage> prepared) {
@@ -357,21 +336,6 @@ public final class ShipWeaponAtlas {
             throw new IllegalStateException("[SSOptimizer] Atlas page composition interrupted", e);
         } catch (ExecutionException e) {
             throw new IllegalStateException("[SSOptimizer] Atlas page composition failed", e.getCause());
-        }
-    }
-
-    private static void dumpPage(final BufferedImage atlasImage, final Path dumpDir,
-                                 final int pageIndex) {
-        if (dumpDir == null) {
-            return;
-        }
-        try {
-            java.nio.file.Files.createDirectories(dumpDir);
-            final java.nio.file.Path file = dumpDir.resolve(String.format("atlas-page-%02d.png", pageIndex));
-            ImageIO.write(atlasImage, "PNG", file.toFile());
-        } catch (IOException e) {
-            LOGGER.error("[SSOptimizer] Ship/weapon texture atlas: failed to dump page " + pageIndex
-                    + " to " + dumpDir, e);
         }
     }
 }

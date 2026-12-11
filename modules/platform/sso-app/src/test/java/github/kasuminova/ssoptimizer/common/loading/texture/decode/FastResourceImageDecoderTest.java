@@ -36,7 +36,6 @@ class FastResourceImageDecoderTest {
     @AfterEach
     void tearDown() {
         System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        System.clearProperty(TextureConversionCache.DISABLE_PROPERTY);
     }
 
     @Test

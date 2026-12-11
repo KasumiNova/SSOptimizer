@@ -33,11 +33,8 @@ import java.util.stream.Stream;
 public final class ResourceIndex {
     private static final Logger LOGGER = Logger.getLogger(ResourceIndex.class);
 
-    public static final  String DISABLE_PROPERTY             = "ssoptimizer.disable.resourceindex";
-    public static final  String PREFETCH_BUDGET_MB_PROPERTY  = "ssoptimizer.spec.prefetch.mb";
-    private static final long   DEFAULT_PREFETCH_BUDGET_MB   = 512L;
-    private static final long   PREFETCH_FILE_MAX_BYTES      = 1L << 20;
-    private static final String PREFETCH_PREFIX              = "data/";
+    private static final long   PREFETCH_FILE_MAX_BYTES = 1L << 20;
+    private static final String PREFETCH_PREFIX         = "data/";
 
     private static final ThreadLocal<LookupPath> LAST_PATH = new ThreadLocal<>();
     private static volatile State state = new State();
@@ -68,7 +65,7 @@ public final class ResourceIndex {
     }
 
     public static boolean isEnabled() {
-        return !Boolean.getBoolean(DISABLE_PROPERTY);
+        return true;
     }
 
     public static InputStream open(final File root, final String relPath) throws IOException {

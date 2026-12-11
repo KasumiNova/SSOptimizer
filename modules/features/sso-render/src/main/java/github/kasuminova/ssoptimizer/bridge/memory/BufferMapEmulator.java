@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.memory;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
@@ -18,9 +19,11 @@ import java.util.Map;
  * 纯写 buffer 映射的录制侧镜像。unmap 时快照写入区间并入队上传；含读取、持久或
  * 相干映射的调用返回 null，由桥接层回退真实映射。
  * <p>
- * 绑定与在途映射按（线程, target）隔离，避免并发生产者的 unmap 与绑定错配。
+ * 绑定与未解除映射按（线程, target）隔离，避免并发生产者的 unmap 与绑定错配。
  */
 public final class BufferMapEmulator {
+    private static final Logger LOGGER = Logger.getLogger(BufferMapEmulator.class);
+
     private static final Map<Long, Integer> BOUND = new HashMap<>();
     private static final Map<Integer, Integer> SIZES = new HashMap<>();
     private static final Map<Integer, ByteBuffer> MIRRORS = new HashMap<>();
@@ -28,10 +31,6 @@ public final class BufferMapEmulator {
 
     private static ByteBuffer staging;
 
-    private static final boolean DEBUG =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.debug.buffermap", "false"));
-    private static final org.apache.log4j.Logger DEBUG_LOGGER =
-            org.apache.log4j.Logger.getLogger(BufferMapEmulator.class);
     private static final long DEBUG_STATS_INTERVAL_NANOS = 15_000_000_000L;
     private static long debugEmulatedMaps;
     private static long debugEmulatedUploads;
@@ -123,9 +122,9 @@ public final class BufferMapEmulator {
             MIRRORS.put(vbo, mirror);
         }
         PENDING.put(pendingKey, new PendingMap(vbo, offset, len));
-        if (DEBUG) {
+        if (LOGGER.isDebugEnabled()) {
             if (debugEmulatedMaps == 0L) {
-                DEBUG_LOGGER.info("[SSOptimizer] 首次仿真写映射：target=0x" + Integer.toHexString(target)
+                LOGGER.debug("[SSOptimizer] 首次仿真写映射：target=0x" + Integer.toHexString(target)
                         + " vbo=" + vbo + " offset=" + offset + " length=" + len
                         + " access=0x" + Integer.toHexString(access));
             }
@@ -141,7 +140,7 @@ public final class BufferMapEmulator {
     }
 
     private static void debugFallback() {
-        if (DEBUG) {
+        if (LOGGER.isDebugEnabled()) {
             debugFallbacks++;
             maybeLogStatsLocked();
         }
@@ -156,20 +155,20 @@ public final class BufferMapEmulator {
         if (debugEmulatedMaps + debugFallbacks == 0L) {
             return;
         }
-        DEBUG_LOGGER.info("[SSOptimizer] 写映射仿真统计：emulated=" + debugEmulatedMaps
+        LOGGER.debug("[SSOptimizer] 写映射仿真统计：emulated=" + debugEmulatedMaps
                 + " uploads=" + debugEmulatedUploads
                 + " fallback=" + debugFallbacks);
     }
 
     /**
-     * @return 待上传快照，或 null 表示本线程在该 target 无在途仿真映射
+     * @return 待上传快照，或 null 表示本线程在该 target 无未解除的仿真映射
      */
     public static synchronized PendingUpload pollEmulatedUnmap(final int target) {
         final PendingMap pending = PENDING.remove(pendingKey(target));
         if (pending == null) {
             return null;
         }
-        if (DEBUG) {
+        if (LOGGER.isDebugEnabled()) {
             debugEmulatedUploads++;
         }
         final ByteBuffer mirror = MIRRORS.get(pending.vbo);
@@ -189,14 +188,6 @@ public final class BufferMapEmulator {
     public static void enqueueUpload(final PendingUpload upload) {
         if (upload.data == null) {
             return;
-        }
-        if (github.kasuminova.ssoptimizer.common.render.queue.RtTrace.enabled()) {
-            github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                    "BUF_UPLOAD", upload.vbo, upload.offset, upload.data.length,
-                    "target=" + upload.target + " "
-                            + github.kasuminova.ssoptimizer.common.render.queue.RtTrace.floatStats(upload.data)
-                            + " "
-                            + github.kasuminova.ssoptimizer.common.render.queue.RtTrace.hexPrefix(upload.data, 32));
         }
         BridgeSupport.enqueue(() -> {
             if (staging == null || staging.capacity() < upload.data.length) {

@@ -33,7 +33,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -43,18 +42,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class ModernSpriteBackend {
     private static final Logger LOGGER = Logger.getLogger(ModernSpriteBackend.class);
 
-    public static final String INSTANCED_PROPERTY = "ssoptimizer.render.sprite.instanced";
-    public static final String INSTANCED_MIN_BATCH_PROPERTY = "ssoptimizer.render.sprite.instancedMinBatch";
-    public static final String MATRIX_FOLD_PROPERTY = "ssoptimizer.render.sprite.matrixfold";
-    public static final String PERSISTENT_PROPERTY = "ssoptimizer.render.sprite.persistent";
-    public static final String STATS_PROPERTY = "ssoptimizer.render.sprite.stats";
-
     public enum SessionMode {
         NONE,
         INSTANCED,
         VBO
     }
 
+    private static final int INSTANCED_MIN_BATCH = 3;
     private static final int INSTANCE_STRIDE = 48;
     private static final int VERTEX_STRIDE = 20;
     private static final int QUAD_STRIDE = VERTEX_STRIDE * 4;
@@ -99,13 +93,6 @@ public final class ModernSpriteBackend {
 
     private final boolean instancedConfigured =
             SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED);
-    private final int instancedMinBatch =
-            Math.max(1, Integer.getInteger(INSTANCED_MIN_BATCH_PROPERTY, 3));
-    private final boolean matrixFoldConfigured =
-            !"false".equalsIgnoreCase(System.getProperty(MATRIX_FOLD_PROPERTY, "true").trim());
-    private final boolean persistentConfigured =
-            !"false".equalsIgnoreCase(System.getProperty(PERSISTENT_PROPERTY, "true").trim());
-    private final boolean traceBreaksEnabled = BridgeSupport.TRACE_BREAKS;
 
     private final AtomicInteger contextEpoch = new AtomicInteger(1);
     private int initializedContextEpoch;
@@ -195,7 +182,6 @@ public final class ModernSpriteBackend {
     private int statVboReasonAlpha;
     private int statVboReasonFog;
     private int statVboReasonTexEnv;
-    private final int[] flushReasonCounts = new int[SpriteBatchPlanner.FlushReason.values().length];
     private long nextStatsLogNanos;
     private boolean instancedFirstDrawLogged;
 
@@ -233,7 +219,7 @@ public final class ModernSpriteBackend {
     }
 
     public boolean tryFoldPushMatrix(final RenderExecutionState state) {
-        if (!matrixFoldConfigured || !state.canFold2dMatrix()) {
+        if (!state.canFold2dMatrix()) {
             return false;
         }
         if (matrixStack.tryPush()) {
@@ -244,7 +230,7 @@ public final class ModernSpriteBackend {
     }
 
     public boolean tryFoldPopMatrix(final RenderExecutionState state) {
-        if (!matrixFoldConfigured || !state.canFold2dMatrix()) {
+        if (!state.canFold2dMatrix()) {
             return false;
         }
         if (matrixStack.tryPop()) {
@@ -255,7 +241,7 @@ public final class ModernSpriteBackend {
     }
 
     public boolean tryFoldTranslate(final RenderExecutionState state, final float x, final float y, final float z) {
-        if (!matrixFoldConfigured || !state.canFold2dMatrix()) {
+        if (!state.canFold2dMatrix()) {
             return false;
         }
         if (matrixStack.tryTranslate2d(x, y, z)) {
@@ -267,7 +253,7 @@ public final class ModernSpriteBackend {
 
     public boolean tryFoldRotate(final RenderExecutionState state, final float angleDeg,
                           final float x, final float y, final float z) {
-        if (!matrixFoldConfigured || !state.canFold2dMatrix()) {
+        if (!state.canFold2dMatrix()) {
             return false;
         }
         if (matrixStack.tryRotateZ(angleDeg, x, y, z)) {
@@ -278,7 +264,7 @@ public final class ModernSpriteBackend {
     }
 
     public boolean tryFoldScale(final RenderExecutionState state, final float sx, final float sy, final float sz) {
-        if (!matrixFoldConfigured || !state.canFold2dMatrix()) {
+        if (!state.canFold2dMatrix()) {
             return false;
         }
         if (matrixStack.tryScale2d(sx, sy, sz)) {
@@ -440,12 +426,9 @@ public final class ModernSpriteBackend {
                 sessionMode == SessionMode.INSTANCED,
                 slotCount,
                 count,
-                instancedMinBatch,
+                INSTANCED_MIN_BATCH,
                 vboAvailable);
         try {
-            if (traceBreaksEnabled && reason != null) {
-                flushReasonCounts[reason.ordinal()]++;
-            }
             if (plannedMode == SpriteBatchPlanner.Mode.INSTANCED && !downgradeSmallVbo) {
                 final int usedSlots = Math.max(1, slotCount);
                 flushInstanced(state, count);
@@ -927,8 +910,7 @@ public final class ModernSpriteBackend {
         arbSync = caps.GL_ARB_sync;
 
         vboAvailable = gl15Vbo || arbVbo;
-        final boolean persistentSupported = persistentConfigured
-                && (gl44BufferStorage || arbBufferStorage)
+        final boolean persistentSupported = (gl44BufferStorage || arbBufferStorage)
                 && (gl32Sync || arbSync)
                 && (gl30MapRange || arbMapRange);
 
@@ -966,8 +948,7 @@ public final class ModernSpriteBackend {
         LOGGER.debug("[SSOptimizer] Sprite 现代渲染管线已初始化：instanced=" + instancedAvailable
                 + " (slots=" + maxTextureSlots + ", baseInstance=" + (gl42BaseInstance || arbBaseInstance)
                 + ", persistent=" + persistentInstanceActive + ")"
-                + ", vbo=" + vboAvailable + " (persistent=" + persistentVboActive + ")"
-                + ", matrixFold=" + matrixFoldConfigured);
+                + ", vbo=" + vboAvailable + " (persistent=" + persistentVboActive + ")");
     }
 
     private void initVboResources(final boolean persistentSupported,
@@ -1338,7 +1319,7 @@ public final class ModernSpriteBackend {
     }
 
     private void maybeLogStats() {
-        if (!statsEnabled && !traceBreaksEnabled) {
+        if (!statsEnabled) {
             return;
         }
         final long now = System.nanoTime();
@@ -1359,28 +1340,11 @@ public final class ModernSpriteBackend {
                         + "instanced=%d (%.1f%%, avgSlots=%.1f), smallVbo=%d, vbo=%d, matrixFolded=%d",
                 statSprites, statDrawCalls, avgBatch,
                 statInstancedDraws, instancedPct, avgSlots, statSmallBatchVboDraws, statVboDraws, statMatrixFolded));
-        if (statsEnabled && statVboDraws > 0) {
+        if (statVboDraws > 0) {
             msg.append(String.format(
                     ", vboReasons(prog=%d pipe=%d matMode=%d texUnit=%d texMat=%d alpha=%d fog=%d texEnv=%d)",
                     statVboReasonProg, statVboReasonPipe, statVboReasonMatMode, statVboReasonTexUnit,
                     statVboReasonTexMat, statVboReasonAlpha, statVboReasonFog, statVboReasonTexEnv));
-        }
-        if (traceBreaksEnabled) {
-            msg.append(String.format(
-                    ", flushReasons(endOfBatch=%d opDraw=%d nonSpriteState=%d blend=%d bindTex=%d"
-                            + " clamp=%d mode=%d slotFull=%d batchFull=%d matrixSync=%d uniform=%d)",
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.END_OF_BATCH.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.OP_DRAW.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.BLEND_CHANGE.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.BIND_TEX_CHANGE.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.CLAMP.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.MODE_SWITCH.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.SLOT_FULL.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.BATCH_FULL.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.MATRIX_SYNC.ordinal()],
-                    flushReasonCounts[SpriteBatchPlanner.FlushReason.UNIFORM.ordinal()]));
-            Arrays.fill(flushReasonCounts, 0);
         }
         LOGGER.info(msg.toString());
         statSprites = 0;

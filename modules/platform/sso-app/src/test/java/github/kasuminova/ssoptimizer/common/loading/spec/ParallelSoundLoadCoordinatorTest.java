@@ -27,9 +27,6 @@ class ParallelSoundLoadCoordinatorTest {
     @AfterEach
     void tearDown() {
         System.clearProperty("com.fs.starfarer.settings.paths.mods");
-        System.clearProperty(ParallelSoundLoadCoordinator.DISABLE_PROPERTY);
-        System.clearProperty(ParallelSoundLoadCoordinator.PARALLELISM_PROPERTY);
-        System.clearProperty(ParallelSoundLoadCoordinator.MAX_MEMORY_BYTES_PROPERTY);
         ParallelSoundLoadCoordinator.clearForTests();
     }
 
@@ -88,7 +85,7 @@ class ParallelSoundLoadCoordinatorTest {
 
         final Object result = ParallelSoundLoadCoordinator.loadO00000Family(manager, "sounds/ui/cached.ogg");
 
-        assertNull(result, "流加载失败应返回 null，由 SoundManagerMixin 放行原版路径加载");
+        assertNull(result, "流加载失败应返回 null，由 SoundManagerMixin 回退至原版路径加载");
     }
 
     @Test
@@ -101,7 +98,6 @@ class ParallelSoundLoadCoordinatorTest {
         Files.writeString(gameRoot.resolve("sounds/c.ogg"), "ccc", StandardCharsets.UTF_8);
 
         System.setProperty("com.fs.starfarer.settings.paths.mods", modsDir.toString());
-        System.setProperty(ParallelSoundLoadCoordinator.PARALLELISM_PROPERTY, "2");
 
         final FakeSoundManager manager = new FakeSoundManager();
         ParallelSoundLoadCoordinator.loadObjectFamily(manager, "sounds/a.ogg");
@@ -130,7 +126,6 @@ class ParallelSoundLoadCoordinatorTest {
             return Files.readAllBytes(gameRoot.resolve(resourcePath));
         });
         System.setProperty("com.fs.starfarer.settings.paths.mods", modsDir.toString());
-        System.setProperty(ParallelSoundLoadCoordinator.PARALLELISM_PROPERTY, "2");
 
         final FakeSoundManager manager = new FakeSoundManager();
         ParallelSoundLoadCoordinator.loadObjectFamily(manager, "sounds/good.ogg");
@@ -149,7 +144,6 @@ class ParallelSoundLoadCoordinatorTest {
         Files.write(soundFile, content);
 
         System.setProperty("com.fs.starfarer.settings.paths.mods", modsDir.toString());
-        System.setProperty(ParallelSoundLoadCoordinator.PARALLELISM_PROPERTY, "2");
         return new FakeSoundManager();
     }
 

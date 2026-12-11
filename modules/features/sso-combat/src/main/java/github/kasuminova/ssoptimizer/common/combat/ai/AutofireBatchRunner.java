@@ -27,9 +27,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * 按 LPT 降序派发给共享并行执行器，并以每帧 epoch 复用槽位消除临时对象分配。
  */
 public final class AutofireBatchRunner {
-    public static final String ENABLED_PROPERTY = "ssoptimizer.autofire.batch";
-    public static final String MODE_PROPERTY = "ssoptimizer.autofire.batch.mode";
-
     private static final String VANILLA_PACKAGE_PREFIX = "com.fs.starfarer.";
 
     private static final Logger LOGGER = Logger.getLogger(AutofireBatchRunner.class);
@@ -287,7 +284,8 @@ public final class AutofireBatchRunner {
             case "vanilla" -> Mode.VANILLA;
             case "off" -> Mode.OFF;
             default -> {
-                LOGGER.warn("[SSOptimizer] 未知的 " + MODE_PROPERTY + " 取值 \"" + modeProp + "\"，使用默认 all");
+                LOGGER.warn("[SSOptimizer] 未知的 " + SsoConfigSchema.COMBAT_AUTOFIRE_MODE.key()
+                        + " 取值 \"" + modeProp + "\"，使用默认 all");
                 yield Mode.ALL;
             }
         };

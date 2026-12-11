@@ -1,15 +1,19 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,21 +21,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RenderThreadRedirectorTest {
-    private String previousFlag;
-
     @BeforeEach
     void setUp() {
-        previousFlag = System.getProperty(RenderThreadMode.ENABLE_PROPERTY);
-        System.setProperty(RenderThreadMode.ENABLE_PROPERTY, "true");
+        SsoConfig.resetForTests();
     }
 
     @AfterEach
     void tearDown() {
-        if (previousFlag == null) {
-            System.clearProperty(RenderThreadMode.ENABLE_PROPERTY);
-        } else {
-            System.setProperty(RenderThreadMode.ENABLE_PROPERTY, previousFlag);
-        }
+        SsoConfig.resetForTests();
     }
 
     private static List<String> collectMethodCalls(byte[] classBytes) {
@@ -259,12 +256,25 @@ class RenderThreadRedirectorTest {
     }
 
     @Test
-    void disabledFlagIsCompleteNoOp() {
-        System.setProperty(RenderThreadMode.ENABLE_PROPERTY, "false");
-        byte[] source = buildClass("com/example/UsesGl", mv ->
-                mv.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11", "glBegin", "(I)V", false));
-        assertSame(source, RenderThreadRedirector.redirect("com.example.UsesGl", source),
-                "flag 关闭时必须原样返回");
+    void disabledConfigIsCompleteNoOp(@TempDir Path tempDir) throws Exception {
+        Path configFile = tempDir.resolve("render-disabled.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "render.threadSeparation": false
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        try {
+            SsoConfig.reloadFrom(configFile);
+            byte[] source = buildClass("com/example/UsesGl", mv ->
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11", "glBegin", "(I)V", false));
+            assertSame(source, RenderThreadRedirector.redirect("com.example.UsesGl", source),
+                    "关闭渲染线程分离时必须原样返回");
+        } finally {
+            SsoConfig.resetForTests();
+        }
     }
 
     @Test
@@ -352,7 +362,7 @@ class RenderThreadRedirectorTest {
         });
 
         byte[] result = RenderThreadRedirector.redirect("com.example.UsesGluSphere", source);
-        assertNotSame(source, result, "Sphere.draw 调用点必须被改写（含仅引 Sphere 的预筛放行）");
+        assertNotSame(source, result, "Sphere.draw 调用点必须被改写（含仅引用 Sphere 的预筛路径）");
 
         List<String> opcodes = new ArrayList<>();
         List<String> calls = new ArrayList<>();

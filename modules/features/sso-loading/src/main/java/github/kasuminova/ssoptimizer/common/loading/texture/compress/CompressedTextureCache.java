@@ -24,16 +24,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * 编码器版本参与缓存键；损坏或指纹不匹配的条目删除并视为未命中。
  */
 public final class CompressedTextureCache {
-    static final String DIRECTORY_PROPERTY        = "ssoptimizer.bctexcache.dir";
-    static final String MEMORY_MAX_BYTES_PROPERTY = "ssoptimizer.bctexcache.memory.maxbytes";
-    static final int    ENCODER_VERSION           = 2;
+    static final String DIRECTORY_PROPERTY = "ssoptimizer.bctexcache.dir";
+    static final int    ENCODER_VERSION    = 2;
 
-    private static final Logger                      LOGGER                   = Logger.getLogger(CompressedTextureCache.class);
-    private static final String                      INDEX_MAGIC              = "SSOBCIDX";
-    private static final int                         INDEX_VERSION            = 1;
-    private static final String                      FILE_EXTENSION           = ".ssobc.zst";
-    private static final String                      INDEX_EXTENSION          = ".ssobcidx";
-    private static final long                        DEFAULT_MEMORY_MAX_BYTES = 64L << 20;
+    private static final Logger                      LOGGER           = Logger.getLogger(CompressedTextureCache.class);
+    private static final String                      INDEX_MAGIC      = "SSOBCIDX";
+    private static final int                         INDEX_VERSION    = 1;
+    private static final String                      FILE_EXTENSION   = ".ssobc.zst";
+    private static final String                      INDEX_EXTENSION  = ".ssobcidx";
+    private static final long                        MEMORY_MAX_BYTES = 64L << 20;
     private static final Map<String, Object>         LOCKS                    = new ConcurrentHashMap<>();
     private static final Object                      MEMORY_CACHE_LOCK        = new Object();
     private static final LinkedHashMap<String, SsobcContainer> MEMORY_CACHE   = new LinkedHashMap<>(16, 0.75f, true);
@@ -359,7 +358,7 @@ public final class CompressedTextureCache {
     }
 
     private static long maximumMemoryBytes() {
-        return Math.max(0L, Long.getLong(MEMORY_MAX_BYTES_PROPERTY, DEFAULT_MEMORY_MAX_BYTES));
+        return MEMORY_MAX_BYTES;
     }
 
     private static SsobcContainer lookupMemory(final String keyId) {

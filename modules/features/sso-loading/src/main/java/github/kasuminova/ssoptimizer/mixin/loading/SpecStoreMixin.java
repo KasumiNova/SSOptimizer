@@ -20,8 +20,6 @@ import com.fs.starfarer.loading.SkillSpec;
 import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.IndustrySpec;
-import com.fs.starfarer.loading.specs.ShipEngineSlot;
-import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.starfarer.loading.specs.SimulationFleetData;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
@@ -191,55 +189,6 @@ public abstract class SpecStoreMixin {
                 .task("procgen", () -> SpecStore.loadProcgenData(state),
                         "weaponData", "wings", "commodities", "specialItems", "customEntities", "marketConditions")
                 .join();
-
-        ssoptimizer$dumpEngineStyleDiagnostics();
-    }
-
-    @Unique
-    private static void ssoptimizer$dumpEngineStyleDiagnostics() {
-        if (!Boolean.parseBoolean(System.getProperty("ssoptimizer.debug.enginestyle", "false"))) {
-            return;
-        }
-        final Map<String, Object> styles = SpecStore.getSpecMap(ShipEngineSlot.EngineStyle.class);
-        ssoptimizer$logger.info("[SSOptimizer] engine style specs: " + styles.size());
-        for (Map.Entry<String, Object> entry : styles.entrySet()) {
-            final ShipEngineSlot.EngineStyle style = (ShipEngineSlot.EngineStyle) entry.getValue();
-            ssoptimizer$logger.info("[SSOptimizer]   style " + entry.getKey()
-                    + " glowSprite=" + style.getGlowSprite());
-        }
-
-        int totalSlots = 0;
-        int customSlots = 0;
-        int customWithGlow = 0;
-        int customEmptyGlow = 0;
-        final Map<String, Integer> glowPathUsage = new LinkedHashMap<>();
-        for (String hullId : ShipHullSpecStore.getIds()) {
-            final ShipHullSpec hull = ShipHullSpecStore.getOrNull(hullId);
-            if (hull == null) {
-                continue;
-            }
-            for (ShipEngineSlot slot : hull.getEngineSlots()) {
-                totalSlots++;
-                if (slot.getStyleType() != ShipEngineSlot.EngineStyleType.CUSTOM) {
-                    continue;
-                }
-                customSlots++;
-                final String glow = slot.toEngineSlot().getGlowTexture();
-                if (glow == null || glow.isEmpty()) {
-                    customEmptyGlow++;
-                    ssoptimizer$logger.info("[SSOptimizer]   CUSTOM slot without glow: hull=" + hullId);
-                } else {
-                    customWithGlow++;
-                    glowPathUsage.merge(glow, 1, Integer::sum);
-                }
-            }
-        }
-        ssoptimizer$logger.info("[SSOptimizer] engine slots: total=" + totalSlots
-                + " custom=" + customSlots + " customWithGlow=" + customWithGlow
-                + " customEmptyGlow=" + customEmptyGlow);
-        for (Map.Entry<String, Integer> entry : glowPathUsage.entrySet()) {
-            ssoptimizer$logger.info("[SSOptimizer]   glow path " + entry.getKey() + " x" + entry.getValue());
-        }
     }
 
     @Overwrite(remap = false)

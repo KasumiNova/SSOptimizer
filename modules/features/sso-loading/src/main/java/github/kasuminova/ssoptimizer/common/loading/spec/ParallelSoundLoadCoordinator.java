@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.mixin.loading.SoundManagerAccessor;
 import org.apache.log4j.Logger;
 
@@ -27,14 +29,10 @@ import java.util.stream.Stream;
  * 完成的 future 必须立即从 INFLIGHT_LOADS 移除，避免已加载字节被重复持有。
  */
 public final class ParallelSoundLoadCoordinator {
-    public static final String DISABLE_PROPERTY          = "ssoptimizer.disable.parallelsoundload";
-    public static final String PARALLELISM_PROPERTY      = "ssoptimizer.soundload.parallelism";
-    public static final String MAX_MEMORY_BYTES_PROPERTY = "ssoptimizer.soundload.cache.maxbytes";
-
     private static final Logger LOGGER = Logger.getLogger(ParallelSoundLoadCoordinator.class);
 
-    private static final String MODS_DIR_PROPERTY        = "com.fs.starfarer.settings.paths.mods";
-    private static final long   DEFAULT_MAX_MEMORY_BYTES = 128L << 20;
+    private static final String MODS_DIR_PROPERTY = "com.fs.starfarer.settings.paths.mods";
+    private static final long   MAX_MEMORY_BYTES  = 128L << 20;
 
     private static final Object MEMORY_CACHE_LOCK = new Object();
 
@@ -95,7 +93,8 @@ public final class ParallelSoundLoadCoordinator {
     private static Object load(final Object manager,
                                final String resourcePath,
                                final SoundFamily family) {
-        if (manager == null || resourcePath == null || resourcePath.isBlank() || Boolean.getBoolean(DISABLE_PROPERTY)) {
+        if (manager == null || resourcePath == null || resourcePath.isBlank()
+                || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)) {
             return null;
         }
 
@@ -152,7 +151,8 @@ public final class ParallelSoundLoadCoordinator {
     }
 
     private static void ensurePrewarmStarted() {
-        if (Boolean.getBoolean(DISABLE_PROPERTY) || !PREWARM_STARTED.compareAndSet(false, true)) {
+        if (!SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)
+                || !PREWARM_STARTED.compareAndSet(false, true)) {
             return;
         }
 
@@ -302,7 +302,7 @@ public final class ParallelSoundLoadCoordinator {
     }
 
     private static long maximumMemoryBytes() {
-        return Math.max(0L, Long.getLong(MAX_MEMORY_BYTES_PROPERTY, DEFAULT_MAX_MEMORY_BYTES));
+        return MAX_MEMORY_BYTES;
     }
 
     private static byte[] loadBytesGated(final String resourcePath) throws IOException {
@@ -335,9 +335,7 @@ public final class ParallelSoundLoadCoordinator {
     }
 
     private static int configuredParallelism() {
-        final int configured = Integer.getInteger(PARALLELISM_PROPERTY,
-                Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
-        return Math.max(1, configured);
+        return Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
     }
 
     private static Path modsDirectory() {

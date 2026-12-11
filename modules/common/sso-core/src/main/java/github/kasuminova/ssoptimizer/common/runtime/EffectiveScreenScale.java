@@ -17,7 +17,6 @@ import java.util.prefs.Preferences;
 
 /** 解析字体图集与输入法定位使用的有效屏幕缩放值。 */
 public final class EffectiveScreenScale {
-    public static final  String OVERRIDE_PROPERTY         = "ssoptimizer.font.screenscale.override";
     static final         String JAVA2D_UI_SCALE_PROPERTY  = "sun.java2d.uiScale";
     static final         String MODS_DIR_PROPERTY         = "com.fs.starfarer.settings.paths.mods";
     private static final String SCREEN_SCALE_OVERRIDE_KEY = "\"screenScaleOverride\"";
@@ -36,14 +35,15 @@ public final class EffectiveScreenScale {
     private static volatile long  cachedCurrentScaleExpiresAtNanos     = Long.MIN_VALUE;
     private static volatile float cachedCurrentScale                   = 1.0f;
     private static volatile float cachedGamePrefsScreenScale           = -1.0f;
+    private static volatile float testOverrideScale                    = 0.0f;
 
     private EffectiveScreenScale() {
     }
 
     public static float current() {
-        final float overrideScale = parseScale(System.getProperty(OVERRIDE_PROPERTY));
-        if (overrideScale > 0.0f) {
-            return normalize(overrideScale);
+        final float testOverride = testOverrideScale;
+        if (testOverride > 0.0f) {
+            return testOverride;
         }
 
         final long now = System.nanoTime();
@@ -245,6 +245,15 @@ public final class EffectiveScreenScale {
             cachedSettingsFileOverrideScale = resolved;
             return resolved;
         }
+    }
+
+    public static void setOverrideForTesting(final float scale) {
+        testOverrideScale = normalize(scale);
+    }
+
+    public static void clearOverrideForTesting() {
+        testOverrideScale = 0.0f;
+        clearConfiguredOverrideCache();
     }
 
     static void clearConfiguredOverrideCache() {

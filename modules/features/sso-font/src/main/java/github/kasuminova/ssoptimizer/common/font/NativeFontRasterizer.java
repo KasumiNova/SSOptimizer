@@ -1,17 +1,14 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
 
 import java.nio.file.Path;
-import java.util.Locale;
 
 public final class NativeFontRasterizer {
     private static final Logger LOGGER = Logger.getLogger(NativeFontRasterizer.class);
-
-    public static final String RASTERIZER_PROPERTY     = "ssoptimizer.font.rasterizer";
-    public static final String HINT_PROPERTY           = "ssoptimizer.font.hint";
-    public static final String FORCE_AUTOHINT_PROPERTY = "ssoptimizer.font.forceautohint";
 
     private static volatile boolean availabilityChecked = false;
     private static volatile boolean available           = false;
@@ -20,14 +17,9 @@ public final class NativeFontRasterizer {
     }
 
     public static RasterizerMode requestedMode() {
-        final String configured = System.getProperty(RASTERIZER_PROPERTY, "auto");
-        if (configured == null || configured.isBlank()) {
-            return RasterizerMode.AUTO;
-        }
-        return switch (configured.trim().toLowerCase(Locale.ROOT)) {
-            case "native" -> RasterizerMode.NATIVE;
-            default -> RasterizerMode.AUTO;
-        };
+        return "native".equals(SsoConfig.getString(SsoConfigSchema.FONT_RASTERIZER))
+                ? RasterizerMode.NATIVE
+                : RasterizerMode.AUTO;
     }
 
     public static boolean isAvailable() {
@@ -174,27 +166,18 @@ public final class NativeFontRasterizer {
     }
 
     private static HintMode resolvedHintMode(final boolean antiAlias) {
-        final String configured = System.getProperty(HINT_PROPERTY, "auto");
-        if (configured == null || configured.isBlank()) {
-            return antiAlias ? HintMode.LIGHT : HintMode.MONO;
-        }
-
-        return switch (configured.trim().toLowerCase(Locale.ROOT)) {
+        return switch (SsoConfig.getString(SsoConfigSchema.FONT_HINTING)) {
             case "light" -> HintMode.LIGHT;
-            case "normal", "full" -> HintMode.NORMAL;
-            case "mono", "monochrome" -> HintMode.MONO;
-            case "none", "off" -> HintMode.NONE;
+            case "normal" -> HintMode.NORMAL;
+            case "mono" -> HintMode.MONO;
+            case "none" -> HintMode.NONE;
             default -> antiAlias ? HintMode.LIGHT : HintMode.MONO;
         };
     }
 
     private static boolean resolvedForceAutoHint(final boolean antiAlias,
                                                  final HintMode hintMode) {
-        final String configured = System.getProperty(FORCE_AUTOHINT_PROPERTY, "auto");
-        if (configured == null || configured.isBlank() || "auto".equalsIgnoreCase(configured)) {
-            return antiAlias && hintMode == HintMode.LIGHT;
-        }
-        return Boolean.parseBoolean(configured);
+        return antiAlias && hintMode == HintMode.LIGHT;
     }
 
     private static native boolean nativeIsAvailable();

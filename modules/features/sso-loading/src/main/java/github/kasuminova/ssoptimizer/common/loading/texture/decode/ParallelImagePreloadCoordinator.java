@@ -2,16 +2,11 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import org.apache.log4j.Logger;
 
-import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 public final class ParallelImagePreloadCoordinator {
-    static final String DEFAULT_WORKER_CLASS  = "github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadWorker";
-    static final String WORKER_CLASS_PROPERTY = "ssoptimizer.loading.workerClass";
-    static final String PARALLELISM_PROPERTY  = "ssoptimizer.loading.parallelism";
-    static final String DISABLE_PROPERTY      = "ssoptimizer.disable.parallelpreload";
-
     private static final Logger       LOGGER  = Logger.getLogger(ParallelImagePreloadCoordinator.class);
     private static final List<Thread> WORKERS = new ArrayList<>();
 
@@ -19,20 +14,24 @@ public final class ParallelImagePreloadCoordinator {
     }
 
     public static synchronized void startWorkers() {
+        startWorkers(defaultParallelism(), ParallelImagePreloadWorker::new);
+    }
+
+    static synchronized void startWorkers(final int parallelism, final Supplier<Runnable> workerFactory) {
         reapStoppedWorkers();
         if (!WORKERS.isEmpty()) {
             return;
         }
 
-        int parallelism = configuredParallelism();
-        for (int i = 0; i < parallelism; i++) {
-            Thread worker = new Thread(newWorkerRunnable(), "SSOptimizer-ImagePreload-" + (i + 1));
+        final int workerCount = Math.max(1, parallelism);
+        for (int i = 0; i < workerCount; i++) {
+            final Thread worker = new Thread(workerFactory.get(), "SSOptimizer-ImagePreload-" + (i + 1));
             worker.setDaemon(true);
             WORKERS.add(worker);
             worker.start();
         }
 
-        LOGGER.debug("[SSOptimizer] Started " + parallelism + " deferred image preload worker(s)");
+        LOGGER.debug("[SSOptimizer] 已启动 " + workerCount + " 个延迟图片预加载工作线程");
     }
 
     public static synchronized void stopWorkers() {
@@ -45,32 +44,6 @@ public final class ParallelImagePreloadCoordinator {
     static synchronized int activeWorkerCount() {
         reapStoppedWorkers();
         return WORKERS.size();
-    }
-
-    private static Runnable newWorkerRunnable() {
-        try {
-            String className = System.getProperty(WORKER_CLASS_PROPERTY, DEFAULT_WORKER_CLASS);
-            ClassLoader loader = Thread.currentThread().getContextClassLoader();
-            Class<?> workerClass = Class.forName(className, true, loader);
-            if (!Runnable.class.isAssignableFrom(workerClass)) {
-                throw new IllegalStateException(className + " does not implement Runnable");
-            }
-
-            Constructor<?> constructor = workerClass.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            return (Runnable) constructor.newInstance();
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Failed to construct deferred image preload worker", e);
-        }
-    }
-
-    private static int configuredParallelism() {
-        if (Boolean.getBoolean(DISABLE_PROPERTY)) {
-            return 1;
-        }
-
-        int configured = Integer.getInteger(PARALLELISM_PROPERTY, defaultParallelism());
-        return Math.max(1, configured);
     }
 
     private static int defaultParallelism() {

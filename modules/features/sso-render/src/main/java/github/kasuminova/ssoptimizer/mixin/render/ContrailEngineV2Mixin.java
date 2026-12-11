@@ -59,7 +59,7 @@ public abstract class ContrailEngineV2Mixin implements ContrailEngineDirectBridg
                                                final float brightness,
                                                final CallbackInfo ci) {
         if (CampaignContrailPointCap.isContrailPointCapReached(
-                contrails.get(source), CampaignContrailPointCap.CONTRAIL_MAX_POINTS)) {
+                contrails.get(source), CampaignContrailPointCap.maxPoints())) {
             ci.cancel();
         }
     }
@@ -104,7 +104,7 @@ public abstract class ContrailEngineV2Mixin implements ContrailEngineDirectBridg
                                            final float brightness) {
         if (contrail == null
                 || CampaignContrailPointCap.isContrailPointCapReached(
-                contrail, CampaignContrailPointCap.CONTRAIL_MAX_POINTS)) {
+                contrail, CampaignContrailPointCap.maxPoints())) {
             return;
         }
         final List<ContrailEngineV2.ContrailPoint> points = contrail.points;

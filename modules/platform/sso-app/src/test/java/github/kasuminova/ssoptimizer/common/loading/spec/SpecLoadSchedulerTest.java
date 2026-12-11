@@ -5,7 +5,6 @@ import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.apache.log4j.spi.LoggingEvent;
 import org.json.JSONException;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -25,16 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpecLoadSchedulerTest {
-    @AfterEach
-    void tearDown() {
-        System.clearProperty(SpecLoadScheduler.PARALLELISM_PROPERTY);
-    }
-
     @Test
     void gateLimitsMaxConcurrencyToConfiguredParallelism() throws Exception {
         final int parallelism = 2;
         final int taskCount = parallelism * 3;
-        System.setProperty(SpecLoadScheduler.PARALLELISM_PROPERTY, Integer.toString(parallelism));
 
         final AtomicInteger inFlight = new AtomicInteger();
         final AtomicInteger maxInFlight = new AtomicInteger();
@@ -66,7 +59,7 @@ class SpecLoadSchedulerTest {
         try {
             final Future<?> joining = executor.submit(() -> {
                 try {
-                    dag.join();
+                    dag.join(parallelism);
                 } catch (IOException | JSONException e) {
                     throw new RuntimeException(e);
                 }

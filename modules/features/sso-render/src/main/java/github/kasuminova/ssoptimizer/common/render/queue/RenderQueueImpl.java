@@ -25,10 +25,6 @@ public final class RenderQueueImpl implements RenderQueue {
 
     private static final StackWalker SITE_WALKER = StackWalker.getInstance();
 
-    public static final String GL_ERROR_PROBE_PROPERTY = "ssoptimizer.renderthread.glErrorProbe";
-
-    public static final String STALL_POLICY_PROPERTY = "ssoptimizer.renderthread.stallPolicy";
-
     private static final long STALL_WARN_COOLDOWN_NANOS = 10_000_000_000L;
 
     private static final Logger LOGGER = Logger.getLogger(RenderQueueImpl.class);
@@ -75,7 +71,7 @@ public final class RenderQueueImpl implements RenderQueue {
 
     public RenderQueueImpl(FramePool framePool, StallDetector stallDetector) {
         this(framePool, stallDetector,
-                GlErrorProbe.parse(System.getProperty(GL_ERROR_PROBE_PROPERTY, "off")),
+                GlErrorProbe.OFF,
                 // Display 未创建时 glGetError 没有上下文，视为无错误。
                 () -> org.lwjgl.opengl.Display.isCreated() ? org.lwjgl.opengl.GL11.glGetError() : 0);
     }
@@ -84,7 +80,7 @@ public final class RenderQueueImpl implements RenderQueue {
                     GlErrorProbe glErrorProbe, IntSupplier glErrorSource) {
         this.framePool = framePool;
         this.stallDetector = stallDetector;
-        this.stallTripCrash = parseStallTripCrash(System.getProperty(STALL_POLICY_PROPERTY, "warn"));
+        this.stallTripCrash = false;
         this.glErrorProbe = glErrorProbe;
         this.glErrorSource = glErrorSource;
         this.currentFrame = framePool.acquire();
@@ -179,8 +175,7 @@ public final class RenderQueueImpl implements RenderQueue {
         if (now - lastStallWarnNanos >= STALL_WARN_COOLDOWN_NANOS) {
             lastStallWarnNanos = now;
             LOGGER.warn("[SSOptimizer] " + diagnostics
-                    + "（warn 策略：调用仍被正确服务，仅失去管线并行收益；开发排障可设 -D"
-                    + STALL_POLICY_PROPERTY + "=crash 直接抛出）");
+                    + "（调用仍被正确服务，仅失去管线并行收益）");
         }
     }
 
@@ -189,8 +184,7 @@ public final class RenderQueueImpl implements RenderQueue {
             return true;
         }
         if (!"warn".equalsIgnoreCase(value)) {
-            LOGGER.warn("[SSOptimizer] 无法识别的 stall 熔断策略 '" + value
-                    + "'，按 warn 处理（可选 warn/crash，属性 " + STALL_POLICY_PROPERTY + "）");
+            LOGGER.warn("[SSOptimizer] 无法识别的 stall 熔断策略 '" + value + "'，按 warn 处理（可选 warn/crash）");
         }
         return false;
     }
@@ -306,7 +300,6 @@ public final class RenderQueueImpl implements RenderQueue {
         CompletableFuture<Void> completion = submitted.completionFuture();
         RenderFrame next = framePool.acquire();
         try {
-            RtTrace.frameBoundary();
             offerLocked(new FrameTask(submitted));
         } catch (RuntimeException | Error failure) {
             next.assignSequence(sequence);
@@ -427,7 +420,7 @@ public final class RenderQueueImpl implements RenderQueue {
             boolean continued = false;
             boolean probing = false;
             try {
-                continued = runOrRequeue("FRAME_EXEC", frame.commands(), frame.fences());
+                continued = runOrRequeue(frame.commands(), frame.fences());
                 probing = true;
                 probeFrameErrors();
                 frame.complete();
@@ -469,7 +462,7 @@ public final class RenderQueueImpl implements RenderQueue {
         @Override
         public void run() {
             try {
-                runOrRequeue("CONT_EXEC", commands, fences);
+                runOrRequeue(commands, fences);
             } catch (Throwable failure) {
                 signalFences(fences, failure);
                 if (!(failure instanceof QueueClosedException)) {
@@ -498,11 +491,10 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private boolean runOrRequeue(String trace, List<GlCommand> commands, List<FrameFence> fences) {
+    private boolean runOrRequeue(List<GlCommand> commands, List<FrameFence> fences) {
         int next = 0;
         boolean inMergedRun = false;
         try {
-            RtTrace.trace(trace, commands.size(), 0, 0, null);
             for (int i = 0; i < commands.size(); i++) {
                 ensureRunning();
                 GlCommand command = commands.get(i);
@@ -523,7 +515,6 @@ public final class RenderQueueImpl implements RenderQueue {
                         throw new IllegalStateException("[SSOptimizer] 持有一次性资源的 GL 命令请求续跑", suspend);
                     }
                     next = i;
-                    RtTrace.trace("SUSPEND", i, commands.size(), 0, null);
                     LockSupport.parkNanos(SUSPEND_REQUEUE_BACKOFF_NANOS);
                     offerOrThrow(new ContinuationTask(
                             new ArrayList<>(commands.subList(i, commands.size())), new ArrayList<>(fences)));
@@ -574,7 +565,7 @@ public final class RenderQueueImpl implements RenderQueue {
             try {
                 fence.signal();
             } catch (Throwable signalFailure) {
-                reportCleanupFailure("[SSOptimizer] 放行失败渲染帧的 fence 时出错", failure, signalFailure);
+                reportCleanupFailure("[SSOptimizer] 唤醒失败渲染帧的 fence 时出错", failure, signalFailure);
             }
         }
     }
@@ -672,7 +663,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 case "command" -> COMMAND;
                 case "off" -> OFF;
                 default -> throw new IllegalArgumentException(
-                        "[SSOptimizer] 非法 " + GL_ERROR_PROBE_PROPERTY + " 取值: " + value + "（允许 off/frame/command）");
+                        "[SSOptimizer] 非法 GL 错误探针模式取值: " + value + "（允许 off/frame/command）");
             };
         }
     }

@@ -14,21 +14,14 @@ import java.util.concurrent.Semaphore;
 public final class SpecLoadScheduler {
     private static final Logger LOGGER = Logger.getLogger(SpecLoadScheduler.class);
 
-    public static final String DISABLE_PROPERTY    = "ssoptimizer.disable.parallelspec";
-    public static final String PARALLELISM_PROPERTY = "ssoptimizer.loading.parallelism";
-
     private SpecLoadScheduler() {
     }
 
     public static boolean isEnabled() {
-        return !Boolean.getBoolean(DISABLE_PROPERTY);
+        return true;
     }
 
     public static int parallelism() {
-        final int configured = Integer.getInteger(PARALLELISM_PROPERTY, 0);
-        if (configured > 0) {
-            return configured;
-        }
         return Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
     }
 
@@ -58,7 +51,11 @@ public final class SpecLoadScheduler {
         }
 
         public void join() throws IOException, JSONException {
-            final Semaphore gate = new Semaphore(parallelism());
+            join(parallelism());
+        }
+
+        void join(final int parallelism) throws IOException, JSONException {
+            final Semaphore gate = new Semaphore(Math.max(1, parallelism));
             final long startedAt = System.nanoTime();
             try {
                 for (final Map.Entry<String, SpecTask> entry : bodies.entrySet()) {

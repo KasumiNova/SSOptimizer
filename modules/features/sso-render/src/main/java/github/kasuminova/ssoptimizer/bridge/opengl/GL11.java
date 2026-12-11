@@ -506,18 +506,12 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glViewport(int x, int y, int width, int height) {
-        if (github.kasuminova.ssoptimizer.common.render.queue.RtTrace.enabled()) {
-            github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                    "VIEWPORT", x, y, width, "h=" + height);
-        }
         BridgeSupport.simulatedState().onViewport(x, y, width, height);
         BridgeSupport.enqueueState(StateDedup.TYPE_VIEWPORT, x, y, width, height,
                 () -> org.lwjgl.opengl.GL11.glViewport(x, y, width, height));
     }
 
     public static void glClear(int mask) {
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                "CLEAR", mask, BridgeSupport.framebufferBinding(), 0, null);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glClear(mask));
     }
 
@@ -805,8 +799,6 @@ public final class GL11 extends GL11Gen {
 
 
     public static void glDrawArrays(int mode, int first, int count) {
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                "DRAW_ARRAYS", mode, first, count, null);
         DrawCommand command = BridgeSupport.acquireDrawCommand();
         command.setDrawArrays(mode, first, count, BridgeSupport.pointerState().capture());
         BridgeSupport.enqueue(command);
@@ -841,9 +833,6 @@ public final class GL11 extends GL11Gen {
 
 
     public static void glBindTexture(int target, int texture) {
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                "BIND_TEX", target, texture, 0, null);
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.traceBindWatch(target, texture);
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onBindTexture(target, texture);
         if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D && BridgeSupport.shouldStreamStateOps(ctx)) {
@@ -1041,8 +1030,6 @@ public final class GL11 extends GL11Gen {
 
     public static void glCopyTexSubImage2D(int target, int level, int xoffset, int yoffset,
                                            int x, int y, int width, int height) {
-        github.kasuminova.ssoptimizer.common.render.queue.RtTrace.trace(
-                "COPY_TEX", width, height, BridgeSupport.framebufferBinding(), null);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glCopyTexSubImage2D(
                 target, level, xoffset, yoffset, x, y, width, height));
     }

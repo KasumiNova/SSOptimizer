@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 
 import java.util.LinkedHashMap;
@@ -7,19 +9,16 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class ModPluginLoadTimer {
-    public static final String ENABLE_PROPERTY = "ssoptimizer.save.modloadtiming";
-
     private static final Logger LOGGER = Logger.getLogger(ModPluginLoadTimer.class);
     private static final int TOP_N = 15;
 
-    private static volatile boolean enabled = Boolean.getBoolean(ENABLE_PROPERTY);
     private static final Map<String, long[]> TIMINGS = new LinkedHashMap<>();
 
     private ModPluginLoadTimer() {
     }
 
     public static boolean isEnabled() {
-        return enabled;
+        return SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE) || LOGGER.isDebugEnabled();
     }
 
     public static void record(final Class<?> pluginClass, final long nanos) {
@@ -37,7 +36,7 @@ public final class ModPluginLoadTimer {
                 .limit(TOP_N)
                 .forEach(e -> sb.append(String.format(Locale.ROOT, " %.0fms=%s(x%d)",
                         e.getValue()[0] / 1e6, e.getKey(), e.getValue()[1])));
-        LOGGER.info(sb.toString());
+        LOGGER.debug(sb.toString());
         TIMINGS.clear();
     }
 }

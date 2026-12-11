@@ -12,15 +12,6 @@ public final class TextLayoutEngine {
     private static final int UNDERLINE_GLYPH = 95;
     private static final float BORDER_STROKE_WIDTH = 1f;
 
-    static volatile boolean strokeSynthesizeEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.font.stroke.synthesize", "true"));
-
-    static volatile boolean shadowPassEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.font.shadow", "true"));
-
-    static volatile boolean borderPassEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.font.border", "true"));
-
     private TextLayoutEngine() {
     }
 
@@ -28,8 +19,7 @@ public final class TextLayoutEngine {
         final GlyphProvider sized = glyphs.forScale(s.fontSize() / glyphs.nominalFontSize());
         final float scale = s.fontSize() / sized.nominalFontSize();
         final int iterations = s.compactFont() ? 3 : 1;
-        final OutlineGlyphProvider outline = strokeSynthesizeEnabled
-                && sized instanceof OutlineGlyphProvider candidate
+        final OutlineGlyphProvider outline = sized instanceof OutlineGlyphProvider candidate
                 && candidate.synthesizesOutline()
                 ? candidate : null;
         // 缓存仅在单次布局内存活，避免图集淘汰或上下文重建后的失效处理。
@@ -40,13 +30,13 @@ public final class TextLayoutEngine {
             layoutWithStrokeSynthesis(passes, s, cache, cache, scale, iterations);
             return passes;
         }
-        if (s.borderEnabled() && borderPassEnabled) {
+        if (s.borderEnabled()) {
             final int borderColor = packColor(s.outlineColorRgb(), s.borderAlpha());
             buildPass(passes, s, cache, scale, 1f, 0f, borderColor, false, iterations, null, 0f, null);
             buildPass(passes, s, cache, scale, -1f, 0f, borderColor, false, iterations, null, 0f, null);
             buildPass(passes, s, cache, scale, 0f, 1f, borderColor, false, iterations, null, 0f, null);
             buildPass(passes, s, cache, scale, 0f, -1f, borderColor, false, iterations, null, 0f, null);
-        } else if (s.shadowEnabled() && shadowPassEnabled) {
+        } else if (s.shadowEnabled()) {
             buildPass(passes, s, cache, scale, s.shadowOffsetX(), s.shadowOffsetY(),
                     packColor(s.outlineColorRgb(), s.shadowAlpha()), false, iterations, null, 0f, null);
         }
@@ -63,8 +53,8 @@ public final class TextLayoutEngine {
             final float scale,
             final int iterations) {
         // 原版边框与阴影互斥，剪影合成路径保持该语义。
-        final boolean border = s.borderEnabled() && borderPassEnabled;
-        if (!border && s.shadowEnabled() && shadowPassEnabled) {
+        final boolean border = s.borderEnabled();
+        if (!border && s.shadowEnabled()) {
             final float bucketScale = outline.currentBucketScale();
             final float snapX = Math.round(s.shadowOffsetX() * bucketScale) / bucketScale;
             final float snapY = Math.round(s.shadowOffsetY() * bucketScale) / bucketScale;
@@ -83,7 +73,7 @@ public final class TextLayoutEngine {
             strokeWidth = BORDER_STROKE_WIDTH;
             strokeColor = packColor(s.outlineColorRgb(),
                     recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)));
-        } else if (s.shadowCopies() > 0 && borderPassEnabled) {
+        } else if (s.shadowCopies() > 0) {
             strokeWidth = s.shadowCopies() * s.shadowScale();
             strokeColor = null;
         } else {
@@ -269,7 +259,7 @@ public final class TextLayoutEngine {
         final float u1 = gm.texX() + gm.texWidth();
         final float v1 = gm.texY() + gm.texHeight();
 
-        if (s.shadowCopies() > 0 && outline == null && borderPassEnabled) {
+        if (s.shadowCopies() > 0 && outline == null) {
             final float w = gm.width();
             final float h = gm.height();
             for (int k = 1; k <= s.shadowCopies(); k++) {

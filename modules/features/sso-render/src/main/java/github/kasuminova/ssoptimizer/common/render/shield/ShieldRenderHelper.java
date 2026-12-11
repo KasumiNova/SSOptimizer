@@ -15,8 +15,6 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 public final class ShieldRenderHelper {
-    public static final String ENABLE_PROPERTY = "ssoptimizer.render.shield.enable";
-
     private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class);
 
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT);
@@ -36,9 +34,7 @@ public final class ShieldRenderHelper {
 
     static {
         SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
-        LOGGER.debug("[SSOptimizer] Shield render optimization enabled=" + enabled
-                + ", algo=" + (ShieldArcGeometry.useRaycast() ? "raycast" : "recurrence")
-                + " (toggle: -D" + ENABLE_PROPERTY + ", -D" + ShieldArcGeometry.ALGO_PROPERTY + ")");
+        LOGGER.debug("[SSOptimizer] 护盾渲染优化已" + (enabled ? "启用" : "禁用"));
     }
 
     private ShieldRenderHelper() {

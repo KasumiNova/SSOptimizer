@@ -12,17 +12,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 public final class XStreamFieldAccessHelper {
-    public static final String DISABLE_FAST_ACCESS_PROPERTY = "ssoptimizer.disable.xstream.fastfieldaccess";
-
     private static final Logger LOGGER = Logger.getLogger(XStreamFieldAccessHelper.class);
-    private static final boolean FAST_ACCESS_ENABLED = !Boolean.getBoolean(DISABLE_FAST_ACCESS_PROPERTY);
     private static final ConcurrentMap<Field, FieldAccessor> ACCESSOR_CACHE = new ConcurrentHashMap<>();
 
     private XStreamFieldAccessHelper() {
     }
 
     public static boolean supports(final Field field) {
-        return FAST_ACCESS_ENABLED && !field.getDeclaringClass().getModule().isNamed();
+        return !field.getDeclaringClass().getModule().isNamed();
     }
 
     public static Object read(final Field field, final Object target) {

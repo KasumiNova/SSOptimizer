@@ -22,8 +22,6 @@ class DeferredTextureRebuildTest {
     @AfterEach
     void tearDown() {
         System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        System.clearProperty(TextureConversionCache.MEMORY_MAX_BYTES_PROPERTY);
-        System.clearProperty(TextureConversionCache.DISABLE_PROPERTY);
         TextureConversionCache.clearMemoryCache();
     }
 
@@ -90,7 +88,7 @@ class DeferredTextureRebuildTest {
         final LazyTextureManager.ResolvedDeferredTexture resolved =
                 LazyTextureManager.resolveDeferredTextureData(missingPath, "some-hash");
 
-        assertNull(resolved, "源不可读时必须返回 null，由上传路径走 1x1 白图兜底");
+        assertNull(resolved, "源不可读时必须返回 null，由上传路径回退至 1x1 白图");
     }
 
     private byte[] encodePng(final int width,

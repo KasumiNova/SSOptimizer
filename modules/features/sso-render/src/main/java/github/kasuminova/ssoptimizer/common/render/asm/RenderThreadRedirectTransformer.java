@@ -23,7 +23,7 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
         if (basicClass == null) {
             return null;
         }
-        final boolean redirectGl = !"false".equalsIgnoreCase(System.getProperty(RenderThreadMode.ENABLE_PROPERTY, "true"));
+        final boolean redirectGl = RenderThreadMode.isEnabled();
         if (!redirectGl && !UrlClassDefinition.hasClassNormalizer()) return basicClass;
 
         String className = transformedName != null ? transformedName : name;

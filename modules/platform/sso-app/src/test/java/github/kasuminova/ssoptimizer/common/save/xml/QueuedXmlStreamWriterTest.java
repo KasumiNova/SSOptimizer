@@ -1,7 +1,9 @@
 package github.kasuminova.ssoptimizer.common.save.xml;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -9,6 +11,9 @@ import javax.xml.stream.XMLStreamWriter;
 import java.io.IOException;
 import java.io.Writer;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -17,10 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QueuedXmlStreamWriterTest {
     @AfterEach
-    void clearQueuedWriterProperties() {
-        System.clearProperty(Txw2CompactXmlWriterHelper.DISABLE_QUEUED_WRITER_PROPERTY);
-        System.clearProperty(Txw2CompactXmlWriterHelper.QUEUED_WRITER_QUEUE_CAPACITY_PROPERTY);
-        System.clearProperty(Txw2CompactXmlWriterHelper.QUEUED_WRITER_BATCH_SIZE_PROPERTY);
+    void resetConfig() {
+        SsoConfig.resetForTests();
     }
 
     @Test
@@ -94,21 +97,28 @@ class QueuedXmlStreamWriterTest {
     }
 
     @Test
-    void helperCanReturnOriginalWriterWhenDisabled() throws Exception {
+    void helperCanReturnOriginalWriterWhenDisabled(@TempDir final Path tempDir) throws Exception {
+        final Path configFile = tempDir.resolve("queued-writer-off.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "save.queuedXmlWriter": false
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
         XMLStreamWriter original = XMLOutputFactory.newFactory().createXMLStreamWriter(new StringWriter());
-        System.setProperty(Txw2CompactXmlWriterHelper.DISABLE_QUEUED_WRITER_PROPERTY, "true");
 
         XMLStreamWriter optimized = Txw2CompactXmlWriterHelper.optimizeWriter(original);
 
-        assertSame(original, optimized, "disable property should bypass queued writer wrapping");
+        assertSame(original, optimized, "disabled config should bypass queued writer wrapping");
         original.close();
     }
 
     @Test
     void helperWrapsWriterWhenEnabled() throws Exception {
         XMLStreamWriter original = XMLOutputFactory.newFactory().createXMLStreamWriter(new StringWriter());
-        System.setProperty(Txw2CompactXmlWriterHelper.QUEUED_WRITER_QUEUE_CAPACITY_PROPERTY, "64");
-        System.setProperty(Txw2CompactXmlWriterHelper.QUEUED_WRITER_BATCH_SIZE_PROPERTY, "16");
 
         XMLStreamWriter optimized = Txw2CompactXmlWriterHelper.optimizeWriter(original);
 

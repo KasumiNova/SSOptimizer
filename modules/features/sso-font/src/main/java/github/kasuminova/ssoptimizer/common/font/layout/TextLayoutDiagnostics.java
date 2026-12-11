@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import org.apache.log4j.Logger;
 
@@ -9,11 +11,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 public final class TextLayoutDiagnostics {
-    static final String ENABLE_PROPERTY       = "ssoptimizer.textdiagnostics.enable";
-    static final String LOG_INTERVAL_PROPERTY = "ssoptimizer.textdiagnostics.logintervalmillis";
-
     private static final Logger                                          LOGGER                     = Logger.getLogger(TextLayoutDiagnostics.class);
     private static final int                                             TOP_LIMIT                  = 5;
+    private static final long                                            LOG_INTERVAL_NANOS         = 5_000_000_000L;
     private static final AtomicLong                                      NEXT_LOG_NANOS             = new AtomicLong();
     private static final LongAdder                                       V2_RENDER_CALLS            = new LongAdder();
     private static final LongAdder                                       V2_PASSES                  = new LongAdder();
@@ -24,7 +24,7 @@ public final class TextLayoutDiagnostics {
     }
 
     public static boolean isEnabled() {
-        return Boolean.getBoolean(ENABLE_PROPERTY);
+        return SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE) || LOGGER.isDebugEnabled();
     }
 
     public static void recordV2Render(final int passCount, final int quadCount, final float fontSize) {
@@ -63,25 +63,19 @@ public final class TextLayoutDiagnostics {
     }
 
     private static void maybeLogSummary(final long now) {
-        final long intervalMillis = Math.max(0L,
-                Long.getLong(LOG_INTERVAL_PROPERTY, 5_000L));
-        if (intervalMillis <= 0L) {
-            return;
-        }
-
         final long scheduled = NEXT_LOG_NANOS.get();
         if (scheduled != 0L && now < scheduled) {
             return;
         }
 
-        final long next = now + intervalMillis * 1_000_000L;
+        final long next = now + LOG_INTERVAL_NANOS;
         if (!NEXT_LOG_NANOS.compareAndSet(scheduled, next)) {
             return;
         }
 
         final String summary = snapshotSummary();
         if (!summary.isBlank()) {
-            LOGGER.info(summary);
+            LOGGER.debug(summary);
         }
     }
 

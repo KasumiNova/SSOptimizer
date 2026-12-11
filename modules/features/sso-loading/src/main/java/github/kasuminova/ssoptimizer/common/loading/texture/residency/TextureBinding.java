@@ -8,9 +8,6 @@ import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class TextureBinding {
@@ -25,21 +22,15 @@ public final class TextureBinding {
     private static final AtomicLong BIND_STATS_REAL = new AtomicLong();
     private static final AtomicLong BIND_STATS_DEDUPED = new AtomicLong();
     private static final AtomicLong BIND_STATS_ATLAS = new AtomicLong();
-    private static final String BIND_STATS_PROPERTY = "ssoptimizer.render.bindstats";
-    private static final boolean BIND_PATH_STATS = Boolean.getBoolean("ssoptimizer.bindstats.paths");
     private static volatile boolean bindStatsEnabled =
-            SsoConfig.getBoolean(SsoConfigSchema.LOG_BIND_STATS) || BIND_PATH_STATS;
-    private static final ConcurrentHashMap<String, AtomicLong> BIND_PATH_COUNTS =
-            BIND_PATH_STATS ? new ConcurrentHashMap<>() : null;
-    private static final String TRACE_PATH = System.getProperty(LazyTextureManager.TRACE_PATH_PROPERTY, "");
-    private static final Set<String> TRACE_ALL_SEEN = ConcurrentHashMap.newKeySet();
+            SsoConfig.getBoolean(SsoConfigSchema.LOG_BIND_STATS);
     private static final int PERIODIC_SAMPLE_MASK = 0x3FFF;
     private static int fastPathPeriodicCounter;
     private static volatile long nextBindStatsLogNanos = 0L;
 
     static {
         SsoConfig.addChangeListener(cfg ->
-                bindStatsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_BIND_STATS) || BIND_PATH_STATS);
+                bindStatsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_BIND_STATS));
     }
 
     private TextureBinding() {
@@ -50,8 +41,7 @@ public final class TextureBinding {
     }
 
     static boolean canUseGetTextureIdFastPath() {
-        if (!TRACE_PATH.isEmpty()
-                || TextureContextTracker.anyContextReloadInProgress()
+        if (TextureContextTracker.anyContextReloadInProgress()
                 || TextureResidency.hasPendingCompressionUpgrades()
                 || TextureResidency.requiresStrictTracking()
                 || !TextureContextTracker.isCurrentContextTokenMatching()) {
@@ -69,16 +59,13 @@ public final class TextureBinding {
         BIND_STATS_CALLS.incrementAndGet();
         final ShipWeaponAtlas.Region atlasRegion = ShipWeaponAtlas.lookup(texture.getTexturePath());
         if (atlasRegion != null) {
-            traceTextureAccess("bindTexture", texture, atlasRegion.textureId(), true);
             bindTextureDeduped(target, atlasRegion.textureId());
             noteCurrentBoundTexture(texture);
             BIND_STATS_ATLAS.incrementAndGet();
             maybeLogBindStats();
             return;
         }
-        if (!BIND_PATH_STATS
-                && TRACE_PATH.isEmpty()
-                && !TextureResidency.requiresStrictTracking()
+        if (!TextureResidency.requiresStrictTracking()
                 && texture instanceof TextureFastState fast
                 && fast.ssoptimizer$getFastReadyContextGen() == fastReadyGeneration()
                 && canUseGetTextureIdFastPath()) {
@@ -91,11 +78,8 @@ public final class TextureBinding {
             }
         }
         if (TextureContextTracker.isContextReloadInProgress(texture)) {
-            traceTextureAccess("bindTexture", texture,
-                    Math.max(TextureResidency.readTextureId(texture, -1), 0), false);
             bindTextureDeduped(target, Math.max(TextureResidency.readTextureId(texture, -1), 0));
             noteCurrentBoundTexture(texture);
-            noteBindPath(texture);
             maybeLogBindStats();
             return;
         }
@@ -104,23 +88,12 @@ public final class TextureBinding {
         TextureResidency.ensureTextureReady(texture, target, now, false);
 
         final int textureId = TextureResidency.readTextureId(texture, -1);
-        traceTextureAccess("bindTexture", texture, Math.max(textureId, 0), false);
         bindTextureDeduped(target, Math.max(textureId, 0));
         noteCurrentBoundTexture(texture);
-        noteBindPath(texture);
         maybeLogBindStats();
         TextureResidency.maybeSweepIdleTextures(texture, now);
         TextureResidency.drainCompressionUpgrades(target, Math.max(textureId, 0), now);
         TextureResidency.maybeEmitTextureDiagnostics(now);
-    }
-
-    private static void noteBindPath(final com.fs.graphics.TextureObject texture) {
-        if (BIND_PATH_COUNTS == null) {
-            return;
-        }
-        final String path = texture.getTexturePath();
-        BIND_PATH_COUNTS.computeIfAbsent(path == null ? "<null>" : path, key -> new AtomicLong())
-                .incrementAndGet();
     }
 
     // 渲染分离下 glGetInteger 会 drain 全管线，必须直接录制 bind。
@@ -155,7 +128,6 @@ public final class TextureBinding {
             return currentTextureId;
         }
         if (TextureContextTracker.isContextReloadInProgress(texture)) {
-            traceTextureAccess("getTextureId", texture, currentTextureId, false);
             return currentTextureId;
         }
 
@@ -173,7 +145,6 @@ public final class TextureBinding {
         final long contextGen = TextureContextTracker.fastContextGeneration();
         if (result > 0
                 && contextGen > 0L
-                && TRACE_PATH.isEmpty()
                 && !TextureResidency.requiresStrictTracking()
                 && !TextureContextTracker.anyContextReloadInProgress()
                 && !TextureResidency.isPendingOrUpgrading(texture)
@@ -184,45 +155,7 @@ public final class TextureBinding {
                 fast.ssoptimizer$setFastTrackedPath(resolveTrackedResourcePath(texture));
             }
         }
-        traceTextureAccess("getTextureId", texture, result, false);
         return result;
-    }
-
-    private static void traceTextureAccess(final String operation,
-                                           final com.fs.graphics.TextureObject texture,
-                                           final int resultId,
-                                           final boolean atlasHit) {
-        if (TRACE_PATH.isEmpty() || texture == null) {
-            return;
-        }
-        final String path = texture.getTexturePath();
-        if ("ALL".equals(TRACE_PATH)) {
-            if (!TRACE_ALL_SEEN.add(path == null ? "<null>" : path)) {
-                return;
-            }
-        } else if (path == null || !path.contains(TRACE_PATH)) {
-            return;
-        }
-        final StringBuilder caller = new StringBuilder();
-        if ("ALL".equals(TRACE_PATH)) {
-            for (StackTraceElement frame : new Throwable().getStackTrace()) {
-                final String className = frame.getClassName();
-                if (className.startsWith("java.") || className.startsWith("github.kasuminova.ssoptimizer")) {
-                    continue;
-                }
-                caller.append(className).append('.').append(frame.getMethodName()).append(" <= ");
-                if (caller.length() > 240) {
-                    break;
-                }
-            }
-        }
-        LOGGER.info("[SSOptimizer][textrace] " + operation + " path=" + path
-                + " resultId=" + resultId + " atlasHit=" + atlasHit
-                + " fieldId=" + TextureResidency.readTextureId(texture, -1)
-                + " entry=" + TextureResidency.traceState(texture)
-                + " thread=" + Thread.currentThread().getName()
-                + " identity=" + System.identityHashCode(texture)
-                + (caller.length() == 0 ? "" : " caller=" + caller));
     }
 
     private static void maybeLogBindStats() {
@@ -243,19 +176,6 @@ public final class TextureBinding {
             LOGGER.info(summary);
         } else {
             LOGGER.debug(summary);
-        }
-        if (BIND_PATH_COUNTS != null) {
-            final StringBuilder top = new StringBuilder("[SSOptimizer] top non-atlas bind paths:");
-            BIND_PATH_COUNTS.entrySet().stream()
-                    .sorted(Map.Entry.<String, AtomicLong>comparingByValue(
-                            (left, right) -> Long.compare(right.get(), left.get())))
-                    .limit(15)
-                    .forEach(entry -> top.append(' ').append(entry.getKey()).append('=').append(entry.getValue().get()));
-            if (statsEnabled) {
-                LOGGER.info(top.toString());
-            } else {
-                LOGGER.debug(top.toString());
-            }
         }
     }
 

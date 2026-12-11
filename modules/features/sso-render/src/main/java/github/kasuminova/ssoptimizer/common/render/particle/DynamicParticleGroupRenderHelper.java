@@ -6,7 +6,6 @@ import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
-import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Iterator;
@@ -17,12 +16,7 @@ import java.util.LinkedList;
  * {@code RenderThreadRedirectTransformer} 对 GL11 调用的自动重定向。
  */
 public final class DynamicParticleGroupRenderHelper {
-
-    public static final String CULL_MARGIN_PROPERTY = "ssoptimizer.render.particle.cull.margin";
-    private static final float DEFAULT_CULL_MARGIN = 1024.0f;
-
-    private static final Logger LOGGER = Logger.getLogger(DynamicParticleGroupRenderHelper.class);
-    private static final float CULL_MARGIN = parseCullMargin(CULL_MARGIN_PROPERTY, DEFAULT_CULL_MARGIN);
+    private static final float CULL_MARGIN = 1024.0f;
 
     private DynamicParticleGroupRenderHelper() {
     }
@@ -108,7 +102,7 @@ public final class DynamicParticleGroupRenderHelper {
     }
 
     private static ViewportAPI resolveCombatCullViewport(float dx, float dy) {
-        if (CULL_MARGIN <= 0.0f || dx != 0.0f || dy != 0.0f || GLListManager.buildingList) {
+        if (dx != 0.0f || dy != 0.0f || GLListManager.buildingList) {
             return null;
         }
         if (Global.getCurrentState() != GameState.COMBAT) {
@@ -123,22 +117,5 @@ public final class DynamicParticleGroupRenderHelper {
             return null;
         }
         return viewport;
-    }
-
-    private static float parseCullMargin(String property, float fallback) {
-        String raw = System.getProperty(property);
-        if (raw == null || raw.isEmpty()) {
-            return fallback;
-        }
-        try {
-            float parsed = Float.parseFloat(raw.trim());
-            if (!Float.isNaN(parsed) && !Float.isInfinite(parsed)) {
-                return parsed;
-            }
-            LOGGER.warn("[SSOptimizer] " + property + " 取值 \"" + raw + "\" 非有限浮点，按默认 " + fallback + " 处理");
-        } catch (NumberFormatException e) {
-            LOGGER.warn("[SSOptimizer] " + property + " 取值 \"" + raw + "\" 无法解析，按默认 " + fallback + " 处理", e);
-        }
-        return fallback;
     }
 }

@@ -1,12 +1,17 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class CampaignContrailPointCap {
-    public static final int CONTRAIL_MAX_POINTS =
-            Integer.parseInt(System.getProperty("ssoptimizer.render.contrail.maxpoints", "256"));
+    public static final int CONTRAIL_MAX_POINTS = 256;
 
     private CampaignContrailPointCap() {
+    }
+
+    public static int maxPoints() {
+        return SsoConfig.getInt(SsoConfigSchema.RENDER_CONTRAIL_MAX_POINTS);
     }
 
     public static boolean isContrailPointCapReached(final ContrailEngineV2.Contrail contrail,

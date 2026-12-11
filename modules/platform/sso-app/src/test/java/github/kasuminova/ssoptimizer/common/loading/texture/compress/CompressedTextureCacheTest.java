@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -19,19 +21,24 @@ class CompressedTextureCacheTest {
     @TempDir
     Path tempDir;
 
-    private String previousCompression;
-
     @BeforeEach
-    void enableCompression() {
-        previousCompression = System.setProperty(TextureCompressionSupport.ENABLE_PROPERTY, "true");
+    void enableCompression() throws IOException {
+        final Path configFile = tempDir.resolve("texcompress-on.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "loading.texCompress": true
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
     }
 
     @AfterEach
     void tearDown() {
-        if (previousCompression == null) System.clearProperty(TextureCompressionSupport.ENABLE_PROPERTY);
-        else System.setProperty(TextureCompressionSupport.ENABLE_PROPERTY, previousCompression);
+        SsoConfig.resetForTests();
         System.clearProperty(CompressedTextureCache.DIRECTORY_PROPERTY);
-        System.clearProperty(CompressedTextureCache.MEMORY_MAX_BYTES_PROPERTY);
         CompressedTextureCache.clearMemoryCache();
     }
 
@@ -77,7 +84,6 @@ class CompressedTextureCacheTest {
     @Test
     void corruptedEntryIsDeletedAndReportedAsMiss() throws Exception {
         useTempCacheDir();
-        System.setProperty(CompressedTextureCache.MEMORY_MAX_BYTES_PROPERTY, "0");
 
         final CompressedTextureCache.Key key =
                 new CompressedTextureCache.Key("hash-corrupt", 64, 64, true, Format.BC3, NativeTextureCompressor.QUALITY_NORMAL);
@@ -86,6 +92,7 @@ class CompressedTextureCacheTest {
 
         final Path cacheFile = findCacheFile();
         Files.write(cacheFile, new byte[]{1, 2, 3, 4, 5});
+        CompressedTextureCache.clearMemoryCache();
 
         assertNull(CompressedTextureCache.load(key), "Corrupted entry must be a miss");
         assertFalse(Files.exists(cacheFile), "Corrupted entry should be deleted for re-compression");

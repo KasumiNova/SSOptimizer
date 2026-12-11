@@ -7,13 +7,10 @@ import github.kasuminova.ssoptimizer.bridge.memory.NativeSyncOpsImpl;
 import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshotGroup;
 import github.kasuminova.ssoptimizer.bridge.memory.RealSyncOps;
 import github.kasuminova.ssoptimizer.bridge.memory.RealSyncOpsImpl;
-import github.kasuminova.ssoptimizer.bridge.sprite.SpriteBreakTracer;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStreamBufferPool;
 import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
-import github.kasuminova.ssoptimizer.common.render.queue.MergedBatchCommand;
-import github.kasuminova.ssoptimizer.common.render.queue.ProbeSiteCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
@@ -41,31 +38,17 @@ import java.util.function.IntSupplier;
 public final class BridgeSupport {
     private static final Logger LOGGER = Logger.getLogger(BridgeSupport.class);
 
-    public static volatile boolean stateDedupEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.statededup", "true"));
+    public static volatile boolean stateDedupEnabled = true;
 
-    public static volatile boolean shadowStateDedupEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.statededup.shadow", "true"));
+    public static volatile boolean shadowStateDedupEnabled = true;
 
-    public static volatile boolean deferredGlEndEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.deferredGlEnd", "true"));
+    public static volatile boolean deferredGlEndEnabled = true;
 
-    public static volatile boolean streamMatrixOpsEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.streamMatrixOps", "true"));
+    public static volatile boolean streamMatrixOpsEnabled = true;
 
-    public static volatile boolean streamStateOpsEnabled =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.streamStateOps", "true"));
+    public static volatile boolean streamStateOpsEnabled = true;
 
-    public static volatile int deferredGlEndThresholdBytes =
-            Integer.getInteger("ssoptimizer.render.deferredGlEnd.thresholdBytes", 1 << 20);
-
-    public static final String TRACE_BREAKS_PROPERTY = "ssoptimizer.render.sprite.traceBreaks";
-    public static final String TRACE_SAMPLE_MASK_PROPERTY = "ssoptimizer.render.sprite.traceSampleMask";
-    public static final boolean TRACE_BREAKS = Boolean.parseBoolean(System.getProperty(TRACE_BREAKS_PROPERTY, "false"));
-    private static final int TRACE_SAMPLE_MASK = Math.max(0, Integer.getInteger(TRACE_SAMPLE_MASK_PROPERTY, 63));
-
-    private static final boolean GL_ERROR_PROBE_COMMAND = "command".equals(
-            System.getProperty(RenderQueueImpl.GL_ERROR_PROBE_PROPERTY, "off"));
+    public static volatile int deferredGlEndThresholdBytes = 1 << 20;
 
     private static volatile BufferSnapshotPool pool = new BufferSnapshotPool();
     private static volatile CommandPool<DrawCommand> drawCommands = new CommandPool<>(DrawCommand::new);
@@ -315,10 +298,6 @@ public final class BridgeSupport {
             command.execute();
             return -1;
         }
-        // 包装 MergedBatchCommand 会打断渲染线程的串合并判定
-        if (GL_ERROR_PROBE_COMMAND && !(command instanceof MergedBatchCommand)) {
-            command = new ProbeSiteCommand(command);
-        }
         RenderFrame frame = currentDedupFrame(ctx);
         int seqBefore = frame.commitSeq();
         int committedSeq = queue().submitAndGetSeq(command);
@@ -529,9 +508,6 @@ public final class BridgeSupport {
         VertexStream stream = ctx.vertexStream;
         if (stream.isEmpty()) {
             return;
-        }
-        if (TRACE_BREAKS && stream.spriteCount() > 0) {
-            SpriteBreakTracer.recordMainThreadFlush(stream.spriteCount(), TRACE_SAMPLE_MASK);
         }
         int length = stream.length();
         // 跨批次开放的 begin/end 段必须逐指令回放，不能走数组合并

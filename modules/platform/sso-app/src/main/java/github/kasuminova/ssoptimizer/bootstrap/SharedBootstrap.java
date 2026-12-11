@@ -29,7 +29,6 @@ import org.apache.log4j.Logger;
 
 import java.io.InputStream;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -39,7 +38,6 @@ import java.util.function.UnaryOperator;
 public final class SharedBootstrap {
     private static final Logger LOGGER = Logger.getLogger(SharedBootstrap.class);
     private static boolean installed;
-    private static List<String> activeDisabledProcessors;
 
     private SharedBootstrap() { }
 
@@ -60,14 +58,8 @@ public final class SharedBootstrap {
         VanillaLogNoiseConfigurator.configure();
         installRenderThreadSeparation();
         registerModuleServices();
-        final List<String> disabledProcessors = new ArrayList<>();
-        activeDisabledProcessors = disabledProcessors;
-        try {
-            registerEngineProcessors(HybridWeaverTransformer::registerProcessor, systemTransforms);
-            registerGlobalProcessors();
-        } finally {
-            activeDisabledProcessors = null;
-        }
+        registerEngineProcessors(HybridWeaverTransformer::registerProcessor, systemTransforms);
+        registerGlobalProcessors();
         final ClassLoader loader = SharedBootstrap.class.getClassLoader();
         DebugServerBootstrap.registerHotswapTransformPipeline(loader, createHotswapTransformPipeline(loader));
         DebugServerBootstrap.startIfEnabled();
@@ -75,7 +67,6 @@ public final class SharedBootstrap {
                 + HybridWeaverTransformer.getProcessorCount() + " 个处理器");
         LOGGER.info("[SSOptimizer] Loaded (Java " + Runtime.version()
                 + ", renderThread=" + (RenderThreadMode.isEnabled() ? "on" : "off")
-                + (disabledProcessors.isEmpty() ? "" : ", disabled=" + String.join(",", disabledProcessors))
                 + ")");
     }
 
@@ -117,60 +108,28 @@ public final class SharedBootstrap {
 
     static void registerEngineProcessors(BiConsumer<String, AsmClassProcessor> registrator,
                                          BiConsumer<String, UnaryOperator<byte[]>> systemTransforms) {
-        registerIf(registrator, "launcherdirectstart", GameClassNames.STARFARER_LAUNCHER, new LauncherDirectStartProcessor());
+        registrator.accept(GameClassNames.STARFARER_LAUNCHER, new LauncherDirectStartProcessor());
         if (SsoConfig.getBoolean(SsoConfigSchema.IME_ENABLE)) {
-            registerSystemIf(systemTransforms, "linuxdisplayime", GameClassNames.LINUX_DISPLAY, new LinuxDisplayImeProcessor());
-            registerSystemIf(systemTransforms, "linuxkeyboardime", GameClassNames.LINUX_KEYBOARD, new LinuxKeyboardImeProcessor());
-            registerSystemIf(systemTransforms, "linuxeventime", LinuxEventImeProcessor.TARGET_CLASS, new LinuxEventImeProcessor());
-            registerSystemIf(systemTransforms, "windowsdisplayime", "org/lwjgl/opengl/WindowsDisplay", new WindowsDisplayImeProcessor());
+            registerSystemProcessor(systemTransforms, GameClassNames.LINUX_DISPLAY, new LinuxDisplayImeProcessor());
+            registerSystemProcessor(systemTransforms, GameClassNames.LINUX_KEYBOARD, new LinuxKeyboardImeProcessor());
+            registerSystemProcessor(systemTransforms, LinuxEventImeProcessor.TARGET_CLASS, new LinuxEventImeProcessor());
+            registerSystemProcessor(systemTransforms, "org/lwjgl/opengl/WindowsDisplay", new WindowsDisplayImeProcessor());
         } else {
-            recordDisabled("ime");
-            LOGGER.debug("[SSOptimizer] IME ASM processors DISABLED via config or -Dssoptimizer.disable.ime=true");
+            LOGGER.debug("[SSOptimizer] IME ASM 处理器已通过配置禁用");
         }
-        registerIf(registrator, "shipdamagestagetwo", GameClassNames.SHIP, new ShipDamageStageTwoProcessor());
-        registerIf(registrator, "collisionimpulseclamp", GameClassNames.COLLISION_HANDLER_IMPL, new CollisionImpulseClampProcessor());
+        registrator.accept(GameClassNames.SHIP, new ShipDamageStageTwoProcessor());
+        registrator.accept(GameClassNames.COLLISION_HANDLER_IMPL, new CollisionImpulseClampProcessor());
     }
 
     private static void registerGlobalProcessors() {
-        registerGlobalIf("colorsanitize", new ColorCtorSanitizeProcessor());
-        registerGlobalIf("fastmathhypot", new FastMathHypotProcessor());
+        HybridWeaverTransformer.registerGlobalProcessor(new ColorCtorSanitizeProcessor());
+        HybridWeaverTransformer.registerGlobalProcessor(new FastMathHypotProcessor());
     }
 
-    private static void registerGlobalIf(final String key, final AsmClassProcessor processor) {
-        if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
-            recordDisabled(key);
-            LOGGER.debug("[SSOptimizer] Global processor DISABLED via system property: " + key);
-            return;
-        }
-        HybridWeaverTransformer.registerGlobalProcessor(processor);
-    }
-
-    private static void registerIf(BiConsumer<String, AsmClassProcessor> registrator,
-                                   String key, String className, AsmClassProcessor processor) {
-        if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
-            recordDisabled(key);
-            LOGGER.debug("[SSOptimizer] Processor DISABLED via system property: " + key);
-            return;
-        }
-        registrator.accept(className, processor);
-    }
-
-    private static void registerSystemIf(BiConsumer<String, UnaryOperator<byte[]>> systemTransforms,
-                                         String key, String className, AsmClassProcessor processor) {
-        if (Boolean.getBoolean("ssoptimizer.disable." + key)) {
-            recordDisabled(key);
-            LOGGER.debug("[SSOptimizer] System ASM processor DISABLED via system property: " + key);
-            return;
-        }
+    private static void registerSystemProcessor(BiConsumer<String, UnaryOperator<byte[]>> systemTransforms,
+                                                String className, AsmClassProcessor processor) {
         systemTransforms.accept(className, processor::process);
-        LOGGER.debug("[SSOptimizer] Registered system-domain ASM processor '" + key + "' for " + className);
-    }
-
-    private static void recordDisabled(final String key) {
-        final List<String> disabled = activeDisabledProcessors;
-        if (disabled != null) {
-            disabled.add(key);
-        }
+        LOGGER.debug("[SSOptimizer] Registered system-domain ASM processor for " + className);
     }
 
     private static BytecodeTransformPipeline createHotswapTransformPipeline(final ClassLoader loader) {

@@ -4,11 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class ShieldArcGeometry {
-    public static final String ALGO_PROPERTY = "ssoptimizer.render.shield.algo";
     public static final int INITIAL_MAX_SEGMENTS = 256;
-
-    private static final boolean USE_RAYCAST =
-            "raycast".equalsIgnoreCase(System.getProperty(ALGO_PROPERTY, "recurrence"));
 
     private static final int FAN_CACHE_MAX_ENTRIES = 512;
 
@@ -16,10 +12,6 @@ public final class ShieldArcGeometry {
     private static final Map<FanKey, float[]> FAN_CACHE = new HashMap<>();
 
     private ShieldArcGeometry() {
-    }
-
-    public static boolean useRaycast() {
-        return USE_RAYCAST;
     }
 
     public static float[] fanVertices(final float arcDeg, final int segmentCount, final float radius) {
@@ -30,11 +22,7 @@ public final class ShieldArcGeometry {
         }
 
         float[] vertices = new float[segmentCount * 2];
-        if (USE_RAYCAST) {
-            fillFanVerticesRaycast(vertices, arcDeg, segmentCount, radius);
-        } else {
-            fillFanVertices(vertices, arcDeg, segmentCount, radius);
-        }
+        fillFanVertices(vertices, arcDeg, segmentCount, radius);
 
         if (FAN_CACHE.size() >= FAN_CACHE_MAX_ENTRIES) {
             FAN_CACHE.clear();

@@ -239,7 +239,7 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
             }
 
             if (CampaignContrailPointCap.isContrailPointCapReached(
-                    handle, CampaignContrailPointCap.CONTRAIL_MAX_POINTS)) {
+                    handle, CampaignContrailPointCap.maxPoints())) {
                 continue;
             }
 

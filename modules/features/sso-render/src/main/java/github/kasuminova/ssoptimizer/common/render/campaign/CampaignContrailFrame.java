@@ -16,17 +16,13 @@ public final class CampaignContrailFrame {
         SsoConfig.addChangeListener(cfg -> contrailLodEnabled = cfg.getBoolean(SsoConfigSchema.RENDER_CONTRAIL_LOD));
     }
 
-    public static final float CONTRAIL_LOD_MARGIN =
-            Float.parseFloat(System.getProperty("ssoptimizer.render.contrail.lod.margin", "3000"));
+    public static final float CONTRAIL_LOD_MARGIN = 3000.0f;
 
-    public static final int CONTRAIL_FAR_ADVANCE_STRIDE = Math.max(
-            1, Integer.getInteger("ssoptimizer.render.contrail.lod.far.stride", 4));
+    public static final int CONTRAIL_FAR_ADVANCE_STRIDE = 4;
 
-    public static final int FLEET_VIEW_FAR_ADVANCE_STRIDE = Math.max(
-            1, Integer.getInteger("ssoptimizer.render.fleetview.lod.far.stride", CONTRAIL_FAR_ADVANCE_STRIDE));
+    public static final int FLEET_VIEW_FAR_ADVANCE_STRIDE = CONTRAIL_FAR_ADVANCE_STRIDE;
 
-    public static final float CONTRAIL_ZOOM_SEG_PX =
-            Float.parseFloat(System.getProperty("ssoptimizer.render.contrail.lod.zoom.segpx", "2.5"));
+    public static final float CONTRAIL_ZOOM_SEG_PX = 2.5f;
 
     private CampaignContrailFrame() {
     }

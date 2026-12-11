@@ -12,12 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class XStreamReferenceIdHelper {
-    static final String MAX_PRECOMPUTED_REFERENCE_ID_PROPERTY = "ssoptimizer.save.referenceid.cache.max";
-
     private static final int REFERENCE_ID_CHUNK_SHIFT = 16;
     private static final int REFERENCE_ID_CHUNK_SIZE = 1 << REFERENCE_ID_CHUNK_SHIFT;
     private static final int REFERENCE_ID_CHUNK_MASK = REFERENCE_ID_CHUNK_SIZE - 1;
-    private static final int DEFAULT_MAX_PRECOMPUTED_REFERENCE_ID_LIMIT = 1 << 20;
+    private static final int MAX_PRECOMPUTED_REFERENCE_ID_LIMIT = 1 << 20;
     private static final int PROACTIVE_WARMUP_REMAINING_THRESHOLD = REFERENCE_ID_CHUNK_SIZE >>> 2;
 
     private static final char[] DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz".toCharArray();
@@ -102,7 +100,7 @@ public final class XStreamReferenceIdHelper {
                 throw new IllegalStateException("XStream 引用 ID 预热运行状态缺少任务句柄");
             }
             if (!awaitWarmup(inFlightWarmup, 10_000L)) {
-                throw new IllegalStateException("等待 XStream 引用 ID 在途预热结束超时");
+                throw new IllegalStateException("等待 XStream 引用 ID 预热任务结束超时");
             }
         }
     }
@@ -194,13 +192,7 @@ public final class XStreamReferenceIdHelper {
 
     private static int clampWarmupLimit(final int requestedLimit) {
         return Math.max(REFERENCE_ID_CHUNK_SIZE,
-                Math.min(requestedLimit, configuredMaximumPrecomputedReferenceIdLimit()));
-    }
-
-    private static int configuredMaximumPrecomputedReferenceIdLimit() {
-        final int configured = Integer.getInteger(MAX_PRECOMPUTED_REFERENCE_ID_PROPERTY,
-                DEFAULT_MAX_PRECOMPUTED_REFERENCE_ID_LIMIT);
-        return roundUpToChunkBoundary(Math.max(REFERENCE_ID_CHUNK_SIZE, configured));
+                Math.min(requestedLimit, MAX_PRECOMPUTED_REFERENCE_ID_LIMIT));
     }
 
     private static int roundUpToChunkBoundary(final int value) {

@@ -1,23 +1,56 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.ime.linux.LinuxXimImeBackend;
 import github.kasuminova.ssoptimizer.common.ime.linux.LinuxXimNativeBridge;
 import github.kasuminova.ssoptimizer.common.ime.windows.WindowsImmImeBackend;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class ImeBackendSelectionTest {
+    @TempDir
+    Path tempDir;
+
+    @AfterEach
+    void tearDown() {
+        SsoConfig.resetForTests();
+    }
+
     @Test
-    void selectsLinuxBackendWhenForced() {
-        System.setProperty("ssoptimizer.ime.backend", "linux-xim");
+    void selectsLinuxBackendWhenForced() throws Exception {
+        final Path configFile = tempDir.resolve("ime-xim.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "ime.backend": "xim"
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
         ImeBackend backend = ImeBackends.create(new LinuxXimImeBackend(new UnsupportedBridge()), new WindowsImmImeBackend());
         assertInstanceOf(LinuxXimImeBackend.class, backend);
     }
 
     @Test
-    void fallsBackToNoopWhenDisabled() {
-        System.setProperty("ssoptimizer.ime.backend", "none");
+    void fallsBackToNoopWhenDisabled() throws Exception {
+        final Path configFile = tempDir.resolve("ime-none.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "ime.backend": "none"
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
         ImeBackend backend = ImeBackends.create(new LinuxXimImeBackend(new UnsupportedBridge()), new WindowsImmImeBackend());
         assertInstanceOf(NoopImeBackend.class, backend);
     }

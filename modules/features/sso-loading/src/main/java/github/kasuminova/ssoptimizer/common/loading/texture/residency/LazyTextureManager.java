@@ -16,19 +16,6 @@ import java.util.List;
 import java.util.function.Supplier;
 
 public final class LazyTextureManager {
-    public static final String COMPOSITION_REPORT_FILE_PROPERTY = "ssoptimizer.texturecomposition.reportfile";
-    static final String DISABLE_PROPERTY = "ssoptimizer.disable.lazytextureupload";
-    static final String MINIMAL_STARTUP_PROPERTY = "ssoptimizer.lazytextureupload.minimalstartup";
-    static final String MIN_GPU_BYTES_PROPERTY = "ssoptimizer.lazytextureupload.minbytes";
-    static final String TRACK_MIN_GPU_BYTES_PROPERTY = "ssoptimizer.lazytextureupload.trackminbytes";
-    static final String IDLE_UNLOAD_MILLIS_PROPERTY = "ssoptimizer.lazytextureupload.idleunloadmillis";
-    static final String PREVIEW_PROTECT_MILLIS_PROPERTY = "ssoptimizer.lazytextureupload.previewprotectmillis";
-    static final String SWEEP_INTERVAL_MILLIS_PROPERTY = "ssoptimizer.lazytextureupload.sweepintervalmillis";
-    static final String COMPOSITION_REPORT_INTERVAL_MILLIS_PROPERTY = "ssoptimizer.texturecomposition.reportintervalmillis";
-    static final String MANAGEMENT_LOG_INTERVAL_MILLIS_PROPERTY = "ssoptimizer.texturemanager.logintervalmillis";
-    static final String HOT_RELOAD_PROPERTY = "ssoptimizer.texcompress.hotreload";
-    static final String TRACE_PATH_PROPERTY = "ssoptimizer.texture.tracepath";
-
     static {
         TextureCompressionScheduler.setCompletionListener(LazyTextureManager::noteCompressedTextureAvailable);
     }

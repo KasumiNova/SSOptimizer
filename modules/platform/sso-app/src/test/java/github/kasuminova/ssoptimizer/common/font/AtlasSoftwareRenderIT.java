@@ -107,7 +107,7 @@ class AtlasSoftwareRenderIT {
             Files.createDirectories(dumpDir);
         }
 
-        System.setProperty(EffectiveScreenScale.OVERRIDE_PROPERTY, "1.0");
+        EffectiveScreenScale.setOverrideForTesting(1.0f);
         GL11.install(new StubRenderQueue());
 
         fixtureFont = parseFnt(fntPath, INSIGNIA_PATH);
@@ -125,7 +125,7 @@ class AtlasSoftwareRenderIT {
     @AfterAll
     static void tearDown() {
         GL11.uninstall();
-        System.clearProperty(EffectiveScreenScale.OVERRIDE_PROPERTY);
+        EffectiveScreenScale.clearOverrideForTesting();
     }
 
     private static BitmapFont parseFnt(final Path path, final String resourcePath) throws IOException {
@@ -519,7 +519,7 @@ class AtlasSoftwareRenderIT {
     void shadowPassSoftRender() throws IOException {
         for (final float bucket : new float[]{1.0f, 1.5f}) {
             final int bucketMillis = Math.round(bucket * 1000);
-            System.setProperty(EffectiveScreenScale.OVERRIDE_PROPERTY, Float.toString(bucket));
+            EffectiveScreenScale.setOverrideForTesting(bucket);
             try {
                 final TextRenderState state = TextRenderState.builder("远行星号 Starsector 选项 MOD")
                         .draw(DRAW_X, DRAW_Y)
@@ -552,7 +552,7 @@ class AtlasSoftwareRenderIT {
                         + " quads=" + quadCount);
                 writePng("softrender_shadow_bucket" + bucket + ".png", canvas, CANVAS_W, CANVAS_H, 2);
             } finally {
-                System.setProperty(EffectiveScreenScale.OVERRIDE_PROPERTY, "1.0");
+                EffectiveScreenScale.setOverrideForTesting(1.0f);
             }
         }
     }
@@ -563,7 +563,7 @@ class AtlasSoftwareRenderIT {
         final int logicalH = 70;
         for (final float bucket : new float[]{1.0f, 1.5f}) {
             final int bucketMillis = Math.round(bucket * 1000);
-            System.setProperty(EffectiveScreenScale.OVERRIDE_PROPERTY, Float.toString(bucket));
+            EffectiveScreenScale.setOverrideForTesting(bucket);
             try {
                 final TextRenderState state = TextRenderState.builder("远行星号 Starsector 选项 MOD")
                         .draw(DRAW_X, DRAW_Y)
@@ -594,7 +594,7 @@ class AtlasSoftwareRenderIT {
                 }
                 writePng("softrender_shadow_device_bucket" + bucket + ".png", canvas, devW, devH, 1);
             } finally {
-                System.setProperty(EffectiveScreenScale.OVERRIDE_PROPERTY, "1.0");
+                EffectiveScreenScale.setOverrideForTesting(1.0f);
             }
         }
     }

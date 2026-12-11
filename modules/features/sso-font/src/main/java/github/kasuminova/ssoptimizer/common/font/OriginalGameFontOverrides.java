@@ -12,13 +12,9 @@ import java.nio.file.Path;
 import java.util.*;
 
 public final class OriginalGameFontOverrides {
-    static final String MOD_ID               = "ssoptimizer";
-    static final String MOD_FONT_DIR_NAME    = "fonts";
-    public static final String ENABLE_PROPERTY     = "ssoptimizer.font.ttf.enable";
-    public static final String FONT_DIR_PROPERTY   = "ssoptimizer.font.ttf.dir";
-    public static final String DEBUG_LOG_PROPERTY  = "ssoptimizer.font.ttf.debug";
-    public static final String EXPORT_PROPERTY     = FontArtifactExporter.EXPORT_PROPERTY;
-    public static final String EXPORT_DIR_PROPERTY = FontArtifactExporter.EXPORT_DIR_PROPERTY;
+    static final String MOD_ID            = "ssoptimizer";
+    static final String MOD_FONT_DIR_NAME = "fonts";
+    public static final String FONT_DIR_PROPERTY = "ssoptimizer.font.ttf.dir";
 
     private static final FontProfile DEFAULT_PROFILE = new FontProfile(
             "original-match",
@@ -55,13 +51,13 @@ public final class OriginalGameFontOverrides {
         ensureInitialized();
         final byte[] data = generatedResources.get(normalized);
         if (data == null) {
-            if (Boolean.getBoolean(DEBUG_LOG_PROPERTY)) {
-                LOGGER.info("[SSOptimizer][FontDebug] openStream MISS (not in generatedResources): " + normalized);
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug("[SSOptimizer] 字体覆盖资源未命中: " + normalized);
             }
             return null;
         }
-        if (Boolean.getBoolean(DEBUG_LOG_PROPERTY)) {
-            LOGGER.info("[SSOptimizer][FontDebug] openStream HIT (" + data.length + " bytes): " + normalized);
+        if (LOGGER.isDebugEnabled()) {
+            LOGGER.debug("[SSOptimizer] 字体覆盖资源命中 (" + data.length + " 字节): " + normalized);
         }
         return new ByteArrayInputStream(data);
     }
@@ -117,20 +113,6 @@ public final class OriginalGameFontOverrides {
                             + " fonts=" + String.join(", ", pack.report().selectedFontSources())
                             + " infoSize=" + pack.report().infoSize()
                             + " lineHeight=" + pack.report().lineHeight());
-                    if (FontArtifactExporter.isEnabled()) {
-                        try {
-                            final Path exportRoot = FontArtifactExporter.exportConfigured(spec, pack);
-                            if (exportRoot != null) {
-                                LOGGER.debug("[SSOptimizer] Exported generated font artifacts for " + spec.originalFontPath()
-                                        + " to " + exportRoot);
-                            }
-                        } catch (IOException exportFailure) {
-                            LOGGER.warn("[SSOptimizer] Failed to export generated font artifacts for " + spec.originalFontPath(), exportFailure);
-                        }
-                    }
-                    if (Boolean.getBoolean(DEBUG_LOG_PROPERTY)) {
-                        LOGGER.info("[SSOptimizer] Generated TTF-backed original font override for " + spec.originalFontPath());
-                    }
                 } catch (Throwable t) {
                     LOGGER.warn("[SSOptimizer] Failed to generate original font override for " + spec.originalFontPath() + ", falling back to bundled bitmap font", t);
                 }
