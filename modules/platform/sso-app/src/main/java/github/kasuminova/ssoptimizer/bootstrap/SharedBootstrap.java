@@ -11,6 +11,8 @@ import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
 import github.kasuminova.ssoptimizer.common.render.asm.RenderThreadRedirectTransformer;
@@ -116,10 +118,15 @@ public final class SharedBootstrap {
     static void registerEngineProcessors(BiConsumer<String, AsmClassProcessor> registrator,
                                          BiConsumer<String, UnaryOperator<byte[]>> systemTransforms) {
         registerIf(registrator, "launcherdirectstart", GameClassNames.STARFARER_LAUNCHER, new LauncherDirectStartProcessor());
-        registerSystemIf(systemTransforms, "linuxdisplayime", GameClassNames.LINUX_DISPLAY, new LinuxDisplayImeProcessor());
-        registerSystemIf(systemTransforms, "linuxkeyboardime", GameClassNames.LINUX_KEYBOARD, new LinuxKeyboardImeProcessor());
-        registerSystemIf(systemTransforms, "linuxeventime", LinuxEventImeProcessor.TARGET_CLASS, new LinuxEventImeProcessor());
-        registerSystemIf(systemTransforms, "windowsdisplayime", "org/lwjgl/opengl/WindowsDisplay", new WindowsDisplayImeProcessor());
+        if (SsoConfig.getBoolean(SsoConfigSchema.IME_ENABLE)) {
+            registerSystemIf(systemTransforms, "linuxdisplayime", GameClassNames.LINUX_DISPLAY, new LinuxDisplayImeProcessor());
+            registerSystemIf(systemTransforms, "linuxkeyboardime", GameClassNames.LINUX_KEYBOARD, new LinuxKeyboardImeProcessor());
+            registerSystemIf(systemTransforms, "linuxeventime", LinuxEventImeProcessor.TARGET_CLASS, new LinuxEventImeProcessor());
+            registerSystemIf(systemTransforms, "windowsdisplayime", "org/lwjgl/opengl/WindowsDisplay", new WindowsDisplayImeProcessor());
+        } else {
+            recordDisabled("ime");
+            LOGGER.debug("[SSOptimizer] IME ASM processors DISABLED via config or -Dssoptimizer.disable.ime=true");
+        }
         registerIf(registrator, "shipdamagestagetwo", GameClassNames.SHIP, new ShipDamageStageTwoProcessor());
         registerIf(registrator, "collisionimpulseclamp", GameClassNames.COLLISION_HANDLER_IMPL, new CollisionImpulseClampProcessor());
     }

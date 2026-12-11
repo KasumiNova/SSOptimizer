@@ -1,6 +1,8 @@
 package github.kasuminova.ssoptimizer.common.render.warroom;
 
 import com.fs.graphics.TextureObject;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 import java.awt.Color;
 
@@ -30,7 +32,7 @@ public final class WarroomTaskLineBatch {
     }
 
     public static boolean isEnabled() {
-        return !"false".equalsIgnoreCase(System.getProperty(ENABLE_PROPERTY, "true"));
+        return SsoConfig.getBoolean(SsoConfigSchema.RENDER_WARROOM_TASKS);
     }
 
     public static boolean isCollecting() {

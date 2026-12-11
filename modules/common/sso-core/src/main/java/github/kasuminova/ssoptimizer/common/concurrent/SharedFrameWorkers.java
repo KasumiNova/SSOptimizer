@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.concurrent;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 
 /**
@@ -23,7 +25,8 @@ public final class SharedFrameWorkers {
             synchronized (SharedFrameWorkers.class) {
                 local = instance;
                 if (local == null) {
-                    final int threads = resolveThreadCount(System.getProperty(THREADS_PROPERTY));
+                    final int configured = SsoConfig.getInt(SsoConfigSchema.RUNTIME_WORKER_THREADS);
+                    final int threads = resolveThreadCount(configured);
                     LOGGER.debug("[SSOptimizer] Shared frame workers created with " + threads + " thread(s)");
                     local = new FrameParallelExecutor("Shared", threads);
                     instance = local;
@@ -36,6 +39,11 @@ public final class SharedFrameWorkers {
     public static boolean isWorkerThread() {
         final FrameParallelExecutor local = instance;
         return local != null && local.isWorkerThread();
+    }
+
+    static int resolveThreadCount(final int configured) {
+        final int defaultCount = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+        return configured > 0 ? configured : defaultCount;
     }
 
     static int resolveThreadCount(final String raw) {

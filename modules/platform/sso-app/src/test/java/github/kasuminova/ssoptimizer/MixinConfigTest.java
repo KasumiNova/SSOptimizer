@@ -33,6 +33,7 @@ class MixinConfigTest {
             "mixins.ssoptimizer.automation.json",
             "mixins.ssoptimizer.campaign.json",
             "mixins.ssoptimizer.combat.json",
+            "mixins.ssoptimizer.core.json",
             "mixins.ssoptimizer.debug.json",
             "mixins.ssoptimizer.font.json",
             "mixins.ssoptimizer.ime.json",

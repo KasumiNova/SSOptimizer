@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+
 public final class ShipEngineRenderToggle {
     public static final String ENABLE_PROPERTY = "ssoptimizer.render.shipengine.enable";
 
@@ -7,6 +10,6 @@ public final class ShipEngineRenderToggle {
     }
 
     public static boolean isEnabled() {
-        return !"false".equalsIgnoreCase(System.getProperty(ENABLE_PROPERTY, "true"));
+        return SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIP_ENGINE_BATCH);
     }
 }

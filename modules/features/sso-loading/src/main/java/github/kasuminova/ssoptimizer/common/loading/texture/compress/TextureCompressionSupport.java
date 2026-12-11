@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.VramProbe;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
@@ -88,11 +90,12 @@ public final class TextureCompressionSupport {
     public static Format preferredFormat() {
         if (!isEnabled()) return Format.NONE;
         final ProbeResult probe = probeOnce();
-        return decideFormat(true, System.getProperty(FORMAT_PROPERTY), probe.bptc(), probe.s3tc());
+        return decideFormat(true, SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_FORMAT),
+                probe.bptc(), probe.s3tc());
     }
 
     public static boolean isEnabled() {
-        return Boolean.getBoolean(ENABLE_PROPERTY);
+        return SsoConfig.getBoolean(SsoConfigSchema.LOADING_TEX_COMPRESS);
     }
 
     public static boolean isBc1ForOpaqueEnabled() {

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 
 import java.util.ArrayList;
@@ -18,13 +20,17 @@ public final class CombatPairingGridHelper {
 
     private static final Logger LOGGER = Logger.getLogger(CombatPairingGridHelper.class);
 
-    private static final boolean ENABLED = parseEnabled(System.getProperty(ENABLED_PROPERTY));
+    private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.CAMPAIGN_COMBAT_PAIRING);
+
+    static {
+        SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.CAMPAIGN_COMBAT_PAIRING));
+    }
 
     private CombatPairingGridHelper() {
     }
 
     public static boolean isEnabled() {
-        return ENABLED;
+        return enabled;
     }
 
     public static boolean parseEnabled(final String raw) {

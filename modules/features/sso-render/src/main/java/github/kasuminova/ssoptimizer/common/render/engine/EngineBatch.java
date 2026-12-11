@@ -95,8 +95,7 @@ public final class EngineBatch {
     private boolean firstBatchLogged;
 
     private EngineBatch() {
-        String rawEnable = System.getProperty(ENABLE_PROPERTY, "true");
-        boolean enable = !"false".equalsIgnoreCase(rawEnable.trim());
+        boolean enable = ShipEngineRenderToggle.isEnabled();
         this.enabled = enable;
         this.queueNativeEnabled = !"false".equalsIgnoreCase(
                 System.getProperty(QUEUE_PROPERTY, "true").trim());

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 
 import java.io.ByteArrayInputStream;
@@ -65,7 +67,7 @@ public final class OriginalGameFontOverrides {
     }
 
     public static boolean isEnabled() {
-        return Boolean.parseBoolean(System.getProperty(ENABLE_PROPERTY, "true"));
+        return SsoConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
     }
 
     public static boolean isOverriddenPath(final String resourcePath) {

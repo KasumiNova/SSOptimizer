@@ -4,6 +4,8 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
 import github.kasuminova.ssoptimizer.bridge.draw.SaveOverlayFrames;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
@@ -51,6 +53,10 @@ public final class SaveProgressOverlayCoordinator {
     private static volatile long    lastPumpHintNanos;
     private static volatile long    cachedRenderIntervalExpiresAtNanos = Long.MIN_VALUE;
     private static volatile long    cachedRenderIntervalNanos = DEFAULT_MIN_RENDER_INTERVAL_NANOS;
+
+    static {
+        SsoConfig.addChangeListener(ignored -> cachedRenderIntervalExpiresAtNanos = Long.MIN_VALUE);
+    }
 
     private SaveProgressOverlayCoordinator() {
     }
@@ -327,7 +333,7 @@ public final class SaveProgressOverlayCoordinator {
     }
 
     static long resolveRenderIntervalNanos(final DisplayRefreshConfig config) {
-        final int propertyOverride = Integer.getInteger(SAVE_OVERLAY_FPS_OVERRIDE_PROPERTY, 0);
+        final int propertyOverride = SsoConfig.getInt(SsoConfigSchema.SAVE_PROGRESS_FPS);
         if (propertyOverride > 0) {
             return intervalForFramesPerSecond(propertyOverride);
         }

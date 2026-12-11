@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.common.render.shield;
 
 import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
@@ -17,7 +19,7 @@ public final class ShieldRenderHelper {
 
     private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class);
 
-    private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty(ENABLE_PROPERTY, "true"));
+    private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT);
 
     private static final int GL_TEXTURE_2D           = 3553;
     private static final int GL_BLEND                = 3042;
@@ -33,7 +35,8 @@ public final class ShieldRenderHelper {
     private static float[]     bandVertices = new float[ShieldArcGeometry.INITIAL_MAX_SEGMENTS * 4];
 
     static {
-        LOGGER.debug("[SSOptimizer] Shield render optimization enabled=" + ENABLED
+        SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
+        LOGGER.debug("[SSOptimizer] Shield render optimization enabled=" + enabled
                 + ", algo=" + (ShieldArcGeometry.useRaycast() ? "raycast" : "recurrence")
                 + " (toggle: -D" + ENABLE_PROPERTY + ", -D" + ShieldArcGeometry.ALGO_PROPERTY + ")");
     }
@@ -42,7 +45,7 @@ public final class ShieldRenderHelper {
     }
 
     public static boolean isEnabled() {
-        return ENABLED;
+        return enabled;
     }
 
     public static final class Params {
@@ -79,7 +82,7 @@ public final class ShieldRenderHelper {
             return;
         }
 
-        if (ENABLED && !RenderThreadMode.isEnabled() && GL11.glGetInteger(GL11.GL_LIST_INDEX) == 0) {
+        if (enabled && !RenderThreadMode.isEnabled() && GL11.glGetInteger(GL11.GL_LIST_INDEX) == 0) {
             renderBatched(p, arcDeg);
         } else {
             renderImmediate(p, arcDeg);
@@ -248,7 +251,7 @@ public final class ShieldRenderHelper {
 
     private static void emit(Params p, Color color, Segments geometry) {
         int count = p.segmentCount;
-        if (ENABLED && count > 0 && GlDispatch.canSubmitOwnedDraw() && color != null && color.getClass() == Color.class) {
+        if (enabled && count > 0 && GlDispatch.canSubmitOwnedDraw() && color != null && color.getClass() == Color.class) {
             float[] alpha = new float[count];
             System.arraycopy(p.segmentAlpha, 0, alpha, 0, count);
             EffectVertices.submit(out -> geometry.emit(out, alpha, count));

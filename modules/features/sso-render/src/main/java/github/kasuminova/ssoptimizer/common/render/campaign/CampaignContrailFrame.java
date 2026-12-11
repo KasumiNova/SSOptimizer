@@ -2,13 +2,19 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.Map;
 
 public final class CampaignContrailFrame {
-    public static final boolean CONTRAIL_LOD_ENABLED =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.render.contrail.lod", "true"));
+    private static volatile boolean contrailLodEnabled =
+            SsoConfig.getBoolean(SsoConfigSchema.RENDER_CONTRAIL_LOD);
+
+    static {
+        SsoConfig.addChangeListener(cfg -> contrailLodEnabled = cfg.getBoolean(SsoConfigSchema.RENDER_CONTRAIL_LOD));
+    }
 
     public static final float CONTRAIL_LOD_MARGIN =
             Float.parseFloat(System.getProperty("ssoptimizer.render.contrail.lod.margin", "3000"));
@@ -23,6 +29,10 @@ public final class CampaignContrailFrame {
             Float.parseFloat(System.getProperty("ssoptimizer.render.contrail.lod.zoom.segpx", "2.5"));
 
     private CampaignContrailFrame() {
+    }
+
+    public static boolean isContrailLodEnabled() {
+        return contrailLodEnabled;
     }
 
     public static float effectiveMinSegLength(final float baseMinSeg, final float viewMult) {
@@ -41,7 +51,7 @@ public final class CampaignContrailFrame {
 
     public static boolean isNearViewportForContrails(final Vector2f fleetLocation,
                                                      final ViewportAPI viewport) {
-        if (!CONTRAIL_LOD_ENABLED || fleetLocation == null || viewport == null) {
+        if (!contrailLodEnabled || fleetLocation == null || viewport == null) {
             return true;
         }
         return viewport.isNearViewport(fleetLocation, CONTRAIL_LOD_MARGIN);

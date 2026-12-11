@@ -9,6 +9,9 @@ import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.systems.Weapon;
 import com.fs.starfarer.combat.systems.WeaponGroup;
 import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -37,9 +40,7 @@ public final class AutofireBatchRunner {
         OFF
     }
 
-    private static final Mode MODE = resolveMode(
-            System.getProperty(ENABLED_PROPERTY, "true"),
-            System.getProperty(MODE_PROPERTY, "all"));
+    private static volatile Mode mode = resolveModeFromConfig(SsoConfig.current());
 
     /** 跨帧按武器复用的决策槽位；切换战斗引擎实例时清空防止旧武器滞留。 */
     private static final ConcurrentHashMap<Weapon, DecisionSlot> SLOTS = new ConcurrentHashMap<>();
@@ -55,7 +56,8 @@ public final class AutofireBatchRunner {
     private static long currentEpoch;
 
     static {
-        LOGGER.debug("[SSOptimizer] Autofire batch 模式: " + MODE.name().toLowerCase(Locale.ROOT));
+        SsoConfig.addChangeListener(cfg -> mode = resolveModeFromConfig(cfg));
+        LOGGER.debug("[SSOptimizer] Autofire batch 模式: " + mode.name().toLowerCase(Locale.ROOT));
     }
 
     private AutofireBatchRunner() {
@@ -149,8 +151,9 @@ public final class AutofireBatchRunner {
      * AI 并行或批处理关闭时不收集决策。
      */
     public static void collectAndCompute(final CombatEngine engine, final float amount) {
+        final Mode currentMode = mode;
         final FrameParallelExecutor executor = ParallelAiDispatcher.executor();
-        if (MODE == Mode.OFF || executor == null) {
+        if (currentMode == Mode.OFF || executor == null) {
             return;
         }
         if (lastEngineRef.get() != engine) {
@@ -188,7 +191,7 @@ public final class AutofireBatchRunner {
                     final List<AutofireAIPlugin> plugins = group.getAIPlugins();
                     for (int i = 0, n = plugins.size(); i < n; i++) {
                         final AutofireAIPlugin plugin = plugins.get(i);
-                        if (plugin != null && isEligibleClass(MODE, plugin.getClass(), SERIAL_FALLBACK_CLASSES)) {
+                        if (plugin != null && isEligibleClass(currentMode, plugin.getClass(), SERIAL_FALLBACK_CLASSES)) {
                             batch.add(plugin);
                         }
                     }
@@ -262,6 +265,13 @@ public final class AutofireBatchRunner {
         }
         final float scaled = frameAmount * clampedMult;
         return Float.isFinite(scaled) && scaled > 0.0f ? scaled : 0.0f;
+    }
+
+    private static Mode resolveModeFromConfig(final SsoConfigData config) {
+        if (!config.getBoolean(SsoConfigSchema.COMBAT_AUTOFIRE_BATCH)) {
+            return Mode.OFF;
+        }
+        return resolveMode("true", config.getString(SsoConfigSchema.COMBAT_AUTOFIRE_MODE));
     }
 
     static Mode resolveMode(final String enabledProp, final String modeProp) {

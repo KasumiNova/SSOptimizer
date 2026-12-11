@@ -3,6 +3,8 @@ package github.kasuminova.ssoptimizer.bridge.sprite;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
 import github.kasuminova.ssoptimizer.bridge.memory.RingBufferAllocator;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.ARBBaseInstance;
 import org.lwjgl.opengl.ARBBufferObject;
@@ -89,16 +91,20 @@ public final class ModernSpriteBackend {
             }
             """;
 
+    private static volatile boolean statsEnabled = SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS);
+
+    static {
+        SsoConfig.addChangeListener(cfg -> statsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS));
+    }
+
     private final boolean instancedConfigured =
-            !"false".equalsIgnoreCase(System.getProperty(INSTANCED_PROPERTY, "true").trim());
+            SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED);
     private final int instancedMinBatch =
             Math.max(1, Integer.getInteger(INSTANCED_MIN_BATCH_PROPERTY, 3));
     private final boolean matrixFoldConfigured =
             !"false".equalsIgnoreCase(System.getProperty(MATRIX_FOLD_PROPERTY, "true").trim());
     private final boolean persistentConfigured =
             !"false".equalsIgnoreCase(System.getProperty(PERSISTENT_PROPERTY, "true").trim());
-    private final boolean statsEnabled =
-            Boolean.parseBoolean(System.getProperty(STATS_PROPERTY, "false"));
     private final boolean traceBreaksEnabled = BridgeSupport.TRACE_BREAKS;
 
     private final AtomicInteger contextEpoch = new AtomicInteger(1);

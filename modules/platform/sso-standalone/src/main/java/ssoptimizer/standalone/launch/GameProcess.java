@@ -68,6 +68,12 @@ final class GameProcess {
         for (String key : System.getProperties().stringPropertyNames().stream().sorted().toList()) {
             if (JvmSettings.gameOption(key)) jvmArgs.add("-D" + key + "=" + System.getProperty(key));
         }
+        boolean hasConfigFile = jvmArgs.stream()
+                .map(String::trim)
+                .anyMatch(arg -> arg.startsWith("-Dssoptimizer.config.file="));
+        if (!hasConfigFile) {
+            jvmArgs.add("-Dssoptimizer.config.file=" + work.resolve("ssoptimizer.json"));
+        }
         String debug = jvmArgs.stream()
                 .map(String::trim)
                 .filter(arg -> arg.equals("-Dssoptimizer.debug.enabled") || arg.startsWith("-Dssoptimizer.debug.enabled="))

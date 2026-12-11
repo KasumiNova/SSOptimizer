@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "core.SettingsDialogMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
@@ -168,7 +170,7 @@ public final class TextureCompressionScheduler {
     }
 
     public static int currentQuality() {
-        return parseQuality(System.getProperty(QUALITY_PROPERTY));
+        return parseQuality(SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_QUALITY));
     }
 
     public static int resolveQuality(final String resourcePath) {

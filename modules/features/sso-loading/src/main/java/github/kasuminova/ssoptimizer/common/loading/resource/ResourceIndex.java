@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 
@@ -228,7 +230,7 @@ public final class ResourceIndex {
         return new RootSnapshot(entries, children);
     }
     private static void schedulePrefetch(final State current, final RootSnapshot snapshot) {
-        final long budget = Long.getLong(PREFETCH_BUDGET_MB_PROPERTY, DEFAULT_PREFETCH_BUDGET_MB) << 20;
+        final long budget = ((long) SsoConfig.getInt(SsoConfigSchema.LOADING_SPEC_PREFETCH_MB)) << 20;
         if (budget <= 0) {
             return;
         }

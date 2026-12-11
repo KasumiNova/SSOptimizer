@@ -7,6 +7,17 @@ dependencies {
     api(project(":modules:api:sso-api"))
     compileOnly(libs.rfb) { isTransitive = false }
     implementation(libs.jctools.core)
+    implementation(libs.gson)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.log4j12.api)
+    testImplementation(libs.log4j.core)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.named<JavaCompile>("compileJava") {

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.logging;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.apache.logging.log4j.LogManager;
@@ -9,6 +11,7 @@ import org.apache.logging.log4j.core.config.Configurator;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 配置原版加载日志的消息级聚合，并按系统属性调整 SSOptimizer 自身日志级别。
@@ -21,6 +24,7 @@ public final class VanillaLogNoiseConfigurator {
     public static final String LOG_VERBOSE_PROPERTY = "ssoptimizer.log.verbose";
 
     private static final Logger LOGGER = Logger.getLogger(VanillaLogNoiseConfigurator.class);
+    private static final AtomicBoolean CONFIG_LISTENER_REGISTERED = new AtomicBoolean(false);
 
     static final String[] NOISE_LOGGER_NAMES = {
             "com.fs.starfarer.loading.LoadingUtils",
@@ -52,7 +56,8 @@ public final class VanillaLogNoiseConfigurator {
     }
 
     public static void configure() {
-        applySelfLogLevel();
+        registerLiveConfigListener();
+        applySelfLogLevel(false);
 
         final Level threshold = vanillaThreshold();
         if (threshold.toInt() <= Level.DEBUG_INT) {
@@ -74,12 +79,21 @@ public final class VanillaLogNoiseConfigurator {
         }
     }
 
-    private static void applySelfLogLevel() {
+    private static void registerLiveConfigListener() {
+        if (CONFIG_LISTENER_REGISTERED.compareAndSet(false, true)) {
+            SsoConfig.addChangeListener(ignored -> applySelfLogLevel(true));
+        }
+    }
+
+    private static void applySelfLogLevel(final boolean resetToInfoWhenUnset) {
         final org.apache.logging.log4j.Level level = resolveSelfLogLevel();
-        if (level != null) {
-            Configurator.setLevel("github.kasuminova.ssoptimizer", level);
-            Configurator.setLevel("ssoptimizer.standalone", level);
-            Configurator.setLevel("ssoptimizer.mixin", level);
+        final org.apache.logging.log4j.Level effective = level != null
+                ? level
+                : (resetToInfoWhenUnset ? org.apache.logging.log4j.Level.INFO : null);
+        if (effective != null) {
+            Configurator.setLevel("github.kasuminova.ssoptimizer", effective);
+            Configurator.setLevel("ssoptimizer.standalone", effective);
+            Configurator.setLevel("ssoptimizer.mixin", effective);
         }
     }
 
@@ -94,7 +108,7 @@ public final class VanillaLogNoiseConfigurator {
             }
             return parsed;
         }
-        if (Boolean.parseBoolean(System.getProperty(LOG_VERBOSE_PROPERTY, "false"))) {
+        if (SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE)) {
             return org.apache.logging.log4j.Level.DEBUG;
         }
         return null;

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
@@ -25,8 +27,8 @@ public final class TextureBinding {
     private static final AtomicLong BIND_STATS_ATLAS = new AtomicLong();
     private static final String BIND_STATS_PROPERTY = "ssoptimizer.render.bindstats";
     private static final boolean BIND_PATH_STATS = Boolean.getBoolean("ssoptimizer.bindstats.paths");
-    private static final boolean BIND_STATS_ENABLED =
-            Boolean.getBoolean(BIND_STATS_PROPERTY) || BIND_PATH_STATS;
+    private static volatile boolean bindStatsEnabled =
+            SsoConfig.getBoolean(SsoConfigSchema.LOG_BIND_STATS) || BIND_PATH_STATS;
     private static final ConcurrentHashMap<String, AtomicLong> BIND_PATH_COUNTS =
             BIND_PATH_STATS ? new ConcurrentHashMap<>() : null;
     private static final String TRACE_PATH = System.getProperty(LazyTextureManager.TRACE_PATH_PROPERTY, "");
@@ -34,6 +36,11 @@ public final class TextureBinding {
     private static final int PERIODIC_SAMPLE_MASK = 0x3FFF;
     private static int fastPathPeriodicCounter;
     private static volatile long nextBindStatsLogNanos = 0L;
+
+    static {
+        SsoConfig.addChangeListener(cfg ->
+                bindStatsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_BIND_STATS) || BIND_PATH_STATS);
+    }
 
     private TextureBinding() {
     }
@@ -219,7 +226,8 @@ public final class TextureBinding {
     }
 
     private static void maybeLogBindStats() {
-        if (!BIND_STATS_ENABLED && !LOGGER.isDebugEnabled()) {
+        final boolean statsEnabled = bindStatsEnabled;
+        if (!statsEnabled && !LOGGER.isDebugEnabled()) {
             return;
         }
         final long now = System.nanoTime();
@@ -231,7 +239,7 @@ public final class TextureBinding {
                 + " real=" + BIND_STATS_REAL.get()
                 + " deduped=" + BIND_STATS_DEDUPED.get()
                 + " atlas=" + BIND_STATS_ATLAS.get();
-        if (BIND_STATS_ENABLED) {
+        if (statsEnabled) {
             LOGGER.info(summary);
         } else {
             LOGGER.debug(summary);
@@ -243,7 +251,7 @@ public final class TextureBinding {
                             (left, right) -> Long.compare(right.get(), left.get())))
                     .limit(15)
                     .forEach(entry -> top.append(' ').append(entry.getKey()).append('=').append(entry.getValue().get()));
-            if (BIND_STATS_ENABLED) {
+            if (statsEnabled) {
                 LOGGER.info(top.toString());
             } else {
                 LOGGER.debug(top.toString());

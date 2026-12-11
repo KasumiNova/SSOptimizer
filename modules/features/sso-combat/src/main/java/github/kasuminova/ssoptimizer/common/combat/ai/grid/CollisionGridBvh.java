@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.apache.log4j.Logger;
@@ -37,7 +39,7 @@ public final class CollisionGridBvh {
     };
 
     private static final boolean ENABLED =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.collisionGridBvh", "true"));
+            SsoConfig.getBoolean(SsoConfigSchema.COMBAT_COLLISION_BVH);
 
     static {
         LOGGER.debug("[SSOptimizer] CollisionGrid BVH 查询优化: " + (ENABLED ? "启用" : "关闭（回退 fastutil 网格收集器）"));

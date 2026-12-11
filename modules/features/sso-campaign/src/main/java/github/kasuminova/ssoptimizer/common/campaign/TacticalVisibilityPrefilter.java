@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 
 /**
@@ -12,13 +14,17 @@ public final class TacticalVisibilityPrefilter {
 
     private static final Logger LOGGER = Logger.getLogger(TacticalVisibilityPrefilter.class);
 
-    private static final boolean ENABLED = parseEnabled(System.getProperty(ENABLED_PROPERTY));
+    private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.CAMPAIGN_TACTICAL_PREFILTER);
+
+    static {
+        SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.CAMPAIGN_TACTICAL_PREFILTER));
+    }
 
     private TacticalVisibilityPrefilter() {
     }
 
     public static boolean isEnabled() {
-        return ENABLED;
+        return enabled;
     }
 
     public static boolean parseEnabled(final String raw) {

@@ -11,6 +11,8 @@ import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.bridge.draw.WeaponAtlasTextureUpload;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -45,8 +47,6 @@ public final class ShipWeaponAtlas {
 
     private static final Logger LOGGER = Logger.getLogger(ShipWeaponAtlas.class);
 
-    private static final boolean ENABLED = Boolean.parseBoolean(
-            System.getProperty(ENABLED_PROPERTY, "true"));
     private static final int DESIRED_ATLAS_SIZE = 8192;
     private static final int PADDING = 16;
 
@@ -69,8 +69,9 @@ public final class ShipWeaponAtlas {
             return;
         }
         built = true;
-        if (!ENABLED) {
-            LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas disabled via -D" + ENABLED_PROPERTY + "=false");
+        if (!SsoConfig.getBoolean(SsoConfigSchema.RENDER_WEAPON_ATLAS)) {
+            LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas disabled via config or -D"
+                    + ENABLED_PROPERTY + "=false");
             return;
         }
         if (TextureManager.isLazyLoadingEnabled()) {
