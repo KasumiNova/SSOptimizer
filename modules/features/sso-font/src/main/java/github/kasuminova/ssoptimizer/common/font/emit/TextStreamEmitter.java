@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.emit;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.bridge.opengl.FontDraw;
+import github.kasuminova.ssoptimizer.bridge.draw.FontDraw;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphQuad;
 import github.kasuminova.ssoptimizer.common.font.layout.TextPass;

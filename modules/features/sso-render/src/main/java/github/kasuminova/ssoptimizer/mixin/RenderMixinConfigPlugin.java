@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin;
 
-import github.kasuminova.ssoptimizer.common.render.ShipEngineRenderToggle;
+import github.kasuminova.ssoptimizer.common.render.engine.ShipEngineRenderToggle;
 
 import java.util.Map;
 import java.util.Set;

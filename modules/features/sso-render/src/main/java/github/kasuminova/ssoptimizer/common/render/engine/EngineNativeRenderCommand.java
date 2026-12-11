@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
-import github.kasuminova.ssoptimizer.bridge.opengl.EngineNativeExecutor;
+import github.kasuminova.ssoptimizer.common.render.gl.GlCapability;
+import github.kasuminova.ssoptimizer.bridge.draw.EngineNativeExecutor;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;

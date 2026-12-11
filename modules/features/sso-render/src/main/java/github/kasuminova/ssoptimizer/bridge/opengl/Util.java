@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import org.lwjgl.opengl.OpenGLException;
 
@@ -11,7 +12,7 @@ public final class Util {
         BridgeSupport.install(renderQueue);
     }
 
-    static void uninstall() {
+    public static void uninstall() {
         BridgeSupport.uninstall();
     }
 

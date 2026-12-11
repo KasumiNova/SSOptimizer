@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.thoughtworks.xstream.converters.Converter;
-import github.kasuminova.ssoptimizer.common.save.XStreamConverterLookupCache;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamConverterLookupCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;

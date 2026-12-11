@@ -4,7 +4,7 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.SaveMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "accessor.Txw2DelegatingXmlStreamWriterAccessor",
+    "save.accessor.Txw2DelegatingXmlStreamWriterAccessor",
     "save.BaseTiledTerrainMixin",
     "save.CampaignSaveProgressDialogMixin",
     "save.CampaignSaveProgressInputStreamMixin",

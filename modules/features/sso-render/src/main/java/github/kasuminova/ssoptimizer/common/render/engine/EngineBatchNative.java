@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
+import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 
 import java.nio.ByteBuffer;
 

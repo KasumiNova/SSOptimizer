@@ -1,6 +1,6 @@
 package com.thoughtworks.xstream.core.util;
 
-import github.kasuminova.ssoptimizer.common.save.XStreamObjectIdDictionaryHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamObjectIdDictionaryHelper;
 import org.junit.jupiter.api.Test;
 
 import java.lang.ref.WeakReference;

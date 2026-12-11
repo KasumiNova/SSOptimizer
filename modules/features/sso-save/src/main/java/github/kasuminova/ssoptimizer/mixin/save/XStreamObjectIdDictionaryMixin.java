@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
-import github.kasuminova.ssoptimizer.common.save.XStreamObjectIdDictionaryHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamObjectIdDictionaryHelper;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;

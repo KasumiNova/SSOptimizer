@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
-import github.kasuminova.ssoptimizer.bridge.opengl.FontAtlasGl;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;

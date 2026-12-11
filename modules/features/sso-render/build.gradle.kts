@@ -2,6 +2,12 @@ plugins {
     id("ssoptimizer-module")
 }
 
+sourceSets {
+    main {
+        java.srcDir("src/generated/java")
+    }
+}
+
 dependencies {
     implementation(project(":modules:common:sso-core"))
     implementation(project(":modules:features:sso-campaign"))

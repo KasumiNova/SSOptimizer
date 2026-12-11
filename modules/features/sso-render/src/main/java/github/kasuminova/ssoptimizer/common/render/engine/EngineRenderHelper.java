@@ -3,11 +3,11 @@ package github.kasuminova.ssoptimizer.common.render.engine;
 import com.fs.graphics.Sprite;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.loading.specs.EngineSlot;
-import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineOwnerAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineSlotAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineStateAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.ShipAccessor;
+import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 

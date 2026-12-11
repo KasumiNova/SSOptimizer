@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -233,11 +233,11 @@ class RenderThreadRedirectorTest {
     @Test
     void fontAtlasGlIsExcludedFromRedirect() {
         // FontAtlasGl 在渲染线程直接执行 GL，不能被重定向为延迟录制调用。
-        byte[] source = buildClass("github/kasuminova/ssoptimizer/bridge/opengl/FontAtlasGl", mv ->
+        byte[] source = buildClass("github/kasuminova/ssoptimizer/bridge/draw/FontAtlasGl", mv ->
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11",
                         "glBindTexture", "(II)V", false));
         assertSame(source, RenderThreadRedirector.redirect(
-                        "github.kasuminova.ssoptimizer.bridge.opengl.FontAtlasGl", source),
+                        "github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl", source),
                 "FontAtlasGl 命中 bridge 包排除规则，绝不改写");
     }
 
@@ -370,7 +370,7 @@ class RenderThreadRedirectorTest {
                 };
             }
         }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        int idx = calls.indexOf("github/kasuminova/ssoptimizer/bridge/opengl/GluSupport"
+        int idx = calls.indexOf("github/kasuminova/ssoptimizer/bridge/state/GluSupport"
                 + ".enqueueSphereDraw(Lorg/lwjgl/util/glu/Sphere;FII)V");
         assertTrue(idx >= 0, "必须改写为 GluSupport.enqueueSphereDraw，实际: " + calls);
         assertEquals(String.valueOf(Opcodes.INVOKESTATIC), opcodes.get(idx),

@@ -1,0 +1,300 @@
+package github.kasuminova.ssoptimizer.common.loading.texture.residency;
+
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
+import com.fs.graphics.TextureObject;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.lang.ref.WeakReference;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LazyTextureManagerTest {
+    @BeforeEach
+    void installTextureIdAccess() {
+        LazyTextureManager.installTextureIdAccessForTests(new LazyTextureManager.TextureIdAccess() {
+            @Override
+            public int read(final TextureObject texture) {
+                return texture.getTextureId();
+            }
+
+            @Override
+            public void write(final TextureObject texture, final int textureId) {
+                throw new UnsupportedOperationException("测试夹具未经 Mixin 变换，TextureObject 无公开的 textureId 写入口");
+            }
+        });
+    }
+
+    @AfterEach
+    void tearDown() {
+        LazyTextureManager.resetTextureIdAccessForTests();
+        System.clearProperty(LazyTextureManager.IDLE_UNLOAD_MILLIS_PROPERTY);
+        System.clearProperty(LazyTextureManager.PREVIEW_PROTECT_MILLIS_PROPERTY);
+        System.clearProperty(LazyTextureManager.MINIMAL_STARTUP_PROPERTY);
+        System.clearProperty(LazyTextureManager.TRACK_MIN_GPU_BYTES_PROPERTY);
+        System.clearProperty(LazyTextureManager.COMPOSITION_REPORT_FILE_PROPERTY);
+        System.clearProperty(LazyTextureManager.COMPOSITION_REPORT_INTERVAL_MILLIS_PROPERTY);
+        System.clearProperty(LazyTextureManager.MANAGEMENT_LOG_INTERVAL_MILLIS_PROPERTY);
+        LazyTextureManager.clearContextTracking();
+    }
+
+    @Test
+    void tracksPortraitTexturesForIdleUnloadWhenMinimalStartupDefersThem() {
+        assertTrue(LazyTextureManager.shouldDefer("graphics/portraits/captain.png", 16_384, 65_536));
+        assertTrue(LazyTextureManager.shouldTrackResidency("graphics/portraits/captain.png", 16_384, 65_536));
+    }
+
+    @Test
+    void doesNotTrackAlwaysResidentUiTextures() {
+        assertFalse(LazyTextureManager.shouldTrackResidency("graphics/ui/panel.png", 2_000_000, 2_000_000));
+    }
+
+    @Test
+    void tracksWeaponTexturesForIdleUnloadEvenWhenInitialUploadIsEager() {
+        assertTrue(LazyTextureManager.shouldDefer("graphics/weapons/railgun.png", 24_576, 65_536));
+        assertTrue(LazyTextureManager.shouldTrackResidency("graphics/weapons/railgun.png", 24_576, 65_536));
+    }
+
+    @Test
+    void minimalStartupDefersAllManagedGraphicsDirectoriesByDefault() {
+        assertTrue(LazyTextureManager.shouldDefer("graphics/ships/frigate.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/shaders/distortions/wave.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/fx/ring.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/portraits/captain.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/weapons/railgun.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/backgrounds/hyperspace_bg_cool.jpg", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/planets/cryovolcanic01.jpg", 8_192, 262_144));
+    }
+
+    @Test
+    void minimalStartupAlsoDefersNestedModGraphicsPaths() {
+        assertTrue(LazyTextureManager.shouldDefer("graphics/tahlan/ships/legio/tahlan_imperator_nw.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/kk/portraits/characters/shacha.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/tahlan/maps/ships_glib/tahlan_scathach_material.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/tahlan/maps/ships_normals/tahlan_scathach_normal.png", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/jc/ships/sf/jc_sf_shadowlord/ship.png", 8_192, 262_144));
+    }
+
+    @Test
+    void minimalStartupDefersIllustrationsAndFactionBanners() {
+        assertTrue(LazyTextureManager.shouldDefer("graphics/illustrations/magnetar.jpg", 8_192, 262_144));
+        assertTrue(LazyTextureManager.shouldDefer("graphics/factions/persean_league.png", 8_192, 262_144));
+    }
+
+    @Test
+    void minimalStartupKeepsUiBucketsEager() {
+        assertFalse(LazyTextureManager.shouldDefer("graphics/ui/panel.png", 8_192, 262_144));
+        assertFalse(LazyTextureManager.shouldDefer("graphics/hud/widget.png", 8_192, 262_144));
+        assertFalse(LazyTextureManager.shouldDefer("graphics/fonts/insignia.png", 8_192, 262_144));
+        assertFalse(LazyTextureManager.shouldDefer("graphics/icons/icon.png", 8_192, 262_144));
+    }
+
+    @Test
+    void minimalStartupCanBeDisabledForCompatibility() {
+        System.setProperty(LazyTextureManager.MINIMAL_STARTUP_PROPERTY, "false");
+
+        assertFalse(LazyTextureManager.shouldDefer("graphics/ships/frigate.png", 8_192, 262_144));
+        assertFalse(LazyTextureManager.shouldDefer("graphics/fx/ring.png", 8_192, 262_144));
+        assertFalse(LazyTextureManager.shouldDefer("graphics/weapons/railgun.png", 8_192, 262_144));
+    }
+
+    @Test
+    void tinyEffectsCanStayOutsideResidencyTrackingFloor() {
+        assertFalse(LazyTextureManager.shouldTrackResidency("graphics/fx/spark.png", 4_096, 8_192));
+    }
+
+    @Test
+    void nonGraphicsPathsStayOutsideManagedResidencyTracking() {
+        assertFalse(LazyTextureManager.shouldDefer("data/ships/hull.csv", 8_192, 262_144));
+        assertFalse(LazyTextureManager.shouldTrackResidency("data/ships/hull.csv", 8_192, 262_144));
+    }
+
+    @Test
+    void previewSensitiveTexturesUseExtendedIdleGraceWindow() {
+        System.setProperty(LazyTextureManager.IDLE_UNLOAD_MILLIS_PROPERTY, "60000");
+        System.setProperty(LazyTextureManager.PREVIEW_PROTECT_MILLIS_PROPERTY, "240000");
+
+        assertTrue(LazyTextureManager.isPreviewProtectedTexture("graphics/ships/frigate.png"));
+        assertTrue(LazyTextureManager.isPreviewProtectedTexture("graphics/stations/battlestation.png"));
+        assertTrue(LazyTextureManager.isPreviewProtectedTexture("graphics/weapons/railgun.png"));
+        assertFalse(LazyTextureManager.isPreviewProtectedTexture("graphics/portraits/captain.png"));
+
+        assertTrue(LazyTextureManager.effectiveIdleUnloadMillis("graphics/ships/frigate.png")
+                > LazyTextureManager.effectiveIdleUnloadMillis("graphics/portraits/captain.png"));
+    }
+
+    @Test
+    void recognizesWindowsSeparatorsInNormalizedTextureBuckets() {
+        assertFalse(LazyTextureManager.isPreviewProtectedTexture("graphics\\portraits\\captain.png"));
+        assertTrue(LazyTextureManager.isPreviewProtectedTexture("graphics\\ships\\frigate.png"));
+        assertTrue(LazyTextureManager.isSharpenedUiFontTexture("graphics\\fonts\\orbitron24aa_0.png"));
+        assertTrue(LazyTextureManager.isManagedVictorFontTexture("graphics\\fonts\\victor14_0.png"));
+    }
+
+    @Test
+    void victorFontsAreManagedWithoutMipmaps() {
+        assertTrue(LazyTextureManager.isManagedVictorFontTexture("graphics/fonts/victor14_0.png"));
+        assertTrue(LazyTextureManager.isManagedVictorFontTexture(
+                "ssoptimizer/runtimefonts/graphics/fonts/victor14_s1500_0.png"));
+        assertFalse(LazyTextureManager.shouldGenerateMipmaps("graphics/fonts/victor14_0.png", 512, 512));
+    }
+
+    @Test
+    void generatedUiFontsAreRecognizedWithoutMipmaps() {
+        assertTrue(LazyTextureManager.isSharpenedUiFontTexture("graphics/fonts/insignia21LTaa_0.png"));
+        assertTrue(LazyTextureManager.isSharpenedUiFontTexture("graphics/fonts/orbitron24aa_0.png"));
+        assertTrue(LazyTextureManager.isSharpenedUiFontTexture(
+                "ssoptimizer/runtimefonts/graphics/fonts/orbitron24aa_s1250_0.png"));
+        assertTrue(LazyTextureManager.isManagedVictorFontTexture(
+                "ssoptimizer/runtimefonts/graphics/fonts/victor10_s1500_0.png"));
+        assertTrue(LazyTextureManager.isManagedFontTexture(
+                "ssoptimizer/runtimefonts/graphics/fonts/victor10_s1500_0.png"));
+        assertFalse(LazyTextureManager.shouldGenerateMipmaps(
+                "ssoptimizer/runtimefonts/graphics/fonts/orbitron24aa_s1250_0.png", 512, 512));
+    }
+
+    @Test
+    void contextReloadTracksEagerFontAtlasesEvenWithoutResidencyTracking() {
+        assertFalse(LazyTextureManager.shouldTrackResidency("graphics/fonts/orbitron24aa_0.png", 2_000_000, 2_000_000));
+        assertTrue(LazyTextureManager.shouldTrackContextBoundTexture("graphics/fonts/orbitron24aa_0.png"));
+        assertTrue(LazyTextureManager.shouldTrackContextBoundTexture("ssoptimizer/runtimefonts/graphics/fonts/orbitron24aa_s1500_0.png"));
+    }
+
+    @Test
+    void contextReloadTriggersWhenTextureWasLoadedInOlderGeneration() {
+        final TextureObject texture = new TextureObject(3553, 42, "graphics/fonts/orbitron24aa_0.png");
+
+        LazyTextureManager.noteTextureLoadedForContext(texture, "graphics/fonts/orbitron24aa_0.png", 1L);
+
+        assertEquals(1L, LazyTextureManager.trackedContextGeneration(texture));
+        assertTrue(LazyTextureManager.requiresContextReload(texture, 2L));
+        assertFalse(LazyTextureManager.requiresContextReload(texture, 1L));
+    }
+
+    @Test
+    void getTextureIdBypassesContextReloadWhileReloadIsAlreadyInProgress() {
+        final TextureObject texture = new TextureObject(3553, 42, "graphics/fonts/orbitron24aa_0.png");
+
+        final int id = LazyTextureManager.withContextReloadGuard(texture,
+                () -> LazyTextureManager.getTextureId(texture, 3553, 42));
+
+        assertEquals(42, id);
+    }
+
+    @Test
+    void getTextureIdMarksManagedTextureAsNonEvictableAfterIdEscapes() {
+        final TextureObject texture = new TextureObject(3553, 42, "graphics/weapons/railgun.png");
+        LazyTextureManager.trackResidentTextureForTests(texture, "graphics/weapons/railgun.png");
+
+        assertTrue(LazyTextureManager.isTextureEvictable(texture));
+        assertEquals(42, LazyTextureManager.getTextureId(texture, 3553, 42));
+        assertFalse(LazyTextureManager.isTextureEvictable(texture));
+    }
+
+    @Test
+    void managementSummaryIncludesEvictionsAndResidentGroups() {
+        final String summary = LazyTextureManager.formatManagementSummary(List.of(
+                new TextureCompositionReport.TextureEntry(
+                        "graphics/ships/capital.png",
+                        "resident",
+                        TextureCompressionSupport.Format.NONE,
+                        true,
+                        10,
+                        1000,
+                        2048,
+                        2048,
+                        2048,
+                        2048,
+                        8L << 20,
+                        7,
+                        "ship"
+                ),
+                new TextureCompositionReport.TextureEntry(
+                        "graphics/weapons/railgun.png",
+                        "resident",
+                        TextureCompressionSupport.Format.NONE,
+                        true,
+                        5,
+                        1200,
+                        512,
+                        512,
+                        512,
+                        512,
+                        1L << 20,
+                        9,
+                        "weapon"
+                ),
+                new TextureCompositionReport.TextureEntry(
+                        "graphics/portraits/captain.png",
+                        "deferred-awaiting-first-bind",
+                        TextureCompressionSupport.Format.NONE,
+                        true,
+                        0,
+                        60_000,
+                        1024,
+                        1024,
+                        1024,
+                        1024,
+                        4L << 20,
+                        -1,
+                        "portrait"
+                )
+        ), 2L, 5L);
+
+        assertTrue(summary.contains("tracked=3"));
+        assertTrue(summary.contains("managedResident=2"));
+        assertTrue(summary.contains("nonResident=1"));
+        assertTrue(summary.contains("recentlyEvicted=2"));
+        assertTrue(summary.contains("totalEvicted=5"));
+        assertTrue(summary.contains("graphics/ships=8.0MiB"));
+        assertTrue(summary.contains("graphics/weapons=1.0MiB"));
+    }
+
+    @Test
+    void managementSummaryNormalizesBackslashResidentGroups() {
+        final String summary = LazyTextureManager.formatManagementSummary(List.of(
+                new TextureCompositionReport.TextureEntry(
+                        "graphics\\icons\\cargo\\blueprint_hightech.png",
+                        "resident",
+                        TextureCompressionSupport.Format.NONE,
+                        true,
+                        1,
+                        0,
+                        256,
+                        256,
+                        256,
+                        256,
+                        256L * 256L * 4L,
+                        3,
+                        "icon"
+                )
+        ), 0L, 0L);
+
+        assertTrue(summary.contains("graphics/icons=0.3MiB"));
+    }
+
+    @Test
+    void managedTextureEntryIsDroppedAfterTextureGc() {
+        final WeakReference<TextureObject> weak = new WeakReference<>(trackForTestAndReturn());
+        assertTrue(LazyTextureManager.isTextureEvictable(weak.get()));
+        final int afterPut = LazyTextureManager.managedTextureCountForTests();
+
+        int afterGc = afterPut;
+        for (int i = 0; i < 100 && (weak.get() != null || afterGc >= afterPut); i++) {
+            byte[] garbage = new byte[1 << 20];
+            System.gc();
+            afterGc = LazyTextureManager.managedTextureCountForTests();
+        }
+        assertNull(weak.get(), "纹理对象应已被 GC 回收");
+        assertTrue(afterGc < afterPut,
+                "纹理被 GC 后其受管条目应被清理（WeakKeyMap 弱键语义；afterPut=" + afterPut + ", afterGc=" + afterGc + "）");
+    }
+
+    private static TextureObject trackForTestAndReturn() {
+        final TextureObject texture = new TextureObject(3553, -1, "graphics/portraits/gc_test.png");
+        LazyTextureManager.trackResidentTextureForTests(texture, "graphics/portraits/gc_test.png");
+        return texture;
+    }
+}

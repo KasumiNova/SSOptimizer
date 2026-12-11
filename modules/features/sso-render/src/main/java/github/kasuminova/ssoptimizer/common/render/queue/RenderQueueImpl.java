@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.queue;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
@@ -153,7 +153,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 .filter(f -> {
                     String cls = f.getClassName();
                     return !cls.startsWith("github.kasuminova.ssoptimizer.common.render.queue.")
-                            && !cls.startsWith("github.kasuminova.ssoptimizer.bridge.opengl.");
+                            && !cls.startsWith("github.kasuminova.ssoptimizer.bridge.");
                 })
                 .findFirst()
                 .map(f -> f.getClassName() + "." + f.getMethodName() + ":" + f.getLineNumber())

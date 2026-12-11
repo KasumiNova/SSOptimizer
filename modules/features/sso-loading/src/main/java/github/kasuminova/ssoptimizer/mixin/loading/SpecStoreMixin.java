@@ -25,7 +25,7 @@ import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.starfarer.loading.specs.SimulationFleetData;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
-import github.kasuminova.ssoptimizer.common.loading.SpecLoadScheduler;
+import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;

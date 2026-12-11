@@ -6,7 +6,7 @@ import com.thoughtworks.xstream.core.ReferenceByIdMarshaller;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import com.thoughtworks.xstream.io.path.Path;
 import com.thoughtworks.xstream.mapper.Mapper;
-import github.kasuminova.ssoptimizer.common.save.XStreamReferenceIdHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamReferenceIdHelper;
 import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

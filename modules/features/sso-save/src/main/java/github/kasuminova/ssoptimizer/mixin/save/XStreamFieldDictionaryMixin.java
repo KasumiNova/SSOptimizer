@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.thoughtworks.xstream.converters.reflection.FieldKey;
 import com.thoughtworks.xstream.converters.reflection.MissingFieldException;
-import github.kasuminova.ssoptimizer.common.save.XStreamFieldDictionaryLookupCache;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamFieldDictionaryLookupCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Unique;

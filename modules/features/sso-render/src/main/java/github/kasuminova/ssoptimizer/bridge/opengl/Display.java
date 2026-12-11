@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.DisplayDrawable;
+import github.kasuminova.ssoptimizer.bridge.state.UniformLookup;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
@@ -26,7 +29,7 @@ public final class Display {
         BridgeSupport.install(renderQueue);
     }
 
-    static void uninstall() {
+    public static void uninstall() {
         BridgeSupport.uninstall();
     }
 
@@ -72,7 +75,7 @@ public final class Display {
         BridgeSupport.swapFramesAndSync();
     }
 
-    static long markSaveOverlayFrame() {
+    public static long markSaveOverlayFrame() {
         resetPresentationIfContextChanged();
         overlayPending = true;
         return overlayPresented ? 0 : normalPresentationSequence;

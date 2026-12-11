@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.LazyTextureManager;
-import github.kasuminova.ssoptimizer.common.loading.TextureFastState;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureFastState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.lwjgl.opengl.GL11;
 
 public final class CombatStateTraversalHook {

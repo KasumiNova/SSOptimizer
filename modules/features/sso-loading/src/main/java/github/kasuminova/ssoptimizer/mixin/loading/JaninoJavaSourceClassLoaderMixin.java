@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
 import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirector;
-import github.kasuminova.ssoptimizer.common.loading.script.JaninoScriptCompilerCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import org.codehaus.janino.JavaSourceClassLoader;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

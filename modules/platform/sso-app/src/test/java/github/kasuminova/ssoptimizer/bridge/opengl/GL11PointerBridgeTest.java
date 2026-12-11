@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
+import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshotGroup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

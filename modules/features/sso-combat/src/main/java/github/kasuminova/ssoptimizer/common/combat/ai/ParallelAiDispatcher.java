@@ -7,7 +7,7 @@ import com.fs.starfarer.combat.entities.Missile;
 import com.fs.starfarer.combat.entities.Ship;
 import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
-import github.kasuminova.ssoptimizer.mixin.accessor.FighterAIAccessor;
+import github.kasuminova.ssoptimizer.mixin.combat.accessor.FighterAIAccessor;
 
 public final class ParallelAiDispatcher {
     public static final String ENABLED_PROPERTY = "ssoptimizer.ai.parallel";

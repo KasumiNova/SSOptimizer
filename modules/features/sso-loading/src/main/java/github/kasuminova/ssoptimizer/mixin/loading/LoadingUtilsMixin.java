@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.LoadingTextResourceReader;
+import github.kasuminova.ssoptimizer.common.loading.spec.LoadingTextResourceReader;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 import org.json.JSONException;

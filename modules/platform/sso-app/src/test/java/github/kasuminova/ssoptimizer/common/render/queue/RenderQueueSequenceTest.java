@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.queue;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 

@@ -1,4 +1,4 @@
-#include "github_kasuminova_ssoptimizer_common_render_engine_TexturedStripRenderHelper.h"
+#include "github_kasuminova_ssoptimizer_common_render_strip_TexturedStripRenderHelper.h"
 #include "ssoptimizer_render_common.h"
 
 #include <vector>
@@ -14,7 +14,7 @@ constexpr int VERTICES_PER_STRIP = 12;
 
 extern "C" {
 
-JNIEXPORT void JNICALL Java_github_kasuminova_ssoptimizer_common_render_engine_TexturedStripRenderHelper_nativeRenderTexturedStrip(
+JNIEXPORT void JNICALL Java_github_kasuminova_ssoptimizer_common_render_strip_TexturedStripRenderHelper_nativeRenderTexturedStrip(
     JNIEnv*, jclass,
     jfloat startX, jfloat startY,
     jfloat endX, jfloat endY,
@@ -65,7 +65,7 @@ JNIEXPORT void JNICALL Java_github_kasuminova_ssoptimizer_common_render_engine_T
     drawColoredTexturedArray(GL_TRIANGLE_FAN, vertices, texCoords, colors, 6, finalColor);
 }
 
-JNIEXPORT void JNICALL Java_github_kasuminova_ssoptimizer_common_render_engine_TexturedStripRenderHelper_nativeRenderTexturedStripBatch(
+JNIEXPORT void JNICALL Java_github_kasuminova_ssoptimizer_common_render_strip_TexturedStripRenderHelper_nativeRenderTexturedStripBatch(
     JNIEnv* env, jclass,
     jfloatArray geometryArray,
     jintArray colorArray,

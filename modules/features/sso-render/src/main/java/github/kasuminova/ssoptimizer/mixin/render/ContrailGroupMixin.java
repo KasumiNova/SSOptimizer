@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
-import github.kasuminova.ssoptimizer.common.render.engine.ContrailGroupBoundsBridge;
-import github.kasuminova.ssoptimizer.common.render.engine.ContrailSegmentStore;
+import github.kasuminova.ssoptimizer.common.render.contrail.ContrailGroupBoundsBridge;
+import github.kasuminova.ssoptimizer.common.render.contrail.ContrailSegmentStore;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;

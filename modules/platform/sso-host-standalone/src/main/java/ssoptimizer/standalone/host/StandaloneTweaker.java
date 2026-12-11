@@ -24,7 +24,7 @@ import java.util.function.UnaryOperator;
 public final class StandaloneTweaker implements ITweaker {
     private static final String SHARED = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap";
     private static final String HYBRID = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.HybridWeaverTransformer";
-    private static final String GL = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.RenderThreadRedirectTransformer";
+    private static final String GL = LaunchPlan.PAYLOAD_PACKAGE + "common.render.asm.RenderThreadRedirectTransformer";
     private static final String MIXIN_CONFIG_LIST = "META-INF/ssoptimizer-mixins.list";
     private boolean optimizerEnabled;
     private List<String> arguments = List.of();

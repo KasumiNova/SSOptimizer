@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.common.render.engine.ArcStripRenderHelper;
-import github.kasuminova.ssoptimizer.common.render.engine.TexturedStripRenderHelper;
+import github.kasuminova.ssoptimizer.common.render.strip.ArcStripRenderHelper;
+import github.kasuminova.ssoptimizer.common.render.strip.TexturedStripRenderHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

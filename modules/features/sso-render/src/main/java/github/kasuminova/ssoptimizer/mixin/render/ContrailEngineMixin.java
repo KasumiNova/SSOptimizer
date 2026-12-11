@@ -1,10 +1,10 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
-import github.kasuminova.ssoptimizer.common.render.engine.ContrailAdvanceHelper;
-import github.kasuminova.ssoptimizer.common.render.engine.ContrailBatchHelper;
-import github.kasuminova.ssoptimizer.common.render.engine.ContrailGroupBoundsBridge;
+import github.kasuminova.ssoptimizer.common.render.contrail.ContrailAdvanceHelper;
+import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchHelper;
+import github.kasuminova.ssoptimizer.common.render.contrail.ContrailGroupBoundsBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import github.kasuminova.ssoptimizer.mixin.accessor.ContrailGroupAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

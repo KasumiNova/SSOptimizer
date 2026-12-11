@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.common.render.tessellation;
 
 import com.fs.starfarer.combat.Bounds;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
-import github.kasuminova.ssoptimizer.bridge.opengl.ShipMaskDraw;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.draw.ShipMaskDraw;
 import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;

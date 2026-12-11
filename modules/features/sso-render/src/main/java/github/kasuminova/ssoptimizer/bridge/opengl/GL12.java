@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.batch.DrawCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 
 import java.nio.ByteBuffer;

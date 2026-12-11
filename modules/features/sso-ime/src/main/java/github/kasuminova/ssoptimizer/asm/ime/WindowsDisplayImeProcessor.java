@@ -12,7 +12,7 @@ import org.objectweb.asm.*;
  */
 public final class WindowsDisplayImeProcessor implements AsmClassProcessor {
     public static final String TARGET_CLASS = "org/lwjgl/opengl/WindowsDisplay";
-    public static final String HOOK_OWNER = "github/kasuminova/ssoptimizer/common/input/ime/WindowsDisplayImeHooks";
+    public static final String HOOK_OWNER = "github/kasuminova/ssoptimizer/common/ime/windows/WindowsDisplayImeHooks";
 
     @Override
     public byte[] process(final byte[] classfileBuffer) {

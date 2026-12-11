@@ -1,10 +1,10 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.FastResourceImageDecoder;
-import github.kasuminova.ssoptimizer.common.loading.ParallelImagePreloadCoordinator;
-import github.kasuminova.ssoptimizer.common.loading.ParallelImagePreloadQueueTracker;
-import github.kasuminova.ssoptimizer.common.loading.ParallelImagePreloadWorker;
-import github.kasuminova.ssoptimizer.common.loading.TexturePreparationRegistry;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadQueueTracker;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadWorker;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

@@ -3,8 +3,8 @@ package github.kasuminova.ssoptimizer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import github.kasuminova.ssoptimizer.common.render.ShipEngineRenderToggle;
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.render.engine.ShipEngineRenderToggle;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.CampaignMixinConfigPlugin;
 import github.kasuminova.ssoptimizer.mixin.CombatMixinConfigPlugin;
 import github.kasuminova.ssoptimizer.mixin.FontMixinConfigPlugin;
@@ -133,7 +133,7 @@ class MixinConfigTest {
                 assertFalse(campaign.shouldApplyMixin("target", weaponCache)));
 
         final var font = new FontMixinConfigPlugin();
-        final String fontStream = "github.kasuminova.ssoptimizer.mixin.render.OriginalFontResourceStreamMixin";
+        final String fontStream = "github.kasuminova.ssoptimizer.mixin.font.OriginalFontResourceStreamMixin";
         withProperty("ssoptimizer.disable.originalfontstream", null, () ->
                 assertTrue(font.shouldApplyMixin("target", fontStream)));
         withProperty("ssoptimizer.disable.originalfontstream", "true", () ->

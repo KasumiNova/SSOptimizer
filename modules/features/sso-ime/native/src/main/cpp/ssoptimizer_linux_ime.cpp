@@ -1,5 +1,5 @@
-#include "github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative.h"
-#include "github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime.h"
+#include "github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative.h"
+#include "github_kasuminova_ssoptimizer_common_runtime_NativeRuntime.h"
 
 #include <jni.h>
 
@@ -530,13 +530,13 @@ std::string contextDebugSummary(LinuxXimContext* context) {
 
 #if !defined(_WIN32)
 extern "C" JNIEXPORT jint JNICALL
-Java_github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime_nativeImeAbiVersion(JNIEnv*, jclass) {
-    return static_cast<jint>(github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime_NATIVE_ABI_VERSION);
+Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeImeAbiVersion(JNIEnv*, jclass) {
+    return static_cast<jint>(github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_NATIVE_ABI_VERSION);
 }
 #endif
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeIsSupported(JNIEnv*, jclass) {
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeIsSupported(JNIEnv*, jclass) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
     ensureLocaleConfigured();
     if (!XSupportsLocale()) {
@@ -551,7 +551,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeIsSuppo
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeLastErrorMessage(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeLastErrorMessage(JNIEnv* env,
                                                                                    jclass) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
     return env->NewStringUTF(g_last_error.c_str());
@@ -561,7 +561,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeLastErr
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeDebugSummary(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeDebugSummary(JNIEnv* env,
                                                                                jclass,
                                                                                jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -575,7 +575,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeDebugSu
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeCreateContext(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeCreateContext(JNIEnv*,
                                                                                 jclass,
                                                                                 jlong display,
                                                                                 jlong window,
@@ -592,7 +592,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeCreateC
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeDestroyContext(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeDestroyContext(JNIEnv*,
                                                                                  jclass,
                                                                                  jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -604,7 +604,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeDestroy
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeFocusIn(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeFocusIn(JNIEnv*,
                                                                           jclass,
                                                                           jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -618,7 +618,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeFocusIn
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeFocusOut(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeFocusOut(JNIEnv*,
                                                                            jclass,
                                                                            jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -634,7 +634,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeFocusOu
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeUpdateSpot(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeUpdateSpot(JNIEnv*,
                                                                              jclass,
                                                                              jlong handle,
                                                                              jint x,
@@ -652,7 +652,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeUpdateS
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeHandleKeyEvent(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeHandleKeyEvent(JNIEnv*,
                                                                                  jclass,
                                                                                  jlong handle,
                                                                                  jlong keyEventAddress,
@@ -670,7 +670,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeHandleK
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeLastKeyEventSummary(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeLastKeyEventSummary(JNIEnv* env,
                                                                                       jclass,
                                                                                       jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -686,7 +686,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeLastKey
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativePollCommittedText(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativePollCommittedText(JNIEnv* env,
                                                                                     jclass,
                                                                                     jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -703,7 +703,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativePollCom
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeCurrentPreeditText(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeCurrentPreeditText(JNIEnv* env,
                                                                                      jclass,
                                                                                      jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -719,7 +719,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeCurrent
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeIsComposing(JNIEnv*,
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeIsComposing(JNIEnv*,
                                                                               jclass,
                                                                               jlong handle) {
 #if SSOPTIMIZER_NATIVE_X11_AVAILABLE
@@ -732,7 +732,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeIsCompo
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_LinuxXimNative_nativeFilterXimProtocolEvent(
+Java_github_kasuminova_ssoptimizer_common_ime_linux_LinuxXimNative_nativeFilterXimProtocolEvent(
         JNIEnv*,
         jclass,
         jlong handle,

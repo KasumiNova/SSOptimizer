@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.ime;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import com.fs.starfarer.ui.ActionListener;
 import com.fs.starfarer.util.InputEvent;
-import github.kasuminova.ssoptimizer.common.input.ime.TextFieldImeHooks;
+import github.kasuminova.ssoptimizer.common.ime.core.TextFieldImeHooks;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;

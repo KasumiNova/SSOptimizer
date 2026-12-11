@@ -10,7 +10,7 @@ import com.fs.starfarer.loading.specs.MissileSpec;
 import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.util.ResourceLoader;
-import github.kasuminova.ssoptimizer.bridge.opengl.WeaponAtlasTextureUpload;
+import github.kasuminova.ssoptimizer.bridge.draw.WeaponAtlasTextureUpload;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;

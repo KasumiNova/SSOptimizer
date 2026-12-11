@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.UniformLookup;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import org.lwjgl.opengl.ContextCapabilities;
 
@@ -15,14 +17,14 @@ public final class GLContext {
         BridgeSupport.install(renderQueue);
     }
 
-    static void uninstall() {
+    public static void uninstall() {
         BridgeSupport.uninstall();
         capabilities = null;
         capabilitiesFetched = false;
     }
 
     /** 上下文重建后清空能力缓存；销毁期间保留旧缓存，避免无上下文时重新查询。 */
-    static void invalidateCapabilities() {
+    public static void invalidateCapabilities() {
         capabilities = null;
         capabilitiesFetched = false;
     }

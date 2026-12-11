@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font;
 
-import github.kasuminova.ssoptimizer.common.render.engine.TextScaleBuckets;
+import github.kasuminova.ssoptimizer.common.font.layout.TextScaleBuckets;
 
 /** 同一渲染器短时间内连续跨过两个尺寸档时启用临时字形。 */
 public final class AnimatedFontSize {

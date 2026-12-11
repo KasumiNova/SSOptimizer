@@ -40,7 +40,7 @@
     "econ.MarketMixin",
     "econ.MutableStatWithTempModsProbeMixin",
     "econ.ReachEconomyLocationCacheMixin",
-    "ui.PositionImplMixin"
+    "campaign.PositionImplMixin"
   ],
   "client": [],
   "injectors": {

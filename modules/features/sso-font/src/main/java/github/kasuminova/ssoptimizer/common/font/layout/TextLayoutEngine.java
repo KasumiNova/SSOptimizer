@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
-import github.kasuminova.ssoptimizer.common.render.engine.TextScaleBuckets;
 
 import java.util.ArrayList;
 import java.util.HashMap;

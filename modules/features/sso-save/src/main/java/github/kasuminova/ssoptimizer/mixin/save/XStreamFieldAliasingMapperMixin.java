@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 import com.thoughtworks.xstream.core.util.MemberStore;
 import com.thoughtworks.xstream.mapper.Mapper;
 import com.thoughtworks.xstream.mapper.MapperWrapper;
-import github.kasuminova.ssoptimizer.common.save.XStreamFieldAliasingCache;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamFieldAliasingCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;

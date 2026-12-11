@@ -26,7 +26,7 @@ import github.kasuminova.ssoptimizer.common.render.campaign.CampaignContrailPoin
 import github.kasuminova.ssoptimizer.common.render.campaign.ContrailEngineDirectBridge;
 import github.kasuminova.ssoptimizer.common.render.campaign.FleetViewContrailStateBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineGlowSlotAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;

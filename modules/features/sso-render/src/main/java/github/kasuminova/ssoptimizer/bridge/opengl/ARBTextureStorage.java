@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 
 public final class ARBTextureStorage extends ARBTextureStorageGen {

@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.ResourceLoaderThreadState;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderThreadState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;

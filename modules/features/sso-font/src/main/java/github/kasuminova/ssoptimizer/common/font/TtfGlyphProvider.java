@@ -1,11 +1,12 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.atlas.GlyphSlot;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
-import github.kasuminova.ssoptimizer.common.render.engine.TextScaleBuckets;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.font.layout.TextScaleBuckets;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;

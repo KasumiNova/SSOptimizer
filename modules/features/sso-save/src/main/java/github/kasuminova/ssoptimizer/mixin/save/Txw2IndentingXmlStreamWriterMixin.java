@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
-import github.kasuminova.ssoptimizer.common.save.Txw2CompactXmlWriterHelper;
-import github.kasuminova.ssoptimizer.mixin.accessor.Txw2DelegatingXmlStreamWriterAccessor;
+import github.kasuminova.ssoptimizer.common.save.xml.Txw2CompactXmlWriterHelper;
+import github.kasuminova.ssoptimizer.mixin.save.accessor.Txw2DelegatingXmlStreamWriterAccessor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Unique;

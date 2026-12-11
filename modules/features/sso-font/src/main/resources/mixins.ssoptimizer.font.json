@@ -4,11 +4,11 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.FontMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "render.BitmapFontRendererMixin",
-    "render.FloatingTextFontMixin",
-    "render.BitmapFontMetricsMixin",
-    "render.TextFieldGlyphCoverageMixin",
-    "render.OriginalFontResourceStreamMixin"
+    "font.BitmapFontRendererMixin",
+    "font.FloatingTextFontMixin",
+    "font.BitmapFontMetricsMixin",
+    "font.TextFieldGlyphCoverageMixin",
+    "font.OriginalFontResourceStreamMixin"
   ],
   "client": [],
   "injectors": {

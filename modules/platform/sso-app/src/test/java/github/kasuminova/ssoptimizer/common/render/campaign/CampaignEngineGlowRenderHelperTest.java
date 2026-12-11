@@ -2,8 +2,8 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.graphics.Sprite;
 import com.fs.starfarer.prototype.Utils;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineGlowSlotAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.SpriteUvAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 

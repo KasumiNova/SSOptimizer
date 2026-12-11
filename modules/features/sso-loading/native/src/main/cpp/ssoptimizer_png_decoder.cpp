@@ -6,7 +6,7 @@
 
 #include <jni.h>
 
-#include "github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime.h"
+#include "github_kasuminova_ssoptimizer_common_runtime_NativeRuntime.h"
 
 #if defined(SSOPTIMIZER_HAVE_LIBPNG) && __has_include(<png.h>)
 #include <png.h>
@@ -17,7 +17,7 @@
 
 namespace {
 
-constexpr const char* DECODED_IMAGE_CLASS = "github/kasuminova/ssoptimizer/common/loading/NativeDecodedImage";
+constexpr const char* DECODED_IMAGE_CLASS = "github/kasuminova/ssoptimizer/common/loading/texture/decode/NativeDecodedImage";
 
 void throwJavaException(JNIEnv* env, const char* className, const std::string& message) {
     jclass exceptionClass = env->FindClass(className);
@@ -252,12 +252,12 @@ jobject benchmarkBridge(JNIEnv* env,
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime_nativeLoadingAbiVersion(JNIEnv*, jclass) {
-    return static_cast<jint>(github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime_NATIVE_ABI_VERSION);
+Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeLoadingAbiVersion(JNIEnv*, jclass) {
+    return static_cast<jint>(github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_NATIVE_ABI_VERSION);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_loading_NativePngDecoder_nativeIsSupported(JNIEnv* env, jclass clazz) {
+Java_github_kasuminova_ssoptimizer_common_loading_texture_decode_NativePngDecoder_nativeIsSupported(JNIEnv* env, jclass clazz) {
     (void) env;
     (void) clazz;
 #if SSOPTIMIZER_NATIVE_LIBPNG_AVAILABLE
@@ -268,9 +268,9 @@ Java_github_kasuminova_ssoptimizer_common_loading_NativePngDecoder_nativeIsSuppo
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_github_kasuminova_ssoptimizer_common_loading_NativePngDecoder_decodePng0(JNIEnv* env,
-                                                                       jclass clazz,
-                                                                       jbyteArray imageBytes) {
+Java_github_kasuminova_ssoptimizer_common_loading_texture_decode_NativePngDecoder_decodePng0(JNIEnv* env,
+                                                                                            jclass clazz,
+                                                                                            jbyteArray imageBytes) {
     (void) clazz;
 #if SSOPTIMIZER_NATIVE_LIBPNG_AVAILABLE
     if (imageBytes == nullptr) {
@@ -302,7 +302,7 @@ Java_github_kasuminova_ssoptimizer_common_loading_NativePngDecoder_decodePng0(JN
 }
 
 extern "C" JNIEXPORT jobject JNICALL
-Java_github_kasuminova_ssoptimizer_common_loading_NativePngDecoder_benchmarkBridge0(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_loading_texture_decode_NativePngDecoder_benchmarkBridge0(JNIEnv* env,
                                                                              jclass clazz,
                                                                              jbyteArray imageBytes,
                                                                              jint width,

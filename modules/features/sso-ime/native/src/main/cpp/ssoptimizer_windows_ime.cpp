@@ -1,5 +1,5 @@
-#include "github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative.h"
-#include "github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime.h"
+#include "github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative.h"
+#include "github_kasuminova_ssoptimizer_common_runtime_NativeRuntime.h"
 
 #include <jni.h>
 
@@ -306,13 +306,13 @@ jstring newString(JNIEnv* env,
 
 #if defined(_WIN32)
 extern "C" JNIEXPORT jint JNICALL
-Java_github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime_nativeImeAbiVersion(JNIEnv*, jclass) {
-    return static_cast<jint>(github_kasuminova_ssoptimizer_common_render_runtime_NativeRuntime_NATIVE_ABI_VERSION);
+Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeImeAbiVersion(JNIEnv*, jclass) {
+    return static_cast<jint>(github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_NATIVE_ABI_VERSION);
 }
 #endif
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeIsSupported(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeIsSupported(JNIEnv* env,
                                                                                        jclass clazz) {
     (void) env;
     (void) clazz;
@@ -324,7 +324,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeIsSup
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeLastErrorMessage(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeLastErrorMessage(JNIEnv* env,
                                                                                              jclass clazz) {
     (void) clazz;
 #if SSOPTIMIZER_NATIVE_WINDOWS_IME_AVAILABLE
@@ -335,7 +335,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeLastE
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeDebugSummary(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeDebugSummary(JNIEnv* env,
                                                                                          jclass clazz,
                                                                                          jlong handle) {
     (void) clazz;
@@ -350,7 +350,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeDebug
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeCreateContext(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeCreateContext(JNIEnv* env,
                                                                                           jclass clazz,
                                                                                           jlong display,
                                                                                           jlong window) {
@@ -379,7 +379,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeCreat
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeDestroyContext(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeDestroyContext(JNIEnv* env,
                                                                                            jclass clazz,
                                                                                            jlong handle) {
     (void) env;
@@ -396,7 +396,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeDestr
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeFocusIn(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeFocusIn(JNIEnv* env,
                                                                                     jclass clazz,
                                                                                     jlong handle) {
     (void) env;
@@ -417,7 +417,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeFocus
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeFocusOut(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeFocusOut(JNIEnv* env,
                                                                                      jclass clazz,
                                                                                      jlong handle) {
     (void) env;
@@ -441,7 +441,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeFocus
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeUpdateSpot(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeUpdateSpot(JNIEnv* env,
                                                                                        jclass clazz,
                                                                                        jlong handle,
                                                                                        jint x,
@@ -468,7 +468,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeUpdat
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativePollCommittedText(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativePollCommittedText(JNIEnv* env,
                                                                                               jclass clazz,
                                                                                               jlong handle) {
     (void) clazz;
@@ -496,7 +496,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativePollC
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeCurrentPreeditText(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeCurrentPreeditText(JNIEnv* env,
                                                                                                jclass clazz,
                                                                                                jlong handle) {
     (void) clazz;
@@ -519,7 +519,7 @@ Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeCurre
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_input_ime_WindowsImmNative_nativeIsComposing(JNIEnv* env,
+Java_github_kasuminova_ssoptimizer_common_ime_windows_WindowsImmNative_nativeIsComposing(JNIEnv* env,
                                                                                         jclass clazz,
                                                                                         jlong handle) {
     (void) env;

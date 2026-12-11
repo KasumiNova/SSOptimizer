@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
-import github.kasuminova.ssoptimizer.common.save.XStreamFieldAccessHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamFieldAccessHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

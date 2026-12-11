@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.util.ResourceLoader;
-import github.kasuminova.ssoptimizer.common.loading.CaseInsensitiveResourceFallback;
-import github.kasuminova.ssoptimizer.common.loading.ResourceLoaderThreadState;
+import github.kasuminova.ssoptimizer.common.loading.resource.CaseInsensitiveResourceFallback;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderThreadState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMemberNames;
 import org.spongepowered.asm.mixin.Mixin;

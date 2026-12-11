@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.thoughtworks.xstream.io.path.Path;
-import github.kasuminova.ssoptimizer.common.save.XStreamPathTrackerHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamPathTrackerHelper;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;

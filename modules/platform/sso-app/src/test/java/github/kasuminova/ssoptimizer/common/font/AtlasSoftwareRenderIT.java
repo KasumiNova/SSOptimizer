@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
@@ -11,7 +12,7 @@ import github.kasuminova.ssoptimizer.common.font.layout.GlyphQuad;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
 import github.kasuminova.ssoptimizer.common.font.layout.TextPass;
 import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
-import github.kasuminova.ssoptimizer.common.render.engine.TextScaleBuckets;
+import github.kasuminova.ssoptimizer.common.font.layout.TextScaleBuckets;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;

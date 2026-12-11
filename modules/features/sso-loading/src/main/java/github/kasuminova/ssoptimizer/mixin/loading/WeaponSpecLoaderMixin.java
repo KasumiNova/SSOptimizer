@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.starfarer.loading.LoadingUtils;
 import com.fs.starfarer.loading.WeaponSpecLoader;
-import github.kasuminova.ssoptimizer.common.loading.WeaponSpecParsing;
+import github.kasuminova.ssoptimizer.common.loading.spec.WeaponSpecParsing;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;

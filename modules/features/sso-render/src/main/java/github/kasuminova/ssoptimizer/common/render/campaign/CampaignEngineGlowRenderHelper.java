@@ -7,10 +7,10 @@ import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.fleet.CampaignFleetMemberView;
 import com.fs.starfarer.prototype.Utils;
-import github.kasuminova.ssoptimizer.bridge.opengl.CampaignArrayDraw;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineGlowSlotAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.SpriteUvAccessor;
+import github.kasuminova.ssoptimizer.bridge.draw.CampaignArrayDraw;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 

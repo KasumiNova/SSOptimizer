@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 

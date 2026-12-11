@@ -2,8 +2,8 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.DynamicParticleGroup;
-import github.kasuminova.ssoptimizer.common.render.engine.DynamicParticleGroupRenderHelper;
-import github.kasuminova.ssoptimizer.common.render.engine.ParticleRingBuffer;
+import github.kasuminova.ssoptimizer.common.render.particle.DynamicParticleGroupRenderHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleRingBuffer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;

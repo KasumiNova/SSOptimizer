@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
+import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
 
 import java.nio.file.Path;

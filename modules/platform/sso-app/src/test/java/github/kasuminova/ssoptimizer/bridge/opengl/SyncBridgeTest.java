@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.memory.RealSyncOps;
 import github.kasuminova.ssoptimizer.common.render.queue.SignalFenceCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.SuspendFrameException;
 import github.kasuminova.ssoptimizer.common.render.queue.WaitFenceCommand;

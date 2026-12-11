@@ -9,18 +9,18 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.function.Function;
 
-final class FakeRenderQueue implements RenderQueue {
-    final List<GlCommand> recorded = new ArrayList<>();
-    final List<Runnable> blockingTasks = new ArrayList<>();
-    final List<Runnable> uncountedBlockingTasks = new ArrayList<>();
-    int swapCount;
-    int swapAndSyncCount;
-    int getCallCount;
-    int uncountedGetCallCount;
-    Function<Callable<?>, Object> getHandler = callable -> {
+public final class FakeRenderQueue implements RenderQueue {
+    public final List<GlCommand> recorded = new ArrayList<>();
+    public final List<Runnable> blockingTasks = new ArrayList<>();
+    public final List<Runnable> uncountedBlockingTasks = new ArrayList<>();
+    public int swapCount;
+    public int swapAndSyncCount;
+    public int getCallCount;
+    public int uncountedGetCallCount;
+    public Function<Callable<?>, Object> getHandler = callable -> {
         throw new UnsupportedOperationException("fake queue 不支持 get");
     };
-    final RenderFrame frame = new RenderFrame();
+    public final RenderFrame frame = new RenderFrame();
 
     @Override
     public RenderFrame currentFrame() {

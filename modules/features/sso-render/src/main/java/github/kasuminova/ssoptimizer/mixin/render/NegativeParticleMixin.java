@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.common.render.engine.ParticleBatchHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;

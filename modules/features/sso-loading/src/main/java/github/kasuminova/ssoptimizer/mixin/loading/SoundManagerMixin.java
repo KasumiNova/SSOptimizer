@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.sound.ParallelSoundLoadCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.spec.ParallelSoundLoadCoordinator;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

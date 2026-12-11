@@ -2,8 +2,8 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.loading.specs.EngineSlot;
-import github.kasuminova.ssoptimizer.bridge.opengl.CampaignArrayDraw;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.draw.CampaignArrayDraw;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 

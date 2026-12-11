@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font;
 
-import github.kasuminova.ssoptimizer.bridge.opengl.FontAtlasGl;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import org.apache.log4j.Logger;
 

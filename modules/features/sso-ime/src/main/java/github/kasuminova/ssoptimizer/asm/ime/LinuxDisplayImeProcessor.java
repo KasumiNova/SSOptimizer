@@ -13,7 +13,7 @@ import org.objectweb.asm.*;
  */
 public final class LinuxDisplayImeProcessor implements AsmClassProcessor {
     public static final String TARGET_CLASS       = "org/lwjgl/opengl/LinuxDisplay";
-    public static final String HOOK_OWNER         = "github/kasuminova/ssoptimizer/common/input/ime/LinuxDisplayImeHooks";
+    public static final String HOOK_OWNER         = "github/kasuminova/ssoptimizer/common/ime/linux/LinuxDisplayImeHooks";
     public static final String CLEAR_EVENT_METHOD = "ssoptimizer$clearEvent";
     public static final String CLEAR_EVENT_DESC   = "(Lorg/lwjgl/opengl/LinuxEvent;)V";
 

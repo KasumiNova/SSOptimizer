@@ -2,11 +2,11 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.graphics.TextureLoader;
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.common.loading.FastResourceImageDecoder;
-import github.kasuminova.ssoptimizer.common.loading.LazyTextureManager;
-import github.kasuminova.ssoptimizer.common.loading.TextureDimensionSupport;
-import github.kasuminova.ssoptimizer.common.loading.TexturePixelConversionResult;
-import github.kasuminova.ssoptimizer.common.loading.TexturePixelConverter;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

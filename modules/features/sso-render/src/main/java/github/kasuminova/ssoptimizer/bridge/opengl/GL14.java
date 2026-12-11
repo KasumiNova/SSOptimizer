@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.StateDedup;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 
 public final class GL14 extends GL14Gen {

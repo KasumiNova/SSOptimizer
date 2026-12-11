@@ -110,7 +110,7 @@ class VanillaLogNoiseConfiguratorTest {
                     "SSOptimizer 自身 logger 不得入名单: " + name);
         }
         assertFalse(contains("github.kasuminova.ssoptimizer.bootstrap.SSOptimizerCorePlugin"));
-        assertFalse(contains("github.kasuminova.ssoptimizer.common.loading.LazyTextureManager"));
+        assertFalse(contains("github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager"));
     }
 
     @Test

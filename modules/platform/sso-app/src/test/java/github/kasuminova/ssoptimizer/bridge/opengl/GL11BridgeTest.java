@@ -1,5 +1,10 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.batch.DrawCommand;
+import github.kasuminova.ssoptimizer.bridge.batch.VertexArrayBatch;
+import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
+import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

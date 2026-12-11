@@ -1,12 +1,14 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
+import github.kasuminova.ssoptimizer.common.render.gl.DynamicVbo;
+import github.kasuminova.ssoptimizer.common.render.gl.GlCapability;
 import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.util.GLListManager;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.combat.entities.Engine.EngineGlowType;
 import com.fs.starfarer.loading.specs.EngineSlot;
-import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreInstance;
@@ -16,12 +18,12 @@ import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollecto
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
-import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineOwnerAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineSlotAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.EngineStateAccessor;
-import github.kasuminova.ssoptimizer.mixin.accessor.ShipAccessor;
+import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;

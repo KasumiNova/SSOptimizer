@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -36,7 +36,7 @@ public final class RenderThreadRedirector {
     private static final String GLU_SPHERE_DRAW_NAME = "draw";
     private static final String GLU_SPHERE_DRAW_DESC = "(FII)V";
     private static final String GLU_SUPPORT_OWNER =
-            "github/kasuminova/ssoptimizer/bridge/opengl/GluSupport";
+            "github/kasuminova/ssoptimizer/bridge/state/GluSupport";
     private static final String GLU_SUPPORT_DRAW_DESC = "(Lorg/lwjgl/util/glu/Sphere;FII)V";
     private static final String BRIDGE_PREFIX = "github/kasuminova/ssoptimizer/bridge/opengl/";
     private static final String BRIDGE_PACKAGE = "github/kasuminova/ssoptimizer/bridge/";

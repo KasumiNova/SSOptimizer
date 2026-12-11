@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
