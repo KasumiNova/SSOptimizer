@@ -39,6 +39,7 @@ final class JvmSettings {
                 -XX:+TieredCompilation
                 -XX:+AlwaysPreTouch
                 -XX:+UseZGC
+                -XX:+ExplicitGCInvokesConcurrent
                 -XX:ReservedCodeCacheSize=256m
                 # 优先使用游戏核心目录、游戏根目录中的 compiler_directives.txt；两处均缺失时使用工作目录下的 compiler-directives.json。
                 -XX:CompilerDirectivesFile=${compilerDirectives}

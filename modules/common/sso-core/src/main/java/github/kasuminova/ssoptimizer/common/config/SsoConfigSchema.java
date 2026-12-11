@@ -185,6 +185,15 @@ public final class SsoConfigSchema {
             1
     );
 
+    public static final ConfigOption RUNTIME_SUPPRESS_EXPLICIT_GC = ConfigOption.boolOption(
+            "runtime.suppressExplicitGc",
+            ConfigCategory.CAMPAIGN_COMBAT,
+            ConfigEffect.LIVE,
+            "屏蔽游戏主动 GC",
+            "拦截游戏与模组主动调用的 System.gc()/Runtime.gc()，避免主线程在 ZGC 下同步阻塞，同时保留 JDK 堆外内存回收路径。",
+            true
+    );
+
     // 加载与显存
     public static final ConfigOption LOADING_TEX_COMPRESS = ConfigOption.boolOption(
             "loading.texCompress",
@@ -408,6 +417,7 @@ public final class SsoConfigSchema {
             CAMPAIGN_TACTICAL_PREFILTER,
             CAMPAIGN_MARKET_ADVANCE_INTERVAL,
             RUNTIME_WORKER_THREADS,
+            RUNTIME_SUPPRESS_EXPLICIT_GC,
             LOADING_TEX_COMPRESS,
             LOADING_TEX_COMPRESS_FORMAT,
             LOADING_TEX_COMPRESS_QUALITY,

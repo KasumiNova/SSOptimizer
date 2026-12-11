@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
+import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
@@ -124,6 +125,7 @@ public final class SharedBootstrap {
     private static void registerGlobalProcessors() {
         HybridWeaverTransformer.registerGlobalProcessor(new ColorCtorSanitizeProcessor());
         HybridWeaverTransformer.registerGlobalProcessor(new FastMathHypotProcessor());
+        HybridWeaverTransformer.registerGlobalProcessor(new ExplicitGcSuppressProcessor());
     }
 
     private static void registerSystemProcessor(BiConsumer<String, UnaryOperator<byte[]>> systemTransforms,
