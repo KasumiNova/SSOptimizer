@@ -11,7 +11,9 @@ import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
+import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
+import github.kasuminova.ssoptimizer.common.render.asm.RenderThreadRedirectTransformer;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
@@ -19,6 +21,8 @@ import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import net.minecraft.launchwrapper.IClassTransformer;
+import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.log4j.Logger;
 
 import java.io.InputStream;
@@ -62,6 +66,8 @@ public final class SharedBootstrap {
         } finally {
             activeDisabledProcessors = null;
         }
+        final ClassLoader loader = SharedBootstrap.class.getClassLoader();
+        DebugServerBootstrap.registerHotswapTransformPipeline(loader, createHotswapTransformPipeline(loader));
         DebugServerBootstrap.startIfEnabled();
         LOGGER.debug("[SSOptimizer] 共享处理器注册完成: "
                 + HybridWeaverTransformer.getProcessorCount() + " 个处理器");
@@ -158,6 +164,55 @@ public final class SharedBootstrap {
         if (disabled != null) {
             disabled.add(key);
         }
+    }
+
+    private static BytecodeTransformPipeline createHotswapTransformPipeline(final ClassLoader loader) {
+        final HybridWeaverTransformer fallbackHybrid = new HybridWeaverTransformer();
+        final RenderThreadRedirectTransformer fallbackRender = new RenderThreadRedirectTransformer();
+        if (loader instanceof LaunchClassLoader launchLoader) {
+            return (internalName, classBytes) -> transformViaLaunchChain(
+                    launchLoader, fallbackHybrid, fallbackRender, internalName, classBytes);
+        }
+        return (internalName, classBytes) -> transformViaCoreChain(
+                fallbackHybrid, fallbackRender, internalName.replace('/', '.'), classBytes);
+    }
+
+    private static byte[] transformViaLaunchChain(final LaunchClassLoader launchLoader,
+                                                  final HybridWeaverTransformer fallbackHybrid,
+                                                  final RenderThreadRedirectTransformer fallbackRender,
+                                                  final String internalName,
+                                                  final byte[] classBytes) {
+        final String dotName = internalName.replace('/', '.');
+        final List<IClassTransformer> transformers = launchLoader.getTransformers();
+        if (transformers == null || transformers.isEmpty()) {
+            return transformViaCoreChain(fallbackHybrid, fallbackRender, dotName, classBytes);
+        }
+        byte[] current = classBytes;
+        for (IClassTransformer transformer : transformers) {
+            try {
+                final byte[] next = transformer.transform(dotName, dotName, current);
+                if (next != null) {
+                    current = next;
+                }
+            } catch (final Throwable t) {
+                LOGGER.warn("[SSOptimizer] HotSwap 执行类变换器失败，回退至 ASM 与渲染重定向链: transformer="
+                        + transformer.getClass().getName() + ", class=" + dotName, t);
+                return transformViaCoreChain(fallbackHybrid, fallbackRender, dotName, classBytes);
+            }
+        }
+        return current;
+    }
+
+    private static byte[] transformViaCoreChain(final HybridWeaverTransformer hybrid,
+                                                final RenderThreadRedirectTransformer render,
+                                                final String dotName,
+                                                final byte[] classBytes) {
+        byte[] current = hybrid.transform(dotName, dotName, classBytes);
+        if (current == null) {
+            current = classBytes;
+        }
+        final byte[] redirected = render.transform(dotName, dotName, current);
+        return redirected != null ? redirected : current;
     }
 
 }

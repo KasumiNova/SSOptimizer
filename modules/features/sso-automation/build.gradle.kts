@@ -1,8 +1,8 @@
 plugins {
-    id("ssoptimizer-module")
+    id("sso.java-module")
 }
 
 dependencies {
     implementation(project(":modules:common:sso-core"))
-    implementation("tools.profiler:async-profiler:4.5")
+    implementation(libs.async.profiler)
 }

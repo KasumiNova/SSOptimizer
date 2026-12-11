@@ -1,13 +1,13 @@
 pluginManagement {
+    includeBuild("build-logic")
     repositories {
-        // SDG SNAPSHOT 插件从 mavenLocal 解析。
-        mavenLocal()
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 
 plugins {
-	id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
 rootProject.name = "SSOptimizer"
@@ -33,6 +33,7 @@ include(":modules:platform:sso-host-standalone")
 include(":modules:platform:sso-standalone")
 
 include(":tools:reobf")
+include(":tools:mapping-subset")
 
 // native 子模块必须显式改名，避免多个项目使用相同的 Gradle 项目名。
 include(":modules:features:sso-render:native")

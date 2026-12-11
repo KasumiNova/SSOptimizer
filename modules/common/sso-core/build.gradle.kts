@@ -1,12 +1,12 @@
 plugins {
-    id("ssoptimizer-module")
+    id("sso.java-module")
 }
 
 dependencies {
     api(project(":modules:common:sso-util"))
     api(project(":modules:api:sso-api"))
-    compileOnly("com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap:1.0.12") { isTransitive = false }
-    implementation("org.jctools:jctools-core:4.0.5")
+    compileOnly(libs.rfb) { isTransitive = false }
+    implementation(libs.jctools.core)
 }
 
 tasks.named<JavaCompile>("compileJava") {

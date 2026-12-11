@@ -1,6 +1,7 @@
 import org.gradle.language.cpp.tasks.CppCompile
 import org.gradle.nativeplatform.Linkage
 import org.gradle.nativeplatform.tasks.LinkSharedLibrary
+import sso.SsoNativeExtension
 
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -52,8 +53,10 @@ fun pathWithPrependedBin(binDir: String?): String {
     return if (processPath.isBlank()) binDir else "$binDir:${processPath}"
 }
 
-fun resolveToolCommand(configuredCommand: String,
-                       binDir: String?): String {
+fun resolveToolCommand(
+    configuredCommand: String,
+    binDir: String?
+): String {
     val configuredFile = File(configuredCommand)
     if (configuredFile.isAbsolute) {
         return configuredFile.absolutePath
@@ -64,9 +67,11 @@ fun resolveToolCommand(configuredCommand: String,
     return File(binDir, configuredCommand).absolutePath
 }
 
-fun runCommand(workingDir: File,
-               environment: Map<String, String>,
-               command: List<String>) {
+fun runCommand(
+    workingDir: File,
+    environment: Map<String, String>,
+    command: List<String>
+) {
     val process = ProcessBuilder(command)
         .directory(workingDir)
         .redirectErrorStream(true)
@@ -188,27 +193,31 @@ val windowsDependencyRoot = windowsLibpngRoot ?: windowsFreetypeRoot
 val windowsLibpngCompilerArgs = if (buildTargetIsWindows) includeDirArgsWindows(windowsLibpngRoot, isWindowsHost) else emptyList()
 val windowsFreetypeCompilerArgs = if (buildTargetIsWindows) includeDirArgsWindows(windowsFreetypeRoot, isWindowsHost) else emptyList()
 val windowsLibpngLinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(resolveWindowsLibrary(
-        windowsLibpngRoot,
-        "libpng16.lib",
-        "png.lib",
-        "libpng.lib",
-        "libpng16.a",
-        "libpng.a",
-        "libpng16.dll.a",
-        "libpng.dll.a"
-    ))
+    listOfNotNull(
+        resolveWindowsLibrary(
+            windowsLibpngRoot,
+            "libpng16.lib",
+            "png.lib",
+            "libpng.lib",
+            "libpng16.a",
+            "libpng.a",
+            "libpng16.dll.a",
+            "libpng.dll.a"
+        )
+    )
 } else {
     emptyList()
 }
 val windowsFreetypeLinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(resolveWindowsLibrary(
-        windowsFreetypeRoot,
-        "freetype.lib",
-        "freetyped.lib",
-        "libfreetype.a",
-        "libfreetype.dll.a"
-    ))
+    listOfNotNull(
+        resolveWindowsLibrary(
+            windowsFreetypeRoot,
+            "freetype.lib",
+            "freetyped.lib",
+            "libfreetype.a",
+            "libfreetype.dll.a"
+        )
+    )
 } else {
     emptyList()
 }
@@ -230,8 +239,8 @@ val windowsBrotliLinkerArgs = if (buildTargetIsWindows) {
 } else {
     emptyList()
 }
-val hasWindowsLibpng = windowsLibpngLinkerArgs.isNotEmpty() || !windowsLibpngCompilerArgs.isEmpty()
-val hasWindowsFreetype = windowsFreetypeLinkerArgs.isNotEmpty() || !windowsFreetypeCompilerArgs.isEmpty()
+val hasWindowsLibpng = windowsLibpngLinkerArgs.isNotEmpty() || windowsLibpngCompilerArgs.isNotEmpty()
+val hasWindowsFreetype = windowsFreetypeLinkerArgs.isNotEmpty() || windowsFreetypeCompilerArgs.isNotEmpty()
 
 val windowsToolchainBinDir = envOrProperty("ssoptimizer.native.windows.toolchainBinDir", "SSOPTIMIZER_NATIVE_WINDOWS_TOOLCHAIN_BIN")
 val windowsCrossPath = pathWithPrependedBin(windowsToolchainBinDir)
@@ -433,7 +442,7 @@ tasks.withType<LinkSharedLibrary>().configureEach {
         linkerArgs.addAll(providers.provider { if (enableLibpng) libpngLinkerArgs else emptyList() })
         linkerArgs.addAll(providers.provider { if (enableFreetype) freetypeLinkerArgs else emptyList() })
         linkerArgs.addAll(providers.provider { if (enableX11) x11LinkerArgs else emptyList() })
-        // RPATH 指向 $ORIGIN：随模组部署的 .so 依赖运行时按同目录解析
+        // RPATH 指向 $ORIGIN：随模组部署的 .so 依赖运行时按同目录解析。
         linkerArgs.addAll(listOf("-Wl,-rpath,\$ORIGIN"))
     }
 }
@@ -517,8 +526,11 @@ if (useWindowsCrossCompileTask) {
 
             windowsCrossSources.forEach { source ->
                 val objectFile = objectDir.resolve(source.nameWithoutExtension + ".o")
-                runCommand(workingDir, environment,
-                    listOf(windowsCrossCxx) + commonArgs + listOf("-c", source.absolutePath, "-o", objectFile.absolutePath))
+                runCommand(
+                    workingDir,
+                    environment,
+                    listOf(windowsCrossCxx) + commonArgs + listOf("-c", source.absolutePath, "-o", objectFile.absolutePath)
+                )
             }
         }
     }

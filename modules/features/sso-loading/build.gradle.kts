@@ -1,11 +1,11 @@
 plugins {
-    id("ssoptimizer-module")
+    id("sso.java-module")
 }
 
 dependencies {
     implementation(project(":modules:common:sso-core"))
     implementation(project(":modules:features:sso-render"))
-    implementation("com.github.luben:zstd-jni:1.5.7-3")
+    implementation(libs.zstd.jni)
 }
 
 tasks.named<JavaCompile>("compileJava") {

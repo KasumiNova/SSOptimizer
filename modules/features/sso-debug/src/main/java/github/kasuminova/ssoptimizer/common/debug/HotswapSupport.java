@@ -9,6 +9,7 @@ import java.lang.instrument.ClassDefinition;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -23,6 +24,7 @@ public final class HotswapSupport {
     private static final String AGENT_JAR_NAME = "hotswap-agent.jar";
 
     private static volatile Instrumentation instrumentation;
+    private static HotswapClassTransformer installedTransformer;
 
     private HotswapSupport() {
     }
@@ -82,12 +84,43 @@ public final class HotswapSupport {
         LOGGER.info("[SSOptimizer] hotswapped " + className);
     }
 
+    /**
+     * 挂载仅在类重定义阶段生效的字节码变换器。
+     * 重复针对同一 {@code targetLoader} 调用时幂等更新回调，不重复注册变换器。
+     */
+    public static synchronized HotswapClassTransformer installRedefineTransformer(
+            final ClassLoader targetLoader,
+            final BytecodeTransformPipeline pipeline,
+            final Path outputDir) {
+        Objects.requireNonNull(targetLoader, "targetLoader");
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(outputDir, "outputDir");
+
+        if (installedTransformer != null && installedTransformer.targetLoader() == targetLoader) {
+            installedTransformer.updatePipeline(pipeline);
+            return installedTransformer;
+        }
+
+        final Instrumentation inst = ensureAttached(outputDir);
+        if (installedTransformer != null) {
+            inst.removeTransformer(installedTransformer);
+            installedTransformer = null;
+        }
+        final HotswapClassTransformer transformer = new HotswapClassTransformer(targetLoader, pipeline);
+        final boolean canRetransform = inst.isRetransformClassesSupported();
+        inst.addTransformer(transformer, canRetransform);
+        installedTransformer = transformer;
+        LOGGER.info("[SSOptimizer] HotSwap 重定义类变换器已挂载 (canRetransform=" + canRetransform + ")");
+        return transformer;
+    }
+
     private static Path materializeAgentJar(final Path outputDir) {
         final Path agentJar = outputDir.resolve(AGENT_JAR_NAME);
         final Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().putValue("Agent-Class", AGENT_CLASS);
         manifest.getMainAttributes().putValue("Can-Redefine-Classes", "true");
+        manifest.getMainAttributes().putValue("Can-Retransform-Classes", "true");
         try {
             Files.createDirectories(outputDir);
             final byte[] classBytes;

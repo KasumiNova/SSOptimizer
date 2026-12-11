@@ -1,16 +1,20 @@
+import sso.GameWorkspaceExtension
+
 plugins {
-    id("ssoptimizer-module")
+    id("sso.java-module")
 }
+
+val gameWorkspace = rootProject.extensions.getByType<GameWorkspaceExtension>()
 
 dependencies {
     implementation(project(":modules:common:sso-core"))
 
-    testImplementation(platform("org.junit:junit-bom:5.13.0"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.0")
-    testImplementation("org.ow2.asm:asm:9.8")
-    testImplementation("org.ow2.asm:asm-tree:9.8")
-    testImplementation("starsector.named:starfarer_obf:0.98a-RC8-SNAPSHOT")
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.asm)
+    testImplementation(libs.asm.tree)
+    testImplementation(gameWorkspace.namedCoreJar("starfarer_obf"))
 }
 
 tasks.named<JavaCompile>("compileJava") {

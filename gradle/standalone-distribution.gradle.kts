@@ -1,4 +1,6 @@
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import java.io.File
 
 val sources = rootProject.file("packaging/standalone")
 val base = layout.buildDirectory.dir("standalone")
@@ -13,17 +15,16 @@ val nativeModules = mapOf(
     "loading" to "sso-loading:native-loading",
     "texcompress" to "sso-loading:native-texcompress"
 )
-if (target == "windows" && os.contains("linux")) {
-    project(":modules:features:sso-font:native-font").run {
-        pluginManager.withPlugin("ssoptimizer-native-module") {
-            extensions.getByType<SsoNativeExtension>().libpng.set(true)
-        }
-    }
-}
 
 val flavors = listOf("obf", "dev")
-val abi = providers.gradleProperty("standalone.gameAbi").getOrElse("windows-rc8")
-require(abi.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) { "非法游戏 ABI：$abi" }
+@Suppress("UNCHECKED_CAST")
+val abi = (extra["ssoMapping.gameAbi"] as Provider<String>).get()
+@Suppress("UNCHECKED_CAST")
+val mappingProvider = extra["ssoMapping.mappingFile"] as Provider<File>
+@Suppress("UNCHECKED_CAST")
+val isSubsetMappingProvider = extra["ssoMapping.isSubset"] as Provider<Boolean>
+@Suppress("UNCHECKED_CAST")
+val allowSubsetDevProvider = extra["ssoMapping.allowSubsetDev"] as Provider<Boolean>
 
 repositories {
     maven { url = uri("https://maven.fabricmc.net/"); content { includeModule("net.fabricmc", "tiny-remapper") } }
@@ -54,12 +55,26 @@ fun Task.releaseTool(vararg args: String) {
     if (status != 0) throw GradleException("发行工具 ${args.first()} 退出：$status\n$diagnostic")
 }
 
-val mapping = rootProject.file(providers.gradleProperty("standalone.mapping").getOrElse("../Paragon/build/mappings/mappings-named.tiny"))
+fun ensureDevMappingAllowed() {
+    val mappingFile = mappingProvider.get()
+    if (!mappingFile.isFile) {
+        throw GradleException("映射文件不存在：${mappingFile.absolutePath}")
+    }
+    if (isSubsetMappingProvider.get() && !allowSubsetDevProvider.get()) {
+        throw GradleException(
+            "构建 Standalone dev 运行目录需要全量映射，当前仅解析到公开最小子集 (${mappingFile.name})。\n" +
+                "请通过 -Pssoptimizer.mapping / -Pssoptimizer.privateMappingDir 或 local.properties 配置全量映射；\n" +
+                "若确需使用公开子集进行本地调试，请显式传入 -Pssoptimizer.allowSubsetDev=true。"
+        )
+    }
+}
+
 val mapOut = base.map { it.file("prepared/mappings/game-full.tiny.gz").asFile }
 val prepareMapping = tasks.register("prepareStandaloneMapping") {
-    inputs.files(mapping, helper)
+    inputs.files(mappingProvider, helper)
     outputs.file(mapOut)
-    doLast { releaseTool("mapping", mapping.absolutePath, mapOut.get().absolutePath) }
+    doFirst { ensureDevMappingAllowed() }
+    doLast { releaseTool("mapping", mappingProvider.get().absolutePath, mapOut.get().absolutePath) }
 }
 
 val jdkHome = providers.gradleProperty("standalone.windowsJdk").orNull?.let(rootProject::file)
@@ -186,6 +201,9 @@ for (flavor in flavors) {
 
             doFirst {
                 require(platform == target) { "构建 $platform 包时请设置 -Pssoptimizer.native.target=$platform" }
+                if (!obf) {
+                    ensureDevMappingAllowed()
+                }
             }
         }
     }

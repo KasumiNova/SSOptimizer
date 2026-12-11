@@ -1,6 +1,11 @@
+package sso
+
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 
+/**
+ * 原生 C++ 模块构建扩展配置。
+ */
 abstract class SsoNativeExtension {
     abstract val moduleName: Property<String>
 

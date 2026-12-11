@@ -8,13 +8,13 @@ java {
 
 dependencies {
     implementation(project(":modules:common:sso-util"))
-    implementation("org.ow2.asm:asm:9.10.1")
-    implementation("org.ow2.asm:asm-commons:9.10.1")
-    implementation("org.ow2.asm:asm-tree:9.10.1")
-    implementation("org.ow2.asm:asm-analysis:9.10.1")
-    testImplementation(platform("org.junit:junit-bom:5.13.0"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.0")
+    implementation(libs.asm)
+    implementation(libs.asm.commons)
+    implementation(libs.asm.tree)
+    implementation(libs.asm.analysis)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 tasks.withType<JavaCompile>().configureEach {

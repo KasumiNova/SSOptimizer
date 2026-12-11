@@ -18,3 +18,5 @@ modules/internal/sso-app/ssoptimizer-texture-composition.tsv
 *.code-workspace
 .references
 __pycache__/
+local.properties
+dev-resources/

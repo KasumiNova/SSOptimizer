@@ -1,5 +1,5 @@
 plugins {
-    id("ssoptimizer-native-module")
+    id("sso.native-module")
 }
 
 ssoNative {

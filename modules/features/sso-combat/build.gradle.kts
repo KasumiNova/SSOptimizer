@@ -1,9 +1,9 @@
 plugins {
-    id("ssoptimizer-module")
+    id("sso.java-module")
 }
 
 dependencies {
     implementation(project(":modules:common:sso-core"))
-    implementation("it.unimi.dsi:fastutil:8.5.18")
-    implementation("org.jctools:jctools-core:4.0.5")
+    implementation(libs.fastutil)
+    implementation(libs.jctools.core)
 }

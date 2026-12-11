@@ -1,0 +1,352 @@
+package sso
+
+import org.gradle.api.GradleException
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.attributes.Bundling
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.LibraryElements
+import org.gradle.api.attributes.Usage
+import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.bundling.Jar
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.GZIPInputStream
+
+/**
+ * 负责三级映射解析（显式路径 / 私有映射仓 / 公开最小子集）并注册子集维护与等价验证任务。
+ */
+class MappingPlugin : Plugin<Project> {
+    override fun apply(project: Project) {
+        val ext = project.extensions.create("ssoMapping", MappingExtension::class.java)
+        val abi = project.providers.gradleProperty("standalone.gameAbi").getOrElse("windows-rc8")
+        require(abi.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) { "无效的游戏 ABI：$abi" }
+        ext.gameAbi.convention(abi)
+        ext.subsetFile.convention(project.layout.projectDirectory.file("mappings/windows-rc8-subset.tiny.gz"))
+        ext.allowSubsetDev.convention(
+            project.providers.gradleProperty("ssoptimizer.allowSubsetDev").map { it.equals("true", ignoreCase = true) }.orElse(false)
+        )
+
+        ext.resolvedProvider = project.providers.provider {
+            resolveMapping(project, ext.subsetFile.get().asFile)
+        }
+
+        // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
+        project.extensions.extraProperties["ssoMapping.gameAbi"] = ext.gameAbi
+        project.extensions.extraProperties["ssoMapping.mappingFile"] = ext.mappingFile
+        project.extensions.extraProperties["ssoMapping.isSubset"] = ext.isSubset
+        project.extensions.extraProperties["ssoMapping.sourceDescription"] = ext.sourceDescription
+        project.extensions.extraProperties["ssoMapping.allowSubsetDev"] = ext.allowSubsetDev
+
+        registerSubsetTasks(project, ext)
+    }
+
+    private fun resolveMapping(project: Project, subsetFile: File): ResolvedMapping {
+        val explicit = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.mapping", "standalone.mapping"),
+            envVariables = listOf("SSOPTIMIZER_MAPPING"),
+            localProperties = listOf("ssoptimizer.mapping", "standalone.mapping")
+        )
+        if (explicit != null) {
+            val file = LocalProperties.resolvePath(project.rootDir, explicit)
+            return ResolvedMapping(
+                file = file,
+                isSubset = sameCanonicalPath(file, subsetFile),
+                sourceDescription = "显式指定 (${file.absolutePath})"
+            )
+        }
+
+        val configuredPrivateDir = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.privateMappingDir"),
+            envVariables = listOf("SSOPTIMIZER_PRIVATE_MAPPING_DIR"),
+            localProperties = listOf("ssoptimizer.privateMappingDir")
+        )
+        if (configuredPrivateDir != null) {
+            val dir = LocalProperties.resolvePath(project.rootDir, configuredPrivateDir)
+            val found = findMappingInDir(dir)
+                ?: throw GradleException(
+                    "已配置私有映射目录 ${dir.absolutePath}，但未找到候选映射文件（已检查：${PRIVATE_CANDIDATES.joinToString(", ")}）。"
+                )
+            return ResolvedMapping(
+                file = found,
+                isSubset = false,
+                sourceDescription = "私有映射仓库 (${found.absolutePath})"
+            )
+        }
+
+        val autoPrivateDir = File(project.rootDir, "../SSOptimizer-Mappings").normalize()
+        if (autoPrivateDir.isDirectory) {
+            val found = findMappingInDir(autoPrivateDir)
+            if (found != null) {
+                return ResolvedMapping(
+                    file = found,
+                    isSubset = false,
+                    sourceDescription = "自动探测私有映射仓库 (${found.absolutePath})"
+                )
+            }
+        }
+
+        return ResolvedMapping(
+            file = subsetFile,
+            isSubset = true,
+            sourceDescription = "公开仓库内置最小子集 (${subsetFile.absolutePath})"
+        )
+    }
+
+    private fun findMappingInDir(dir: File): File? {
+        if (!dir.isDirectory) {
+            return null
+        }
+        for (relative in PRIVATE_CANDIDATES) {
+            val candidate = File(dir, relative)
+            if (candidate.isFile) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    private fun sameCanonicalPath(left: File, right: File): Boolean {
+        return try {
+            left.canonicalFile == right.canonicalFile
+        } catch (_: Exception) {
+            left.absoluteFile.normalize() == right.absoluteFile.normalize()
+        }
+    }
+
+    private fun registerSubsetTasks(project: Project, ext: MappingExtension) {
+        val subsetToolClasspath = project.configurations.create("mappingSubsetTool") {
+            isCanBeConsumed = false
+            isCanBeResolved = true
+            attributes {
+                attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
+                attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
+                attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
+                attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
+            }
+        }
+        project.dependencies.add(subsetToolClasspath.name, project.project(":tools:mapping-subset"))
+
+        project.tasks.register("updateSubsetMapping", JavaExec::class.java) {
+            group = "mapping"
+            description = "根据当前全量映射与项目产物重新投影写入公开最小映射子集"
+            dependsOn(
+                ":modules:platform:sso-app:standalonePayload",
+                ":modules:platform:sso-host-standalone:obfJar",
+                ":modules:platform:sso-app:testClasses",
+                ":modules:features:sso-render:testClasses",
+                ":modules:features:sso-font:testClasses",
+                ":modules:features:sso-ime:testClasses",
+                ":modules:features:sso-save:saveBenchClasses",
+                ":prepareNamedGameJars"
+            )
+            classpath(subsetToolClasspath)
+            mainClass.set("github.kasuminova.ssoptimizer.tool.mapping.MappingSubsetMain")
+            maxHeapSize = "3g"
+            doFirst {
+                val resolved = ext.resolvedProvider.get()
+                if (resolved.isSubset) {
+                    throw GradleException(
+                        "updateSubsetMapping 需要全量映射，当前仅解析到公开最小子集 (${resolved.file.absolutePath})。" +
+                            "请通过 -Pssoptimizer.mapping / -Pssoptimizer.privateMappingDir 或 local.properties 配置全量映射。"
+                    )
+                }
+                if (!resolved.file.isFile) {
+                    throw GradleException("全量映射文件不存在：${resolved.file.absolutePath}")
+                }
+                val workspace = project.extensions.getByType(GameWorkspaceExtension::class.java)
+                val payloadJar = project.project(":modules:platform:sso-app")
+                    .tasks.named("standalonePayload", Jar::class.java).get().archiveFile.get().asFile
+                val hostObfJar = project.project(":modules:platform:sso-host-standalone")
+                    .tasks.named("obfJar", Jar::class.java).get().archiveFile.get().asFile
+                val scanTargets = mutableListOf(payloadJar, hostObfJar)
+                for (subPath in listOf(
+                    ":modules:platform:sso-app",
+                    ":modules:features:sso-render",
+                    ":modules:features:sso-font",
+                    ":modules:features:sso-ime"
+                )) {
+                    val testDir = project.project(subPath).layout.buildDirectory.dir("classes/java/test").get().asFile
+                    if (testDir.isDirectory) {
+                        scanTargets.add(testDir)
+                    }
+                }
+                val saveBenchDir = project.project(":modules:features:sso-save")
+                    .layout.buildDirectory.dir("classes/java/saveBench").get().asFile
+                if (saveBenchDir.isDirectory) {
+                    scanTargets.add(saveBenchDir)
+                }
+
+                val mode = project.providers.gradleProperty("ssoptimizer.subset.mode").orElse("minimal").get()
+                val arguments = mutableListOf(
+                    "project",
+                    "--full", resolved.file.absolutePath,
+                    "--output", ext.subsetFile.get().asFile.absolutePath,
+                    "--mode", mode
+                )
+                for (namedJar in workspace.namedCoreJars.files.sortedBy { it.name }) {
+                    arguments.add("--named-game")
+                    arguments.add(namedJar.absolutePath)
+                }
+                for (target in scanTargets) {
+                    arguments.add("--scan")
+                    arguments.add(target.absolutePath)
+                }
+                args(arguments)
+            }
+        }
+
+        project.tasks.register("verifySubsetReobf") {
+            group = "verification"
+            description = "分别使用全量映射与公开最小子集执行重混淆并校验 payload.jar 与 host.jar 字节码完全等价"
+            mustRunAfter("updateSubsetMapping")
+            dependsOn(
+                ":modules:platform:sso-app:standalonePayload",
+                ":modules:platform:sso-host-standalone:obfJar",
+                ":modules:common:sso-util:jar",
+                ":prepareNamedGameJars"
+            )
+            doLast {
+                val resolved = ext.resolvedProvider.get()
+                if (resolved.isSubset) {
+                    throw GradleException(
+                        "verifySubsetReobf 需要同时具备全量映射与公开子集，当前仅解析到公开子集。" +
+                            "请通过 -Pssoptimizer.mapping / -Pssoptimizer.privateMappingDir 或 local.properties 配置全量映射。"
+                    )
+                }
+                val subset = ext.subsetFile.get().asFile
+                if (!resolved.file.isFile) {
+                    throw GradleException("全量映射文件不存在：${resolved.file.absolutePath}")
+                }
+                if (!subset.isFile) {
+                    throw GradleException("公开最小子集文件不存在：${subset.absolutePath}，请先执行 ./gradlew updateSubsetMapping。")
+                }
+
+                val workspace = project.extensions.getByType(GameWorkspaceExtension::class.java)
+                val reobfClasspath = project.configurations.getByName("releaseReobfTool").files
+                val subsetToolFiles = subsetToolClasspath.files
+                val utilJar = project.project(":modules:common:sso-util")
+                    .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
+                val payloadInput = project.project(":modules:platform:sso-app")
+                    .tasks.named("standalonePayload", Jar::class.java).get().archiveFile.get().asFile
+                val hostInput = project.project(":modules:platform:sso-host-standalone")
+                    .tasks.named("obfJar", Jar::class.java).get().archiveFile.get().asFile
+
+                val namedJars = workspace.namedCoreJars.files.sortedBy { it.name }
+                val gameJars = workspace.obfCoreJars.files.sortedBy { it.name }
+                val libraries = (workspace.gameLibraryJars.files +
+                    project.configurations.getByName("standaloneObfSystemLibraries").files +
+                    project.configurations.getByName("standaloneObfGameLibraries").files +
+                    workspace.xstreamLibraryFiles.files +
+                    utilJar).distinct().sortedBy { it.name }
+
+                val workDir = project.layout.buildDirectory.dir("verify-subset-reobf").get().asFile
+                val fullDir = File(workDir, "full").apply { mkdirs() }
+                val subsetDir = File(workDir, "subset").apply { mkdirs() }
+
+                val javaBin = File(
+                    System.getProperty("java.home"),
+                    if (System.getProperty("os.name").lowercase().contains("win")) "bin/java.exe" else "bin/java"
+                ).absolutePath
+
+                fun runReobf(mappingFile: File, inputJar: File, outputJar: File) {
+                    val command = mutableListOf(
+                        javaBin,
+                        "-Xmx3g",
+                        "-cp", reobfClasspath.joinToString(File.pathSeparator) { it.absolutePath },
+                        "github.kasuminova.ssoptimizer.reobf.ReobfMain",
+                        "--mapping", mappingFile.absolutePath,
+                        "--input", inputJar.absolutePath,
+                        "--output", outputJar.absolutePath
+                    )
+                    for (jar in namedJars) {
+                        command.add("--named")
+                        command.add(jar.absolutePath)
+                    }
+                    for (jar in gameJars) {
+                        command.add("--game")
+                        command.add(jar.absolutePath)
+                    }
+                    for (jar in libraries) {
+                        command.add("--classpath")
+                        command.add(jar.absolutePath)
+                    }
+                    val process = ProcessBuilder(command).redirectErrorStream(true).start()
+                    val outputText = process.inputStream.bufferedReader().use { it.readText() }
+                    val exitCode = process.waitFor()
+                    if (exitCode != 0) {
+                        throw GradleException("ReobfMain 执行失败 (exit=$exitCode, mapping=${mappingFile.name}, input=${inputJar.name})：\n$outputText")
+                    }
+                }
+
+                fun runVerify(label: String, fullOut: File, subsetOut: File) {
+                    val command = listOf(
+                        javaBin,
+                        "-cp", subsetToolFiles.joinToString(File.pathSeparator) { it.absolutePath },
+                        "github.kasuminova.ssoptimizer.tool.mapping.MappingSubsetMain",
+                        "verify-reobf",
+                        "--full-jar", fullOut.absolutePath,
+                        "--subset-jar", subsetOut.absolutePath
+                    )
+                    val process = ProcessBuilder(command).redirectErrorStream(true).start()
+                    val outputText = process.inputStream.bufferedReader().use { it.readText() }
+                    val exitCode = process.waitFor()
+                    if (outputText.isNotBlank()) {
+                        project.logger.lifecycle("[$label] ${outputText.trim()}")
+                    }
+                    if (exitCode != 0) {
+                        throw GradleException("verifySubsetReobf 失败 ($label, exit=$exitCode)：\n$outputText")
+                    }
+                }
+
+                for ((name, inputJar) in listOf("payload.jar" to payloadInput, "host.jar" to hostInput)) {
+                    val fullOut = File(fullDir, name)
+                    val subsetOut = File(subsetDir, name)
+                    runReobf(resolved.file, inputJar, fullOut)
+                    runReobf(subset, inputJar, subsetOut)
+                    runVerify(name, fullOut, subsetOut)
+                }
+                project.logger.lifecycle("✓ verifySubsetReobf 通过：全量映射与公开子集产出的 payload.jar、host.jar 字节码完全等价。")
+            }
+        }
+    }
+
+    companion object {
+        private val PRIVATE_CANDIDATES = listOf(
+            "mappings-named.tiny",
+            "mappings/mappings-named.tiny",
+            "mappings/windows-rc8.tiny",
+            "mappings/windows-rc8.tiny.gz"
+        )
+
+        /**
+         * 若映射文件为 gzip 压缩格式则解压到目标临时文件，否则直接返回原文件。
+         */
+        fun ensureUncompressedTiny(source: File, targetFile: File): File {
+            if (!isGzipped(source)) {
+                return source
+            }
+            targetFile.parentFile?.mkdirs()
+            BufferedInputStream(FileInputStream(source)).use { raw ->
+                GZIPInputStream(raw).use { gzip ->
+                    FileOutputStream(targetFile).use { out ->
+                        gzip.copyTo(out)
+                    }
+                }
+            }
+            return targetFile
+        }
+
+        fun isGzipped(file: File): Boolean {
+            FileInputStream(file).use { stream ->
+                val b0 = stream.read()
+                val b1 = stream.read()
+                return b0 == 0x1f && b1 == 0x8b
+            }
+        }
+    }
+}

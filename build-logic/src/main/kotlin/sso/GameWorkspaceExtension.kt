@@ -1,0 +1,132 @@
+package sso
+
+import org.gradle.api.Project
+import org.gradle.api.file.FileCollection
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
+import java.io.File
+import java.util.Locale
+
+internal object GameWorkspaceLayout {
+    val CORE_JAR_NAMES: List<String> = listOf(
+        "starfarer_obf.jar",
+        "starfarer.api.jar",
+        "fs.common_obf.jar",
+        "fs.sound_obf.jar"
+    )
+
+    private val CORE_JAR_SET: Set<String> = CORE_JAR_NAMES.toSet()
+
+    fun detectCoreDir(candidate: File): File {
+        if (File(candidate, "starfarer_obf.jar").isFile) {
+            return candidate
+        }
+        for (sub in listOf("starsector-core", "starfarer-core")) {
+            val nested = File(candidate, sub)
+            if (nested.isDirectory && File(nested, "starfarer_obf.jar").isFile) {
+                return nested
+            }
+        }
+        for (sub in listOf("starsector-core", "starfarer-core")) {
+            val nested = File(candidate, sub)
+            if (nested.isDirectory) {
+                return nested
+            }
+        }
+        return candidate
+    }
+
+    fun detectGameRootDir(candidate: File): File {
+        val name = candidate.name.lowercase(Locale.ROOT)
+        if ((name == "starsector-core" || name == "starfarer-core") &&
+            File(candidate, "data/config/settings.json").isFile &&
+            candidate.parentFile != null
+        ) {
+            return candidate.parentFile
+        }
+        return candidate
+    }
+
+    fun filterLibraryJars(coreDir: File?): List<File> {
+        if (coreDir == null || !coreDir.isDirectory) {
+            return emptyList()
+        }
+        return coreDir.listFiles()
+            .orEmpty()
+            .filter { file -> isEligibleGameLibrary(file) }
+            .sortedBy { it.name }
+    }
+
+    fun isEligibleGameLibrary(file: File): Boolean {
+        if (!file.isFile) {
+            return false
+        }
+        val name = file.name
+        val lower = name.lowercase(Locale.ROOT)
+        if (!lower.endsWith(".jar")) {
+            return false
+        }
+        if (name in CORE_JAR_SET) {
+            return false
+        }
+        // 排除旧版 xstream-1.4.10.jar（与 xstream 1.4.21 冲突）以及旧版 log4j-1.2.9.jar（避免遮蔽 log4j-1.2-api 2.25.2）。
+        if (lower == "xstream-1.4.10.jar") {
+            return false
+        }
+        if (lower.matches(Regex("log4j-1\\.2\\..+\\.jar"))) {
+            return false
+        }
+        if (lower.endsWith("-sources.jar") || lower.endsWith("-javadoc.jar")) {
+            return false
+        }
+        return true
+    }
+
+    fun hasXstreamLibrary(libraries: Collection<File>): Boolean {
+        return libraries.any { it.name.lowercase(Locale.ROOT).matches(Regex("xstream(?:[-_.].+)?\\.jar")) }
+    }
+}
+
+/**
+ * 根项目本地游戏工作区配置与产物访问入口。
+ */
+abstract class GameWorkspaceExtension(private val rootProject: Project) {
+    /** 增量生成 4 个 named 核心 JAR 的任务。 */
+    lateinit var prepareTask: TaskProvider<PrepareNamedGameJarsTask>
+        internal set
+
+    /** 解析得到的本地游戏安装根目录（来自 starsector.gameDir / SSOPTIMIZER_GAME_DIR / local.properties）。 */
+    lateinit var gameDir: Provider<File>
+        internal set
+
+    /** 解析得到的原版核心 JAR 所在目录（兼容 Windows starsector-core 与 Linux 根目录布局）。 */
+    lateinit var obfCoreDir: Provider<File>
+        internal set
+
+    /** 原版 4 个核心 JAR 文件集合。 */
+    lateinit var obfCoreJars: FileCollection
+        internal set
+
+    /** 重映射并清洗后的 4 个 named 核心 JAR 文件集合，携带 prepareNamedGameJars 任务依赖。 */
+    lateinit var namedCoreJars: FileCollection
+        internal set
+
+    /** 游戏目录中的第三方运行库 JAR（已排除 4 核心 JAR 与旧版 xstream）。 */
+    lateinit var gameLibraryJars: FileCollection
+        internal set
+
+    /** 统一由 Maven 提供的 xstream 1.4.21 文件集合。 */
+    lateinit var xstreamLibraryFiles: FileCollection
+        internal set
+
+    /**
+     * 按基名获取单个 named 核心 JAR（支持传入 "starfarer_obf" 或 "starfarer_obf.jar"）。
+     */
+    fun namedCoreJar(baseName: String): FileCollection {
+        val fileName = if (baseName.endsWith(".jar")) baseName else "$baseName.jar"
+        require(fileName in GameWorkspaceLayout.CORE_JAR_NAMES) {
+            "未知的核心游戏 JAR：$baseName（可选：${GameWorkspaceLayout.CORE_JAR_NAMES.joinToString(", ")}）"
+        }
+        return rootProject.files(prepareTask.map { task -> task.outputDir.file(fileName).get().asFile })
+    }
+}

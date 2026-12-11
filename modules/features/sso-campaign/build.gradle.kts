@@ -1,5 +1,5 @@
 plugins {
-    id("ssoptimizer-module")
+    id("sso.java-module")
 }
 
 dependencies {

@@ -1,6 +1,12 @@
-plugins { `java-library` }
+plugins {
+    `java-library`
+}
 
-java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(25))
+    }
+}
 
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
@@ -10,10 +16,10 @@ tasks.withType<JavaCompile>().configureEach {
 dependencies {
     implementation(project(":modules:common:sso-util"))
     implementation(project(":modules:platform:sso-remap"))
-    implementation("com.google.code.gson:gson:2.13.1")
-    testImplementation(platform("org.junit:junit-bom:5.13.0"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    implementation(libs.gson)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 sourceSets.main { java.srcDir("src/dev/java") }
@@ -24,7 +30,7 @@ val obf by sourceSets.creating {
 
 dependencies {
     add(obf.implementationConfigurationName, project(":modules:common:sso-util"))
-    add(obf.implementationConfigurationName, "com.google.code.gson:gson:2.13.1")
+    add(obf.implementationConfigurationName, libs.gson)
 }
 
 tasks.test { useJUnitPlatform() }

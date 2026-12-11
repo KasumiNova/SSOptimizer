@@ -1,12 +1,12 @@
 plugins {
     base
+    id("sso.mapping")
+    id("sso.game-workspace")
+    id("sso.devtools")
 }
 
 group = "github.kasuminova.ssoptimizer"
 version = "0.1.10-SNAPSHOT"
-
-apply(from = "gradle/standalone-distribution.gradle.kts")
-apply(from = "gradle/reobf.gradle.kts")
 
 allprojects {
     repositories {
@@ -19,13 +19,24 @@ subprojects {
     version = rootProject.version
 }
 
+apply(from = "gradle/standalone-distribution.gradle.kts")
+apply(from = "gradle/reobf.gradle.kts")
+
 tasks.register("doctor") {
     group = "help"
     description = "Print build environment diagnostics"
     doLast {
+        val mappingSource = ssoMapping.sourceDescription.get()
+        val mappingExists = ssoMapping.mappingFile.get().isFile
+        val gameDir = ssoGameWorkspace.gameDir.orNull?.absolutePath ?: "<未配置>"
+        val obfCoreDir = ssoGameWorkspace.obfCoreDir.orNull?.absolutePath ?: "<未配置>"
         println("Project       : ${rootProject.name}")
         println("Group         : ${project.group}")
         println("Version       : ${project.version}")
+        println("Game ABI      : ${ssoMapping.gameAbi.get()}")
+        println("Mapping       : $mappingSource (exists=$mappingExists, subset=${ssoMapping.isSubset.get()})")
+        println("Game Dir      : $gameDir")
+        println("Obf Core Dir  : $obfCoreDir")
         println("Java Runtime  : ${System.getProperty("java.runtime.version")}")
         println("Java Home     : ${System.getProperty("java.home")}")
         println("OS            : ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
@@ -70,4 +81,3 @@ tasks.register("packageReleaseZips") {
     description = "构建通过发行审计的 Windows x64 obf 压缩包"
     dependsOn("packageStandaloneWindowsObf")
 }
-
