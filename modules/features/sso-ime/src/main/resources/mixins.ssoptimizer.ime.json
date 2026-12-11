@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "plugin": "github.kasuminova.ssoptimizer.mixin.ImeMixinConfigPlugin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "ime.SettingsTextFieldFactoryMixin",
+    "ime.TextFieldImplementationMixin",
+    "ime.TooltipTextFieldFactoryMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

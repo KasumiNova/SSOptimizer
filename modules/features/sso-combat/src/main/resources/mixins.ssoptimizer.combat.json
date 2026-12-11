@@ -1,0 +1,43 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "plugin": "github.kasuminova.ssoptimizer.mixin.CombatMixinConfigPlugin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "accessor.FighterAIAccessor",
+    "ai.AiUtilsEscortTargetGuardMixin",
+    "ai.AiUtilsThreadLocalMixin",
+    "ai.AttackAiModuleNullFlagMixin",
+    "ai.CombatEngineAiParallelMixin",
+    "ai.CombatFleetManagerConcurrentSetMixin",
+    "ai.FighterAiSnapshotMixin",
+    "ai.FiringSolutionEvalConcurrencyMixin",
+    "ai.HullVariantSpecOpCostMixin",
+    "ai.MissileAiTargetSnapshotMixin",
+    "ai.ProfilerWorkerGuardMixin",
+    "ai.ShipSystemScriptGuardMixin",
+    "ai.ShipwideAiFlagsConcurrentMixin",
+    "ai.StatBonusConcurrencyMixin",
+    "ai.TimeoutTrackerMapConcurrentMixin",
+    "ai.WeaponGroupAutofireBatchMixin",
+    "combat.BaseEntityNaNGuardMixin",
+    "combat.CollisionGridQueryMixin",
+    "combat.CollisionImpulseNaNTraceMixin",
+    "combat.CombatEngineFastMembershipMixin",
+    "combat.CombatEngineNaNGuardMixin",
+    "combat.FluxTrackerNaNGuardMixin",
+    "combat.LayeredRendererFastMixin",
+    "combat.MutableStatFastPathMixin",
+    "combat.MutableStatMutationMixin",
+    "combat.ObjectRepositoryBatchRemoveMixin",
+    "combat.ShieldAlwaysOnNullShieldMixin",
+    "combat.ShipDamageNaNGuardMixin",
+    "combat.ShipEngineControllerUnmodifyMixin",
+    "combat.ShipFacingGuardMixin",
+    "combat.WeaponFireControlFacingGuardMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

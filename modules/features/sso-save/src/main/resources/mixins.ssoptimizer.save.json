@@ -1,0 +1,35 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "plugin": "github.kasuminova.ssoptimizer.mixin.SaveMixinConfigPlugin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "accessor.Txw2DelegatingXmlStreamWriterAccessor",
+    "save.BaseTiledTerrainMixin",
+    "save.CampaignSaveProgressDialogMixin",
+    "save.CampaignSaveProgressInputStreamMixin",
+    "save.CampaignSaveProgressOutputStreamMixin",
+    "save.HyperspaceAutomatonMixin",
+    "save.Txw2IndentingXmlStreamWriterMixin",
+    "save.XStreamDefaultConverterLookupMixin",
+    "save.XStreamReferenceByIdMarshallerMixin",
+    "save.XStreamSequenceGeneratorAccessor",
+    "save.XStreamFieldAliasingMapperMixin",
+    "save.XStreamFieldDictionaryMixin",
+    "save.XStreamFieldsMixin",
+    "save.XStreamObjectIdDictionaryMixin",
+    "save.XStreamPathTrackerMixin",
+    "save.XStreamCachingMapperMixin",
+    "save.XStreamMemberStoreMixin",
+    "save.XStreamStringConverterMixin",
+    "save.CampaignGameManagerMixin",
+    "save.XStreamReflectionConverterMixin",
+    "save.CharacterStatsReadResolveBatchMixin",
+    "save.XStreamSerializationMembersMixin",
+    "save.MemoryRefResolveGuardMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

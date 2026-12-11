@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "automation.TitleScreenAutomationMixin",
+    "bench.CombatStateBenchmarkMixin",
+    "bench.TitleScreenBenchmarkMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

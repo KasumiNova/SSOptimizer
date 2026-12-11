@@ -1,0 +1,35 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "plugin": "github.kasuminova.ssoptimizer.mixin.LoadingMixinConfigPlugin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "loading.JaninoJavaSourceClassLoaderMixin",
+    "loading.LoadingUtilsMixin",
+    "loading.ParallelImagePreloaderMixin",
+    "loading.ResourceLoaderMixin",
+    "loading.ResourceLoaderOpenStreamFallbackMixin",
+    "loading.ResourceLoaderStateMixin",
+    "loading.ShipWeaponAtlasMixin",
+    "loading.SoundManagerMixin",
+    "loading.SoundMonoPrintMixin",
+    "loading.SpecStoreMixin",
+    "loading.WeaponSpecLoaderMixin",
+    "loading.TextureLoaderMixin",
+    "loading.TextureLoaderUploadMixin",
+    "loading.TextureLoaderUploadDirectMixin",
+    "loading.StarfarerSettingsApiImplMixin",
+    "loading.StarfarerLauncherJarPathMixin",
+    "loading.TextureObjectMixin",
+    "loading.TextureObjectAccessor",
+    "loading.SoundManagerAccessor",
+    "loading.JaninoJavaSourceClassLoaderAccessor",
+    "loading.JaninoJavaSourceIClassLoaderAccessor",
+    "loading.JaninoMultiResourceFinderAccessor",
+    "loading.JaninoDirectoryResourceFinderAccessor"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

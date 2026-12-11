@@ -8,10 +8,15 @@ import org.apache.logging.log4j.LogManager;
 import org.spongepowered.asm.launch.MixinBootstrap;
 import org.spongepowered.asm.mixin.Mixins;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
@@ -20,6 +25,7 @@ public final class StandaloneTweaker implements ITweaker {
     private static final String SHARED = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap";
     private static final String HYBRID = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.HybridWeaverTransformer";
     private static final String GL = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.RenderThreadRedirectTransformer";
+    private static final String MIXIN_CONFIG_LIST = "META-INF/ssoptimizer-mixins.list";
     private boolean optimizerEnabled;
     private List<String> arguments = List.of();
 
@@ -52,13 +58,37 @@ public final class StandaloneTweaker implements ITweaker {
             Mixins.addConfiguration("mixins.ssoptimizer.standalone.json");
             if (FlavorHost.NAMESPACE.equals("obf")) Mixins.addConfiguration("mixins.ssoptimizer.obf-save.json");
             if (optimizerEnabled) {
-                Mixins.addConfiguration("mixins.ssoptimizer.json");
+                for (String config : readMixinConfigs(loader)) {
+                    Mixins.addConfiguration(config);
+                }
                 startPayload(loader);
             }
             LogManager.getLogger(StandaloneTweaker.class).info("Standalone mounted {} archives, {} mod jars, payload={}",
                     plan.archives.size(), plan.mods.size(), plan.payload);
         } catch (IOException e) {
             throw new IllegalStateException("Cannot mount prepared Standalone archives", e);
+        }
+    }
+
+    private static List<String> readMixinConfigs(LaunchClassLoader loader) throws IOException {
+        try (InputStream stream = loader.getResourceAsStream(MIXIN_CONFIG_LIST)) {
+            if (stream == null) {
+                throw new IllegalStateException("缺少 Mixin 配置清单: " + MIXIN_CONFIG_LIST);
+            }
+            var configs = new ArrayList<String>();
+            try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String trimmed = line.trim();
+                    if (!trimmed.isEmpty()) {
+                        configs.add(trimmed);
+                    }
+                }
+            }
+            if (configs.isEmpty()) {
+                throw new IllegalStateException("Mixin 配置清单为空: " + MIXIN_CONFIG_LIST);
+            }
+            return List.copyOf(configs);
         }
     }
 

@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "github.kasuminova.ssoptimizer.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "debug.BaseGameStateNoWindowIdleMixin",
+    "debug.CombatStateMainThreadDrainMixin",
+    "debug.CombatStateNoWindowIdleMixin",
+    "debug.MainThreadTasksDrainMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

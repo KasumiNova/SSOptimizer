@@ -1,3 +1,7 @@
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import java.util.TreeSet
+import java.util.zip.ZipFile
+
 plugins {
     application
     id("ssoptimizer-module")
@@ -219,6 +223,52 @@ tasks.register<JavaExec>("jmh") {
         *if (jmhSaveCorpusDir != null) arrayOf("-jvmArgsAppend", "-Dssoptimizer.saveCorpusDir=$jmhSaveCorpusDir") else emptyArray(),
         *extraArgs.toTypedArray()
     )
+}
+
+val generatedMixinListDir = layout.buildDirectory.dir("generated/mixin-list")
+
+val generateMixinConfigList by tasks.registering {
+    group = "build"
+    description = "扫描子项目产物中的 mixins.ssoptimizer.*.json 并生成 META-INF/ssoptimizer-mixins.list"
+    val projectRuntimeFiles = configurations.runtimeClasspath.map { config ->
+        config.incoming.artifactView {
+            componentFilter { it is ProjectComponentIdentifier }
+        }.files
+    }
+    inputs.files(projectRuntimeFiles)
+    outputs.dir(generatedMixinListDir)
+    doLast {
+        val pattern = Regex("^mixins\\.ssoptimizer\\.[^/]+\\.json$")
+        val configs = TreeSet<String>()
+        for (file in projectRuntimeFiles.get().files) {
+            if (!file.exists()) continue
+            if (file.isDirectory) {
+                file.listFiles()
+                    ?.filter { it.isFile && pattern.matches(it.name) }
+                    ?.forEach { configs.add(it.name) }
+            } else if (file.extension == "jar") {
+                ZipFile(file).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val name = entries.nextElement().name
+                        if (pattern.matches(name)) {
+                            configs.add(name)
+                        }
+                    }
+                }
+            }
+        }
+        if (configs.isEmpty()) {
+            throw GradleException("未在子项目运行期类路径中找到任何 mixins.ssoptimizer.*.json 配置")
+        }
+        val outputFile = generatedMixinListDir.get().file("META-INF/ssoptimizer-mixins.list").asFile
+        outputFile.parentFile.mkdirs()
+        outputFile.writeText(configs.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+    }
+}
+
+tasks.processResources {
+    from(generateMixinConfigList)
 }
 
 tasks.register<Jar>("standalonePayload") {
