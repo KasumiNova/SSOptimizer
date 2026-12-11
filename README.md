@@ -144,7 +144,7 @@ SSOptimizer/
 │       ├── sso-automation/ 自动化、基准与启动器辅助
 │       └── sso-debug/      默认关闭的 localhost HTTP RPC、动态脚本与热重载调试能力
 ├── native-headers/         各 Java 模块 compileJava 生成的共享 JNI 头目录
-├── tools/                  烟测脚本、日志过滤、IME 调试工具
+├── tools/                  离线构建与代码生成工具（reobf、mapping-subset、GL bridge 生成器、冒烟脚本等）
 └── docs/design/            设计文档
 ```
 
