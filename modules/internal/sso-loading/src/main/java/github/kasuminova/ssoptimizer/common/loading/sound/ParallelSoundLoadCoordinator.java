@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.sound;
 
 import com.fs.util.ResourceLoader;
-import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.mixin.loading.SoundManagerAccessor;
 import org.apache.log4j.Logger;
 

@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
-import java.nio.charset.StandardCharsets;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.objectweb.asm.*;
 import org.objectweb.asm.commons.*;
 import org.objectweb.asm.tree.*;
@@ -13,7 +13,7 @@ public final class ObfClasses {
     /** 返回 JVM 可表达的字段或方法名。合法名原样返回，两个初始化方法名只在方法位置保留。 */
     public static String memberName(String name, boolean method) {
         if (!invalid(name, method)) return name;
-        return "$sso$" + Digests.bytes(name.getBytes(StandardCharsets.UTF_8));
+        return "$sso$" + Digests.sha256Hex(name);
     }
 
     static boolean invalid(String name, boolean method) {

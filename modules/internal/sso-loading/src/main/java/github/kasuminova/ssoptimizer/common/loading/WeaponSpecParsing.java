@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
 import com.fs.starfarer.loading.LoadingUtils;
-import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;

@@ -1,7 +1,5 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
-import github.kasuminova.ssoptimizer.common.render.queue.BufferSnapshotPool;
-import github.kasuminova.ssoptimizer.common.render.queue.BufferSnapshotPoolImpl;
 import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.MergedBatchCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.ProbeSiteCommand;
@@ -9,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
 import github.kasuminova.ssoptimizer.common.render.runtime.NativeRuntime;
+import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 
@@ -57,7 +56,7 @@ final class BridgeSupport {
     private static final boolean GL_ERROR_PROBE_COMMAND = "command".equals(
             System.getProperty(RenderQueueImpl.GL_ERROR_PROBE_PROPERTY, "off"));
 
-    private static volatile BufferSnapshotPoolImpl pool = new BufferSnapshotPoolImpl();
+    private static volatile BufferSnapshotPool pool = new BufferSnapshotPool();
     private static volatile CommandPool<DrawCommand> drawCommands = new CommandPool<>(DrawCommand::new);
     private static volatile CommandPool<VertexBatchCommand> vertexBatches = new CommandPool<>(VertexBatchCommand::new);
     private static volatile CommandPool<PointerSnapshotGroup> snapshotGroups = new CommandPool<>(PointerSnapshotGroup::new);
@@ -1185,7 +1184,7 @@ final class BridgeSupport {
     }
 
     static void resetPoolForTesting() {
-        pool = new BufferSnapshotPoolImpl();
+        pool = new BufferSnapshotPool();
     }
 
     static BufferSnapshotPool snapshotPool() {

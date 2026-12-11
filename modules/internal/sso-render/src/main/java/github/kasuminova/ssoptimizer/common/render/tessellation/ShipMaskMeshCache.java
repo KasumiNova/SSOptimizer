@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.tessellation;
 import com.fs.starfarer.combat.Bounds;
 import github.kasuminova.ssoptimizer.bridge.opengl.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.opengl.ShipMaskDraw;
+import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.glu.GLU;
@@ -16,23 +17,29 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class ShipMaskMeshCache {
-    private static final ShipMaskMeshCache INSTANCE = new ShipMaskMeshCache(new EarClippingTriangulator(), true);
+    @FunctionalInterface
+    interface PolygonTriangulator {
+        float[] triangulate(float[] xy, int vertexCount);
+    }
+
+    private static final ShipMaskMeshCache INSTANCE =
+            new ShipMaskMeshCache(new EarClippingTriangulator()::triangulate, true);
     private static final Logger LOGGER = Logger.getLogger(ShipMaskMeshCache.class);
     private static final long WARN_INTERVAL_NS = 10_000_000_000L;
     private static final int SHARED_CONTOUR_CACHE_MAX = 512;
     private static final float[] EMPTY_TRIANGLES = new float[0];
     private static final GluMaskCallback GLU_CALLBACK = new GluMaskCallback();
 
-    private final Triangulator triangulator;
+    private final PolygonTriangulator triangulator;
     private final boolean shareByContour;
     private final WeakHashMap<Bounds, CachedMesh> cache = new WeakHashMap<>();
     private final Map<ContourKey, float[]> sharedContourCache;
 
-    public ShipMaskMeshCache(Triangulator triangulator) {
+    ShipMaskMeshCache(PolygonTriangulator triangulator) {
         this(triangulator, false);
     }
 
-    ShipMaskMeshCache(Triangulator triangulator, boolean shareByContour) {
+    ShipMaskMeshCache(PolygonTriangulator triangulator, boolean shareByContour) {
         this.triangulator = triangulator;
         this.shareByContour = shareByContour;
         this.sharedContourCache = shareByContour
@@ -318,13 +325,13 @@ public final class ShipMaskMeshCache {
         private final long fingerprint;
         private final float[] contour;
         private final WarningWindow warnings;
-        private final Triangulator triangulator;
+        private final PolygonTriangulator triangulator;
         private final ShipMaskMeshCache owner;
         private volatile float[] triangles;
         private boolean resolved;
 
         private CachedMesh(long fingerprint, float[] contour, WarningWindow warnings,
-                           Triangulator triangulator, ShipMaskMeshCache owner) {
+                           PolygonTriangulator triangulator, ShipMaskMeshCache owner) {
             this.fingerprint = fingerprint;
             this.contour = contour;
             this.warnings = warnings;

@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
-import github.kasuminova.ssoptimizer.api.AsmClassProcessor;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.objectweb.asm.ClassReader;

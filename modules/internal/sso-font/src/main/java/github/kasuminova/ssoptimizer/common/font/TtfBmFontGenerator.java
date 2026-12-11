@@ -531,7 +531,7 @@ final class TtfBmFontGenerator {
         int unsupported = 0;
         final LoadedFont placeholderMetadataFont = fonts.fonts().isEmpty() ? null : fonts.fonts().getFirst();
         final SourceGlyphMetric spaceMetric = source.glyphMetrics().get(SPACE_CODE_POINT);
-        try (GlyphRasterizer rasterizer = createRasterizer()) {
+        try (NativeGlyphRasterizer rasterizer = createRasterizer()) {
             for (int codePoint : codePoints) {
                 SourceGlyphMetric sourceMetric = source.glyphMetrics().get(codePoint);
                 if (sourceMetric != null && sourceMetric.isSpecialPlaceholder() && Character.isIdeographic(codePoint)) {
@@ -1011,7 +1011,7 @@ final class TtfBmFontGenerator {
         return new GlyphLayout(pages, rasterized.backendName(), rasterized.backendDetails());
     }
 
-    private static GlyphRasterizer createRasterizer() {
+    private static NativeGlyphRasterizer createRasterizer() {
         if (!NativeFontRasterizer.isAvailable()) {
             throw new IllegalStateException("[SSOptimizer] native FreeType 栅格化不可用，无法生成 TTF 字体覆盖包"
                     + "（rasterizer=" + NativeFontRasterizer.requestedMode() + "）");
@@ -1179,20 +1179,6 @@ final class TtfBmFontGenerator {
 
     private static String escape(final String text) {
         return text.replace('"', '_').replaceAll("\\s+", "_");
-    }
-
-    private interface GlyphRasterizer extends AutoCloseable {
-        String backendName();
-
-        String backendDetails(FontChain chain);
-
-        GlyphRaster rasterizeGlyph(int codePoint,
-                                   int baseline,
-                                   FontChain chain);
-
-        @Override
-        default void close() {
-        }
     }
 
     @FunctionalInterface
@@ -1397,23 +1383,20 @@ final class TtfBmFontGenerator {
         }
     }
 
-    private static final class NativeGlyphRasterizer implements GlyphRasterizer {
+    private static final class NativeGlyphRasterizer implements AutoCloseable {
         private final Map<LoadedFont, Long> faceHandles = new LinkedHashMap<>();
 
-        @Override
-        public String backendName() {
+        String backendName() {
             return "native-freetype";
         }
 
-        @Override
-        public String backendDetails(final FontChain chain) {
+        String backendDetails(final FontChain chain) {
             return NativeFontRasterizer.describeSettings(chain.antiAlias());
         }
 
-        @Override
-        public GlyphRaster rasterizeGlyph(final int codePoint,
-                                          final int baseline,
-                                          final FontChain chain) {
+        GlyphRaster rasterizeGlyph(final int codePoint,
+                                   final int baseline,
+                                   final FontChain chain) {
             for (final LoadedFont font : chain.fonts()) {
                 final long face = faceHandles.computeIfAbsent(font, candidate -> {
                     final long handle = NativeFontRasterizer.createFace(candidate.sourcePath(),

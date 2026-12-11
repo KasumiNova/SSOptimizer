@@ -21,10 +21,10 @@ public final class DebugServerBootstrap {
         final DebugRpcRouter router = DebugRpcRouter.createDefault();
         final ScriptRegistry scripts = new ScriptRegistry(config.outputDir());
         scripts.registerRpc(router);
-        final DebugServerImpl impl = new DebugServerImpl(config, router);
-        impl.start();
-        server = impl;
+        final DebugServer instance = new DebugServer(config, router);
+        instance.start();
+        server = instance;
         LOGGER.info("[SSOptimizer] Debug mode enabled");
-        return impl;
+        return instance;
     }
 }

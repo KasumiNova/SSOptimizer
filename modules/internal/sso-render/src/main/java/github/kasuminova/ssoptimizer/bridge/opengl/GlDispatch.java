@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import com.fs.graphics.util.GLListManager;
-import github.kasuminova.ssoptimizer.common.render.queue.BufferSnapshotPool;
+import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.ProbeSiteCommand;

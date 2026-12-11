@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.ime;
 
-import github.kasuminova.ssoptimizer.api.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;

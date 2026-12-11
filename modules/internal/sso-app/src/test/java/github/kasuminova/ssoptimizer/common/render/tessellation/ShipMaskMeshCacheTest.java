@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.tessellation;
 
 import com.fs.starfarer.combat.Bounds;
+import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -9,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ShipMaskMeshCacheTest {
 
-    private static final class CountingTriangulator implements Triangulator {
-        private final Triangulator delegate = new EarClippingTriangulator();
+    private static final class CountingTriangulator implements ShipMaskMeshCache.PolygonTriangulator {
+        private final EarClippingTriangulator delegate = new EarClippingTriangulator();
         int calls;
 
         @Override

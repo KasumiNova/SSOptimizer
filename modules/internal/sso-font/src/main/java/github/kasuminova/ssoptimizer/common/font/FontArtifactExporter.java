@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -102,22 +104,6 @@ public final class FontArtifactExporter {
     }
 
     private static String escapeJson(final String value) {
-        if (value == null) {
-            return "";
-        }
-
-        final StringBuilder escaped = new StringBuilder(value.length() + 16);
-        for (int index = 0; index < value.length(); index++) {
-            final char ch = value.charAt(index);
-            switch (ch) {
-                case '\\' -> escaped.append("\\\\");
-                case '\"' -> escaped.append("\\\"");
-                case '\n' -> escaped.append("\\n");
-                case '\r' -> escaped.append("\\r");
-                case '\t' -> escaped.append("\\t");
-                default -> escaped.append(ch);
-            }
-        }
-        return escaped.toString();
+        return JsonCommentStripper.escapeJsonString(value);
     }
 }

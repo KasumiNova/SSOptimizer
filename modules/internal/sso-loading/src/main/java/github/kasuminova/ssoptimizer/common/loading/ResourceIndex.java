@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
-import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 
 import java.io.BufferedInputStream;

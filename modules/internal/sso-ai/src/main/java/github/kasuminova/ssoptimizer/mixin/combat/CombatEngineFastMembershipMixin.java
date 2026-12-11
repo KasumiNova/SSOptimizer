@@ -4,7 +4,7 @@ import com.fs.graphics.LayeredRenderer;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.common.combat.BatchRemovable;
-import github.kasuminova.ssoptimizer.common.combat.FastContainsArrayList;
+import github.kasuminova.ssoptimizer.util.collection.FastContainsArrayList;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;

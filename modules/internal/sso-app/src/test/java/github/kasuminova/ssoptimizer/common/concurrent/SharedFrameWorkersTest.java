@@ -72,7 +72,7 @@ class SharedFrameWorkersTest {
     void persistentTaskFailureIsLoggedAndPropagated() {
         final FrameParallelExecutor executor = SharedFrameWorkers.get();
         final IllegalStateException failure = new IllegalStateException("persistent failure");
-        final Logger logger = Logger.getLogger(FrameParallelExecutorImpl.class);
+        final Logger logger = Logger.getLogger(FrameParallelExecutor.class);
         final List<LoggingEvent> events = new CopyOnWriteArrayList<>();
         final AppenderSkeleton appender = recordingAppender(events);
         logger.addAppender(appender);

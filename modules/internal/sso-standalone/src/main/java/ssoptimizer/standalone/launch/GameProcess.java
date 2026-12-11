@@ -1,11 +1,10 @@
 package ssoptimizer.standalone.launch;
 
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -116,19 +115,12 @@ final class GameProcess {
     }
 
     private static Path writeArgFile(Path cacheDir, List<String> args) throws IOException {
-        Files.createDirectories(cacheDir);
         StringBuilder content = new StringBuilder();
         for (String arg : args) {
             content.append(quoteArgFileToken(arg)).append('\n');
         }
         Path dest = cacheDir.resolve("launch.argfile");
-        Path tmp = Files.createTempFile(cacheDir, "argfile-", ".tmp");
-        try {
-            Files.writeString(tmp, content.toString(), StandardCharsets.UTF_8);
-            Files.move(tmp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
+        AtomicFileWriter.write(dest, content.toString(), false);
         return dest;
     }
 

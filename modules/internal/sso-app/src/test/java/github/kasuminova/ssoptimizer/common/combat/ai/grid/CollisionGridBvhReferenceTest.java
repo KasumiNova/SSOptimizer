@@ -32,7 +32,7 @@ class CollisionGridBvhReferenceTest {
     @Test
     void equalReferencesCollapseToOneAndSurvivorIsAnInputReference() {
         final VanillaGridReference ref = newRef();
-        final CollisionGridBvhImpl bvh = newBvh();
+        final CollisionGridBvh bvh = newBvh();
         final List<EqualBox> boxes = new ArrayList<>();
         for (int i = 0; i < 12; i++) {
             final EqualBox box = new EqualBox(i);
@@ -56,7 +56,7 @@ class CollisionGridBvhReferenceTest {
     @Test
     void hashCollisionAloneDoesNotDropEntries() {
         final VanillaGridReference ref = newRef();
-        final CollisionGridBvhImpl bvh = newBvh();
+        final CollisionGridBvh bvh = newBvh();
         final List<SameHashBox> boxes = List.of(new SameHashBox(1), new SameHashBox(2), new SameHashBox(3));
         for (final SameHashBox box : boxes) {
             ref.addObject(box, 0.0f, 0.0f, 120.0f, 120.0f);
@@ -75,7 +75,7 @@ class CollisionGridBvhReferenceTest {
     @Test
     void equalsBecomingTrueAfterRegistrationKeepsFirstOccurrence() {
         final VanillaGridReference ref = newRef();
-        final CollisionGridBvhImpl bvh = newBvh();
+        final CollisionGridBvh bvh = newBvh();
         final MutableEqualityBox first = new MutableEqualityBox(0);
         final MutableEqualityBox second = new MutableEqualityBox(2);
         ref.addObject(first, -400.0f, 0.0f, 200.0f, 200.0f);
@@ -102,7 +102,7 @@ class CollisionGridBvhReferenceTest {
     @Test
     void mutableHashCodeBetweenRegistrationsStillDeduplicates() {
         final VanillaGridReference ref = newRef();
-        final CollisionGridBvhImpl bvh = newBvh();
+        final CollisionGridBvh bvh = newBvh();
         final MutableHashBox box = new MutableHashBox();
         bvh.addObject(box, 0.0f, 0.0f, 200.0f, 200.0f);
         ref.addObject(box, 0.0f, 0.0f, 200.0f, 200.0f);
@@ -132,7 +132,7 @@ class CollisionGridBvhReferenceTest {
                 {0.0f, -9000.0f, 3000.0f, 12000.0f},
         };
 
-        final CollisionGridBvhImpl bvh = newBvh();
+        final CollisionGridBvh bvh = newBvh();
         final List<Object> objects = new ArrayList<>();
         for (int i = 0; i < 400; i++) {
             final Object object = new Object();
@@ -143,7 +143,7 @@ class CollisionGridBvhReferenceTest {
         }
 
         // 期望序列必须来自同一批引用，否则无法比较 identity。
-        final CollisionGridBvhImpl reference = newBvh();
+        final CollisionGridBvh reference = newBvh();
         for (int i = 0; i < 400; i++) {
             final float x = GRID_MIN + (i % 20) * 900.0f;
             final float y = GRID_MIN + (i / 20) * 900.0f;
@@ -205,7 +205,7 @@ class CollisionGridBvhReferenceTest {
                 {-9000.0f, -9000.0f, 20000.0f, 20000.0f},
         };
 
-        final CollisionGridBvhImpl bvh = newBvh();
+        final CollisionGridBvh bvh = newBvh();
         for (int i = 0; i < 200; i++) {
             final float x = GRID_MIN + (i % 20) * 900.0f;
             final float y = GRID_MIN + (i / 20) * 900.0f;
@@ -260,12 +260,12 @@ class CollisionGridBvhReferenceTest {
         return new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
     }
 
-    private static CollisionGridBvhImpl newBvh() {
+    private static CollisionGridBvh newBvh() {
         final int baseX = -((int) Math.floor(GRID_MIN / CELL));
         final int baseY = -((int) Math.floor(GRID_MIN / CELL));
         final int gridWidth = baseX + (int) Math.ceil(GRID_MAX / CELL);
         final int gridHeight = baseY + (int) Math.ceil(GRID_MAX / CELL);
-        return new CollisionGridBvhImpl(baseX, baseY, gridWidth, gridHeight, CELL);
+        return new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, CELL);
     }
 
     private static final class EqualBox {
@@ -338,10 +338,10 @@ class CollisionGridBvhReferenceTest {
     }
 
     private static final class NestedQueryBox {
-        private final CollisionGridBvhImpl grid;
+        private final CollisionGridBvh grid;
         private final AtomicBoolean armed;
 
-        private NestedQueryBox(final CollisionGridBvhImpl grid, final AtomicBoolean armed) {
+        private NestedQueryBox(final CollisionGridBvh grid, final AtomicBoolean armed) {
             this.grid = grid;
             this.armed = armed;
         }

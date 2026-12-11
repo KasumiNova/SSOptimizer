@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WarroomTaskLineBatchTest {
 
-    private static final class RecordingRenderer implements StripBatchRenderer {
+    private static final class RecordingRenderer implements WarroomTaskLineBatch.StripBatchRenderer {
         final List<TextureObject> textures = new ArrayList<>();
         final List<Boolean> additiveFlags = new ArrayList<>();
         final List<Integer> stripCounts = new ArrayList<>();

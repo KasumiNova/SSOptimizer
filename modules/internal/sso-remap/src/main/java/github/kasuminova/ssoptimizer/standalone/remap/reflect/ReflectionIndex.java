@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.remap.reflect;
 
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import net.fabricmc.mappingio.MappingReader;
 import net.fabricmc.mappingio.format.MappingFormat;
 import net.fabricmc.mappingio.tree.MappingTreeView;
@@ -19,12 +20,9 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Optional;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -325,8 +323,6 @@ final class ReflectionIndex {
     private static String validName(String name, boolean method) {
         if (method && (name.equals("<init>") || name.equals("<clinit>"))) return name;
         if (!name.isEmpty() && name.chars().noneMatch(c -> ".;[/".indexOf(c) >= 0 || method && (c == '<' || c == '>'))) return name;
-        try {
-            return "$sso$" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(name.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        return "$sso$" + Digests.sha256Hex(name);
     }
 }

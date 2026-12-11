@@ -105,6 +105,11 @@ val patchRfb = tasks.register<JavaExec>("patchStandaloneRfb") {
     doFirst { args(upstreamRfb.get().absolutePath, patchedRfb.get().asFile.absolutePath) }
 }
 
+val utilJar = provider {
+    val archive = project(":modules:common:sso-util").tasks.getByName("jar") as AbstractArchiveTask
+    archive.archiveFile.get().asFile
+}
+
 val reobf = layout.buildDirectory.dir("reobf/$abi")
 for (flavor in flavors) {
     val obf = flavor == "obf"
@@ -125,7 +130,7 @@ for (flavor in flavors) {
         tasks.register<Sync>("stageStandalone${platform.replaceFirstChar(Char::uppercase)}$suffix") {
             group = "distribution"
             description = "准备 Standalone $platform ($flavor) 扁平运行目录"
-            dependsOn(patchRfb, ":modules:internal:sso-standalone:$agentTask", ":modules:internal:$symbols:jar")
+            dependsOn(patchRfb, ":modules:common:sso-util:jar", ":modules:internal:sso-standalone:$agentTask", ":modules:internal:$symbols:jar")
             if (obf) dependsOn(":reobfRelease")
             else dependsOn(prepareMapping, ":modules:internal:sso-app:standalonePayload", ":modules:internal:sso-host-standalone:jar")
             inputs.files(lockFile, helper)
@@ -150,6 +155,7 @@ for (flavor in flavors) {
             from(payload) { into("ssoptimizer"); rename { "payload.jar" } }
             from(agent) { into("ssoptimizer"); rename { "agent.jar" } }
             from(host) { into("ssoptimizer/lib"); if (obf) rename { "sso-host-standalone-obf.jar" } }
+            from(utilJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
             if (!obf) from(mapOut) { into("ssoptimizer/mappings") }
             from(rootProject.file("game-fonts/ttf")) { into("ssoptimizer/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }

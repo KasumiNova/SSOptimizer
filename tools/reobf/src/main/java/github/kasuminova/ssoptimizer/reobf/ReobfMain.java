@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.reobf;
 
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import net.fabricmc.tinyremapper.TinyRemapper;
 import net.fabricmc.tinyremapper.extension.mixin.MixinExtension;
 import org.objectweb.asm.ClassReader;
@@ -11,7 +12,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -113,8 +113,7 @@ public final class ReobfMain {
     }
 
     private static void writeArchive(ZipFile source, Path target, Map<String, byte[]> changed) throws IOException {
-        Path temporary = Files.createTempFile(target.getParent(), ".reobf-output-", ".jar");
-        try {
+        AtomicFileWriter.write(target, false, temporary -> {
             try (var output = new ZipOutputStream(Files.newOutputStream(temporary))) {
                 var entries = source.entries();
                 var names = new HashSet<String>();
@@ -147,10 +146,7 @@ public final class ReobfMain {
                     writeEntry(source, output, entry, bytes);
                 }
             }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
-        }
+        });
     }
 
     private static void writeEntry(ZipFile source, ZipOutputStream target, ZipEntry original, byte[] bytes) throws IOException {

@@ -67,7 +67,7 @@ public final class CollisionGridBvhBenchmarkMain {
 
             final VanillaGridReference grid =
                     new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
-            final CollisionGridBvhImpl bvh = kind == ImplKind.BVH ? newBvh() : null;
+            final CollisionGridBvh bvh = kind == ImplKind.BVH ? newBvh() : null;
 
             long t0 = System.nanoTime();
             for (int i = 0; i < entities.size(); i++) {
@@ -113,7 +113,7 @@ public final class CollisionGridBvhBenchmarkMain {
 
     private static long consume(final ImplKind kind,
                                 final VanillaGridReference grid,
-                                final CollisionGridBvhImpl bvh,
+                                final CollisionGridBvh bvh,
                                 final float[] q) {
         final Iterator<Object> it;
         switch (kind) {
@@ -138,12 +138,12 @@ public final class CollisionGridBvhBenchmarkMain {
         return sum;
     }
 
-    private static CollisionGridBvhImpl newBvh() {
+    private static CollisionGridBvh newBvh() {
         final int baseX = -((int) Math.floor(GRID_MIN / CELL));
         final int gridWidth = baseX + (int) Math.ceil(GRID_MAX / CELL);
         final int baseY = baseX;
         final int gridHeight = gridWidth;
-        return new CollisionGridBvhImpl(baseX, baseY, gridWidth, gridHeight, CELL);
+        return new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, CELL);
     }
 
     private static float[] randomEntityRect(final Random rng) {

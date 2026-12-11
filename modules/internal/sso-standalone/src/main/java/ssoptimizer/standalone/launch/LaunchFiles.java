@@ -1,12 +1,12 @@
 package ssoptimizer.standalone.launch;
 
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import ssoptimizer.standalone.mods.ModCatalog;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,15 +57,11 @@ public final class LaunchFiles {
         }
 
         Path dest = cache.resolve("launch.properties");
-        Path tmp = Files.createTempFile(cache, "launch-", ".tmp");
-        try {
+        AtomicFileWriter.write(dest, false, tmp -> {
             try (var out = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 plan.store(out, null);
             }
-            Files.move(tmp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
+        });
         System.out.printf("[Standalone] %s (%s)；游戏归档 %s，模组归档 %s。启动清单：%s%n",
                 game.profile(), ArchiveProfile.FLAVOR, plan.getProperty("game.count"), plan.getProperty("mod.count"), dest);
         return dest;

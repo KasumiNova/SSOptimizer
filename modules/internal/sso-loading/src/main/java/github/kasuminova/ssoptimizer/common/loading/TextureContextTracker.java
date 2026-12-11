@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading;
 
 import com.fs.graphics.TextureLoader;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;

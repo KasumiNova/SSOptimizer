@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.automation;
 
-import github.kasuminova.ssoptimizer.api.save.SavePhaseTelemetry;
+import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
 

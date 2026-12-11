@@ -12,7 +12,7 @@ class FramePoolTest {
         RenderFrame frame = pool.acquire();
         frame.add(() -> {
         });
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         frame.addFence(fence);
         pool.release(frame);
 

@@ -50,7 +50,7 @@ class ColorCtorSanitizeProcessorTest {
     @Test
     void classWithoutColorReferenceIsSkippedByPrefilter() throws IOException {
         assertNull(new ColorCtorSanitizeProcessor()
-                .process(readClassBytes("github/kasuminova/ssoptimizer/api/AsmClassProcessor")),
+                .process(readClassBytes("github/kasuminova/ssoptimizer/bootstrap/AsmClassProcessor")),
                 "无 Color 常量引用的类必须返回 null（预过滤跳过）");
     }
 

@@ -12,6 +12,7 @@ plugins {
 
 rootProject.name = "SSOptimizer"
 
+include(":modules:common:sso-util")
 include(":modules:api:sso-api")
 include(":modules:internal:sso-core")
 include(":modules:internal:sso-ai")

@@ -1,12 +1,13 @@
 package github.kasuminova.ssoptimizer.common.loading.script;
 
 import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirector;
-import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoDirectoryResourceFinderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceClassLoaderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceIClassLoaderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoMultiResourceFinderAccessor;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.codehaus.janino.JavaSourceClassLoader;
 import org.codehaus.janino.JavaSourceIClassLoader;
@@ -22,9 +23,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
-import java.util.HexFormat;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -106,7 +104,7 @@ public final class JaninoScriptCompilerCoordinator {
 
         final byte[] cachedBytes = loadCachedClassFile(cacheFile(className), sourceHash);
         if (cachedBytes == null) {
-            debugLog(className, "磁盘缓存缺失或哈希不匹配, 读取侧哈希=" + HexFormat.of().formatHex(sourceHash));
+            debugLog(className, "磁盘缓存缺失或哈希不匹配, 读取侧哈希=" + Digests.hex(sourceHash));
             return null;
         }
         debugLog(className, "磁盘缓存命中");
@@ -342,8 +340,8 @@ public final class JaninoScriptCompilerCoordinator {
                 if (stream == null) {
                     continue;
                 }
-                return MessageDigest.getInstance("SHA-256").digest(stream.readAllBytes());
-            } catch (IOException | NoSuchAlgorithmException e) {
+                return Digests.sha256Bytes(stream.readAllBytes());
+            } catch (IOException e) {
                 LOGGER.debug("[SSOptimizer] 读取脚本源码失败: " + candidate, e);
                 return null;
             }

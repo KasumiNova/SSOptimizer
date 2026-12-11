@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.common.render.queue.FrameFence;
-import github.kasuminova.ssoptimizer.common.render.queue.FrameFenceImpl;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.queue.SignalFenceCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.WaitFenceCommand;
@@ -24,11 +23,11 @@ public final class GL32 extends GL32Gen {
     public static GLSync glFenceSync(int condition, int flags) {
         if (BridgeSupport.recordingContext().auxNative) {
             Object real = BridgeSupport.syncOps().fenceSync(condition, flags);
-            FrameFence fence = new FrameFenceImpl();
+            FrameFence fence = new FrameFence();
             fence.signal();
             return new GLSync(fence, real);
         }
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         GLSync handle = new GLSync(fence);
         RenderQueue queue = BridgeSupport.queue();
         // 直交通道必须先落帧，确保 fence 覆盖此前已发出的挂起顶点流。

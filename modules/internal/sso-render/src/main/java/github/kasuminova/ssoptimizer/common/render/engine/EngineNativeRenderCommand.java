@@ -31,7 +31,7 @@ final class EngineNativeRenderCommand implements NativeRenderCommand {
     @Override
     public void execute() {
         CollectedBatch batch = collect();
-        EngineBatchImpl.getInstance().logBatchStats(GlCapability.Mode.VBO_BATCH, batch);
+        EngineBatch.getInstance().logBatchStats(GlCapability.Mode.VBO_BATCH, batch);
         if (!batch.isEmpty()) {
             EngineNativeExecutor.INSTANCE.execute(batch);
         }

@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.LoadingJsonCommentStripper;
 import github.kasuminova.ssoptimizer.common.loading.LoadingTextResourceReader;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,6 +21,10 @@ public abstract class LoadingUtilsMixin {
 
     @Overwrite(remap = false)
     public static JSONObject parseJSONStrippingComments(String sourceName, String text) throws JSONException {
-        return LoadingJsonCommentStripper.parse(sourceName, text);
+        try {
+            return new JSONObject(JsonCommentStripper.strip(text));
+        } catch (final JSONException e) {
+            throw new JSONException(sourceName + "\n" + e.getMessage());
+        }
     }
 }

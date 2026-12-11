@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
+import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GLContext;
 
@@ -23,7 +24,7 @@ public final class TextureDimensionSupport {
         if (useNpotTextures()) {
             return value;
         }
-        return nextPowerOfTwo(value);
+        return MathBits.nextPowerOfTwo(Math.max(2, value));
     }
 
     static boolean useNpotTextures() {
@@ -51,13 +52,5 @@ public final class TextureDimensionSupport {
 
     static void resetCachedSupport() {
         cachedSupport = UNKNOWN;
-    }
-
-    private static int nextPowerOfTwo(final int value) {
-        int result = 2;
-        while (result < value) {
-            result *= 2;
-        }
-        return result;
     }
 }

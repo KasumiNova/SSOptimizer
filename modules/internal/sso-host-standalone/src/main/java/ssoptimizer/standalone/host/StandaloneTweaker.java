@@ -33,6 +33,7 @@ public final class StandaloneTweaker implements ITweaker {
             LaunchPlan plan = LaunchPlan.read();
             optimizerEnabled = plan.payload != null;
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
+            loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);
             loader.addClassLoaderExclusion("org.apache.log4j.");
             loader.addTransformerExclusion("org.spongepowered.");
             loader.addTransformerExclusion("com.llamalad7.mixinextras.");

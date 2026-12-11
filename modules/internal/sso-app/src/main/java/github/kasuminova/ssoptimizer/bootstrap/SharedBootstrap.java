@@ -1,14 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
-import github.kasuminova.ssoptimizer.api.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
-import github.kasuminova.ssoptimizer.api.font.FontDraw;
-import github.kasuminova.ssoptimizer.api.font.FontResourceOverride;
-import github.kasuminova.ssoptimizer.api.loading.WeaponAtlasLookup;
-import github.kasuminova.ssoptimizer.api.loading.WeaponAtlasTextureUpload;
-import github.kasuminova.ssoptimizer.api.render.RenderFramePump;
-import github.kasuminova.ssoptimizer.api.render.SaveOverlayFrames;
-import github.kasuminova.ssoptimizer.api.save.SavePhaseTelemetry;
+import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.asm.combat.CollisionImpulseClampProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
 import github.kasuminova.ssoptimizer.asm.ime.*;
@@ -16,16 +9,12 @@ import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
-import github.kasuminova.ssoptimizer.bridge.opengl.FontDrawImpl;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.opengl.RenderThreadDispatch;
-import github.kasuminova.ssoptimizer.bridge.opengl.SaveOverlayFramesImpl;
-import github.kasuminova.ssoptimizer.bridge.opengl.WeaponAtlasTextureUploadImpl;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
+import github.kasuminova.ssoptimizer.common.font.FontResourceOverride;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
-import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
@@ -83,16 +72,8 @@ public final class SharedBootstrap {
     }
 
     private static void registerModuleServices() {
-        ServiceRegistry.register(RenderFramePump.class, RenderThreadDispatch::runBlocking);
-        ServiceRegistry.register(WeaponAtlasTextureUpload.class, new WeaponAtlasTextureUploadImpl());
-        ServiceRegistry.register(SaveOverlayFrames.class, new SaveOverlayFramesImpl());
         ServiceRegistry.register(SavePhaseTelemetry.class, UnmarshalPhaseTimer::lastUnmarshalMs);
-        ServiceRegistry.register(WeaponAtlasLookup.class, path -> {
-            final ShipWeaponAtlas.Region r = ShipWeaponAtlas.lookup(path);
-            return r == null ? null : new WeaponAtlasLookup.Region(r.textureId(), r.atlasSize(), r.x(), r.y());
-        });
         ServiceRegistry.register(FrameCaptureHook.class, DebugFrameCapture::onDisplayUpdate);
-        ServiceRegistry.register(FontDraw.class, new FontDrawImpl());
         ServiceRegistry.register(FontResourceOverride.class, new FontResourceOverride() {
             @Override
             public String normalize(final String resourcePath) {
@@ -122,10 +103,6 @@ public final class SharedBootstrap {
         }
         RenderQueueImpl queue = new RenderQueueImpl();
         GL11.install(queue);
-        ServiceRegistry.register(github.kasuminova.ssoptimizer.api.render.MappedWriteBridge.class,
-                github.kasuminova.ssoptimizer.bridge.opengl.MappedWriteBridgeImpl.get());
-        RenderQueueImpl.frameEndMarkerHook(
-                github.kasuminova.ssoptimizer.bridge.opengl.MappedWriteBridgeImpl::frameEndMarker);
         LOGGER.debug("[SSOptimizer] 渲染线程分离模式已启用：RenderQueue 已安装，"
                 + "GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }

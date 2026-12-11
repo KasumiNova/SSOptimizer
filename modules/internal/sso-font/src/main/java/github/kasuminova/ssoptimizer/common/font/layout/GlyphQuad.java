@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
-import github.kasuminova.ssoptimizer.api.font.FontDraw;
+import github.kasuminova.ssoptimizer.bridge.opengl.FontDraw;
 
 public record GlyphQuad(
         float x1, float y1, float u1, float v1,

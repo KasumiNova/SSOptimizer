@@ -4,8 +4,7 @@ import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasRenderDiag;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
-import github.kasuminova.ssoptimizer.api.loading.WeaponAtlasLookup;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.opengl.GL11;
@@ -190,8 +189,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             return false;
         }
         if (!path.equals(this.ssoptimizer$diagCheckedPath)) {
-            final WeaponAtlasLookup lookup = ServiceRegistry.getOrNull(WeaponAtlasLookup.class);
-            final boolean atlased = lookup != null && lookup.lookupRegion(path) != null;
+            final boolean atlased = ShipWeaponAtlas.lookup(path) != null;
             // 加载完成前的未命中不缓存，避免遮蔽随后创建的图集。
             if (atlased || RenderThreadMode.isLoadingFinished()) {
                 this.ssoptimizer$diagCheckedPath = path;
@@ -250,8 +248,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     }
 
     private boolean ssoptimizer$remapFromOrigin(final TextureObject source) {
-        final WeaponAtlasLookup.Region region = ServiceRegistry.require(WeaponAtlasLookup.class)
-                .lookupRegion(source.getTexturePath());
+        final ShipWeaponAtlas.Region region = ShipWeaponAtlas.lookup(source.getTexturePath());
         if (region == null) {
             this.ssoptimizer$clearAtlasOriginCache();
             this.ssoptimizer$atlasTextureId = 0;

@@ -1,8 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.emit;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.api.font.FontDraw;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.bridge.opengl.FontDraw;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphQuad;
 import github.kasuminova.ssoptimizer.common.font.layout.TextPass;
@@ -52,8 +51,7 @@ public final class TextStreamEmitter {
 
     private static boolean trySubmit(final List<TextPass> passes, final boolean atlas,
                                      final int blendSrc, final int blendDst) {
-        final FontDraw draw = ServiceRegistry.getOrNull(FontDraw.class);
-        return draw != null && draw.trySubmit(passes, TextPass::quads, atlas, blendSrc, blendDst);
+        return FontDraw.trySubmit(passes, TextPass::quads, atlas, blendSrc, blendDst);
     }
 
     private static void record(final List<TextPass> passes, final boolean atlas,

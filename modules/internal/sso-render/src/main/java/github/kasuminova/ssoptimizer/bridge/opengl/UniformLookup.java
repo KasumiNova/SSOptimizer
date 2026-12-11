@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
-import github.kasuminova.ssoptimizer.common.render.queue.BufferSnapshotPool;
+import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import org.lwjgl.opengl.ContextCapabilities;
 

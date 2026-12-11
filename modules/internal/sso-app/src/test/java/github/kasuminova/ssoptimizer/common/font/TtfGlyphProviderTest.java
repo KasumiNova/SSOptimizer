@@ -9,9 +9,6 @@ import github.kasuminova.ssoptimizer.common.font.layout.GlyphQuad;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
 import github.kasuminova.ssoptimizer.common.font.layout.TextPass;
 import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
-import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +21,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,51 +29,6 @@ class TtfGlyphProviderTest {
 
     private static final String VICTOR_PATH   = "graphics/fonts/victor10.fnt";
     private static final String INSIGNIA_PATH = "graphics/fonts/insignia15LTaa.fnt";
-
-    private static final class StubRenderQueue implements RenderQueue {
-        final List<GlCommand> submitted = new ArrayList<>();
-        final AtomicInteger nextTextureId = new AtomicInteger(100);
-        private final RenderFrame frame = new RenderFrame();
-
-        @Override
-        public RenderFrame currentFrame() {
-            return frame;
-        }
-
-        @Override
-        public void submit(final GlCommand command) {
-            submitted.add(command);
-            frame.add(command);
-        }
-
-        @Override
-        public void swapFrames() {
-        }
-
-        @Override
-        public void swapFramesAndSync() {
-        }
-
-        @Override
-        public <T> T get(final Callable<T> getter) {
-            throw new UnsupportedOperationException("桩队列不支持 get");
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public <T> T getUncounted(final Callable<T> getter) {
-            return (T) Integer.valueOf(nextTextureId.getAndIncrement());
-        }
-
-        @Override
-        public void wait(final Runnable task) {
-        }
-
-        @Override
-        public boolean isRenderThread() {
-            return false;
-        }
-    }
 
     private static final class FakeBackend implements TtfGlyphProvider.TtfRasterBackend {
         final List<int[]>   rasterizeCalls = new ArrayList<>();

@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import github.kasuminova.ssoptimizer.api.debug.DebugScript;
-import github.kasuminova.ssoptimizer.common.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 
 import java.util.List;

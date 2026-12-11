@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpmcUnboundedXaddArrayQueue;
 import org.jctools.queues.SpscArrayQueue;
@@ -393,11 +394,7 @@ final class VertexStreamBufferPool {
     }
 
     private static int capacityFor(final int bytes) {
-        if (bytes <= MIN_CAPACITY) {
-            return MIN_CAPACITY;
-        }
-        final int shift = Integer.SIZE - Integer.numberOfLeadingZeros(bytes - 1);
-        return 1 << shift;
+        return MathBits.nextPowerOfTwo(Math.max(MIN_CAPACITY, bytes));
     }
 
     private static int capacityForBucket(final int bucket) {

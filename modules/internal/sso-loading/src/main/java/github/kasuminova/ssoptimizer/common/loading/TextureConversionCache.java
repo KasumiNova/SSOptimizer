@@ -2,19 +2,17 @@ package github.kasuminova.ssoptimizer.common.loading;
 
 import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 
 import java.awt.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -210,7 +208,7 @@ public final class TextureConversionCache {
 
             try {
                 final byte[] compressedBytes = encodeCompressed(image, result);
-                AtomicFileWriter.write(cacheFile, compressedBytes);
+                AtomicFileWriter.write(cacheFile, compressedBytes, true);
                 rememberCompressed(image.sourceHash(), compressedBytes);
                 METADATA_CACHE.put(image.sourceHash(), CachedTextureMetadata.of(
                         image.getWidth(),
@@ -595,7 +593,7 @@ public final class TextureConversionCache {
                 output.writeUTF(indexEntry.sourceHash());
                 output.flush();
             }
-            AtomicFileWriter.write(indexFile, bytes.toByteArray());
+            AtomicFileWriter.write(indexFile, bytes.toByteArray(), true);
             RESOURCE_INDEX_CACHE.put(normalizedResourcePath, indexEntry);
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("[SSOptimizer] 纹理资源索引写入失败（" + image.resourcePath() + "）", e);
@@ -659,12 +657,7 @@ public final class TextureConversionCache {
     }
 
     private static String stableHash(final String value) {
-        try {
-            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 digest unavailable", e);
-        }
+        return Digests.sha256Hex(value);
     }
 
     record CachedTextureMetadata(int imageWidth,

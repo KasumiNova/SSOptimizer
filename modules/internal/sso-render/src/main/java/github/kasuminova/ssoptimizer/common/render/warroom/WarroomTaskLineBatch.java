@@ -6,6 +6,13 @@ import java.awt.Color;
 
 /** 仅限渲染线程的收集边界内使用。 */
 public final class WarroomTaskLineBatch {
+    @FunctionalInterface
+    public interface StripBatchRenderer {
+        /** 实现方不得保留调用方复用的数组引用。 */
+        void renderStripBatch(TextureObject texture, boolean additive,
+                              float[] geometry, int[] colors, int stripCount);
+    }
+
     public static final String ENABLE_PROPERTY = "ssoptimizer.render.warroomtasks.enable";
 
     static final int FLOATS_PER_STRIP = 9;

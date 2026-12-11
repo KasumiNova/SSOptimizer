@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
-import github.kasuminova.ssoptimizer.api.font.FontResourceOverride;
+import github.kasuminova.ssoptimizer.common.font.FontResourceOverride;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
 

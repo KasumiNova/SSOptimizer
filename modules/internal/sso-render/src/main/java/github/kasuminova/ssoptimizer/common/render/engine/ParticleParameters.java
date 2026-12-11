@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
+import github.kasuminova.ssoptimizer.util.math.MathBits;
+
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -123,7 +125,7 @@ public final class ParticleParameters {
     public Vertices expand() {
         Vertices out = SCRATCH.get();
         if (out == null || out.colors.capacity() < quads * 16) {
-            out = new Vertices(Integer.highestOneBit(Math.max(16, quads) - 1) << 1);
+            out = new Vertices(MathBits.nextPowerOfTwo(Math.max(16, quads)));
             SCRATCH.set(out);
         }
         out.colors.clear();

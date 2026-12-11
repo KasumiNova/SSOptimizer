@@ -1,10 +1,11 @@
 package ssoptimizer.standalone.launch;
 
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -100,11 +101,7 @@ final class JvmSettings {
     }
 
     private static void write(Path file, String text) throws IOException {
-        Path tmp = Files.createTempFile(file.getParent(), "jvm-", ".tmp");
-        try {
-            Files.writeString(tmp, text, StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
-        } finally { Files.deleteIfExists(tmp); }
+        AtomicFileWriter.write(file, text, false);
     }
 
     static boolean gameOption(String name) {

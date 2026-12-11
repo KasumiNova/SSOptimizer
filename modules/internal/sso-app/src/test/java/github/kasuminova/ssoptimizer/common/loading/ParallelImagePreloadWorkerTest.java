@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
-import github.kasuminova.ssoptimizer.api.font.FontResourceOverride;
+import github.kasuminova.ssoptimizer.common.font.FontResourceOverride;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

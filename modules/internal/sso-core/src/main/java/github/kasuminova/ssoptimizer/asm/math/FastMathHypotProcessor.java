@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.math;
 
-import github.kasuminova.ssoptimizer.api.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
  * 目标为 JDK 核心静态方法的开放调用方集合，Mixin 无法逐类声明，故通过全局 ASM 处理器改写。
  */
 public final class FastMathHypotProcessor implements AsmClassProcessor {
-    public static final String FAST_MATH_OWNER = "github/kasuminova/ssoptimizer/common/math/FastMath";
+    public static final String FAST_MATH_OWNER = "github/kasuminova/ssoptimizer/util/math/FastMath";
 
     private static final String MATH_OWNER = "java/lang/Math";
     private static final String HYPOT_NAME = "hypot";

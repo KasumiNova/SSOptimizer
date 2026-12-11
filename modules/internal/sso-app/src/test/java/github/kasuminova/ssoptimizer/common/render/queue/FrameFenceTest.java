@@ -20,7 +20,7 @@ class FrameFenceTest {
 
     @Test
     void signalIsSignaledLifecycle() {
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         assertFalse(fence.isSignaled());
         fence.signal();
         assertTrue(fence.isSignaled());
@@ -31,7 +31,7 @@ class FrameFenceTest {
     @Test
     void signalThenWaitInSameFrameCompletesInOrder() {
         queue = new RenderQueueImpl();
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         AtomicBoolean done = new AtomicBoolean(false);
         queue.submit(new SignalFenceCommand(fence));
         queue.submit(new WaitFenceCommand(fence));
@@ -44,14 +44,14 @@ class FrameFenceTest {
 
     @Test
     void waitOnSignaledFencePassesImmediately() {
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         fence.signal();
         assertDoesNotThrow(() -> new WaitFenceCommand(fence).execute());
     }
 
     @Test
     void waitOnUnsignaledFenceThrowsSuspendFrame() {
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         WaitFenceCommand wait = new WaitFenceCommand(fence);
         assertThrows(SuspendFrameException.class, wait::execute);
         fence.signal();
@@ -61,7 +61,7 @@ class FrameFenceTest {
     @Test
     void unsignaledWaitSuspendsFrameAndContinuationFinishesAfterSignal() throws Exception {
         queue = new RenderQueueImpl();
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         AtomicBoolean waitPassed = new AtomicBoolean(false);
         queue.submit(new WaitFenceCommand(fence));
         queue.submit(() -> waitPassed.set(true));
@@ -79,7 +79,7 @@ class FrameFenceTest {
     @Test
     void suspendedFrameDoesNotBlockSubsequentFrames() {
         queue = new RenderQueueImpl();
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         queue.submit(new WaitFenceCommand(fence));
         queue.swapFrames();
         AtomicBoolean laterFrameRan = new AtomicBoolean(false);
@@ -94,7 +94,7 @@ class FrameFenceTest {
     @Test
     void frameFailureForceSignalsRegisteredFences() {
         queue = new RenderQueueImpl();
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         queue.currentFrame().addFence(fence);
         queue.submit(() -> {
             throw new RuntimeException("boom");

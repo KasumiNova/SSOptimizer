@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
-import github.kasuminova.ssoptimizer.api.font.FontDraw.GlyphVertices;
+import github.kasuminova.ssoptimizer.bridge.opengl.FontDraw.GlyphVertices;
 
 import java.util.List;
 import java.util.function.Function;

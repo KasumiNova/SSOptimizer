@@ -22,17 +22,19 @@ val toolClasspath = configurations.create("releaseReobfTool") {
 dependencies.add(toolClasspath.name, project(":tools:reobf"))
 val app = project(":modules:internal:sso-app")
 val host = project(":modules:internal:sso-host-standalone")
+val util = project(":modules:common:sso-util")
+val utilJar = provider { util.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 val jobs = listOf(Triple("Payload", app, "standalonePayload"), Triple("Host", host, "obfJar")).map { (kind, component, jarTask) ->
     val input = provider { component.tasks.named<Jar>(jarTask).get().archiveFile.get().asFile }
     val dest = output.map { it.file("${kind.lowercase()}.jar").asFile }
     val libraries = provider {
         val namedLibraries = namedDir.listFiles().orEmpty().filter { it.extension == "jar" && it.name !in coreNames }
         val hostLibraries = configurations.getByName("standaloneObfSystemLibraries").files + configurations.getByName("standaloneObfGameLibraries").files
-        (namedLibraries + hostLibraries).distinct().sortedBy { it.name }
+        (namedLibraries + hostLibraries + utilJar.get()).distinct().sortedBy { it.name }
     }
     tasks.register<JavaExec>("reobf$kind") {
         group = "distribution"
-        dependsOn("${component.path}:$jarTask")
+        dependsOn("${component.path}:$jarTask", "${util.path}:jar")
         classpath(toolClasspath)
         mainClass.set("github.kasuminova.ssoptimizer.reobf.ReobfMain")
         maxHeapSize = "3g"

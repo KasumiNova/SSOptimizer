@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation(project(":modules:internal:sso-core"))
+    implementation(project(":modules:internal:sso-render"))
     implementation("com.github.luben:zstd-jni:1.5.7-3")
 }
 

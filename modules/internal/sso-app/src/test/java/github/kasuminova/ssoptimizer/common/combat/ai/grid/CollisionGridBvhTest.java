@@ -25,7 +25,7 @@ class CollisionGridBvhTest {
         for (final int size : sizes) {
             final Random rng = new Random(20260816L + size);
             final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
-            final CollisionGridBvhImpl bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
+            final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
 
             final List<Object> objects = randomBulkAdd(rng, ref, bvh, size);
 
@@ -43,7 +43,7 @@ class CollisionGridBvhTest {
     void matchesReference_interleavedFuzz() {
         final Random rng = new Random(987654321L);
         final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
-        final CollisionGridBvhImpl bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
+        final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
 
         final List<Object> objects = randomBulkAdd(rng, ref, bvh, 500);
         final List<float[]> dims = new ArrayList<>();
@@ -79,7 +79,7 @@ class CollisionGridBvhTest {
     @Test
     void ghostEntriesMatchReference() {
         final VanillaGridReference ref = new VanillaGridReference(0, 6000, 0, 6000, CELL);
-        final CollisionGridBvhImpl bvh = newBvh(0, 6000, 0, 6000, CELL);
+        final CollisionGridBvh bvh = newBvh(0, 6000, 0, 6000, CELL);
         final Object ghost = new Object();
 
         ref.addObject(ghost, 750, 750, 600, 600);
@@ -105,7 +105,7 @@ class CollisionGridBvhTest {
     void snapshotIteratorUnaffectedByMutations() {
         final Random rng = new Random(555L);
         final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
-        final CollisionGridBvhImpl bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
+        final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
         final List<Object> objects = randomBulkAdd(rng, ref, bvh, 200);
 
         drainToSet(bvh.getCheckIterator(0, 0, 40000, 40000));
@@ -129,7 +129,7 @@ class CollisionGridBvhTest {
     @Test
     void iteratorRemoveThrowsUnsupported() {
         final VanillaGridReference ref = new VanillaGridReference(0, 6000, 0, 6000, CELL);
-        final CollisionGridBvhImpl bvh = newBvh(0, 6000, 0, 6000, CELL);
+        final CollisionGridBvh bvh = newBvh(0, 6000, 0, 6000, CELL);
         final Object obj = new Object();
         ref.addObject(obj, 300, 300, 100, 100);
         bvh.addObject(obj, 300, 300, 100, 100);
@@ -147,7 +147,7 @@ class CollisionGridBvhTest {
     @Test
     void largeResultQueriesRemainCompletePastCollectionCapacity() {
         final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
-        final CollisionGridBvhImpl bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
+        final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
         final int count = 3000;
         final Random rng = new Random(777L);
         for (int i = 0; i < count; i++) {
@@ -189,7 +189,7 @@ class CollisionGridBvhTest {
     @Test
     void inlineSingleRectSplitFullRemovalAndGhostMatchReference() {
         final VanillaGridReference ref = new VanillaGridReference(0, 6000, 0, 6000, CELL);
-        final CollisionGridBvhImpl bvh = newBvh(0, 6000, 0, 6000, CELL);
+        final CollisionGridBvh bvh = newBvh(0, 6000, 0, 6000, CELL);
         final Object exact = new Object();
         final Object split = new Object();
 
@@ -226,7 +226,7 @@ class CollisionGridBvhTest {
 
     @Test
     void primaryTraversalStackHandlesReentrantNestedQueries() {
-        final CollisionGridBvhImpl bvh = newBvh(0, 6000, 0, 6000, CELL);
+        final CollisionGridBvh bvh = newBvh(0, 6000, 0, 6000, CELL);
         final Object innerTarget = new Object();
         final List<HashSet<Object>> nestedSnapshots = new ArrayList<>();
         final boolean[] armed = {false};
@@ -306,7 +306,7 @@ class CollisionGridBvhTest {
 
     private static List<Object> randomBulkAdd(final Random rng,
                                               final VanillaGridReference ref,
-                                              final CollisionGridBvhImpl bvh,
+                                              final CollisionGridBvh bvh,
                                               final int count) {
         final List<Object> objects = new ArrayList<>();
         for (int i = 0; i < count; i++) {
@@ -347,14 +347,14 @@ class CollisionGridBvhTest {
         return 20.0f + rng.nextFloat() * 800.0f;
     }
 
-    private static CollisionGridBvhImpl newBvh(final float minX, final float maxX,
+    private static CollisionGridBvh newBvh(final float minX, final float maxX,
                                                final float minY, final float maxY,
                                                final float cellSize) {
         final int baseX = -((int) Math.floor(minX / cellSize));
         final int gridWidth = baseX + (int) Math.ceil(maxX / cellSize);
         final int baseY = -((int) Math.floor(minY / cellSize));
         final int gridHeight = baseY + (int) Math.ceil(maxY / cellSize);
-        return new CollisionGridBvhImpl(baseX, baseY, gridWidth, gridHeight, cellSize);
+        return new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, cellSize);
     }
 
     private static HashSet<Object> drainToSet(final Iterator<Object> iterator) {

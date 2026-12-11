@@ -10,7 +10,7 @@ class FrameParallelExecutorDegradationTest {
 
     @Test
     void allSucceedRunsEachTaskOnceWithoutDegradation() {
-        FrameParallelExecutorImpl executor = new FrameParallelExecutorImpl("AI", 2);
+        FrameParallelExecutor executor = new FrameParallelExecutor("AI", 2);
         AtomicInteger runs = new AtomicInteger();
         for (int i = 0; i < 8; i++) {
             executor.submit(runs::incrementAndGet, null);
@@ -21,7 +21,7 @@ class FrameParallelExecutorDegradationTest {
 
     @Test
     void failedTaskRerunsOnCallerThreadAndSucceeds() {
-        FrameParallelExecutorImpl executor = new FrameParallelExecutorImpl("AI", 2);
+        FrameParallelExecutor executor = new FrameParallelExecutor("AI", 2);
         AtomicInteger runs = new AtomicInteger();
         executor.submit(() -> {
             if (runs.incrementAndGet() == 1) {
@@ -34,7 +34,7 @@ class FrameParallelExecutorDegradationTest {
 
     @Test
     void rerunStillFailingRethrowsWithFullContext() {
-        FrameParallelExecutorImpl executor = new FrameParallelExecutorImpl("AI", 1);
+        FrameParallelExecutor executor = new FrameParallelExecutor("AI", 1);
         executor.submit(() -> {
             throw new IllegalStateException("persistent failure");
         }, null);
@@ -46,7 +46,7 @@ class FrameParallelExecutorDegradationTest {
 
     @Test
     void successfulTasksAreNotRerunWhenSiblingFails() {
-        FrameParallelExecutorImpl executor = new FrameParallelExecutorImpl("AI", 2);
+        FrameParallelExecutor executor = new FrameParallelExecutor("AI", 2);
         AtomicInteger okRuns = new AtomicInteger();
         AtomicInteger failRuns = new AtomicInteger();
         executor.submit(okRuns::incrementAndGet, null);
@@ -62,7 +62,7 @@ class FrameParallelExecutorDegradationTest {
 
     @Test
     void multipleFailuresAllRerunInFailureOrder() {
-        FrameParallelExecutorImpl executor = new FrameParallelExecutorImpl("AI", 2);
+        FrameParallelExecutor executor = new FrameParallelExecutor("AI", 2);
         AtomicInteger fail1 = new AtomicInteger();
         AtomicInteger fail2 = new AtomicInteger();
         executor.submit(() -> {

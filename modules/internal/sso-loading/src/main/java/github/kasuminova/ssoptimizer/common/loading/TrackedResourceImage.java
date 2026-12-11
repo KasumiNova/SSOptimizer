@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
+import github.kasuminova.ssoptimizer.util.digest.Digests;
+
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
@@ -8,9 +10,6 @@ import java.awt.image.WritableRaster;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
 final class TrackedResourceImage extends BufferedImage {
     private static final ColorModel RGB_COLOR_MODEL  = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).getColorModel();
@@ -112,12 +111,7 @@ final class TrackedResourceImage extends BufferedImage {
     }
 
     static String computeSourceHash(final byte[] bytes) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(bytes));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 digest unavailable", e);
-        }
+        return Digests.sha256Hex(bytes);
     }
 
     String resourcePath() {

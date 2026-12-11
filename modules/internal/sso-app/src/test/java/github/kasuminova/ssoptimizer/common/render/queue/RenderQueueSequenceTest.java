@@ -6,10 +6,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RenderQueueSequenceTest {
 
@@ -17,7 +15,6 @@ class RenderQueueSequenceTest {
 
     @AfterEach
     void tearDown() {
-        RenderQueueImpl.frameEndMarkerHook(null);
         if (queue != null) {
             queue.shutdown();
         }
@@ -31,14 +28,9 @@ class RenderQueueSequenceTest {
     }
 
     @Test
-    void frameEndMarkerExecutesAtFrameTailWithMonotonicSequences() {
+    void submittedSequenceAdvancesMonotonicallyAcrossFrames() {
         queue = new RenderQueueImpl();
         List<String> events = new CopyOnWriteArrayList<>();
-        List<Long> hookSeqs = new CopyOnWriteArrayList<>();
-        RenderQueueImpl.frameEndMarkerHook(seq -> {
-            hookSeqs.add(seq);
-            return () -> events.add("marker-" + seq);
-        });
 
         queue.submit(() -> events.add("cmd-0"));
         queue.swapFrames();
@@ -47,38 +39,9 @@ class RenderQueueSequenceTest {
         queue.submit(() -> events.add("cmd-1"));
         queue.swapFramesAndSync();
         assertEquals(1, queue.lastSubmittedSequence());
-        assertTrue(events.contains("marker-0"), "等待帧 0 完成后其 marker 必然已执行");
-        assertTrue(events.indexOf("cmd-0") < events.indexOf("marker-0"),
-                "帧 0 的 marker 必须追加在帧尾（本帧全部命令之后）执行");
 
         queue.swapFramesAndSync();
-        assertTrue(events.contains("marker-1"));
-        assertTrue(events.indexOf("cmd-1") < events.indexOf("marker-1"),
-                "帧 1 的 marker 同样在帧尾");
-
-        queue.swapFramesAndSync();
-        assertTrue(events.contains("marker-2"), "空帧同样携带帧尾 marker");
-        assertEquals(List.of(0L, 1L, 2L, 3L), hookSeqs, "帧序号按提交顺序单调递增");
-        assertEquals(3, queue.lastSubmittedSequence(), "lastSubmittedSequence 与已提交帧一致");
-    }
-
-    @Test
-    void nullMarkerFromHookSkipsFrameTail() {
-        queue = new RenderQueueImpl();
-        AtomicInteger hookCalls = new AtomicInteger();
-        RenderQueueImpl.frameEndMarkerHook(seq -> {
-            hookCalls.incrementAndGet();
-            return null;
-        });
-
-        AtomicBoolean ran = new AtomicBoolean();
-        queue.submit(() -> ran.set(true));
-        queue.swapFrames();
-        queue.swapFramesAndSync();
-
-        assertTrue(ran.get(), "hook 返回 null 时帧命令照常执行");
-        assertTrue(hookCalls.get() >= 2, "每帧提交都必须询问 hook");
-        assertEquals(1, queue.lastSubmittedSequence(), "无 marker 不影响帧序号推进");
-        assertDoesNotThrow(() -> queue.swapFramesAndSync(), "hook 返回 null 不炸");
+        assertEquals(2, queue.lastSubmittedSequence());
+        assertEquals(List.of("cmd-0", "cmd-1"), events);
     }
 }

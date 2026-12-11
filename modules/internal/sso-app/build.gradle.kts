@@ -223,8 +223,14 @@ tasks.register<JavaExec>("jmh") {
 tasks.register<Jar>("standalonePayload") {
     destinationDirectory.set(layout.buildDirectory.dir("standalone"))
     archiveFileName.set("SSOptimizer-payload.jar")
+    val utilArchive = project(":modules:common:sso-util").tasks.named<Jar>("jar").flatMap { it.archiveFile }
     from(sourceSets.main.get().output)
-    from({ configurations.runtimeClasspath.get().filter { it.extension == "jar" }.map { zipTree(it) } })
+    from({
+        val excludedUtil = utilArchive.get().asFile
+        configurations.runtimeClasspath.get()
+            .filter { it.extension == "jar" && it != excludedUtil }
+            .map { zipTree(it) }
+    })
     dependsOn(configurations.runtimeClasspath)
     exclude("module-info.class", "META-INF/versions/**",
         "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF")

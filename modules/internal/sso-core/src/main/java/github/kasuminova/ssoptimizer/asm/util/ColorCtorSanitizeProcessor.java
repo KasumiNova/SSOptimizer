@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.util;
 
-import github.kasuminova.ssoptimizer.api.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;

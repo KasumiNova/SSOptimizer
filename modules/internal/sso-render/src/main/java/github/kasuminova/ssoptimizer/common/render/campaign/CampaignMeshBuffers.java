@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
+import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
@@ -13,7 +14,7 @@ public final class CampaignMeshBuffers implements CampaignArrayMesh.Vertex {
     public void fill(CampaignArrayMesh mesh) {
         int vertices = mesh.vertexCount();
         if (colors == null || colors.capacity() < vertices * 4) {
-            int capacity = Integer.highestOneBit(Math.max(32, vertices) - 1) << 1;
+            int capacity = MathBits.nextPowerOfTwo(Math.max(32, vertices));
             colors = BufferUtils.createByteBuffer(capacity * 4);
             xy = BufferUtils.createFloatBuffer(capacity * 2);
             uv = BufferUtils.createFloatBuffer(capacity * 2);

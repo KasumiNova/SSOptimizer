@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
 import com.fs.graphics.particle.BaseParticle;
+import github.kasuminova.ssoptimizer.util.math.MathBits;
 
 import java.util.Arrays;
 import java.util.LinkedList;
@@ -198,10 +199,6 @@ public final class ParticleRingBuffer {
     }
 
     private static int tableSizeFor(int cap) {
-        int n = Integer.highestOneBit(cap - 1) << 1;
-        if (n <= 0) {
-            return (cap <= 1) ? 1 : (1 << 30);
-        }
-        return n;
+        return MathBits.nextPowerOfTwo(Math.min(cap, MathBits.MAX_POWER_OF_TWO));
     }
 }

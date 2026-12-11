@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -11,7 +12,6 @@ import org.objectweb.asm.commons.JSRInlinerAdapter;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 
-import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -36,7 +36,7 @@ final class BytecodeRepair {
 
     static String memberName(final String name, final boolean method) {
         if (isInvalidName(name, method)) {
-            return "$sso$" + Digests.bytes(name.getBytes(StandardCharsets.UTF_8));
+            return "$sso$" + Digests.sha256Hex(name);
         }
         return name;
     }

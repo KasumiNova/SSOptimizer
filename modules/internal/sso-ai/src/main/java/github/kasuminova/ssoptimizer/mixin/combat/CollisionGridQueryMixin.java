@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.combat;
 
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
-import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhImpl;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridQueryHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.util.vector.Vector2f;
@@ -44,7 +43,7 @@ public abstract class CollisionGridQueryMixin {
     @Unique
     private CollisionGridBvh ssoptimizer$bvh() {
         if (ssoptimizer$bvh == null) {
-            ssoptimizer$bvh = new CollisionGridBvhImpl(
+            ssoptimizer$bvh = new CollisionGridBvh(
                     ssoptimizer$baseX, ssoptimizer$baseY,
                     ssoptimizer$gridWidth, ssoptimizer$gridHeight,
                     ssoptimizer$cellSize);
@@ -54,7 +53,7 @@ public abstract class CollisionGridQueryMixin {
 
     @Overwrite(remap = false)
     public void addObject(Object object, Vector2f location, float width, float height) {
-        if (CollisionGridBvhImpl.isEnabled()) {
+        if (CollisionGridBvh.isEnabled()) {
             ssoptimizer$bvh().addObject(object, location.x, location.y, width, height);
             return;
         }
@@ -63,7 +62,7 @@ public abstract class CollisionGridQueryMixin {
 
     @Overwrite(remap = false)
     public void removeObject(Object object, Vector2f location, float width, float height) {
-        if (CollisionGridBvhImpl.isEnabled()) {
+        if (CollisionGridBvh.isEnabled()) {
             ssoptimizer$bvh().removeObject(object, location.x, location.y, width, height);
             return;
         }
@@ -72,7 +71,7 @@ public abstract class CollisionGridQueryMixin {
 
     @Overwrite(remap = false)
     public Iterator<Object> getCheckIterator(Vector2f center, float width, float height) {
-        if (CollisionGridBvhImpl.isEnabled()) {
+        if (CollisionGridBvh.isEnabled()) {
             return ssoptimizer$bvh().getCheckIterator(center.x, center.y, width, height);
         }
         return CollisionGridQueryHelper.getCheckIterator(

@@ -3,6 +3,8 @@ package github.kasuminova.ssoptimizer.common.loading;
 import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
 import github.kasuminova.ssoptimizer.common.loading.TextureCompressionSupport.Format;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import org.apache.log4j.Logger;
 
 import java.io.BufferedInputStream;
@@ -12,12 +14,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -131,7 +129,7 @@ public final class CompressedTextureCache {
             }
 
             try {
-                AtomicFileWriter.write(cacheFile, zstdCompress(containerBytes));
+                AtomicFileWriter.write(cacheFile, zstdCompress(containerBytes), true);
                 rememberMemory(keyId, container);
                 storeResourceIndex(resourcePath, sourceFingerprint, key, keyId);
             } catch (IOException | RuntimeException e) {
@@ -174,12 +172,7 @@ public final class CompressedTextureCache {
                 + key.width() + 'x' + key.height() + '|'
                 + (key.mipmaps() ? "m1" : "m0") + '|'
                 + key.format().tag() + "|q" + key.quality() + "|enc" + ENCODER_VERSION;
-        try {
-            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(material.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 digest unavailable", e);
-        }
+        return Digests.sha256Hex(material);
     }
 
     private static boolean isUsableKey(final Key key) {
@@ -266,7 +259,7 @@ public final class CompressedTextureCache {
                 output.writeUTF(indexEntry.format().tag());
                 output.flush();
             }
-            AtomicFileWriter.write(indexFile, bytes.toByteArray());
+            AtomicFileWriter.write(indexFile, bytes.toByteArray(), true);
             RESOURCE_INDEX_CACHE.put(normalizedResourcePath, indexEntry);
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("[SSOptimizer] 压缩纹理资源索引写入失败（" + resourcePath + "）", e);
@@ -427,12 +420,7 @@ public final class CompressedTextureCache {
     }
 
     private static String stableHash(final String value) {
-        try {
-            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 digest unavailable", e);
-        }
+        return Digests.sha256Hex(value);
     }
 
     private record ResourceIndexEntry(String normalizedResourcePath,

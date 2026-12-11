@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -7,10 +10,8 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestOutputStream;
@@ -20,7 +21,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -231,7 +231,7 @@ public final class ArchivePreparation {
                 final Path output = Files.createDirectory(work.resolve("named"));
                 ArchiveRemapper.remap(mapping, staleSources, hierarchy, allNamed, contextObfToNamed, allOrder, output);
                 for (var source : staleSources) {
-                    moveReplace(output.resolve(source.outputName()), modRoot.resolve(source.outputName()));
+                    AtomicFileWriter.moveReplace(output.resolve(source.outputName()), modRoot.resolve(source.outputName()));
                 }
             } finally {
                 deleteTree(work);
@@ -286,8 +286,8 @@ public final class ArchivePreparation {
             }
             if (!shadowed.isEmpty()) {
                 final MessageDigest digest = Digests.sha256();
-                for (String cls : shadowed) Digests.text(digest, cls);
-                result.put(mod, HexFormat.of().formatHex(digest.digest()).substring(0, 16));
+                for (String cls : shadowed) Digests.updateUtf8(digest, cls);
+                result.put(mod, Digests.hex(digest.digest()).substring(0, 16));
             }
         }
         return result;
@@ -324,29 +324,29 @@ public final class ArchivePreparation {
     private static String computeGameKey(final Path mapping, final List<Path> hierarchy, final List<Path> games,
                                          final List<ArchiveRemapper.Source> gameSources) throws IOException {
         final MessageDigest key = Digests.sha256();
-        Digests.text(key, CACHE_FORMAT);
-        Digests.text(key, Runtime.version().toString());
+        Digests.updateUtf8(key, CACHE_FORMAT);
+        Digests.updateUtf8(key, Runtime.version().toString());
         fingerprint(key, mapping);
-        Digests.text(key, "hierarchy:" + hierarchy.size());
+        Digests.updateUtf8(key, "hierarchy:" + hierarchy.size());
         for (Path path : hierarchy) fingerprint(key, path);
-        Digests.text(key, "games:" + games.size());
+        Digests.updateUtf8(key, "games:" + games.size());
         for (Path path : games) fingerprint(key, path);
         for (var source : gameSources) {
-            Digests.text(key, source.outputName());
+            Digests.updateUtf8(key, source.outputName());
         }
-        return HexFormat.of().formatHex(key.digest());
+        return Digests.hex(key.digest());
     }
 
     private static String statSignature(final Path mapping, final List<Path> hierarchy, final List<Path> games) throws IOException {
         final MessageDigest digest = Digests.sha256();
-        Digests.text(digest, CACHE_FORMAT);
-        Digests.text(digest, Runtime.version().toString());
-        Digests.text(digest, mapping + "|" + fileStat(mapping));
-        Digests.text(digest, "h:" + hierarchy.size());
-        for (Path path : hierarchy) Digests.text(digest, path + "|" + fileStat(path));
-        Digests.text(digest, "g:" + games.size());
-        for (Path path : games) Digests.text(digest, path + "|" + fileStat(path));
-        return HexFormat.of().formatHex(digest.digest());
+        Digests.updateUtf8(digest, CACHE_FORMAT);
+        Digests.updateUtf8(digest, Runtime.version().toString());
+        Digests.updateUtf8(digest, mapping + "|" + fileStat(mapping));
+        Digests.updateUtf8(digest, "h:" + hierarchy.size());
+        for (Path path : hierarchy) Digests.updateUtf8(digest, path + "|" + fileStat(path));
+        Digests.updateUtf8(digest, "g:" + games.size());
+        for (Path path : games) Digests.updateUtf8(digest, path + "|" + fileStat(path));
+        return Digests.hex(digest.digest());
     }
 
     private static String fileStat(final Path path) throws IOException {
@@ -360,17 +360,17 @@ public final class ArchivePreparation {
              var out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
             input.transferTo(out);
         }
-        return HexFormat.of().formatHex(digest.digest());
+        return Digests.hex(digest.digest());
     }
 
     private static String hashText(final String value) {
         final MessageDigest digest = Digests.sha256();
-        Digests.text(digest, value);
-        return HexFormat.of().formatHex(digest.digest());
+        Digests.updateUtf8(digest, value);
+        return Digests.hex(digest.digest());
     }
 
     private static void fingerprint(final MessageDigest key, final Path path) throws IOException {
-        Digests.text(key, path.toString());
+        Digests.updateUtf8(key, path.toString());
         try (InputStream input = Files.newInputStream(path);
              var content = new DigestOutputStream(OutputStream.nullOutputStream(), Digests.sha256())) {
             input.transferTo(content);
@@ -407,29 +407,25 @@ public final class ArchivePreparation {
     }
 
     private static void writeProperties(final Path file, final Properties props) throws IOException {
-        final Path tmp = Files.createTempFile(file.getParent(), "index-", ".tmp");
-        try {
+        AtomicFileWriter.write(file, false, tmp -> {
             try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 props.store(writer, null);
             }
-            moveReplace(tmp, file);
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
+        });
     }
 
     private static void replaceDirectory(final Path source, final Path destination) throws IOException {
         Path backup = null;
         if (Files.exists(destination)) {
             backup = destination.resolveSibling(destination.getFileName() + ".old-" + System.nanoTime());
-            moveReplace(destination, backup);
+            AtomicFileWriter.moveReplace(destination, backup);
         }
         try {
-            moveReplace(source, destination);
+            AtomicFileWriter.moveReplace(source, destination);
         } catch (IOException failure) {
             if (backup != null && Files.exists(backup) && !Files.exists(destination)) {
                 try {
-                    moveReplace(backup, destination);
+                    AtomicFileWriter.moveReplace(backup, destination);
                 } catch (IOException restoreFailure) {
                     failure.addSuppressed(restoreFailure);
                 }
@@ -438,14 +434,6 @@ public final class ArchivePreparation {
         }
         if (backup != null) {
             deleteTree(backup);
-        }
-    }
-
-    private static void moveReplace(final Path source, final Path target) throws IOException {
-        try {
-            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException unsupported) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

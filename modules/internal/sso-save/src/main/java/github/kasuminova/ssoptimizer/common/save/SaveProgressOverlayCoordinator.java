@@ -3,8 +3,7 @@ package github.kasuminova.ssoptimizer.common.save;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
-import github.kasuminova.ssoptimizer.api.render.SaveOverlayFrames;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.bridge.opengl.SaveOverlayFrames;
 import github.kasuminova.ssoptimizer.common.render.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
@@ -209,7 +208,7 @@ public final class SaveProgressOverlayCoordinator {
         }
 
         final SaveOverlayFrames frames = RenderThreadMode.isEnabled()
-                ? ServiceRegistry.require(SaveOverlayFrames.class) : null;
+                ? SaveOverlayFrames.getInstance() : null;
         if (frames != null && !frames.isProducer()) {
             return;
         }
@@ -277,7 +276,7 @@ public final class SaveProgressOverlayCoordinator {
         if (!RenderThreadMode.isEnabled()) {
             return hasCurrentOpenGlContext();
         }
-        final SaveOverlayFrames frames = ServiceRegistry.require(SaveOverlayFrames.class);
+        final SaveOverlayFrames frames = SaveOverlayFrames.getInstance();
         if (!frames.isProducer()) {
             return false;
         }

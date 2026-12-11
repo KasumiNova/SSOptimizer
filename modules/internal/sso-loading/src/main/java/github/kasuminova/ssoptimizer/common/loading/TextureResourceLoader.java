@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading;
 import com.fs.graphics.TextureLoader;
 import com.fs.graphics.TextureManager;
 import com.fs.util.ResourceLoader;
-import github.kasuminova.ssoptimizer.api.font.FontResourceOverride;
+import github.kasuminova.ssoptimizer.common.font.FontResourceOverride;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
 

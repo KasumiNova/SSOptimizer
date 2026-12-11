@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading;
 
 import github.kasuminova.ssoptimizer.mixin.loading.TextureObjectAccessor;
+import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 

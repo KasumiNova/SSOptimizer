@@ -33,17 +33,6 @@ public final class RenderQueueImpl implements RenderQueue {
 
     private static final Logger LOGGER = Logger.getLogger(RenderQueueImpl.class);
 
-    /** 帧尾标记是有序映射写入通道发布 fence 的序列点。 */
-    public interface FrameEndMarkerHook {
-        GlCommand markerFor(long frameSequence);
-    }
-
-    private static volatile FrameEndMarkerHook frameEndMarkerHook;
-
-    public static void frameEndMarkerHook(final FrameEndMarkerHook hook) {
-        frameEndMarkerHook = hook;
-    }
-
     /** 首个非渲染线程的 swap 调用者认领主录制线程，aux 不得命中其录制缓存。 */
     private static volatile Thread mainThread = Thread.currentThread();
 
@@ -316,23 +305,13 @@ public final class RenderQueueImpl implements RenderQueue {
         long sequence = submitted.sequence();
         CompletableFuture<Void> completion = submitted.completionFuture();
         RenderFrame next = framePool.acquire();
-        final FrameEndMarkerHook markerHook = frameEndMarkerHook;
-        GlCommand marker = null;
         try {
-            if (markerHook != null) {
-                marker = markerHook.markerFor(sequence);
-                if (marker != null) {
-                    submitted.addUnlocked(marker);
-                    marker = null;
-                }
-            }
             RtTrace.frameBoundary();
             offerLocked(new FrameTask(submitted));
         } catch (RuntimeException | Error failure) {
-            // 有序映射写入按相邻帧号等待 GPU fence，提交失败时必须保留该帧号。
             next.assignSequence(sequence);
             currentFrame = next;
-            return new RejectedFrame(submitted, marker, failure);
+            return new RejectedFrame(submitted, failure);
         }
         lastSubmittedSequence = sequence;
         next.assignSequence(frameSequenceCounter++);
@@ -346,7 +325,6 @@ public final class RenderQueueImpl implements RenderQueue {
             return;
         }
         Throwable failure = rejected.failure();
-        discardCommand(rejected.unrecordedMarker(), failure);
         discardFrame(rejected.frame(), failure);
         if (failure instanceof RuntimeException exception) {
             throw exception;
@@ -354,7 +332,7 @@ public final class RenderQueueImpl implements RenderQueue {
         throw (Error) failure;
     }
 
-    private record RejectedFrame(RenderFrame frame, GlCommand unrecordedMarker, Throwable failure) {
+    private record RejectedFrame(RenderFrame frame, Throwable failure) {
     }
 
     public long lastSubmittedSequence() {

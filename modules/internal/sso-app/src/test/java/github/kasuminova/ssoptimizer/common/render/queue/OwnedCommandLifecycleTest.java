@@ -49,7 +49,7 @@ class OwnedCommandLifecycleTest {
 
     @Test
     void retainsTheTailUntilAProbedFenceAllowsContinuation() throws InterruptedException {
-        FrameFence fence = new FrameFenceImpl();
+        FrameFence fence = new FrameFence();
         TrackedCommand first = new TrackedCommand();
         TrackedCommand tail = new TrackedCommand();
         queue.submit(first);
@@ -70,7 +70,7 @@ class OwnedCommandLifecycleTest {
     @Test
     void shutdownDiscardsActiveTailSuspendedAndUnstartedFrames() throws Exception {
         TrackedCommand suspended = new TrackedCommand();
-        queue.submit(new WaitFenceCommand(new FrameFenceImpl()));
+        queue.submit(new WaitFenceCommand(new FrameFence()));
         queue.submit(suspended);
         queue.swapFrames();
         queue.swapFramesAndSync();

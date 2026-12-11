@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
-import github.kasuminova.ssoptimizer.api.AsmClassProcessor;
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.apache.log4j.Logger;
 

@@ -8,6 +8,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    implementation(project(":modules:common:sso-util"))
     implementation(project(":modules:internal:sso-remap"))
     implementation("com.google.code.gson:gson:2.13.1")
     testImplementation(platform("org.junit:junit-bom:5.13.0"))
@@ -22,6 +23,7 @@ val obf by sourceSets.creating {
 }
 
 dependencies {
+    add(obf.implementationConfigurationName, project(":modules:common:sso-util"))
     add(obf.implementationConfigurationName, "com.google.code.gson:gson:2.13.1")
 }
 

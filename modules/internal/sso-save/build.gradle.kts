@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation(project(":modules:internal:sso-core"))
+    implementation(project(":modules:internal:sso-render"))
     implementation("it.unimi.dsi:fastutil:8.5.18")
     implementation("org.jctools:jctools-core:4.0.5")
     implementation("com.github.luben:zstd-jni:1.5.7-3")
