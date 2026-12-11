@@ -177,4 +177,88 @@ class ArcStripRenderHelperTest {
         float[] uncached = ArcStripRenderHelper.directions(step, 36.0F);
         assertDirectionsBitwiseEqual(vanillaDirections(step, 36), uncached, "满缓存后的新键");
     }
+
+    @Test
+    void oversizedRadiusUsesAdaptiveSubdivisionBoundedByChordError() {
+        float radius = 3_000_000.0F;
+        float segmentLength = 8.0F;
+
+        float arcCount = ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, radius, segmentLength);
+        assertTrue(arcCount >= ArcStripRenderHelper.ADAPTIVE_SEGMENT_THRESHOLD
+                        && arcCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
+                "超大半径自适应段数必须在阈值与上限之间，实际=" + arcCount);
+        assertEquals(0, (int) arcCount % 4, "圆弧段数必须 4 对齐");
+        double arcSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * arcCount)));
+        assertTrue(arcSagitta <= 0.25 + 1e-3, "圆弧弦高误差必须不超过 0.25px，实际=" + arcSagitta);
+
+        int dash = 12;
+        float dashedCount = ArcStripRenderHelper.lineArcSegmentCount(
+                FULL_CIRCLE_SPAN, radius, segmentLength, dash, true);
+        assertTrue(dashedCount >= ArcStripRenderHelper.ADAPTIVE_SEGMENT_THRESHOLD
+                        && dashedCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
+                "超大半径虚线段数必须在阈值与上限之间，实际=" + dashedCount);
+        assertEquals(0, (int) dashedCount % dash, "虚线段数必须按 dashSegments 对齐");
+        double dashSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * dashedCount)));
+        assertTrue(dashSagitta <= 0.25 + 1e-3, "虚线圆弧弦高误差必须不超过 0.25px，实际=" + dashSagitta);
+
+        float extremeCount = ArcStripRenderHelper.lineArcSegmentCount(
+                FULL_CIRCLE_SPAN, 1_000_000_000.0F, 1.0F, dash, true);
+        assertTrue(extremeCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
+                "极端半径不得突破 MAX_ARC_SEGMENTS，实际=" + extremeCount);
+        assertEquals((ArcStripRenderHelper.MAX_ARC_SEGMENTS / dash) * dash, (int) extremeCount,
+                "触顶时必须向下对齐到不超过上限的最大 dashSegments 倍数");
+    }
+
+    @Test
+    void directionsAboveCacheThresholdComputesCorrectlyWithoutCaching() {
+        int largeCount = ArcStripRenderHelper.MAX_CACHED_SEGMENTS + 16;
+        float step = FULL_CIRCLE_SPAN / largeCount;
+        float[] dirs = ArcStripRenderHelper.directions(step, largeCount);
+        assertDirectionsBitwiseEqual(vanillaDirections(step, largeCount), dirs,
+                "超过缓存上限的大段数方向表");
+        assertEquals(0, ArcStripRenderHelper.cacheSize(),
+                "超过 MAX_CACHED_SEGMENTS 的方向表不得写入 ThreadLocal 缓存");
+    }
+
+    @Test
+    void invalidParametersReturnNegativeAndEmitZeroVertices() {
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(0.0F, 100.0F, 6.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(-1.0F, 100.0F, 6.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, 0.0F, 6.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, -10.0F, 6.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, 100.0F, 0.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, 100.0F, -2.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(Float.NaN, 100.0F, 6.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, Float.POSITIVE_INFINITY, 6.0F) < 0.0F);
+        assertTrue(ArcStripRenderHelper.lineArcSegmentCount(0.0F, 100.0F, 6.0F, 4, true) < 0.0F);
+        assertTrue(ArcStripRenderHelper.lineArcSegmentCount(FULL_CIRCLE_SPAN, 0.0F, 6.0F, 4, true) < 0.0F);
+        assertTrue(ArcStripRenderHelper.lineArcSegmentCount(FULL_CIRCLE_SPAN, -5.0F, 6.0F, 4, false) < 0.0F);
+        assertTrue(ArcStripRenderHelper.lineArcSegmentCount(FULL_CIRCLE_SPAN, 100.0F, 0.0F, 4, true) < 0.0F);
+        assertTrue(ArcStripRenderHelper.lineArcSegmentCount(FULL_CIRCLE_SPAN, Float.NaN, 6.0F, 4, false) < 0.0F);
+
+        assertEquals(0, ArcStripRenderHelper.directions(Float.NaN, 16.0F).length);
+        assertEquals(0, ArcStripRenderHelper.directions(0.1F, Float.POSITIVE_INFINITY).length);
+        assertEquals(0, ArcStripRenderHelper.directions(0.1F, Float.NaN).length);
+
+        Color solid = new Color(255, 255, 255, 255);
+        Color dash = new Color(0, 128, 255, 255);
+        for (float badCount : new float[]{0.0F, -1.0F, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            var outSolid = new EffectMeshSamples();
+            new ArcStripRenderHelper.Arc(GL11.GL_TRIANGLE_STRIP, badCount, 0.1F, 100.0F, 4.0F,
+                    solid, null, 1, 255, 255, 1.0F).emit(outSolid);
+            assertTrue(outSolid.primitives.isEmpty(), "非法段数 " + badCount + " 不得发出任何实线图元");
+
+            var outDash = new EffectMeshSamples();
+            new ArcStripRenderHelper.Arc(GL11.GL_LINES, badCount, 0.1F, 100.0F, 4.0F,
+                    solid, dash, 4, 255, 255, 1.0F).emit(outDash);
+            assertTrue(outDash.primitives.isEmpty(), "非法段数 " + badCount + " 不得发出任何虚线图元");
+        }
+
+        for (float badStep : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            var out = new EffectMeshSamples();
+            new ArcStripRenderHelper.Arc(GL11.GL_LINE_STRIP, 8.0F, badStep, 100.0F, 4.0F,
+                    solid, null, 1, 255, 255, 1.0F).emit(out);
+            assertTrue(out.primitives.isEmpty(), "非法步长 " + badStep + " 不得发出任何图元");
+        }
+    }
 }

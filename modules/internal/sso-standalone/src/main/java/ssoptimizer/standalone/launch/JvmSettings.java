@@ -36,7 +36,6 @@ final class JvmSettings {
                 -XX:+UnlockDiagnosticVMOptions
                 -XX:+PrintCommandLineFlags
                 -XX:+TieredCompilation
-                -XX:+DisableExplicitGC
                 -XX:+AlwaysPreTouch
                 -XX:+UseZGC
                 -XX:ReservedCodeCacheSize=256m

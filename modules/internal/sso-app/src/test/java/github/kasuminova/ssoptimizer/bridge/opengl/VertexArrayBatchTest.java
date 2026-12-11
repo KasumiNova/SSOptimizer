@@ -596,4 +596,94 @@ class VertexArrayBatchTest {
         assertEquals(GL11.GL_BLEND, batch.opArg(3, 0));
         assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(4));
     }
+
+    @Test
+    void shouldFlushIntermediateHonorsThresholdsAndOpenSegmentGuard() {
+        VertexArrayBatch vertexBatch = new VertexArrayBatch();
+        vertexBatch.startReplay();
+        vertexBatch.begin(GL11.GL_QUADS);
+        for (int i = 0; i < VertexArrayBatch.INTERMEDIATE_FLUSH_VERTICES; i++) {
+            vertexBatch.vertex2f(i, 0.0f);
+        }
+        assertFalse(vertexBatch.shouldFlushIntermediate(),
+                "开放图元段内即使顶点达到阈值也不得中途刷出");
+        vertexBatch.end();
+        assertTrue(vertexBatch.shouldFlushIntermediate(),
+                "图元段闭合且顶点达到阈值时应触发中途刷出");
+
+        VertexArrayBatch opBatch = new VertexArrayBatch();
+        opBatch.startReplay();
+        for (int i = 0; i < VertexArrayBatch.INTERMEDIATE_FLUSH_OPS; i++) {
+            opBatch.pushMatrix();
+        }
+        assertTrue(opBatch.shouldFlushIntermediate(),
+                "操作数达到阈值且无开放图元段时应触发中途刷出");
+        opBatch.begin(GL11.GL_TRIANGLES);
+        assertFalse(opBatch.shouldFlushIntermediate(),
+                "重新进入开放图元段后不得中途刷出");
+        opBatch.end();
+
+        VertexArrayBatch spriteBatch = new VertexArrayBatch();
+        spriteBatch.startReplay();
+        for (int i = 0; i < VertexArrayBatch.INTERMEDIATE_FLUSH_SPRITES; i++) {
+            spriteBatch.sprite(VertexStream.SPRITE_FLAG_BIND_TEXTURE, 1, 0xFFFFFFFF,
+                    GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    0.0f, 0.0f, 4.0f, 4.0f, 2.0f, 2.0f, 0.0f,
+                    0.0f, 0.0f, 1.0f, 1.0f);
+        }
+        assertTrue(spriteBatch.shouldFlushIntermediate(),
+                "Sprite 数达到阈值且无开放图元段时应触发中途刷出");
+    }
+
+    @Test
+    void shrinkHysteresisRetainsCapacityUnderLoadAndShrinksToTargetAfterQuietReplays() {
+        VertexArrayBatch batch = new VertexArrayBatch();
+        batch.startReplay();
+        emitDummyVertices(batch, VertexArrayBatch.MAX_RETAINED_VERTICES + 1);
+        int grownCapacity = batch.vertexCapacity();
+        assertTrue(grownCapacity > VertexArrayBatch.MAX_RETAINED_VERTICES,
+                "超大数据应触发扩容超过保留阈值");
+
+        for (int round = 0; round < 3; round++) {
+            batch.startReplay();
+            assertEquals(grownCapacity, batch.vertexCapacity(),
+                    "持续处于大顶点数批次时不得缩容，避免反复重建缓冲");
+            emitDummyVertices(batch, VertexArrayBatch.RETAINED_SHRINK_TARGET + 1);
+        }
+
+        // 先切回小批次：连续 SHRINK_HYSTERESIS_REPLAYS - 1 轮低用量（第 1 次 startReplay 消费前一轮大顶点数）
+        batch.startReplay();
+        assertEquals(grownCapacity, batch.vertexCapacity());
+        for (int i = 0; i < VertexArrayBatch.SHRINK_HYSTERESIS_REPLAYS - 1; i++) {
+            emitDummyVertices(batch, 4);
+            batch.startReplay();
+            assertEquals(grownCapacity, batch.vertexCapacity(),
+                    "未满连续低用量轮数前不得提前缩容 (i=" + i + ")");
+        }
+
+        // 中途再次出现大顶点数批次应清空低用量计数
+        emitDummyVertices(batch, VertexArrayBatch.RETAINED_SHRINK_TARGET + 1);
+        batch.startReplay();
+        assertEquals(grownCapacity, batch.vertexCapacity());
+
+        for (int i = 0; i < VertexArrayBatch.SHRINK_HYSTERESIS_REPLAYS - 1; i++) {
+            emitDummyVertices(batch, 4);
+            batch.startReplay();
+            assertEquals(grownCapacity, batch.vertexCapacity(),
+                    "大顶点数批次清空计数后应重新累计低用量轮数 (i=" + i + ")");
+        }
+
+        emitDummyVertices(batch, 4);
+        batch.startReplay();
+        assertEquals(VertexArrayBatch.RETAINED_SHRINK_TARGET, batch.vertexCapacity(),
+                "连续低用量达到缩容等待轮数后应缩回 RETAINED_SHRINK_TARGET 而非初始 1024");
+    }
+
+    private static void emitDummyVertices(VertexArrayBatch batch, int count) {
+        batch.begin(GL11.GL_QUADS);
+        for (int i = 0; i < count; i++) {
+            batch.vertex2f(i, 0.0f);
+        }
+        batch.end();
+    }
 }

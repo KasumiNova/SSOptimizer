@@ -6,6 +6,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -106,5 +113,124 @@ class BufferSnapshotPoolTest {
         ByteBuffer snapshot = pool.snapshot(ByteBuffer.allocateDirect(0));
         assertEquals(0, snapshot.remaining());
         pool.release(snapshot);
+    }
+
+    @Test
+    void perBucketCapDropsExcessBuffers() {
+        BufferSnapshotPoolImpl pool = new BufferSnapshotPoolImpl();
+        int bucket0Limit = BufferSnapshotPoolImpl.BUCKET_LIMITS[0];
+        List<ByteBuffer> borrowed = new ArrayList<>(bucket0Limit + 10);
+        for (int i = 0; i < bucket0Limit + 10; i++) {
+            borrowed.add(pool.borrow(BufferSnapshotPoolImpl.MIN_CAPACITY));
+        }
+        for (ByteBuffer buf : borrowed) {
+            pool.release(buf);
+        }
+        assertEquals(bucket0Limit, pool.pooledBufferCount(), "单桶超过上限的缓冲不得入池");
+        assertEquals((long) bucket0Limit * BufferSnapshotPoolImpl.MIN_CAPACITY, pool.pooledBytes(),
+                "池内总字节数必须与单桶保留数一致");
+        pool.release(null);
+        assertEquals(bucket0Limit, pool.pooledBufferCount());
+    }
+
+    @Test
+    void globalPooledBytesCapEnforcedAndDrainsBackToZero() {
+        BufferSnapshotPoolImpl pool = new BufferSnapshotPoolImpl();
+        int[] capacities = {
+                16 * 1024 * 1024,
+                8 * 1024 * 1024,
+                4 * 1024 * 1024,
+                2 * 1024 * 1024,
+                1 * 1024 * 1024
+        };
+        int[] counts = {1, 2, 4, 8, 16}; // 合计 80 MiB，高于 64 MiB 总上限
+
+        List<ByteBuffer> borrowed = new ArrayList<>();
+        for (int i = 0; i < capacities.length; i++) {
+            for (int c = 0; c < counts[i]; c++) {
+                borrowed.add(pool.borrow(capacities[i]));
+            }
+        }
+        for (ByteBuffer buf : borrowed) {
+            pool.release(buf);
+        }
+
+        assertEquals(BufferSnapshotPoolImpl.MAX_POOLED_BYTES, pool.pooledBytes(),
+                "跨桶归还超过总字节上限时必须截断在 MAX_POOLED_BYTES");
+        assertEquals(1 + 2 + 4 + 8, pool.pooledBufferCount(),
+                "前 4 档恰占满 64 MiB，后续 1 MiB 缓冲必须全部拒绝入池");
+
+        // 全部借回后计数与字节数必须精确归零
+        for (int i = 0; i < 4; i++) {
+            for (int c = 0; c < counts[i]; c++) {
+                ByteBuffer reused = pool.borrow(capacities[i]);
+                assertEquals(capacities[i], reused.capacity());
+            }
+        }
+        assertEquals(0, pool.pooledBufferCount(), "全部借回后缓冲数必须归零");
+        assertEquals(0L, pool.pooledBytes(), "全部借回后字节数必须归零");
+    }
+
+    @Test
+    void concurrentBorrowReleaseKeepsCountsAndBytesConsistent() throws Exception {
+        BufferSnapshotPoolImpl pool = new BufferSnapshotPoolImpl();
+        int[] sizes = {256, 1024, 4096, 16384, 65536, 262144, 1024 * 1024};
+        int threads = 4;
+        int rounds = 500;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<?>> futures = new ArrayList<>(threads);
+            for (int t = 0; t < threads; t++) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    ThreadLocalRandom rng = ThreadLocalRandom.current();
+                    List<ByteBuffer> held = new ArrayList<>(8);
+                    for (int r = 0; r < rounds; r++) {
+                        int sz = sizes[rng.nextInt(sizes.length)];
+                        held.add(pool.borrow(sz));
+                        if (held.size() >= 4) {
+                            pool.release(held.remove(rng.nextInt(held.size())));
+                        }
+                        long bytes = pool.pooledBytes();
+                        assertTrue(bytes >= 0L && bytes <= BufferSnapshotPoolImpl.MAX_POOLED_BYTES,
+                                "并发期间池内字节数越界: " + bytes);
+                    }
+                    for (ByteBuffer buf : held) {
+                        pool.release(buf);
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        // 排干每个测试过的桶，验证计数与字节数同步归零
+        int remaining = pool.pooledBufferCount();
+        long remainingBytes = pool.pooledBytes();
+        assertTrue(remaining >= 0);
+        assertTrue(remainingBytes >= 0L && remainingBytes <= BufferSnapshotPoolImpl.MAX_POOLED_BYTES);
+        long drainedBytes = 0L;
+        int drainedCount = 0;
+        for (int sz : sizes) {
+            int allocBefore = pool.totalAllocations();
+            while (true) {
+                ByteBuffer buf = pool.borrow(sz);
+                if (pool.totalAllocations() > allocBefore) {
+                    break;
+                }
+                drainedCount++;
+                drainedBytes += buf.capacity();
+            }
+        }
+        assertEquals(remaining, drainedCount, "实际排干缓冲数必须与 pooledBufferCount() 严格一致");
+        assertEquals(remainingBytes, drainedBytes, "实际排干总字节数必须与 pooledBytes() 严格一致");
+        assertEquals(0, pool.pooledBufferCount());
+        assertEquals(0L, pool.pooledBytes());
     }
 }

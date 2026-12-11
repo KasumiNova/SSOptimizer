@@ -75,6 +75,10 @@ final class VertexBatchCommand implements MergedBatchCommand {
             if (runTail) {
                 VERTEX_ARRAYS.finishReplay();
                 VERTEX_ARRAYS.executeGl();
+            } else if (VERTEX_ARRAYS.shouldFlushIntermediate()) {
+                VERTEX_ARRAYS.finishReplay();
+                VERTEX_ARRAYS.executeGl();
+                VERTEX_ARRAYS.startReplay();
             }
         } finally {
             if (owned == null) {

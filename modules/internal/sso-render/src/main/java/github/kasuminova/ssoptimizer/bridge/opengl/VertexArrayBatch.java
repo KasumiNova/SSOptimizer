@@ -10,7 +10,12 @@ import java.util.Arrays;
 /** 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。 */
 final class VertexArrayBatch implements VertexSink {
     private static final int INITIAL_VERTEX_CAPACITY = 1024;
-    private static final int MAX_RETAINED_VERTICES = 1 << 20;
+    static final int MAX_RETAINED_VERTICES = 1 << 20;
+    static final int INTERMEDIATE_FLUSH_VERTICES = 65536;
+    static final int INTERMEDIATE_FLUSH_OPS = 16384;
+    static final int INTERMEDIATE_FLUSH_SPRITES = 8192;
+    static final int RETAINED_SHRINK_TARGET = 65536;
+    static final int SHRINK_HYSTERESIS_REPLAYS = 16;
 
     private static final boolean OP_PROBE = "command".equals(System.getProperty(
             github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl.GL_ERROR_PROBE_PROPERTY, "off"));
@@ -66,6 +71,8 @@ final class VertexArrayBatch implements VertexSink {
     private final ModernSpriteBackend spriteBackend = new ModernSpriteBackend();
 
     private int vertexCount;
+    private int lastBatchVertices;
+    private int lowUsageReplays;
 
     private int drawStamp;
     private int[]     capIds            = new int[8];
@@ -118,8 +125,17 @@ final class VertexArrayBatch implements VertexSink {
 
     @Override
     public void startReplay() {
+        final int prevVertices = Math.max(lastBatchVertices, vertexCount);
+        lastBatchVertices = 0;
         if (vertexCapacity() > MAX_RETAINED_VERTICES) {
-            allocateBuffers(INITIAL_VERTEX_CAPACITY);
+            if (prevVertices > RETAINED_SHRINK_TARGET) {
+                lowUsageReplays = 0;
+            } else if (++lowUsageReplays >= SHRINK_HYSTERESIS_REPLAYS) {
+                allocateBuffers(RETAINED_SHRINK_TARGET);
+                lowUsageReplays = 0;
+            }
+        } else {
+            lowUsageReplays = 0;
         }
         // 跨批次复用前必须恢复完整 limit，绝对 put 也受 limit 约束。
         posBuf.clear();
@@ -646,8 +662,15 @@ final class VertexArrayBatch implements VertexSink {
         to.clear();
     }
 
-    private int vertexCapacity() {
+    int vertexCapacity() {
         return posBytes.capacity() / 12;
+    }
+
+    boolean shouldFlushIntermediate() {
+        return openMode == -1
+                && (vertexCount >= INTERMEDIATE_FLUSH_VERTICES
+                || opCount >= INTERMEDIATE_FLUSH_OPS
+                || spriteCount >= INTERMEDIATE_FLUSH_SPRITES);
     }
 
     /**
@@ -696,6 +719,8 @@ final class VertexArrayBatch implements VertexSink {
     void executeGl() {
         if (opCount == 0) {
             syncCurrentValues();
+            lastBatchVertices = vertexCount;
+            vertexCount = 0;
             return;
         }
         if (vertexCount > 0) {
@@ -710,6 +735,7 @@ final class VertexArrayBatch implements VertexSink {
         boolean texOn = false;
         boolean colorOn = false;
         boolean normOn = false;
+        boolean completed = false;
 
         try {
             for (int i = 0; i < opCount; i++) {
@@ -912,21 +938,28 @@ final class VertexArrayBatch implements VertexSink {
                 }
             }
             spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.END_OF_BATCH);
+            completed = true;
         } finally {
-            spriteBackend.endSpriteSession(execState);
-            disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
-            if (arrayBufferUnboundForClient) {
-                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
-            }
-            if (spriteBackend.hasPendingMatrixState()) {
-                spriteBackend.syncMatrixStackToGl();
+            try {
+                spriteBackend.endSpriteSession(execState);
+                disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
+                if (arrayBufferUnboundForClient) {
+                    org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
+                }
+                if (spriteBackend.hasPendingMatrixState()) {
+                    spriteBackend.syncMatrixStackToGl();
+                }
+                if (completed) {
+                    syncCurrentValues();
+                }
+            } finally {
+                lastBatchVertices = vertexCount;
+                opCount = 0;
+                spriteCount = 0;
+                segmentCount = 0;
+                vertexCount = 0;
             }
         }
-        syncCurrentValues();
-        opCount = 0;
-        spriteCount = 0;
-        segmentCount = 0;
-        vertexCount = 0;
     }
 
     private static void disableClientArrays(final boolean texOn, final boolean colorOn,

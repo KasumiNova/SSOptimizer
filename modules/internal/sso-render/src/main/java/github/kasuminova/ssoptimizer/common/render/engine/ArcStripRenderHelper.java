@@ -11,7 +11,11 @@ import java.awt.Color;
 
 public final class ArcStripRenderHelper {
     static final int MAX_ENTRIES = 1024;
+    static final int ADAPTIVE_SEGMENT_THRESHOLD = 4096;
+    static final int MAX_ARC_SEGMENTS = 32768;
+    static final int MAX_CACHED_SEGMENTS = 4096;
 
+    private static final double MAX_CHORD_ERROR_PX = 0.25;
     private static final float[] EMPTY = new float[0];
     private static final ThreadLocal<Long2ObjectOpenHashMap<float[]>> DIRECTION_CACHE =
             ThreadLocal.withInitial(Long2ObjectOpenHashMap::new);
@@ -112,6 +116,9 @@ public final class ArcStripRenderHelper {
 
         @Override
         public void emit(EffectVertices out) {
+            if (!Float.isFinite(count) || count <= 0.0F || !Float.isFinite(step)) {
+                return;
+            }
             float[] directions = directions(step, count);
             float mid = radius - width / 2.0F;
             float inner = radius - width;
@@ -158,24 +165,62 @@ public final class ArcStripRenderHelper {
     }
 
     static float arcSegmentCount(float span, float radius, float segmentLength) {
-        float count = (float) Math.ceil(span * radius / segmentLength);
-        if ((int) count % 4 != 0) {
-            count = (int) count / 4 * 4 + 4;
+        if (!Float.isFinite(span) || !Float.isFinite(radius)
+                || !Float.isFinite(segmentLength)
+                || span <= 0.0F || radius <= 0.0F || segmentLength <= 0.0F) {
+            return -1.0F;
         }
-        return count;
+        double raw = Math.ceil((double) span * (double) radius / (double) segmentLength);
+        if (raw <= ADAPTIVE_SEGMENT_THRESHOLD) {
+            float count = (float) Math.ceil(span * radius / segmentLength);
+            if ((int) count % 4 != 0) {
+                count = (int) count / 4 * 4 + 4;
+            }
+            return count;
+        }
+        return adaptiveSegmentCount(span, radius, raw, 4);
     }
 
     static float lineArcSegmentCount(
             float span, float radius, float segmentLength, int dashSegments, boolean dashed) {
-        float count = (float) Math.ceil(span * radius / segmentLength);
-        if (dashed) {
-            if ((int) count % dashSegments != 0) {
-                count = (int) count / dashSegments * dashSegments + dashSegments;
-            }
-        } else if ((int) count % 4 != 0) {
-            count = (int) count / 4 * 4 + 4;
+        if (!Float.isFinite(span) || !Float.isFinite(radius)
+                || !Float.isFinite(segmentLength)
+                || span <= 0.0F || radius <= 0.0F || segmentLength <= 0.0F) {
+            return -1.0F;
         }
-        return count;
+        int align = dashed ? normalizeDashSegments(dashSegments) : 4;
+        double raw = Math.ceil((double) span * (double) radius / (double) segmentLength);
+        if (raw <= ADAPTIVE_SEGMENT_THRESHOLD) {
+            float count = (float) Math.ceil(span * radius / segmentLength);
+            if ((int) count % align != 0) {
+                count = (int) count / align * align + align;
+            }
+            return count;
+        }
+        return adaptiveSegmentCount(span, radius, raw, align);
+    }
+
+    private static float adaptiveSegmentCount(float span, float radius, double raw, int align) {
+        double sagittaLimit = Math.ceil(
+                (double) span * Math.sqrt((double) radius / (8.0 * MAX_CHORD_ERROR_PX)));
+        int target = (int) Math.min(raw, Math.min(
+                (double) MAX_ARC_SEGMENTS,
+                Math.max((double) ADAPTIVE_SEGMENT_THRESHOLD, sagittaLimit)));
+        return (float) alignToCap(target, align);
+    }
+
+    private static int alignToCap(int target, int align) {
+        if (align <= 1 || target % align == 0) {
+            return Math.min(target, MAX_ARC_SEGMENTS);
+        }
+        int up = (target / align + 1) * align;
+        if (up > 0 && up <= MAX_ARC_SEGMENTS) {
+            return up;
+        }
+        if (align <= MAX_ARC_SEGMENTS) {
+            return Math.max(align, (MAX_ARC_SEGMENTS / align) * align);
+        }
+        return MAX_ARC_SEGMENTS;
     }
 
     static int normalizeDashSegments(int dashSegments) {
@@ -183,9 +228,12 @@ public final class ArcStripRenderHelper {
     }
 
     static float[] directions(float step, float count) {
-        int n = (int) count;
-        if (n < 0) {
+        if (!Float.isFinite(step) || !Float.isFinite(count) || count < 0.0F) {
             return EMPTY;
+        }
+        int n = (int) count;
+        if (n > MAX_CACHED_SEGMENTS) {
+            return computeDirections(step, n);
         }
         long key = (long) Float.floatToRawIntBits(step) << 32 | n & 0xFFFFFFFFL;
         var cache = DIRECTION_CACHE.get();
@@ -193,14 +241,19 @@ public final class ArcStripRenderHelper {
         if (entry != null) {
             return entry;
         }
-        entry = new float[(n + 1) * 2];
+        entry = computeDirections(step, n);
+        if (cache.size() < MAX_ENTRIES) {
+            cache.put(key, entry);
+        }
+        return entry;
+    }
+
+    private static float[] computeDirections(float step, int n) {
+        float[] entry = new float[(n + 1) * 2];
         for (int i = 0; i <= n; i++) {
             float angle = step * i;
             entry[i * 2] = (float) Math.cos(angle);
             entry[i * 2 + 1] = (float) Math.sin(angle);
-        }
-        if (cache.size() < MAX_ENTRIES) {
-            cache.put(key, entry);
         }
         return entry;
     }
