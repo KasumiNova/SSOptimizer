@@ -156,6 +156,8 @@ public final class GameClassNames {
     public static final String LAYERED_RENDERER_DOTTED             = "com.fs.graphics.LayeredRenderer";
     public static final String OBJECT_REPOSITORY_DOTTED            = "com.fs.util.container.repo.ObjectRepository";
     public static final String SHIP_ENGINE_CONTROLLER_DOTTED       = "com.fs.starfarer.combat.entities.ship.ShipEngineController";
+    public static final String RULE_EXPRESSION                     = "com/fs/starfarer/campaign/rules/RuleExpression";
+    public static final String RULE_EXPRESSION_DOTTED              = "com.fs.starfarer.campaign.rules.RuleExpression";
 
     private GameClassNames() {
     }
