@@ -6,6 +6,7 @@
   "mixins": [
     "loading.JaninoJavaSourceClassLoaderMixin",
     "loading.LoadingUtilsMixin",
+    "loading.OggDecoderMixin",
     "loading.ParallelImagePreloaderMixin",
     "loading.ResourceLoaderMixin",
     "loading.ResourceLoaderOpenStreamFallbackMixin",

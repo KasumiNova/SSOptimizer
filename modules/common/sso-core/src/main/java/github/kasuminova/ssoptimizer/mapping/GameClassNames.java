@@ -80,6 +80,10 @@ public final class GameClassNames {
     public static final String SOUND_DOTTED                        = "sound.Sound";
     public static final String SOUND_MANAGER                       = "sound/SoundManager";
     public static final String SOUND_MANAGER_DOTTED                = "sound.SoundManager";
+    public static final String OGG_DECODER                         = "sound/OggDecoder";
+    public static final String OGG_DECODER_DOTTED                  = "sound.OggDecoder";
+    public static final String OGG_DATA                            = "sound/OggData";
+    public static final String OGG_DATA_DOTTED                     = "sound.OggData";
     public static final String RENDER_STATE_UTILS                  = "com/fs/graphics/util/RenderStateUtils";
     public static final String RENDER_STATE_UTILS_DOTTED           = "com.fs.graphics.util.RenderStateUtils";
     public static final String LOADING_UTILS                       = "com/fs/starfarer/loading/LoadingUtils";

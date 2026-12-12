@@ -133,8 +133,31 @@ public final class GameMixinSignatures {
         public static final String LOAD_OBJECT_FAMILY = "loadObjectFamily(Ljava/lang/String;)Lsound/Audio;";
         public static final String LOAD_O00000_FAMILY = "loadO00000Family(Ljava/lang/String;)Lsound/Audio;";
         public static final String LOAD_O_ACCENT_FAMILY = "loadOAccentFamily(Ljava/lang/String;)Lsound/Audio;";
+        public static final String LOAD_OBJECT_FAMILY_FROM_STREAM =
+                "loadObjectFamilyFromStream(Ljava/lang/String;Ljava/io/InputStream;)Lsound/Audio;";
+        public static final String LOAD_O00000_FAMILY_FROM_STREAM =
+                "loadO00000FamilyFromStream(Ljava/lang/String;Ljava/io/InputStream;)Lsound/Audio;";
+        public static final String LOAD_O_ACCENT_FAMILY_FROM_STREAM =
+                "loadOAccentFamilyFromStream(Ljava/lang/String;Ljava/io/InputStream;)Lsound/Audio;";
 
         private SoundManager() {
+        }
+    }
+
+    public static final class OggDecoder {
+        public static final String TARGET_CLASS = "sound.OggDecoder";
+        public static final String DECODE = "decode(Ljava/io/InputStream;)Lsound/OggData;";
+
+        private OggDecoder() {
+        }
+    }
+
+    public static final class ResourceLoaderState {
+        public static final String TARGET_CLASS = "com.fs.starfarer.loading.ResourceLoaderState";
+        public static final String IMPACT_SOUND_PLAYER_LOAD_SOUND_SETS_TARGET =
+                "Lcom/fs/starfarer/combat/entities/ship/ImpactSoundPlayer;loadSoundSets()V";
+
+        private ResourceLoaderState() {
         }
     }
 
