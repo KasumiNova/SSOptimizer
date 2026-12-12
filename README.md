@@ -1,4 +1,7 @@
-# SSOptimizer
+<div align="center">
+  <img src="docs/assets/logo.png" alt="SSOptimizer Logo" width="128" height="128" />
+  <h1>SSOptimizer</h1>
+</div>
 
 SSOptimizer 是面向 Starsector 0.98a-RC8 的独立启动器与性能优化项目。项目基于 Java 25、RetroFuturaBootstrap（LaunchWrapper）以及 Mixin / ASM 在运行期改写游戏引擎与资源加载链路，并结合 C++20 原生库处理图形合批、图像解码、纹理压缩、字体光栅化与系统输入法。
 
