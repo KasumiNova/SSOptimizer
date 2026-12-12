@@ -23,6 +23,7 @@ import com.fs.starfarer.loading.specs.IndustrySpec;
 import com.fs.starfarer.loading.specs.SimulationFleetData;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
@@ -139,6 +140,7 @@ public abstract class SpecStoreMixin {
     public static void loadStarmap(ResourceLoaderState state) throws IOException, JSONException {
         if (!SpecLoadScheduler.isEnabled()) {
             ssoptimizer$loadStarmapVanilla(state);
+            DeferredScriptLoadCoordinator.markPluginRegistryReady();
             return;
         }
 
@@ -189,6 +191,7 @@ public abstract class SpecStoreMixin {
                 .task("procgen", () -> SpecStore.loadProcgenData(state),
                         "weaponData", "wings", "commodities", "specialItems", "customEntities", "marketConditions")
                 .join();
+        DeferredScriptLoadCoordinator.markPluginRegistryReady();
     }
 
     @Overwrite(remap = false)

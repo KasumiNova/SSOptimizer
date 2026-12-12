@@ -12,6 +12,7 @@
     "loading.ResourceLoaderOpenStreamFallbackMixin",
     "loading.ResourceLoaderStateMixin",
     "loading.RuleExpressionMixin",
+    "loading.ScriptStoreDeferredLoadingMixin",
     "loading.ShipWeaponAtlasMixin",
     "loading.SoundManagerMixin",
     "loading.SoundMonoPrintMixin",

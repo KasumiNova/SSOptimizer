@@ -260,6 +260,15 @@ public final class SsoConfigSchema {
             true
     ).asAdvanced();
 
+    public static final ConfigOption LOADING_DEFERRED_SCRIPT_LOADING = ConfigOption.boolOption(
+            "loading.deferredScriptLoading",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "脚本分级延迟预热",
+            "启动期优先加载全局插件与模组入口类，其余普通脚本转为后台低优先级预热，缩短启动等待时间。",
+            true
+    ).asAdvanced();
+
     public static final ConfigOption LOADING_PARALLEL_SOUND = ConfigOption.boolOption(
             "loading.parallelSound",
             ConfigCategory.LOADING,
@@ -476,6 +485,7 @@ public final class SsoConfigSchema {
             LOADING_LAZY_TEXTURE,
             LOADING_TEX_CONVERSION_CACHE,
             LOADING_SCRIPT_CACHE,
+            LOADING_DEFERRED_SCRIPT_LOADING,
             LOADING_PARALLEL_SOUND,
             LOADING_SPEC_PREFETCH_MB,
             FONT_TTF_ENABLE,

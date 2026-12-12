@@ -15,6 +15,7 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
     );
 
     private static final String OGG_DECODER_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.OggDecoderMixin";
+    private static final String SCRIPT_STORE_DEFERRED_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.ScriptStoreDeferredLoadingMixin";
 
     public LoadingMixinConfigPlugin() {
         super(BRIDGE_ONLY_MIXINS, DIRECT_ONLY_MIXINS);
@@ -25,6 +26,11 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
         if (OGG_DECODER_MIXIN.equals(mixinClassName)
                 && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)) {
             logger.debug("[SSOptimizer] loading.parallelSound 已关闭，禁用原生 OGG 解码 Mixin: " + mixinClassName);
+            return false;
+        }
+        if (SCRIPT_STORE_DEFERRED_MIXIN.equals(mixinClassName)
+                && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING)) {
+            logger.debug("[SSOptimizer] loading.deferredScriptLoading 已关闭，禁用脚本分级延迟加载 Mixin: " + mixinClassName);
             return false;
         }
         return true;
