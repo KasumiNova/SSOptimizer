@@ -20,7 +20,7 @@ JAVA_TOOL_OPTIONS="-Dssoptimizer.debug.enabled=true" bash tools/smoke_test_game_
 鉴权 token 写在 `<gameDir>/ssoptimizer-debug-output/debug-token`（0600），请求头携带：
 
 ```bash
-TOKEN=$(cat /mnt/store/Games/Starsector098-linux/ssoptimizer-debug-output/debug-token)
+TOKEN=$(cat <gameDir>/ssoptimizer-debug-output/debug-token)
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"ping","id":1}' http://127.0.0.1:8471/rpc
 ```

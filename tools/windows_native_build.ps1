@@ -66,11 +66,6 @@ function Resolve-GameDir([string]$ConfiguredGameDir) {
         return (Resolve-Path $ConfiguredGameDir).Path
     }
 
-    $defaultGameDir = 'C:\Data\Games\Starsector098'
-    if (Test-Path $defaultGameDir) {
-        return $defaultGameDir
-    }
-
     throw 'Missing Starsector game directory. Pass -GameDir or set SSOPTIMIZER_GAME_DIR.'
 }
 

@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """GL bridge 全量镜像生成器。
 
-用法：python3 tools/gen_gl_bridge.py [lwjgl.jar 路径]
-默认 jar：/mnt/store/Games/Starsector098-linux/lwjgl.jar
+用法：python3 tools/gen_gl_bridge.py <lwjgl.jar 路径>
+（未传参数时将尝试读取环境变量 SSOPTIMIZER_GAME_DIR 下的 lwjgl.jar）
 
 使用 javap 读取 lwjgl.jar 中 OpenGL 类的签名，生成 bridge/opengl 下的镜像源码。
 手写类继承生成的 <Name>Gen.java，并可声明同签名的静态方法。其余类生成 final 入口。
 重新生成时删除当前 jar 已不包含的生成文件。
 """
 
+import os
 import re
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-DEFAULT_JAR = '/mnt/store/Games/Starsector098-linux/lwjgl.jar'
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BRIDGE_DIR = (PROJECT_ROOT / 'modules/features/sso-render/src/generated/java/'
               'github/kasuminova/ssoptimizer/bridge/opengl')
@@ -367,7 +367,15 @@ def render_class(name, methods_with_category, handwritten):
 
 
 def main():
-    jar = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_JAR
+    if len(sys.argv) > 1:
+        jar = sys.argv[1]
+    else:
+        game_dir = os.environ.get('SSOPTIMIZER_GAME_DIR', '').strip()
+        if not game_dir:
+            raise SystemExit('请传入 lwjgl.jar 路径，或设置环境变量 SSOPTIMIZER_GAME_DIR')
+        direct = Path(game_dir) / 'lwjgl.jar'
+        core = Path(game_dir) / 'starsector-core' / 'lwjgl.jar'
+        jar = str(direct if direct.is_file() else core)
     if not Path(jar).is_file():
         raise SystemExit(f'lwjgl.jar 不存在: {jar}')
 

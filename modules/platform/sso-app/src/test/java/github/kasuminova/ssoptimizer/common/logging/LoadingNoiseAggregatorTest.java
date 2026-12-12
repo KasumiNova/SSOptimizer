@@ -27,7 +27,7 @@ class LoadingNoiseAggregatorTest {
         assertSuppressed(aggregator, "Loaded spec with id [hmdf]");
         assertSuppressed(aggregator, "Loading sound [sounds/weapons/fighters/uaf_missile_fire_2.ogg]");
         assertSuppressed(aggregator, "Loading hullmod [敏捷护盾] (source: [null/data/hullmods/hull_mods.csv])");
-        assertSuppressed(aggregator, "Loading CSV data from [DIRECTORY: /mnt/store/Games/Starsector098-linux/./mods/X]");
+        assertSuppressed(aggregator, "Loading CSV data from [DIRECTORY: /path/to/starsector/./mods/X]");
         assertSuppressed(aggregator, "Loading projectile [data/weapons/proj/LTHS_Abyss_SHOT.proj]");
         assertSuppressed(aggregator, "Loading ship system projectile [data/shipsystems/proj/FM_FighterFlare.proj]");
         assertSuppressed(aggregator, "Loading wing [LTHS_CANOE] from wing_data.csv");

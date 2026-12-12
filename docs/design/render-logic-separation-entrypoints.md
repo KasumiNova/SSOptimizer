@@ -1,8 +1,7 @@
 # 渲染/逻辑线程分离：首轮切入点方案（第二轮调查）
 
 前置文档：`render-logic-separation-feasibility.md`（首轮可行性结论：直接双线程不可行，
-硬阻塞 5 项）。本文档在参考项目 **starsector-render（Fast Rendering, FR v0.8.4，
-`/home/hikari_nova/IdeaProjects/starsector-render`）** 调研基础上给出首轮可落地方案。
+硬阻塞 5 项）。本文档在参考项目 **starsector-render（Fast Rendering, FR v0.8.4）** 调研基础上给出首轮可落地方案。
 
 ## 关键认知修正：FR 不是「双线程并行」，而是「GL 执行迁移」
 

@@ -1,7 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 
-GAME_DIR="${1:-/mnt/store/Games/Starsector098-linux}"
+GAME_DIR="${1:-${SSOPTIMIZER_GAME_DIR:-}}"
+if [[ -z "$GAME_DIR" ]]; then
+    echo "用法: $0 <Starsector 游戏目录> [超时秒数=15] [模式=game|automation]" >&2
+    echo "也可通过环境变量 SSOPTIMIZER_GAME_DIR 指定游戏目录。" >&2
+    exit 2
+fi
 TIMEOUT_SEC="${2:-15}"
 # launcher 模式无法自动完成启动，默认通过 autostart 进入游戏。
 MODE="${3:-game}"

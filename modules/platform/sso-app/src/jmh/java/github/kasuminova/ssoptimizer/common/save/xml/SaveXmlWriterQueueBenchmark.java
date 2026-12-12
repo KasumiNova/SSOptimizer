@@ -43,7 +43,6 @@ import java.util.concurrent.TimeUnit;
 public class SaveXmlWriterQueueBenchmark {
     private static final String SAVE_CORPUS_DIR_PROPERTY = "ssoptimizer.saveCorpusDir";
     private static final String XML_MAX_ELEMENT_DEPTH_PROPERTY = "jdk.xml.maxElementDepth";
-    private static final Path DEFAULT_SAVE_CORPUS_DIR = Path.of("/mnt/windows_data/Games/Starsector098-linux/saves");
     private static final int MAX_INITIAL_OUTPUT_BUFFER = 8 * 1024 * 1024;
     private static final int MIN_INITIAL_OUTPUT_BUFFER = 64 * 1024;
 
@@ -249,10 +248,6 @@ public class SaveXmlWriterQueueBenchmark {
                 return overridePath;
             }
             throw new IllegalStateException("save 语料目录不存在: " + overridePath);
-        }
-
-        if (Files.isDirectory(DEFAULT_SAVE_CORPUS_DIR)) {
-            return DEFAULT_SAVE_CORPUS_DIR;
         }
 
         throw new IllegalStateException(

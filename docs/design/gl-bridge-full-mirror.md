@@ -97,7 +97,7 @@ Pbuffer Sync WindowsDisplay WindowsKeycodes XRandR`）= **204 类**。
 ## 验证
 
 1. `./gradlew build -x deployMod`：全量编译 + 单测（含新增覆盖率测试）。
-2. 冒烟：`./tools/smoke_test_game_launch.sh /mnt/store/Games/Starsector098-linux
+2. 冒烟：`./tools/smoke_test_game_launch.sh /path/to/starsector
    300 game`，日志中「GL 调用未镜像」WARN 应清零（field 访问类除外）。
 3. 生成器可重复性：重新运行生成器产出与仓库内提交物 diff 为空。
 
@@ -106,7 +106,7 @@ Pbuffer Sync WindowsDisplay WindowsKeycodes XRandR`）= **204 类**。
 LWJGL 版本升级（游戏换 jar）时：
 
 ```bash
-python3 tools/gen_gl_bridge.py /mnt/store/Games/Starsector098-linux/lwjgl.jar
+python3 tools/gen_gl_bridge.py /path/to/starsector/lwjgl.jar
 ```
 
 生成器幂等覆写 `modules/internal/sso-render/src/main/java/github/kasuminova/
