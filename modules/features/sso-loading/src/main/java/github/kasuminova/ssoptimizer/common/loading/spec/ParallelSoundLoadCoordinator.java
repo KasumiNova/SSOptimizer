@@ -44,9 +44,20 @@ public final class ParallelSoundLoadCoordinator {
 
     private static volatile Semaphore   loadGate;
     private static volatile long        completedBytes;
+    private static volatile boolean     preloadReleased;
     private static volatile BytesLoader bytesLoader = DEFAULT_BYTES_LOADER;
 
     private ParallelSoundLoadCoordinator() {
+    }
+
+    /** 启动加载完成后释放音频预载字节缓存与发现表，后续按需音频直接走原版路径加载。 */
+    public static void releasePreloadCache() {
+        synchronized (MEMORY_CACHE_LOCK) {
+            preloadReleased = true;
+            COMPLETED_BYTES.clear();
+            completedBytes = 0L;
+        }
+        DISCOVERED_FILES.clear();
     }
 
     public static Object loadObjectFamily(final Object manager,
@@ -69,6 +80,7 @@ public final class ParallelSoundLoadCoordinator {
         INFLIGHT_LOADS.clear();
         DISCOVERED_FILES.clear();
         synchronized (MEMORY_CACHE_LOCK) {
+            preloadReleased = false;
             COMPLETED_BYTES.clear();
             completedBytes = 0L;
         }
@@ -78,6 +90,16 @@ public final class ParallelSoundLoadCoordinator {
 
     static int inflightLoadCountForTests() {
         return INFLIGHT_LOADS.size();
+    }
+
+    static long completedBytesForTests() {
+        synchronized (MEMORY_CACHE_LOCK) {
+            return completedBytes;
+        }
+    }
+
+    static int discoveredFileCountForTests() {
+        return DISCOVERED_FILES.size();
     }
 
     static void installBytesLoaderForTests(final BytesLoader loader) {
@@ -94,6 +116,7 @@ public final class ParallelSoundLoadCoordinator {
                                final String resourcePath,
                                final SoundFamily family) {
         if (manager == null || resourcePath == null || resourcePath.isBlank()
+                || preloadReleased
                 || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)) {
             return null;
         }
@@ -122,7 +145,7 @@ public final class ParallelSoundLoadCoordinator {
     }
 
     private static ByteLoadResult awaitOrLoadBytes(final String resourcePath) {
-        final byte[] completed = lookupCompletedBytes(resourcePath);
+        final byte[] completed = takeCompletedBytes(resourcePath);
         if (completed != null) {
             return new ByteLoadResult(completed, null);
         }
@@ -130,18 +153,17 @@ public final class ParallelSoundLoadCoordinator {
         final CompletableFuture<byte[]> future = INFLIGHT_LOADS.computeIfAbsent(resourcePath,
                 ignored -> CompletableFuture.supplyAsync(() -> {
                     try {
-                        final byte[] loaded = loadBytesGated(resourcePath);
-                        if (loaded != null) {
-                            rememberCompletedBytes(resourcePath, loaded);
-                        }
-                        return loaded;
+                        return loadBytesGated(resourcePath);
                     } catch (IOException e) {
                         throw new CompletionException(e);
                     }
                 }, VtWorkers::submit));
 
         try {
-            return new ByteLoadResult(future.join(), null);
+            final byte[] loaded = future.join();
+            // 若命中预热任务，预热线程在 complete 前已写入 COMPLETED_BYTES，这里立即消费移除避免重复滞留。
+            takeCompletedBytes(resourcePath);
+            return new ByteLoadResult(loaded, null);
         } catch (CompletionException e) {
             final Throwable cause = e.getCause() != null ? e.getCause() : e;
             return new ByteLoadResult(null, cause);
@@ -151,7 +173,8 @@ public final class ParallelSoundLoadCoordinator {
     }
 
     private static void ensurePrewarmStarted() {
-        if (!SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)
+        if (preloadReleased
+                || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)
                 || !PREWARM_STARTED.compareAndSet(false, true)) {
             return;
         }
@@ -159,34 +182,50 @@ public final class ParallelSoundLoadCoordinator {
         final Path modsDir = modsDirectory();
         final Path gameRoot = gameRootDirectory(modsDir);
         final List<String> resources = discoverSoundResources(gameRoot, modsDir);
+        if (preloadReleased) {
+            DISCOVERED_FILES.clear();
+            return;
+        }
         if (resources.isEmpty()) {
             return;
         }
 
         for (String resource : resources) {
-            INFLIGHT_LOADS.computeIfAbsent(resource,
-                    ignored -> {
-                        final CompletableFuture<byte[]> future = CompletableFuture.supplyAsync(() -> {
-                            try {
-                                final byte[] loaded = loadBytesGated(resource);
-                                if (loaded != null) {
-                                    rememberCompletedBytes(resource, loaded);
-                                }
-                                return loaded;
-                            } catch (IOException e) {
-                                LOGGER.warn("[SSOptimizer] Sound preload failed for " + resource + ": "
-                                        + e.getMessage(), e);
-                                return null;
-                            }
-                        }, VtWorkers::submit);
-                        future.whenComplete((loaded, error) -> {
-                            INFLIGHT_LOADS.remove(resource, future);
-                            if (error != null) {
-                                LOGGER.warn("[SSOptimizer] Sound preload failed for " + resource, error);
-                            }
-                        });
-                        return future;
-                    });
+            if (preloadReleased) {
+                break;
+            }
+            final CompletableFuture<byte[]> future = new CompletableFuture<>();
+            if (INFLIGHT_LOADS.putIfAbsent(resource, future) != null) {
+                continue;
+            }
+            try {
+                VtWorkers.submit(() -> {
+                    try {
+                        if (preloadReleased) {
+                            future.complete(null);
+                            return;
+                        }
+                        final byte[] loaded = loadBytesGated(resource);
+                        if (loaded != null) {
+                            rememberCompletedBytes(resource, loaded);
+                        }
+                        future.complete(loaded);
+                    } catch (IOException e) {
+                        LOGGER.warn("[SSOptimizer] Sound preload failed for " + resource + ": "
+                                + e.getMessage(), e);
+                        future.complete(null);
+                    } catch (Throwable t) {
+                        LOGGER.warn("[SSOptimizer] Sound preload failed for " + resource, t);
+                        future.completeExceptionally(t);
+                    } finally {
+                        INFLIGHT_LOADS.remove(resource, future);
+                    }
+                });
+            } catch (Throwable t) {
+                INFLIGHT_LOADS.remove(resource, future);
+                future.completeExceptionally(t);
+                throw t;
+            }
         }
 
         LOGGER.debug("[SSOptimizer] Parallel sound preload scheduled: resources="
@@ -267,20 +306,27 @@ public final class ParallelSoundLoadCoordinator {
         }
     }
 
-    private static byte[] lookupCompletedBytes(final String resourcePath) {
+    private static byte[] takeCompletedBytes(final String resourcePath) {
         synchronized (MEMORY_CACHE_LOCK) {
-            return COMPLETED_BYTES.get(resourcePath);
+            final byte[] bytes = COMPLETED_BYTES.remove(resourcePath);
+            if (bytes != null) {
+                completedBytes -= bytes.length;
+            }
+            return bytes;
         }
     }
 
     private static void rememberCompletedBytes(final String resourcePath,
                                                final byte[] bytes) {
         final long maxBytes = maximumMemoryBytes();
-        if (bytes == null || bytes.length == 0 || maxBytes <= 0L) {
+        if (bytes == null || bytes.length == 0 || maxBytes <= 0L || preloadReleased) {
             return;
         }
 
         synchronized (MEMORY_CACHE_LOCK) {
+            if (preloadReleased) {
+                return;
+            }
             final byte[] previous = COMPLETED_BYTES.remove(resourcePath);
             if (previous != null) {
                 completedBytes -= previous.length;

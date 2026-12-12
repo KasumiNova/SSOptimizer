@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
+import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.spec.ParallelSoundLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -26,10 +29,12 @@ public abstract class ResourceLoaderStateMixin {
         ssoptimizer$queueLock.unlock();
     }
 
-    // 加载结束标记仅用于渲染线程分离模式的熔断门控，非分离模式下置位无副作用。
     @Inject(method = "init", at = @At("RETURN"), remap = false)
     private void ssoptimizer$markLoadingFinished(CallbackInfo ci) {
         RenderThreadMode.markLoadingFinished();
         SoundMonoNoticeAggregator.flushPending();
+        ResourceIndex.releasePrefetchCache();
+        JaninoScriptCompilerCoordinator.releaseInMemoryCache();
+        ParallelSoundLoadCoordinator.releasePreloadCache();
     }
 }

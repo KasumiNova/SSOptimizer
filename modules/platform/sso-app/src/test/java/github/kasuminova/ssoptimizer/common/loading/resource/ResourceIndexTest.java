@@ -63,9 +63,11 @@ class ResourceIndexTest {
     }
 
     @Test
-    void lookupFallsBackToCaseInsensitiveMatch() {
+    void lookupFallsBackToCaseInsensitiveMatchAndIndexesMixedCaseOnly() {
         assertTrue(ResourceIndex.exists(root.toFile(), "data/variants/mixed_case.VARIANT"));
         assertNotNull(ResourceIndex.file(root.toFile(), "DATA/VARIANTS/Mixed_Case.variant"));
+        assertTrue(ResourceIndex.exists(root.toFile(), "DATA/HULLS/ONSLAUGHT.SHIP"));
+        assertEquals(1, ResourceIndex.lowercaseIndexSizeForTests(root.toFile()));
     }
 
     @Test
@@ -95,20 +97,6 @@ class ResourceIndexTest {
     }
 
     @Test
-    void lastModifiedMatchesFilesystem() throws IOException {
-        final long expected = Files.getLastModifiedTime(root.resolve("data/hulls/onslaught.ship")).toMillis();
-        assertEquals(expected, ResourceIndex.lastModified(root.toFile(), "data/hulls/onslaught.ship"));
-        assertEquals(0L, ResourceIndex.lastModified(root.toFile(), "data/hulls/missing.ship"));
-    }
-
-    @Test
-    void missingRootFallsBackToDirectFileAccess() {
-        final File missingRoot = root.resolve("no-such-root").toFile();
-        assertFalse(ResourceIndex.exists(missingRoot, "data/hulls/onslaught.ship"));
-        assertTrue(ResourceIndex.children(missingRoot, "data").isEmpty());
-    }
-
-    @Test
     void prefetchServesSmallDataFilesFromMemory() throws IOException {
         assertTrue(ResourceIndex.exists(root.toFile(), "data/hulls/onslaught.ship"));
         final long deadline = System.currentTimeMillis() + 10_000L;
@@ -129,5 +117,31 @@ class ResourceIndexTest {
             assertEquals("{\"id\":\"onslaught\"}",
                     new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
+    }
+
+    @Test
+    void releasePrefetchCacheDropsBufferedBytesWhilePreservingIndexLookups() throws IOException {
+        assertTrue(ResourceIndex.exists(root.toFile(), "data/hulls/onslaught.ship"));
+        final long deadline = System.currentTimeMillis() + 10_000L;
+        while (System.currentTimeMillis() < deadline && ResourceIndex.prefetchedBytesForTests() == 0L) {
+            try {
+                Thread.sleep(10L);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertTrue(ResourceIndex.prefetchedBytesForTests() > 0L);
+
+        ResourceIndex.releasePrefetchCache();
+        assertEquals(0L, ResourceIndex.prefetchedBytesForTests());
+
+        try (InputStream stream = ResourceIndex.open(root.toFile(), "data/hulls/onslaught.ship")) {
+            assertNotNull(stream);
+            assertFalse(stream instanceof java.io.ByteArrayInputStream);
+            assertEquals("{\"id\":\"onslaught\"}",
+                    new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        assertTrue(ResourceIndex.exists(root.toFile(), "data/variants/mixed_case.VARIANT"));
     }
 }

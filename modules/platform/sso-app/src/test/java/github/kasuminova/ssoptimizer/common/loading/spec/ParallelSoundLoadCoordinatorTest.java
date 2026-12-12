@@ -136,6 +136,48 @@ class ParallelSoundLoadCoordinatorTest {
                 "预载失败条目也必须移除（future 不得滞留）");
     }
 
+    @Test
+    void consumingSoundEvictsCompletedBytesFromCache() throws Exception {
+        final byte[] expected = new byte[]{1, 2, 3, 4, 5, 6};
+        final FakeSoundManager manager = prepareSoundFile(expected);
+
+        final Object result = ParallelSoundLoadCoordinator.loadObjectFamily(manager, "sounds/ui/cached.ogg");
+        awaitInflightDrain();
+
+        assertLoadedThrough(StreamFamily.OBJECT, "sounds/ui/cached.ogg", result, manager);
+        assertEquals(0L, ParallelSoundLoadCoordinator.completedBytesForTests(),
+                "已被消费解码的音频字节应立即移出预载缓存");
+    }
+
+    @Test
+    void releasePreloadCacheDropsBufferedBytesAndBypassesSubsequentLoads() throws Exception {
+        final Path gameRoot = tempDir.resolve("game");
+        final Path modsDir = gameRoot.resolve("mods");
+        Files.createDirectories(gameRoot.resolve("sounds"));
+        Files.writeString(gameRoot.resolve("sounds/a.ogg"), "aaaa", StandardCharsets.UTF_8);
+        Files.writeString(gameRoot.resolve("sounds/b.ogg"), "bbbbbb", StandardCharsets.UTF_8);
+        System.setProperty("com.fs.starfarer.settings.paths.mods", modsDir.toString());
+
+        final FakeSoundManager manager = new FakeSoundManager();
+        ParallelSoundLoadCoordinator.loadObjectFamily(manager, "sounds/a.ogg");
+        awaitInflightDrain();
+
+        assertTrue(ParallelSoundLoadCoordinator.completedBytesForTests() > 0L,
+                "未消费的预热音频在释放前应驻留于缓存中");
+        assertTrue(ParallelSoundLoadCoordinator.discoveredFileCountForTests() >= 2);
+
+        ParallelSoundLoadCoordinator.releasePreloadCache();
+
+        assertEquals(0L, ParallelSoundLoadCoordinator.completedBytesForTests(),
+                "加载完成后必须清空预载字节缓存");
+        assertEquals(0, ParallelSoundLoadCoordinator.discoveredFileCountForTests(),
+                "加载完成后必须清空音频路径发现表");
+        assertNull(ParallelSoundLoadCoordinator.loadObjectFamily(manager, "sounds/b.ogg"),
+                "释放后后续音频请求应返回 null，直接走原版路径加载");
+        assertEquals(0L, ParallelSoundLoadCoordinator.completedBytesForTests());
+        assertEquals(0, ParallelSoundLoadCoordinator.discoveredFileCountForTests());
+    }
+
     private FakeSoundManager prepareSoundFile(final byte[] content) throws IOException {
         final Path gameRoot = tempDir.resolve("game");
         final Path modsDir = gameRoot.resolve("mods");

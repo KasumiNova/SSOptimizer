@@ -58,9 +58,18 @@ public final class JaninoScriptCompilerCoordinator {
 
     private static final Map<JavaSourceClassLoader, WarmupState> WARMUP_STATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final ConcurrentHashMap<String, byte[]> IN_MEMORY_CACHE = new ConcurrentHashMap<>();
+    private static volatile boolean inMemoryCacheReleased;
     private static volatile JaninoAccess janinoAccess = new MixinJaninoAccess();
 
     private JaninoScriptCompilerCoordinator() {
+    }
+
+    /** 启动加载完成后释放内存中的脚本字节码副本，后续按需访问走磁盘缓存或重新编译。 */
+    public static void releaseInMemoryCache() {
+        synchronized (IN_MEMORY_CACHE) {
+            inMemoryCacheReleased = true;
+            IN_MEMORY_CACHE.clear();
+        }
     }
 
     public static Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,
@@ -202,7 +211,10 @@ public final class JaninoScriptCompilerCoordinator {
         synchronized (WARMUP_STATES) {
             WARMUP_STATES.clear();
         }
-        IN_MEMORY_CACHE.clear();
+        synchronized (IN_MEMORY_CACHE) {
+            inMemoryCacheReleased = false;
+            IN_MEMORY_CACHE.clear();
+        }
     }
 
     private static void warmupClassGated(final Semaphore gate,
@@ -274,7 +286,13 @@ public final class JaninoScriptCompilerCoordinator {
                 continue;
             }
 
-            IN_MEMORY_CACHE.put(className, bytes);
+            if (!inMemoryCacheReleased) {
+                synchronized (IN_MEMORY_CACHE) {
+                    if (!inMemoryCacheReleased) {
+                        IN_MEMORY_CACHE.put(className, bytes);
+                    }
+                }
+            }
 
             if (sourceFinder == null) {
                 continue;
