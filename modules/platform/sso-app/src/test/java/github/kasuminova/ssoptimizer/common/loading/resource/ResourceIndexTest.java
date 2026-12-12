@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -433,6 +434,42 @@ class ResourceIndexTest {
         assertTrue(t3.isCurrent(v3, 1));
         ResourceIndex.clear();
         assertFalse(t3.isCurrent(v3, 1));
+    }
+
+    @Test
+    void routeTableFindFirstFileMetadataRespectsPriorityAndNonIndexedGuard(@TempDir final Path tempDir) throws Exception {
+        final Path modRoot = Files.createDirectory(tempDir.resolve("mod"));
+        final Path coreRoot = Files.createDirectory(tempDir.resolve("core"));
+        final Path modFile = modRoot.resolve("graphics/ships/hull.png");
+        final Path coreFile = coreRoot.resolve("graphics/ships/hull.png");
+        Files.createDirectories(modFile.getParent());
+        Files.createDirectories(coreFile.getParent());
+        Files.write(modFile, new byte[]{1, 2, 3, 4, 5});
+        Files.write(coreFile, new byte[]{9, 8});
+
+        final ResourceIndex.RouteTable table = ResourceIndex.buildRouteTable(
+                List.of(
+                        new ResourceIndex.RootDescriptor(0, modRoot.toString(), true),
+                        new ResourceIndex.RootDescriptor(1, coreRoot.toString(), false)
+                ),
+                new int[]{2},
+                3,
+                1L
+        );
+
+        final ResourceIndex.FileMetadata hit = table.findFirstFileMetadata("graphics/ships/hull.png");
+        assertNotNull(hit);
+        assertEquals(modFile.toAbsolutePath().normalize().toString(), hit.normalizedAbsolutePath());
+        assertEquals(5L, hit.sizeBytes());
+        assertNull(table.findFirstFileMetadata("graphics/ships"));
+
+        final ResourceIndex.RouteTable guarded = ResourceIndex.buildRouteTable(
+                List.of(new ResourceIndex.RootDescriptor(1, coreRoot.toString(), false)),
+                new int[]{0},
+                2,
+                2L
+        );
+        assertNull(guarded.findFirstFileMetadata("graphics/ships/hull.png"));
     }
 
     private static class StubFallback implements ResourceIndex.RouteFallback {

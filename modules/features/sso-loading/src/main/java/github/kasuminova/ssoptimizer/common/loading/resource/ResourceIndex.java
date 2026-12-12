@@ -51,6 +51,15 @@ public final class ResourceIndex {
         final ConcurrentMap<String, RootSnapshot> roots = new ConcurrentHashMap<>();
         final AtomicLong prefetchedBytes = new AtomicLong();
         volatile boolean prefetchReleased;
+        volatile RouteTable defaultRouteTable;
+    }
+
+    public static void publishDefaultRouteTable(final RouteTable table) {
+        state.defaultRouteTable = table;
+    }
+
+    public static RouteTable currentDefaultRouteTable() {
+        return state.defaultRouteTable;
     }
 
     private static final class LookupPath {
@@ -957,6 +966,51 @@ public final class ResourceIndex {
                             return file;
                         }
                     }
+                }
+            }
+            return null;
+        }
+
+        /**
+         * 在已索引的根目录中按优先级 O(1) 查找首个非目录文件的元数据指纹。
+         * 若目标路径未命中，或命中槽位之前存在未索引位置，返回 {@code null} 交由调用方回退处理。
+         */
+        public FileMetadata findFirstFileMetadata(final String relPath) {
+            final LookupPath lookup = lookupPath(relPath);
+            final Object hit = this.routes.get(lookup.lowercase());
+            if (hit == null) {
+                return null;
+            }
+            final int[] nonIndexed = this.nonIndexedSpecIndices;
+            final int firstNonIndexed = nonIndexed.length == 0 ? Integer.MAX_VALUE : nonIndexed[0];
+
+            if (hit instanceof RootSlot slot) {
+                if (slot.specIndex >= firstNonIndexed) {
+                    return null;
+                }
+                final IndexedNode node = slot.snapshot.lookup(lookup);
+                if (node == null || node.isDirectory()) {
+                    return null;
+                }
+                return new FileMetadata(
+                        slot.snapshot.resolveNormalizedPath(node.relPath),
+                        node.lastModified,
+                        node.size
+                );
+            }
+
+            final RootSlot[] slots = (RootSlot[]) hit;
+            for (final RootSlot slot : slots) {
+                if (slot.specIndex >= firstNonIndexed) {
+                    return null;
+                }
+                final IndexedNode node = slot.snapshot.lookup(lookup);
+                if (node != null && !node.isDirectory()) {
+                    return new FileMetadata(
+                            slot.snapshot.resolveNormalizedPath(node.relPath),
+                            node.lastModified,
+                            node.size
+                    );
                 }
             }
             return null;

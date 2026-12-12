@@ -167,6 +167,9 @@ public abstract class ResourceLoaderMixin {
         }
         final ResourceIndex.RouteTable rebuilt = ssoptimizer$buildRouteTable(specs, version);
         this.ssoptimizer$routeTable = rebuilt;
+        if ((Object) this == ResourceLoader.getInstance()) {
+            ResourceIndex.publishDefaultRouteTable(rebuilt);
+        }
         return rebuilt;
     }
 

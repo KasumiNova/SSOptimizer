@@ -464,8 +464,25 @@ public final class TextureResourceLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
-        final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
         final boolean indexed = ResourceIndex.isEnabled();
+        if (indexed) {
+            final ResourceIndex.RouteTable routeTable = ResourceIndex.currentDefaultRouteTable();
+            if (routeTable != null) {
+                final List<ResourceLoader.ResourceSpec> liveSpecs = ResourceLoader.getInstance().getResourceSpecs();
+                if (liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
+                        && routeTable.isCurrent(tracked.version(), tracked.size())) {
+                    final ResourceIndex.FileMetadata meta = routeTable.findFirstFileMetadata(resourcePath);
+                    if (meta != null) {
+                        return new TextureConversionCache.TextureSourceFingerprint(
+                                meta.normalizedAbsolutePath(),
+                                meta.lastModifiedMillis(),
+                                meta.sizeBytes()
+                        );
+                    }
+                }
+            }
+        }
+        final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
         for (final ResourceLoader.ResourceSpec spec : specs) {
             if (spec == null || spec.type == null) {
                 continue;
