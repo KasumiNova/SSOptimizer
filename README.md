@@ -213,4 +213,4 @@ build/standalone/linux/obf/launch-ssoptimizer.sh --game '/path/to/Starsector'
 
 ## 许可证
 
-本项目本体采用 MIT License 许可协议。独立版发布包中包含的 RetroFuturaBootstrap 依据 LGPL-3.0 分发；含 JDK 完整包中随附的 Zulu Java 25 遵循对应供应商许可证（随包附带于 `ssoptimizer/licenses/` 与 `ssoptimizer/runtime/legal/`）。
+本项目本体采用 [MIT License](LICENSE) 许可协议。独立版发布包中包含的 RetroFuturaBootstrap 依据 LGPL-3.0 分发；含 JDK 完整包中随附的 Zulu Java 25 遵循对应供应商许可证（随包附带于 `ssoptimizer/licenses/` 与 `ssoptimizer/runtime/legal/`）。
