@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.bench;
 
+import org.apache.log4j.Logger;
+
 import java.nio.file.Path;
 
 public record BenchmarkConfig(boolean enabled,
@@ -10,7 +12,8 @@ public record BenchmarkConfig(boolean enabled,
                               boolean profilerEnabled,
                               String profilerEvent,
                               Path outputDir,
-                              boolean exitWhenDone) {
+                              boolean exitWhenDone,
+                              boolean startupOnly) {
     public static final String ENABLED_PROPERTY = "ssoptimizer.bench.enabled";
 
     public static final String MISSION_PROPERTY = "ssoptimizer.bench.mission";
@@ -29,6 +32,8 @@ public record BenchmarkConfig(boolean enabled,
 
     public static final String EXIT_WHEN_DONE_PROPERTY = "ssoptimizer.bench.exit";
 
+    public static final String STARTUP_ONLY_PROPERTY = "ssoptimizer.bench.startupOnly";
+
     public static final String DEFAULT_MISSION_ID = "gl_benchmark";
 
     public static BenchmarkConfig fromSystemProperties() {
@@ -44,8 +49,9 @@ public record BenchmarkConfig(boolean enabled,
                 ? Path.of(System.getProperty("user.dir", "."), "ssoptimizer-bench-output")
                 : Path.of(explicitOutputDir);
         final boolean exitWhenDone = Boolean.parseBoolean(System.getProperty(EXIT_WHEN_DONE_PROPERTY, "true"));
+        final boolean startupOnly = Boolean.parseBoolean(System.getProperty(STARTUP_ONLY_PROPERTY, "false"));
         return new BenchmarkConfig(enabled, missionId, durationSec, warmupSec, screenshotIntervalSec,
-                profilerEnabled, profilerEvent, outputDir, exitWhenDone);
+                profilerEnabled, profilerEvent, outputDir, exitWhenDone, startupOnly);
     }
 
     private static int parseIntProperty(final String property, final int defaultValue) {
@@ -56,6 +62,8 @@ public record BenchmarkConfig(boolean enabled,
         try {
             return Integer.parseInt(value);
         } catch (NumberFormatException e) {
+            Logger.getLogger(BenchmarkConfig.class)
+                    .warn("[SSO-Bench] invalid integer for " + property + "=" + value + ", using default " + defaultValue);
             return defaultValue;
         }
     }
