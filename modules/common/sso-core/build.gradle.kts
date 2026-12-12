@@ -8,6 +8,7 @@ dependencies {
     compileOnly(libs.rfb) { isTransitive = false }
     implementation(libs.jctools.core)
     implementation(libs.gson)
+    implementation(libs.async.profiler)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

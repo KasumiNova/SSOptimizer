@@ -23,13 +23,18 @@ import github.kasuminova.ssoptimizer.common.config.ConfigOption;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.ProfilerRecorder;
+import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 嵌入原版设置对话框的 SSOptimizer 配置标签页。
@@ -45,19 +50,24 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float HEADER_HEIGHT = 24.0f;
     private static final float CATEGORY_HEIGHT = 28.0f;
     private static final float ROW_HEIGHT = 48.0f;
+    private static final float PROFILER_CONTROL_ROW_HEIGHT = 54.0f;
     private static final float ROW_GAP = 4.0f;
     private static final float CATEGORY_TOP_GAP = 12.0f;
     private static final float BOTTOM_PADDING = 16.0f;
 
     private static final float TOGGLE_WIDTH = 104.0f;
     private static final float ENUM_BUTTON_WIDTH = 140.0f;
+    private static final float PROFILER_BUTTON_WIDTH = 156.0f;
     private static final float CONTROL_HEIGHT = 24.0f;
+    private static final float PROFILER_BUTTON_HEIGHT = 26.0f;
+    private static final float PROFILER_REFRESH_INTERVAL_SECONDS = 0.25f;
     private static final float SLIDER_WIDTH = 170.0f;
     private static final float SLIDER_HEIGHT = 20.0f;
     private static final float SLIDER_VALUE_WIDTH = 72.0f;
     private static final float RIGHT_MARGIN = 14.0f;
     private static final float LEFT_MARGIN = 12.0f;
     private static final float TEXT_COLUMN_WIDTH = 690.0f;
+    private static final float PROFILER_TEXT_COLUMN_WIDTH = 790.0f;
 
     private final SettingsDialog settingsDialog;
     private final List<OptionControl> controls = new ArrayList<>();
@@ -65,6 +75,15 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private final List<OptionControl> sliderControls = new ArrayList<>();
 
     private ScrollPanelImpl scrollPanel;
+    private LabelImpl profilerStatusLabel;
+    private LabelImpl profilerDetailLabel;
+    private Button profilerActionButton;
+    private float profilerRefreshAccumulator;
+    private String lastProfilerStatusText;
+    private String lastProfilerDetailText;
+    private String lastProfilerButtonText;
+    private Boolean lastProfilerButtonEnabled;
+    private Boolean lastProfilerStatusHighlight;
     private float contentHeight;
     private SsoConfigData baseline;
     private SsoConfigData draft;
@@ -81,6 +100,15 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         controls.clear();
         buttonToControl.clear();
         sliderControls.clear();
+        profilerStatusLabel = null;
+        profilerDetailLabel = null;
+        profilerActionButton = null;
+        profilerRefreshAccumulator = 0.0f;
+        lastProfilerStatusText = null;
+        lastProfilerDetailText = null;
+        lastProfilerButtonText = null;
+        lastProfilerButtonEnabled = null;
+        lastProfilerStatusHighlight = null;
 
         scrollPanel = new ScrollPanelImpl();
         scrollPanel.setShowScrollbars(true);
@@ -106,6 +134,14 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             previous = categoryLabel;
 
             boolean shaded = false;
+            if (category == ConfigCategory.PROFILER) {
+                shaded = true;
+                final OptionRow controlRow = createProfilerControlRow();
+                scrollPanel.add(controlRow).belowLeft(previous, ROW_GAP);
+                contentHeight += PROFILER_CONTROL_ROW_HEIGHT + ROW_GAP;
+                previous = controlRow;
+            }
+
             for (final ConfigOption option : options) {
                 shaded = !shaded;
                 final OptionRow row = createOptionRow(option, shaded);
@@ -119,6 +155,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         add(scrollPanel).inTL(0.0f, 0.0f);
 
         syncControlsFromDraft();
+        refreshProfilerControlRow();
         sizeChanged(getPosition().getWidth(), getPosition().getHeight());
         pack();
     }
@@ -141,6 +178,87 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         label.setSize(ROW_WIDTH, CATEGORY_HEIGHT);
         label.getRenderer().setBorderEnabled(true);
         return label;
+    }
+
+    private OptionRow createProfilerControlRow() {
+        final OptionRow row = new OptionRow(ROW_WIDTH, PROFILER_CONTROL_ROW_HEIGHT, true);
+
+        profilerStatusLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
+        profilerStatusLabel.setColor(UISettingsColors.standardTextColor);
+        profilerStatusLabel.setAlignment(Alignment.LMID);
+        profilerStatusLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 20.0f);
+        profilerStatusLabel.getRenderer().setBorderEnabled(true);
+        row.add(profilerStatusLabel).inTL(LEFT_MARGIN, 6.0f);
+
+        profilerDetailLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
+        profilerDetailLabel.setColor(UISettingsColors.textGrayColor);
+        profilerDetailLabel.setAlignment(Alignment.LMID);
+        profilerDetailLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 18.0f);
+        profilerDetailLabel.getRenderer().setBorderEnabled(true);
+        row.add(profilerDetailLabel).inTL(LEFT_MARGIN, 28.0f);
+
+        profilerActionButton = UIElementFactory.createTextButton("开始录制", BUTTON_FONT, this);
+        row.add(profilerActionButton).setSize(PROFILER_BUTTON_WIDTH, PROFILER_BUTTON_HEIGHT).inRMid(RIGHT_MARGIN);
+        return row;
+    }
+
+    private void refreshProfilerControlRow() {
+        if (profilerStatusLabel == null || profilerDetailLabel == null || profilerActionButton == null) {
+            return;
+        }
+        final ProfilerRecorder.Snapshot snapshot = SsoProfiler.snapshot();
+        final String statusText;
+        final String detailText;
+        final String buttonText;
+        final boolean buttonEnabled;
+        final boolean highlightStatus;
+
+        if (!snapshot.available()) {
+            statusText = "性能分析不可用: " + snapshot.unavailableReason();
+            detailText = "输出目录: " + snapshot.outputDirectory();
+            buttonText = "当前不可用";
+            buttonEnabled = false;
+            highlightStatus = true;
+        } else if (snapshot.isRecording()) {
+            final ProfilerRecorder.ActiveSession session = snapshot.activeSession();
+            statusText = "正在录制 [" + formatElapsedDuration(snapshot.activeElapsedMillis()) + "]  |  "
+                    + session.origin().displayName() + " · " + session.phase().displayName()
+                    + "  |  " + session.event().configValue() + " / " + session.intervalMs() + " ms / "
+                    + session.format().configValue();
+            detailText = "目标文件: " + formatSingleFileName(session.primaryFile());
+            buttonText = "停止并导出";
+            buttonEnabled = true;
+            highlightStatus = true;
+        } else {
+            statusText = "性能分析就绪  |  当前阶段: " + snapshot.currentPhase().displayName();
+            detailText = formatIdleDetail(snapshot);
+            buttonText = "开始录制";
+            buttonEnabled = true;
+            highlightStatus = false;
+        }
+
+        if (!Objects.equals(statusText, lastProfilerStatusText)) {
+            profilerStatusLabel.setText(statusText);
+            lastProfilerStatusText = statusText;
+        }
+        if (!Objects.equals(highlightStatus, lastProfilerStatusHighlight)) {
+            profilerStatusLabel.setColor(highlightStatus
+                    ? UISettingsColors.yellowTextColor
+                    : UISettingsColors.standardTextColor);
+            lastProfilerStatusHighlight = highlightStatus;
+        }
+        if (!Objects.equals(detailText, lastProfilerDetailText)) {
+            profilerDetailLabel.setText(detailText);
+            lastProfilerDetailText = detailText;
+        }
+        if (!Objects.equals(buttonText, lastProfilerButtonText)) {
+            profilerActionButton.setText(buttonText);
+            lastProfilerButtonText = buttonText;
+        }
+        if (!Objects.equals(buttonEnabled, lastProfilerButtonEnabled)) {
+            profilerActionButton.setEnabled(buttonEnabled);
+            lastProfilerButtonEnabled = buttonEnabled;
+        }
     }
 
     private OptionRow createOptionRow(final ConfigOption option, final boolean showBg) {
@@ -244,11 +362,28 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 control.valueLabel.setText(formatIntValue(control.option, snapped));
             }
         }
+        if (profilerActionButton != null) {
+            profilerRefreshAccumulator += Math.max(0.0f, amount);
+            if (profilerRefreshAccumulator >= PROFILER_REFRESH_INTERVAL_SECONDS) {
+                profilerRefreshAccumulator = 0.0f;
+                refreshProfilerControlRow();
+            }
+        }
     }
 
     @Override
     public void actionPerformed(final Object event, final Object source) {
         if (!(source instanceof Button button)) {
+            return;
+        }
+        if (button == profilerActionButton) {
+            final ProfilerRecorder.Snapshot snapshot = SsoProfiler.snapshot();
+            final ProfilerRecorder.ActionResult result = snapshot.isRecording()
+                    ? SsoProfiler.stopAndExport()
+                    : SsoProfiler.startManual();
+            showMessage(result.message());
+            profilerRefreshAccumulator = 0.0f;
+            refreshProfilerControlRow();
             return;
         }
         final OptionControl control = buttonToControl.get(button);
@@ -404,7 +539,44 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (option == SsoConfigSchema.LOADING_SPEC_PREFETCH_MB) {
             return value <= 0 ? "关闭" : value + " MB";
         }
+        if (option == SsoConfigSchema.PROFILER_INTERVAL_MS) {
+            return value + " ms";
+        }
         return Integer.toString(value);
+    }
+
+    static String formatElapsedDuration(final long elapsedMillis) {
+        final long totalSeconds = Math.max(0L, elapsedMillis / 1_000L);
+        final long hours = totalSeconds / 3_600L;
+        final long minutes = (totalSeconds % 3_600L) / 60L;
+        final long seconds = totalSeconds % 60L;
+        if (hours > 0L) {
+            return String.format("%02d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format("%02d:%02d", minutes, seconds);
+    }
+
+    private static String formatIdleDetail(final ProfilerRecorder.Snapshot snapshot) {
+        final ProfilerRecorder.LastExport lastExport = snapshot.lastExport();
+        if (lastExport == null) {
+            return "输出目录: " + snapshot.outputDirectory();
+        }
+        if (lastExport.isSuccess()) {
+            return "最近导出: " + formatExportedNames(lastExport.exportedFiles())
+                    + " (耗时 " + formatElapsedDuration(lastExport.durationMillis()) + ")";
+        }
+        return lastExport.errorMessage();
+    }
+
+    private static String formatExportedNames(final List<Path> files) {
+        return files.stream()
+                .map(SSOptimizerSettingsPanel::formatSingleFileName)
+                .collect(Collectors.joining(", "));
+    }
+
+    private static String formatSingleFileName(final Path path) {
+        final Path fileName = path.getFileName();
+        return fileName != null ? fileName.toString() : path.toString();
     }
 
     private static final class OptionControl {

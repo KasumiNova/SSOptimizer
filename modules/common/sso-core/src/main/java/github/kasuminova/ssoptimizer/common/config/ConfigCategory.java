@@ -9,6 +9,7 @@ public enum ConfigCategory {
     LOADING("加载与显存"),
     FONT_IME("字体与输入法"),
     SAVE("存档优化"),
+    PROFILER("性能分析"),
     DIAGNOSTICS("诊断与日志");
 
     private final String displayName;

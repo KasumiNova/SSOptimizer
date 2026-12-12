@@ -3,6 +3,7 @@
   "package": "github.kasuminova.ssoptimizer.mixin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "core.AppDriverMixin",
     "core.SettingsDialogMixin"
   ],
   "client": [],

@@ -1,0 +1,59 @@
+package github.kasuminova.ssoptimizer.mixin.core;
+
+import com.fs.starfarer.campaign.CampaignState;
+import com.fs.starfarer.combat.CombatState;
+import com.fs.starfarer.loading.ResourceLoaderState;
+import com.fs.starfarer.title.TitleScreenState;
+import com.fs.state.AppDriver;
+import com.fs.state.AppState;
+import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
+import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(value = AppDriver.class, remap = false)
+public abstract class AppDriverMixin {
+    @Inject(method = "begin()V", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$onAppDriverBegin(final CallbackInfo ci) {
+        SsoProfiler.onAppDriverBegin();
+    }
+
+    @Redirect(
+            method = "begin()V",
+            at = @At(value = "INVOKE", target = "Lcom/fs/state/AppState;traverse()Ljava/lang/String;"),
+            remap = false
+    )
+    private String ssoptimizer$onTraverseState(final AppState state) throws Exception {
+        final GameFlowPhase phase = ssoptimizer$resolvePhase(state);
+        if (phase != null) {
+            SsoProfiler.onEnterState(phase);
+        }
+        return state.traverse();
+    }
+
+    @Inject(method = "begin()V", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onAppDriverReturn(final CallbackInfo ci) {
+        SsoProfiler.onExitGame();
+    }
+
+    @Unique
+    private static GameFlowPhase ssoptimizer$resolvePhase(final AppState state) {
+        if (state instanceof ResourceLoaderState) {
+            return GameFlowPhase.STARTUP;
+        }
+        if (state instanceof TitleScreenState) {
+            return GameFlowPhase.TITLE_SCREEN;
+        }
+        if (state instanceof CampaignState) {
+            return GameFlowPhase.CAMPAIGN;
+        }
+        if (state instanceof CombatState) {
+            return GameFlowPhase.COMBAT;
+        }
+        return null;
+    }
+}

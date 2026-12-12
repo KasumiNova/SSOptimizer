@@ -1,16 +1,15 @@
 package github.kasuminova.ssoptimizer.common.bench;
 
+import github.kasuminova.ssoptimizer.common.profiler.AsyncProfilerLoader;
 import one.profiler.AsyncProfiler;
 import one.profiler.Counter;
 import org.apache.log4j.Logger;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 
-/** async-profiler 采样器，负责加载内嵌原生库并输出 JFR 与 collapsed 报告。 */
+/** async-profiler 采样器，复用 sso-core 统一原生库加载器并输出 JFR 与 collapsed 报告。 */
 public final class BenchmarkProfiler {
     private static final Logger LOGGER = Logger.getLogger(BenchmarkProfiler.class);
 
@@ -26,38 +25,22 @@ public final class BenchmarkProfiler {
     }
 
     /**
-     * 按当前平台加载 native 库并创建采样器。
+     * 通过共享加载器获取 Async Profiler 实例并创建基准采样器。
      *
      * @param outputDir 输出目录
-     * @return 可用时返回采样器实例；平台不支持或 native 缺失时返回 {@code null}（已记日志）
+     * @return 可用时返回采样器实例；平台不支持或加载失败时返回 {@code null}（已记日志）
      */
     public static BenchmarkProfiler create(final Path outputDir) {
-        final String resourceDir = platformResourceDir();
-        if (resourceDir == null) {
-            LOGGER.warn("[SSO-Bench] async-profiler does not support this platform, profiler disabled: "
-                    + System.getProperty("os.name") + " / " + System.getProperty("os.arch"));
+        final AsyncProfilerLoader.LoadResult loadResult = AsyncProfilerLoader.load();
+        if (!loadResult.available() || loadResult.profiler() == null) {
+            LOGGER.warn("[SSO-Bench] async-profiler 不可用，已禁用基准采样: " + loadResult.unavailableReason());
             return null;
         }
-
-        final String resourcePath = '/' + resourceDir + "/libasyncProfiler.so";
-        try (InputStream in = BenchmarkProfiler.class.getResourceAsStream(resourcePath)) {
-            if (in == null) {
-                LOGGER.warn("[SSO-Bench] async-profiler native library not found in jar: " + resourcePath);
-                return null;
-            }
-            final Path libPath = Files.createTempDirectory("ssoptimizer-asyncprofiler")
-                    .resolve(resourceDir).resolve("libasyncProfiler.so");
-            Files.createDirectories(libPath.getParent());
-            Files.copy(in, libPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            final AsyncProfiler profiler = AsyncProfiler.getInstance(libPath.toString());
-            LOGGER.info("[SSO-Bench] async-profiler loaded: " + profiler.getVersion());
-            return new BenchmarkProfiler(profiler,
-                    outputDir.resolve("bench-profile.jfr"),
-                    outputDir.resolve("bench-profile.collapsed.txt"));
-        } catch (IOException | IllegalStateException e) {
-            LOGGER.warn("[SSO-Bench] failed to load async-profiler, profiler disabled", e);
-            return null;
-        }
+        return new BenchmarkProfiler(
+                loadResult.profiler(),
+                outputDir.resolve("bench-profile.jfr"),
+                outputDir.resolve("bench-profile.collapsed.txt")
+        );
     }
 
     public void start(final String event) {
@@ -88,17 +71,5 @@ public final class BenchmarkProfiler {
         } catch (IllegalStateException e) {
             LOGGER.warn("[SSO-Bench] failed to stop profiler", e);
         }
-    }
-
-    private static String platformResourceDir() {
-        final String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        final String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
-        if (os.contains("linux")) {
-            return arch.contains("aarch64") || arch.contains("arm") ? "linux-arm64" : "linux-x64";
-        }
-        if (os.contains("mac")) {
-            return "macos";
-        }
-        return null;
     }
 }

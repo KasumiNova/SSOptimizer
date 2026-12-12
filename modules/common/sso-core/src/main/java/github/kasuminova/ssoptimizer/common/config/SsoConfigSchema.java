@@ -370,6 +370,57 @@ public final class SsoConfigSchema {
             5
     );
 
+    // 性能分析
+    public static final ConfigOption PROFILER_AUTO_STARTUP = ConfigOption.boolOption(
+            "profiler.autoStartup",
+            ConfigCategory.PROFILER,
+            ConfigEffect.RESTART_REQUIRED,
+            "启动期自动分析",
+            "游戏进入启动加载阶段时自动开始性能采样，首次进入主菜单时自动停止并导出报告。",
+            false
+    );
+
+    public static final ConfigOption PROFILER_AUTO_GAMEPLAY = ConfigOption.boolOption(
+            "profiler.autoGameplay",
+            ConfigCategory.PROFILER,
+            ConfigEffect.LIVE,
+            "战役与战斗自动分段分析",
+            "进入战役或战斗时自动开始性能采样，切换场景或返回主菜单时自动停止并导出分段报告。",
+            false
+    );
+
+    public static final ConfigOption PROFILER_EVENT = ConfigOption.enumOption(
+            "profiler.event",
+            ConfigCategory.PROFILER,
+            ConfigEffect.LIVE,
+            "采样事件类型",
+            "选择 Async Profiler 采样事件：cpu 计算耗时、wall 挂钟时间、alloc 内存分配、lock 锁竞争。",
+            "cpu",
+            List.of("cpu", "wall", "alloc", "lock")
+    );
+
+    public static final ConfigOption PROFILER_INTERVAL_MS = ConfigOption.intOption(
+            "profiler.intervalMs",
+            ConfigCategory.PROFILER,
+            ConfigEffect.LIVE,
+            "采样间隔",
+            "设置 Async Profiler 采样周期（毫秒），数值越小精度越高，采样开销也略微增加。",
+            1,
+            1,
+            20,
+            1
+    );
+
+    public static final ConfigOption PROFILER_FORMAT = ConfigOption.enumOption(
+            "profiler.format",
+            ConfigCategory.PROFILER,
+            ConfigEffect.LIVE,
+            "报告导出格式",
+            "设置性能报告格式：jfr 标准记录、html 交互式火焰图、jfr+collapsed 同时导出折叠栈文本。",
+            "jfr",
+            List.of("jfr", "html", "jfr+collapsed")
+    );
+
     // 诊断与日志
     public static final ConfigOption LOG_VERBOSE = ConfigOption.boolOption(
             "log.verbose",
@@ -436,6 +487,11 @@ public final class SsoConfigSchema {
             SAVE_QUEUED_XML_WRITER,
             SAVE_PROGRESS_OVERLAY,
             SAVE_PROGRESS_FPS,
+            PROFILER_AUTO_STARTUP,
+            PROFILER_AUTO_GAMEPLAY,
+            PROFILER_EVENT,
+            PROFILER_INTERVAL_MS,
+            PROFILER_FORMAT,
             LOG_VERBOSE,
             LOG_SPRITE_STATS,
             LOG_BIND_STATS
