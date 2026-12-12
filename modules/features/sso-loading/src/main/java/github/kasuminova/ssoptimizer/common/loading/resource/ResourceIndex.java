@@ -187,6 +187,10 @@ public final class ResourceIndex {
         return fileDirectory(root.getPath(), relPath);
     }
 
+    public static File fileInDirectory(final String root, final String relPath) {
+        return fileDirectory(root, relPath);
+    }
+
     public static File fileDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
@@ -197,6 +201,32 @@ public final class ResourceIndex {
         }
         final IndexedNode node = snapshot.lookup(path);
         return node == null ? null : node.toFile(snapshot.rootDir);
+    }
+
+    public static FileMetadata statDirectory(final String root, final String relPath) {
+        final State current = state;
+        final LookupPath path = lookupPath(relPath);
+        final RootSnapshot snapshot = snapshot(current, root);
+        if (snapshot == null) {
+            final Entry direct = directEntry(new File(root), path.normalized);
+            if (direct == null || direct.directory()) {
+                return null;
+            }
+            return new FileMetadata(
+                    direct.file().toPath().toAbsolutePath().normalize().toString(),
+                    direct.lastModified(),
+                    direct.size()
+            );
+        }
+        final IndexedNode node = snapshot.lookup(path);
+        if (node == null || node.isDirectory()) {
+            return null;
+        }
+        return new FileMetadata(
+                snapshot.resolveNormalizedPath(node.relPath),
+                node.lastModified,
+                node.size
+        );
     }
 
     public static long lastModified(final File root, final String relPath) {
@@ -331,6 +361,9 @@ public final class ResourceIndex {
     }
 
     public record Entry(String relPath, File file, boolean directory, long lastModified, long size) {
+    }
+
+    public record FileMetadata(String normalizedAbsolutePath, long lastModifiedMillis, long sizeBytes) {
     }
 
     static void clear() {
@@ -1354,6 +1387,7 @@ public final class ResourceIndex {
         private static final RootSnapshot UNINDEXED = new RootSnapshot(null, Map.of(), Map.of());
 
         private final File                           rootDir;
+        private final String                         normalizedRootPrefix;
         private final Map<String, IndexedNode>       entries;
         private final Map<String, IndexedNode>       lowercaseEntries;
         private final Map<String, IndexedNode[]>     children;
@@ -1363,6 +1397,7 @@ public final class ResourceIndex {
                              final Map<String, IndexedNode> entries,
                              final Map<String, IndexedNode[]> children) {
             this.rootDir = rootDir;
+            this.normalizedRootPrefix = buildNormalizedRootPrefix(rootDir);
             this.entries = entries;
             this.children = children;
             Map<String, IndexedNode> mixedCase = null;
@@ -1376,6 +1411,25 @@ public final class ResourceIndex {
                 }
             }
             this.lowercaseEntries = mixedCase == null ? Map.of() : mixedCase;
+        }
+
+        private static String buildNormalizedRootPrefix(final File rootDir) {
+            if (rootDir == null) {
+                return "";
+            }
+            final String normalized = rootDir.toPath().toAbsolutePath().normalize().toString();
+            if (normalized.isEmpty()) {
+                return "";
+            }
+            final char last = normalized.charAt(normalized.length() - 1);
+            return (last == File.separatorChar || last == '/') ? normalized : normalized + File.separatorChar;
+        }
+
+        private String resolveNormalizedPath(final String relPath) {
+            if (File.separatorChar == '/') {
+                return normalizedRootPrefix + relPath;
+            }
+            return normalizedRootPrefix + relPath.replace('/', File.separatorChar);
         }
 
         private ConcurrentMap<String, byte[]> getOrCreatePrefetched() {

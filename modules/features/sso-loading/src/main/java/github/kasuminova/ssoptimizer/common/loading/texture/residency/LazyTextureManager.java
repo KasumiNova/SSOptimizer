@@ -95,6 +95,10 @@ public final class LazyTextureManager {
         return TextureResidencyPolicy.isEnabled();
     }
 
+    public static boolean isResidencyAvailable() {
+        return TextureResidencyPolicy.isEnabled() && !TextureResourceLoader.isOriginalLazyModeEnabled();
+    }
+
     static boolean shouldDefer(final String resourcePath,
                                final int sourceBytes,
                                final long estimatedGpuBytes) {

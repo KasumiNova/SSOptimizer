@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.spec.ParallelSoundLoadCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -34,6 +35,7 @@ public abstract class ResourceLoaderStateMixin {
         RenderThreadMode.markLoadingFinished();
         SoundMonoNoticeAggregator.flushPending();
         ResourceIndex.releasePrefetchCache();
+        TextureConversionCache.onLoadingFinished();
         JaninoScriptCompilerCoordinator.releaseInMemoryCache();
         ParallelSoundLoadCoordinator.releasePreloadCache();
     }

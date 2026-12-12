@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
@@ -142,7 +143,30 @@ public final class ParallelImagePreloadWorker implements Runnable {
             return;
         }
 
-        final BufferedImage image = access.loadImage(path);
+        TextureConversionCache.TextureSourceFingerprint probedFingerprint = null;
+        final boolean preprobed;
+        if (LazyTextureManager.isResidencyAvailable()) {
+            probedFingerprint = LazyTextureManager.probeManagedFingerprint(path, path);
+            preprobed = true;
+            if (probedFingerprint != null) {
+                final TextureConversionCache.ResourceMetadataHit metadataHit =
+                        TextureConversionCache.probeMetadataByResourcePath(path, probedFingerprint);
+                if (metadataHit != null) {
+                    TexturePreparationRegistry.complete(path, new TexturePreparationRegistry.Prepared(
+                            metadataHit.sourceHash(),
+                            metadataHit.sourceByteLength(),
+                            metadataHit.metadata()));
+                    access.imageResults().remove(path);
+                    return;
+                }
+            }
+        } else {
+            preprobed = false;
+        }
+
+        final BufferedImage image = preprobed
+                ? FastResourceImageDecoder.withPreprobedMiss(path, probedFingerprint, () -> access.loadImage(path))
+                : access.loadImage(path);
         if (!(image instanceof TrackedResourceImage tracked) || tracked.sourceByteLength() < 0L) {
             TexturePreparationRegistry.complete(path, null);
             if (image != null) {
@@ -157,6 +181,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
                     tracked.sourceHash(),
                     tracked.sourceByteLength(),
                     cachedMetadata));
+            access.imageResults().remove(path);
             return;
         }
 
@@ -169,6 +194,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
                         tracked.getHeight(),
                         tracked.getColorModel().hasAlpha(),
                         result)));
+        access.imageResults().remove(path);
     }
 
     private static boolean isFontOverridePath(final String path) {

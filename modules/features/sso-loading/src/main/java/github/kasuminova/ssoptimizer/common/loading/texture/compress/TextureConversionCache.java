@@ -1,57 +1,80 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import com.github.luben.zstd.ZstdInputStream;
+import com.github.luben.zstd.ZstdOutputStream;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
-import com.github.luben.zstd.ZstdInputStream;
-import com.github.luben.zstd.ZstdOutputStream;
-import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 
-import java.awt.*;
-import java.io.*;
+import java.awt.Color;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 
 /**
- * 缓存以源内容哈希校验；loadMetadata 不解压像素，load 才分配 DirectBuffer。
+ * 缓存以源内容哈希校验；路径元数据查询直接读取单文件二进制索引，无需解压 .ssotex.zst。
+ * 启动加载完成后释放启动期内存缓存与路径索引并阻止后续回填，将运行期堆占用压至极低。
  */
 public final class TextureConversionCache {
     public static final String DIRECTORY_PROPERTY = "ssoptimizer.texturecache.dir";
 
-    private static final Logger                        LOGGER                   = Logger.getLogger(TextureConversionCache.class);
-    private static final String                        MAGIC                    = "SSOTEX";
-    private static final String                        INDEX_MAGIC              = "SSOTEXIDX";
-    private static final int                           VERSION                  = 4;
-    private static final int                           INDEX_VERSION            = 1;
-    private static final String                        FILE_EXTENSION           = ".ssotex.zst";
-    private static final String                        INDEX_EXTENSION          = ".ssotexidx";
-    private static final long                          MEMORY_MAX_BYTES         = 64L << 20;
-    private static final Map<String, Object>           LOCKS                    = new ConcurrentHashMap<>();
-    private static final Object                        MEMORY_CACHE_LOCK        = new Object();
-    private static final LinkedHashMap<String, byte[]> MEMORY_CACHE             = new LinkedHashMap<>(16, 0.75f, true);
-    private static final Map<String, CachedTextureMetadata> METADATA_CACHE      = new ConcurrentHashMap<>();
-    private static final Map<String, ResourceIndexEntry> RESOURCE_INDEX_CACHE   = new ConcurrentHashMap<>();
-    private static final AtomicBoolean                 WARMUP_STARTED           = new AtomicBoolean(false);
-    private static volatile CompletableFuture<Void>    warmupFuture             = null;
-    private static       long                          memoryCacheBytes         = 0L;
+    private static final Logger LOGGER = Logger.getLogger(TextureConversionCache.class);
+    private static final String MAGIC = "SSOTEX";
+    private static final int VERSION = 4;
+    private static final String FILE_EXTENSION = ".ssotex.zst";
+    private static final long MEMORY_MAX_BYTES = 64L << 20;
+    private static final int STRIPE_LOCK_COUNT = 128;
+
+    private static final Object[] STRIPE_LOCKS = createStripeLocks();
+    private static final Object MEMORY_CACHE_LOCK = new Object();
+    private static final Object INDEX_STATE_LOCK = new Object();
+    private static final LinkedHashMap<String, byte[]> MEMORY_CACHE = new LinkedHashMap<>(16, 0.75f, true);
+    private static final Map<String, CachedTextureMetadata> METADATA_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, IndexEntry> RESOURCE_INDEX_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, String> ROOT_PREFIX_POOL = new ConcurrentHashMap<>();
+    private static final Set<String> LOGGED_CACHE_WARNING_KEYS = ConcurrentHashMap.newKeySet();
+    private static final AtomicBoolean WARMUP_STARTED = new AtomicBoolean(false);
+    private static final AtomicBoolean INDEX_DIRTY = new AtomicBoolean(false);
+
+    private static volatile CompletableFuture<Void> warmupFuture;
+    private static volatile Path loadedIndexDirectory;
+    private static volatile boolean indexLoaded;
+    private static volatile boolean memoryCacheReleased;
+    private static volatile boolean indexReleased;
+    private static long memoryCacheBytes;
 
     private TextureConversionCache() {
+    }
+
+    private static Object[] createStripeLocks() {
+        final Object[] locks = new Object[STRIPE_LOCK_COUNT];
+        for (int i = 0; i < locks.length; i++) {
+            locks[i] = new Object();
+        }
+        return locks;
     }
 
     public static boolean isEnabled() {
@@ -83,9 +106,11 @@ public final class TextureConversionCache {
             return null;
         }
 
-        final CachedTextureMetadata cached = METADATA_CACHE.get(sourceHash);
-        if (cached != null) {
-            return cached;
+        if (!indexReleased) {
+            final CachedTextureMetadata cached = METADATA_CACHE.get(sourceHash);
+            if (cached != null) {
+                return cached;
+            }
         }
 
         final byte[] compressedBytes = loadCompressedBytes(sourceHash);
@@ -96,7 +121,9 @@ public final class TextureConversionCache {
         synchronized (lockFor(sourceHash)) {
             try {
                 final CachedTextureMetadata metadata = decodeHeader(sourceHash, compressedBytes);
-                METADATA_CACHE.put(sourceHash, metadata);
+                if (!indexReleased) {
+                    METADATA_CACHE.put(sourceHash, metadata);
+                }
                 return metadata;
             } catch (IOException | RuntimeException e) {
                 final Path cacheFile = cacheFile(sourceHash);
@@ -148,25 +175,30 @@ public final class TextureConversionCache {
     }
 
     public static ResourceMetadataHit probeMetadataByResourcePath(final String resourcePath,
-                                                           final TextureSourceFingerprint sourceFingerprint) {
-        if (!isEnabled() || resourcePath == null || resourcePath.isBlank() || sourceFingerprint == null) {
+                                                                  final TextureSourceFingerprint sourceFingerprint) {
+        if (!isEnabled() || indexReleased || resourcePath == null || resourcePath.isBlank() || sourceFingerprint == null) {
+            return null;
+        }
+
+        ensureIndexLoaded();
+        if (indexReleased) {
             return null;
         }
 
         final String normalizedPath = normalizeResourcePath(resourcePath);
-        final ResourceIndexEntry indexEntry = loadResourceIndex(normalizedPath);
+        final IndexEntry indexEntry = RESOURCE_INDEX_CACHE.get(normalizedPath);
         if (indexEntry == null || !indexEntry.matches(sourceFingerprint)) {
             return null;
         }
 
-        final CachedTextureMetadata metadata = loadMetadata(indexEntry.sourceHash());
-        if (metadata == null) {
-            RESOURCE_INDEX_CACHE.remove(normalizedPath);
-            deleteWithWarning(indexFile(normalizedPath));
+        if (!hasAvailableCachePayload(indexEntry.sourceHash())) {
+            if (RESOURCE_INDEX_CACHE.remove(normalizedPath, indexEntry)) {
+                INDEX_DIRTY.set(true);
+            }
             return null;
         }
 
-        return new ResourceMetadataHit(indexEntry.sourceHash(), sourceFingerprint.byteLength(), metadata);
+        return new ResourceMetadataHit(indexEntry.sourceHash(), sourceFingerprint.byteLength(), indexEntry.metadata());
     }
 
     public static TextureSourceFingerprint probeFingerprint(final String resourcePath) {
@@ -174,7 +206,7 @@ public final class TextureConversionCache {
             return null;
         }
 
-        for (String candidate : candidatePaths(resourcePath)) {
+        for (final String candidate : candidatePaths(resourcePath)) {
             try {
                 final Path path = Path.of(candidate).toAbsolutePath().normalize();
                 if (!Files.isRegularFile(path)) {
@@ -196,46 +228,166 @@ public final class TextureConversionCache {
     }
 
     public static void store(final TrackedResourceImage image,
-                      final TexturePixelConversionResult result) {
+                             final TexturePixelConversionResult result) {
         if (!isEnabled()) {
             return;
         }
 
-        final Path cacheFile = cacheFile(image.sourceHash());
-        synchronized (lockFor(image.sourceHash())) {
-            if (Files.isRegularFile(cacheFile)) {
+        final String sourceHash = image.sourceHash();
+        final Path cacheFile = cacheFile(sourceHash);
+        final CachedTextureMetadata metadata = CachedTextureMetadata.of(
+                image.getWidth(),
+                image.getHeight(),
+                image.getColorModel().hasAlpha(),
+                result);
+
+        synchronized (lockFor(sourceHash)) {
+            if (!Files.isRegularFile(cacheFile)) {
+                try {
+                    final byte[] compressedBytes = encodeCompressed(image, result);
+                    AtomicFileWriter.write(cacheFile, compressedBytes, true);
+                    rememberCompressed(sourceHash, compressedBytes);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("[SSOptimizer] Failed to write texture cache entry for " + image.resourcePath(), e);
+                    deleteWithWarning(cacheFile);
+                    forgetCompressed(sourceHash);
+                    return;
+                }
+            }
+
+            if (!indexReleased) {
+                METADATA_CACHE.put(sourceHash, metadata);
+            }
+        }
+
+        recordResourceIndex(image.resourcePath(), image.sourceFingerprint(), sourceHash, metadata);
+    }
+
+    public static void recordResourceIndex(final String resourcePath,
+                                           final TextureSourceFingerprint sourceFingerprint,
+                                           final String sourceHash,
+                                           final CachedTextureMetadata metadata) {
+        if (!isEnabled()
+                || indexReleased
+                || resourcePath == null
+                || resourcePath.isBlank()
+                || sourceFingerprint == null
+                || sourceHash == null
+                || sourceHash.isBlank()
+                || metadata == null) {
+            return;
+        }
+
+        ensureIndexLoaded();
+        if (indexReleased) {
+            return;
+        }
+
+        final String normalizedPath = normalizeResourcePath(resourcePath);
+        if (normalizedPath.isEmpty()) {
+            return;
+        }
+
+        final IndexEntry entry = IndexEntry.create(
+                normalizedPath,
+                sourceFingerprint.resolvedSourcePath(),
+                sourceFingerprint.lastModifiedMillis(),
+                sourceFingerprint.sizeBytes(),
+                sourceHash,
+                metadata,
+                TextureConversionCache::internRootPrefix
+        );
+        final IndexEntry previous = RESOURCE_INDEX_CACHE.put(normalizedPath, entry);
+        if (!entry.equals(previous)) {
+            INDEX_DIRTY.set(true);
+        }
+    }
+
+    public static void flushMetadataIndex() {
+        if (!isEnabled() || indexReleased || !INDEX_DIRTY.get()) {
+            return;
+        }
+
+        synchronized (INDEX_STATE_LOCK) {
+            if (indexReleased || !INDEX_DIRTY.compareAndSet(true, false)) {
                 return;
             }
 
+            final Path indexFile = metadataIndexFile();
+            final List<IndexEntry> snapshot = new ArrayList<>(RESOURCE_INDEX_CACHE.values());
             try {
-                final byte[] compressedBytes = encodeCompressed(image, result);
-                AtomicFileWriter.write(cacheFile, compressedBytes, true);
-                rememberCompressed(image.sourceHash(), compressedBytes);
-                METADATA_CACHE.put(image.sourceHash(), CachedTextureMetadata.of(
-                        image.getWidth(),
-                        image.getHeight(),
-                        image.getColorModel().hasAlpha(),
-                        result));
-                storeResourceIndex(image);
+                final byte[] encoded = TextureMetadataIndexCodec.encode(snapshot);
+                AtomicFileWriter.write(indexFile, encoded, true);
+                LOGGER.debug("[SSOptimizer] Saved texture metadata index: "
+                        + snapshot.size() + " entry(ies), " + (encoded.length >> 10) + " KiB");
             } catch (IOException | RuntimeException e) {
-                LOGGER.error("[SSOptimizer] Failed to write texture cache entry for " + image.resourcePath(), e);
-                deleteWithWarning(cacheFile);
-                forgetCompressed(image.sourceHash());
+                INDEX_DIRTY.set(true);
+                LOGGER.warn("[SSOptimizer] Failed to write texture metadata index at " + indexFile, e);
             }
+        }
+    }
+
+    /**
+     * 启动加载完成时调用：先原子写回新增或更新的元数据索引，再释放启动期字节缓存与内存索引，并阻止后续回填。
+     */
+    public static void onLoadingFinished() {
+        final long releasedMemoryBytes;
+        final int releasedIndexEntries;
+        final int releasedMetadataEntries;
+
+        synchronized (INDEX_STATE_LOCK) {
+            if (isEnabled() && !indexReleased && INDEX_DIRTY.get()) {
+                flushMetadataIndex();
+            }
+
+            memoryCacheReleased = true;
+            indexReleased = true;
+
+            synchronized (MEMORY_CACHE_LOCK) {
+                releasedMemoryBytes = memoryCacheBytes;
+                MEMORY_CACHE.clear();
+                memoryCacheBytes = 0L;
+            }
+
+            releasedIndexEntries = RESOURCE_INDEX_CACHE.size();
+            releasedMetadataEntries = METADATA_CACHE.size();
+            RESOURCE_INDEX_CACHE.clear();
+            METADATA_CACHE.clear();
+            ROOT_PREFIX_POOL.clear();
+            LOGGED_CACHE_WARNING_KEYS.clear();
+            INDEX_DIRTY.set(false);
+        }
+
+        if (releasedMemoryBytes > 0L || releasedIndexEntries > 0 || releasedMetadataEntries > 0) {
+            LOGGER.debug("[SSOptimizer] Released TextureConversionCache startup memory: "
+                    + (releasedMemoryBytes >> 10) + " KiB compressed cache, "
+                    + releasedIndexEntries + " index entry(ies), "
+                    + releasedMetadataEntries + " metadata entry(ies)");
         }
     }
 
     public static void clearMemoryCache() {
-        synchronized (MEMORY_CACHE_LOCK) {
-            MEMORY_CACHE.clear();
-            memoryCacheBytes = 0L;
+        synchronized (INDEX_STATE_LOCK) {
+            synchronized (MEMORY_CACHE_LOCK) {
+                MEMORY_CACHE.clear();
+                memoryCacheBytes = 0L;
+            }
+            METADATA_CACHE.clear();
+            RESOURCE_INDEX_CACHE.clear();
+            ROOT_PREFIX_POOL.clear();
+            LOGGED_CACHE_WARNING_KEYS.clear();
+            INDEX_DIRTY.set(false);
+            indexLoaded = false;
+            loadedIndexDirectory = null;
+            memoryCacheReleased = false;
+            indexReleased = false;
+            WARMUP_STARTED.set(false);
+            warmupFuture = null;
         }
-        METADATA_CACHE.clear();
-        RESOURCE_INDEX_CACHE.clear();
     }
 
     public static void warmupMemoryCache() {
-        if (!isEnabled() || !WARMUP_STARTED.compareAndSet(false, true)) {
+        if (!isEnabled() || indexReleased || !WARMUP_STARTED.compareAndSet(false, true)) {
             return;
         }
 
@@ -269,90 +421,107 @@ public final class TextureConversionCache {
         warmupFuture = null;
     }
 
+    static Path metadataIndexFileForTests() {
+        return metadataIndexFile();
+    }
+
+    static long memoryCacheBytesForTests() {
+        synchronized (MEMORY_CACHE_LOCK) {
+            return memoryCacheBytes;
+        }
+    }
+
+    static int memoryCacheSizeForTests() {
+        synchronized (MEMORY_CACHE_LOCK) {
+            return MEMORY_CACHE.size();
+        }
+    }
+
+    static int metadataCacheSizeForTests() {
+        return METADATA_CACHE.size();
+    }
+
+    static int resourceIndexSizeForTests() {
+        return RESOURCE_INDEX_CACHE.size();
+    }
+
+    static boolean isMemoryCacheReleasedForTests() {
+        return memoryCacheReleased;
+    }
+
+    static boolean isIndexReleasedForTests() {
+        return indexReleased;
+    }
+
     private static void doWarmup() {
-        final Path cacheDir = cacheDirectory();
-        if (!Files.isDirectory(cacheDir)) {
+        if (indexReleased) {
+            return;
+        }
+        final long startNanos = System.nanoTime();
+        ensureIndexLoaded();
+        final long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        LOGGER.debug("[SSOptimizer] Texture metadata index warmup complete: "
+                + RESOURCE_INDEX_CACHE.size() + " entry(ies), " + elapsedMs + " ms");
+    }
+
+    private static void ensureIndexLoaded() {
+        final Path currentDir = cacheDirectory();
+        if (indexLoaded && currentDir.equals(loadedIndexDirectory)) {
             return;
         }
 
-        final long maxBytes = maximumMemoryBytes();
-        final long startNanos = System.nanoTime();
-        int indexCount = 0;
-        int dataCount = 0;
-        long totalBytes = 0L;
-
-        final Path indexDir = cacheDir.resolve("index");
-        if (Files.isDirectory(indexDir)) {
-            try (Stream<Path> indexPaths = Files.walk(indexDir)) {
-                final List<Path> indexFiles = indexPaths
-                        .filter(Files::isRegularFile)
-                        .filter(p -> p.getFileName().toString().endsWith(INDEX_EXTENSION))
-                        .toList();
-                for (Path indexFile : indexFiles) {
-                    try {
-                        preloadIndexFile(indexFile);
-                        indexCount++;
-                    } catch (IOException | RuntimeException e) {
-                        logCacheWarning("Discarding unreadable texture cache index during warmup", indexFile.toString(), e);
-                        deleteWithWarning(indexFile);
-                    }
-                }
-            } catch (IOException e) {
-                logCacheWarning("Failed to scan texture cache index directory", indexDir.toString(), e);
+        synchronized (INDEX_STATE_LOCK) {
+            if (indexReleased) {
+                return;
             }
-        }
+            if (indexLoaded && currentDir.equals(loadedIndexDirectory)) {
+                return;
+            }
 
-        try (Stream<Path> cachePaths = Files.walk(cacheDir)) {
-            final List<Path> dataFiles = cachePaths
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith(FILE_EXTENSION))
-                    .toList();
-            for (Path dataFile : dataFiles) {
-                if (totalBytes >= maxBytes) {
-                    break;
-                }
+            if (loadedIndexDirectory != null && !currentDir.equals(loadedIndexDirectory)) {
+                RESOURCE_INDEX_CACHE.clear();
+                METADATA_CACHE.clear();
+                ROOT_PREFIX_POOL.clear();
+                INDEX_DIRTY.set(false);
+            }
+
+            final Path indexFile = currentDir.resolve(TextureMetadataIndexCodec.FILE_NAME);
+            if (Files.isRegularFile(indexFile)) {
                 try {
-                    final byte[] compressed = Files.readAllBytes(dataFile);
-                    final String fileName = dataFile.getFileName().toString();
-                    final String sourceHash = fileName.substring(0, fileName.length() - FILE_EXTENSION.length());
-                    rememberCompressed(sourceHash, compressed);
-                    totalBytes += compressed.length;
-                    dataCount++;
+                    final byte[] raw = Files.readAllBytes(indexFile);
+                    final List<IndexEntry> loaded = TextureMetadataIndexCodec.decode(raw);
+                    for (final IndexEntry entry : loaded) {
+                        final IndexEntry interned = entry.withInternedRoot(TextureConversionCache::internRootPrefix);
+                        RESOURCE_INDEX_CACHE.putIfAbsent(interned.normalizedResourcePath(), interned);
+                    }
                 } catch (IOException | RuntimeException e) {
-                    logCacheWarning("Failed to warm texture cache entry", dataFile.toString(), e);
+                    logCacheWarning("Discarding corrupt texture metadata index", indexFile.toString(), e);
+                    deleteWithWarning(indexFile);
                 }
             }
-        } catch (IOException e) {
-            logCacheWarning("Failed to scan texture cache directory", cacheDir.toString(), e);
-        }
 
-        final long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-        LOGGER.debug("[SSOptimizer] Texture cache warmup complete: "
-                + dataCount + " data file(s) (" + (totalBytes >> 10) + " KiB), "
-                + indexCount + " index file(s), "
-                + elapsedMs + " ms");
+            loadedIndexDirectory = currentDir;
+            indexLoaded = true;
+        }
     }
 
-    private static void preloadIndexFile(final Path indexFile) throws IOException {
-        try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(indexFile)))) {
-            final String magic = input.readUTF();
-            final int version = input.readInt();
-            final ResourceIndexEntry entry = new ResourceIndexEntry(
-                    input.readUTF(),
-                    input.readUTF(),
-                    input.readLong(),
-                    input.readLong(),
-                    input.readUTF()
-            );
-            if (!INDEX_MAGIC.equals(magic) || version != INDEX_VERSION) {
-                throw new IOException("Texture resource index header mismatch");
-            }
-            RESOURCE_INDEX_CACHE.put(entry.normalizedResourcePath(), entry);
+    private static boolean hasAvailableCachePayload(final String sourceHash) {
+        if (lookupCompressed(sourceHash) != null) {
+            return true;
         }
+        return Files.isRegularFile(cacheFile(sourceHash));
+    }
+
+    private static String internRootPrefix(final String rootPrefix) {
+        if (rootPrefix == null) {
+            return null;
+        }
+        return ROOT_PREFIX_POOL.computeIfAbsent(rootPrefix, key -> key);
     }
 
     private static Object lockFor(final String sourceHash) {
-        return LOCKS.computeIfAbsent(sourceHash, ignored -> new Object());
+        final int hash = sourceHash == null ? 0 : sourceHash.hashCode();
+        return STRIPE_LOCKS[hash & (STRIPE_LOCK_COUNT - 1)];
     }
 
     private static Path cacheFile(final String sourceHash) {
@@ -360,10 +529,8 @@ public final class TextureConversionCache {
         return cacheDirectory().resolve(prefix).resolve(sourceHash + FILE_EXTENSION);
     }
 
-    private static Path indexFile(final String normalizedResourcePath) {
-        final String pathHash = stableHash(normalizedResourcePath);
-        final String prefix = pathHash.substring(0, 2);
-        return cacheDirectory().resolve("index").resolve(prefix).resolve(pathHash + INDEX_EXTENSION);
+    private static Path metadataIndexFile() {
+        return cacheDirectory().resolve(TextureMetadataIndexCodec.FILE_NAME);
     }
 
     private static Path cacheDirectory() {
@@ -374,11 +541,11 @@ public final class TextureConversionCache {
 
         final Path modsDir = Path.of(System.getProperty("com.fs.starfarer.settings.paths.mods", "./mods"));
         return modsDir.resolve("ssoptimizer")
-                      .resolve("cache")
-                      .resolve("textures")
-                      .resolve("zstd")
-                      .resolve("v4")
-                      .toAbsolutePath();
+                .resolve("cache")
+                .resolve("textures")
+                .resolve("zstd")
+                .resolve("v4")
+                .toAbsolutePath();
     }
 
     private static long maximumMemoryBytes() {
@@ -386,6 +553,9 @@ public final class TextureConversionCache {
     }
 
     private static byte[] lookupCompressed(final String sourceHash) {
+        if (memoryCacheReleased) {
+            return null;
+        }
         synchronized (MEMORY_CACHE_LOCK) {
             return MEMORY_CACHE.get(sourceHash);
         }
@@ -393,6 +563,9 @@ public final class TextureConversionCache {
 
     private static void rememberCompressed(final String sourceHash,
                                            final byte[] compressedBytes) {
+        if (memoryCacheReleased) {
+            return;
+        }
         final long maxBytes = maximumMemoryBytes();
         if (maxBytes <= 0L || compressedBytes.length > maxBytes) {
             forgetCompressed(sourceHash);
@@ -400,6 +573,9 @@ public final class TextureConversionCache {
         }
 
         synchronized (MEMORY_CACHE_LOCK) {
+            if (memoryCacheReleased) {
+                return;
+            }
             final byte[] previous = MEMORY_CACHE.remove(sourceHash);
             if (previous != null) {
                 memoryCacheBytes -= previous.length;
@@ -495,9 +671,9 @@ public final class TextureConversionCache {
                 alphaKind,
                 textureWidth,
                 textureHeight,
-                new Color(averageColor, true),
-                new Color(upperHalfColor, true),
-                new Color(lowerHalfColor, true),
+                averageColor,
+                upperHalfColor,
+                lowerHalfColor,
                 bufferLength
         );
     }
@@ -552,9 +728,6 @@ public final class TextureConversionCache {
         }
     }
 
-    private static final java.util.Set<String> LOGGED_CACHE_WARNING_KEYS = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    // 同一动作与路径只记录首次，避免预热扫描对同一损坏条目反复刷屏；不同路径的故障各自保留首次日志。
     private static void logCacheWarning(final String action,
                                         final String path,
                                         final Exception error) {
@@ -562,80 +735,6 @@ public final class TextureConversionCache {
             return;
         }
         LOGGER.warn("[SSOptimizer] " + action + " at " + path + ": " + error.getMessage(), error);
-    }
-
-    private static void storeResourceIndex(final TrackedResourceImage image) {
-        final TextureSourceFingerprint sourceFingerprint = image.sourceFingerprint();
-        if (sourceFingerprint == null) {
-            return;
-        }
-
-        final String normalizedResourcePath = normalizeResourcePath(image.resourcePath());
-        final ResourceIndexEntry indexEntry = new ResourceIndexEntry(
-                normalizedResourcePath,
-                sourceFingerprint.resolvedSourcePath(),
-                sourceFingerprint.lastModifiedMillis(),
-                sourceFingerprint.sizeBytes(),
-                image.sourceHash()
-        );
-
-        final Path indexFile = indexFile(normalizedResourcePath);
-        try {
-            final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (DataOutputStream output = new DataOutputStream(new BufferedOutputStream(bytes))) {
-                output.writeUTF(INDEX_MAGIC);
-                output.writeInt(INDEX_VERSION);
-                output.writeUTF(indexEntry.normalizedResourcePath());
-                output.writeUTF(indexEntry.resolvedSourcePath());
-                output.writeLong(indexEntry.lastModifiedMillis());
-                output.writeLong(indexEntry.sizeBytes());
-                output.writeUTF(indexEntry.sourceHash());
-                output.flush();
-            }
-            AtomicFileWriter.write(indexFile, bytes.toByteArray(), true);
-            RESOURCE_INDEX_CACHE.put(normalizedResourcePath, indexEntry);
-        } catch (IOException | RuntimeException e) {
-            LOGGER.warn("[SSOptimizer] 纹理资源索引写入失败（" + image.resourcePath() + "）", e);
-            deleteWithWarning(indexFile);
-            RESOURCE_INDEX_CACHE.remove(normalizedResourcePath);
-        }
-    }
-
-    private static ResourceIndexEntry loadResourceIndex(final String normalizedResourcePath) {
-        final ResourceIndexEntry cached = RESOURCE_INDEX_CACHE.get(normalizedResourcePath);
-        if (cached != null) {
-            return cached;
-        }
-
-        final Path indexFile = indexFile(normalizedResourcePath);
-        if (!Files.isRegularFile(indexFile)) {
-            return null;
-        }
-
-        try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(indexFile)))) {
-            final String magic = input.readUTF();
-            final int version = input.readInt();
-            final ResourceIndexEntry loaded = new ResourceIndexEntry(
-                    input.readUTF(),
-                    input.readUTF(),
-                    input.readLong(),
-                    input.readLong(),
-                    input.readUTF()
-            );
-            if (!INDEX_MAGIC.equals(magic)
-                    || version != INDEX_VERSION
-                    || !normalizedResourcePath.equals(loaded.normalizedResourcePath())) {
-                throw new IOException("Texture resource index header mismatch");
-            }
-
-            RESOURCE_INDEX_CACHE.put(normalizedResourcePath, loaded);
-            return loaded;
-        } catch (IOException | RuntimeException e) {
-            logCacheWarning("Discarding corrupt texture resource index", indexFile.toString(), e);
-            deleteWithWarning(indexFile);
-            RESOURCE_INDEX_CACHE.remove(normalizedResourcePath);
-            return null;
-        }
     }
 
     private static String normalizeResourcePath(final String resourcePath) {
@@ -655,24 +754,66 @@ public final class TextureConversionCache {
         return new String[]{resourcePath, normalized};
     }
 
-    private static String stableHash(final String value) {
-        return Digests.sha256Hex(value);
-    }
+    public static final class CachedTextureMetadata {
+        private final int imageWidth;
+        private final int imageHeight;
+        private final int textureWidth;
+        private final int textureHeight;
+        private final int averageColorRgb;
+        private final int upperHalfColorRgb;
+        private final int lowerHalfColorRgb;
+        private final int bufferLength;
+        private final byte flags;
 
-    public record CachedTextureMetadata(int imageWidth,
-                                 int imageHeight,
-                                 boolean hasAlpha,
-                                 AlphaKind alphaKind,
-                                 int textureWidth,
-                                 int textureHeight,
-                                 Color averageColor,
-                                 Color upperHalfColor,
-                                 Color lowerHalfColor,
-                                 int bufferLength) {
+        public CachedTextureMetadata(final int imageWidth,
+                                     final int imageHeight,
+                                     final boolean hasAlpha,
+                                     final AlphaKind alphaKind,
+                                     final int textureWidth,
+                                     final int textureHeight,
+                                     final Color averageColor,
+                                     final Color upperHalfColor,
+                                     final Color lowerHalfColor,
+                                     final int bufferLength) {
+            this(
+                    imageWidth,
+                    imageHeight,
+                    hasAlpha,
+                    alphaKind,
+                    textureWidth,
+                    textureHeight,
+                    averageColor.getRGB(),
+                    upperHalfColor.getRGB(),
+                    lowerHalfColor.getRGB(),
+                    bufferLength
+            );
+        }
+
+        public CachedTextureMetadata(final int imageWidth,
+                                     final int imageHeight,
+                                     final boolean hasAlpha,
+                                     final AlphaKind alphaKind,
+                                     final int textureWidth,
+                                     final int textureHeight,
+                                     final int averageColorRgb,
+                                     final int upperHalfColorRgb,
+                                     final int lowerHalfColorRgb,
+                                     final int bufferLength) {
+            this.imageWidth = imageWidth;
+            this.imageHeight = imageHeight;
+            this.textureWidth = textureWidth;
+            this.textureHeight = textureHeight;
+            this.averageColorRgb = averageColorRgb;
+            this.upperHalfColorRgb = upperHalfColorRgb;
+            this.lowerHalfColorRgb = lowerHalfColorRgb;
+            this.bufferLength = bufferLength;
+            this.flags = (byte) ((hasAlpha ? 1 : 0) | ((alphaKind.ordinal() & 0x07) << 1));
+        }
+
         public static CachedTextureMetadata of(final int imageWidth,
-                                        final int imageHeight,
-                                        final boolean hasAlpha,
-                                        final TexturePixelConversionResult result) {
+                                               final int imageHeight,
+                                               final boolean hasAlpha,
+                                               final TexturePixelConversionResult result) {
             return new CachedTextureMetadata(
                     imageWidth,
                     imageHeight,
@@ -680,43 +821,284 @@ public final class TextureConversionCache {
                     result.alphaKind(),
                     result.textureWidth(),
                     result.textureHeight(),
-                    result.averageColor(),
-                    result.upperHalfColor(),
-                    result.lowerHalfColor(),
+                    result.averageColor().getRGB(),
+                    result.upperHalfColor().getRGB(),
+                    result.lowerHalfColor().getRGB(),
                     result.buffer().capacity()
             );
+        }
+
+        public int imageWidth() {
+            return imageWidth;
+        }
+
+        public int imageHeight() {
+            return imageHeight;
+        }
+
+        public boolean hasAlpha() {
+            return (flags & 1) != 0;
+        }
+
+        public AlphaKind alphaKind() {
+            return AlphaKind.fromOrdinal((flags >>> 1) & 0x07);
+        }
+
+        public int textureWidth() {
+            return textureWidth;
+        }
+
+        public int textureHeight() {
+            return textureHeight;
+        }
+
+        public int averageColorRgb() {
+            return averageColorRgb;
+        }
+
+        public int upperHalfColorRgb() {
+            return upperHalfColorRgb;
+        }
+
+        public int lowerHalfColorRgb() {
+            return lowerHalfColorRgb;
+        }
+
+        public Color averageColor() {
+            return new Color(averageColorRgb, true);
+        }
+
+        public Color upperHalfColor() {
+            return new Color(upperHalfColorRgb, true);
+        }
+
+        public Color lowerHalfColor() {
+            return new Color(lowerHalfColorRgb, true);
+        }
+
+        public int bufferLength() {
+            return bufferLength;
+        }
+
+        @Override
+        public boolean equals(final Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof CachedTextureMetadata other)) {
+                return false;
+            }
+            return imageWidth == other.imageWidth
+                    && imageHeight == other.imageHeight
+                    && textureWidth == other.textureWidth
+                    && textureHeight == other.textureHeight
+                    && averageColorRgb == other.averageColorRgb
+                    && upperHalfColorRgb == other.upperHalfColorRgb
+                    && lowerHalfColorRgb == other.lowerHalfColorRgb
+                    && bufferLength == other.bufferLength
+                    && flags == other.flags;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = imageWidth;
+            result = 31 * result + imageHeight;
+            result = 31 * result + textureWidth;
+            result = 31 * result + textureHeight;
+            result = 31 * result + averageColorRgb;
+            result = 31 * result + upperHalfColorRgb;
+            result = 31 * result + lowerHalfColorRgb;
+            result = 31 * result + bufferLength;
+            result = 31 * result + flags;
+            return result;
         }
     }
 
     public record CachedTextureData(int imageWidth,
-                             int imageHeight,
-                             boolean hasAlpha,
-                             TexturePixelConversionResult conversionResult) {
+                                    int imageHeight,
+                                    boolean hasAlpha,
+                                    TexturePixelConversionResult conversionResult) {
     }
 
     public record ResourceMetadataHit(String sourceHash,
-                               int sourceByteLength,
-                               CachedTextureMetadata metadata) {
+                                      int sourceByteLength,
+                                      CachedTextureMetadata metadata) {
     }
 
     public record TextureSourceFingerprint(String resolvedSourcePath,
-                                    long lastModifiedMillis,
-                                    long sizeBytes) {
+                                           long lastModifiedMillis,
+                                           long sizeBytes) {
         public int byteLength() {
             return sizeBytes > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.max(0L, sizeBytes);
         }
     }
 
-    private record ResourceIndexEntry(String normalizedResourcePath,
-                                      String resolvedSourcePath,
-                                      long lastModifiedMillis,
-                                      long sizeBytes,
-                                      String sourceHash) {
-        private boolean matches(final TextureSourceFingerprint sourceFingerprint) {
-            return sourceFingerprint != null
-                    && resolvedSourcePath.equals(sourceFingerprint.resolvedSourcePath())
-                    && lastModifiedMillis == sourceFingerprint.lastModifiedMillis()
-                    && sizeBytes == sourceFingerprint.sizeBytes();
+    static final class IndexEntry {
+        private final String normalizedResourcePath;
+        private final String rootPrefix;
+        private final String sourceSuffix;
+        private final long lastModifiedMillis;
+        private final long sizeBytes;
+        private final String sourceHash;
+        private final CachedTextureMetadata metadata;
+
+        IndexEntry(final String normalizedResourcePath,
+                   final String rootPrefix,
+                   final String sourceSuffix,
+                   final long lastModifiedMillis,
+                   final long sizeBytes,
+                   final String sourceHash,
+                   final CachedTextureMetadata metadata) {
+            this.normalizedResourcePath = normalizedResourcePath;
+            this.rootPrefix = rootPrefix;
+            this.sourceSuffix = sourceSuffix;
+            this.lastModifiedMillis = lastModifiedMillis;
+            this.sizeBytes = sizeBytes;
+            this.sourceHash = sourceHash;
+            this.metadata = metadata;
+        }
+
+        static IndexEntry create(final String normalizedResourcePath,
+                                 final String resolvedSourcePath,
+                                 final long lastModifiedMillis,
+                                 final long sizeBytes,
+                                 final String sourceHash,
+                                 final CachedTextureMetadata metadata,
+                                 final java.util.function.UnaryOperator<String> rootInterner) {
+            final String rootPrefix;
+            final String sourceSuffix;
+            if (resolvedSourcePath.endsWith(normalizedResourcePath)
+                    && resolvedSourcePath.length() > normalizedResourcePath.length()) {
+                final int prefixLength = resolvedSourcePath.length() - normalizedResourcePath.length();
+                final char boundary = resolvedSourcePath.charAt(prefixLength - 1);
+                if (boundary == '/' || boundary == '\\') {
+                    rootPrefix = rootInterner.apply(resolvedSourcePath.substring(0, prefixLength));
+                    sourceSuffix = null;
+                } else {
+                    final int lastSep = Math.max(resolvedSourcePath.lastIndexOf('/'), resolvedSourcePath.lastIndexOf('\\'));
+                    if (lastSep >= 0) {
+                        rootPrefix = rootInterner.apply(resolvedSourcePath.substring(0, lastSep + 1));
+                        sourceSuffix = resolvedSourcePath.substring(lastSep + 1);
+                    } else {
+                        rootPrefix = null;
+                        sourceSuffix = resolvedSourcePath;
+                    }
+                }
+            } else {
+                final int lastSep = Math.max(resolvedSourcePath.lastIndexOf('/'), resolvedSourcePath.lastIndexOf('\\'));
+                if (lastSep >= 0) {
+                    rootPrefix = rootInterner.apply(resolvedSourcePath.substring(0, lastSep + 1));
+                    sourceSuffix = resolvedSourcePath.substring(lastSep + 1);
+                } else {
+                    rootPrefix = null;
+                    sourceSuffix = resolvedSourcePath;
+                }
+            }
+            return new IndexEntry(
+                    normalizedResourcePath,
+                    rootPrefix,
+                    sourceSuffix,
+                    lastModifiedMillis,
+                    sizeBytes,
+                    sourceHash,
+                    metadata
+            );
+        }
+
+        IndexEntry withInternedRoot(final java.util.function.UnaryOperator<String> rootInterner) {
+            if (rootPrefix == null) {
+                return this;
+            }
+            final String interned = rootInterner.apply(rootPrefix);
+            if (interned == rootPrefix) {
+                return this;
+            }
+            return new IndexEntry(
+                    normalizedResourcePath,
+                    interned,
+                    sourceSuffix,
+                    lastModifiedMillis,
+                    sizeBytes,
+                    sourceHash,
+                    metadata
+            );
+        }
+
+        String normalizedResourcePath() {
+            return normalizedResourcePath;
+        }
+
+        String rootPrefix() {
+            return rootPrefix;
+        }
+
+        String sourceSuffix() {
+            return sourceSuffix;
+        }
+
+        String resolvedSourcePath() {
+            if (rootPrefix == null) {
+                return sourceSuffix;
+            }
+            return rootPrefix + (sourceSuffix != null ? sourceSuffix : normalizedResourcePath);
+        }
+
+        long lastModifiedMillis() {
+            return lastModifiedMillis;
+        }
+
+        long sizeBytes() {
+            return sizeBytes;
+        }
+
+        String sourceHash() {
+            return sourceHash;
+        }
+
+        CachedTextureMetadata metadata() {
+            return metadata;
+        }
+
+        boolean matches(final TextureSourceFingerprint sourceFingerprint) {
+            if (sourceFingerprint == null
+                    || lastModifiedMillis != sourceFingerprint.lastModifiedMillis()
+                    || sizeBytes != sourceFingerprint.sizeBytes()) {
+                return false;
+            }
+            final String candidate = sourceFingerprint.resolvedSourcePath();
+            if (candidate == null) {
+                return false;
+            }
+            if (rootPrefix == null) {
+                return sourceSuffix.equals(candidate);
+            }
+            final String suffix = sourceSuffix != null ? sourceSuffix : normalizedResourcePath;
+            return candidate.length() == rootPrefix.length() + suffix.length()
+                    && candidate.startsWith(rootPrefix)
+                    && candidate.endsWith(suffix);
+        }
+
+        @Override
+        public boolean equals(final Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof IndexEntry other)) {
+                return false;
+            }
+            return lastModifiedMillis == other.lastModifiedMillis
+                    && sizeBytes == other.sizeBytes
+                    && normalizedResourcePath.equals(other.normalizedResourcePath)
+                    && Objects.equals(rootPrefix, other.rootPrefix)
+                    && Objects.equals(sourceSuffix, other.sourceSuffix)
+                    && sourceHash.equals(other.sourceHash)
+                    && metadata.equals(other.metadata);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(normalizedResourcePath, rootPrefix, sourceSuffix,
+                    lastModifiedMillis, sizeBytes, sourceHash, metadata);
         }
     }
 }

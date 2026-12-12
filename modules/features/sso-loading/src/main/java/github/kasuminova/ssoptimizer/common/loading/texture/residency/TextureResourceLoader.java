@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
@@ -21,13 +22,15 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 
 public final class TextureResourceLoader {
     private static final Logger LOGGER = Logger.getLogger(TextureResourceLoader.class);
     private static final int TARGET_2D = 3553;
     private static final int INTERNAL_FORMAT_RGBA = 6408;
+    private static volatile ResourceLoader.ResourceSpec[] cachedSpecs = new ResourceLoader.ResourceSpec[0];
 
     private TextureResourceLoader() {
     }
@@ -362,6 +365,10 @@ public final class TextureResourceLoader {
         final TextureConversionCache.CachedTextureMetadata cached =
                 TextureConversionCache.loadMetadata(source.sourceHash());
         if (cached != null) {
+            if (source.sourceFingerprint() != null) {
+                TextureConversionCache.recordResourceIndex(
+                        resourcePath, source.sourceFingerprint(), source.sourceHash(), cached);
+            }
             return metadataFrom(resourcePath, cached);
         }
 
@@ -406,25 +413,141 @@ public final class TextureResourceLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
-        try {
-            return ResourceLoader.getInstance().getResourceFile(resourcePath, true);
-        } catch (final RuntimeException e) {
-            // 原版以 RuntimeException 表示所有资源根均未命中，缺失时返回 null 沿用既有回落链。
-            LOGGER.debug("[SSOptimizer] 托管资源文件未命中: " + resourcePath + ": " + e.getMessage());
-            return null;
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to resolve managed texture resource " + resourcePath, e);
+        final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
+        final boolean indexed = ResourceIndex.isEnabled();
+        for (final ResourceLoader.ResourceSpec spec : specs) {
+            if (spec == null || spec.type == null) {
+                continue;
+            }
+            switch (spec.type) {
+                case DIRECTORY: {
+                    if (spec.path == null) {
+                        break;
+                    }
+                    final File resolved = indexed
+                            ? ResourceIndex.fileInDirectory(spec.path, resourcePath)
+                            : existingFile(new File(spec.path, resourcePath));
+                    if (resolved != null) {
+                        return resolved;
+                    }
+                    break;
+                }
+                case ABSOLUTE_AND_CWD: {
+                    final File direct = existingFile(new File(resourcePath));
+                    if (direct != null) {
+                        return direct;
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
         }
+        return null;
     }
 
     public static TextureConversionCache.TextureSourceFingerprint probeManagedFingerprint(
             final String originalPath,
             final String normalizedPath) {
-        File resolved = resolveManagedFile(originalPath);
-        if (resolved == null && !normalizedPath.equals(originalPath)) {
-            resolved = resolveManagedFile(normalizedPath);
+        final TextureConversionCache.TextureSourceFingerprint direct = probeManagedFingerprintSingle(originalPath);
+        if (direct != null) {
+            return direct;
         }
-        return resolved != null ? TextureConversionCache.probeFingerprint(resolved.getAbsolutePath()) : null;
+        if (normalizedPath != null && !normalizedPath.equals(originalPath)) {
+            return probeManagedFingerprintSingle(normalizedPath);
+        }
+        return null;
+    }
+
+    private static TextureConversionCache.TextureSourceFingerprint probeManagedFingerprintSingle(
+            final String resourcePath) {
+        if (resourcePath == null || resourcePath.isBlank()) {
+            return null;
+        }
+        final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
+        final boolean indexed = ResourceIndex.isEnabled();
+        for (final ResourceLoader.ResourceSpec spec : specs) {
+            if (spec == null || spec.type == null) {
+                continue;
+            }
+            switch (spec.type) {
+                case DIRECTORY: {
+                    if (spec.path == null) {
+                        break;
+                    }
+                    if (indexed) {
+                        final ResourceIndex.FileMetadata meta = ResourceIndex.statDirectory(spec.path, resourcePath);
+                        if (meta != null) {
+                            return new TextureConversionCache.TextureSourceFingerprint(
+                                    meta.normalizedAbsolutePath(),
+                                    meta.lastModifiedMillis(),
+                                    meta.sizeBytes()
+                            );
+                        }
+                    } else {
+                        final File candidate = existingFile(new File(spec.path, resourcePath));
+                        if (candidate != null) {
+                            return TextureConversionCache.probeFingerprint(candidate.getAbsolutePath());
+                        }
+                    }
+                    break;
+                }
+                case ABSOLUTE_AND_CWD: {
+                    final TextureConversionCache.TextureSourceFingerprint fingerprint =
+                            TextureConversionCache.probeFingerprint(resourcePath);
+                    if (fingerprint != null) {
+                        return fingerprint;
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+        return null;
+    }
+
+    private static File existingFile(final File file) {
+        return file.exists() ? file : null;
+    }
+
+    private static ResourceLoader.ResourceSpec[] snapshotResourceSpecs() {
+        final ResourceLoader loader = ResourceLoader.getInstance();
+        final ResourceLoader.ResourceSpec[] previous = cachedSpecs;
+        final ResourceLoader.ResourceSpec[] updated;
+        synchronized (loader) {
+            final List<ResourceLoader.ResourceSpec> specs = loader.getResourceSpecs();
+            if (matchesSnapshot(previous, specs)) {
+                return previous;
+            }
+            updated = specs.toArray(new ResourceLoader.ResourceSpec[0]);
+            cachedSpecs = updated;
+        }
+        if (ResourceIndex.isEnabled() && updated.length > 0) {
+            final List<File> roots = new ArrayList<>(updated.length);
+            for (final ResourceLoader.ResourceSpec spec : updated) {
+                if (spec != null && spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
+                    roots.add(new File(spec.path));
+                }
+            }
+            if (!roots.isEmpty()) {
+                ResourceIndex.warmupAsync(roots);
+            }
+        }
+        return updated;
+    }
+
+    private static boolean matchesSnapshot(final ResourceLoader.ResourceSpec[] snapshot,
+                                           final List<ResourceLoader.ResourceSpec> specs) {
+        if (snapshot.length != specs.size()) {
+            return false;
+        }
+        for (int i = 0; i < snapshot.length; i++) {
+            if (snapshot[i] != specs.get(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static LazyTextureMetadata metadataFrom(final String resourcePath,

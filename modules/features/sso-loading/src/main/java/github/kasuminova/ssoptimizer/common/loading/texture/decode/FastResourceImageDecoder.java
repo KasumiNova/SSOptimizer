@@ -1,9 +1,9 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
 
 import javax.imageio.ImageIO;
@@ -18,8 +18,56 @@ public final class FastResourceImageDecoder {
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     };
+    private static final ThreadLocal<PreprobedMiss> PREPROBED_MISS = new ThreadLocal<>();
 
     private FastResourceImageDecoder() {
+    }
+
+    public static BufferedImage tryDecodeFromMetadataIndex(final String path) {
+        if (path == null || path.isBlank() || !TextureConversionCache.isEnabled()) {
+            return null;
+        }
+        final PreprobedMiss miss = PREPROBED_MISS.get();
+        if (miss != null && path.equals(miss.path())) {
+            return null;
+        }
+        if (isFontOverridePath(path)) {
+            return null;
+        }
+
+        final TextureConversionCache.TextureSourceFingerprint sourceFingerprint =
+                LazyTextureManager.probeManagedFingerprint(path, path);
+        if (sourceFingerprint == null) {
+            return null;
+        }
+        final TextureConversionCache.ResourceMetadataHit metadataHit =
+                TextureConversionCache.probeMetadataByResourcePath(path, sourceFingerprint);
+        if (metadataHit == null) {
+            return null;
+        }
+        return TrackedResourceImage.cached(
+                path,
+                metadataHit.sourceHash(),
+                null,
+                metadataHit.metadata(),
+                sourceFingerprint
+        );
+    }
+
+    static BufferedImage withPreprobedMiss(final String path,
+                                           final TextureConversionCache.TextureSourceFingerprint fingerprint,
+                                           final IoSupplier<BufferedImage> action) throws IOException {
+        final PreprobedMiss previous = PREPROBED_MISS.get();
+        PREPROBED_MISS.set(new PreprobedMiss(path, fingerprint));
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                PREPROBED_MISS.remove();
+            } else {
+                PREPROBED_MISS.set(previous);
+            }
+        }
     }
 
     public static BufferedImage decode(final String path, final InputStream inputStream) throws IOException {
@@ -27,29 +75,30 @@ public final class FastResourceImageDecoder {
     }
 
     public static BufferedImage decode(final String path,
-                                final InputStream inputStream,
-                                final PngByteDecoder nativePngDecoder) throws IOException {
+                                       final InputStream inputStream,
+                                       final PngByteDecoder nativePngDecoder) throws IOException {
         // 字体覆盖仅替换内存 PNG，必须跳过磁盘指纹缓存，避免命中原版像素。
-        final FontResourceOverride fontOverrideService = fontResourceOverride();
-        final boolean fontOverride = fontOverrideService != null
-                && fontOverrideService.isEnabled()
-                && fontOverrideService.isOverriddenPath(fontOverrideService.normalize(path));
-        // 指纹必须经模组覆盖优先的合并视图解析，与实际 InputStream 来源一致。
-        final TextureConversionCache.TextureSourceFingerprint sourceFingerprint =
-                (!fontOverride && TextureConversionCache.isEnabled())
-                        ? LazyTextureManager.probeManagedFingerprint(path, path)
-                        : null;
-        if (sourceFingerprint != null) {
-            final TextureConversionCache.ResourceMetadataHit metadataHit =
-                    TextureConversionCache.probeMetadataByResourcePath(path, sourceFingerprint);
-            if (metadataHit != null) {
-                return TrackedResourceImage.cached(
-                        path,
-                        metadataHit.sourceHash(),
-                        null,
-                        metadataHit.metadata(),
-                        sourceFingerprint
-                );
+        final boolean fontOverride = isFontOverridePath(path);
+        final TextureConversionCache.TextureSourceFingerprint sourceFingerprint;
+        final PreprobedMiss miss = PREPROBED_MISS.get();
+        if (miss != null && path != null && path.equals(miss.path())) {
+            sourceFingerprint = fontOverride ? null : miss.sourceFingerprint();
+        } else {
+            sourceFingerprint = (!fontOverride && TextureConversionCache.isEnabled())
+                    ? LazyTextureManager.probeManagedFingerprint(path, path)
+                    : null;
+            if (sourceFingerprint != null) {
+                final TextureConversionCache.ResourceMetadataHit metadataHit =
+                        TextureConversionCache.probeMetadataByResourcePath(path, sourceFingerprint);
+                if (metadataHit != null) {
+                    return TrackedResourceImage.cached(
+                            path,
+                            metadataHit.sourceHash(),
+                            null,
+                            metadataHit.metadata(),
+                            sourceFingerprint
+                    );
+                }
             }
         }
 
@@ -68,6 +117,9 @@ public final class FastResourceImageDecoder {
         if (sourceHash != null) {
             final TextureConversionCache.CachedTextureMetadata metadata = TextureConversionCache.loadMetadata(sourceHash);
             if (metadata != null) {
+                if (sourceFingerprint != null) {
+                    TextureConversionCache.recordResourceIndex(path, sourceFingerprint, sourceHash, metadata);
+                }
                 return TrackedResourceImage.cached(path, sourceHash, imageBytes, metadata, sourceFingerprint);
             }
         }
@@ -102,6 +154,13 @@ public final class FastResourceImageDecoder {
         }
     }
 
+    private static boolean isFontOverridePath(final String path) {
+        final FontResourceOverride fontOverrideService = fontResourceOverride();
+        return fontOverrideService != null
+                && fontOverrideService.isEnabled()
+                && fontOverrideService.isOverriddenPath(fontOverrideService.normalize(path));
+    }
+
     private static boolean isPng(final byte[] imageBytes) {
         if (imageBytes.length < PNG_SIGNATURE.length) {
             return false;
@@ -118,6 +177,15 @@ public final class FastResourceImageDecoder {
     @FunctionalInterface
     interface PngByteDecoder {
         BufferedImage decode(byte[] imageBytes) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface IoSupplier<T> {
+        T get() throws IOException;
+    }
+
+    private record PreprobedMiss(String path,
+                                 TextureConversionCache.TextureSourceFingerprint sourceFingerprint) {
     }
 
     private static FontResourceOverride fontResourceOverride() {
