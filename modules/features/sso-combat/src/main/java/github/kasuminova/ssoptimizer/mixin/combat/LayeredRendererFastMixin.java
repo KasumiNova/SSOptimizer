@@ -30,7 +30,7 @@ public abstract class LayeredRendererFastMixin<T extends Enum<T>, V> implements 
     private Class<T> layerEnumClass;
 
     @Unique
-    private transient LayeredRendererIndex<T, LayeredRenderable<T, V>> ssoptimizer$index;
+    private transient volatile LayeredRendererIndex<T, LayeredRenderable<T, V>> ssoptimizer$index;
 
     @Unique
     private LayeredRendererIndex<T, LayeredRenderable<T, V>> ssoptimizer$index() {

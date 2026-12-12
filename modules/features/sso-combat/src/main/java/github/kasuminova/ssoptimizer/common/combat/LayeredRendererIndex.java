@@ -18,8 +18,11 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
     private final HashMap<Object, EnumSet<T>> layersByItem = new HashMap<>();
 
     private int batchDepth;
+    private volatile Thread batchOwner;
     private HashSet<Object> pendingRemoved;
+    private HashSet<Object> sparePendingRemoved;
     private EnumSet<T> dirtyLayers;
+    private EnumSet<T> spareDirtyLayers;
 
     public LayeredRendererIndex(final Class<T> layerEnumClass) {
         this.layerEnumClass = layerEnumClass;
@@ -51,7 +54,9 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
         if (activeLayers == null || activeLayers.isEmpty()) {
             return;
         }
-        if (pendingRemoved != null && !pendingRemoved.isEmpty() && pendingRemoved.contains(item)) {
+        if (batchOwner == Thread.currentThread()
+                && pendingRemoved != null && !pendingRemoved.isEmpty()
+                && pendingRemoved.contains(item)) {
             compactDirtyLayers(layers);
         }
         EnumSet<T> present = layersByItem.get(item);
@@ -78,7 +83,7 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
         if (present == null || present.isEmpty()) {
             return;
         }
-        if (batchDepth > 0) {
+        if (batchOwner == Thread.currentThread() && batchDepth > 0) {
             if (pendingRemoved == null) {
                 pendingRemoved = new HashSet<>(16);
             }
@@ -98,7 +103,8 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
     }
 
     public void clearLayer(final T layer, final Map<T, List<E>> layers) {
-        if (dirtyLayers != null) {
+        final boolean isOwner = batchOwner == Thread.currentThread();
+        if (isOwner && dirtyLayers != null) {
             dirtyLayers.remove(layer);
         }
         final List<E> list = layers.get(layer);
@@ -115,18 +121,20 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
             }
             list.clear();
         }
-        if (dirtyLayers != null && dirtyLayers.isEmpty() && pendingRemoved != null) {
+        if (isOwner && dirtyLayers != null && dirtyLayers.isEmpty() && pendingRemoved != null) {
             pendingRemoved.clear();
         }
     }
 
     public void clearAll(final Map<T, List<E>> layers) {
         layersByItem.clear();
-        if (dirtyLayers != null) {
-            dirtyLayers.clear();
-        }
-        if (pendingRemoved != null) {
-            pendingRemoved.clear();
+        if (batchOwner == Thread.currentThread()) {
+            if (dirtyLayers != null) {
+                dirtyLayers.clear();
+            }
+            if (pendingRemoved != null) {
+                pendingRemoved.clear();
+            }
         }
         for (final List<E> list : layers.values()) {
             if (list != null) {
@@ -136,46 +144,87 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
     }
 
     public void flushLayerIfDirty(final T layer, final Map<T, List<E>> layers) {
-        if (dirtyLayers == null || dirtyLayers.isEmpty()) {
+        if (batchOwner != Thread.currentThread() || dirtyLayers == null || dirtyLayers.isEmpty()) {
             return;
         }
         if (dirtyLayers.remove(layer)) {
             final List<E> list = layers.get(layer);
+            final HashSet<Object> removed = pendingRemoved;
             if (list != null) {
-                ObjectRepositoryBatchCompactor.compactList(list, pendingRemoved);
+                ObjectRepositoryBatchCompactor.compactList(list, removed);
             }
-            if (dirtyLayers.isEmpty() && pendingRemoved != null) {
-                pendingRemoved.clear();
+            if (dirtyLayers.isEmpty() && pendingRemoved == removed && removed != null) {
+                removed.clear();
             }
         }
     }
 
     public void beginBatchRemove() {
+        final Thread current = Thread.currentThread();
+        final Thread owner = batchOwner;
+        if (owner == null) {
+            batchOwner = current;
+            batchDepth = 1;
+            return;
+        }
+        if (owner != current) {
+            throw new IllegalStateException("LayeredRenderer batch remove already owned by thread: " + owner.getName());
+        }
         batchDepth++;
     }
 
     public void endBatchRemove(final Map<T, List<E>> layers) {
-        if (batchDepth <= 0) {
+        final Thread owner = batchOwner;
+        if (owner == null || batchDepth <= 0) {
             return;
+        }
+        if (owner != Thread.currentThread()) {
+            throw new IllegalStateException("LayeredRenderer batch remove owned by another thread: " + owner.getName());
         }
         batchDepth--;
         if (batchDepth == 0) {
-            compactDirtyLayers(layers);
+            try {
+                compactDirtyLayers(layers);
+            } finally {
+                batchOwner = null;
+            }
         }
     }
 
     public void compactDirtyLayers(final Map<T, List<E>> layers) {
-        if (dirtyLayers != null && !dirtyLayers.isEmpty()) {
-            for (final T layer : dirtyLayers) {
+        if (batchOwner != Thread.currentThread()) {
+            return;
+        }
+        if (dirtyLayers == null || dirtyLayers.isEmpty()) {
+            if (pendingRemoved != null) {
+                pendingRemoved.clear();
+            }
+            return;
+        }
+        final EnumSet<T> layersToCompact = dirtyLayers;
+        dirtyLayers = spareDirtyLayers;
+        spareDirtyLayers = null;
+        final HashSet<Object> removed = pendingRemoved;
+        pendingRemoved = sparePendingRemoved;
+        sparePendingRemoved = null;
+        try {
+            for (final T layer : layersToCompact) {
                 final List<E> list = layers.get(layer);
                 if (list != null) {
-                    ObjectRepositoryBatchCompactor.compactList(list, pendingRemoved);
+                    ObjectRepositoryBatchCompactor.compactList(list, removed);
                 }
             }
-            dirtyLayers.clear();
-        }
-        if (pendingRemoved != null) {
-            pendingRemoved.clear();
+        } finally {
+            layersToCompact.clear();
+            if (spareDirtyLayers == null) {
+                spareDirtyLayers = layersToCompact;
+            }
+            if (removed != null) {
+                removed.clear();
+                if (sparePendingRemoved == null) {
+                    sparePendingRemoved = removed;
+                }
+            }
         }
     }
 

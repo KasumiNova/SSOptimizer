@@ -7,16 +7,19 @@ import java.util.List;
 /**
  * {@code ObjectRepository} 批量移除保序压缩状态机。
  * 批删期间将分类列表的逐个移除延迟合并为每张脏表的单遍双指针就地压缩，
- * 遇到中途读表、同对象重加或清仓时立即同步压缩，保持原版列表顺序与实例引用不变。
+ * 遇到所属线程中途读表、同对象重加或清仓时立即同步压缩，保持原版列表顺序与实例引用不变；
+ * 非批量所属线程读取列表时不修改内部脏表状态，避免与主线程批删或压缩阶段并发冲突。
  */
 public final class ObjectRepositoryBatchCompactor {
 
     private int batchDepth;
+    private volatile Thread batchOwner;
     private HashSet<Object> pendingRemoved;
+    private HashSet<Object> sparePendingRemoved;
     private IdentityHashMap<List<?>, Boolean> dirtyLists;
 
     public boolean isBatchActive() {
-        return batchDepth > 0;
+        return batchOwner == Thread.currentThread() && batchDepth > 0;
     }
 
     public int batchDepth() {
@@ -24,20 +27,41 @@ public final class ObjectRepositoryBatchCompactor {
     }
 
     public void beginBatchRemove() {
+        final Thread current = Thread.currentThread();
+        final Thread owner = batchOwner;
+        if (owner == null) {
+            batchOwner = current;
+            batchDepth = 1;
+            return;
+        }
+        if (owner != current) {
+            throw new IllegalStateException("Batch remove already owned by thread: " + owner.getName());
+        }
         batchDepth++;
     }
 
     public void endBatchRemove() {
-        if (batchDepth <= 0) {
+        final Thread owner = batchOwner;
+        if (owner == null || batchDepth <= 0) {
             return;
+        }
+        if (owner != Thread.currentThread()) {
+            throw new IllegalStateException("Batch remove owned by another thread: " + owner.getName());
         }
         batchDepth--;
         if (batchDepth == 0) {
-            compactAll();
+            try {
+                compactAll();
+            } finally {
+                batchOwner = null;
+            }
         }
     }
 
     public void deferRemove(final List<?> list, final Object obj) {
+        if (batchOwner != Thread.currentThread() || batchDepth <= 0) {
+            throw new IllegalStateException("deferRemove requires an active batch on the current thread");
+        }
         if (pendingRemoved == null) {
             pendingRemoved = new HashSet<>(16);
         }
@@ -49,36 +73,60 @@ public final class ObjectRepositoryBatchCompactor {
     }
 
     public void beforeAdd(final Object obj) {
+        if (batchOwner != Thread.currentThread()) {
+            return;
+        }
         if (pendingRemoved != null && !pendingRemoved.isEmpty() && pendingRemoved.contains(obj)) {
             compactAll();
         }
     }
 
     public void compactIfDirty(final List<?> list) {
-        if (list == null || dirtyLists == null || dirtyLists.isEmpty()) {
+        if (list == null || batchOwner != Thread.currentThread() || dirtyLists == null || dirtyLists.isEmpty()) {
             return;
         }
         if (dirtyLists.remove(list) != null) {
-            compactList(list, pendingRemoved);
-            if (dirtyLists.isEmpty()) {
-                pendingRemoved.clear();
+            final HashSet<Object> removed = pendingRemoved;
+            compactList(list, removed);
+            if (dirtyLists.isEmpty() && pendingRemoved == removed && removed != null) {
+                removed.clear();
             }
         }
     }
 
     public void compactAll() {
-        if (dirtyLists != null && !dirtyLists.isEmpty()) {
-            for (final List<?> list : dirtyLists.keySet()) {
-                compactList(list, pendingRemoved);
-            }
-            dirtyLists.clear();
+        if (batchOwner != Thread.currentThread()) {
+            return;
         }
-        if (pendingRemoved != null) {
-            pendingRemoved.clear();
+        if (dirtyLists == null || dirtyLists.isEmpty()) {
+            if (pendingRemoved != null) {
+                pendingRemoved.clear();
+            }
+            return;
+        }
+        final Object[] snapshot = dirtyLists.keySet().toArray();
+        dirtyLists.clear();
+        final HashSet<Object> removed = pendingRemoved;
+        pendingRemoved = sparePendingRemoved;
+        sparePendingRemoved = null;
+        try {
+            for (int i = 0; i < snapshot.length; i++) {
+                compactList((List<?>) snapshot[i], removed);
+            }
+        } finally {
+            if (removed != null) {
+                removed.clear();
+                if (sparePendingRemoved == null) {
+                    sparePendingRemoved = removed;
+                }
+            }
         }
     }
 
     public void onClear() {
+        if (batchOwner != Thread.currentThread()) {
+            return;
+        }
         if (dirtyLists != null) {
             dirtyLists.clear();
         }

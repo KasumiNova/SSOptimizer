@@ -10,9 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -145,6 +148,81 @@ class ObjectRepositoryBatchCompactorTest {
             assertSame(batched.lists.get(key), actual);
             assertEquals(expected, actual);
         }
+    }
+
+    @Test
+    void foreignThreadCompactIfDirtyDoesNotMutateOrThrowCmeDuringBatch() throws InterruptedException {
+        final ObjectRepositoryBatchCompactor compactor = new ObjectRepositoryBatchCompactor();
+        final List<String> listA = new ArrayList<>();
+        final List<String> listB = new ArrayList<>();
+        final List<String> listC = new ArrayList<>();
+        final AtomicBoolean running = new AtomicBoolean(true);
+        final AtomicReference<Throwable> readerError = new AtomicReference<>();
+
+        final Thread reader = new Thread(() -> {
+            try {
+                while (running.get()) {
+                    compactor.compactIfDirty(listA);
+                    compactor.compactIfDirty(listB);
+                    compactor.compactIfDirty(listC);
+                    compactor.compactAll();
+                }
+            } catch (Throwable t) {
+                readerError.set(t);
+            }
+        }, "compactor-foreign-reader");
+        reader.start();
+
+        try {
+            for (int round = 0; round < 300; round++) {
+                listA.clear();
+                listB.clear();
+                listC.clear();
+                for (int i = 0; i < 40; i++) {
+                    final String item = "p-" + round + "-" + i;
+                    listA.add(item);
+                    listB.add(item);
+                    listC.add(item);
+                }
+                compactor.beginBatchRemove();
+                for (int i = 0; i < 40; i += 2) {
+                    final String item = "p-" + round + "-" + i;
+                    compactor.deferRemove(listA, item);
+                    compactor.deferRemove(listB, item);
+                    compactor.deferRemove(listC, item);
+                }
+                compactor.endBatchRemove();
+                assertEquals(20, listA.size());
+                assertEquals(20, listB.size());
+                assertEquals(20, listC.size());
+            }
+        } finally {
+            running.set(false);
+            reader.join(5000);
+        }
+        assertNull(readerError.get(), "后台线程不应触发异常");
+    }
+
+    @Test
+    void reentrantCompactIfDirtyDuringCompactAllDoesNotThrowCme() {
+        final ObjectRepositoryBatchCompactor compactor = new ObjectRepositoryBatchCompactor();
+        final List<Object> other = new ArrayList<>(Arrays.asList("keep", "drop"));
+        final Object trigger = new Object() {
+            @Override
+            public int hashCode() {
+                compactor.compactIfDirty(other);
+                return 42;
+            }
+        };
+        final List<Object> primary = new ArrayList<>(Arrays.asList(trigger, "drop"));
+
+        compactor.beginBatchRemove();
+        compactor.deferRemove(primary, "drop");
+        compactor.deferRemove(other, "drop");
+        compactor.endBatchRemove();
+
+        assertEquals(List.of(trigger), primary);
+        assertEquals(List.of("keep"), other);
     }
 
     private static final class FakeRepo {

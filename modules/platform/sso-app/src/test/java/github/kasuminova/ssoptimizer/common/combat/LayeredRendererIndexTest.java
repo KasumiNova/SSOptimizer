@@ -9,8 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class LayeredRendererIndexTest {
 
@@ -167,6 +170,53 @@ class LayeredRendererIndexTest {
                     actualLayers.getOrDefault(layer, List.of()),
                     "final layer=" + layer);
         }
+    }
+
+    @Test
+    void foreignThreadFlushLayerIfDirtyDoesNotMutateOrThrowCmeDuringBatch() throws InterruptedException {
+        final LayeredRendererIndex<TestLayer, String> index = new LayeredRendererIndex<>(TestLayer.class);
+        final Map<TestLayer, List<String>> layers = new EnumMap<>(TestLayer.class);
+        for (final TestLayer layer : TestLayer.values()) {
+            layers.put(layer, new ArrayList<>());
+        }
+        final AtomicBoolean running = new AtomicBoolean(true);
+        final AtomicReference<Throwable> readerError = new AtomicReference<>();
+
+        final Thread reader = new Thread(() -> {
+            try {
+                while (running.get()) {
+                    for (final TestLayer layer : TestLayer.values()) {
+                        index.flushLayerIfDirty(layer, layers);
+                    }
+                    index.compactDirtyLayers(layers);
+                }
+            } catch (Throwable t) {
+                readerError.set(t);
+            }
+        }, "layered-renderer-foreign-reader");
+        reader.start();
+
+        try {
+            final EnumSet<TestLayer> all = EnumSet.allOf(TestLayer.class);
+            for (int round = 0; round < 300; round++) {
+                index.clearAll(layers);
+                for (int i = 0; i < 30; i++) {
+                    index.add("r-" + round + "-" + i, all, layers);
+                }
+                index.beginBatchRemove();
+                for (int i = 0; i < 30; i += 2) {
+                    index.remove("r-" + round + "-" + i, layers);
+                }
+                index.endBatchRemove(layers);
+                for (final TestLayer layer : TestLayer.values()) {
+                    assertEquals(15, layers.get(layer).size());
+                }
+            }
+        } finally {
+            running.set(false);
+            reader.join(5000);
+        }
+        assertNull(readerError.get(), "后台线程不应触发异常");
     }
 
     private static EnumSet<TestLayer> randomLayerSet(final Random rng, final TestLayer[] allLayers) {

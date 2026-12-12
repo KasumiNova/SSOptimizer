@@ -22,7 +22,7 @@ import java.util.List;
 public abstract class ObjectRepositoryBatchRemoveMixin implements BatchRemovable {
 
     @Unique
-    private transient ObjectRepositoryBatchCompactor ssoptimizer$compactor;
+    private transient volatile ObjectRepositoryBatchCompactor ssoptimizer$compactor;
 
     @Redirect(
             method = "remove(Ljava/lang/Object;)Z",
