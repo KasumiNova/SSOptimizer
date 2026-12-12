@@ -20,16 +20,21 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 /**
- * 资源目录索引与启动期小文件预读缓存。
+ * 资源目录索引、全局合并路径路由表与启动期小文件预读缓存。
  * 索引内部仅保存相对路径与紧凑元数据，按需构造 {@link File}；预读字节缓存可在启动加载完成后通过
  * {@link #releasePrefetchCache()} 整体释放，索引构建失败的根目录回退直接文件访问。
  */
@@ -60,7 +65,7 @@ public final class ResourceIndex {
 
         String lowercase() {
             if (lowercase == null) {
-                lowercase = normalized.toLowerCase(Locale.ROOT);
+                lowercase = toLowerCaseIfNeeded(normalized);
             }
             return lowercase;
         }
@@ -95,6 +100,63 @@ public final class ResourceIndex {
         }
     }
 
+    /**
+     * 根目录描述项，按 {@code specIndex} 升序表达资源查找优先级。
+     *
+     * @param specIndex 在 ResourceLoader 位置列表中的下标
+     * @param path      原始目录路径字符串（用于 locationFilter 后缀匹配与目录名提取）
+     * @param excluded  为 true 时表示模组或自定义目录，受 withoutMods 开关过滤
+     */
+    public record RootDescriptor(int specIndex, String path, boolean excluded) {
+    }
+
+    /**
+     * 可追踪结构修改与元素替换版本的 {@link ArrayList}，用于在 O(1) 时间内检测资源位置列表变更。
+     */
+    public static final class TrackedList<E> extends ArrayList<E> {
+        private int setCount;
+
+        public TrackedList(final Collection<? extends E> initial) {
+            super(initial);
+        }
+
+        @Override
+        public E set(final int index, final E element) {
+            this.setCount++;
+            return super.set(index, element);
+        }
+
+        public long version() {
+            return (((long) this.modCount) << 32) | (this.setCount & 0xFFFFFFFFL);
+        }
+    }
+
+    /**
+     * 未索引位置（ABSOLUTE_AND_CWD、CLASSPATH 与构建失败的 DIRECTORY）的回退委托接口。
+     */
+    public interface RouteFallback {
+        InputStream open(int specIndex, String path, boolean includeExcluded, String locationFilter) throws IOException;
+
+        boolean isNonDirectory(int specIndex);
+
+        File findFile(int specIndex, String path, boolean includeExcluded);
+
+        long findLastModified(int specIndex, String path, boolean includeExcluded);
+
+        String findRootFolderName(int specIndex, String path);
+
+        boolean isAbsoluteAndCwd(int specIndex);
+
+        String directoryRootPath(int specIndex);
+
+        List<Entry> listChildren(int specIndex, String dir);
+    }
+
+    @FunctionalInterface
+    public interface StreamConsumer {
+        void accept(int specIndex, InputStream stream);
+    }
+
     private ResourceIndex() {
     }
 
@@ -118,27 +180,19 @@ public final class ResourceIndex {
             return new BufferedInputStream(new FileInputStream(direct.file()));
         }
 
-        final IndexedNode node = snapshot.lookup(path);
-        if (node == null || node.isDirectory()) {
-            return null;
-        }
-
-        final ConcurrentMap<String, byte[]> prefetched = snapshot.prefetched;
-        if (prefetched != null) {
-            final byte[] cached = prefetched.get(node.relPath);
-            if (cached != null) {
-                return new ByteArrayInputStream(cached);
-            }
-        }
-        return new BufferedInputStream(new FileInputStream(node.toFile(snapshot.rootDir)));
+        return openFromSnapshot(snapshot, path);
     }
 
     public static File file(final File root, final String relPath) {
+        return fileDirectory(root.getPath(), relPath);
+    }
+
+    public static File fileDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root.getPath());
+        final RootSnapshot snapshot = snapshot(current, root);
         if (snapshot == null) {
-            final Entry direct = directEntry(root, path.normalized);
+            final Entry direct = directEntry(new File(root), path.normalized);
             return direct == null ? null : direct.file();
         }
         final IndexedNode node = snapshot.lookup(path);
@@ -146,11 +200,15 @@ public final class ResourceIndex {
     }
 
     public static long lastModified(final File root, final String relPath) {
+        return lastModifiedDirectory(root.getPath(), relPath);
+    }
+
+    public static long lastModifiedDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root.getPath());
+        final RootSnapshot snapshot = snapshot(current, root);
         if (snapshot == null) {
-            final Entry direct = directEntry(root, path.normalized);
+            final Entry direct = directEntry(new File(root), path.normalized);
             return direct == null ? 0L : direct.lastModified();
         }
         final IndexedNode node = snapshot.lookup(path);
@@ -158,11 +216,15 @@ public final class ResourceIndex {
     }
 
     public static boolean exists(final File root, final String relPath) {
+        return existsDirectory(root.getPath(), relPath);
+    }
+
+    public static boolean existsDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root.getPath());
+        final RootSnapshot snapshot = snapshot(current, root);
         if (snapshot == null) {
-            return directEntry(root, path.normalized) != null;
+            return directEntry(new File(root), path.normalized) != null;
         }
         return snapshot.lookup(path) != null;
     }
@@ -186,8 +248,72 @@ public final class ResourceIndex {
     }
 
     /**
+     * 将全部有序目录根的快照合并为紧凑全局 O(1) 路由表。
+     * 尚未建立快照的目录会先在虚拟线程上并行扫描；未成功建立索引的目录并入非索引位置列表，保持原有直接文件回退语义。
+     */
+    public static RouteTable buildRouteTable(final List<RootDescriptor> directoryRoots,
+                                             final int[] nonDirectorySpecIndices,
+                                             final int totalSpecCount,
+                                             final long sourceVersion) {
+        final State current = state;
+        warmupSnapshotsParallel(current, directoryRoots);
+
+        final List<RootSlot> indexedSlots = new ArrayList<>(directoryRoots.size());
+        final List<Integer> unindexedDirIndices = new ArrayList<>();
+        int totalEntries = 0;
+
+        for (final RootDescriptor desc : directoryRoots) {
+            if (desc.path() == null) {
+                unindexedDirIndices.add(desc.specIndex());
+                continue;
+            }
+            final RootSnapshot snapshot = snapshot(current, desc.path());
+            if (snapshot == null) {
+                unindexedDirIndices.add(desc.specIndex());
+                continue;
+            }
+            indexedSlots.add(new RootSlot(desc.specIndex(), desc.path(), desc.excluded(), snapshot));
+            totalEntries += snapshot.entries.size();
+        }
+
+        final int[] unindexedDirArr = toSortedIntArray(unindexedDirIndices);
+        final int[] nonIndexedArr = mergeSortedIntArrays(nonDirectorySpecIndices, unindexedDirArr);
+
+        final Map<String, Object> routes = HashMap.newHashMap(Math.max(16, totalEntries));
+        for (final RootSlot slot : indexedSlots) {
+            final RootSnapshot snapshot = slot.snapshot;
+            if (snapshot.lowercaseEntries.isEmpty()) {
+                for (final IndexedNode node : snapshot.entries.values()) {
+                    addRoute(routes, node.relPath, slot);
+                }
+            } else {
+                for (final IndexedNode node : snapshot.entries.values()) {
+                    final String relPath = node.relPath;
+                    final String lower = toLowerCaseIfNeeded(relPath);
+                    if (lower == relPath || lower.equals(relPath)) {
+                        addRoute(routes, relPath, slot);
+                    }
+                }
+                // 混合大小写路径复用 RootSnapshot.lowercaseEntries 中已驻留的小写键，避免重复分配字符串。
+                for (final String lowerKey : snapshot.lowercaseEntries.keySet()) {
+                    addRoute(routes, lowerKey, slot);
+                }
+            }
+        }
+
+        return new RouteTable(
+                current,
+                sourceVersion,
+                totalSpecCount,
+                indexedSlots.toArray(new RootSlot[0]),
+                nonIndexedArr,
+                unindexedDirArr,
+                routes);
+    }
+
+    /**
      * 释放全部启动期预读文件字节缓存并阻止后台预读任务继续回填。
-     * 目录路径索引保持有效，后续打开文件直接回退文件系统流。
+     * 目录路径索引与全局路由表保持有效，后续打开文件直接回退文件系统流。
      */
     public static void releasePrefetchCache() {
         final State current = state;
@@ -250,6 +376,22 @@ public final class ResourceIndex {
         return String.join("/", stack);
     }
 
+    private static String toLowerCaseIfNeeded(final String value) {
+        final int len = value.length();
+        for (int i = 0; i < len; i++) {
+            final char c = value.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || c > 0x7F) {
+                return value.toLowerCase(Locale.ROOT);
+            }
+        }
+        return value;
+    }
+
+    private static String baseName(final String relPath) {
+        final int slash = relPath.lastIndexOf('/');
+        return slash < 0 ? relPath : relPath.substring(slash + 1);
+    }
+
     private static LookupPath lookupPath(final String relPath) {
         LookupPath path = LAST_PATH.get();
         if (path == null || path.input != relPath) {
@@ -257,6 +399,130 @@ public final class ResourceIndex {
             LAST_PATH.set(path);
         }
         return path;
+    }
+
+    private static InputStream openFromSnapshot(final RootSnapshot snapshot, final LookupPath path) throws IOException {
+        final IndexedNode node = snapshot.lookup(path);
+        if (node == null || node.isDirectory()) {
+            return null;
+        }
+
+        final ConcurrentMap<String, byte[]> prefetched = snapshot.prefetched;
+        if (prefetched != null) {
+            final byte[] cached = prefetched.get(node.relPath);
+            if (cached != null) {
+                return new ByteArrayInputStream(cached);
+            }
+        }
+        return new BufferedInputStream(new FileInputStream(node.toFile(snapshot.rootDir)));
+    }
+
+    private static void warmupSnapshotsParallel(final State current, final List<RootDescriptor> directoryRoots) {
+        List<String> missing = null;
+        Set<String> seen = null;
+        for (final RootDescriptor desc : directoryRoots) {
+            final String path = desc.path();
+            if (path == null || current.roots.containsKey(path)) {
+                continue;
+            }
+            if (seen == null) {
+                seen = new HashSet<>();
+                missing = new ArrayList<>();
+            }
+            if (seen.add(path)) {
+                missing.add(path);
+            }
+        }
+        if (missing == null || missing.size() < 2) {
+            return;
+        }
+        final int maxConcurrent = Math.min(16, Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
+        final Semaphore permits = new Semaphore(maxConcurrent);
+        final Future<?>[] futures = new Future<?>[missing.size()];
+        for (int i = 0; i < missing.size(); i++) {
+            final String rootPath = missing.get(i);
+            futures[i] = VtWorkers.submit(() -> {
+                boolean acquired = false;
+                try {
+                    permits.acquire();
+                    acquired = true;
+                    snapshot(current, rootPath);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    if (acquired) {
+                        permits.release();
+                    }
+                }
+            });
+        }
+        VtWorkers.awaitAll(futures);
+    }
+
+    private static void addRoute(final Map<String, Object> routes, final String key, final RootSlot slot) {
+        final Object existing = routes.get(key);
+        if (existing == null) {
+            routes.put(key, slot);
+            return;
+        }
+        if (existing instanceof RootSlot prev) {
+            if (prev == slot) {
+                return;
+            }
+            routes.put(key, new RootSlot[]{prev, slot});
+            return;
+        }
+        final RootSlot[] arr = (RootSlot[]) existing;
+        if (arr[arr.length - 1] == slot) {
+            return;
+        }
+        final RootSlot[] expanded = Arrays.copyOf(arr, arr.length + 1);
+        expanded[arr.length] = slot;
+        routes.put(key, expanded);
+    }
+
+    private static int[] toSortedIntArray(final List<Integer> values) {
+        if (values.isEmpty()) {
+            return new int[0];
+        }
+        final int[] arr = new int[values.size()];
+        for (int i = 0; i < arr.length; i++) {
+            arr[i] = values.get(i);
+        }
+        Arrays.sort(arr);
+        return arr;
+    }
+
+    private static int[] mergeSortedIntArrays(final int[] first, final int[] second) {
+        final int len1 = first == null ? 0 : first.length;
+        final int len2 = second == null ? 0 : second.length;
+        if (len1 == 0 && len2 == 0) {
+            return new int[0];
+        }
+        if (len1 == 0) {
+            return second;
+        }
+        if (len2 == 0) {
+            return Arrays.copyOf(first, len1);
+        }
+        final int[] merged = new int[len1 + len2];
+        int i = 0;
+        int j = 0;
+        int out = 0;
+        while (i < len1 && j < len2) {
+            if (first[i] <= second[j]) {
+                merged[out++] = first[i++];
+            } else {
+                merged[out++] = second[j++];
+            }
+        }
+        while (i < len1) {
+            merged[out++] = first[i++];
+        }
+        while (j < len2) {
+            merged[out++] = second[j++];
+        }
+        return merged;
     }
 
     private static RootSnapshot snapshot(final State current, final String root) {
@@ -414,6 +680,676 @@ public final class ResourceIndex {
         return result;
     }
 
+    private static final class RootSlot {
+        final int specIndex;
+        final String rawPath;
+        final boolean excluded;
+        final boolean endsWithRes;
+        final String folderName;
+        final String rootAbsolutePath;
+        final RootSnapshot snapshot;
+
+        RootSlot(final int specIndex,
+                 final String rawPath,
+                 final boolean excluded,
+                 final RootSnapshot snapshot) {
+            this.specIndex = specIndex;
+            this.rawPath = rawPath;
+            this.excluded = excluded;
+            this.endsWithRes = rawPath != null && rawPath.endsWith("/res");
+            this.folderName = rawPath == null ? snapshot.rootDir.getName() : new File(rawPath).getName();
+            this.rootAbsolutePath = snapshot.rootDir.getAbsolutePath();
+            this.snapshot = snapshot;
+        }
+
+        boolean matches(final boolean includeExcluded, final String locationFilter) {
+            if (!includeExcluded && excluded) {
+                return false;
+            }
+            if (locationFilter != null && (rawPath == null || !rawPath.endsWith(locationFilter))) {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * 全局合并 O(1) 路径路由表。
+     * 键为规范化小写相对路径，单命中直接存储 {@link RootSlot} 引用，多命中存储按 {@code specIndex} 升序排列的紧凑数组。
+     */
+    public static final class RouteTable {
+        private final State ownerState;
+        private final long sourceVersion;
+        private final int totalSpecCount;
+        private final RootSlot[] indexedSlots;
+        private final int[] nonIndexedSpecIndices;
+        private final int[] unindexedDirectorySpecIndices;
+        private final Map<String, Object> routes;
+
+        private RouteTable(final State ownerState,
+                           final long sourceVersion,
+                           final int totalSpecCount,
+                           final RootSlot[] indexedSlots,
+                           final int[] nonIndexedSpecIndices,
+                           final int[] unindexedDirectorySpecIndices,
+                           final Map<String, Object> routes) {
+            this.ownerState = ownerState;
+            this.sourceVersion = sourceVersion;
+            this.totalSpecCount = totalSpecCount;
+            this.indexedSlots = indexedSlots;
+            this.nonIndexedSpecIndices = nonIndexedSpecIndices;
+            this.unindexedDirectorySpecIndices = unindexedDirectorySpecIndices;
+            this.routes = routes;
+        }
+
+        public boolean isCurrent(final long currentSourceVersion, final int currentSpecCount) {
+            return this.ownerState == state
+                    && this.sourceVersion == currentSourceVersion
+                    && this.totalSpecCount == currentSpecCount;
+        }
+
+        public InputStream openFirst(final String relPath,
+                                     final boolean includeExcluded,
+                                     final String locationFilter,
+                                     final RouteFallback fallback) throws IOException {
+            final LookupPath lookup = lookupPath(relPath);
+            final Object hit = this.routes.get(lookup.lowercase());
+            final int[] nonIndexed = locationFilter != null
+                    ? this.unindexedDirectorySpecIndices
+                    : this.nonIndexedSpecIndices;
+
+            if (hit == null) {
+                return openFirstNonIndexed(nonIndexed, 0, nonIndexed.length, relPath, includeExcluded, locationFilter, fallback);
+            }
+
+            if (hit instanceof RootSlot slot) {
+                if (nonIndexed.length == 0 || slot.specIndex < nonIndexed[0]) {
+                    if (slot.matches(includeExcluded, locationFilter)) {
+                        final InputStream stream = openFromSnapshot(slot.snapshot, lookup);
+                        if (stream != null) {
+                            return stream;
+                        }
+                    }
+                    return openFirstNonIndexed(nonIndexed, 0, nonIndexed.length, relPath, includeExcluded, locationFilter, fallback);
+                }
+                int j = 0;
+                while (j < nonIndexed.length && nonIndexed[j] < slot.specIndex) {
+                    if (fallback != null) {
+                        final InputStream stream = fallback.open(nonIndexed[j], relPath, includeExcluded, locationFilter);
+                        if (stream != null) {
+                            return stream;
+                        }
+                    }
+                    j++;
+                }
+                if (slot.matches(includeExcluded, locationFilter)) {
+                    final InputStream stream = openFromSnapshot(slot.snapshot, lookup);
+                    if (stream != null) {
+                        return stream;
+                    }
+                }
+                return openFirstNonIndexed(nonIndexed, j, nonIndexed.length, relPath, includeExcluded, locationFilter, fallback);
+            }
+
+            final RootSlot[] slots = (RootSlot[]) hit;
+            int i = 0;
+            int j = 0;
+            while (i < slots.length || j < nonIndexed.length) {
+                final boolean takeSlot = i < slots.length
+                        && (j >= nonIndexed.length || slots[i].specIndex < nonIndexed[j]);
+                if (takeSlot) {
+                    final RootSlot slot = slots[i++];
+                    if (slot.matches(includeExcluded, locationFilter)) {
+                        final InputStream stream = openFromSnapshot(slot.snapshot, lookup);
+                        if (stream != null) {
+                            return stream;
+                        }
+                    }
+                } else {
+                    final int specIdx = nonIndexed[j++];
+                    if (fallback != null) {
+                        final InputStream stream = fallback.open(specIdx, relPath, includeExcluded, locationFilter);
+                        if (stream != null) {
+                            return stream;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        public void openAll(final String relPath,
+                            final StreamConsumer consumer,
+                            final RouteFallback fallback) throws IOException {
+            final LookupPath lookup = lookupPath(relPath);
+            final Object hit = this.routes.get(lookup.lowercase());
+            final int[] nonIndexed = this.nonIndexedSpecIndices;
+            boolean foundNonDir = false;
+
+            if (hit == null) {
+                collectNonIndexedStreams(nonIndexed, 0, nonIndexed.length, relPath, foundNonDir, consumer, fallback);
+                return;
+            }
+
+            if (hit instanceof RootSlot slot) {
+                int j = 0;
+                while (j < nonIndexed.length && nonIndexed[j] < slot.specIndex) {
+                    foundNonDir = collectOneNonIndexedStream(nonIndexed[j++], relPath, foundNonDir, consumer, fallback);
+                }
+                final InputStream stream = openFromSnapshot(slot.snapshot, lookup);
+                if (stream != null) {
+                    consumer.accept(slot.specIndex, stream);
+                }
+                collectNonIndexedStreams(nonIndexed, j, nonIndexed.length, relPath, foundNonDir, consumer, fallback);
+                return;
+            }
+
+            final RootSlot[] slots = (RootSlot[]) hit;
+            int i = 0;
+            int j = 0;
+            while (i < slots.length || j < nonIndexed.length) {
+                final boolean takeSlot = i < slots.length
+                        && (j >= nonIndexed.length || slots[i].specIndex < nonIndexed[j]);
+                if (takeSlot) {
+                    final RootSlot slot = slots[i++];
+                    final InputStream stream = openFromSnapshot(slot.snapshot, lookup);
+                    if (stream != null) {
+                        consumer.accept(slot.specIndex, stream);
+                    }
+                } else {
+                    foundNonDir = collectOneNonIndexedStream(nonIndexed[j++], relPath, foundNonDir, consumer, fallback);
+                }
+            }
+        }
+
+        public File findFirstFile(final String relPath,
+                                  final boolean includeExcluded,
+                                  final RouteFallback fallback) {
+            final LookupPath lookup = lookupPath(relPath);
+            final Object hit = this.routes.get(lookup.lowercase());
+            final int[] nonIndexed = this.nonIndexedSpecIndices;
+
+            if (hit == null) {
+                return findFirstFileNonIndexed(nonIndexed, 0, nonIndexed.length, relPath, includeExcluded, fallback);
+            }
+
+            if (hit instanceof RootSlot slot) {
+                if (nonIndexed.length == 0 || slot.specIndex < nonIndexed[0]) {
+                    if (slot.matches(includeExcluded, null)) {
+                        final IndexedNode node = slot.snapshot.lookup(lookup);
+                        if (node != null) {
+                            return node.toFile(slot.snapshot.rootDir);
+                        }
+                    }
+                    return findFirstFileNonIndexed(nonIndexed, 0, nonIndexed.length, relPath, includeExcluded, fallback);
+                }
+                int j = 0;
+                while (j < nonIndexed.length && nonIndexed[j] < slot.specIndex) {
+                    if (fallback != null) {
+                        final File file = fallback.findFile(nonIndexed[j], relPath, includeExcluded);
+                        if (file != null) {
+                            return file;
+                        }
+                    }
+                    j++;
+                }
+                if (slot.matches(includeExcluded, null)) {
+                    final IndexedNode node = slot.snapshot.lookup(lookup);
+                    if (node != null) {
+                        return node.toFile(slot.snapshot.rootDir);
+                    }
+                }
+                return findFirstFileNonIndexed(nonIndexed, j, nonIndexed.length, relPath, includeExcluded, fallback);
+            }
+
+            final RootSlot[] slots = (RootSlot[]) hit;
+            int i = 0;
+            int j = 0;
+            while (i < slots.length || j < nonIndexed.length) {
+                final boolean takeSlot = i < slots.length
+                        && (j >= nonIndexed.length || slots[i].specIndex < nonIndexed[j]);
+                if (takeSlot) {
+                    final RootSlot slot = slots[i++];
+                    if (slot.matches(includeExcluded, null)) {
+                        final IndexedNode node = slot.snapshot.lookup(lookup);
+                        if (node != null) {
+                            return node.toFile(slot.snapshot.rootDir);
+                        }
+                    }
+                } else {
+                    final int specIdx = nonIndexed[j++];
+                    if (fallback != null) {
+                        final File file = fallback.findFile(specIdx, relPath, includeExcluded);
+                        if (file != null) {
+                            return file;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        public long findFirstLastModified(final String relPath,
+                                          final boolean includeExcluded,
+                                          final RouteFallback fallback) {
+            final LookupPath lookup = lookupPath(relPath);
+            final Object hit = this.routes.get(lookup.lowercase());
+            final int[] nonIndexed = this.nonIndexedSpecIndices;
+
+            if (hit == null) {
+                return findFirstLastModifiedNonIndexed(nonIndexed, 0, nonIndexed.length, relPath, includeExcluded, fallback);
+            }
+
+            if (hit instanceof RootSlot slot) {
+                if (nonIndexed.length == 0 || slot.specIndex < nonIndexed[0]) {
+                    if (slot.matches(includeExcluded, null)) {
+                        final IndexedNode node = slot.snapshot.lookup(lookup);
+                        if (node != null && node.lastModified != 0L) {
+                            return node.lastModified;
+                        }
+                    }
+                    return findFirstLastModifiedNonIndexed(nonIndexed, 0, nonIndexed.length, relPath, includeExcluded, fallback);
+                }
+                int j = 0;
+                while (j < nonIndexed.length && nonIndexed[j] < slot.specIndex) {
+                    if (fallback != null) {
+                        final long ts = fallback.findLastModified(nonIndexed[j], relPath, includeExcluded);
+                        if (ts != 0L) {
+                            return ts;
+                        }
+                    }
+                    j++;
+                }
+                if (slot.matches(includeExcluded, null)) {
+                    final IndexedNode node = slot.snapshot.lookup(lookup);
+                    if (node != null && node.lastModified != 0L) {
+                        return node.lastModified;
+                    }
+                }
+                return findFirstLastModifiedNonIndexed(nonIndexed, j, nonIndexed.length, relPath, includeExcluded, fallback);
+            }
+
+            final RootSlot[] slots = (RootSlot[]) hit;
+            int i = 0;
+            int j = 0;
+            while (i < slots.length || j < nonIndexed.length) {
+                final boolean takeSlot = i < slots.length
+                        && (j >= nonIndexed.length || slots[i].specIndex < nonIndexed[j]);
+                if (takeSlot) {
+                    final RootSlot slot = slots[i++];
+                    if (slot.matches(includeExcluded, null)) {
+                        final IndexedNode node = slot.snapshot.lookup(lookup);
+                        if (node != null && node.lastModified != 0L) {
+                            return node.lastModified;
+                        }
+                    }
+                } else {
+                    final int specIdx = nonIndexed[j++];
+                    if (fallback != null) {
+                        final long ts = fallback.findLastModified(specIdx, relPath, includeExcluded);
+                        if (ts != 0L) {
+                            return ts;
+                        }
+                    }
+                }
+            }
+            return 0L;
+        }
+
+        public String findFirstRootFolderName(final String relPath, final RouteFallback fallback) {
+            final LookupPath lookup = lookupPath(relPath);
+            final Object hit = this.routes.get(lookup.lowercase());
+            final int[] unindexedDirs = this.unindexedDirectorySpecIndices;
+
+            if (hit == null) {
+                return findFirstRootFolderNonIndexed(unindexedDirs, 0, unindexedDirs.length, relPath, fallback);
+            }
+
+            if (hit instanceof RootSlot slot) {
+                if (unindexedDirs.length == 0 || slot.specIndex < unindexedDirs[0]) {
+                    if (!slot.endsWithRes && slot.snapshot.lookup(lookup) != null) {
+                        return slot.folderName;
+                    }
+                    return findFirstRootFolderNonIndexed(unindexedDirs, 0, unindexedDirs.length, relPath, fallback);
+                }
+                int j = 0;
+                while (j < unindexedDirs.length && unindexedDirs[j] < slot.specIndex) {
+                    if (fallback != null) {
+                        final String folder = fallback.findRootFolderName(unindexedDirs[j], relPath);
+                        if (folder != null) {
+                            return folder;
+                        }
+                    }
+                    j++;
+                }
+                if (!slot.endsWithRes && slot.snapshot.lookup(lookup) != null) {
+                    return slot.folderName;
+                }
+                return findFirstRootFolderNonIndexed(unindexedDirs, j, unindexedDirs.length, relPath, fallback);
+            }
+
+            final RootSlot[] slots = (RootSlot[]) hit;
+            int i = 0;
+            int j = 0;
+            while (i < slots.length || j < unindexedDirs.length) {
+                final boolean takeSlot = i < slots.length
+                        && (j >= unindexedDirs.length || slots[i].specIndex < unindexedDirs[j]);
+                if (takeSlot) {
+                    final RootSlot slot = slots[i++];
+                    if (!slot.endsWithRes && slot.snapshot.lookup(lookup) != null) {
+                        return slot.folderName;
+                    }
+                } else {
+                    final int specIdx = unindexedDirs[j++];
+                    if (fallback != null) {
+                        final String folder = fallback.findRootFolderName(specIdx, relPath);
+                        if (folder != null) {
+                            return folder;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        public List<String> getPathsInDir(final String dir,
+                                          final String suffix,
+                                          final boolean relative,
+                                          final RouteFallback fallback) {
+            final String normalizedDir = normalize(dir);
+            final Object matching = normalizedDir.isEmpty()
+                    ? this.indexedSlots
+                    : this.routes.get(toLowerCaseIfNeeded(normalizedDir));
+            final int[] nonIndexed = this.nonIndexedSpecIndices;
+
+            if (relative) {
+                final LinkedHashSet<String> seen = new LinkedHashSet<>();
+                final LinkedHashSet<String> result = new LinkedHashSet<>();
+                visitDirSlots(matching, nonIndexed, slot -> {
+                    final IndexedNode[] nodes = slot.snapshot.childrenNodes(normalizedDir);
+                    if (nodes == null) {
+                        return;
+                    }
+                    final String rootAbsolute = slot.rootAbsolutePath;
+                    for (final IndexedNode node : nodes) {
+                        final String name = baseName(node.relPath);
+                        if (!name.endsWith(suffix) || !seen.add(dir + "/" + name)) {
+                            continue;
+                        }
+                        result.add(stripRootPrefix(node.toFile(slot.snapshot.rootDir).getAbsolutePath(), rootAbsolute));
+                    }
+                }, specIdx -> {
+                    if (fallback == null) {
+                        return;
+                    }
+                    final List<Entry> children = fallback.listChildren(specIdx, dir);
+                    if (children.isEmpty()) {
+                        return;
+                    }
+                    if (fallback.isAbsoluteAndCwd(specIdx)) {
+                        for (final Entry child : children) {
+                            final String name = child.file().getName();
+                            if (name.endsWith(suffix) && seen.add(dir + "/" + name)) {
+                                result.add(child.file().getAbsolutePath());
+                            }
+                        }
+                    } else {
+                        final String rootPath = fallback.directoryRootPath(specIdx);
+                        final String rootAbsolute = rootPath == null ? null : new File(rootPath).getAbsolutePath();
+                        for (final Entry child : children) {
+                            final String name = child.file().getName();
+                            if (!name.endsWith(suffix) || !seen.add(dir + "/" + name)) {
+                                continue;
+                            }
+                            final String abs = child.file().getAbsolutePath();
+                            result.add(rootAbsolute == null ? abs : stripRootPrefix(abs, rootAbsolute));
+                        }
+                    }
+                });
+                return new ArrayList<>(result);
+            }
+
+            final List<String> result = new ArrayList<>();
+            visitDirSlots(matching, nonIndexed, slot -> {
+                final IndexedNode[] nodes = slot.snapshot.childrenNodes(normalizedDir);
+                if (nodes == null) {
+                    return;
+                }
+                for (final IndexedNode node : nodes) {
+                    if (baseName(node.relPath).endsWith(suffix)) {
+                        result.add(node.toFile(slot.snapshot.rootDir).getAbsolutePath());
+                    }
+                }
+            }, specIdx -> {
+                if (fallback == null) {
+                    return;
+                }
+                for (final Entry child : fallback.listChildren(specIdx, dir)) {
+                    if (child.file().getName().endsWith(suffix)) {
+                        result.add(child.file().getAbsolutePath());
+                    }
+                }
+            });
+            return result;
+        }
+
+        public List<String> getSubdirectories(final String dir, final RouteFallback fallback) {
+            final String normalizedDir = normalize(dir);
+            final Object matching = normalizedDir.isEmpty()
+                    ? this.indexedSlots
+                    : this.routes.get(toLowerCaseIfNeeded(normalizedDir));
+            final int[] nonIndexed = this.nonIndexedSpecIndices;
+
+            final LinkedHashSet<String> result = new LinkedHashSet<>();
+            visitDirSlots(matching, nonIndexed, slot -> {
+                final IndexedNode[] nodes = slot.snapshot.childrenNodes(normalizedDir);
+                if (nodes == null) {
+                    return;
+                }
+                for (final IndexedNode node : nodes) {
+                    if (!node.isDirectory()) {
+                        continue;
+                    }
+                    final String name = baseName(node.relPath);
+                    if (!name.startsWith(".") && !node.toFile(slot.snapshot.rootDir).isHidden()) {
+                        result.add(dir + "/" + name);
+                    }
+                }
+            }, specIdx -> {
+                if (fallback == null) {
+                    return;
+                }
+                for (final Entry child : fallback.listChildren(specIdx, dir)) {
+                    final String name = child.file().getName();
+                    if (child.directory() && !child.file().isHidden() && !name.startsWith(".")) {
+                        result.add(dir + "/" + name);
+                    }
+                }
+            });
+            return new ArrayList<>(result);
+        }
+
+        int indexedRouteCountForTests() {
+            return this.routes.size();
+        }
+
+        int singleHitRouteCountForTests() {
+            int count = 0;
+            for (final Object value : this.routes.values()) {
+                if (value instanceof RootSlot) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        int multiHitRouteCountForTests() {
+            int count = 0;
+            for (final Object value : this.routes.values()) {
+                if (value instanceof RootSlot[]) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        private static InputStream openFirstNonIndexed(final int[] nonIndexed,
+                                                       final int from,
+                                                       final int to,
+                                                       final String relPath,
+                                                       final boolean includeExcluded,
+                                                       final String locationFilter,
+                                                       final RouteFallback fallback) throws IOException {
+            if (fallback == null) {
+                return null;
+            }
+            for (int j = from; j < to; j++) {
+                final InputStream stream = fallback.open(nonIndexed[j], relPath, includeExcluded, locationFilter);
+                if (stream != null) {
+                    return stream;
+                }
+            }
+            return null;
+        }
+
+        private static void collectNonIndexedStreams(final int[] nonIndexed,
+                                                     final int from,
+                                                     final int to,
+                                                     final String relPath,
+                                                     final boolean initialFoundNonDir,
+                                                     final StreamConsumer consumer,
+                                                     final RouteFallback fallback) throws IOException {
+            if (fallback == null) {
+                return;
+            }
+            boolean foundNonDir = initialFoundNonDir;
+            for (int j = from; j < to; j++) {
+                foundNonDir = collectOneNonIndexedStream(nonIndexed[j], relPath, foundNonDir, consumer, fallback);
+            }
+        }
+
+        private static boolean collectOneNonIndexedStream(final int specIdx,
+                                                          final String relPath,
+                                                          final boolean foundNonDir,
+                                                          final StreamConsumer consumer,
+                                                          final RouteFallback fallback) throws IOException {
+            if (fallback == null) {
+                return foundNonDir;
+            }
+            final boolean isNonDir = fallback.isNonDirectory(specIdx);
+            if (isNonDir && foundNonDir) {
+                return true;
+            }
+            final InputStream stream = fallback.open(specIdx, relPath, true, null);
+            if (stream != null) {
+                consumer.accept(specIdx, stream);
+                if (isNonDir) {
+                    return true;
+                }
+            }
+            return foundNonDir;
+        }
+
+        private static File findFirstFileNonIndexed(final int[] nonIndexed,
+                                                    final int from,
+                                                    final int to,
+                                                    final String relPath,
+                                                    final boolean includeExcluded,
+                                                    final RouteFallback fallback) {
+            if (fallback == null) {
+                return null;
+            }
+            for (int j = from; j < to; j++) {
+                final File file = fallback.findFile(nonIndexed[j], relPath, includeExcluded);
+                if (file != null) {
+                    return file;
+                }
+            }
+            return null;
+        }
+
+        private static long findFirstLastModifiedNonIndexed(final int[] nonIndexed,
+                                                            final int from,
+                                                            final int to,
+                                                            final String relPath,
+                                                            final boolean includeExcluded,
+                                                            final RouteFallback fallback) {
+            if (fallback == null) {
+                return 0L;
+            }
+            for (int j = from; j < to; j++) {
+                final long ts = fallback.findLastModified(nonIndexed[j], relPath, includeExcluded);
+                if (ts != 0L) {
+                    return ts;
+                }
+            }
+            return 0L;
+        }
+
+        private static String findFirstRootFolderNonIndexed(final int[] unindexedDirs,
+                                                            final int from,
+                                                            final int to,
+                                                            final String relPath,
+                                                            final RouteFallback fallback) {
+            if (fallback == null) {
+                return null;
+            }
+            for (int j = from; j < to; j++) {
+                final String folder = fallback.findRootFolderName(unindexedDirs[j], relPath);
+                if (folder != null) {
+                    return folder;
+                }
+            }
+            return null;
+        }
+
+        private static void visitDirSlots(final Object matching,
+                                          final int[] nonIndexed,
+                                          final java.util.function.Consumer<RootSlot> onSlot,
+                                          final java.util.function.IntConsumer onNonIndexed) {
+            if (matching == null) {
+                for (final int specIdx : nonIndexed) {
+                    onNonIndexed.accept(specIdx);
+                }
+                return;
+            }
+            if (matching instanceof RootSlot slot) {
+                int j = 0;
+                while (j < nonIndexed.length && nonIndexed[j] < slot.specIndex) {
+                    onNonIndexed.accept(nonIndexed[j++]);
+                }
+                onSlot.accept(slot);
+                while (j < nonIndexed.length) {
+                    onNonIndexed.accept(nonIndexed[j++]);
+                }
+                return;
+            }
+            final RootSlot[] slots = (RootSlot[]) matching;
+            int i = 0;
+            int j = 0;
+            while (i < slots.length || j < nonIndexed.length) {
+                final boolean takeSlot = i < slots.length
+                        && (j >= nonIndexed.length || slots[i].specIndex < nonIndexed[j]);
+                if (takeSlot) {
+                    onSlot.accept(slots[i++]);
+                } else {
+                    onNonIndexed.accept(nonIndexed[j++]);
+                }
+            }
+        }
+
+        private static String stripRootPrefix(final String absolutePath, final String rootAbsolute) {
+            String result = absolutePath;
+            if (result.length() > rootAbsolute.length()) {
+                result = result.substring(rootAbsolute.length());
+                if (result.startsWith("\\") || result.startsWith("/")) {
+                    result = result.substring(1);
+                }
+            }
+            return result;
+        }
+    }
+
     private static final class RootSnapshot {
         private static final RootSnapshot UNINDEXED = new RootSnapshot(null, Map.of(), Map.of());
 
@@ -470,9 +1406,14 @@ public final class ResourceIndex {
             return lowercaseEntries.isEmpty() ? null : lowercaseEntries.get(lower);
         }
 
-        private List<Entry> children(final String relDir) {
+        private IndexedNode[] childrenNodes(final String relDir) {
             final IndexedNode[] nodes = children.get(relDir);
-            if (nodes == null || nodes.length == 0) {
+            return (nodes == null || nodes.length == 0) ? null : nodes;
+        }
+
+        private List<Entry> children(final String relDir) {
+            final IndexedNode[] nodes = childrenNodes(relDir);
+            if (nodes == null) {
                 return Collections.emptyList();
             }
             final List<Entry> result = new ArrayList<>(nodes.length);

@@ -1,7 +1,9 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.util.ResourceLoader;
+import com.fs.util.container.Pair;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderRouteFallback;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderThreadState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
@@ -10,303 +12,226 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Objects;
 
 @Mixin(targets = GameClassNames.RESOURCE_LOADER_DOTTED)
 public abstract class ResourceLoaderMixin {
-    @Unique
-    private static final AtomicBoolean ssoptimizer$warmupTriggered = new AtomicBoolean();
-
     @Shadow(remap = false)
     private List<ResourceLoader.ResourceSpec> resourceSpecs;
 
-    @Redirect(method = "openResource(Ljava/lang/String;Z)Ljava/io/InputStream;", remap = false,
-            at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
-                    target = "Lcom/fs/util/ResourceLoader;resourcePath:Ljava/lang/String;"))
-    private String ssoptimizer$getSourceFilter(final ResourceLoader self) {
-        return ResourceLoaderThreadState.getSourceFilter();
+    @Unique
+    private ResourceIndex.RouteTable ssoptimizer$routeTable;
+
+    @Unique
+    private ResourceIndex.RouteFallback ssoptimizer$fallback;
+
+    @Inject(method = "<init>()V", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$wrapResourceSpecs(final CallbackInfo ci) {
+        if (!(this.resourceSpecs instanceof ResourceIndex.TrackedList<?>)) {
+            this.resourceSpecs = new ResourceIndex.TrackedList<>(this.resourceSpecs);
+        }
+        this.ssoptimizer$fallback = new ResourceLoaderRouteFallback((ResourceLoader) (Object) this);
     }
 
-    @Redirect(method = {"openResource(Ljava/lang/String;Z)Ljava/io/InputStream;",
-            "setResourcePath(Ljava/lang/String;)V"}, remap = false,
+    @Redirect(method = "setResourcePath(Ljava/lang/String;)V", remap = false,
             at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
                     target = "Lcom/fs/util/ResourceLoader;resourcePath:Ljava/lang/String;"))
     private void ssoptimizer$setSourceFilter(final ResourceLoader self, final String filter) {
         ResourceLoaderThreadState.setSourceFilter(filter);
     }
 
-    @Redirect(method = "openResource(Ljava/lang/String;Z)Ljava/io/InputStream;", remap = false,
-            at = @At(value = "FIELD", opcode = Opcodes.GETSTATIC,
-                    target = "Lcom/fs/util/ResourceLoader;suppressCustomResources:Z"))
-    private static boolean ssoptimizer$isSuppressCustomResources() {
-        return ResourceLoaderThreadState.isSuppressCustomResources();
-    }
+    @Overwrite(remap = false)
+    public synchronized InputStream openResource(final String path,
+                                                 final boolean allowCustom) throws IOException {
+        final String sourceFilter = ResourceLoaderThreadState.getSourceFilter();
+        if (sourceFilter != null) {
+            ResourceLoaderThreadState.setSourceFilter(null);
+        }
+        boolean includeExcluded = allowCustom;
+        if (ResourceLoaderThreadState.isSuppressCustomResources()) {
+            includeExcluded = false;
+            ResourceLoaderThreadState.setSuppressCustomResources(false);
+        }
 
-    @Redirect(method = "openResource(Ljava/lang/String;Z)Ljava/io/InputStream;", remap = false,
-            at = @At(value = "FIELD", opcode = Opcodes.PUTSTATIC,
-                    target = "Lcom/fs/util/ResourceLoader;suppressCustomResources:Z"))
-    private static void ssoptimizer$setSuppressCustomResources(final boolean suppress) {
-        ResourceLoaderThreadState.setSuppressCustomResources(suppress);
+        final InputStream stream = ssoptimizer$routeTable().openFirst(
+                path, includeExcluded, sourceFilter, ssoptimizer$routeFallback());
+        if (stream != null) {
+            return stream;
+        }
+        throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
+                + ssoptimizer$formatNotFoundRoots(includeExcluded, true) + "]");
     }
 
     @Overwrite(remap = false)
-    public InputStream openResource(final String path,
-                                    final ResourceLoader.ResourceSpec spec) throws FileNotFoundException {
-        switch (spec.type) {
-            case DIRECTORY: {
-                if (ResourceIndex.isEnabled()) {
-                    ssoptimizer$triggerWarmup();
-                    try {
-                        return ResourceIndex.openDirectory(spec.path, path);
-                    } catch (final FileNotFoundException e) {
-                        throw e;
-                    } catch (final IOException e) {
-                        throw new FileNotFoundException(e.getMessage());
-                    }
-                }
-                final File file = new File(spec.path + "/" + path);
-                if (file.exists()) {
-                    return new BufferedInputStream(new FileInputStream(file));
-                }
-                return null;
-            }
-            case ABSOLUTE_AND_CWD: {
-                final File file = new File(path);
-                if (file.exists()) {
-                    return new BufferedInputStream(new FileInputStream(file));
-                }
-                return null;
-            }
-            case CLASSPATH: {
-                final InputStream stream = ResourceLoader.class.getClassLoader().getResourceAsStream(path);
-                if (stream != null) {
-                    return new BufferedInputStream(stream);
-                }
-                return null;
-            }
-            default:
-                return null;
-        }
-    }
-
-    @Overwrite(remap = false)
-    public long getResourceLastModified(final String path,
-                                        final ResourceLoader.ResourceSpec spec) {
-        switch (spec.type) {
-            case DIRECTORY: {
-                if (ResourceIndex.isEnabled()) {
-                    ssoptimizer$triggerWarmup();
-                    return ResourceIndex.lastModified(new File(spec.path), path);
-                }
-                final File file = new File(spec.path + "/" + path);
-                return file.exists() ? file.lastModified() : 0L;
-            }
-            case ABSOLUTE_AND_CWD: {
-                final File file = new File(path);
-                return file.exists() ? file.lastModified() : 0L;
-            }
-            default:
-                return 0L;
-        }
-    }
-
-    @Overwrite(remap = false)
-    public boolean resourceExists(final String path,
-                                  final ResourceLoader.ResourceSpec spec) {
-        switch (spec.type) {
-            case DIRECTORY: {
-                if (ResourceIndex.isEnabled()) {
-                    ssoptimizer$triggerWarmup();
-                    return ResourceIndex.exists(new File(spec.path), path);
-                }
-                return new File(spec.path + "/" + path).exists();
-            }
-            case ABSOLUTE_AND_CWD:
-                return new File(path).exists();
-            case CLASSPATH: {
-                try (InputStream stream = ResourceLoader.class.getClassLoader().getResourceAsStream(path)) {
-                    return stream != null;
-                } catch (final IOException e) {
-                    throw new RuntimeException(e);
-                }
-            }
-            default:
-                return false;
-        }
-    }
-
-    @Overwrite(remap = false)
-    public File getResourceFile(final String path,
-                                final ResourceLoader.ResourceSpec spec) {
-        switch (spec.type) {
-            case DIRECTORY: {
-                if (ResourceIndex.isEnabled()) {
-                    ssoptimizer$triggerWarmup();
-                    return ResourceIndex.file(new File(spec.path), path);
-                }
-                final File file = new File(spec.path + "/" + path);
-                return file.exists() ? file : null;
-            }
-            case ABSOLUTE_AND_CWD: {
-                final File file = new File(path);
-                return file.exists() ? file : null;
-            }
-            case CLASSPATH:
-                throw new RuntimeException("Can't find a file on the classpath - use openResource() instead.");
-            default:
-                return null;
-        }
-    }
-
-    @Overwrite(remap = false)
-    public List<String> getPathsInDir(final String dir, final String suffix) {
-        final LinkedHashSet<String> seen = new LinkedHashSet<>();
-        final LinkedHashSet<String> result = new LinkedHashSet<>();
-
-        for (final ResourceLoader.ResourceSpec spec : this.resourceSpecs) {
-            switch (spec.type) {
-                case DIRECTORY: {
-                    final File root = new File(spec.path);
-                    final List<ResourceIndex.Entry> children = ResourceIndex.isEnabled()
-                            ? ResourceIndex.children(root, dir)
-                            : ssoptimizer$directChildren(root, dir);
-                    final String rootAbsolute = root.getAbsolutePath();
-                    for (final ResourceIndex.Entry child : children) {
-                        if (!child.file().getName().endsWith(suffix)) {
-                            continue;
-                        }
-                        if (!seen.add(dir + "/" + child.file().getName())) {
-                            continue;
-                        }
-                        String absolute = child.file().getAbsolutePath();
-                        if (absolute.length() > rootAbsolute.length()) {
-                            absolute = absolute.substring(rootAbsolute.length());
-                            if (absolute.startsWith("\\") || absolute.startsWith("/")) {
-                                absolute = absolute.substring(1);
-                            }
-                        }
-                        result.add(absolute);
-                    }
-                    break;
-                }
-                case ABSOLUTE_AND_CWD: {
-                    for (final ResourceIndex.Entry child : ssoptimizer$directChildren(new File(dir), "")) {
-                        if (child.file().getName().endsWith(suffix) && seen.add(dir + "/" + child.file().getName())) {
-                            result.add(child.file().getAbsolutePath());
-                        }
-                    }
-                    break;
-                }
-                default:
-                    break;
-            }
-        }
-
-        return new ArrayList<>(result);
-    }
-
-    @Overwrite(remap = false)
-    public List<String> getPathsInDir(final String dir, final String suffix, final boolean relative) {
-        if (relative) {
-            return getPathsInDir(dir, suffix);
-        }
-
-        final List<String> result = new ArrayList<>();
-        for (final ResourceLoader.ResourceSpec spec : this.resourceSpecs) {
-            switch (spec.type) {
-                case DIRECTORY: {
-                    final List<ResourceIndex.Entry> children = ResourceIndex.isEnabled()
-                            ? ResourceIndex.children(new File(spec.path), dir)
-                            : ssoptimizer$directChildren(new File(spec.path), dir);
-                    for (final ResourceIndex.Entry child : children) {
-                        if (child.file().getName().endsWith(suffix)) {
-                            result.add(child.file().getAbsolutePath());
-                        }
-                    }
-                    break;
-                }
-                case ABSOLUTE_AND_CWD: {
-                    for (final ResourceIndex.Entry child : ssoptimizer$directChildren(new File(dir), "")) {
-                        if (child.file().getName().endsWith(suffix)) {
-                            result.add(child.file().getAbsolutePath());
-                        }
-                    }
-                    break;
-                }
-                default:
-                    break;
-            }
-        }
-        return result;
-    }
-
-    @Overwrite(remap = false)
-    public List<String> getSubdirectories(final String dir) {
-        final LinkedHashSet<String> result = new LinkedHashSet<>();
-
-        for (final ResourceLoader.ResourceSpec spec : this.resourceSpecs) {
-            final List<ResourceIndex.Entry> children;
-            switch (spec.type) {
-                case DIRECTORY:
-                    children = ResourceIndex.isEnabled()
-                            ? ResourceIndex.children(new File(spec.path), dir)
-                            : ssoptimizer$directChildren(new File(spec.path), dir);
-                    break;
-                case ABSOLUTE_AND_CWD:
-                    children = ssoptimizer$directChildren(new File(dir), "");
-                    break;
-                default:
-                    continue;
-            }
-            for (final ResourceIndex.Entry child : children) {
-                final String name = child.file().getName();
-                if (child.directory() && !child.file().isHidden() && !name.startsWith(".")) {
-                    result.add(dir + "/" + name);
-                }
-            }
-        }
-
-        return new ArrayList<>(result);
-    }
-
-    @Unique
-    private void ssoptimizer$triggerWarmup() {
-        if (ssoptimizer$warmupTriggered.get() || !ssoptimizer$warmupTriggered.compareAndSet(false, true)) {
-            return;
-        }
-        final List<File> roots = new ArrayList<>(this.resourceSpecs.size());
-        for (final ResourceLoader.ResourceSpec spec : this.resourceSpecs) {
-            if (spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
-                roots.add(new File(spec.path));
-            }
-        }
-        ResourceIndex.warmupAsync(roots);
-    }
-
-    @Unique
-    private static List<ResourceIndex.Entry> ssoptimizer$directChildren(final File dir, final String relDir) {
-        final File target = relDir.isEmpty() ? dir : new File(dir, relDir);
-        final File[] files = target.listFiles();
-        final List<ResourceIndex.Entry> result = new ArrayList<>(files == null ? 0 : files.length);
-        if (files == null) {
+    public synchronized List<Pair<ResourceLoader.ResourceSpec, InputStream>> openResourceStreams(
+            final String path) throws IOException {
+        final List<Pair<ResourceLoader.ResourceSpec, InputStream>> result = new ArrayList<>();
+        final List<ResourceLoader.ResourceSpec> specs = this.resourceSpecs;
+        ssoptimizer$routeTable().openAll(
+                path,
+                (specIndex, stream) -> result.add(new Pair<>(specs.get(specIndex), stream)),
+                ssoptimizer$routeFallback());
+        if (!result.isEmpty()) {
             return result;
         }
-        for (final File file : files) {
-            final boolean directory = file.isDirectory();
-            result.add(new ResourceIndex.Entry(file.getName(), file, directory, file.lastModified(),
-                    directory ? 0L : file.length()));
+        throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
+                + ssoptimizer$formatNotFoundRoots(true, true) + "]");
+    }
+
+    @Overwrite(remap = false)
+    public synchronized File getResourceFile(final String path,
+                                             final boolean allowCustom) throws IOException {
+        final File file = ssoptimizer$routeTable().findFirstFile(
+                path, allowCustom, ssoptimizer$routeFallback());
+        if (file != null) {
+            return file;
         }
-        return result;
+        throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
+                + ssoptimizer$formatNotFoundRoots(allowCustom, false) + "]");
+    }
+
+    @Overwrite(remap = false)
+    public synchronized long getResourceLastModified(final String path,
+                                                     final boolean allowCustom) throws IOException {
+        return ssoptimizer$routeTable().findFirstLastModified(
+                path, allowCustom, ssoptimizer$routeFallback());
+    }
+
+    @Overwrite(remap = false)
+    public synchronized String getResourceRootFolderName(final String path) throws IOException {
+        return ssoptimizer$routeTable().findFirstRootFolderName(path, ssoptimizer$routeFallback());
+    }
+
+    @Overwrite(remap = false)
+    public synchronized InputStream openResource(final String path,
+                                                 final ResourceLoader.ResourceSpec spec) throws FileNotFoundException {
+        return ResourceLoaderRouteFallback.openSpec(path, spec);
+    }
+
+    @Overwrite(remap = false)
+    public synchronized long getResourceLastModified(final String path,
+                                                     final ResourceLoader.ResourceSpec spec) {
+        return ResourceLoaderRouteFallback.findLastModifiedSpec(path, spec);
+    }
+
+    @Overwrite(remap = false)
+    public synchronized boolean resourceExists(final String path,
+                                               final ResourceLoader.ResourceSpec spec) {
+        return ResourceLoaderRouteFallback.existsSpec(path, spec);
+    }
+
+    @Overwrite(remap = false)
+    public synchronized File getResourceFile(final String path,
+                                             final ResourceLoader.ResourceSpec spec) {
+        return ResourceLoaderRouteFallback.findFileSpec(path, spec);
+    }
+
+    @Overwrite(remap = false)
+    public synchronized List<String> getPathsInDir(final String dir, final String suffix) {
+        return ssoptimizer$routeTable().getPathsInDir(dir, suffix, true, ssoptimizer$routeFallback());
+    }
+
+    @Overwrite(remap = false)
+    public synchronized List<String> getPathsInDir(final String dir, final String suffix, final boolean relative) {
+        return ssoptimizer$routeTable().getPathsInDir(dir, suffix, relative, ssoptimizer$routeFallback());
+    }
+
+    @Overwrite(remap = false)
+    public synchronized List<String> getSubdirectories(final String dir) {
+        return ssoptimizer$routeTable().getSubdirectories(dir, ssoptimizer$routeFallback());
+    }
+
+    @Unique
+    private ResourceIndex.RouteTable ssoptimizer$routeTable() {
+        final List<ResourceLoader.ResourceSpec> specs = this.resourceSpecs;
+        final ResourceIndex.RouteTable cached = this.ssoptimizer$routeTable;
+        final long version;
+        if (specs instanceof ResourceIndex.TrackedList<?> tracked) {
+            version = tracked.version();
+        } else {
+            // 外部直接替换列表引用时，按内容指纹校验是否需要重建。
+            version = ssoptimizer$computeFallbackVersion(specs);
+        }
+        if (cached != null && cached.isCurrent(version, specs.size())) {
+            return cached;
+        }
+        final ResourceIndex.RouteTable rebuilt = ssoptimizer$buildRouteTable(specs, version);
+        this.ssoptimizer$routeTable = rebuilt;
+        return rebuilt;
+    }
+
+    @Unique
+    private static ResourceIndex.RouteTable ssoptimizer$buildRouteTable(
+            final List<ResourceLoader.ResourceSpec> specs,
+            final long version) {
+        final int size = specs.size();
+        final List<ResourceIndex.RootDescriptor> directoryRoots = new ArrayList<>(size);
+        final int[] nonDirBuf = new int[size];
+        int nonDirCount = 0;
+
+        for (int i = 0; i < size; i++) {
+            final ResourceLoader.ResourceSpec spec = specs.get(i);
+            if (spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
+                directoryRoots.add(new ResourceIndex.RootDescriptor(i, spec.path, spec.excluded));
+            } else {
+                nonDirBuf[nonDirCount++] = i;
+            }
+        }
+
+        final int[] nonDirIndices = new int[nonDirCount];
+        System.arraycopy(nonDirBuf, 0, nonDirIndices, 0, nonDirCount);
+        return ResourceIndex.buildRouteTable(directoryRoots, nonDirIndices, size, version);
+    }
+
+    @Unique
+    private static long ssoptimizer$computeFallbackVersion(final List<ResourceLoader.ResourceSpec> specs) {
+        long hash = 1469598103934665603L;
+        for (int i = 0; i < specs.size(); i++) {
+            final ResourceLoader.ResourceSpec spec = specs.get(i);
+            hash = (hash ^ System.identityHashCode(spec)) * 1099511628211L;
+            hash = (hash ^ (spec.type == null ? 0 : spec.type.ordinal())) * 1099511628211L;
+            hash = (hash ^ Objects.hashCode(spec.path)) * 1099511628211L;
+            hash = (hash ^ (spec.excluded ? 1 : 0)) * 1099511628211L;
+        }
+        return hash;
+    }
+
+    @Unique
+    private String ssoptimizer$formatNotFoundRoots(final boolean includeExcluded, final boolean includeClasspath) {
+        final StringBuilder sb = new StringBuilder();
+        for (final ResourceLoader.ResourceSpec spec : this.resourceSpecs) {
+            if (!includeExcluded && spec.excluded) {
+                continue;
+            }
+            if (spec.type == ResourceLoader.ResourceType.DIRECTORY) {
+                sb.append(spec.path).append(',');
+            } else if (includeClasspath && spec.type == ResourceLoader.ResourceType.CLASSPATH) {
+                sb.append("CLASSPATH,");
+            }
+        }
+        if (sb.length() > 0) {
+            sb.setLength(sb.length() - 1);
+        }
+        return sb.toString();
+    }
+
+    @Unique
+    private ResourceIndex.RouteFallback ssoptimizer$routeFallback() {
+        ResourceIndex.RouteFallback fallback = this.ssoptimizer$fallback;
+        if (fallback == null) {
+            fallback = new ResourceLoaderRouteFallback((ResourceLoader) (Object) this);
+            this.ssoptimizer$fallback = fallback;
+        }
+        return fallback;
     }
 }
