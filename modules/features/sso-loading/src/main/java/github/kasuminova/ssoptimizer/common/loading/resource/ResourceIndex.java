@@ -12,8 +12,11 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -31,7 +34,6 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Stream;
 
 /**
  * 资源目录索引、全局合并路径路由表与启动期小文件预读缓存。
@@ -171,6 +173,22 @@ public final class ResourceIndex {
 
     public static boolean isEnabled() {
         return true;
+    }
+
+    public static boolean hasIndexedSnapshot(final String root) {
+        if (root == null || root.isEmpty()) {
+            return false;
+        }
+        final State current = state;
+        RootSnapshot result = current.roots.get(root);
+        if (result == null) {
+            final String normalized = normalizeRootKey(new File(root));
+            result = current.roots.get(normalized);
+            if (result != null && !normalized.equals(root)) {
+                current.roots.putIfAbsent(root, result);
+            }
+        }
+        return result != null && result != RootSnapshot.UNINDEXED;
     }
 
     public static InputStream open(final File root, final String relPath) throws IOException {
@@ -567,12 +585,16 @@ public final class ResourceIndex {
         return merged;
     }
 
+    private static String normalizeRootKey(final File file) {
+        return file.toPath().toAbsolutePath().normalize().toString();
+    }
+
     private static RootSnapshot snapshot(final State current, final String root) {
         RootSnapshot result = current.roots.get(root);
         if (result == null) {
             final File file = new File(root);
-            final String absolute = file.getAbsolutePath();
-            result = current.roots.computeIfAbsent(absolute, key -> {
+            final String normalized = normalizeRootKey(file);
+            result = current.roots.computeIfAbsent(normalized, key -> {
                 try {
                     final RootSnapshot snapshot = build(file);
                     if (snapshot != RootSnapshot.UNINDEXED && !current.prefetchReleased) {
@@ -580,11 +602,11 @@ public final class ResourceIndex {
                     }
                     return snapshot;
                 } catch (UncheckedIOException | SecurityException error) {
-                    LOGGER.error("无法索引资源目录 " + absolute, error);
+                    LOGGER.error("无法索引资源目录 " + normalized, error);
                     return RootSnapshot.UNINDEXED;
                 }
             });
-            if (!absolute.equals(root)) {
+            if (!normalized.equals(root)) {
                 current.roots.putIfAbsent(root, result);
             }
         }
@@ -599,28 +621,38 @@ public final class ResourceIndex {
 
         final Map<String, IndexedNode> entries = new HashMap<>(256);
         final Map<String, List<IndexedNode>> rawChildren = new HashMap<>(64);
-        try (Stream<Path> stream = Files.walk(rootPath)) {
-            stream.forEach(path -> {
-                if (path.equals(rootPath)) {
-                    return;
-                }
-                final String rel = normalize(rootPath.relativize(path).toString());
-                final boolean directory = Files.isDirectory(path);
-                long lastModified = 0L;
-                long size = directory ? -1L : 0L;
-                try {
-                    lastModified = Files.getLastModifiedTime(path).toMillis();
-                    if (!directory) {
-                        size = Files.size(path);
+        // 使用 walkFileTree 直接复用遍历提供的 BasicFileAttributes，避免每个文件再发多次 stat 系统调用。
+        try {
+            Files.walkFileTree(rootPath, new SimpleFileVisitor<Path>() {
+                @Override
+                public FileVisitResult preVisitDirectory(final Path dir, final BasicFileAttributes attrs) {
+                    if (!dir.equals(rootPath)) {
+                        recordNode(dir, attrs.lastModifiedTime().toMillis(), -1L);
                     }
-                } catch (final IOException e) {
-                    LOGGER.warn("[SSOptimizer] Failed to stat " + path + ": " + e.getMessage());
+                    return FileVisitResult.CONTINUE;
                 }
-                final IndexedNode node = new IndexedNode(rel, lastModified, size);
-                entries.put(rel, node);
-                final int slash = rel.lastIndexOf('/');
-                rawChildren.computeIfAbsent(slash < 0 ? "" : rel.substring(0, slash), ignored -> new ArrayList<>(8))
-                        .add(node);
+
+                @Override
+                public FileVisitResult visitFile(final Path file, final BasicFileAttributes attrs) {
+                    final long size = attrs.isDirectory() ? -1L : attrs.size();
+                    recordNode(file, attrs.lastModifiedTime().toMillis(), size);
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(final Path file, final IOException exc) {
+                    LOGGER.warn("[SSOptimizer] Failed to stat " + file + ": " + exc.getMessage());
+                    return FileVisitResult.CONTINUE;
+                }
+
+                private void recordNode(final Path path, final long lastModified, final long size) {
+                    final String rel = normalize(rootPath.relativize(path).toString());
+                    final IndexedNode node = new IndexedNode(rel, lastModified, size);
+                    entries.put(rel, node);
+                    final int slash = rel.lastIndexOf('/');
+                    rawChildren.computeIfAbsent(slash < 0 ? "" : rel.substring(0, slash), ignored -> new ArrayList<>(8))
+                            .add(node);
+                }
             });
         } catch (final IOException e) {
             throw new UncheckedIOException(e);

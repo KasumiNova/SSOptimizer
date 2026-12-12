@@ -67,6 +67,7 @@ public final class Display {
         BridgeSupport.flushVertexStream();
         q.submit(() -> {
             BridgeSupport.refillBufferIdStashIfLow();
+            BridgeSupport.refillTextureIdStashIfLow();
             fireFrameCaptureHook();
             final boolean visible = org.lwjgl.opengl.Display.isVisible();
             org.lwjgl.opengl.Display.update(processMessages);

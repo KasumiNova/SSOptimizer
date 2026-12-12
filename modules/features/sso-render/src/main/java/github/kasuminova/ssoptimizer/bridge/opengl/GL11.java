@@ -846,7 +846,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static int glGenTextures() {
-        final int texture = BridgeSupport.blockingGetResource(org.lwjgl.opengl.GL11::glGenTextures);
+        final int texture = BridgeSupport.acquireTextureId();
         BridgeSupport.simulatedState().onGenTexture(texture);
         return texture;
     }
@@ -854,8 +854,7 @@ public final class GL11 extends GL11Gen {
     public static void glGenTextures(IntBuffer textures) {
         final int base = textures.position();
         final int count = textures.remaining();
-        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL11.glGenTextures(textures));
-        // 绝对读取采入 isTexture 簿记（glGenTextures 语义即名字预留，无需 bind）
+        BridgeSupport.acquireTextureIds(textures, base, count);
         for (int i = base; i < base + count; i++) {
             BridgeSupport.simulatedState().onGenTexture(textures.get(i));
         }

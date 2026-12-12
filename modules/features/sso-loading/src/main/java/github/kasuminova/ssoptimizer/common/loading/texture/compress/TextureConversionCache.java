@@ -19,8 +19,11 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,13 +58,16 @@ public final class TextureConversionCache {
     private static final Map<String, CachedTextureMetadata> METADATA_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, IndexEntry> RESOURCE_INDEX_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, String> ROOT_PREFIX_POOL = new ConcurrentHashMap<>();
+    private static final Set<String> AVAILABLE_DISK_PAYLOADS = ConcurrentHashMap.newKeySet();
     private static final Set<String> LOGGED_CACHE_WARNING_KEYS = ConcurrentHashMap.newKeySet();
     private static final AtomicBoolean WARMUP_STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean INDEX_DIRTY = new AtomicBoolean(false);
 
     private static volatile CompletableFuture<Void> warmupFuture;
     private static volatile Path loadedIndexDirectory;
+    private static volatile Path scannedPayloadDirectory;
     private static volatile boolean indexLoaded;
+    private static volatile boolean diskPayloadsScanned;
     private static volatile boolean memoryCacheReleased;
     private static volatile boolean indexReleased;
     private static long memoryCacheBytes;
@@ -94,6 +100,7 @@ public final class TextureConversionCache {
                 final Path cacheFile = cacheFile(sourceHash);
                 logCacheWarning("Discarding corrupt texture cache entry", cacheFile.toString(), e);
                 deleteWithWarning(cacheFile);
+                AVAILABLE_DISK_PAYLOADS.remove(sourceHash);
                 forgetCompressed(sourceHash);
                 METADATA_CACHE.remove(sourceHash);
                 return null;
@@ -129,6 +136,7 @@ public final class TextureConversionCache {
                 final Path cacheFile = cacheFile(sourceHash);
                 logCacheWarning("Discarding corrupt texture cache metadata", cacheFile.toString(), e);
                 deleteWithWarning(cacheFile);
+                AVAILABLE_DISK_PAYLOADS.remove(sourceHash);
                 forgetCompressed(sourceHash);
                 METADATA_CACHE.remove(sourceHash);
                 return null;
@@ -146,27 +154,35 @@ public final class TextureConversionCache {
             return inMemory;
         }
 
-        final Path cacheFile = cacheFile(sourceHash);
-        if (!Files.isRegularFile(cacheFile)) {
+        final Path currentDir = cacheDirectory();
+        if (diskPayloadsScanned && currentDir.equals(scannedPayloadDirectory)
+                && !AVAILABLE_DISK_PAYLOADS.contains(sourceHash)) {
             return null;
         }
 
+        final Path cacheFile = cacheFile(currentDir, sourceHash);
         synchronized (lockFor(sourceHash)) {
             final byte[] cachedInMemory = lookupCompressed(sourceHash);
             if (cachedInMemory != null) {
                 return cachedInMemory;
             }
-            if (!Files.isRegularFile(cacheFile)) {
-                return null;
-            }
 
             try {
                 final byte[] compressedBytes = Files.readAllBytes(cacheFile);
+                if (diskPayloadsScanned && currentDir.equals(scannedPayloadDirectory)) {
+                    AVAILABLE_DISK_PAYLOADS.add(sourceHash);
+                }
                 rememberCompressed(sourceHash, compressedBytes);
                 return compressedBytes;
+            } catch (NoSuchFileException e) {
+                if (AVAILABLE_DISK_PAYLOADS.remove(sourceHash)) {
+                    LOGGER.debug("[SSOptimizer] Texture cache entry missing on disk: " + cacheFile);
+                }
+                return null;
             } catch (IOException | RuntimeException e) {
                 logCacheWarning("Discarding unreadable texture cache entry", cacheFile.toString(), e);
                 deleteWithWarning(cacheFile);
+                AVAILABLE_DISK_PAYLOADS.remove(sourceHash);
                 forgetCompressed(sourceHash);
                 METADATA_CACHE.remove(sourceHash);
                 return null;
@@ -209,16 +225,17 @@ public final class TextureConversionCache {
         for (final String candidate : candidatePaths(resourcePath)) {
             try {
                 final Path path = Path.of(candidate).toAbsolutePath().normalize();
-                if (!Files.isRegularFile(path)) {
+                final BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
+                if (!attrs.isRegularFile()) {
                     continue;
                 }
-
-                final long sizeBytes = Files.size(path);
                 return new TextureSourceFingerprint(
                         path.toString(),
-                        Files.getLastModifiedTime(path).toMillis(),
-                        sizeBytes
+                        attrs.lastModifiedTime().toMillis(),
+                        attrs.size()
                 );
+            } catch (NoSuchFileException e) {
+                LOGGER.trace("[SSOptimizer] Texture source candidate missing: " + candidate);
             } catch (IOException | RuntimeException e) {
                 logCacheWarning("Failed to probe texture source fingerprint", candidate, e);
             }
@@ -234,7 +251,8 @@ public final class TextureConversionCache {
         }
 
         final String sourceHash = image.sourceHash();
-        final Path cacheFile = cacheFile(sourceHash);
+        final Path currentDir = cacheDirectory();
+        final Path cacheFile = cacheFile(currentDir, sourceHash);
         final CachedTextureMetadata metadata = CachedTextureMetadata.of(
                 image.getWidth(),
                 image.getHeight(),
@@ -242,14 +260,21 @@ public final class TextureConversionCache {
                 result);
 
         synchronized (lockFor(sourceHash)) {
-            if (!Files.isRegularFile(cacheFile)) {
+            final boolean alreadyOnDisk = diskPayloadsScanned && currentDir.equals(scannedPayloadDirectory)
+                    ? AVAILABLE_DISK_PAYLOADS.contains(sourceHash)
+                    : Files.isRegularFile(cacheFile);
+            if (!alreadyOnDisk) {
                 try {
                     final byte[] compressedBytes = encodeCompressed(image, result);
                     AtomicFileWriter.write(cacheFile, compressedBytes, true);
+                    if (!indexReleased && (scannedPayloadDirectory == null || currentDir.equals(scannedPayloadDirectory))) {
+                        AVAILABLE_DISK_PAYLOADS.add(sourceHash);
+                    }
                     rememberCompressed(sourceHash, compressedBytes);
                 } catch (IOException | RuntimeException e) {
                     LOGGER.error("[SSOptimizer] Failed to write texture cache entry for " + image.resourcePath(), e);
                     deleteWithWarning(cacheFile);
+                    AVAILABLE_DISK_PAYLOADS.remove(sourceHash);
                     forgetCompressed(sourceHash);
                     return;
                 }
@@ -356,9 +381,12 @@ public final class TextureConversionCache {
 
             releasedIndexEntries = RESOURCE_INDEX_CACHE.size();
             releasedMetadataEntries = METADATA_CACHE.size();
+            diskPayloadsScanned = false;
+            scannedPayloadDirectory = null;
             RESOURCE_INDEX_CACHE.clear();
             METADATA_CACHE.clear();
             ROOT_PREFIX_POOL.clear();
+            AVAILABLE_DISK_PAYLOADS.clear();
             LOGGED_CACHE_WARNING_KEYS.clear();
             INDEX_DIRTY.set(false);
         }
@@ -377,13 +405,16 @@ public final class TextureConversionCache {
                 MEMORY_CACHE.clear();
                 memoryCacheBytes = 0L;
             }
+            diskPayloadsScanned = false;
+            scannedPayloadDirectory = null;
+            indexLoaded = false;
+            loadedIndexDirectory = null;
             METADATA_CACHE.clear();
             RESOURCE_INDEX_CACHE.clear();
             ROOT_PREFIX_POOL.clear();
+            AVAILABLE_DISK_PAYLOADS.clear();
             LOGGED_CACHE_WARNING_KEYS.clear();
             INDEX_DIRTY.set(false);
-            indexLoaded = false;
-            loadedIndexDirectory = null;
             memoryCacheReleased = false;
             indexReleased = false;
             WARMUP_STARTED.set(false);
@@ -484,9 +515,12 @@ public final class TextureConversionCache {
             }
 
             if (loadedIndexDirectory != null && !currentDir.equals(loadedIndexDirectory)) {
+                diskPayloadsScanned = false;
+                scannedPayloadDirectory = null;
                 RESOURCE_INDEX_CACHE.clear();
                 METADATA_CACHE.clear();
                 ROOT_PREFIX_POOL.clear();
+                AVAILABLE_DISK_PAYLOADS.clear();
                 INDEX_DIRTY.set(false);
             }
 
@@ -505,16 +539,57 @@ public final class TextureConversionCache {
                 }
             }
 
+            scanDiskPayloads(currentDir);
             loadedIndexDirectory = currentDir;
             indexLoaded = true;
         }
+    }
+
+    private static void scanDiskPayloads(final Path currentDir) {
+        if (scannedPayloadDirectory != null && !currentDir.equals(scannedPayloadDirectory)) {
+            AVAILABLE_DISK_PAYLOADS.clear();
+        }
+        final List<String> discovered = new ArrayList<>();
+        if (Files.isDirectory(currentDir)) {
+            try (DirectoryStream<Path> buckets = Files.newDirectoryStream(currentDir)) {
+                for (final Path bucket : buckets) {
+                    final Path bucketNamePath = bucket.getFileName();
+                    if (bucketNamePath == null || bucketNamePath.toString().length() != 2 || !Files.isDirectory(bucket)) {
+                        continue;
+                    }
+                    try (DirectoryStream<Path> entries = Files.newDirectoryStream(bucket)) {
+                        for (final Path entry : entries) {
+                            final Path fileNamePath = entry.getFileName();
+                            if (fileNamePath == null) {
+                                continue;
+                            }
+                            final String fileName = fileNamePath.toString();
+                            if (fileName.endsWith(FILE_EXTENSION) && fileName.length() > FILE_EXTENSION.length()) {
+                                discovered.add(fileName.substring(0, fileName.length() - FILE_EXTENSION.length()));
+                            }
+                        }
+                    } catch (IOException e) {
+                        logCacheWarning("Failed to scan texture cache bucket", bucket.toString(), e);
+                    }
+                }
+            } catch (IOException e) {
+                logCacheWarning("Failed to scan texture cache directory", currentDir.toString(), e);
+            }
+        }
+        AVAILABLE_DISK_PAYLOADS.addAll(discovered);
+        scannedPayloadDirectory = currentDir;
+        diskPayloadsScanned = true;
     }
 
     private static boolean hasAvailableCachePayload(final String sourceHash) {
         if (lookupCompressed(sourceHash) != null) {
             return true;
         }
-        return Files.isRegularFile(cacheFile(sourceHash));
+        final Path currentDir = cacheDirectory();
+        if (diskPayloadsScanned && currentDir.equals(scannedPayloadDirectory)) {
+            return AVAILABLE_DISK_PAYLOADS.contains(sourceHash);
+        }
+        return Files.isRegularFile(cacheFile(currentDir, sourceHash));
     }
 
     private static String internRootPrefix(final String rootPrefix) {
@@ -530,8 +605,12 @@ public final class TextureConversionCache {
     }
 
     private static Path cacheFile(final String sourceHash) {
+        return cacheFile(cacheDirectory(), sourceHash);
+    }
+
+    private static Path cacheFile(final Path baseDir, final String sourceHash) {
         final String prefix = sourceHash.substring(0, 2);
-        return cacheDirectory().resolve(prefix).resolve(sourceHash + FILE_EXTENSION);
+        return baseDir.resolve(prefix).resolve(sourceHash + FILE_EXTENSION);
     }
 
     private static Path metadataIndexFile() {

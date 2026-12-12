@@ -62,13 +62,19 @@ class GetterSimulationBridgeTest {
 
     @Test
     void isTextureAnswersFromBookkeepingWithoutBlockingChannel() {
-        queue.getHandler = callable -> 7;
+        queue.getHandler = callable -> new int[]{7, 8, 9};
         final int texture = GL11.glGenTextures();
+        assertEquals(7, texture);
         assertEquals(1, queue.uncountedGetCallCount);
 
         assertTrue(GL11.glIsTexture(texture));
-        assertFalse(GL11.glIsTexture(8));
+        assertFalse(GL11.glIsTexture(8), "仍在预分配池中未分发的纹理名不应提前记为 isTexture");
         assertEquals(0, queue.getCallCount, "isTexture 仿真命中不得进入计数阻塞通道");
+
+        final int second = GL11.glGenTextures();
+        assertEquals(8, second);
+        assertEquals(1, queue.uncountedGetCallCount, "预分配池命中不应再次触发阻塞通道");
+        assertTrue(GL11.glIsTexture(second));
 
         GL11.glDeleteTextures(texture);
         assertFalse(GL11.glIsTexture(texture));
@@ -76,7 +82,7 @@ class GetterSimulationBridgeTest {
 
     @Test
     void texLevelParamsAnsweredLocallyAfterUpload() {
-        queue.getHandler = callable -> 7;
+        queue.getHandler = callable -> new int[]{7, 8};
         final int texture = GL11.glGenTextures();
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
         GL11.glTexImage2D(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0,

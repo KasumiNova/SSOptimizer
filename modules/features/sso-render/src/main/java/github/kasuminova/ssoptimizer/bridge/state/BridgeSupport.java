@@ -62,6 +62,10 @@ public final class BridgeSupport {
     public static final int BUFFER_ID_STASH_LOW_WATER = 256;
     private static volatile ConcurrentLinkedQueue<Integer> bufferIdStash = new ConcurrentLinkedQueue<>();
     private static volatile AtomicInteger bufferIdStashCount = new AtomicInteger();
+    public static final int TEXTURE_ID_STASH_BATCH = 256;
+    public static final int TEXTURE_ID_STASH_LOW_WATER = 128;
+    private static volatile ConcurrentLinkedQueue<Integer> textureIdStash = new ConcurrentLinkedQueue<>();
+    private static volatile AtomicInteger textureIdStashCount = new AtomicInteger();
     private static volatile int executedArrayBufferBinding;
     private static final RenderExecutionState EXECUTION_STATE = new RenderExecutionState();
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
@@ -161,6 +165,8 @@ public final class BridgeSupport {
         vertexStreamBuffers = new VertexStreamBufferPool();
         bufferIdStash = new ConcurrentLinkedQueue<>();
         bufferIdStashCount = new AtomicInteger();
+        textureIdStash = new ConcurrentLinkedQueue<>();
+        textureIdStashCount = new AtomicInteger();
     }
 
     public static RenderQueue queue() {
@@ -648,6 +654,127 @@ public final class BridgeSupport {
 
     /** LWJGL2 不因 GL 错误自动抛异常，必须拒绝分发驱动生成的无效 id。 */
     public static void validateGeneratedBufferIds(int[] batch, IntSupplier glErrorSupplier) {
+        validateGeneratedGlIds(batch, "glGenBuffers", glErrorSupplier);
+    }
+
+    /** stash 空时由渲染线程批量生成纹理名，避免每张贴图逐次跨线程同步等待驱动返回。 */
+    public static int acquireTextureId() {
+        if (recordingContext().auxNative) {
+            return org.lwjgl.opengl.GL11.glGenTextures();
+        }
+        final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
+        final AtomicInteger stashCount = textureIdStashCount;
+        final Integer stashed = stash.poll();
+        if (stashed != null) {
+            stashCount.decrementAndGet();
+            return stashed;
+        }
+        final int[] generated = generateTextureIdBatchBlocking(TEXTURE_ID_STASH_BATCH);
+        for (int i = 1; i < generated.length; i++) {
+            stash.add(generated[i]);
+            stashCount.incrementAndGet();
+        }
+        return generated[0];
+    }
+
+    /** 绝对写入 textures[base .. base + count)，保持 LWJGL2 不推进 position 的语义。 */
+    public static void acquireTextureIds(IntBuffer textures, int base, int count) {
+        if (count <= 0) {
+            return;
+        }
+        if (recordingContext().auxNative) {
+            org.lwjgl.opengl.GL11.glGenTextures(textures);
+            validateGeneratedGlIds(textures, base, count, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
+            return;
+        }
+        if (count > TEXTURE_ID_STASH_BATCH) {
+            blockingWaitResource(() -> {
+                org.lwjgl.opengl.GL11.glGenTextures(textures);
+                validateGeneratedGlIds(textures, base, count, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
+            });
+            return;
+        }
+        final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
+        final AtomicInteger stashCount = textureIdStashCount;
+        int filled = 0;
+        while (filled < count) {
+            final Integer stashed = stash.poll();
+            if (stashed == null) {
+                break;
+            }
+            stashCount.decrementAndGet();
+            textures.put(base + filled, stashed);
+            filled++;
+        }
+        if (filled >= count) {
+            return;
+        }
+        final int[] generated = generateTextureIdBatchBlocking(TEXTURE_ID_STASH_BATCH);
+        int idx = 0;
+        while (filled < count && idx < generated.length) {
+            textures.put(base + filled, generated[idx]);
+            filled++;
+            idx++;
+        }
+        for (int i = idx; i < generated.length; i++) {
+            stash.add(generated[i]);
+            stashCount.incrementAndGet();
+        }
+    }
+
+    public static void refillTextureIdStashIfLow() {
+        final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
+        final AtomicInteger stashCount = textureIdStashCount;
+        if (stashCount.get() >= TEXTURE_ID_STASH_LOW_WATER) {
+            return;
+        }
+        final int[] generated = new int[TEXTURE_ID_STASH_BATCH];
+        final IntBuffer ids = ByteBuffer.allocateDirect(TEXTURE_ID_STASH_BATCH * 4)
+                .order(ByteOrder.nativeOrder()).asIntBuffer();
+        org.lwjgl.opengl.GL11.glGenTextures(ids);
+        ids.get(generated);
+        validateGeneratedGlIds(generated, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
+        for (int id : generated) {
+            stash.add(id);
+            stashCount.incrementAndGet();
+        }
+    }
+
+    private static int[] generateTextureIdBatchBlocking(int batchSize) {
+        return blockingGetResource(() -> {
+            IntBuffer ids = ByteBuffer.allocateDirect(batchSize * 4)
+                    .order(ByteOrder.nativeOrder()).asIntBuffer();
+            org.lwjgl.opengl.GL11.glGenTextures(ids);
+            int[] batch = new int[batchSize];
+            ids.get(batch);
+            validateGeneratedGlIds(batch, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
+            return batch;
+        });
+    }
+
+    private static void validateGeneratedGlIds(IntBuffer ids, int base, int count,
+                                               String glCallName, IntSupplier glErrorSupplier) {
+        int invalidCount = 0;
+        int firstInvalidIndex = -1;
+        for (int i = 0; i < count; i++) {
+            if (ids.get(base + i) >= 1) {
+                continue;
+            }
+            if (firstInvalidIndex < 0) {
+                firstInvalidIndex = i;
+            }
+            invalidCount++;
+        }
+        if (invalidCount == 0) {
+            return;
+        }
+        throw new IllegalStateException(String.format(
+                "[SSOptimizer] 真实 %s 批发出 %d/%d 个无效 id（首个下标 %d，glGetError=0x%08X）。"
+                        + "GL 上下文疑似异常（驱动故障或上下文丢失），拒绝分发死 id。",
+                glCallName, invalidCount, count, firstInvalidIndex, glErrorSupplier.getAsInt()));
+    }
+
+    private static void validateGeneratedGlIds(int[] batch, String glCallName, IntSupplier glErrorSupplier) {
         int invalidCount = 0;
         int firstInvalidIndex = -1;
         for (int i = 0; i < batch.length; i++) {
@@ -663,9 +790,9 @@ public final class BridgeSupport {
             return;
         }
         throw new IllegalStateException(String.format(
-                "[SSOptimizer] 真实 glGenBuffers 批发出 %d/%d 个无效 id（首个下标 %d，glGetError=0x%08X）。"
+                "[SSOptimizer] 真实 %s 批发出 %d/%d 个无效 id（首个下标 %d，glGetError=0x%08X）。"
                         + "GL 上下文疑似异常（驱动故障或上下文丢失），拒绝分发死 id。",
-                invalidCount, batch.length, firstInvalidIndex, glErrorSupplier.getAsInt()));
+                glCallName, invalidCount, batch.length, firstInvalidIndex, glErrorSupplier.getAsInt()));
     }
 
     public interface ThrowingTask {
@@ -797,6 +924,8 @@ public final class BridgeSupport {
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
         bufferIdStash = new ConcurrentLinkedQueue<>();
         bufferIdStashCount = new AtomicInteger();
+        textureIdStash = new ConcurrentLinkedQueue<>();
+        textureIdStashCount = new AtomicInteger();
         EXECUTION_STATE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         // 单个监听器失败不得阻止其他资源持有者清理旧上下文状态

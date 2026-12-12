@@ -3,6 +3,7 @@ package ssoptimizer.standalone.host;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,18 +14,20 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
-import java.util.HashSet;
+import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
-import java.util.function.Predicate;
 import java.util.function.BiFunction;
-import java.util.Map;
+import java.util.function.Predicate;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -48,8 +51,9 @@ final class ArchiveClassPath extends URLStreamHandler {
     private final URLClassLoader directory;
     private final Set<String> rejected = new HashSet<>();
     private final LinkedHashMap<String, URLConnection> recent = new LinkedHashMap<>(16, .75f, true);
-    private JarFile jar;
-    private boolean opened;
+    private volatile JarFile jar;
+    private volatile Set<String> topSegments;
+    private volatile boolean opened;
 
     static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer) throws IOException {
@@ -83,7 +87,11 @@ final class ArchiveClassPath extends URLStreamHandler {
             this.normalizer = normalizer;
         }
 
-        void next() throws IOException {
+        synchronized void prependPending(ArrayDeque<URL> dependencies) {
+            while (!dependencies.isEmpty()) pending.addFirst(dependencies.removeLast());
+        }
+
+        synchronized void next() throws IOException {
             while (!pending.isEmpty()) {
                 URL url = pending.removeFirst();
                 if (!mounted.add(url)) continue;
@@ -115,13 +123,24 @@ final class ArchiveClassPath extends URLStreamHandler {
         catch (URISyntaxException ex) { throw new IOException("无效的本地类路径 " + url, ex); }
     }
 
-    private void open() throws IOException {
+    private void ensureOpened() throws IOException {
+        if (!opened) {
+            open();
+        }
+    }
+
+    private synchronized void open() throws IOException {
         if (opened) return;
-        opened = true;
+        JarFile openedJar = null;
+        boolean published = false;
         try {
             if (directory != null || !Files.isRegularFile(path(origin))) return;
-            jar = new JarFile(path(origin).toFile(), true, JarFile.OPEN_READ, Runtime.version());
-            Manifest manifest = jar.getManifest();
+            openedJar = new JarFile(path(origin).toFile(), true, JarFile.OPEN_READ, Runtime.version());
+            Set<String> segments = collectTopSegments(openedJar);
+            Manifest manifest = openedJar.getManifest();
+            topSegments = segments;
+            jar = openedJar;
+            published = true;
             String classPath = manifest == null ? null : manifest.getMainAttributes().getValue(Attributes.Name.CLASS_PATH);
             if (classPath == null) return;
             var dependencies = new ArrayDeque<URL>();
@@ -140,18 +159,106 @@ final class ArchiveClassPath extends URLStreamHandler {
                     LOG.log(System.Logger.Level.WARNING, "跳过无效 Class-Path 条目 " + name + " @ " + origin, failure);
                 }
             }
-            while (!dependencies.isEmpty()) roots.pending.addFirst(dependencies.removeLast());
+            roots.prependPending(dependencies);
         } catch (SecurityException failure) {
             throw new LinkageError("无法读取签名归档 " + origin, failure);
         } catch (IOException failure) {
             LOG.log(System.Logger.Level.WARNING, "无法读取归档 " + origin, failure);
         } finally {
+            if (openedJar != null && !published) {
+                try { openedJar.close(); }
+                catch (IOException closeError) {
+                    LOG.log(System.Logger.Level.WARNING, "关闭失败的归档句柄异常 " + origin, closeError);
+                }
+            }
+            // opened 最后置位，借助 volatile 写保证其他线程可见完整的 jar 与 topSegments。
+            opened = true;
             roots.next();
         }
     }
 
+    private static Set<String> collectTopSegments(JarFile jarFile) {
+        Set<String> segments = new HashSet<>();
+        Enumeration<JarEntry> entries = jarFile.entries();
+        while (entries.hasMoreElements()) {
+            addEntryTopSegments(segments, entries.nextElement().getName());
+        }
+        return Set.copyOf(segments);
+    }
+
+    static void addEntryTopSegments(Set<String> target, String entryName) {
+        if (entryName == null || entryName.isEmpty()) {
+            return;
+        }
+        String top = topSegment(entryName);
+        if (top != null) {
+            target.add(top);
+        }
+        // Multi-Release JAR 条目位于 META-INF/versions/<ver>/...，同时索引版本目录后的真实顶层段。
+        if (entryName.startsWith("META-INF/versions/")) {
+            int versionEnd = entryName.indexOf('/', "META-INF/versions/".length());
+            if (versionEnd > 0 && versionEnd + 1 < entryName.length()) {
+                String mrTop = topSegment(entryName.substring(versionEnd + 1));
+                if (mrTop != null) {
+                    target.add(mrTop);
+                }
+            }
+        }
+    }
+
+    static String topSegment(String name) {
+        if (name == null || name.isEmpty() || name.charAt(0) == '/') {
+            return null;
+        }
+        int slash = name.indexOf('/');
+        return slash < 0 ? name : name.substring(0, slash);
+    }
+
     private String resourceName(URL url) {
-        return URI.create("/" + url.getPath().substring(prefix.length())).getPath().substring(1);
+        return decodeResourcePath(url.getPath().substring(prefix.length()));
+    }
+
+    static String decodeResourcePath(String raw) {
+        int firstPercent = raw.indexOf('%');
+        if (firstPercent < 0) {
+            return raw;
+        }
+        int len = raw.length();
+        StringBuilder sb = new StringBuilder(len);
+        sb.append(raw, 0, firstPercent);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(16);
+        int i = firstPercent;
+        while (i < len) {
+            char c = raw.charAt(i);
+            if (c == '%' && i + 2 < len) {
+                int hi = hexDigit(raw.charAt(i + 1));
+                int lo = hexDigit(raw.charAt(i + 2));
+                if (hi >= 0 && lo >= 0) {
+                    bytes.reset();
+                    while (i + 2 < len && raw.charAt(i) == '%') {
+                        int h = hexDigit(raw.charAt(i + 1));
+                        int l = hexDigit(raw.charAt(i + 2));
+                        if (h < 0 || l < 0) {
+                            break;
+                        }
+                        bytes.write((h << 4) | l);
+                        i += 3;
+                    }
+                    sb.append(bytes.toString(StandardCharsets.UTF_8));
+                    continue;
+                }
+            }
+            sb.append(c);
+            i++;
+        }
+        return sb.toString();
+    }
+
+    private static int hexDigit(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
     }
 
     private URL resource(String realName) throws IOException {
@@ -159,62 +266,74 @@ final class ArchiveClassPath extends URLStreamHandler {
         catch (URISyntaxException ex) { throw new IOException("无效的归档条目 " + realName, ex); }
     }
 
-    @Override protected synchronized String toExternalForm(URL url) {
+    @Override protected String toExternalForm(URL url) {
         if (url.getPath().startsWith(prefix) && url.getPath().length() > prefix.length()) {
             String name = resourceName(url);
             if (directory != null) {
                 URL file = directory.findResource(name);
                 if (file != null) return file.toExternalForm();
-            } else if (jar != null) {
-                var entry = jar.getJarEntry(name);
-                if (entry != null) {
-                    try { return resource(entry.getRealName()).toExternalForm(); }
-                    catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            } else {
+                JarFile currentJar = jar;
+                if (currentJar != null) {
+                    var entry = currentJar.getJarEntry(name);
+                    if (entry != null) {
+                        try { return resource(entry.getRealName()).toExternalForm(); }
+                        catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+                    }
                 }
             }
         }
         return super.toExternalForm(url);
     }
 
-    @Override protected synchronized URLConnection openConnection(URL url) throws IOException {
-        open();
+    @Override protected URLConnection openConnection(URL url) throws IOException {
+        ensureOpened();
         String name = resourceName(url);
         if (directory != null) {
             URL file = directory.findResource(name);
             if (file == null) throw MISSING_ENTRY;
             return file.openConnection();
         }
-        if (jar == null || rejected.contains(name)) throw MISSING_ENTRY;
-        var cached = recent.get(name);
-        if (cached != null) return cached;
-        JarEntry entry = jar.getJarEntry(name);
+        JarFile currentJar = jar;
+        if (currentJar == null) throw MISSING_ENTRY;
+        Set<String> segments = topSegments;
+        String top = topSegment(name);
+        if (top != null && segments != null && !segments.contains(top)) throw MISSING_ENTRY;
+        JarEntry entry = currentJar.getJarEntry(name);
         if (entry == null) throw MISSING_ENTRY;
-        URL source = resource(entry.getRealName());
-        if (!name.endsWith(".class") || name.startsWith("META-INF/")) return source.openConnection();
-        byte[] raw;
-        try (var in = jar.getInputStream(entry)) { raw = in.readAllBytes(); }
-        catch (SecurityException failure) { throw new LinkageError("无法读取签名类 " + source, failure); }
-        catch (ZipException | java.io.EOFException corrupt) { return reject(name, source, corrupt); }
-        byte[] bytes;
-        try {
-            bytes = mod || game ? roots.normalizer.apply(name.substring(0, name.length() - 6), raw) : raw;
-        } catch (IllegalArgumentException invalid) {
-            return reject(name, source, invalid);
+        if (!name.endsWith(".class") || name.startsWith("META-INF/")) {
+            return resource(entry.getRealName()).openConnection();
         }
-        var connection = new JarURLConnection(source) {
-            @Override public void connect() { }
-            // RFB 通过 getURL 设置类来源，通过 getJarFileURL 检查包密封。
-            @Override public URL getURL() { return definition; }
-            @Override public URL getJarFileURL() { return definition; }
-            @Override public JarFile getJarFile() { return jar; }
-            @Override public JarEntry getJarEntry() { return entry; }
-            @Override public InputStream getInputStream() { return new ByteArrayInputStream(bytes); }
-            @Override public int getContentLength() { return bytes.length; }
-            @Override public long getContentLengthLong() { return bytes.length; }
-        };
-        recent.put(name, connection);
-        if (recent.size() > 16) recent.pollFirstEntry();
-        return connection;
+        synchronized (this) {
+            if (rejected.contains(name)) throw MISSING_ENTRY;
+            var cached = recent.get(name);
+            if (cached != null) return cached;
+            URL source = resource(entry.getRealName());
+            byte[] raw;
+            try (var in = currentJar.getInputStream(entry)) { raw = in.readAllBytes(); }
+            catch (SecurityException failure) { throw new LinkageError("无法读取签名类 " + source, failure); }
+            catch (ZipException | java.io.EOFException corrupt) { return reject(name, source, corrupt); }
+            byte[] bytes;
+            try {
+                bytes = mod || game ? roots.normalizer.apply(name.substring(0, name.length() - 6), raw) : raw;
+            } catch (IllegalArgumentException invalid) {
+                return reject(name, source, invalid);
+            }
+            var connection = new JarURLConnection(source) {
+                @Override public void connect() { }
+                // RFB 通过 getURL 设置类来源，通过 getJarFileURL 检查包密封。
+                @Override public URL getURL() { return definition; }
+                @Override public URL getJarFileURL() { return definition; }
+                @Override public JarFile getJarFile() { return currentJar; }
+                @Override public JarEntry getJarEntry() { return entry; }
+                @Override public InputStream getInputStream() { return new ByteArrayInputStream(bytes); }
+                @Override public int getContentLength() { return bytes.length; }
+                @Override public long getContentLengthLong() { return bytes.length; }
+            };
+            recent.put(name, connection);
+            if (recent.size() > 16) recent.pollFirstEntry();
+            return connection;
+        }
     }
 
     private URLConnection reject(String name, URL source, Exception cause) throws IOException {

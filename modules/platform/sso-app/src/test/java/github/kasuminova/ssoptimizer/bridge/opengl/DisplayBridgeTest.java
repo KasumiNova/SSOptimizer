@@ -32,6 +32,9 @@ class DisplayBridgeTest {
         queue.getHandler = callable -> new int[BridgeSupport.BUFFER_ID_STASH_BATCH];
         BridgeSupport.acquireBufferId();
         assertEquals(1, queue.uncountedGetCallCount);
+        queue.getHandler = callable -> new int[BridgeSupport.TEXTURE_ID_STASH_BATCH];
+        BridgeSupport.acquireTextureId();
+        assertEquals(2, queue.uncountedGetCallCount);
 
         Display.create();
 
@@ -40,6 +43,9 @@ class DisplayBridgeTest {
         assertEquals(2, queue.getCallCount, "create 后 capabilities 缓存必须失效");
         queue.getHandler = callable -> new int[BridgeSupport.BUFFER_ID_STASH_BATCH];
         BridgeSupport.acquireBufferId();
-        assertEquals(2, queue.uncountedGetCallCount, "create 后 stash 旧 id 必须清空");
+        assertEquals(3, queue.uncountedGetCallCount, "create 后 buffer stash 旧 id 必须清空");
+        queue.getHandler = callable -> new int[BridgeSupport.TEXTURE_ID_STASH_BATCH];
+        BridgeSupport.acquireTextureId();
+        assertEquals(4, queue.uncountedGetCallCount, "create 后 texture stash 旧 id 必须清空");
     }
 }

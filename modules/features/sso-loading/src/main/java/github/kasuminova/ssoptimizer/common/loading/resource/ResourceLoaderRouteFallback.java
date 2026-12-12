@@ -134,6 +134,18 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                 return null;
             }
             case ABSOLUTE_AND_CWD: {
+                final String indexedCwd = indexedCwdForRelative(path);
+                if (indexedCwd != null) {
+                    try {
+                        return ResourceIndex.openDirectory(indexedCwd, path);
+                    } catch (final FileNotFoundException e) {
+                        throw e;
+                    } catch (final IOException e) {
+                        final FileNotFoundException fnfe = new FileNotFoundException(e.getMessage());
+                        fnfe.initCause(e);
+                        throw fnfe;
+                    }
+                }
                 final File file = new File(path);
                 if (file.exists()) {
                     return new BufferedInputStream(new FileInputStream(file));
@@ -165,6 +177,10 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                 return file.exists() ? file.lastModified() : 0L;
             }
             case ABSOLUTE_AND_CWD: {
+                final String indexedCwd = indexedCwdForRelative(path);
+                if (indexedCwd != null) {
+                    return ResourceIndex.lastModifiedDirectory(indexedCwd, path);
+                }
                 final File file = new File(path);
                 return file.exists() ? file.lastModified() : 0L;
             }
@@ -184,8 +200,13 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                 }
                 return new File(spec.path + "/" + path).exists();
             }
-            case ABSOLUTE_AND_CWD:
+            case ABSOLUTE_AND_CWD: {
+                final String indexedCwd = indexedCwdForRelative(path);
+                if (indexedCwd != null) {
+                    return ResourceIndex.existsDirectory(indexedCwd, path);
+                }
                 return new File(path).exists();
+            }
             case CLASSPATH: {
                 try (InputStream stream = ResourceLoader.class.getClassLoader().getResourceAsStream(path)) {
                     return stream != null;
@@ -211,6 +232,10 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                 return file.exists() ? file : null;
             }
             case ABSOLUTE_AND_CWD: {
+                final String indexedCwd = indexedCwdForRelative(path);
+                if (indexedCwd != null) {
+                    return ResourceIndex.fileDirectory(indexedCwd, path);
+                }
                 final File file = new File(path);
                 return file.exists() ? file : null;
             }
@@ -219,6 +244,20 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
             default:
                 return null;
         }
+    }
+
+    private static String indexedCwdForRelative(final String path) {
+        if (path == null || path.isEmpty() || !ResourceIndex.isEnabled()) {
+            return null;
+        }
+        if (path.contains("..") || new File(path).isAbsolute()) {
+            return null;
+        }
+        final String cwd = System.getProperty("user.dir");
+        if (cwd == null || cwd.isEmpty()) {
+            return null;
+        }
+        return ResourceIndex.hasIndexedSnapshot(cwd) ? cwd : null;
     }
 
     private static List<ResourceIndex.Entry> directChildren(final File dir, final String relDir) {

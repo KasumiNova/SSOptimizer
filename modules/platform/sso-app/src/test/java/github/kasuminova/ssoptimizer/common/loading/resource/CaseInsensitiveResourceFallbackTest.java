@@ -43,8 +43,8 @@ class CaseInsensitiveResourceFallbackTest {
                         + modDir.toAbsolutePath() + ",CLASSPATH]");
 
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "graphics\\icons\\cargo\\blueprint_hightech.png", exception, null, false)) {
-            assertNotNull(stream, "反斜杠路径应通过游戏根目录兜底解析成功");
+                "graphics\\icons\\cargo\\blueprint_hightech.png", exception, null, false, true)) {
+            assertNotNull(stream, "反斜杠路径应通过游戏根目录回退解析成功");
             assertEquals("fake-png-bytes",
                     new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -61,7 +61,7 @@ class CaseInsensitiveResourceFallbackTest {
                         + modDir.toAbsolutePath() + "]");
 
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "Graphics/ICONS/cargo/blueprint_midtech.png", exception, null, false)) {
+                "Graphics/ICONS/cargo/blueprint_midtech.png", exception, null, false, true)) {
             assertNotNull(stream, "大小写不匹配的路径段应逐级不敏感匹配成功");
             assertEquals("midtech", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -82,7 +82,7 @@ class CaseInsensitiveResourceFallbackTest {
                         + modDir.toAbsolutePath() + ",CLASSPATH]");
 
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "graphics/icons/cargo/overridden.png", exception, null, false)) {
+                "graphics/icons/cargo/overridden.png", exception, null, false, true)) {
             assertNotNull(stream);
             assertEquals("mod-version", new String(stream.readAllBytes(), StandardCharsets.UTF_8),
                     "模组根目录命中时必须优先于游戏根目录，保持原版覆盖语义");
@@ -96,7 +96,7 @@ class CaseInsensitiveResourceFallbackTest {
                         + modDir.toAbsolutePath() + ",CLASSPATH]");
 
         assertNull(CaseInsensitiveResourceFallback.tryResolve(
-                "graphics/icons/cargo/definitely_missing.png", exception, null, false),
+                "graphics/icons/cargo/definitely_missing.png", exception, null, false, true),
                 "文件在所有根目录下都不存在时必须返回 null");
     }
 
@@ -120,7 +120,7 @@ class CaseInsensitiveResourceFallbackTest {
                         + mods[0].toAbsolutePath() + "," + mods[1].toAbsolutePath() + ",CLASSPATH]");
 
         assertNull(CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/only_in_aaa.csv", exception, "BBB", false),
+                "data/csv/only_in_aaa.csv", exception, "BBB", false, true),
                 "filter=BBB 的隔离加载不得跨模组解析到 AAA 的同名文件");
     }
 
@@ -136,7 +136,7 @@ class CaseInsensitiveResourceFallbackTest {
                         + mods[0].toAbsolutePath() + "," + mods[1].toAbsolutePath() + "]");
 
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "DATA/CSV/wrong_case_inside_bbb.csv", exception, "BBB", false)) {
+                "DATA/CSV/wrong_case_inside_bbb.csv", exception, "BBB", false, true)) {
             assertNotNull(stream, "filter 模组目录内的大小写修正必须保留");
             assertEquals("bbb-content", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -153,7 +153,7 @@ class CaseInsensitiveResourceFallbackTest {
                 "Error loading [data/csv/vanilla_only.csv] resource, not found in ["
                         + mods[0].toAbsolutePath() + "," + mods[1].toAbsolutePath() + ",CLASSPATH]");
         assertNull(CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/vanilla_only.csv", modOnly, null, true),
+                "data/csv/vanilla_only.csv", modOnly, null, true, true),
                 "suppress 生效时不得命中 mods/ 下的模组根");
 
         final Path inGame = gameDir.resolve("data/csv/vanilla_core.csv");
@@ -163,7 +163,7 @@ class CaseInsensitiveResourceFallbackTest {
                 "Error loading [data/csv/vanilla_core.csv] resource, not found in ["
                         + mods[0].toAbsolutePath() + ",CLASSPATH]");
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/vanilla_core.csv", gameHit, null, true)) {
+                "data/csv/vanilla_core.csv", gameHit, null, true, true)) {
             assertNotNull(stream, "suppress 只排除模组根，游戏根目录必须保留");
             assertEquals("game-content", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -181,10 +181,10 @@ class CaseInsensitiveResourceFallbackTest {
                         + mods[0].toAbsolutePath() + "," + mods[1].toAbsolutePath() + "]");
 
         assertNull(CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/cache_miss_isolation.csv", exception, "BBB", false));
+                "data/csv/cache_miss_isolation.csv", exception, "BBB", false, true));
 
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/cache_miss_isolation.csv", exception, null, false)) {
+                "data/csv/cache_miss_isolation.csv", exception, null, false, true)) {
             assertNotNull(stream, "受限未命中不得污染非受限调用的解析缓存");
             assertEquals("aaa-content", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -202,12 +202,38 @@ class CaseInsensitiveResourceFallbackTest {
                         + mods[0].toAbsolutePath() + "," + mods[1].toAbsolutePath() + "]");
 
         try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/cache_hit_isolation.csv", exception, null, false)) {
+                "data/csv/cache_hit_isolation.csv", exception, null, false, true)) {
             assertNotNull(stream);
         }
 
         assertNull(CaseInsensitiveResourceFallback.tryResolve(
-                "data/csv/cache_hit_isolation.csv", exception, "BBB", false),
+                "data/csv/cache_hit_isolation.csv", exception, "BBB", false, true),
                 "非受限缓存结果不得流入带 filter 的隔离调用");
+    }
+
+    @Test
+    void caseInsensitiveOsSkipsModRootScanButStillChecksGameDir() throws Exception {
+        final Path inMod = modDir.resolve("graphics/icons/cargo/mod_case_only.png");
+        Files.createDirectories(inMod.getParent());
+        Files.writeString(inMod, "mod-only", StandardCharsets.UTF_8);
+
+        final RuntimeException modMiss = new RuntimeException(
+                "Error loading [GRAPHICS/ICONS/CARGO/mod_case_only.png] resource, not found in ["
+                        + modDir.toAbsolutePath() + ",CLASSPATH]");
+        assertNull(CaseInsensitiveResourceFallback.tryResolve(
+                "GRAPHICS/ICONS/CARGO/mod_case_only.png", modMiss, null, false, false),
+                "大小写不敏感系统上不再扫描已在异常根列表中的模组目录");
+
+        final Path inGame = gameDir.resolve("graphics/icons/cargo/win_game_root_only.png");
+        Files.createDirectories(inGame.getParent());
+        Files.writeString(inGame, "game-root", StandardCharsets.UTF_8);
+        final RuntimeException gameHit = new RuntimeException(
+                "Error loading [graphics/icons/cargo/win_game_root_only.png] resource, not found in ["
+                        + modDir.toAbsolutePath() + ",CLASSPATH]");
+        try (InputStream stream = CaseInsensitiveResourceFallback.tryResolve(
+                "graphics/icons/cargo/win_game_root_only.png", gameHit, null, false, false)) {
+            assertNotNull(stream, "不在异常根列表中的游戏工作目录仍应直接解析");
+            assertEquals("game-root", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 }

@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class CaseInsensitiveResourceFallback {
     private static final Logger LOGGER = Logger.getLogger(CaseInsensitiveResourceFallback.class);
 
+    private static final boolean DEFAULT_CASE_SENSITIVE_OS = !isWindowsOs();
+
     private static final Set<String> WARNED_PATHS = ConcurrentHashMap.newKeySet();
 
     private static final AtomicInteger CASE_MISMATCH_COUNT = new AtomicInteger();
@@ -27,11 +29,19 @@ public final class CaseInsensitiveResourceFallback {
 
     private static final Map<String, Map<String, String>> DIR_LISTING_CACHE = new ConcurrentHashMap<>();
 
+    private static final Set<String> KNOWN_DIRECTORY_ROOTS = ConcurrentHashMap.newKeySet();
+
     private CaseInsensitiveResourceFallback() {
     }
 
     public static InputStream tryResolve(final String resourcePath, final RuntimeException exception,
                                          final String sourceFilter, final boolean suppressCustomResources) {
+        return tryResolve(resourcePath, exception, sourceFilter, suppressCustomResources, DEFAULT_CASE_SENSITIVE_OS);
+    }
+
+    static InputStream tryResolve(final String resourcePath, final RuntimeException exception,
+                                  final String sourceFilter, final boolean suppressCustomResources,
+                                  final boolean caseSensitiveFs) {
         final String normalizedPath = normalizeResourcePath(resourcePath);
         if (normalizedPath.isEmpty()) {
             return null;
@@ -51,6 +61,10 @@ public final class CaseInsensitiveResourceFallback {
                     RESOLVED_CACHE.remove(normalizedPath);
                 }
             }
+        }
+
+        if (!caseSensitiveFs) {
+            return tryResolveOnCaseInsensitiveOs(normalizedPath, exception, sourceFilter, restricted);
         }
 
         final List<Path> roots = parseRootsFromException(exception);
@@ -148,11 +162,90 @@ public final class CaseInsensitiveResourceFallback {
                 continue;
             }
             final Path path = Path.of(trimmed);
-            if (Files.isDirectory(path)) {
+            if (isKnownDirectory(trimmed, path)) {
                 roots.add(path);
             }
         }
         return roots;
+    }
+
+    /**
+     * Windows 等大小写不敏感系统上，原版 ResourceLoader 已对异常列表中的全部根目录做过大小写不敏感查找；
+     * 此处仅检查不在原版根目录列表中的游戏工作目录，避免反复遍历所有模组目录触发大量 NTFS 元数据系统调用。
+     */
+    private static InputStream tryResolveOnCaseInsensitiveOs(final String normalizedPath,
+                                                             final RuntimeException exception,
+                                                             final String sourceFilter,
+                                                             final boolean restricted) {
+        if (sourceFilter != null) {
+            return null;
+        }
+        final Path gameDir = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+        if (!isPathAlreadyInExceptionRoots(exception, gameDir)) {
+            final Path candidate = gameDir.resolve(normalizedPath);
+            if (Files.isRegularFile(candidate)) {
+                final String actualPath = candidate.toAbsolutePath().toString();
+                if (!restricted) {
+                    RESOLVED_CACHE.put(normalizedPath, actualPath);
+                }
+                try {
+                    return new FileInputStream(actualPath);
+                } catch (FileNotFoundException e) {
+                    LOGGER.warn("[SSOptimizer] 资源 [" + normalizedPath + "] 打开失败: "
+                            + actualPath + "（" + e.getMessage() + "）");
+                }
+            }
+        }
+        if (!restricted) {
+            RESOLVED_CACHE.put(normalizedPath, "");
+        }
+        return null;
+    }
+
+    private static boolean isPathAlreadyInExceptionRoots(final RuntimeException exception, final Path gameDir) {
+        final String message = exception.getMessage();
+        if (message == null) {
+            return false;
+        }
+        final int marker = message.lastIndexOf("not found in [");
+        if (marker < 0) {
+            return false;
+        }
+        final int start = marker + "not found in [".length();
+        final int end = message.lastIndexOf(']');
+        if (end <= start) {
+            return false;
+        }
+        final String gameDirStr = gameDir.toString();
+        final String rootList = message.substring(start, end);
+        for (final String entry : rootList.split(",")) {
+            final String trimmed = entry.trim();
+            if (trimmed.isEmpty() || "CLASSPATH".equals(trimmed)) {
+                continue;
+            }
+            if (trimmed.equalsIgnoreCase(gameDirStr)) {
+                return true;
+            }
+            if (Path.of(trimmed).toAbsolutePath().normalize().toString().equalsIgnoreCase(gameDirStr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isKnownDirectory(final String rawKey, final Path path) {
+        if (KNOWN_DIRECTORY_ROOTS.contains(rawKey)) {
+            return true;
+        }
+        if (Files.isDirectory(path)) {
+            KNOWN_DIRECTORY_ROOTS.add(rawKey);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isWindowsOs() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("win");
     }
 
     private static List<Path> discoverRootsFallback() {
