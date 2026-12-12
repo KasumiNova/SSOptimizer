@@ -1,222 +1,216 @@
 # SSOptimizer
 
-Starsector 游戏性能优化模组。以 NanoForge coremod 形式装配（ASM / Mixin 字节码织入），在运行时修改游戏引擎行为，无需修改游戏原始文件。
+SSOptimizer 是面向 Starsector 0.98a-RC8 的独立启动器与性能优化项目。项目基于 Java 25、RetroFuturaBootstrap（LaunchWrapper）以及 Mixin / ASM 在运行期改写游戏引擎与资源加载链路，并结合 C++20 原生库处理图形合批、图像解码、纹理压缩、字体光栅化与系统输入法。
 
-## 核心特性
+SSOptimizer 以独立目录（`ssoptimizer/`）运行，直接读取已有游戏安装中的核心 JAR、资源、模组与存档，不修改游戏原始文件，也不向 `mods/` 写入额外目录或符号链接。
 
-- **加载性能 3x+ 提升**：并行化资源加载、PNG 原生解码、纹理合批上传
-- **字体渲染优化**：FreeType 原生栅格化 + 高 DPI 适配，告别模糊锯齿
-- **中文输入支持**：已集成 Linux XIM 与 Windows IMM32 输入法支持
-- **渲染管线优化**：OpenGL 批渲染、着色器缓存
-- **战斗系统优化**：碰撞检测等热路径性能改进
-- **日志降噪**：过滤高频无用日志，减少 I/O 开销
+## 功能概览
 
-## 安装
+### 渲染管线 (`sso-render`)
+- **渲染线程分离与 LWJGL Bridge**：将主线程逻辑推进与 OpenGL 上下文提交解耦，通过持久化映射缓冲与命令队列降低主线程绘制等待。
+- **几何与图元合批**：提供 Sprite 实例化合批、舰船引擎尾焰与光晕合批、护盾弧面绘制优化、战术界面命令连线合批，以及舰船轮廓遮罩的耳切三角化缓存。
+- **纹理大图集与尾迹优化**：支持将舰船与武器贴图打包至 `ShipWeaponAtlas` 以减少纹理切换；提供大地图舰队尾迹视距分级（LOD）与战斗尾迹并行更新。
 
-### 前置要求
+### 加载、显存与脚本 (`sso-loading`)
+- **全局资源索引与异步预读**：建立合并的资源路径路由表（`ResourceIndex`）并在启动期按内存预算异步预读 `data/` 配置文件，减少重复文件系统探测。
+- **纹理与音频管线**：通过原生 `libpng` 解码 PNG 并写入磁盘转换缓存；支持贴图按需驻留与懒加载、可选后台 BC1 / BC3 / BC7 显存压缩；使用原生 `stb_vorbis` 后台并行解码 OGG 音频。
+- **脚本加载与沙盒**：缓存 Janino 动态编译生成的脚本字节码；启动期优先加载全局插件与模组入口类，其余普通脚本转入低优先级后台预热；提供可配置的模组 JAR 安全沙盒（默认开启），将模组 JAR 类纳入原版 `ScriptClassLoader` 的反射与文件访问检查。
 
-- Starsector 0.98a
-- JBR 25 或 Zulu JDK 25（推荐使用项目提供的 JRE）
+### 战斗、战役与内存 (`sso-combat` / `sso-campaign`)
+- **战斗并行计算与碰撞加速**：在共享帧内线程池中并行推进舰船战斗 AI 与武器组自动开火；使用扁平 BVH 加速弹幕与舰群碰撞查询；附带战斗数值 NaN 防护。
+- **战役逻辑与内存占用**：使用空间格网裁剪星系内舰队交战配对；支持合并市场经济推进帧间隔；针对 `MutableStat` / `StatBonus` 替换紧凑映射实现以降低高舰队密度存档的堆内存占用；拦截游戏与模组主动触发的 `System.gc()`，避免 ZGC 下的同步停顿。
+
+### 字体与输入法 (`sso-font` / `sso-ime`)
+- **TrueType 动态字形图集**：使用 FreeType 原生光栅化替代原版位图字体，支持中文回退与基于内容指纹的磁盘字形缓存。
+- **系统输入法集成**：通过原生桥接支持 Linux XIM 与 Windows IMM32，在游戏输入框内直接输入中文。
+
+### 存读档 (`sso-save`)
+- **XStream 读写与异步输出**：优化存档序列化热路径，使用后台队列异步写出存档 XML 并提供低开销进度条刷新。
+- **地形瓦片格式**：`obf` 发行模式默认保持原版 Deflater 格式，保证存档可回到原版游戏读取；`dev` 调试环境可选 Zstd 地形瓦片压缩。
+
+### 配置、性能分析与调试 (`sso-core` / `sso-automation` / `sso-debug`)
+- **统一配置体系**：所有功能开关集中声明于 `SsoConfigSchema`，持久化在 `ssoptimizer/work/ssoptimizer.json`，并注入游戏内「设置 -> SSOptimizer」面板（区分常规与高级选项，标注热生效或需重启）。
+- **内置性能分析器**：Linux 支持 Async Profiler 与 JFR 自动选择，Windows 使用 JFR；支持启动期自动采样、战役/战斗分段采样及面板手动录制，可导出 `.jfr`、交互式火焰图 `.html` 或折叠栈文本。
+- **自动化与调试能力**：`sso-automation` 提供自动化启动、存档循环、帧捕获与基准钩子；`sso-debug` 默认关闭，在显式开启 `-Dssoptimizer.debug.enabled=true` 时提供本机 HTTP RPC、动态 Java 脚本编译执行及调试期热重载变换。
+
+## 架构预览
+
+### 模块结构
+
+仓库采用 Gradle 多模块四层布局，配合自维护构建插件（`build-logic/`）与离线工具（`tools/`）：
+
+```text
+SSOptimizer/
+├── modules/
+│   ├── api/
+│   │   └── sso-api/               对外最小接口层（automation 与 debug 接口，零实现、零第三方依赖）
+│   ├── common/
+│   │   ├── sso-util/              纯 Java 25 零游戏依赖工具库（摘要、原子写、位运算、快速数学、耳切三角化、缓冲池等）
+│   │   └── sso-core/              共享运行时基础设施（ASM/Mixin 基座、ServiceRegistry、统一配置、日志降噪、原生库加载、性能分析器、帧内线程池）
+│   ├── features/
+│   │   ├── sso-render/            渲染线程分离、LWJGL Bridge、合批与图集优化（含 native-render）
+│   │   ├── sso-campaign/          战役大地图、舰队缓存、经济推进优化
+│   │   ├── sso-combat/            战斗并行 AI、自动开火、碰撞 BVH、Stat 紧凑内存与 NaN 防护
+│   │   ├── sso-loading/           资源索引、纹理缓存/懒加载/压缩、音频解码、脚本缓存与延迟预热（含 native-loading、native-texcompress）
+│   │   ├── sso-font/              FreeType 动态字形图集与文本排版（含 native-font）
+│   │   ├── sso-ime/               Linux XIM / Windows IMM32 输入法桥接（含 native-ime）
+│   │   ├── sso-save/              XStream 存读档优化、XML 异步写、地形瓦片编解码
+│   │   ├── sso-automation/        自动化启动、存档循环、帧捕获与基准测试
+│   │   └── sso-debug/             默认关闭的本机 HTTP RPC、动态脚本与调试热重载变换
+│   └── platform/
+│       ├── sso-app/               聚合打包、SharedBootstrap 启动装配、自动汇总 META-INF/ssoptimizer-mixins.list
+│       ├── sso-remap/             dev 模式两层缓存重映射与反射符号索引
+│       ├── sso-obf/               obf 模式非法 JVM 标识符规范化
+│       ├── sso-host-standalone/   Standalone 宿主 Tweaker、归档类路径视图与模组沙盒类加载器
+│       └── sso-standalone/        独立启动器进程（游戏目录探测、JVM 参数、缓存与进程管理）
+├── build-logic/                   自维护 Gradle 构建插件（映射管理、工作区配置、开发工具任务）
+├── mappings/                      公开最小必要子集映射（windows-rc8-subset.tiny.gz）
+├── native-headers/                Java 编译期生成的共享 JNI 头文件目录
+├── packaging/standalone/          独立版启动脚本、RFB 补丁与发行依赖清单
+├── tools/                         离线构建与验证工具（reobf、mapping-subset、GL bridge 生成器、冒烟脚本等）
+└── docs/                          设计文档与历史记录
+```
+
+### 分层依赖规则
+
+模块之间维持严格单向依赖，避免循环引用：
+
+```text
+sso-util / sso-api
+  -> sso-core
+    -> sso-combat -> sso-campaign -> sso-render -> sso-loading / sso-font / sso-save -> sso-app
+    -> sso-ime / sso-automation / sso-debug -> sso-app
+```
+
+- 确需反向调用的跨模块边界（如 `sso-render` 回调 `sso-automation` 的帧捕获钩子）在 `:modules:api:sso-api` 中声明接口，由 `SharedBootstrap.registerModuleServices()` 注册进 `ServiceRegistry`，调用方通过 `ServiceRegistry.require` / `getOrNull` 解析。
+- 原生库按功能拆分编译为 `libssoptimizer_<module>.so` / `ssoptimizer_<module>.dll`：主库 `render` 由 `NativeRuntime.ensureLoaded()` 加载，其余库按需通过 `NativeRuntime.loadModule("<module>")` 懒加载。
+
+### 运行时类加载与字节码改写
+
+```text
+sso-standalone (独立启动器)
+  └─ RfbSystemClassLoader (System ClassLoader，补丁支持向子加载器委派类与资源查找)
+       └─ LaunchClassLoader (挂载游戏核心 JAR、依赖库与 payload.jar)
+            ├─ ASM Transformer 链 (HybridWeaverTransformer / RenderThreadRedirectTransformer)
+            ├─ Mixin 织入 (按模块加载 mixins.ssoptimizer.<module>.json)
+            └─ ScriptClassLoader (原版反射与文件访问黑名单)
+                 └─ SandboxedScriptParent (loading.scriptSandbox=true 时承载模组 JAR)
+```
+
+- **Mixin 优先，ASM 辅助**：游戏行为改写默认使用 Mixin，由各功能模块维护独立的 `mixins.ssoptimizer.<module>.json` 及 `AbstractSsoMixinConfigPlugin` 子类控制织入条件；仅当 Mixin 无法表达（如全局调用重定向或跨指令上下文匹配）时使用 ASM 处理器。
+- **渲染线程双变体**：ASM 变换先于 Mixin 执行。开启渲染线程分离时，OpenGL 调用已重定向至 `bridge/opengl/*`；涉及 GL 调用的 Mixin 按 `RenderThreadMode.isEnabled()` 拆分为 `bridge` 与 `direct` 变体择一织入。
+- **两种运行形态**：
+  - `obf`（发行态）：直接面向原版混淆游戏核心运行，经 `sso-obf` 规范化非法 JVM 标识符，并将 SSOptimizer 字节码经 `:tools:reobf` 重混淆至目标游戏 ABI。
+  - `dev`（开发态）：借助全量映射在缓存目录按“游戏核心层 + 单模组增量层”重映射为具名符号，支持 IDE 直接断点与热重载调试。
+- **无常规 javaagent 与无模组特判**：常规类加载变换全部经过 Standalone 宿主的 RFB / LaunchWrapper 链与 Mixin；所有模组遵循统一加载与渲染规则，不按第三方模组 ID 或内部私有符号做特判分支。
+
+## 安装与使用
+
+### 运行前提
+
+- Starsector 0.98a-RC8
+- Java 25（Windows 首次安装可直接下载含 Zulu Java 25 的完整包）
 
 ### Windows
 
-1. 下载最新 [Release](https://github.com/KasumiNova/SSOptimizer/releases)
-2. 下载并解压 `SSOptimizer-<version>-windows.zip` 到游戏根目录；解压后应得到 `mods/ssoptimizer/`
-3. 模组本体和 Windows 原生库位于 `mods/ssoptimizer/`，TTF 字体位于 `mods/ssoptimizer/fonts/`
-4. coremod 入口 jar 会被解压到 `mods/coremods/SSOptimizer.jar`，由 NanoForge 在启动时自动发现装配
-5. 需要已安装 NanoForge 加载器，通过 NanoForge 提供的启动入口启动游戏
+1. **首次安装**：从 [Releases](https://github.com/KasumiNova/SSOptimizer/releases) 下载 `SSOptimizer-Standalone-<version>-windows-x64-obf-with-jdk.zip`，解压到 Starsector 0.98a-RC8 游戏根目录。解压后会生成 `launch-ssoptimizer.bat` 与 `ssoptimizer/` 目录。
+2. **启动与参数**：运行 `launch-ssoptimizer.bat` 启动游戏；如需调整 JVM 内存或参数，运行 `ssoptimizer\Config.cmd` 编辑 `ssoptimizer\work\jvm.args`。
+3. **版本升级**：下载不含 JDK 的本体包 `SSOptimizer-Standalone-<version>-windows-x64-obf.zip` 覆盖解压到游戏根目录，既有的 `ssoptimizer\runtime\` 与 `ssoptimizer\work\`（配置、缓存与性能报告）会自动保留。
 
 ### Linux
 
-1. 下载最新 [Release](https://github.com/KasumiNova/SSOptimizer/releases)
-2. 下载并解压 `SSOptimizer-<version>-linux.zip` 到游戏根目录；解压后应得到 `mods/ssoptimizer/`
-3. 模组本体和 Linux 原生库位于 `mods/ssoptimizer/`，TTF 字体位于 `mods/ssoptimizer/fonts/`
-4. coremod 入口 jar 会被解压到 `mods/coremods/SSOptimizer.jar`，由 NanoForge 在启动时自动发现装配
-5. 确保系统已安装输入法框架（如 fcitx5 + XIM）以使用中文输入功能
-6. 通过 NanoForge 启动脚本 `launch_nanoforge_ss.sh` 启动游戏
+使用本机 x64 JDK 25 构建或获取 `ssoptimizer/` 暂存目录后，通过顶层 `launch-ssoptimizer.sh` 启动：
 
-覆盖安装保留玩家的模组启用列表和游戏原有的 `log4j.properties`。如需启用 SSOptimizer，请在启动器中自行选择。
-
-## 配置
-
-SSOptimizer 的可选开关均为 JVM 系统属性，在 NanoForge 启动脚本的 JVM 参数中传入。完整属性清单见 [系统属性索引](docs/design/system-properties.md)。
-
-### 舰船引擎火焰渲染开关
-
-舰船引擎火焰合批渲染默认开启，并按 OpenGL 能力选择可用路径。若需要关闭该路径，可在启动脚本 JVM 参数中加入：
-
-```text
--Dssoptimizer.render.shipengine.enable=false
+```bash
+./gradlew stageStandaloneLinuxObf \
+  -Pssoptimizer.native.target=linux -Pstandalone.gameAbi=windows-rc8
+build/standalone/linux/obf/launch-ssoptimizer.sh --game '/path/to/Starsector'
 ```
 
-未加入该参数时，SSOptimizer 会替换舰船 `Engine.render()` 火焰渲染路径；Sprite、字体 quad、粒子等其他渲染优化不受此开关影响。
+更多启动选项（如 `--no-sso` 纯原版对照、独立目录启动、dev 缓存机制）见 [独立版安装与发布说明](packaging/standalone/README.md)。
 
-### 存档兼容性说明
+### 配置与存档说明
 
-- SSOptimizer 会对 `BaseTiledTerrain` 和 `HyperspaceAutomaton` 的地形 tile 存档优先写入 **Zstd 新格式**。
-- **SSOptimizer 可以读取原版旧格式存档**，也可以读取自己写出的新格式存档。
-- **原版未安装 SSOptimizer 的 Starsector 无法读取带 `SSOZ1:` 前缀的新地形 tile 存档内容**；也就是说，用 SSOptimizer 保存后的新存档，不能保证再回到原版直接读取。
-- 如果你需要保持对原版读取的写出兼容性，可在 JVM 参数中添加：`-Dssoptimizer.disable.save.terrain.zstd=true`，强制退回旧版 Deflater 写入格式。
-
-### 旧版战报数据
-
-旧版 SSOptimizer 曾将 DetailedCombatResults 的部分历史战报写成 Zstd。该模组自身使用 zlib，读取旧版 SSO 写出的记录时可能清空历史战报。使用过该功能的玩家应在升级前备份存档与战报。单个历史字段的恢复方法见[压缩字段恢复指南](docs/history/compressed-field-recovery.md)。
+- **功能配置**：可在游戏内「设置 -> SSOptimizer」面板调整，或直接编辑 `ssoptimizer/work/ssoptimizer.json`。
+- **存档兼容性**：`obf` 发行模式下地形瓦片默认使用原版 Deflater 格式，存档可在原版与 SSOptimizer 之间互通。仅在 `dev` 模式下默认启用 Zstd 地形瓦片（`save.terrainZstd`），该格式无法直接被未安装 SSOptimizer 的原版游戏读取。
+- **历史战报数据**：若曾使用极早期版本将 DetailedCombatResults 历史战报写成 Zstd 格式，恢复方法见 [压缩字段恢复指南](docs/history/compressed-field-recovery.md)。
 
 ## 从源码构建
 
 ### 环境要求
 
 - JDK 25+
-- Gradle 9.x（使用项目自带的 wrapper）
-- C++ 20 工具链及所编原生模块的依赖（FreeType、libpng、X11 等）
+- Gradle 9.x（使用仓库自带的 `./gradlew`）
+- C++20 工具链与原生依赖（Linux 需 FreeType、libpng、X11 等；Linux 交叉编译 Windows 原生库需 llvm-mingw / mingw-w64 与 vcpkg）
 
-### 构建命令
+公开仓库仅保留经 `:tools:mapping-subset` 投影生成的最小子集映射（`mappings/windows-rc8-subset.tiny.gz`），足以完成 `obf` 发行构建与单元测试。构建 `dev` 运行态或更新子集映射时，通过 `-Pssoptimizer.mapping=/path/to/mappings-named.tiny` 或 `local.properties` 提供全量映射。
 
-```bash
-# Java 编译 + 单元测试
-./gradlew test
-
-# Windows PowerShell / cmd 建议显式传入游戏目录
-gradlew.bat test -Pstarsector.gameDir=C:/Data/Games/Starsector098
-
-# 生成 Linux 覆盖安装包
-./gradlew packageLinuxOverlayZip -Pstarsector.gameDir=/path/to/Starsector
-# 产物：build/distributions/SSOptimizer-<version>-linux.zip
-
-# 生成 Windows 覆盖安装包（含 mods/ssoptimizer 与 mods/coremods 入口 jar）
-./gradlew packageWindowsOverlayZip -Pstarsector.gameDir=/path/to/Starsector
-# 产物：build/distributions/SSOptimizer-<version>-windows.zip
-
-# 一次性生成双端发布包
-./gradlew packageReleaseZips -Pstarsector.gameDir=/path/to/Starsector
-
-# 生成同时包含 Linux 与 Windows 覆盖目录的统一安装包
-./gradlew packageUserModZip -Pstarsector.gameDir=/path/to/Starsector
-
-# 编译全部原生模块：render/loading/texcompress/font/ime
-./gradlew \
-  :modules:internal:sso-render:native-render:build \
-  :modules:internal:sso-loading:native-loading:build \
-  :modules:internal:sso-loading:native-texcompress:build \
-  :modules:internal:sso-font:native-font:build \
-  :modules:internal:sso-ime:native-ime:build
-
-# Linux 主机交叉编译 Windows 原生库（需要 x86_64-w64-mingw32-g++ + vcpkg x64-mingw-static）
-./gradlew \
-  :modules:internal:sso-render:native-render:build \
-  :modules:internal:sso-loading:native-loading:build \
-  :modules:internal:sso-loading:native-texcompress:build \
-  :modules:internal:sso-font:native-font:build \
-  :modules:internal:sso-ime:native-ime:build \
-  -Pstarsector.platform=windows \
-  -Pssoptimizer.native.windows.triplet=x64-mingw-static
-
-# 部署到独立的开发用游戏副本
-./gradlew deployMod -Pstarsector.gameDir=/path/to/Starsector-dev
-
-# 烟测：启动器模式（默认使用游戏根目录的 launch_nanoforge_ss.sh，
-# 可用 SSOPTIMIZER_SMOKE_LAUNCH_SCRIPT 环境变量覆盖启动脚本名）
-./tools/smoke_test_game_launch.sh <gameDir> <timeoutSec> launcher
-
-# 烟测：游戏模式
-./tools/smoke_test_game_launch.sh <gameDir> <timeoutSec> game
-```
-
-开发部署会替换 SSOptimizer 提供的同名文件，保留缓存及其他未随模组提供的文件，同时保留游戏原有的模组启用列表及日志配置。
-
-### 项目结构
-
-```
-SSOptimizer/
-├── modules/
-│   ├── api/
-│   │   └── sso-api/        跨域服务接口与契约 record，零实现、零第三方依赖
-│   └── internal/
-│       ├── sso-core/       共享基础设施：ASM/Mixin 装配、日志、服务注册、原生库加载、共享线程池
-│       ├── sso-app/        装配模块：coremod 入口、跨域服务注册、shade 与游戏运行配置
-│       ├── sso-render/     渲染线程、OpenGL bridge 与渲染优化（native-render：GL 批渲染）
-│       ├── sso-ai/         战斗 AI 异步并行与碰撞热路径优化
-│       ├── sso-loading/    资源加载优化（native-loading：PNG 解码）
-│       │   └── native-texcompress/  BC1/BC3/BC7 纹理压缩，独立原生库
-│       ├── sso-font/       字体渲染与动态图集（native-font：FreeType 栅格化）
-│       ├── sso-ime/        Linux XIM 与 Windows IMM32 输入法（native-ime：原生桥接）
-│       ├── sso-save/       存档读写优化与 saveBench 离线基准
-│       ├── sso-automation/ 自动化、基准与启动器辅助
-│       └── sso-debug/      默认关闭的 localhost HTTP RPC、动态脚本与热重载调试能力
-├── native-headers/         各 Java 模块 compileJava 生成的共享 JNI 头目录
-├── tools/                  离线构建与代码生成工具（reobf、mapping-subset、GL bridge 生成器、冒烟脚本等）
-└── docs/design/            设计文档
-```
-
-功能模块只允许依赖 `:modules:api:sso-api` 与 `:modules:internal:sso-core`，功能模块之间禁止直接依赖。唯一既有例外是 `sso-font` 依赖 `sso-render`，用于复用动态图集纹理上传的 `GlDispatch`。`:modules:internal:sso-app` 是装配模块，依赖全部功能模块，不受此限制。
-
-跨域行为调用必须经 `:modules:api:sso-api` 中定义的接口，由 `:modules:internal:sso-app` 的 `SSOptimizerCorePlugin.registerModuleServices()` 注册到 core 的 `ServiceRegistry`，调用方再通过 `ServiceRegistry.require/getOrNull` 解析。
-
-### Linux 主机交叉编译 Windows 原生库
-
-若需要在 Linux 主机直接产出 Windows 版 `ssoptimizer_<module>.dll`，准备以下环境：
-
-- `mingw-w64`，确保 `x86_64-w64-mingw32-g++` / `x86_64-w64-mingw32-gcc` 在 `PATH` 中
-- `vcpkg`，并安装 Windows 交叉依赖：`libpng`、`freetype`
-- 设置 `VCPKG_ROOT`，或显式传入 `-Pssoptimizer.native.windows.vcpkgRoot=/path/to/vcpkg`
-
-示例：
+### 常用命令
 
 ```bash
-# vcpkg 侧准备 Windows 交叉依赖
-vcpkg install libpng freetype --triplet x64-mingw-static
+# 查看环境、映射与工作区诊断信息
+./gradlew doctor
 
-# Linux 主机构建 Windows 原生库
-./gradlew \
-  :modules:internal:sso-render:native-render:build \
-  :modules:internal:sso-loading:native-loading:build \
-  :modules:internal:sso-loading:native-texcompress:build \
-  :modules:internal:sso-font:native-font:build \
-  :modules:internal:sso-ime:native-ime:build \
-  -Pstarsector.platform=windows \
-  -Pssoptimizer.native.windows.triplet=x64-mingw-static
+# 运行全仓单元测试与文档检查
+./gradlew test docsCheck
+
+# 验证公开子集映射与全量映射重混淆字节码一致（需提供全量映射）
+./gradlew verifySubsetReobf -Pssoptimizer.mapping=/path/to/mappings-named.tiny
+
+# 暂存 Linux obf / dev 运行目录
+./gradlew stageStandaloneLinuxObf -Pssoptimizer.native.target=linux -Pstandalone.gameAbi=windows-rc8
+./gradlew stageStandaloneLinuxDev -Pssoptimizer.native.target=linux -Pssoptimizer.mapping=/path/to/mappings-named.tiny
+
+# 构建 Windows x64 发行压缩包（产物输出到 build/distributions/）
+./gradlew packageStandaloneWindowsObf packageStandaloneWindowsObfWithJdk \
+  -Pssoptimizer.native.target=windows -Pstarsector.platform=windows
+
+# Linux 主机交叉编译 Windows 原生库并打包示例
+./gradlew packageStandaloneWindows packageStandaloneWindowsWithJdk \
+  -Pssoptimizer.mapping=/path/to/mappings-named.tiny \
+  -Pssoptimizer.native.target=windows -Pstarsector.platform=windows \
+  -Pssoptimizer.native.windows.toolchainBinDir=/path/to/llvm-mingw/bin \
+  -Pssoptimizer.native.windows.vcpkgRoot=/path/to/vcpkg \
+  -Pssoptimizer.native.windows.jniPlatformIncludeDir=/path/to/win32-jni-include
 ```
 
-若 `libpng` / `freetype` 没有放在 vcpkg 默认目录，也可分别传入：
+## 设计与参考文档
 
-- `-Pssoptimizer.native.windows.libpng.root=/path/to/libpng/prefix`
-- `-Pssoptimizer.native.windows.freetype.root=/path/to/freetype/prefix`
+### 独立运行与开发环境
 
-## 设计文档
-
-### 开发环境与配置
-
+- [独立启动架构](docs/design/standalone-runtime.md)
+- [RC8 与 Java 25 兼容记录](docs/design/standalone-rc8-java25.md)
+- [obf 发行重混淆说明](docs/design/obf-release-reobf.md)
 - [开发环境基线](docs/design/dev-environment-baseline-implementation.md)
 - [开发环境上手清单](docs/design/dev-environment-onboarding-checklist.md)
 - [映射与重映射工作流](docs/design/dev-environment-mapping-workflow.md)
 - [运行配置与启动档位](docs/design/dev-environment-run-profiles.md)
 - [故障排查指引](docs/design/dev-environment-troubleshooting.md)
-- [系统属性索引](docs/design/system-properties.md)
 - [调试能力设计](docs/design/debug-capability-design.md)
+- [系统属性索引（历史参考）](docs/design/system-properties.md)
 
-### 渲染与字体
+### 渲染、字体与纹理
 
-- [渲染与逻辑线程分离切入点](docs/design/render-logic-separation-entrypoints.md)
 - [渲染与逻辑线程分离可行性](docs/design/render-logic-separation-feasibility.md)
+- [渲染与逻辑线程分离切入点](docs/design/render-logic-separation-entrypoints.md)
 - [渲染并行录制](docs/design/render-parallel-recording.md)
 - [渲染状态命令去重](docs/design/render-state-dedup.md)
 - [Native 渲染命令化](docs/design/native-render-command.md)
-- [GL bridge 全量镜像](docs/design/gl-bridge-full-mirror.md)
+- [GL Bridge 全量镜像](docs/design/gl-bridge-full-mirror.md)
 - [GL 调用盘点](docs/design/gl-call-inventory.md)
 - [持久映射有序写入桥](docs/design/mapped-write-bridge.md)
 - [舰船与武器 Sprite 合批渲染](docs/design/ship-weapon-batch-render.md)
-- [战斗渲染与逻辑优化](docs/design/combat-render-logic-optimization.md)
 - [运行时文字链路与切入点](docs/design/runtime-text-phase2-entrypoints.md)
 - [字体渲染体系重写](docs/design/font-rendering-rewrite.md)
 - [GPU 纹理压缩](docs/design/gpu-texture-compression.md)
 
-### 专项优化
+### 战役、战斗与读档专项
 
+- [战斗渲染与逻辑优化](docs/design/combat-render-logic-optimization.md)
 - [超空间大地图渲染优化](docs/design/hyperspace-map-optimization.md)
 - [星域密集舰队性能优化](docs/design/campaign-fleet-density-optimization.md)
 - [DetailedCombatResults 读档热点优化](docs/design/dcr-load-optimization.md)
 
 ## 许可证
 
-MIT License
-
+本项目本体采用 MIT License 许可协议。独立版发布包中包含的 RetroFuturaBootstrap 依据 LGPL-3.0 分发；含 JDK 完整包中随附的 Zulu Java 25 遵循对应供应商许可证（随包附带于 `ssoptimizer/licenses/` 与 `ssoptimizer/runtime/legal/`）。
