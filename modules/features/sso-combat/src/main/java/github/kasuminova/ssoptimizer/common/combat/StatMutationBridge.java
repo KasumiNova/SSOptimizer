@@ -8,12 +8,19 @@ public interface StatMutationBridge {
     /**
      * 查询统计的修改代际。
      *
-     * @return 单调递增的修改代际计数；两次读取值不同则期间发生过真实修改
+     * @return 单调回绕的 16 位无符号修改代际计数；两次读取值不同则期间发生过真实修改
      */
     int ssoptimizer$getMutationGeneration();
 
     /**
-     * 注册统计变动回调；仅在需要写时感知的少数统计实例（如市场商品统计）上挂载，其余保持 {@code null}。
+     * 统计值实际发生变动时的子类扩展回调；基类默认空操作，仅由需要写时感知的子类（如 {@code MutableStatWithTempMods}）覆写。
      */
-    void ssoptimizer$setMutationListener(Runnable listener);
+    default void ssoptimizer$onMutated() {
+    }
+
+    /**
+     * 当外部通过 {@code get*Mods()} 代理视图修改统计内容时，同步递增代际并触发写时监听。
+     */
+    default void ssoptimizer$markMutatedFromExternal() {
+    }
 }

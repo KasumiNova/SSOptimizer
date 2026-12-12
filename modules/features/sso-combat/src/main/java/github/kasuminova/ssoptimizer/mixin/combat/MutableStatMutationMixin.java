@@ -15,12 +15,9 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
     @Shadow
     private transient boolean needsRecompute;
 
-    /** 代际不随存档持久化，读档后由消费者强制刷新并重建缓存。 */
+    /** 16 位代际紧凑填充至 needsRecompute 后的对齐空隙，不增加 MutableStat 实例大小。 */
     @Unique
-    private transient int ssoptimizer$mutationGeneration;
-
-    @Unique
-    private transient Runnable ssoptimizer$mutationListener;
+    private transient short ssoptimizer$mutationGeneration;
 
     @Redirect(
             method = {
@@ -49,20 +46,22 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
         needsRecompute = value;
         if (value) {
             ssoptimizer$mutationGeneration++;
-            final Runnable listener = ssoptimizer$mutationListener;
-            if (listener != null) {
-                listener.run();
-            }
+            ssoptimizer$onMutated();
         }
     }
 
     @Override
     public int ssoptimizer$getMutationGeneration() {
-        return ssoptimizer$mutationGeneration;
+        return ssoptimizer$mutationGeneration & 0xFFFF;
     }
 
     @Override
-    public void ssoptimizer$setMutationListener(final Runnable listener) {
-        this.ssoptimizer$mutationListener = listener;
+    public void ssoptimizer$onMutated() {
+    }
+
+    @Override
+    public void ssoptimizer$markMutatedFromExternal() {
+        ssoptimizer$mutationGeneration++;
+        ssoptimizer$onMutated();
     }
 }

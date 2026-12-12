@@ -3,7 +3,9 @@ package github.kasuminova.ssoptimizer.bootstrap;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.asm.combat.CollisionImpulseClampProcessor;
+import github.kasuminova.ssoptimizer.asm.combat.CompactStatMapProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
+import github.kasuminova.ssoptimizer.asm.combat.ShipStatsLazyInitProcessor;
 import github.kasuminova.ssoptimizer.asm.ime.*;
 import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
@@ -120,6 +122,11 @@ public final class SharedBootstrap {
         }
         registrator.accept(GameClassNames.SHIP, new ShipDamageStageTwoProcessor());
         registrator.accept(GameClassNames.COLLISION_HANDLER_IMPL, new CollisionImpulseClampProcessor());
+        final CompactStatMapProcessor compactStatMapProcessor = new CompactStatMapProcessor();
+        registrator.accept(GameClassNames.MUTABLE_STAT, compactStatMapProcessor);
+        registrator.accept(GameClassNames.STAT_BONUS, compactStatMapProcessor);
+        registrator.accept(GameClassNames.MUTABLE_STAT_WITH_TEMP_MODS, compactStatMapProcessor);
+        registrator.accept(GameClassNames.SHIP_STATS, new ShipStatsLazyInitProcessor());
     }
 
     private static void registerGlobalProcessors() {

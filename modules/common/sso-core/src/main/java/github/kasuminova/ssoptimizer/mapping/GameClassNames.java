@@ -130,6 +130,10 @@ public final class GameClassNames {
     public static final String AI_UTILS_DOTTED                     = "com.fs.starfarer.combat.ai.AIUtils";
     public static final String STAT_BONUS                          = "com/fs/starfarer/api/combat/StatBonus";
     public static final String STAT_BONUS_DOTTED                   = "com.fs.starfarer.api.combat.StatBonus";
+    public static final String MUTABLE_STAT                        = "com/fs/starfarer/api/combat/MutableStat";
+    public static final String MUTABLE_STAT_WITH_TEMP_MODS         = "com/fs/starfarer/api/combat/MutableStatWithTempMods";
+    public static final String SHIP_STATS                          = "com/fs/starfarer/combat/entities/ship/ShipStats";
+    public static final String DYNAMIC_STATS_DOTTED                = "com.fs.starfarer.util.DynamicStats";
     public static final String FIRING_SOLUTION_EVAL                = "com/fs/starfarer/combat/ai/FiringSolutionEval";
     public static final String BASIC_SHIP_AI                       = "com/fs/starfarer/combat/ai/BasicShipAI";
     public static final String FIGHTER_AI                          = "com/fs/starfarer/combat/ai/FighterAI";

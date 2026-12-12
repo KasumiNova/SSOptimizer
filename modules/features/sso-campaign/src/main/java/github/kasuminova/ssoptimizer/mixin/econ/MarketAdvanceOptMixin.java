@@ -18,7 +18,6 @@ import github.kasuminova.ssoptimizer.common.campaign.econ.CommodityEventModRefre
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketActiveCommodityTracker;
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceCacheBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
-import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -186,9 +185,6 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
 
     @Unique
     private static void ssoptimizer$attachListeners(final MutableStatWithTempMods stat, final Runnable listener) {
-        if (stat instanceof StatMutationBridge mutationBridge) {
-            mutationBridge.ssoptimizer$setMutationListener(listener);
-        }
         if (stat instanceof TempModsProbeBridge probeBridge) {
             probeBridge.ssoptimizer$setTempModAddedListener(listener);
         }

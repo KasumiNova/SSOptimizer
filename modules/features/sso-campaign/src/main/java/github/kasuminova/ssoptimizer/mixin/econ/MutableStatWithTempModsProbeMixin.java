@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.econ;
 
 import com.fs.starfarer.api.combat.MutableStatWithTempMods;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
+import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -13,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.LinkedHashMap;
 
 @Mixin(targets = GameMixinSignatures.MutableStatWithTempMods.TARGET_CLASS, remap = false)
-public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbeBridge {
+public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbeBridge, StatMutationBridge {
     @Shadow
     private LinkedHashMap<String, MutableStatWithTempMods.TemporaryStatMod> tempMods;
 
@@ -28,6 +29,14 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
     @Override
     public void ssoptimizer$setTempModAddedListener(final Runnable listener) {
         this.ssoptimizer$tempModAddedListener = listener;
+    }
+
+    @Override
+    public void ssoptimizer$onMutated() {
+        final Runnable listener = this.ssoptimizer$tempModAddedListener;
+        if (listener != null) {
+            listener.run();
+        }
     }
 
     @Inject(method = "getMod(Ljava/lang/String;F)Lcom/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod;",
