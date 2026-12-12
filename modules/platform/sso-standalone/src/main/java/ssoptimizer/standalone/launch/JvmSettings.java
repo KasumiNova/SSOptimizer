@@ -14,8 +14,18 @@ final class JvmSettings {
     private static final String DIRECTIVE_OPTION = "-XX:CompilerDirectivesFile=";
     private static final String DEFAULT_DIRECTIVES = """
             [
-              { "match": ["com/fs/starfarer/combat/*.*"], "c1": {"Exclude": false}, "c2": {"Exclude": true} },
-              { "match": ["com/fs/graphics/*.*", "com/fs/state/*.*", "com/fs/util/*.*"], "c1": {"Exclude": true}, "c2": {"Exclude": false, "Vectorize": true} }
+              {
+                "match": [
+                  "com/fs/starfarer/combat/entities/Ship.advance",
+                  "com/fs/starfarer/combat/entities/Ship.render",
+                  "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
+                  "com/fs/starfarer/campaign/ai/TacticalModule.advance",
+                  "org/dark/shaders/light/LightShader.*",
+                  "org/dark/shaders/util/ShaderLib.renderForeground",
+                  "org/dark/graphics/plugins/ShipDestructionEffects.advance"
+                ],
+                "c2": { "Inline": ["-*.*"] }
+              }
             ]
             """;
 
@@ -40,8 +50,9 @@ final class JvmSettings {
                 -XX:+AlwaysPreTouch
                 -XX:+UseZGC
                 -XX:+ExplicitGCInvokesConcurrent
-                -XX:ReservedCodeCacheSize=256m
-                # 优先使用游戏核心目录、游戏根目录中的 compiler_directives.txt；两处均缺失时使用工作目录下的 compiler-directives.json。
+                -XX:ReservedCodeCacheSize=512m
+                -XX:LiveNodeCountInliningCutoff=12000
+                # 使用工作目录下的 compiler-directives.json（对巨型方法限制 C2 内联以防寄存器分配耗时激增）。
                 -XX:CompilerDirectivesFile=${compilerDirectives}
                 -Djdk.xml.maxElementDepth=10000
                 """);
@@ -77,20 +88,16 @@ final class JvmSettings {
             String arg = raw.stripLeading();
             if (arg.stripTrailing().equals("--")) { gameArgs = true; continue; }
             if (!arg.startsWith("-D")) arg = arg.stripTrailing();
-            if (arg.equals(DIRECTIVE_OPTION + DIRECTIVES)) arg = DIRECTIVE_OPTION + compilerDirectives(game, work);
+            if (arg.equals(DIRECTIVE_OPTION + DIRECTIVES)) arg = DIRECTIVE_OPTION + compilerDirectives(work);
             vm.add(arg);
         }
         return new Options(List.copyOf(vm), List.copyOf(tail));
     }
 
-    private static Path compilerDirectives(GameInstall game, Path work) throws IOException {
-        for (Path dir : List.of(game.core(), game.root())) {
-            Path original = dir.resolve("compiler_directives.txt");
-            if (Files.isRegularFile(original)) return original;
-        }
-        Path fallback = work.resolve("compiler-directives.json");
-        if (Files.notExists(fallback)) write(fallback, DEFAULT_DIRECTIVES);
-        return fallback;
+    private static Path compilerDirectives(Path work) throws IOException {
+        Path directives = work.resolve("compiler-directives.json");
+        if (Files.notExists(directives)) write(directives, DEFAULT_DIRECTIVES);
+        return directives;
     }
 
     private static void write(Path file, String text) throws IOException {

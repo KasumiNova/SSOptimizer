@@ -38,6 +38,117 @@ class CampaignContrailBatchHelperTest {
         }
     }
 
+    @Test
+    void centeredSegmentsIntersectMatchesGeneralSegmentIntersection() {
+        Random random = new Random(0xBEEF_42L);
+        for (int trial = 0; trial < 20_000; trial++) {
+            float px = randCoord(random), py = randCoord(random);
+            float qx = randCoord(random), qy = randCoord(random);
+            float ux = random.nextFloat() * 40f - 20f;
+            float uy = random.nextFloat() * 40f - 20f;
+            float vx = random.nextFloat() * 40f - 20f;
+            float vy = random.nextFloat() * 40f - 20f;
+            int mode = random.nextInt(16);
+            if (mode == 0) {
+                // 等长共线
+                vx = ux;
+                vy = uy;
+                qx = px + ux * (random.nextFloat() * 3f - 1.5f);
+                qy = py + uy * (random.nextFloat() * 3f - 1.5f);
+            } else if (mode == 1) {
+                // 不等长共线（含包含关系）
+                float scale = random.nextFloat() * 3f;
+                vx = ux * scale;
+                vy = uy * scale;
+                qx = px + ux * (random.nextFloat() * 2f - 1f);
+                qy = py + uy * (random.nextFloat() * 2f - 1f);
+            } else if (mode == 2) {
+                // 零宽度退化点
+                ux = 0f;
+                uy = 0f;
+            }
+            boolean expected = CampaignContrailBatchHelper.segmentsIntersect(
+                    px - ux, py - uy, px + ux, py + uy,
+                    qx - vx, qy - vy, qx + vx, qy + vy);
+            boolean actual = CampaignContrailBatchHelper.centeredSegmentsIntersect(
+                    qx - px, qy - py, ux, uy, vx, vy);
+            assertEquals(expected, actual, "trial " + trial);
+        }
+    }
+
+    @Test
+    void queuedFastPathMatchesDirectEncodeBitwiseAcrossRandomStates() {
+        Random random = new Random(0x51D3_99L);
+        for (int trial = 0; trial < 200; trial++) {
+            CampaignContrailBatchHelper.beginStrip();
+            CampaignContrailBatchHelper.QueuedPairs queued = new CampaignContrailBatchHelper.QueuedPairs();
+            queued.reset(64);
+
+            int contrailCount = 1 + random.nextInt(4);
+            List<ContrailEngineV2.Contrail> directInputs = new ArrayList<>();
+            List<ContrailEngineV2.Contrail> queuedInputs = new ArrayList<>();
+            for (int c = 0; c < contrailCount; c++) {
+                ContrailEngineV2.Contrail base = randomContrail(random);
+                directInputs.add(base);
+                queuedInputs.add(copyOf(base));
+            }
+            float alphaMult = random.nextFloat() * 2f;
+
+            ContrailEngineV2.ContrailPoint directFade = null;
+            for (ContrailEngineV2.Contrail contrail : directInputs) {
+                if (contrail.points.size() > 1) {
+                    directFade = CampaignContrailBatchHelper.encodeContrail(contrail, alphaMult, directFade);
+                }
+            }
+            ContrailEngineV2.ContrailPoint queuedFade = null;
+            for (ContrailEngineV2.Contrail contrail : queuedInputs) {
+                if (contrail.points.size() > 1) {
+                    queuedFade = CampaignContrailBatchHelper.encodeContrailQueued(contrail, alphaMult, queuedFade, queued);
+                }
+            }
+
+            CampaignTrailPairs batch = queued.pendingBatch();
+            if (CampaignContrailBatchHelper.getNumVertices() == 0) {
+                assertNull(batch);
+                continue;
+            }
+            assertNotNull(batch);
+            List<CampaignContrailBatchHelper.EncodedVertex> expanded = new ArrayList<>();
+            batch.expand((x, y, u, v, rgba) -> expanded.add(new CampaignContrailBatchHelper.EncodedVertex(
+                    x, y, u, v,
+                    (rgba >>> 24) & 0xFF,
+                    (rgba >>> 16) & 0xFF,
+                    (rgba >>> 8) & 0xFF,
+                    rgba & 0xFF)));
+
+            String prefix = "trial " + trial + " ";
+            assertEquals(CampaignContrailBatchHelper.getNumVertices(), expanded.size(), prefix + "顶点数");
+            for (int i = 0; i < expanded.size(); i++) {
+                CampaignContrailBatchHelper.EncodedVertex d = CampaignContrailBatchHelper.vertexAt(i);
+                CampaignContrailBatchHelper.EncodedVertex q = expanded.get(i);
+                assertEquals(Float.floatToRawIntBits(d.x()), Float.floatToRawIntBits(q.x()), prefix + "v" + i + " x");
+                assertEquals(Float.floatToRawIntBits(d.y()), Float.floatToRawIntBits(q.y()), prefix + "v" + i + " y");
+                assertEquals(Float.floatToRawIntBits(d.u()), Float.floatToRawIntBits(q.u()), prefix + "v" + i + " u");
+                assertEquals(Float.floatToRawIntBits(d.v()), Float.floatToRawIntBits(q.v()), prefix + "v" + i + " v");
+                assertEquals(d.r(), q.r(), prefix + "v" + i + " r");
+                assertEquals(d.g(), q.g(), prefix + "v" + i + " g");
+                assertEquals(d.b(), q.b(), prefix + "v" + i + " b");
+                assertEquals(d.a(), q.a(), prefix + "v" + i + " a");
+            }
+            for (int c = 0; c < contrailCount; c++) {
+                List<ContrailEngineV2.ContrailPoint> dp = directInputs.get(c).points;
+                List<ContrailEngineV2.ContrailPoint> qp = queuedInputs.get(c).points;
+                for (int i = 0; i < dp.size(); i++) {
+                    assertEquals(dp.get(i).fadeOut, qp.get(i).fadeOut, prefix + "fadeOut");
+                    assertEquals(Float.floatToRawIntBits(dp.get(i).origMax),
+                            Float.floatToRawIntBits(qp.get(i).origMax), prefix + "origMax");
+                    assertEquals(Float.floatToRawIntBits(dp.get(i).lastProximityMult),
+                            Float.floatToRawIntBits(qp.get(i).lastProximityMult), prefix + "lastProximityMult");
+                }
+            }
+        }
+    }
+
     private static float randCoord(Random random) {
         return switch (random.nextInt(4)) {
             case 0 -> 0f;

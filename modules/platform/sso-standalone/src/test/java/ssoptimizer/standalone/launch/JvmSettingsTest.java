@@ -23,18 +23,6 @@ class JvmSettingsTest {
         assertEquals(List.of("-skip", "ship name"), custom.game());
     }
 
-    @Test void directiveTokenUsesGamePathsInPriorityOrder() throws Exception {
-        GameInstall game = game();
-        Path work = Files.createDirectory(temp.resolve("工作目录"));
-        Path fallback = work.resolve("compiler-directives.json");
-        var first = JvmSettings.read(game, work);
-        assertTrue(first.vm().contains("-XX:CompilerDirectivesFile=" + fallback));
-        Path atRoot = Files.writeString(game.root().resolve("compiler_directives.txt"), "root");
-        assertTrue(JvmSettings.read(game, work).vm().contains("-XX:CompilerDirectivesFile=" + atRoot));
-        Path atCore = Files.writeString(game.core().resolve("compiler_directives.txt"), "core");
-        assertTrue(JvmSettings.read(game, work).vm().contains("-XX:CompilerDirectivesFile=" + atCore));
-    }
-
     private GameInstall game() throws java.io.IOException {
         Path root = Files.createDirectory(temp.resolve("game"));
         return new GameInstall(root, Files.createDirectory(root.resolve("starsector-core")), "windows-en-rc8", List.of());

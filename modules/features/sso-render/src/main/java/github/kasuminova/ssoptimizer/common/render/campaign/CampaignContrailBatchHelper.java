@@ -15,15 +15,18 @@ import java.util.List;
 import java.util.Map;
 
 public final class CampaignContrailBatchHelper {
-    private static final int   MAX_VERTICES           = 262_144;
-    private static final float V_MIN                  = 0.01f;
-    private static final float V_MAX                  = 0.99f;
-    private static final int   GL_SRC_ALPHA           = 770;
-    private static final int   GL_ONE                 = 1;
-    private static final int   GL_ONE_MINUS_SRC_ALPHA = 771;
-    private static final float FULL_BRIGHTNESS_LENGTH = 50.0f;
-    private static final float FULL_BRIGHTNESS_LENGTH_SQ = FULL_BRIGHTNESS_LENGTH * FULL_BRIGHTNESS_LENGTH;
-    private static final int   MAX_ESTIMATED_PAIRS    = 4096;
+    private static final int    MAX_VERTICES              = 262_144;
+    private static final int    MAX_PAIRS                 = MAX_VERTICES / 2;
+    private static final float  V_MIN                     = 0.01f;
+    private static final float  V_MAX                     = 0.99f;
+    private static final int    GL_SRC_ALPHA              = 770;
+    private static final int    GL_ONE                    = 1;
+    private static final int    GL_ONE_MINUS_SRC_ALPHA    = 771;
+    private static final float  FULL_BRIGHTNESS_LENGTH    = 50.0f;
+    private static final float  FULL_BRIGHTNESS_LENGTH_SQ = FULL_BRIGHTNESS_LENGTH * FULL_BRIGHTNESS_LENGTH;
+    private static final int    MAX_ESTIMATED_PAIRS       = 4096;
+    private static final int    TRAIL_STRIDE              = 6;
+    private static final Object UNSET_BLEND               = new Object();
 
     private static final ThreadLocal<DirectPairs> DIRECT = ThreadLocal.withInitial(DirectPairs::new);
     private static final ThreadLocal<QueuedPairs> QUEUED = ThreadLocal.withInitial(QueuedPairs::new);
@@ -38,16 +41,19 @@ public final class CampaignContrailBatchHelper {
             return;
         }
 
-        Pairs output;
-        if (GlDispatch.canSubmitOwnedDraw()) {
-            QueuedPairs queued = QUEUED.get();
+        final boolean useQueued = GlDispatch.canSubmitOwnedDraw();
+        final QueuedPairs queued;
+        final DirectPairs direct;
+        if (useQueued) {
+            queued = QUEUED.get();
             queued.reset(estimatePairCount(contrails));
-            output = queued;
+            direct = null;
         } else {
-            DirectPairs direct = DIRECT.get();
+            queued = null;
+            direct = DIRECT.get();
             direct.beginStrip();
-            output = direct;
         }
+
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
             GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
@@ -55,12 +61,16 @@ public final class CampaignContrailBatchHelper {
             GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
 
             ContrailEngineV2.ContrailPoint fadeSource = null;
-            Object activeBlend = new Object();
+            Object activeBlend = UNSET_BLEND;
             boolean textureBound = false;
             for (ContrailEngineV2.Contrail contrail : contrails.values()) {
                 EngineSlot.BlendMode blend = contrail.blendMode;
                 if (activeBlend != blend) {
-                    output.flush();
+                    if (useQueued) {
+                        queued.flush();
+                    } else {
+                        direct.flush();
+                    }
                     applyBlendMode(blend);
                     activeBlend = blend;
                 }
@@ -70,7 +80,9 @@ public final class CampaignContrailBatchHelper {
                         contrail.tex.bind();
                         textureBound = true;
                     }
-                    fadeSource = encodeContrail(contrail, alphaMult, fadeSource, output);
+                    fadeSource = useQueued
+                            ? encodeContrailQueued(contrail, alphaMult, fadeSource, queued)
+                            : encodeContrail(contrail, alphaMult, fadeSource, direct);
                 } else {
                     for (ContrailEngineV2.ContrailPoint point : contrail.points) {
                         point.maxBrightness = 0.0f;
@@ -78,8 +90,13 @@ public final class CampaignContrailBatchHelper {
                 }
             }
 
-            output.flush();
-            output.restoreCurrentColor();
+            if (useQueued) {
+                queued.flush();
+                queued.restoreCurrentColor();
+            } else {
+                direct.flush();
+                direct.restoreCurrentColor();
+            }
         } finally {
             GL11.glPopClientAttrib();
         }
@@ -91,119 +108,210 @@ public final class CampaignContrailBatchHelper {
         return encodeContrail(contrail, alphaMult, fadeSource, DIRECT.get());
     }
 
-    private static ContrailEngineV2.ContrailPoint encodeContrail(ContrailEngineV2.Contrail contrail,
-            float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, Pairs output) {
-        Color color = contrail.color;
-        int red = color.getRed();
-        int green = color.getGreen();
-        int blue = color.getBlue();
-        int baseAlpha = color.getAlpha();
+    static ContrailEngineV2.ContrailPoint encodeContrailQueued(final ContrailEngineV2.Contrail contrail,
+                                                               final float alphaMult,
+                                                               final ContrailEngineV2.ContrailPoint initialFadeSource,
+                                                               final QueuedPairs queued) {
+        final List<ContrailEngineV2.ContrailPoint> points = contrail.points;
+        final int size = points.size();
+        if (size == 0) {
+            return initialFadeSource;
+        }
+        final Vector2f lastPoint = contrail.lastPoint;
+        final int neededPairs = size + (lastPoint != null ? 1 : 0);
+        // 单条尾迹点数超过批次上限时回退逐点写入路径，正常尾迹走预留直写热路径。
+        if (neededPairs + 1 > MAX_PAIRS) {
+            return encodeContrail(contrail, alphaMult, initialFadeSource, queued);
+        }
 
-        output.join();
+        final Color color = contrail.color;
+        final int rgbMask = (color.getRed() << 24) | (color.getGreen() << 16) | (color.getBlue() << 8);
+        final int baseAlpha = color.getAlpha();
 
-        List<ContrailEngineV2.ContrailPoint> points = contrail.points;
-        int size = points.size();
+        final CampaignTrailPairs batch = queued.prepareBatchForContrail(neededPairs);
+        final float[] pts = batch.pointsArray();
+        final int[] cols = batch.colorsArray();
+        int pairIdx = batch.size();
+        int lastColor = 0;
+
+        ContrailEngineV2.ContrailPoint fadeSource = initialFadeSource;
+        float fadeSrcX = 0.0f;
+        float fadeSrcY = 0.0f;
+        boolean fadeSrcFastFull = false;
+        float fadeSrcRatio = 1.0f;
+        if (fadeSource != null) {
+            fadeSrcX = fadeSource.point.x;
+            fadeSrcY = fadeSource.point.y;
+            fadeSrcFastFull = fadeSource.origMax <= 0.0f || fadeSource.maxBrightness <= fadeSource.origMax;
+            fadeSrcRatio = fadeSource.origMax > 0.0f
+                    ? (1.0f - fadeSource.maxBrightness / fadeSource.origMax)
+                    : 1.0f;
+        }
+
         ContrailEngineV2.ContrailPoint prev = null;
+        float prevX = 0.0f;
+        float prevY = 0.0f;
+        float prevPx = 0.0f;
+        float prevPy = 0.0f;
+        float prevW = 0.0f;
+        boolean prevIntersectValid = false;
+        boolean prevIntersectResult = false;
+
+        ContrailEngineV2.ContrailPoint cur = points.get(0);
+        float curX = cur.point.x;
+        float curY = cur.point.y;
+        float curPx = cur.perp.x;
+        float curPy = cur.perp.y;
+        float curW = cur.width;
+
         for (int i = 0; i < size; i++) {
-            ContrailEngineV2.ContrailPoint point = points.get(i);
+            final ContrailEngineV2.ContrailPoint next;
+            final float nextX;
+            final float nextY;
+            final float nextPx;
+            final float nextPy;
+            final float nextW;
+            if (i + 1 < size) {
+                next = points.get(i + 1);
+                nextX = next.point.x;
+                nextY = next.point.y;
+                nextPx = next.perp.x;
+                nextPy = next.perp.y;
+                nextW = next.width;
+            } else {
+                next = null;
+                nextX = 0.0f;
+                nextY = 0.0f;
+                nextPx = 0.0f;
+                nextPy = 0.0f;
+                nextW = 0.0f;
+            }
 
-            // 已 fadeOut 且亮度为零时 alpha 必为零，但仍须写回 fadeSource 与 lastProximityMult。
-            if (point.fadeOut && point.maxBrightness == 0.0f) {
-                fadeSource = point;
-                float mult = 0.0f;
-                if (mult > point.lastProximityMult) {
-                    mult = point.lastProximityMult;
+            if (cur.fadeOut && cur.maxBrightness == 0.0f) {
+                fadeSource = cur;
+                fadeSrcX = curX;
+                fadeSrcY = curY;
+                fadeSrcFastFull = true;
+                fadeSrcRatio = 1.0f;
+                if (0.0f < cur.lastProximityMult) {
+                    cur.lastProximityMult = 0.0f;
                 }
-                point.lastProximityMult = mult;
 
-                float halfWidth = point.width / 2.0f;
-                output.pair(red, green, blue, 0, point.texCoord, point.point.x, point.point.y,
-                        point.perp.x, point.perp.y, halfWidth);
-                prev = point;
+                final int p = pairIdx * TRAIL_STRIDE;
+                pts[p] = curX;
+                pts[p + 1] = curY;
+                pts[p + 2] = curPx;
+                pts[p + 3] = curPy;
+                pts[p + 4] = curW * 0.5f;
+                pts[p + 5] = cur.texCoord;
+                lastColor = rgbMask;
+                cols[pairIdx++] = lastColor;
+
+                prev = cur;
+                prevX = curX;
+                prevY = curY;
+                prevPx = curPx;
+                prevPy = curPy;
+                prevW = curW;
+                prevIntersectValid = false;
+                cur = next;
+                curX = nextX;
+                curY = nextY;
+                curPx = nextPx;
+                curPy = nextPy;
+                curW = nextW;
                 continue;
             }
 
-            ContrailEngineV2.ContrailPoint next = i + 1 < size ? points.get(i + 1) : null;
-
-            float brightness = 0.0f;
             float fadeWindow = 0.1f;
-            float elapsed = point.elapsed;
-            if (elapsed > point.elapsedWhenFadeOut) {
-                elapsed = point.elapsedWhenFadeOut;
+            float elapsed = cur.elapsed;
+            if (elapsed > cur.elapsedWhenFadeOut) {
+                elapsed = cur.elapsedWhenFadeOut;
             }
-            if (fadeWindow > point.duration / 2.0f) {
-                fadeWindow = point.duration / 2.0f;
+            final float duration = cur.duration;
+            final float halfDuration = duration * 0.5f;
+            if (fadeWindow > halfDuration) {
+                fadeWindow = halfDuration;
             }
-            if (elapsed < fadeWindow) {
-                brightness = elapsed / fadeWindow;
-            } else {
-                brightness = (point.duration - elapsed) / (point.duration - fadeWindow);
-            }
+            float brightness = elapsed < fadeWindow
+                    ? elapsed / fadeWindow
+                    : (duration - elapsed) / (duration - fadeWindow);
             if (brightness > 1.0f) {
                 brightness = 1.0f;
             }
             brightness *= alphaMult;
 
-            if (!point.fadeOut && next != null) {
-                float aMinX = 0.0f;
-                float aMinY = 0.0f;
-                float aMaxX = 0.0f;
-                float aMaxY = 0.0f;
-                boolean curExpanded = false;
+            boolean nextIntersectValidForNextIter = false;
+            boolean nextIntersectResultForNextIter = false;
 
-                float ndx = next.point.x - point.point.x;
-                float ndy = next.point.y - point.point.y;
-                float nextRadSum = (point.width + next.width) * 0.75f;
+            if (!cur.fadeOut && next != null) {
+                final float ndx = nextX - curX;
+                final float ndy = nextY - curY;
+                final float nextRadSum = (curW + nextW) * 0.75f;
                 boolean nextIntersects = false;
+                boolean curVecReady = false;
+                float curUx = 0.0f;
+                float curUy = 0.0f;
+
                 if (ndx * ndx + ndy * ndy <= nextRadSum * nextRadSum) {
-                    float halfExt = point.width / 2.0f * 1.5f;
-                    aMinX = point.point.x - point.perp.x * halfExt;
-                    aMinY = point.point.y - point.perp.y * halfExt;
-                    aMaxX = point.point.x + point.perp.x * halfExt;
-                    aMaxY = point.point.y + point.perp.y * halfExt;
-                    curExpanded = true;
-
-                    float nextExt = next.width / 2.0f * 1.5f;
-                    float bMinX = next.point.x - next.perp.x * nextExt;
-                    float bMinY = next.point.y - next.perp.y * nextExt;
-                    float bMaxX = next.point.x + next.perp.x * nextExt;
-                    float bMaxY = next.point.y + next.perp.y * nextExt;
-
-                    nextIntersects = segmentsIntersect(aMinX, aMinY, aMaxX, aMaxY, bMinX, bMinY, bMaxX, bMaxY);
+                    final float curExt = curW * 0.75f;
+                    curUx = curPx * curExt;
+                    curUy = curPy * curExt;
+                    curVecReady = true;
+                    final float nextExt = nextW * 0.75f;
+                    final float nextUx = nextPx * nextExt;
+                    final float nextUy = nextPy * nextExt;
+                    final float denom = curUx * nextUy - curUy * nextUx;
+                    final float crossV = ndx * nextUy - ndy * nextUx;
+                    final float crossU = ndx * curUy - ndy * curUx;
+                    if (denom != 0.0f) {
+                        final float absDenom = Math.abs(denom);
+                        nextIntersects = Math.abs(crossV) <= absDenom && Math.abs(crossU) <= absDenom;
+                        nextIntersectValidForNextIter = true;
+                        nextIntersectResultForNextIter = nextIntersects;
+                    } else if (crossV == 0.0f && crossU == 0.0f) {
+                        nextIntersects = collinearCenteredSegmentsOverlap(ndx, ndy, curUx, curUy, nextUx, nextUy);
+                    } else {
+                        nextIntersectValidForNextIter = true;
+                        nextIntersectResultForNextIter = false;
+                    }
+                } else {
+                    nextIntersectValidForNextIter = true;
+                    nextIntersectResultForNextIter = false;
                 }
+
                 if (nextIntersects) {
-                    markFadeOut(point);
+                    markFadeOut(cur);
                 } else if (prev != null) {
-                    float pdx = prev.point.x - point.point.x;
-                    float pdy = prev.point.y - point.point.y;
-                    float prevRadSum = (point.width + prev.width) * 0.75f;
-                    if (pdx * pdx + pdy * pdy <= prevRadSum * prevRadSum) {
-                        if (!curExpanded) {
-                            float halfExt = point.width / 2.0f * 1.5f;
-                            aMinX = point.point.x - point.perp.x * halfExt;
-                            aMinY = point.point.y - point.perp.y * halfExt;
-                            aMaxX = point.point.x + point.perp.x * halfExt;
-                            aMaxY = point.point.y + point.perp.y * halfExt;
+                    boolean prevIntersects;
+                    if (prevIntersectValid) {
+                        prevIntersects = prevIntersectResult;
+                    } else {
+                        final float pdx = prevX - curX;
+                        final float pdy = prevY - curY;
+                        final float prevRadSum = (curW + prevW) * 0.75f;
+                        if (pdx * pdx + pdy * pdy <= prevRadSum * prevRadSum) {
+                            if (!curVecReady) {
+                                final float curExt = curW * 0.75f;
+                                curUx = curPx * curExt;
+                                curUy = curPy * curExt;
+                            }
+                            final float prevExt = prevW * 0.75f;
+                            prevIntersects = centeredSegmentsIntersect(
+                                    pdx, pdy, curUx, curUy, prevPx * prevExt, prevPy * prevExt);
+                        } else {
+                            prevIntersects = false;
                         }
-
-                        float prevExt = prev.width / 2.0f * 1.5f;
-                        float cMinX = prev.point.x - prev.perp.x * prevExt;
-                        float cMinY = prev.point.y - prev.perp.y * prevExt;
-                        float cMaxX = prev.point.x + prev.perp.x * prevExt;
-                        float cMaxY = prev.point.y + prev.perp.y * prevExt;
-
-                        if (segmentsIntersect(aMinX, aMinY, aMaxX, aMaxY, cMinX, cMinY, cMaxX, cMaxY)) {
-                            markFadeOut(point);
-                        }
+                    }
+                    if (prevIntersects) {
+                        markFadeOut(cur);
                     }
 
                     if (brightness > 0.0f) {
-                        float toPrevX = prev.point.x - point.point.x;
-                        float toPrevY = prev.point.y - point.point.y;
-                        float toNextX = next.point.x - point.point.x;
-                        float toNextY = next.point.y - point.point.y;
-                        if (toPrevX * toNextX + toPrevY * toNextY > 0.0f) {
-                            markFadeOut(point);
+                        final float toPrevX = prevX - curX;
+                        final float toPrevY = prevY - curY;
+                        if (toPrevX * ndx + toPrevY * ndy > 0.0f) {
+                            markFadeOut(cur);
                         }
                     }
                 }
@@ -213,46 +321,318 @@ public final class CampaignContrailBatchHelper {
                 brightness = 0.0f;
             }
 
-            if (point.fadeOut) {
-                fadeSource = point;
+            if (cur.fadeOut) {
+                fadeSource = cur;
+                fadeSrcX = curX;
+                fadeSrcY = curY;
+                fadeSrcFastFull = cur.origMax <= 0.0f || cur.maxBrightness <= cur.origMax;
+                fadeSrcRatio = cur.origMax > 0.0f
+                        ? (1.0f - cur.maxBrightness / cur.origMax)
+                        : 1.0f;
             }
             if (fadeSource != null) {
-                float dx = point.point.x - fadeSource.point.x;
-                float dy = point.point.y - fadeSource.point.y;
-                float distSq = dx * dx + dy * dy;
-                float mult;
-                if (distSq >= FULL_BRIGHTNESS_LENGTH_SQ
-                        && (fadeSource.origMax <= 0.0f || fadeSource.maxBrightness <= fadeSource.origMax)) {
+                final float dx = curX - fadeSrcX;
+                final float dy = curY - fadeSrcY;
+                final float distSq = dx * dx + dy * dy;
+                final float mult;
+                if (distSq >= FULL_BRIGHTNESS_LENGTH_SQ && fadeSrcFastFull) {
                     mult = 1.0f;
                 } else {
-                    float dist = (float) Math.sqrt(distSq);
-                    float fadeRatio = 1.0f;
-                    if (fadeSource.origMax > 0.0f) {
-                        fadeRatio = 1.0f - fadeSource.maxBrightness / fadeSource.origMax;
-                    }
-                    mult = 1.0f - fadeRatio + fadeRatio * Math.min(1.0f, dist / FULL_BRIGHTNESS_LENGTH);
+                    final float dist = (float) Math.sqrt(distSq);
+                    mult = 1.0f - fadeSrcRatio + fadeSrcRatio * Math.min(1.0f, dist / FULL_BRIGHTNESS_LENGTH);
                 }
-                if (mult > point.lastProximityMult) {
-                    mult = point.lastProximityMult;
-                }
-                point.lastProximityMult = mult;
-                brightness *= mult;
+                final float finalMult = mult > cur.lastProximityMult ? cur.lastProximityMult : mult;
+                cur.lastProximityMult = finalMult;
+                brightness *= finalMult;
             }
 
-            int alpha = (int) (baseAlpha * point.maxBrightness * brightness);
-            float halfWidth = point.width / 2.0f;
+            final int alpha = (int) (baseAlpha * cur.maxBrightness * brightness);
+            final int p = pairIdx * TRAIL_STRIDE;
+            pts[p] = curX;
+            pts[p + 1] = curY;
+            pts[p + 2] = curPx;
+            pts[p + 3] = curPy;
+            pts[p + 4] = curW * 0.5f;
+            pts[p + 5] = cur.texCoord;
+            lastColor = rgbMask | (alpha & 0xFF);
+            cols[pairIdx++] = lastColor;
 
-            output.pair(red, green, blue, alpha, point.texCoord, point.point.x, point.point.y,
-                    point.perp.x, point.perp.y, halfWidth);
-            prev = point;
+            prev = cur;
+            prevX = curX;
+            prevY = curY;
+            prevPx = curPx;
+            prevPy = curPy;
+            prevW = curW;
+            prevIntersectValid = nextIntersectValidForNextIter;
+            prevIntersectResult = nextIntersectResultForNextIter;
+            cur = next;
+            curX = nextX;
+            curY = nextY;
+            curPx = nextPx;
+            curPy = nextPy;
+            curW = nextW;
         }
 
-        ContrailEngineV2.ContrailPoint last = points.get(size - 1);
+        if (lastPoint != null) {
+            final int p = pairIdx * TRAIL_STRIDE;
+            pts[p] = lastPoint.x;
+            pts[p + 1] = lastPoint.y;
+            pts[p + 2] = prevPx;
+            pts[p + 3] = prevPy;
+            pts[p + 4] = prevW * 0.25f;
+            pts[p + 5] = prev.texCoord;
+            lastColor = rgbMask;
+            cols[pairIdx++] = lastColor;
+        }
+
+        batch.commitSize(pairIdx);
+        queued.recordLastColor(lastColor);
+        return fadeSource;
+    }
+
+    private static ContrailEngineV2.ContrailPoint encodeContrail(ContrailEngineV2.Contrail contrail,
+            float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, Pairs output) {
+        List<ContrailEngineV2.ContrailPoint> points = contrail.points;
+        int size = points.size();
+        if (size == 0) {
+            return fadeSource;
+        }
+        Color color = contrail.color;
+        int red = color.getRed();
+        int green = color.getGreen();
+        int blue = color.getBlue();
+        int baseAlpha = color.getAlpha();
+
+        output.join();
+
+        float fadeSrcX = 0.0f;
+        float fadeSrcY = 0.0f;
+        boolean fadeSrcFastFull = false;
+        float fadeSrcRatio = 1.0f;
+        if (fadeSource != null) {
+            fadeSrcX = fadeSource.point.x;
+            fadeSrcY = fadeSource.point.y;
+            fadeSrcFastFull = fadeSource.origMax <= 0.0f || fadeSource.maxBrightness <= fadeSource.origMax;
+            fadeSrcRatio = fadeSource.origMax > 0.0f
+                    ? (1.0f - fadeSource.maxBrightness / fadeSource.origMax)
+                    : 1.0f;
+        }
+
+        ContrailEngineV2.ContrailPoint prev = null;
+        float prevX = 0.0f;
+        float prevY = 0.0f;
+        float prevPx = 0.0f;
+        float prevPy = 0.0f;
+        float prevW = 0.0f;
+        boolean prevIntersectValid = false;
+        boolean prevIntersectResult = false;
+
+        ContrailEngineV2.ContrailPoint cur = points.get(0);
+        float curX = cur.point.x;
+        float curY = cur.point.y;
+        float curPx = cur.perp.x;
+        float curPy = cur.perp.y;
+        float curW = cur.width;
+
+        for (int i = 0; i < size; i++) {
+            final ContrailEngineV2.ContrailPoint next;
+            final float nextX;
+            final float nextY;
+            final float nextPx;
+            final float nextPy;
+            final float nextW;
+            if (i + 1 < size) {
+                next = points.get(i + 1);
+                nextX = next.point.x;
+                nextY = next.point.y;
+                nextPx = next.perp.x;
+                nextPy = next.perp.y;
+                nextW = next.width;
+            } else {
+                next = null;
+                nextX = 0.0f;
+                nextY = 0.0f;
+                nextPx = 0.0f;
+                nextPy = 0.0f;
+                nextW = 0.0f;
+            }
+
+            // 已 fadeOut 且亮度为零时 alpha 必为零，但仍须写回 fadeSource 与 lastProximityMult。
+            if (cur.fadeOut && cur.maxBrightness == 0.0f) {
+                fadeSource = cur;
+                fadeSrcX = curX;
+                fadeSrcY = curY;
+                fadeSrcFastFull = true;
+                fadeSrcRatio = 1.0f;
+                if (0.0f < cur.lastProximityMult) {
+                    cur.lastProximityMult = 0.0f;
+                }
+
+                output.pair(red, green, blue, 0, cur.texCoord, curX, curY,
+                        curPx, curPy, curW * 0.5f);
+                prev = cur;
+                prevX = curX;
+                prevY = curY;
+                prevPx = curPx;
+                prevPy = curPy;
+                prevW = curW;
+                prevIntersectValid = false;
+                cur = next;
+                curX = nextX;
+                curY = nextY;
+                curPx = nextPx;
+                curPy = nextPy;
+                curW = nextW;
+                continue;
+            }
+
+            float fadeWindow = 0.1f;
+            float elapsed = cur.elapsed;
+            if (elapsed > cur.elapsedWhenFadeOut) {
+                elapsed = cur.elapsedWhenFadeOut;
+            }
+            final float duration = cur.duration;
+            final float halfDuration = duration * 0.5f;
+            if (fadeWindow > halfDuration) {
+                fadeWindow = halfDuration;
+            }
+            float brightness = elapsed < fadeWindow
+                    ? elapsed / fadeWindow
+                    : (duration - elapsed) / (duration - fadeWindow);
+            if (brightness > 1.0f) {
+                brightness = 1.0f;
+            }
+            brightness *= alphaMult;
+
+            boolean nextIntersectValidForNextIter = false;
+            boolean nextIntersectResultForNextIter = false;
+
+            if (!cur.fadeOut && next != null) {
+                final float ndx = nextX - curX;
+                final float ndy = nextY - curY;
+                final float nextRadSum = (curW + nextW) * 0.75f;
+                boolean nextIntersects = false;
+                boolean curVecReady = false;
+                float curUx = 0.0f;
+                float curUy = 0.0f;
+
+                if (ndx * ndx + ndy * ndy <= nextRadSum * nextRadSum) {
+                    final float curExt = curW * 0.75f;
+                    curUx = curPx * curExt;
+                    curUy = curPy * curExt;
+                    curVecReady = true;
+                    final float nextExt = nextW * 0.75f;
+                    final float nextUx = nextPx * nextExt;
+                    final float nextUy = nextPy * nextExt;
+                    final float denom = curUx * nextUy - curUy * nextUx;
+                    final float crossV = ndx * nextUy - ndy * nextUx;
+                    final float crossU = ndx * curUy - ndy * curUx;
+                    if (denom != 0.0f) {
+                        final float absDenom = Math.abs(denom);
+                        nextIntersects = Math.abs(crossV) <= absDenom && Math.abs(crossU) <= absDenom;
+                        nextIntersectValidForNextIter = true;
+                        nextIntersectResultForNextIter = nextIntersects;
+                    } else if (crossV == 0.0f && crossU == 0.0f) {
+                        nextIntersects = collinearCenteredSegmentsOverlap(ndx, ndy, curUx, curUy, nextUx, nextUy);
+                    } else {
+                        nextIntersectValidForNextIter = true;
+                        nextIntersectResultForNextIter = false;
+                    }
+                } else {
+                    nextIntersectValidForNextIter = true;
+                    nextIntersectResultForNextIter = false;
+                }
+
+                if (nextIntersects) {
+                    markFadeOut(cur);
+                } else if (prev != null) {
+                    boolean prevIntersects;
+                    if (prevIntersectValid) {
+                        prevIntersects = prevIntersectResult;
+                    } else {
+                        final float pdx = prevX - curX;
+                        final float pdy = prevY - curY;
+                        final float prevRadSum = (curW + prevW) * 0.75f;
+                        if (pdx * pdx + pdy * pdy <= prevRadSum * prevRadSum) {
+                            if (!curVecReady) {
+                                final float curExt = curW * 0.75f;
+                                curUx = curPx * curExt;
+                                curUy = curPy * curExt;
+                            }
+                            final float prevExt = prevW * 0.75f;
+                            prevIntersects = centeredSegmentsIntersect(
+                                    pdx, pdy, curUx, curUy, prevPx * prevExt, prevPy * prevExt);
+                        } else {
+                            prevIntersects = false;
+                        }
+                    }
+                    if (prevIntersects) {
+                        markFadeOut(cur);
+                    }
+
+                    if (brightness > 0.0f) {
+                        final float toPrevX = prevX - curX;
+                        final float toPrevY = prevY - curY;
+                        if (toPrevX * ndx + toPrevY * ndy > 0.0f) {
+                            markFadeOut(cur);
+                        }
+                    }
+                }
+            }
+
+            if (i == 0) {
+                brightness = 0.0f;
+            }
+
+            if (cur.fadeOut) {
+                fadeSource = cur;
+                fadeSrcX = curX;
+                fadeSrcY = curY;
+                fadeSrcFastFull = cur.origMax <= 0.0f || cur.maxBrightness <= cur.origMax;
+                fadeSrcRatio = cur.origMax > 0.0f
+                        ? (1.0f - cur.maxBrightness / cur.origMax)
+                        : 1.0f;
+            }
+            if (fadeSource != null) {
+                final float dx = curX - fadeSrcX;
+                final float dy = curY - fadeSrcY;
+                final float distSq = dx * dx + dy * dy;
+                final float mult;
+                if (distSq >= FULL_BRIGHTNESS_LENGTH_SQ && fadeSrcFastFull) {
+                    mult = 1.0f;
+                } else {
+                    final float dist = (float) Math.sqrt(distSq);
+                    mult = 1.0f - fadeSrcRatio + fadeSrcRatio * Math.min(1.0f, dist / FULL_BRIGHTNESS_LENGTH);
+                }
+                final float finalMult = mult > cur.lastProximityMult ? cur.lastProximityMult : mult;
+                cur.lastProximityMult = finalMult;
+                brightness *= finalMult;
+            }
+
+            int alpha = (int) (baseAlpha * cur.maxBrightness * brightness);
+            output.pair(red, green, blue, alpha, cur.texCoord, curX, curY,
+                    curPx, curPy, curW * 0.5f);
+
+            prev = cur;
+            prevX = curX;
+            prevY = curY;
+            prevPx = curPx;
+            prevPy = curPy;
+            prevW = curW;
+            prevIntersectValid = nextIntersectValidForNextIter;
+            prevIntersectResult = nextIntersectResultForNextIter;
+            cur = next;
+            curX = nextX;
+            curY = nextY;
+            curPx = nextPx;
+            curPy = nextPy;
+            curW = nextW;
+        }
+
         Vector2f lastPoint = contrail.lastPoint;
         if (lastPoint != null) {
-            float quarterWidth = last.width / 4.0f;
-            output.pair(red, green, blue, 0, last.texCoord, lastPoint.x, lastPoint.y,
-                    last.perp.x, last.perp.y, quarterWidth);
+            output.pair(red, green, blue, 0, prev.texCoord, lastPoint.x, lastPoint.y,
+                    prevPx, prevPy, prevW * 0.25f);
         }
         return fadeSource;
     }
@@ -265,41 +645,71 @@ public final class CampaignContrailBatchHelper {
         point.fadeOut = true;
     }
 
-    static boolean segmentsIntersect(float ax, float ay, float bx, float by,
-                                     float cx, float cy, float dx, float dy) {
-        float denom = (dy - cy) * (bx - ax) - (dx - cx) * (by - ay);
-        float ua = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
-        float ub = (bx - ax) * (ay - cy) - (by - ay) * (ax - cx);
-        if (denom != 0.0f || ua == 0.0f && ub == 0.0f) {
-            if (denom == 0.0f && ua == 0.0f && ub == 0.0f) {
-                float minX;
-                float maxX;
-                if (ax < bx) {
-                    minX = ax;
-                    maxX = bx;
-                } else {
-                    minX = bx;
-                    maxX = ax;
-                }
-                float minY;
-                float maxY;
-                if (ay < by) {
-                    minY = ay;
-                    maxY = by;
-                } else {
-                    minY = by;
-                    maxY = ay;
-                }
-                if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) {
-                    return true;
-                }
-                return dx >= minX && dx <= maxX && dy >= minY && dy <= maxY;
-            }
-            float t = ua / denom;
-            float u = ub / denom;
-            return t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f;
+    static boolean centeredSegmentsIntersect(final float dx, final float dy,
+                                             final float ux, final float uy,
+                                             final float vx, final float vy) {
+        final float denom = ux * vy - uy * vx;
+        final float crossV = dx * vy - dy * vx;
+        final float crossU = dx * uy - dy * ux;
+        if (denom != 0.0f) {
+            final float absDenom = Math.abs(denom);
+            return Math.abs(crossV) <= absDenom && Math.abs(crossU) <= absDenom;
+        }
+        if (crossV == 0.0f && crossU == 0.0f) {
+            return collinearCenteredSegmentsOverlap(dx, dy, ux, uy, vx, vy);
         }
         return false;
+    }
+
+    /**
+     * 对齐原版 {@code VectorMathUtils.segmentIntersection} 共线分支语义：
+     * 仅判定第二条线段端点 {@code Q ± V} 是否落入第一条线段包围盒 {@code P ± U}；
+     * 因该判定对两条线段非对称，调用方在共线分支不得缓存复用给下一轮的反向检测。
+     */
+    private static boolean collinearCenteredSegmentsOverlap(final float dx, final float dy,
+                                                            final float ux, final float uy,
+                                                            final float vx, final float vy) {
+        final float absUx = Math.abs(ux);
+        final float absUy = Math.abs(uy);
+        final float cX = dx - vx;
+        final float cY = dy - vy;
+        if (Math.abs(cX) <= absUx && Math.abs(cY) <= absUy) {
+            return true;
+        }
+        final float dX = dx + vx;
+        final float dY = dy + vy;
+        return Math.abs(dX) <= absUx && Math.abs(dY) <= absUy;
+    }
+
+    static boolean segmentsIntersect(float ax, float ay, float bx, float by,
+                                     float cx, float cy, float dx, float dy) {
+        final float denom = (dy - cy) * (bx - ax) - (dx - cx) * (by - ay);
+        final float ua = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+        final float ub = (bx - ax) * (ay - cy) - (by - ay) * (ax - cx);
+        if (denom > 0.0f) {
+            return ua >= 0.0f && ua <= denom && ub >= 0.0f && ub <= denom;
+        }
+        if (denom < 0.0f) {
+            return ua <= 0.0f && ua >= denom && ub <= 0.0f && ub >= denom;
+        }
+        if (ua == 0.0f && ub == 0.0f) {
+            return collinearSegmentsOverlap(ax, ay, bx, by, cx, cy, dx, dy);
+        }
+        return false;
+    }
+
+    private static boolean collinearSegmentsOverlap(final float ax, final float ay,
+                                                    final float bx, final float by,
+                                                    final float cx, final float cy,
+                                                    final float dx, final float dy) {
+        final float minX = Math.min(ax, bx);
+        final float maxX = Math.max(ax, bx);
+        final float minY = Math.min(ay, by);
+        final float maxY = Math.max(ay, by);
+        if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) {
+            return true;
+        }
+        return dx >= minX && dx <= maxX && dy >= minY && dy <= maxY;
     }
 
     private static void applyBlendMode(EngineSlot.BlendMode blendMode) {
@@ -335,7 +745,7 @@ public final class CampaignContrailBatchHelper {
         return total;
     }
 
-    private static final class QueuedPairs implements Pairs {
+    static final class QueuedPairs implements Pairs {
         private CampaignTrailPairs pending;
         private int estimatedPairs;
         private boolean hasColor;
@@ -348,8 +758,32 @@ public final class CampaignContrailBatchHelper {
             lastColor = 0;
         }
 
+        CampaignTrailPairs pendingBatch() {
+            return pending;
+        }
+
+        CampaignTrailPairs prepareBatchForContrail(final int neededPairs) {
+            if (pending != null) {
+                if (pending.size() + neededPairs + 1 > MAX_PAIRS) {
+                    flush();
+                } else {
+                    pending.join();
+                }
+            }
+            if (pending == null) {
+                pending = new CampaignTrailPairs(Math.max(estimatedPairs, neededPairs));
+            }
+            pending.ensureAdditional(neededPairs);
+            return pending;
+        }
+
+        void recordLastColor(final int rgba) {
+            this.lastColor = rgba;
+            this.hasColor = true;
+        }
+
         public void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
-            if (pending != null && pending.size() == MAX_VERTICES / 2) flush();
+            if (pending != null && pending.size() == MAX_PAIRS) flush();
             if (pending == null) pending = new CampaignTrailPairs(estimatedPairs);
             lastColor = r << 24 | g << 16 | b << 8 | a & 255;
             hasColor = true;
@@ -358,7 +792,7 @@ public final class CampaignContrailBatchHelper {
 
         public void join() {
             if (pending == null) return;
-            if (pending.size() == MAX_VERTICES / 2) flush();
+            if (pending.size() == MAX_PAIRS) flush();
             else pending.join();
         }
 

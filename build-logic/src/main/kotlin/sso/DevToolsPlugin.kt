@@ -314,7 +314,7 @@ class DevToolsPlugin : Plugin<Project> {
                 arg = arg.trimEnd()
             }
             if (arg == directivesPlaceholder) {
-                val directives = resolveCompilerDirectives(gameRoot, gameCore, workDir)
+                val directives = resolveCompilerDirectives(workDir)
                 arg = "-XX:CompilerDirectivesFile=${directives.absolutePath}"
             }
             vm.add(arg)
@@ -322,27 +322,31 @@ class DevToolsPlugin : Plugin<Project> {
         return vm to game
     }
 
-    private fun resolveCompilerDirectives(gameRoot: File, gameCore: File, workDir: File): File {
-        for (dir in listOf(gameCore, gameRoot)) {
-            val original = File(dir, "compiler_directives.txt")
-            if (original.isFile) {
-                return original
-            }
-        }
-        val fallback = File(workDir, "compiler-directives.json")
-        if (!fallback.isFile) {
-            fallback.parentFile?.mkdirs()
-            fallback.writeText(
+    private fun resolveCompilerDirectives(workDir: File): File {
+        val directives = File(workDir, "compiler-directives.json")
+        if (!directives.isFile) {
+            directives.parentFile?.mkdirs()
+            directives.writeText(
                 """
                 [
-                  { "match": ["com/fs/starfarer/combat/*.*"], "c1": {"Exclude": false}, "c2": {"Exclude": true} },
-                  { "match": ["com/fs/graphics/*.*", "com/fs/state/*.*", "com/fs/util/*.*"], "c1": {"Exclude": true}, "c2": {"Exclude": false, "Vectorize": true} }
+                  {
+                    "match": [
+                      "com/fs/starfarer/combat/entities/Ship.advance",
+                      "com/fs/starfarer/combat/entities/Ship.render",
+                      "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
+                      "com/fs/starfarer/campaign/ai/TacticalModule.advance",
+                      "org/dark/shaders/light/LightShader.*",
+                      "org/dark/shaders/util/ShaderLib.renderForeground",
+                      "org/dark/graphics/plugins/ShipDestructionEffects.advance"
+                    ],
+                    "c2": { "Inline": ["-*.*"] }
+                  }
                 ]
                 """.trimIndent() + "\n",
                 StandardCharsets.UTF_8
             )
         }
-        return fallback
+        return directives
     }
 
     private fun splitCommandArgs(raw: String): List<String> {

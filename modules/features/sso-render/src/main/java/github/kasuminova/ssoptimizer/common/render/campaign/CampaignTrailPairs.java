@@ -25,6 +25,31 @@ public final class CampaignTrailPairs implements CampaignArrayMesh {
 
     int size() { return pairs; }
 
+    void ensureAdditional(final int additionalPairs) {
+        final int required = pairs + additionalPairs;
+        if (required <= colors.length) {
+            return;
+        }
+        int newCapacity = colors.length;
+        while (newCapacity < required) {
+            newCapacity <<= 1;
+        }
+        colors = Arrays.copyOf(colors, newCapacity);
+        points = Arrays.copyOf(points, newCapacity * STRIDE);
+    }
+
+    float[] pointsArray() {
+        return points;
+    }
+
+    int[] colorsArray() {
+        return colors;
+    }
+
+    void commitSize(final int newPairs) {
+        this.pairs = newPairs;
+    }
+
     void add(float x, float y, float nx, float ny, float halfWidth, float u, int rgba) {
         ensureCapacity();
         int p = pairs * STRIDE;
