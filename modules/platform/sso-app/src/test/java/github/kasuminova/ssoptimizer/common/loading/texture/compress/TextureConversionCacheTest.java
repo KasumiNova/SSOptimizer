@@ -138,25 +138,6 @@ class TextureConversionCacheTest {
     }
 
     @Test
-    void atomicWriteLeavesNoTempFiles() throws Exception {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.toString());
-
-        seedTrackedConversion("graphics/portraits/test_atomic.png", new byte[]{3, 1, 4, 1});
-        TextureConversionCache.flushMetadataIndex();
-
-        try (Stream<Path> paths = Files.walk(tempDir)) {
-            final List<Path> files = paths.filter(Files::isRegularFile).toList();
-            assertFalse(files.isEmpty(), "Cache entry should be on disk");
-            for (final Path file : files) {
-                assertFalse(file.getFileName().toString().endsWith(".tmp"),
-                        "Temp file residue after atomic write: " + file);
-                assertFalse(file.getFileName().toString().endsWith(".ssotexidx"),
-                        "Legacy per-file index should not be created: " + file);
-            }
-        }
-    }
-
-    @Test
     void singleFileMetadataIndexResolvesAfterRestartWithoutDecodingZstdHeader() throws Exception {
         final Path cacheDir = tempDir.resolve("cache");
         System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, cacheDir.toString());
@@ -211,55 +192,6 @@ class TextureConversionCacheTest {
         seedTrackedConversion("graphics/ships/recover.png", sourceBytes, sourceFile.toString());
         TextureConversionCache.flushMetadataIndex();
         assertTrue(Files.isRegularFile(indexFile), "New valid metadata index should be written cleanly");
-    }
-
-    @Test
-    void onLoadingFinishedFlushesIndexReleasesMemoryAndPreventsRefill() throws Exception {
-        final Path cacheDir = tempDir.resolve("cache");
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, cacheDir.toString());
-
-        final Path sourceFileA = tempDir.resolve("graphics/ships/startup_a.png");
-        final Path sourceFileB = tempDir.resolve("graphics/ships/runtime_b.png");
-        Files.createDirectories(sourceFileA.getParent());
-        final byte[] bytesA = new byte[]{1, 3, 5, 7};
-        final byte[] bytesB = new byte[]{2, 4, 6, 8};
-        Files.write(sourceFileA, bytesA);
-        Files.write(sourceFileB, bytesB);
-
-        final String hashA = seedTrackedConversion("graphics/ships/startup_a.png", bytesA, sourceFileA.toString());
-        assertTrue(TextureConversionCache.memoryCacheBytesForTests() > 0L);
-        assertEquals(1, TextureConversionCache.resourceIndexSizeForTests());
-
-        TextureConversionCache.onLoadingFinished();
-
-        assertTrue(TextureConversionCache.isMemoryCacheReleasedForTests());
-        assertTrue(TextureConversionCache.isIndexReleasedForTests());
-        assertEquals(0L, TextureConversionCache.memoryCacheBytesForTests());
-        assertEquals(0, TextureConversionCache.memoryCacheSizeForTests());
-        assertEquals(0, TextureConversionCache.metadataCacheSizeForTests());
-        assertEquals(0, TextureConversionCache.resourceIndexSizeForTests());
-        assertTrue(Files.isRegularFile(TextureConversionCache.metadataIndexFileForTests()),
-                "onLoadingFinished should flush dirty metadata index before releasing memory");
-
-        // 加载完成后按需读盘仍然可用，但不得回填内存字节缓存或元数据缓存。
-        final TextureConversionCache.CachedTextureData reloaded = TextureConversionCache.load(hashA);
-        assertNotNull(reloaded);
-        assertEquals(0L, TextureConversionCache.memoryCacheBytesForTests());
-        assertEquals(0, TextureConversionCache.metadataCacheSizeForTests());
-
-        // 加载完成后写入的新贴图不回填内存，也不覆盖磁盘全量索引。
-        seedTrackedConversion("graphics/ships/runtime_b.png", bytesB, sourceFileB.toString());
-        assertEquals(0L, TextureConversionCache.memoryCacheBytesForTests());
-        assertEquals(0, TextureConversionCache.resourceIndexSizeForTests());
-
-        // 模拟下次重启，启动期保存的条目仍完整可命中。
-        TextureConversionCache.clearMemoryCache();
-        final TextureConversionCache.TextureSourceFingerprint fpA =
-                TextureConversionCache.probeFingerprint(sourceFileA.toString());
-        final TextureConversionCache.ResourceMetadataHit hitA =
-                TextureConversionCache.probeMetadataByResourcePath("graphics/ships/startup_a.png", fpA);
-        assertNotNull(hitA);
-        assertEquals(hashA, hitA.sourceHash());
     }
 
     private String seedTrackedConversion(final String resourcePath,

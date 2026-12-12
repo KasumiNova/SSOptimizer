@@ -63,6 +63,19 @@ public final class NativeOggDecoder {
         return decodeWithFallback(inputStream, NativeOggDecoder::decode, fallbackDecoder);
     }
 
+    /**
+     * 在原生解码不可用时串行调用原版 JOrbis 解码器，防止并发访问非线程安全的 {@code OggInputStream.bufferPool}。
+     */
+    public static OggData decodeVanillaSynchronized(final InputStream inputStream,
+                                                    final FallbackOggDecoder fallbackDecoder) throws IOException {
+        if (inputStream == null) {
+            throw new IOException("Failed to read OGG, source does not exist?");
+        }
+        synchronized (JORBIS_FALLBACK_LOCK) {
+            return fallbackDecoder.decode(inputStream);
+        }
+    }
+
     static OggData decodeWithFallback(final InputStream inputStream,
                                       final RawOggDecoder nativeDecoder,
                                       final FallbackOggDecoder fallbackDecoder) throws IOException {

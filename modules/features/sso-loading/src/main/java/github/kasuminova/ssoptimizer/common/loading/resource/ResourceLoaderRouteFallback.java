@@ -122,7 +122,9 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                     } catch (final FileNotFoundException e) {
                         throw e;
                     } catch (final IOException e) {
-                        throw new FileNotFoundException(e.getMessage());
+                        final FileNotFoundException fnfe = new FileNotFoundException(e.getMessage());
+                        fnfe.initCause(e);
+                        throw fnfe;
                     }
                 }
                 final File file = new File(spec.path + "/" + path);

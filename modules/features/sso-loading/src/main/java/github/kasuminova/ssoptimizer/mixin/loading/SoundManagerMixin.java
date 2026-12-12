@@ -92,14 +92,25 @@ public abstract class SoundManagerMixin {
             if (this.soundBufferMap.get(resourcePath) != null) {
                 return;
             }
+            IntBuffer bufferIds = null;
+            boolean generated = false;
             try {
-                final IntBuffer bufferIds = BufferUtils.createIntBuffer(1);
+                bufferIds = BufferUtils.createIntBuffer(1);
                 AL10.alGenBuffers(bufferIds);
+                generated = true;
                 final int bufferId = bufferIds.get(0);
                 final int format = oggData.channels > 1 ? AL10.AL_FORMAT_STEREO16 : AL10.AL_FORMAT_MONO16;
                 AL10.alBufferData(bufferId, format, oggData.data, oggData.rate);
                 this.soundBufferMap.put(resourcePath, bufferId);
             } catch (final Exception e) {
+                if (generated) {
+                    bufferIds.rewind();
+                    try {
+                        AL10.alDeleteBuffers(bufferIds);
+                    } catch (final RuntimeException deleteError) {
+                        e.addSuppressed(deleteError);
+                    }
+                }
                 throw new IOException("Unable to load: " + resourcePath, e);
             }
         }

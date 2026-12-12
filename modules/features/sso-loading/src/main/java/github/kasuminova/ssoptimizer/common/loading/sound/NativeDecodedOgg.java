@@ -15,6 +15,6 @@ public record NativeDecodedOgg(int channels, int sampleRate, ByteBuffer pcmData)
         if (pcmData == null || !pcmData.isDirect() || pcmData.remaining() <= 0) {
             throw new IllegalArgumentException("pcmData must be a non-empty direct ByteBuffer");
         }
-        pcmData.order(ByteOrder.nativeOrder());
+        pcmData.order(ByteOrder.LITTLE_ENDIAN);
     }
 }

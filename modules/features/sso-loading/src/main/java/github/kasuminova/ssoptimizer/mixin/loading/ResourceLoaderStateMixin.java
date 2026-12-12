@@ -44,7 +44,9 @@ public abstract class ResourceLoaderStateMixin {
 
     @Inject(method = "queueResource", at = @At("RETURN"), remap = false)
     private void ssoptimizer$unlockQueue(final CallbackInfo ci) {
-        ssoptimizer$queueLock.unlock();
+        if (ssoptimizer$queueLock.isHeldByCurrentThread()) {
+            ssoptimizer$queueLock.unlock();
+        }
     }
 
     @Inject(

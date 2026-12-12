@@ -468,9 +468,14 @@ public final class TextureResourceLoader {
         if (indexed) {
             final ResourceIndex.RouteTable routeTable = ResourceIndex.currentDefaultRouteTable();
             if (routeTable != null) {
-                final List<ResourceLoader.ResourceSpec> liveSpecs = ResourceLoader.getInstance().getResourceSpecs();
-                if (liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
-                        && routeTable.isCurrent(tracked.version(), tracked.size())) {
+                final ResourceLoader loader = ResourceLoader.getInstance();
+                final boolean routeCurrent;
+                synchronized (loader) {
+                    final List<ResourceLoader.ResourceSpec> liveSpecs = loader.getResourceSpecs();
+                    routeCurrent = liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
+                            && routeTable.isCurrent(tracked.version(), tracked.size());
+                }
+                if (routeCurrent) {
                     final ResourceIndex.FileMetadata meta = routeTable.findFirstFileMetadata(resourcePath);
                     if (meta != null) {
                         return new TextureConversionCache.TextureSourceFingerprint(

@@ -297,9 +297,14 @@ public final class TextureConversionCache {
                 metadata,
                 TextureConversionCache::internRootPrefix
         );
-        final IndexEntry previous = RESOURCE_INDEX_CACHE.put(normalizedPath, entry);
-        if (!entry.equals(previous)) {
-            INDEX_DIRTY.set(true);
+        synchronized (INDEX_STATE_LOCK) {
+            if (indexReleased) {
+                return;
+            }
+            final IndexEntry previous = RESOURCE_INDEX_CACHE.put(normalizedPath, entry);
+            if (!entry.equals(previous)) {
+                INDEX_DIRTY.set(true);
+            }
         }
     }
 

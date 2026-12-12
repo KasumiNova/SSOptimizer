@@ -26,8 +26,13 @@ public abstract class OggDecoderMixin {
                                                     final CallbackInfoReturnable<OggData> cir) throws IOException {
         if (inputStream == null
                 || Boolean.TRUE.equals(ssoptimizer$bypassNative.get())
-                || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)
-                || !NativeOggDecoder.isAvailable()) {
+                || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)) {
+            return;
+        }
+
+        if (!NativeOggDecoder.isAvailable()) {
+            cir.setReturnValue(NativeOggDecoder.decodeVanillaSynchronized(
+                    inputStream, this::ssoptimizer$invokeVanillaDecode));
             return;
         }
 
