@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * 性能采样后端抽象，用于将状态机与底层 Async Profiler 原生调用解耦。
+ * 性能采样后端抽象，用于将状态机与底层性能采样后端实现解耦。
  * 调用方需在外部串行化 {@link #start} 与 {@link #stop} 生命周期调用。
  */
 public interface ProfilerBackend {

@@ -23,7 +23,11 @@ public final class AsyncProfilerBackend implements ProfilerBackend {
     public Availability availability() {
         final AsyncProfilerLoader.LoadResult loadResult = AsyncProfilerLoader.load();
         if (loadResult.available()) {
-            return Availability.available(loadResult.version());
+            final String version = loadResult.version();
+            final String label = version != null && !version.isBlank()
+                    ? "Async Profiler " + version
+                    : "Async Profiler";
+            return Availability.available(label);
         }
         return Availability.unavailable(loadResult.unavailableReason());
     }

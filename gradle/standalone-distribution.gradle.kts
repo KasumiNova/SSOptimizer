@@ -1,3 +1,4 @@
+import org.apache.tools.ant.filters.FixCrLfFilter
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import java.io.File
@@ -159,12 +160,35 @@ for (flavor in flavors) {
             }
 
             if (windows) {
-                from(sources.resolve("windows/launch-ssoptimizer.bat"))
-                from(sources.resolve("windows/Launch.cmd")) { into("ssoptimizer") }
-                from(sources.resolve("windows/Config.cmd")) { into("ssoptimizer") }
+                val crlf = mapOf(
+                    "eol" to FixCrLfFilter.CrLf.newInstance("crlf"),
+                    "eof" to FixCrLfFilter.AddAsisRemove.newInstance("remove")
+                )
+                from(sources.resolve("windows/launch-ssoptimizer.bat")) {
+                    filter(crlf, FixCrLfFilter::class.java)
+                }
+                from(sources.resolve("windows/Launch.cmd")) {
+                    into("ssoptimizer")
+                    filter(crlf, FixCrLfFilter::class.java)
+                }
+                from(sources.resolve("windows/Config.cmd")) {
+                    into("ssoptimizer")
+                    filter(crlf, FixCrLfFilter::class.java)
+                }
             } else {
-                from(sources.resolve("launch-ssoptimizer.sh")) { filePermissions { unix("rwxr-xr-x") } }
-                from(sources.resolve("launch.sh")) { into("ssoptimizer"); filePermissions { unix("rwxr-xr-x") } }
+                val lf = mapOf(
+                    "eol" to FixCrLfFilter.CrLf.newInstance("lf"),
+                    "eof" to FixCrLfFilter.AddAsisRemove.newInstance("remove")
+                )
+                from(sources.resolve("launch-ssoptimizer.sh")) {
+                    filePermissions { unix("rwxr-xr-x") }
+                    filter(lf, FixCrLfFilter::class.java)
+                }
+                from(sources.resolve("launch.sh")) {
+                    into("ssoptimizer")
+                    filePermissions { unix("rwxr-xr-x") }
+                    filter(lf, FixCrLfFilter::class.java)
+                }
             }
 
             from(payload) { into("ssoptimizer"); rename { "payload.jar" } }
@@ -187,6 +211,11 @@ for (flavor in flavors) {
 
             for ((module, path) in nativeModules) {
                 val sub = project(":modules:features:$path")
+                if (windows && os.contains("linux")) {
+                    sub.tasks.matching { it.name == "compileWindowsCrossObjects" }.configureEach {
+                        mustRunAfter(prepareJdk)
+                    }
+                }
                 dependsOn("${sub.path}:" + if (windows && os.contains("linux")) "linkWindowsCrossSharedLibrary" else "assembleRelease")
                 val nativeFile = sub.layout.buildDirectory.file("lib/main/release/" + if (windows) "ssoptimizer_$module.dll" else "libssoptimizer_$module.so")
                 from(nativeFile) { into("ssoptimizer/native/$platform") }

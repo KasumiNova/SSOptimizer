@@ -28,7 +28,7 @@ public final class SsoConfigSchema {
             "Sprite 实例化合批",
             "使用 Instanced Shader 合并同类精灵绘制调用，降低 GPU 提交开销。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RENDER_SHIP_ENGINE_BATCH = ConfigOption.boolOption(
             "render.shipEngineBatch",
@@ -37,7 +37,7 @@ public final class SsoConfigSchema {
             "舰船引擎合批渲染",
             "批量提交舰船引擎尾焰与光晕几何，减少战斗中大量引擎的绘制开销。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RENDER_SHIELD_OPT = ConfigOption.boolOption(
             "render.shieldOpt",
@@ -46,7 +46,7 @@ public final class SsoConfigSchema {
             "护盾渲染优化",
             "合并护盾弧面顶点计算与绘制流程，降低多舰护盾场景的 CPU 耗时。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RENDER_SHIP_MASK_TESS = ConfigOption.boolOption(
             "render.shipMaskTess",
@@ -55,7 +55,7 @@ public final class SsoConfigSchema {
             "舰船遮罩三角化缓存",
             "将舰船轮廓遮罩的耳切三角化结果缓存复用，减少每帧重复计算。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RENDER_WARROOM_TASKS = ConfigOption.boolOption(
             "render.warroomTasks",
@@ -64,7 +64,7 @@ public final class SsoConfigSchema {
             "战术界面命令连线合批",
             "在战术视图中合并舰队命令连线的条带绘制调用。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RENDER_CONTRAIL_LOD = ConfigOption.boolOption(
             "render.contrailLod",
@@ -94,7 +94,7 @@ public final class SsoConfigSchema {
             "战斗尾迹并行推进",
             "在工作线程池中并行更新战斗场景中的大量尾迹段。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RENDER_WEAPON_ATLAS = ConfigOption.boolOption(
             "render.weaponAtlas",
@@ -132,7 +132,7 @@ public final class SsoConfigSchema {
             "控制参与并行批处理的自动开火插件范围：all 全部插件，vanilla 仅原版插件，off 关闭。",
             "all",
             List.of("all", "vanilla", "off")
-    );
+    ).asAdvanced();
 
     public static final ConfigOption COMBAT_COLLISION_BVH = ConfigOption.boolOption(
             "combat.collisionBvh",
@@ -141,7 +141,7 @@ public final class SsoConfigSchema {
             "碰撞网格 BVH 加速",
             "使用扁平 BVH 结构加速战斗碰撞查询，降低密集弹幕与舰群的查询开销。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption CAMPAIGN_COMBAT_PAIRING = ConfigOption.boolOption(
             "campaign.combatPairing",
@@ -150,7 +150,7 @@ public final class SsoConfigSchema {
             "战役交战配对格网剪枝",
             "使用空间格网裁剪星系内舰队两两交战检测，提升多舰队星系的推进速度。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption CAMPAIGN_TACTICAL_PREFILTER = ConfigOption.boolOption(
             "campaign.tacticalPrefilter",
@@ -159,7 +159,7 @@ public final class SsoConfigSchema {
             "战役可见性距离预筛选",
             "在舰队传感器可见性判定前按距离快速排除远距目标（实验性，默认关闭）。",
             false
-    );
+    ).asAdvanced();
 
     public static final ConfigOption CAMPAIGN_MARKET_ADVANCE_INTERVAL = ConfigOption.intOption(
             "campaign.marketAdvanceInterval",
@@ -171,7 +171,7 @@ public final class SsoConfigSchema {
             1,
             8,
             1
-    );
+    ).asAdvanced();
 
     public static final ConfigOption RUNTIME_WORKER_THREADS = ConfigOption.intOption(
             "runtime.workerThreads",
@@ -192,7 +192,7 @@ public final class SsoConfigSchema {
             "屏蔽游戏主动 GC",
             "拦截游戏与模组主动调用的 System.gc()/Runtime.gc()，避免主线程在 ZGC 下同步阻塞，同时保留 JDK 堆外内存回收路径。",
             true
-    );
+    ).asAdvanced();
 
     // 加载与显存
     public static final ConfigOption LOADING_TEX_COMPRESS = ConfigOption.boolOption(
@@ -212,7 +212,7 @@ public final class SsoConfigSchema {
             "指定显存压缩目标格式：auto 优先 BC7 其次 BC3，或固定为 bc7 / bc3。",
             "auto",
             List.of("auto", "bc7", "bc3")
-    );
+    ).asAdvanced();
 
     public static final ConfigOption LOADING_TEX_COMPRESS_QUALITY = ConfigOption.enumOption(
             "loading.texCompressQuality",
@@ -231,7 +231,7 @@ public final class SsoConfigSchema {
             "不透明纹理优先 BC1 压缩",
             "开启 BC 纹理压缩时对无透明通道贴图优先使用 BC1，进一步降低显存占用。",
             false
-    );
+    ).asAdvanced();
 
     public static final ConfigOption LOADING_LAZY_TEXTURE = ConfigOption.boolOption(
             "loading.lazyTexture",
@@ -258,7 +258,7 @@ public final class SsoConfigSchema {
             "脚本编译磁盘缓存",
             "缓存 Janino 动态编译生成的模组脚本字节码，加快二次启动速度。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption LOADING_PARALLEL_SOUND = ConfigOption.boolOption(
             "loading.parallelSound",
@@ -267,7 +267,7 @@ public final class SsoConfigSchema {
             "音频文件异步预加载",
             "启动期后台并行读取音频流，缩短音效与音乐资源加载耗时。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption LOADING_SPEC_PREFETCH_MB = ConfigOption.intOption(
             "loading.specPrefetchMb",
@@ -279,7 +279,7 @@ public final class SsoConfigSchema {
             0,
             2048,
             64
-    );
+    ).asAdvanced();
 
     // 字体与输入法
     public static final ConfigOption FONT_TTF_ENABLE = ConfigOption.boolOption(
@@ -299,7 +299,7 @@ public final class SsoConfigSchema {
             "选择字形光栅化模式：auto 自动探测 FreeType 原生库，native 强制使用原生库。",
             "auto",
             List.of("auto", "native")
-    );
+    ).asAdvanced();
 
     public static final ConfigOption FONT_HINTING = ConfigOption.enumOption(
             "font.hinting",
@@ -309,7 +309,7 @@ public final class SsoConfigSchema {
             "控制 FreeType 字形微调方式：auto 自动，或显式指定 light / normal / mono / none。",
             "auto",
             List.of("auto", "light", "normal", "mono", "none")
-    );
+    ).asAdvanced();
 
     public static final ConfigOption IME_ENABLE = ConfigOption.boolOption(
             "ime.enable",
@@ -328,7 +328,7 @@ public final class SsoConfigSchema {
             "选择系统输入法后端：auto 按系统自动识别，或显式指定 xim / imm / none。",
             "auto",
             List.of("auto", "xim", "imm", "none")
-    );
+    ).asAdvanced();
 
     // 存档优化
     public static final ConfigOption SAVE_TERRAIN_ZSTD = ConfigOption.boolOption(
@@ -338,7 +338,7 @@ public final class SsoConfigSchema {
             "地形瓦片 Zstd 压缩",
             "在 dev 环境下使用 Zstd 加速存档内星云与地形瓦片编解码（obf 模式自动使用原版格式）。",
             true
-    );
+    ).asAdvanced();
 
     public static final ConfigOption SAVE_QUEUED_XML_WRITER = ConfigOption.boolOption(
             "save.queuedXmlWriter",
@@ -368,7 +368,7 @@ public final class SsoConfigSchema {
             0,
             240,
             5
-    );
+    ).asAdvanced();
 
     // 性能分析
     public static final ConfigOption PROFILER_AUTO_STARTUP = ConfigOption.boolOption(
@@ -394,22 +394,22 @@ public final class SsoConfigSchema {
             ConfigCategory.PROFILER,
             ConfigEffect.LIVE,
             "采样事件类型",
-            "选择 Async Profiler 采样事件：cpu 计算耗时、wall 挂钟时间、alloc 内存分配、lock 锁竞争。",
+            "选择性能分析采样事件：cpu 计算耗时、wall 挂钟时间、alloc 内存分配、lock 锁竞争。",
             "cpu",
             List.of("cpu", "wall", "alloc", "lock")
-    );
+    ).asAdvanced();
 
     public static final ConfigOption PROFILER_INTERVAL_MS = ConfigOption.intOption(
             "profiler.intervalMs",
             ConfigCategory.PROFILER,
             ConfigEffect.LIVE,
             "采样间隔",
-            "设置 Async Profiler 采样周期（毫秒），数值越小精度越高，采样开销也略微增加。",
+            "设置性能分析采样周期（毫秒），数值越小精度越高，采样开销也略微增加。",
             1,
             1,
             20,
             1
-    );
+    ).asAdvanced();
 
     public static final ConfigOption PROFILER_FORMAT = ConfigOption.enumOption(
             "profiler.format",
@@ -419,7 +419,7 @@ public final class SsoConfigSchema {
             "设置性能报告格式：jfr 标准记录、html 交互式火焰图、jfr+collapsed 同时导出折叠栈文本。",
             "jfr",
             List.of("jfr", "html", "jfr+collapsed")
-    );
+    ).asAdvanced();
 
     // 诊断与日志
     public static final ConfigOption LOG_VERBOSE = ConfigOption.boolOption(
@@ -429,7 +429,7 @@ public final class SsoConfigSchema {
             "详细调试日志",
             "将 SSOptimizer 自身日志级别提升至 DEBUG，便于排查运行期问题。",
             false
-    );
+    ).asAdvanced();
 
     public static final ConfigOption LOG_SPRITE_STATS = ConfigOption.boolOption(
             "log.spriteStats",
@@ -438,7 +438,7 @@ public final class SsoConfigSchema {
             "Sprite 管线统计日志",
             "每 10 秒输出现代 Sprite 渲染管线的合批数量、实例占比与回退统计。",
             false
-    );
+    ).asAdvanced();
 
     public static final ConfigOption LOG_BIND_STATS = ConfigOption.boolOption(
             "log.bindStats",
@@ -447,7 +447,7 @@ public final class SsoConfigSchema {
             "纹理绑定统计日志",
             "每 10 秒输出纹理绑定次数、去重命中率与图集命中统计。",
             false
-    );
+    ).asAdvanced();
 
     private static final List<ConfigOption> ALL_OPTIONS = List.of(
             RENDER_THREAD_SEPARATION,
@@ -498,7 +498,12 @@ public final class SsoConfigSchema {
     );
 
     private static final Map<String, ConfigOption> BY_KEY = buildKeyIndex(ALL_OPTIONS);
-    private static final Map<ConfigCategory, List<ConfigOption>> BY_CATEGORY = buildCategoryIndex(ALL_OPTIONS);
+    private static final Map<ConfigCategory, List<ConfigOption>> BY_CATEGORY = buildCategoryIndex(ALL_OPTIONS, null);
+    private static final Map<ConfigCategory, List<ConfigOption>> STANDARD_BY_CATEGORY = buildCategoryIndex(ALL_OPTIONS, false);
+    private static final Map<ConfigCategory, List<ConfigOption>> ADVANCED_BY_CATEGORY = buildCategoryIndex(ALL_OPTIONS, true);
+    private static final List<ConfigOption> ADVANCED_OPTIONS = ALL_OPTIONS.stream()
+            .filter(ConfigOption::advanced)
+            .toList();
 
     private SsoConfigSchema() {
     }
@@ -515,6 +520,22 @@ public final class SsoConfigSchema {
         return BY_CATEGORY.getOrDefault(category, List.of());
     }
 
+    public static List<ConfigOption> standardOptionsInCategory(final ConfigCategory category) {
+        return STANDARD_BY_CATEGORY.getOrDefault(category, List.of());
+    }
+
+    public static List<ConfigOption> advancedOptionsInCategory(final ConfigCategory category) {
+        return ADVANCED_BY_CATEGORY.getOrDefault(category, List.of());
+    }
+
+    public static List<ConfigOption> advancedOptions() {
+        return ADVANCED_OPTIONS;
+    }
+
+    public static int advancedOptionCount() {
+        return ADVANCED_OPTIONS.size();
+    }
+
     private static Map<String, ConfigOption> buildKeyIndex(final List<ConfigOption> options) {
         final Map<String, ConfigOption> index = new LinkedHashMap<>(options.size() * 2);
         for (final ConfigOption option : options) {
@@ -525,12 +546,16 @@ public final class SsoConfigSchema {
         return Collections.unmodifiableMap(index);
     }
 
-    private static Map<ConfigCategory, List<ConfigOption>> buildCategoryIndex(final List<ConfigOption> options) {
+    private static Map<ConfigCategory, List<ConfigOption>> buildCategoryIndex(final List<ConfigOption> options,
+                                                                              final Boolean advancedFilter) {
         final EnumMap<ConfigCategory, List<ConfigOption>> grouped = new EnumMap<>(ConfigCategory.class);
         for (final ConfigCategory category : ConfigCategory.values()) {
             grouped.put(category, new ArrayList<>());
         }
         for (final ConfigOption option : options) {
+            if (advancedFilter != null && option.advanced() != advancedFilter) {
+                continue;
+            }
             grouped.get(option.category()).add(option);
         }
         final EnumMap<ConfigCategory, List<ConfigOption>> frozen = new EnumMap<>(ConfigCategory.class);

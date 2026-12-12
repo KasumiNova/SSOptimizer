@@ -10,7 +10,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -321,6 +323,45 @@ class ProfilerRecorderTest {
         assertEquals("macos", AsyncProfilerLoader.detectPlatformTag("Mac OS X", "x86_64"));
         assertNull(AsyncProfilerLoader.detectPlatformTag("Windows 11", "amd64"));
         assertNull(AsyncProfilerLoader.detectPlatformTag("Linux", "riscv64"));
+    }
+
+    @Test
+    void jfrFlameGraphTreeAggregationSortingAndEscapingAreDeterministicAndSafe() {
+        final Map<String, Long> rawTotals = new LinkedHashMap<>();
+        rawTotals.put("[Main];pkg.A.run;pkg.B.step", 5L);
+        rawTotals.put("[Main];pkg.A.run;pkg.C.calc", 10L);
+        rawTotals.put("[Render];gl.Draw.<script>\"&", 10L);
+        rawTotals.put("[Empty];ignored", 0L);
+
+        final List<JfrCollapsedExporter.StackSample> sorted = JfrCollapsedExporter.sortSamples(rawTotals);
+        assertEquals(3, sorted.size());
+        assertEquals("[Main];pkg.A.run;pkg.C.calc", sorted.get(0).stack());
+        assertEquals("[Render];gl.Draw.<script>\"&", sorted.get(1).stack());
+        assertEquals("[Main];pkg.A.run;pkg.B.step", sorted.get(2).stack());
+
+        final JfrFlameGraphHtmlWriter.TreeNode root = JfrFlameGraphHtmlWriter.buildTree(sorted);
+        assertEquals(25L, root.value);
+        assertEquals(15L, root.children.get("[Main]").value);
+        assertEquals(15L, root.children.get("[Main]").children.get("pkg.A.run").value);
+        assertEquals(5L, root.children.get("[Main]").children.get("pkg.A.run").children.get("pkg.B.step").value);
+        assertEquals(10L, root.children.get("[Main]").children.get("pkg.A.run").children.get("pkg.C.calc").value);
+        assertEquals(10L, root.children.get("[Render]").value);
+
+        final String json = JfrFlameGraphHtmlWriter.serializeNodeJson(root);
+        assertEquals(
+                "{\"n\":\"all\",\"v\":25,\"c\":[{\"n\":\"[Main]\",\"v\":15,\"c\":[{\"n\":\"pkg.A.run\",\"v\":15,\"c\":["
+                        + "{\"n\":\"pkg.B.step\",\"v\":5},{\"n\":\"pkg.C.calc\",\"v\":10}]}]},"
+                        + "{\"n\":\"[Render]\",\"v\":10,\"c\":[{\"n\":\"gl.Draw.\\u003cscript\\u003e\\\"\\u0026\",\"v\":10}]}]}",
+                json);
+
+        assertEquals("{\"n\":\"all\",\"v\":0}",
+                JfrFlameGraphHtmlWriter.serializeNodeJson(JfrFlameGraphHtmlWriter.buildTree(List.of())));
+        assertEquals("Title &lt;tag&gt; &amp; &quot;q&quot; &#39;s&#39;",
+                JfrFlameGraphHtmlWriter.escapeHtml("Title <tag> & \"q\" 's'"));
+        assertEquals("a_b_c_", JfrCollapsedExporter.sanitizeFrameToken("a;b\nc\r"));
+        assertEquals("300/s", JfrProfilerBackend.allocThrottleRate(1));
+        assertEquals("150/s", JfrProfilerBackend.allocThrottleRate(2));
+        assertEquals("50/s", JfrProfilerBackend.allocThrottleRate(20));
     }
 
     private ProfilerRecorder newRecorder(final RecordingBackend backend,

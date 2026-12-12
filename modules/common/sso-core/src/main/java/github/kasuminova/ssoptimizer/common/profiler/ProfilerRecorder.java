@@ -122,6 +122,7 @@ public final class ProfilerRecorder {
      * 供设置界面只读展示的实时状态快照。
      */
     public record Snapshot(boolean available,
+                           String backendName,
                            String unavailableReason,
                            GameFlowPhase currentPhase,
                            ActiveSession activeSession,
@@ -259,6 +260,7 @@ public final class ProfilerRecorder {
                     : Math.max(0L, (nanoTimeSource.getAsLong() - activeSession.startNanoTime()) / 1_000_000L);
             return new Snapshot(
                     availability.available(),
+                    availability.available() ? availability.detail() : null,
                     availability.available() ? null : availability.detail(),
                     currentPhase,
                     activeSession,
@@ -310,7 +312,8 @@ public final class ProfilerRecorder {
                 files.primaryFile(),
                 files.secondaryFile()
         );
-        LOGGER.info("[SSO-Profiler] 开始性能采样: origin=" + origin.displayName()
+        LOGGER.info("[SSO-Profiler] 开始性能采样: backend=" + availability.detail()
+                + ", origin=" + origin.displayName()
                 + ", phase=" + phase.filePrefix()
                 + ", event=" + settings.event().configValue()
                 + ", interval=" + settings.intervalMs() + "ms"
@@ -387,7 +390,7 @@ public final class ProfilerRecorder {
 
     private static String unavailableMessage(final ProfilerBackend.Availability availability) {
         final String detail = availability.detail();
-        return detail != null && !detail.isBlank() ? detail : "Async Profiler 不可用";
+        return detail != null && !detail.isBlank() ? detail : "性能分析后端不可用";
     }
 
     private static String describeError(final Throwable throwable) {

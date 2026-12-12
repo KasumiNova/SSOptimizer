@@ -51,13 +51,16 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float CATEGORY_HEIGHT = 28.0f;
     private static final float ROW_HEIGHT = 48.0f;
     private static final float PROFILER_CONTROL_ROW_HEIGHT = 54.0f;
+    private static final float ADVANCED_TOGGLE_ROW_HEIGHT = 52.0f;
     private static final float ROW_GAP = 4.0f;
     private static final float CATEGORY_TOP_GAP = 12.0f;
+    private static final float ADVANCED_SECTION_TOP_GAP = 18.0f;
     private static final float BOTTOM_PADDING = 16.0f;
 
     private static final float TOGGLE_WIDTH = 104.0f;
     private static final float ENUM_BUTTON_WIDTH = 140.0f;
     private static final float PROFILER_BUTTON_WIDTH = 156.0f;
+    private static final float ADVANCED_BUTTON_WIDTH = 156.0f;
     private static final float CONTROL_HEIGHT = 24.0f;
     private static final float PROFILER_BUTTON_HEIGHT = 26.0f;
     private static final float PROFILER_REFRESH_INTERVAL_SECONDS = 0.25f;
@@ -78,6 +81,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private LabelImpl profilerStatusLabel;
     private LabelImpl profilerDetailLabel;
     private Button profilerActionButton;
+    private LabelImpl advancedSummaryLabel;
+    private Button advancedToggleButton;
+    private boolean advancedExpanded;
     private float profilerRefreshAccumulator;
     private String lastProfilerStatusText;
     private String lastProfilerDetailText;
@@ -96,6 +102,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private void buildLayout() {
+        final float preservedYOffset = scrollPanel != null ? scrollPanel.getYOffset() : 0.0f;
+
         clearChildren();
         controls.clear();
         buttonToControl.clear();
@@ -103,6 +111,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         profilerStatusLabel = null;
         profilerDetailLabel = null;
         profilerActionButton = null;
+        advancedSummaryLabel = null;
+        advancedToggleButton = null;
         profilerRefreshAccumulator = 0.0f;
         lastProfilerStatusText = null;
         lastProfilerDetailText = null;
@@ -115,16 +125,14 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         scrollPanel.setUseMWheel(true);
         contentHeight = 0.0f;
 
-        UIComponent previous = null;
-
         final LabelImpl headerHint = createHeaderHint();
         scrollPanel.add(headerHint).inTMid(6.0f);
         contentHeight += HEADER_HEIGHT + 6.0f;
-        previous = headerHint;
+        UIComponent previous = headerHint;
 
         for (final ConfigCategory category : ConfigCategory.values()) {
-            final List<ConfigOption> options = SsoConfigSchema.optionsInCategory(category);
-            if (options.isEmpty()) {
+            final List<ConfigOption> options = SsoConfigSchema.standardOptionsInCategory(category);
+            if (options.isEmpty() && category != ConfigCategory.PROFILER) {
                 continue;
             }
 
@@ -151,13 +159,51 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             }
         }
 
+        if (SsoConfigSchema.advancedOptionCount() > 0) {
+            final OptionRow advancedToggleRow = createAdvancedToggleRow();
+            scrollPanel.add(advancedToggleRow).belowLeft(previous, ADVANCED_SECTION_TOP_GAP);
+            contentHeight += ADVANCED_TOGGLE_ROW_HEIGHT + ADVANCED_SECTION_TOP_GAP;
+            previous = advancedToggleRow;
+
+            if (advancedExpanded) {
+                for (final ConfigCategory category : ConfigCategory.values()) {
+                    final List<ConfigOption> advancedOptions = SsoConfigSchema.advancedOptionsInCategory(category);
+                    if (advancedOptions.isEmpty()) {
+                        continue;
+                    }
+                    final String sectionTitle = category == ConfigCategory.DIAGNOSTICS
+                            ? category.displayName()
+                            : "高级 · " + category.displayName();
+                    final LabelImpl categoryLabel = createCategoryLabel(sectionTitle);
+                    scrollPanel.add(categoryLabel).belowLeft(previous, CATEGORY_TOP_GAP);
+                    contentHeight += CATEGORY_HEIGHT + CATEGORY_TOP_GAP;
+                    previous = categoryLabel;
+
+                    boolean shaded = false;
+                    for (final ConfigOption option : advancedOptions) {
+                        shaded = !shaded;
+                        final OptionRow row = createOptionRow(option, shaded);
+                        scrollPanel.add(row).belowLeft(previous, ROW_GAP);
+                        contentHeight += ROW_HEIGHT + ROW_GAP;
+                        previous = row;
+                    }
+                }
+            }
+        }
+
         contentHeight += BOTTOM_PADDING;
         add(scrollPanel).inTL(0.0f, 0.0f);
 
         syncControlsFromDraft();
+        refreshAdvancedSummary();
         refreshProfilerControlRow();
         sizeChanged(getPosition().getWidth(), getPosition().getHeight());
         pack();
+        if (preservedYOffset != 0.0f) {
+            final float maxOffset = Math.max(0.0f, contentHeight - getPosition().getHeight());
+            scrollPanel.setYOffset(Math.max(0.0f, Math.min(preservedYOffset, maxOffset)));
+            scrollPanel.clampOffset();
+        }
     }
 
     private LabelImpl createHeaderHint() {
@@ -178,6 +224,59 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         label.setSize(ROW_WIDTH, CATEGORY_HEIGHT);
         label.getRenderer().setBorderEnabled(true);
         return label;
+    }
+
+    private OptionRow createAdvancedToggleRow() {
+        final OptionRow row = new OptionRow(ROW_WIDTH, ADVANCED_TOGGLE_ROW_HEIGHT, true);
+
+        final String heading = advancedExpanded ? "[-] 高级设置" : "[+] 高级设置";
+        final LabelImpl titleLabel = new LabelImpl(heading, CATEGORY_FONT);
+        titleLabel.setColor(UISettingsColors.buttonText);
+        titleLabel.setAlignment(Alignment.LMID);
+        titleLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 22.0f);
+        titleLabel.getRenderer().setBorderEnabled(true);
+        row.add(titleLabel).inTL(LEFT_MARGIN, 5.0f);
+
+        advancedSummaryLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
+        advancedSummaryLabel.setColor(UISettingsColors.textGrayColor);
+        advancedSummaryLabel.setAlignment(Alignment.LMID);
+        advancedSummaryLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 18.0f);
+        advancedSummaryLabel.getRenderer().setBorderEnabled(true);
+        row.add(advancedSummaryLabel).inTL(LEFT_MARGIN, 29.0f);
+
+        final String buttonText = advancedExpanded ? "收起高级设置" : "展开高级设置";
+        advancedToggleButton = UIElementFactory.createTextButton(buttonText, BUTTON_FONT, this);
+        row.add(advancedToggleButton).setSize(ADVANCED_BUTTON_WIDTH, PROFILER_BUTTON_HEIGHT).inRMid(RIGHT_MARGIN);
+        return row;
+    }
+
+    private void refreshAdvancedSummary() {
+        if (advancedSummaryLabel == null) {
+            return;
+        }
+        final int totalAdvanced = SsoConfigSchema.advancedOptionCount();
+        final int modifiedCount = countModifiedAdvancedOptions(draft);
+        advancedSummaryLabel.setText(formatAdvancedSummary(advancedExpanded, totalAdvanced, modifiedCount));
+    }
+
+    static int countModifiedAdvancedOptions(final SsoConfigData data) {
+        int modified = 0;
+        for (final ConfigOption option : SsoConfigSchema.advancedOptions()) {
+            if (!Objects.equals(data.getValue(option), option.defaultValue())) {
+                modified++;
+            }
+        }
+        return modified;
+    }
+
+    static String formatAdvancedSummary(final boolean expanded, final int totalAdvanced, final int modifiedCount) {
+        final String base = expanded
+                ? "已展开 " + totalAdvanced + " 项技术微调与诊断选项，建议仅在排查问题或精细调优时修改"
+                : "已折叠 " + totalAdvanced + " 项技术微调与诊断选项（默认仅显示常规设置）";
+        if (modifiedCount > 0) {
+            return base + "  |  " + modifiedCount + " 项已偏离默认值";
+        }
+        return base;
     }
 
     private OptionRow createProfilerControlRow() {
@@ -221,8 +320,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             highlightStatus = true;
         } else if (snapshot.isRecording()) {
             final ProfilerRecorder.ActiveSession session = snapshot.activeSession();
-            statusText = "正在录制 [" + formatElapsedDuration(snapshot.activeElapsedMillis()) + "]  |  "
-                    + session.origin().displayName() + " · " + session.phase().displayName()
+            final String backendSuffix = formatBackendTag(snapshot.backendName());
+            statusText = "正在录制 [" + formatElapsedDuration(snapshot.activeElapsedMillis()) + "]" + backendSuffix
+                    + "  |  " + session.origin().displayName() + " · " + session.phase().displayName()
                     + "  |  " + session.event().configValue() + " / " + session.intervalMs() + " ms / "
                     + session.format().configValue();
             detailText = "目标文件: " + formatSingleFileName(session.primaryFile());
@@ -230,7 +330,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             buttonEnabled = true;
             highlightStatus = true;
         } else {
-            statusText = "性能分析就绪  |  当前阶段: " + snapshot.currentPhase().displayName();
+            final String backendSuffix = formatBackendTag(snapshot.backendName());
+            statusText = "性能分析就绪" + backendSuffix + "  |  当前阶段: " + snapshot.currentPhase().displayName();
             detailText = formatIdleDetail(snapshot);
             buttonText = "开始录制";
             buttonEnabled = true;
@@ -360,6 +461,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             if (snapped != draft.getInt(control.option)) {
                 draft = draft.with(control.option, snapped);
                 control.valueLabel.setText(formatIntValue(control.option, snapped));
+                if (control.option.advanced()) {
+                    refreshAdvancedSummary();
+                }
             }
         }
         if (profilerActionButton != null) {
@@ -374,6 +478,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     @Override
     public void actionPerformed(final Object event, final Object source) {
         if (!(source instanceof Button button)) {
+            return;
+        }
+        if (button == advancedToggleButton) {
+            advancedExpanded = !advancedExpanded;
+            buildLayout();
             return;
         }
         if (button == profilerActionButton) {
@@ -396,6 +505,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 final boolean next = button.isChecked();
                 draft = draft.with(option, next);
                 updateToggleButtonText(button, booleanLabel(next));
+                if (option.advanced()) {
+                    refreshAdvancedSummary();
+                }
             }
             case ENUM -> {
                 final List<String> candidates = option.enumValues();
@@ -404,6 +516,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 final String next = candidates.get((index + 1) % candidates.size());
                 draft = draft.with(option, next);
                 button.setText(next);
+                if (option.advanced()) {
+                    refreshAdvancedSummary();
+                }
             }
             case INT -> {
                 // 整数选项由滑条在 advanceImpl 中同步
@@ -486,6 +601,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 }
             }
         }
+        refreshAdvancedSummary();
     }
 
     private void showMessage(final String message) {
@@ -572,6 +688,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         return files.stream()
                 .map(SSOptimizerSettingsPanel::formatSingleFileName)
                 .collect(Collectors.joining(", "));
+    }
+
+    private static String formatBackendTag(final String backendName) {
+        return backendName != null && !backendName.isBlank() ? " (" + backendName + ")" : "";
     }
 
     private static String formatSingleFileName(final Path path) {

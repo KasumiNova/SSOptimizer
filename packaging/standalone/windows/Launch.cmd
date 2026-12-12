@@ -38,7 +38,7 @@ if exist "%SSO_HOME%\work\game-dir.txt" (
 if defined GAME_DIR goto strip_slash
 
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -Command ^
-  "$work = Join-Path $env:SSO_HOME 'work'; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = '选择 Starsector 游戏根目录'; $d.ShowNewFolderButton = $false; if ($d.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { exit 2 }; $null = [IO.Directory]::CreateDirectory($work); [IO.File]::WriteAllText((Join-Path $work 'game-dir.txt'), $d.SelectedPath.TrimEnd('\'), [Text.UTF8Encoding]::new($false))"
+  "$work = Join-Path $env:SSO_HOME 'work'; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = ([string][char]0x9009+[char]0x62E9+' Starsector '+[char]0x6E38+[char]0x620F+[char]0x6839+[char]0x76EE+[char]0x5F55); $d.ShowNewFolderButton = $false; if ($d.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { exit 2 }; $null = [IO.Directory]::CreateDirectory($work); [IO.File]::WriteAllText((Join-Path $work 'game-dir.txt'), $d.SelectedPath.TrimEnd('\'), [Text.UTF8Encoding]::new($false))"
 if not "%ERRORLEVEL%"=="0" exit /b 2
 for /f "usebackq delims=" %%G in ("%SSO_HOME%\work\game-dir.txt") do if not defined GAME_DIR set "GAME_DIR=%%G"
 if not defined GAME_DIR exit /b 2

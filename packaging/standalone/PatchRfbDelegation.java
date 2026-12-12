@@ -25,8 +25,11 @@ import java.util.zip.ZipOutputStream;
 
 final class PatchRfbDelegation implements Opcodes {
     private static final String SYSTEM = "com/gtnewhorizons/retrofuturabootstrap/RfbSystemClassLoader";
+    private static final String LAUNCH = "net/minecraft/launchwrapper/LaunchClassLoader";
+    private static final String LAUNCH_SUPER = "com/gtnewhorizons/retrofuturabootstrap/URLClassLoaderWithUtilities";
     private static final String CHILD = "com/gtnewhorizons/retrofuturabootstrap/api/ExtensibleClassLoader";
     private static final String FIND_CLASS = "(Ljava/lang/String;)Ljava/lang/Class;";
+    private static final String GET_URLS = "()[Ljava/net/URL;";
 
     public static void main(String[] args) throws IOException {
         Path input = Path.of(args[0]);
@@ -35,9 +38,15 @@ final class PatchRfbDelegation implements Opcodes {
         try (var source = new ZipFile(input.toFile())) {
             var systemClass = source.getEntry(SYSTEM + ".class");
             if (systemClass == null) throw new IOException("RFB 缺少 SystemClassLoader: " + input);
-            final byte[] patched;
+            var launchClass = source.getEntry(LAUNCH + ".class");
+            if (launchClass == null) throw new IOException("RFB 缺少 LaunchClassLoader: " + input);
+            final byte[] patchedSystem;
             try (var stream = source.getInputStream(systemClass)) {
-                patched = patch(stream.readAllBytes());
+                patchedSystem = patch(stream.readAllBytes());
+            }
+            final byte[] patchedLaunch;
+            try (var stream = source.getInputStream(launchClass)) {
+                patchedLaunch = patchLaunchClassLoader(stream.readAllBytes());
             }
             try (var target = new ZipOutputStream(Files.newOutputStream(output))) {
                 var entries = source.entries();
@@ -47,7 +56,9 @@ final class PatchRfbDelegation implements Opcodes {
                     next.setTime(entry.getTime());
                     target.putNextEntry(next);
                     if (entry.getName().equals(systemClass.getName())) {
-                        target.write(patched);
+                        target.write(patchedSystem);
+                    } else if (entry.getName().equals(launchClass.getName())) {
+                        target.write(patchedLaunch);
                     } else if (!entry.isDirectory()) {
                         try (var stream = source.getInputStream(entry)) {
                             stream.transferTo(target);
@@ -57,6 +68,65 @@ final class PatchRfbDelegation implements Opcodes {
                 }
             }
         }
+    }
+
+    /**
+     * 覆写 {@code LaunchClassLoader.getURLs()} 返回公开的 {@code sources} 列表，
+     * 避免通过 {@code addSilentURL} 挂载的内部 {@code jar:file:/...!/} 视图暴露给调用 {@code URLClassLoader.getURLs()} 的代码。
+     */
+    private static byte[] patchLaunchClassLoader(byte[] original) {
+        var reader = new ClassReader(original);
+        var writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
+        final boolean[] hasSourcesField = {false};
+        final boolean[] alreadyDefinesGetUrls = {false};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+                if ("sources".equals(name) && "Ljava/util/List;".equals(descriptor)) {
+                    hasSourcesField[0] = true;
+                }
+                return super.visitField(access, name, descriptor, signature, value);
+            }
+
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                if ("getURLs".equals(name) && GET_URLS.equals(descriptor)) {
+                    alreadyDefinesGetUrls[0] = true;
+                }
+                return super.visitMethod(access, name, descriptor, signature, exceptions);
+            }
+
+            @Override
+            public void visitEnd() {
+                if (!hasSourcesField[0]) {
+                    throw new IllegalStateException("RFB 1.0.12 的 LaunchClassLoader 缺少 sources 字段");
+                }
+                if (!alreadyDefinesGetUrls[0]) {
+                    MethodVisitor mv = cv.visitMethod(ACC_PUBLIC, "getURLs", GET_URLS, null, null);
+                    mv.visitCode();
+                    var fallback = new org.objectweb.asm.Label();
+                    mv.visitVarInsn(ALOAD, 0);
+                    mv.visitFieldInsn(GETFIELD, LAUNCH, "sources", "Ljava/util/List;");
+                    mv.visitVarInsn(ASTORE, 1);
+                    mv.visitVarInsn(ALOAD, 1);
+                    mv.visitJumpInsn(IFNULL, fallback);
+                    mv.visitVarInsn(ALOAD, 1);
+                    mv.visitInsn(ICONST_0);
+                    mv.visitTypeInsn(ANEWARRAY, "java/net/URL");
+                    mv.visitMethodInsn(INVOKEINTERFACE, "java/util/List", "toArray", "([Ljava/lang/Object;)[Ljava/lang/Object;", true);
+                    mv.visitTypeInsn(CHECKCAST, "[Ljava/net/URL;");
+                    mv.visitInsn(ARETURN);
+                    mv.visitLabel(fallback);
+                    mv.visitVarInsn(ALOAD, 0);
+                    mv.visitMethodInsn(INVOKESPECIAL, LAUNCH_SUPER, "getURLs", GET_URLS, false);
+                    mv.visitInsn(ARETURN);
+                    mv.visitMaxs(0, 0);
+                    mv.visitEnd();
+                }
+                super.visitEnd();
+            }
+        }, 0);
+        return writer.toByteArray();
     }
 
     private static byte[] patch(byte[] original) {

@@ -1,6 +1,10 @@
 package github.kasuminova.ssoptimizer.util.digest;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -39,6 +43,22 @@ public final class Digests {
     public static String sha256Hex(final String value) {
         Objects.requireNonNull(value, "value");
         return sha256Hex(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 流式读取文件内容并计算小写十六进制 SHA-256 摘要。 */
+    public static String sha256Hex(final Path file) throws IOException {
+        Objects.requireNonNull(file, "file");
+        final MessageDigest digest = sha256();
+        final byte[] buffer = new byte[64 * 1024];
+        try (InputStream input = Files.newInputStream(file)) {
+            int read;
+            while ((read = input.read(buffer)) >= 0) {
+                if (read > 0) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+        }
+        return hex(digest.digest());
     }
 
     /** 将字节数组编码为小写十六进制字符串。 */

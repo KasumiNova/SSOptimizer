@@ -7,8 +7,10 @@ import org.apache.log4j.Logger;
 
 import java.io.*;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,13 +20,17 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class FontPackCache {
     public static final String DIRECTORY_PROPERTY = "ssoptimizer.fontcache.dir";
 
-    private static final String              MAGIC               = "SSOFONT";
-    private static final int                 VERSION             = 12;
-    private static final String              FILE_EXTENSION      = ".ssofont.zst";
-    private static final long                WARN_INTERVAL_NANOS = 60_000_000_000L;
-    private static final Logger              LOGGER              = Logger.getLogger(FontPackCache.class);
-    private static final Map<String, Object> LOCKS               = new ConcurrentHashMap<>();
-    private static final Map<String, Long>   LAST_WARNINGS       = new ConcurrentHashMap<>();
+    private static final String                       MAGIC               = "SSOFONT";
+    private static final int                          VERSION             = 12;
+    private static final String                       FILE_EXTENSION      = ".ssofont.zst";
+    private static final long                         WARN_INTERVAL_NANOS = 60_000_000_000L;
+    private static final Logger                       LOGGER              = Logger.getLogger(FontPackCache.class);
+    private static final Map<String, Object>          LOCKS               = new ConcurrentHashMap<>();
+    private static final Map<String, Long>            LAST_WARNINGS       = new ConcurrentHashMap<>();
+    private static final Map<String, CachedFileHash>  FILE_HASH_CACHE     = new ConcurrentHashMap<>();
+
+    private record CachedFileHash(long size, long mtimeMillis, String fingerprint) {
+    }
 
     private FontPackCache() {
     }
@@ -38,7 +44,6 @@ public final class FontPackCache {
         fingerprint.append("spec=").append(spec == null ? "" : spec.normalizedOriginalFontPath()).append('\n');
         fingerprint.append("source=").append(OriginalGameFontOverrides.normalize(sourceFontPath)).append('\n');
         fingerprint.append("scaleBits=").append(Float.floatToIntBits(scale)).append('\n');
-        fingerprint.append("fontDir=").append(fontDir == null ? "" : fontDir.toAbsolutePath().normalize()).append('\n');
         fingerprint.append("pageWidth=").append(spec == null ? 0 : spec.pageWidth()).append('\n');
         fingerprint.append("pageHeight=").append(spec == null ? 0 : spec.pageHeight()).append('\n');
         fingerprint.append("profile=").append(OriginalGameFontOverrides.activeProfile().name()).append('\n');
@@ -146,18 +151,30 @@ public final class FontPackCache {
         }
     }
 
-    private static String fileFingerprint(final Path path) {
+    static String fileFingerprint(final Path path) {
         if (path == null) {
             return "missing";
         }
-        final String normalizedPath = path.toAbsolutePath().normalize().toString();
+        final Path normalized = path.toAbsolutePath().normalize();
+        final String normalizedPath = normalized.toString();
         try {
-            if (!Files.isRegularFile(path)) {
-                return "missing@" + normalizedPath;
+            final BasicFileAttributes attrs = Files.readAttributes(normalized, BasicFileAttributes.class);
+            if (!attrs.isRegularFile()) {
+                FILE_HASH_CACHE.remove(normalizedPath);
+                return "missing";
             }
-            return normalizedPath
-                    + "|" + Files.size(path)
-                    + "|" + Files.getLastModifiedTime(path).toMillis();
+            final long size = attrs.size();
+            final long mtimeMillis = attrs.lastModifiedTime().toMillis();
+            final CachedFileHash cached = FILE_HASH_CACHE.get(normalizedPath);
+            if (cached != null && cached.size() == size && cached.mtimeMillis() == mtimeMillis) {
+                return cached.fingerprint();
+            }
+            final String contentFingerprint = "sha256|" + size + "|" + Digests.sha256Hex(normalized);
+            FILE_HASH_CACHE.put(normalizedPath, new CachedFileHash(size, mtimeMillis, contentFingerprint));
+            return contentFingerprint;
+        } catch (NoSuchFileException e) {
+            FILE_HASH_CACHE.remove(normalizedPath);
+            return "missing";
         } catch (IOException e) {
             warnThrottled("fingerprint", normalizedPath,
                     "字体文件指纹读取失败，缓存键使用 unknown 标记", e);

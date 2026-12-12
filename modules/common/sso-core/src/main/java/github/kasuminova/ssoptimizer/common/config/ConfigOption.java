@@ -27,6 +27,7 @@ public final class ConfigOption {
     private final int maxValue;
     private final int step;
     private final List<String> enumValues;
+    private final boolean advanced;
 
     private ConfigOption(final String key,
                          final ConfigCategory category,
@@ -38,7 +39,8 @@ public final class ConfigOption {
                          final int minValue,
                          final int maxValue,
                          final int step,
-                         final List<String> enumValues) {
+                         final List<String> enumValues,
+                         final boolean advanced) {
         if (key == null || key.isBlank()) {
             throw new IllegalArgumentException("配置项 key 不能为空");
         }
@@ -56,6 +58,7 @@ public final class ConfigOption {
         this.maxValue = maxValue;
         this.step = step;
         this.enumValues = List.copyOf(enumValues);
+        this.advanced = advanced;
     }
 
     public static ConfigOption boolOption(final String key,
@@ -66,7 +69,7 @@ public final class ConfigOption {
                                           final boolean defaultValue) {
         return new ConfigOption(
                 key, category, effect, title, description,
-                ValueType.BOOLEAN, defaultValue, 0, 1, 1, List.of());
+                ValueType.BOOLEAN, defaultValue, 0, 1, 1, List.of(), false);
     }
 
     public static ConfigOption enumOption(final String key,
@@ -97,7 +100,7 @@ public final class ConfigOption {
         }
         return new ConfigOption(
                 key, category, effect, title, description,
-                ValueType.ENUM, normalizedDefault, 0, 0, 0, normalized);
+                ValueType.ENUM, normalizedDefault, 0, 0, 0, normalized, false);
     }
 
     public static ConfigOption intOption(final String key,
@@ -120,7 +123,19 @@ public final class ConfigOption {
         }
         return new ConfigOption(
                 key, category, effect, title, description,
-                ValueType.INT, defaultValue, minValue, maxValue, step, List.of());
+                ValueType.INT, defaultValue, minValue, maxValue, step, List.of(), false);
+    }
+
+    /**
+     * 返回标记为高级设置的不可变副本，供设置界面默认折叠展示。
+     */
+    public ConfigOption asAdvanced() {
+        if (advanced) {
+            return this;
+        }
+        return new ConfigOption(
+                key, category, effect, title, description,
+                type, defaultValue, minValue, maxValue, step, enumValues, true);
     }
 
     public String key() {
@@ -165,6 +180,10 @@ public final class ConfigOption {
 
     public List<String> enumValues() {
         return enumValues;
+    }
+
+    public boolean advanced() {
+        return advanced;
     }
 
     /**
