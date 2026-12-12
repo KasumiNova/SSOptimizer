@@ -48,7 +48,7 @@ public final class TextureConversionCache {
     private static final String MAGIC = "SSOTEX";
     private static final int VERSION = 4;
     private static final String FILE_EXTENSION = ".ssotex.zst";
-    private static final long MEMORY_MAX_BYTES = 64L << 20;
+    private static final long MEMORY_MAX_BYTES = 128L << 20;
     private static final int STRIPE_LOCK_COUNT = 128;
 
     private static final Object[] STRIPE_LOCKS = createStripeLocks();
@@ -106,6 +106,14 @@ public final class TextureConversionCache {
                 return null;
             }
         }
+    }
+
+    /** 后台预加载线程提前将启动期立即上传纹理的压缩缓存读入启动期内存缓存，避免主线程同步串行打开碎文件。 */
+    public static void prefetchCompressedBytes(final String sourceHash) {
+        if (memoryCacheReleased || !isEnabled() || sourceHash == null || sourceHash.isEmpty()) {
+            return;
+        }
+        loadCompressedBytes(sourceHash);
     }
 
     public static CachedTextureMetadata loadMetadata(final String sourceHash) {

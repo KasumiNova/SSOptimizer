@@ -27,6 +27,7 @@ import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntSupplier;
@@ -62,10 +63,11 @@ public final class BridgeSupport {
     public static final int BUFFER_ID_STASH_LOW_WATER = 256;
     private static volatile ConcurrentLinkedQueue<Integer> bufferIdStash = new ConcurrentLinkedQueue<>();
     private static volatile AtomicInteger bufferIdStashCount = new AtomicInteger();
-    public static final int TEXTURE_ID_STASH_BATCH = 256;
-    public static final int TEXTURE_ID_STASH_LOW_WATER = 128;
+    public static final int TEXTURE_ID_STASH_BATCH = 1024;
+    public static final int TEXTURE_ID_STASH_LOW_WATER = 512;
     private static volatile ConcurrentLinkedQueue<Integer> textureIdStash = new ConcurrentLinkedQueue<>();
     private static volatile AtomicInteger textureIdStashCount = new AtomicInteger();
+    private static volatile AtomicBoolean textureIdRefillQueued = new AtomicBoolean();
     private static volatile int executedArrayBufferBinding;
     private static final RenderExecutionState EXECUTION_STATE = new RenderExecutionState();
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
@@ -167,6 +169,7 @@ public final class BridgeSupport {
         bufferIdStashCount = new AtomicInteger();
         textureIdStash = new ConcurrentLinkedQueue<>();
         textureIdStashCount = new AtomicInteger();
+        textureIdRefillQueued = new AtomicBoolean();
     }
 
     public static RenderQueue queue() {
@@ -666,7 +669,9 @@ public final class BridgeSupport {
         final AtomicInteger stashCount = textureIdStashCount;
         final Integer stashed = stash.poll();
         if (stashed != null) {
-            stashCount.decrementAndGet();
+            if (stashCount.decrementAndGet() < TEXTURE_ID_STASH_LOW_WATER) {
+                scheduleAsyncTextureIdRefill();
+            }
             return stashed;
         }
         final int[] generated = generateTextureIdBatchBlocking(TEXTURE_ID_STASH_BATCH);
@@ -707,6 +712,9 @@ public final class BridgeSupport {
             filled++;
         }
         if (filled >= count) {
+            if (stashCount.get() < TEXTURE_ID_STASH_LOW_WATER) {
+                scheduleAsyncTextureIdRefill();
+            }
             return;
         }
         final int[] generated = generateTextureIdBatchBlocking(TEXTURE_ID_STASH_BATCH);
@@ -719,6 +727,31 @@ public final class BridgeSupport {
         for (int i = idx; i < generated.length; i++) {
             stash.add(generated[i]);
             stashCount.incrementAndGet();
+        }
+        if (stashCount.get() < TEXTURE_ID_STASH_LOW_WATER) {
+            scheduleAsyncTextureIdRefill();
+        }
+    }
+
+    private static void scheduleAsyncTextureIdRefill() {
+        final RenderQueue q = queue;
+        if (q == null || q.isRenderThread()) {
+            return;
+        }
+        final AtomicBoolean flag = textureIdRefillQueued;
+        if (flag.compareAndSet(false, true)) {
+            try {
+                enqueue(() -> {
+                    try {
+                        refillTextureIdStashIfLow();
+                    } finally {
+                        flag.set(false);
+                    }
+                });
+            } catch (RuntimeException | Error e) {
+                flag.set(false);
+                throw e;
+            }
         }
     }
 
@@ -926,6 +959,7 @@ public final class BridgeSupport {
         bufferIdStashCount = new AtomicInteger();
         textureIdStash = new ConcurrentLinkedQueue<>();
         textureIdStashCount = new AtomicInteger();
+        textureIdRefillQueued = new AtomicBoolean();
         EXECUTION_STATE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         // 单个监听器失败不得阻止其他资源持有者清理旧上下文状态

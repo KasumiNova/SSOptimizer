@@ -141,6 +141,10 @@ public final class ParallelImagePreloadWorker implements Runnable {
                             metadataHit.sourceByteLength(),
                             metadataHit.metadata()));
                     access.imageResults().remove(path);
+                    if (LazyTextureManager.shouldPrefetchPreparedPayload(
+                            path, metadataHit.sourceByteLength(), metadataHit.metadata())) {
+                        TextureConversionCache.prefetchCompressedBytes(metadataHit.sourceHash());
+                    }
                     return;
                 }
             }

@@ -3,7 +3,6 @@ package ssoptimizer.standalone.host;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -226,7 +226,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         int len = raw.length();
         StringBuilder sb = new StringBuilder(len);
         sb.append(raw, 0, firstPercent);
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(16);
+        byte[] buf = new byte[16];
         int i = firstPercent;
         while (i < len) {
             char c = raw.charAt(i);
@@ -234,17 +234,20 @@ final class ArchiveClassPath extends URLStreamHandler {
                 int hi = hexDigit(raw.charAt(i + 1));
                 int lo = hexDigit(raw.charAt(i + 2));
                 if (hi >= 0 && lo >= 0) {
-                    bytes.reset();
+                    int n = 0;
                     while (i + 2 < len && raw.charAt(i) == '%') {
                         int h = hexDigit(raw.charAt(i + 1));
                         int l = hexDigit(raw.charAt(i + 2));
                         if (h < 0 || l < 0) {
                             break;
                         }
-                        bytes.write((h << 4) | l);
+                        if (n == buf.length) {
+                            buf = Arrays.copyOf(buf, buf.length << 1);
+                        }
+                        buf[n++] = (byte) ((h << 4) | l);
                         i += 3;
                     }
-                    sb.append(bytes.toString(StandardCharsets.UTF_8));
+                    sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
                     continue;
                 }
             }

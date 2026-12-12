@@ -99,6 +99,28 @@ public final class LazyTextureManager {
         return TextureResidencyPolicy.isEnabled() && !TextureResourceLoader.isOriginalLazyModeEnabled();
     }
 
+    /** 判定已命中元数据索引的纹理在启动期是否立即上传，供后台预加载线程决定是否提前预读磁盘压缩缓存。 */
+    public static boolean shouldPrefetchPreparedPayload(final String resourcePath,
+                                                        final long sourceByteLength,
+                                                        final TextureConversionCache.CachedTextureMetadata metadata) {
+        if (resourcePath == null || metadata == null || !isResidencyAvailable()) {
+            return false;
+        }
+        final String effectivePath = TextureResourceLoader.normalizeResourcePath(resourcePath);
+        final String path = effectivePath.isEmpty() ? resourcePath : effectivePath;
+        final long estimatedGpuBytes = TextureUploader.estimateTextureGpuBytes(
+                path,
+                metadata.imageWidth(),
+                metadata.imageHeight(),
+                metadata.textureWidth(),
+                metadata.textureHeight(),
+                TextureCompressionSupport.Format.NONE);
+        final int sourceBytes = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, sourceByteLength));
+        final boolean track = TextureResidencyPolicy.shouldTrackResidency(path, sourceBytes, estimatedGpuBytes);
+        final boolean defer = TextureResidencyPolicy.shouldDefer(path, sourceBytes, estimatedGpuBytes);
+        return !(track && defer);
+    }
+
     static boolean shouldDefer(final String resourcePath,
                                final int sourceBytes,
                                final long estimatedGpuBytes) {

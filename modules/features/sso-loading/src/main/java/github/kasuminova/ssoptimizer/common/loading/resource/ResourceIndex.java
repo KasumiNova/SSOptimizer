@@ -49,8 +49,13 @@ public final class ResourceIndex {
     private static final ThreadLocal<LookupPath> LAST_PATH = new ThreadLocal<>();
     private static volatile State state = new State();
 
+    private static final Set<String> CWD_EXCLUDED_TOP_DIRS = Set.of(
+            "mods", "saves", "screenshots", "ssoptimizer", "logs", "jre", "runtime", "native"
+    );
+
     private static final class State {
         final ConcurrentMap<String, RootSnapshot> roots = new ConcurrentHashMap<>();
+        final ConcurrentMap<String, RootSnapshot> cwdRoots = new ConcurrentHashMap<>();
         final AtomicLong prefetchedBytes = new AtomicLong();
         volatile boolean prefetchReleased;
         volatile RouteTable defaultRouteTable;
@@ -188,7 +193,74 @@ public final class ResourceIndex {
                 current.roots.putIfAbsent(root, result);
             }
         }
-        return result != null && result != RootSnapshot.UNINDEXED;
+        return result != null && result != RootSnapshot.UNINDEXED && result != RootSnapshot.MISSING_DIRECTORY;
+    }
+
+    public static boolean isCwdPathIndexable(final String relPath) {
+        if (relPath == null || relPath.isEmpty() || relPath.contains("..") || new File(relPath).isAbsolute()) {
+            return false;
+        }
+        final String top = ClasspathResourceIndex.topSegmentAnySeparator(relPath);
+        if (top.isEmpty() || ".".equals(top) || "..".equals(top)) {
+            return false;
+        }
+        return !CWD_EXCLUDED_TOP_DIRS.contains(top);
+    }
+
+    public static InputStream openCwd(final String cwd, final String relPath) throws IOException {
+        final LookupPath path = lookupPath(relPath);
+        final RootSnapshot snapshot = snapshotCwdRaw(state, cwd);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return null;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
+            final Entry direct = directEntry(new File(cwd), path.normalized);
+            if (direct == null || direct.directory()) {
+                return null;
+            }
+            return new BufferedInputStream(new FileInputStream(direct.file()));
+        }
+        return openFromSnapshot(snapshot, path);
+    }
+
+    public static boolean existsCwd(final String cwd, final String relPath) {
+        final LookupPath path = lookupPath(relPath);
+        final RootSnapshot snapshot = snapshotCwdRaw(state, cwd);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return false;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
+            return directEntry(new File(cwd), path.normalized) != null;
+        }
+        return snapshot.lookup(path) != null;
+    }
+
+    public static File fileCwd(final String cwd, final String relPath) {
+        final LookupPath path = lookupPath(relPath);
+        final RootSnapshot snapshot = snapshotCwdRaw(state, cwd);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return null;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
+            final Entry direct = directEntry(new File(cwd), path.normalized);
+            return direct == null ? null : direct.file();
+        }
+        final IndexedNode node = snapshot.lookup(path);
+        return node == null ? null : node.toFile(snapshot.rootDir);
+    }
+
+    public static long lastModifiedCwd(final String cwd, final String relPath) {
+        final LookupPath path = lookupPath(relPath);
+        final RootSnapshot snapshot = snapshotCwdRaw(state, cwd);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return 0L;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
+            final Entry direct = directEntry(new File(cwd), path.normalized);
+            return direct == null ? 0L : direct.lastModified();
+        }
+        final IndexedNode node = snapshot.lookup(path);
+        return node == null ? 0L : node.lastModified;
     }
 
     public static InputStream open(final File root, final String relPath) throws IOException {
@@ -198,8 +270,11 @@ public final class ResourceIndex {
     public static InputStream openDirectory(final String root, final String relPath) throws IOException {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root);
-        if (snapshot == null) {
+        final RootSnapshot snapshot = snapshotRaw(current, root);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return null;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
             final Entry direct = directEntry(new File(root), path.normalized);
             if (direct == null || direct.directory()) {
                 return null;
@@ -221,8 +296,11 @@ public final class ResourceIndex {
     public static File fileDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root);
-        if (snapshot == null) {
+        final RootSnapshot snapshot = snapshotRaw(current, root);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return null;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
             final Entry direct = directEntry(new File(root), path.normalized);
             return direct == null ? null : direct.file();
         }
@@ -233,8 +311,11 @@ public final class ResourceIndex {
     public static FileMetadata statDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root);
-        if (snapshot == null) {
+        final RootSnapshot snapshot = snapshotRaw(current, root);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return null;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
             final Entry direct = directEntry(new File(root), path.normalized);
             if (direct == null || direct.directory()) {
                 return null;
@@ -263,8 +344,11 @@ public final class ResourceIndex {
     public static long lastModifiedDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root);
-        if (snapshot == null) {
+        final RootSnapshot snapshot = snapshotRaw(current, root);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return 0L;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
             final Entry direct = directEntry(new File(root), path.normalized);
             return direct == null ? 0L : direct.lastModified();
         }
@@ -279,16 +363,22 @@ public final class ResourceIndex {
     public static boolean existsDirectory(final String root, final String relPath) {
         final State current = state;
         final LookupPath path = lookupPath(relPath);
-        final RootSnapshot snapshot = snapshot(current, root);
-        if (snapshot == null) {
+        final RootSnapshot snapshot = snapshotRaw(current, root);
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return false;
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
             return directEntry(new File(root), path.normalized) != null;
         }
         return snapshot.lookup(path) != null;
     }
 
     public static List<Entry> children(final File root, final String relDir) {
-        final RootSnapshot snapshot = snapshot(state, root.getPath());
-        if (snapshot == null) {
+        final RootSnapshot snapshot = snapshotRaw(state, root.getPath());
+        if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+            return List.of();
+        }
+        if (snapshot == RootSnapshot.UNINDEXED) {
             return directChildren(root, relDir);
         }
         return snapshot.children(normalize(relDir));
@@ -324,8 +414,11 @@ public final class ResourceIndex {
                 unindexedDirIndices.add(desc.specIndex());
                 continue;
             }
-            final RootSnapshot snapshot = snapshot(current, desc.path());
-            if (snapshot == null) {
+            final RootSnapshot snapshot = snapshotRaw(current, desc.path());
+            if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
+                continue;
+            }
+            if (snapshot == RootSnapshot.UNINDEXED) {
                 unindexedDirIndices.add(desc.specIndex());
                 continue;
             }
@@ -590,6 +683,11 @@ public final class ResourceIndex {
     }
 
     private static RootSnapshot snapshot(final State current, final String root) {
+        final RootSnapshot result = snapshotRaw(current, root);
+        return (result == RootSnapshot.UNINDEXED || result == RootSnapshot.MISSING_DIRECTORY) ? null : result;
+    }
+
+    private static RootSnapshot snapshotRaw(final State current, final String root) {
         RootSnapshot result = current.roots.get(root);
         if (result == null) {
             final File file = new File(root);
@@ -597,7 +695,9 @@ public final class ResourceIndex {
             result = current.roots.computeIfAbsent(normalized, key -> {
                 try {
                     final RootSnapshot snapshot = build(file);
-                    if (snapshot != RootSnapshot.UNINDEXED && !current.prefetchReleased) {
+                    if (snapshot != RootSnapshot.UNINDEXED
+                            && snapshot != RootSnapshot.MISSING_DIRECTORY
+                            && !current.prefetchReleased) {
                         schedulePrefetch(current, snapshot);
                     }
                     return snapshot;
@@ -610,13 +710,42 @@ public final class ResourceIndex {
                 current.roots.putIfAbsent(root, result);
             }
         }
-        return result == RootSnapshot.UNINDEXED ? null : result;
+        return result;
+    }
+
+    private static RootSnapshot snapshotCwdRaw(final State current, final String cwd) {
+        RootSnapshot result = current.cwdRoots.get(cwd);
+        if (result == null) {
+            final File file = new File(cwd);
+            final String normalized = normalizeRootKey(file);
+            final RootSnapshot existingFull = current.roots.get(normalized);
+            if (existingFull != null && existingFull != RootSnapshot.UNINDEXED) {
+                current.cwdRoots.putIfAbsent(cwd, existingFull);
+                return existingFull;
+            }
+            result = current.cwdRoots.computeIfAbsent(normalized, key -> {
+                try {
+                    return build(file, CWD_EXCLUDED_TOP_DIRS);
+                } catch (UncheckedIOException | SecurityException error) {
+                    LOGGER.error("无法索引工作目录 " + normalized, error);
+                    return RootSnapshot.UNINDEXED;
+                }
+            });
+            if (!normalized.equals(cwd)) {
+                current.cwdRoots.putIfAbsent(cwd, result);
+            }
+        }
+        return result;
     }
 
     private static RootSnapshot build(final File root) {
+        return build(root, Set.of());
+    }
+
+    private static RootSnapshot build(final File root, final Set<String> excludedTopDirs) {
         final Path rootPath = root.toPath();
         if (!Files.isDirectory(rootPath)) {
-            return RootSnapshot.UNINDEXED;
+            return RootSnapshot.MISSING_DIRECTORY;
         }
 
         final Map<String, IndexedNode> entries = new HashMap<>(256);
@@ -627,6 +756,12 @@ public final class ResourceIndex {
                 @Override
                 public FileVisitResult preVisitDirectory(final Path dir, final BasicFileAttributes attrs) {
                     if (!dir.equals(rootPath)) {
+                        if (!excludedTopDirs.isEmpty() && rootPath.equals(dir.getParent())) {
+                            final Path name = dir.getFileName();
+                            if (name != null && excludedTopDirs.contains(name.toString().toLowerCase(Locale.ROOT))) {
+                                return FileVisitResult.SKIP_SUBTREE;
+                            }
+                        }
                         recordNode(dir, attrs.lastModifiedTime().toMillis(), -1L);
                     }
                     return FileVisitResult.CONTINUE;
@@ -1471,6 +1606,7 @@ public final class ResourceIndex {
 
     private static final class RootSnapshot {
         private static final RootSnapshot UNINDEXED = new RootSnapshot(null, Map.of(), Map.of());
+        private static final RootSnapshot MISSING_DIRECTORY = new RootSnapshot(null, Map.of(), Map.of());
 
         private final File                           rootDir;
         private final String                         normalizedRootPrefix;

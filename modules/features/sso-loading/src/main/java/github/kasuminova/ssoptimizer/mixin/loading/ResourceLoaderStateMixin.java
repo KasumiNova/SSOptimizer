@@ -22,11 +22,31 @@ import java.util.concurrent.locks.ReentrantLock;
 @Mixin(targets = GameClassNames.RESOURCE_LOADER_STATE_DOTTED)
 public abstract class ResourceLoaderStateMixin {
     @Unique
+    private static final long SSOPTIMIZER$PROGRESS_RENDER_INTERVAL_NANOS = 33_333_333L;
+
+    @Unique
     private final ReentrantLock ssoptimizer$queueLock = new ReentrantLock();
+
+    @Unique
+    private long ssoptimizer$lastProgressRenderNanos;
 
     @Inject(method = "init", at = @At("HEAD"), remap = false)
     private void ssoptimizer$beginAsyncStartupSounds(final Map<?, ?> session, final CallbackInfo ci) {
+        ssoptimizer$lastProgressRenderNanos = 0L;
         StartupSoundLoadScheduler.beginStartupSession();
+    }
+
+    @Inject(method = "renderProgress(F)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$throttleProgressRender(final float progress, final CallbackInfo ci) {
+        final long now = System.nanoTime();
+        // 首帧与收尾帧必须绘制，中间按 30fps 节流，避免每加载单个资源就触发 Display.update 换帧阻塞。
+        if (ssoptimizer$lastProgressRenderNanos != 0L
+                && progress < 0.999f
+                && (now - ssoptimizer$lastProgressRenderNanos) < SSOPTIMIZER$PROGRESS_RENDER_INTERVAL_NANOS) {
+            ci.cancel();
+            return;
+        }
+        ssoptimizer$lastProgressRenderNanos = now;
     }
 
     @Inject(method = "queueResource", at = @At("HEAD"), cancellable = true, remap = false)
