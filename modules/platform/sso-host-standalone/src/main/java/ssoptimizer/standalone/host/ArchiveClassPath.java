@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -57,17 +58,23 @@ final class ArchiveClassPath extends URLStreamHandler {
 
     static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer) throws IOException {
-        var roots = new Roots(loader, game, originals, mod, normalizer);
+        mount(loader.getSources()::add, loader::addSilentURL, archives, game, originals, mod, normalizer);
+    }
+
+    static void mount(Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game,
+                      Map<Path, Path> originals, Predicate<URL> mod,
+                      BiFunction<String, byte[], byte[]> normalizer) throws IOException {
+        var roots = new Roots(addArchiveUrl, game, originals, mod, normalizer);
         for (Path path : archives) {
             URL url = path.toUri().toURL();
             roots.pending.addLast(url);
-            loader.getSources().add(url);
+            addPublicSource.accept(url);
         }
         roots.next();
     }
 
     private static final class Roots {
-        final LaunchClassLoader loader;
+        final Consumer<URL> addArchiveUrl;
         final Set<Path> game;
         final Map<Path, Path> originals;
         final Map<Path, URL> converted = new HashMap<>();
@@ -76,8 +83,8 @@ final class ArchiveClassPath extends URLStreamHandler {
         final ArrayDeque<URL> pending = new ArrayDeque<>();
         final Set<URL> mounted = new HashSet<>();
 
-        Roots(LaunchClassLoader loader, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod, BiFunction<String, byte[], byte[]> normalizer) throws IOException {
-            this.loader = loader;
+        Roots(Consumer<URL> addArchiveUrl, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod, BiFunction<String, byte[], byte[]> normalizer) throws IOException {
+            this.addArchiveUrl = addArchiveUrl;
             this.game = game;
             this.originals = originals;
             for (var entry : originals.entrySet()) {
@@ -101,7 +108,7 @@ final class ArchiveClassPath extends URLStreamHandler {
                     LOG.log(System.Logger.Level.WARNING, "跳过无效类路径 " + url, invalid);
                     continue;
                 }
-                loader.addSilentURL(URL.of(URI.create("jar:" + view.prefix), view));
+                addArchiveUrl.accept(URL.of(URI.create("jar:" + view.prefix), view));
                 return;
             }
         }

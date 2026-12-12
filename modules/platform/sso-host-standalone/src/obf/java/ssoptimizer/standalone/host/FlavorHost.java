@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 final class FlavorHost {
@@ -25,7 +26,7 @@ final class FlavorHost {
 
     private FlavorHost() {}
 
-    static void initialize(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
+    static void initialize(LaunchPlan plan, LaunchClassLoader loader, boolean mountModsOnLaunch) throws IOException {
         System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
         var normalizer = ObfClasses.entriesFor(plan.game);
@@ -42,7 +43,8 @@ final class FlavorHost {
             }
         });
         activeIsMod = isMod;
-        ArchiveClassPath.mount(loader, plan.archives, Set.copyOf(plan.game), Map.of(), isMod, normalizer::apply);
+        List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
+        ArchiveClassPath.mount(loader, initialArchives, Set.copyOf(plan.game), Map.of(), isMod, normalizer::apply);
         if (plan.payload == null) return;
         BiFunction<String, byte[], byte[]> normalizeMod = normalizer::apply;
         try {
@@ -56,10 +58,23 @@ final class FlavorHost {
         }
     }
 
-    static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader) throws IOException {
+    static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
+        if (plan.mods.isEmpty()) return;
+        ArchiveClassPath.mount(loader, plan.mods, Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+    }
+
+    static void mountSandboxMods(LaunchPlan plan, List<Path> resolved,
+                                 Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl) throws IOException {
+        if (resolved.isEmpty()) return;
+        ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+    }
+
+    static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader, boolean mountOnLaunch) throws IOException {
         Path real = source.toRealPath();
         plan.registerDynamicMod(real, real);
-        ArchiveClassPath.mount(loader, List.of(real), Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+        if (mountOnLaunch) {
+            ArchiveClassPath.mount(loader, List.of(real), Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+        }
         return real;
     }
 }

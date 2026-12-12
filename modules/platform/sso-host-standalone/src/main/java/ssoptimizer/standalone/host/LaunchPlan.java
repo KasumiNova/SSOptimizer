@@ -29,6 +29,7 @@ final class LaunchPlan {
     final List<Path> game;
     final List<Path> gameSources;
     final List<Path> libraries;
+    final List<Path> coreArchives;
     final List<Path> archives;
     final List<Path> mods;
     final List<Path> modSources;
@@ -92,6 +93,7 @@ final class LaunchPlan {
         declaredSources = Map.copyOf(aliases);
         order.addAll(game);
         order.addAll(libraries);
+        coreArchives = List.copyOf(order);
         order.addAll(mods);
         archives = List.copyOf(order);
     }

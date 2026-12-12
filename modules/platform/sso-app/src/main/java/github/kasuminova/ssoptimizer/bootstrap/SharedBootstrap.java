@@ -53,6 +53,18 @@ public final class SharedBootstrap {
         UrlClassDefinition.installClassNormalizer(allowedSource, normalizer);
     }
 
+    public static boolean isScriptSandboxEnabled() {
+        return SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_SANDBOX);
+    }
+
+    public static ClassLoader enterDefiningLoader(final ClassLoader loader) {
+        return RenderThreadRedirectTransformer.enterDefiningLoader(loader);
+    }
+
+    public static void exitDefiningLoader(final ClassLoader previous) {
+        RenderThreadRedirectTransformer.exitDefiningLoader(previous);
+    }
+
     public static synchronized void install(final BiConsumer<String, UnaryOperator<byte[]>> systemTransforms) {
         if (installed) {
             throw new IllegalStateException("SSOptimizer 已由其他宿主安装");

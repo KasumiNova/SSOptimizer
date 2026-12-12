@@ -14,8 +14,27 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
     private static final Logger LOGGER = Logger.getLogger(RenderThreadRedirectTransformer.class);
 
     private static final ThreadLocal<Boolean> IN_FLIGHT = new ThreadLocal<>();
+    private static final ThreadLocal<ClassLoader> DEFINING_LOADER = new ThreadLocal<>();
 
     public RenderThreadRedirectTransformer() {
+    }
+
+    public static ClassLoader enterDefiningLoader(final ClassLoader loader) {
+        final ClassLoader previous = DEFINING_LOADER.get();
+        if (loader != null) {
+            DEFINING_LOADER.set(loader);
+        } else {
+            DEFINING_LOADER.remove();
+        }
+        return previous;
+    }
+
+    public static void exitDefiningLoader(final ClassLoader previous) {
+        if (previous != null) {
+            DEFINING_LOADER.set(previous);
+        } else {
+            DEFINING_LOADER.remove();
+        }
     }
 
     @Override
@@ -37,7 +56,9 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
         IN_FLIGHT.set(Boolean.TRUE);
         try {
             final byte[] redirected = RenderThreadRedirector.redirect(className, basicClass);
-            return ClassDefinitionRedirector.rewrite(redirected, getClass().getClassLoader());
+            final ClassLoader activeLoader = DEFINING_LOADER.get();
+            final ClassLoader headerLoader = activeLoader != null ? activeLoader : getClass().getClassLoader();
+            return ClassDefinitionRedirector.rewrite(redirected, headerLoader);
         } catch (Throwable t) {
             LOGGER.error("[SSOptimizer] GL 重定向改写失败（该类保持原字节）: " + className, t);
             return basicClass;

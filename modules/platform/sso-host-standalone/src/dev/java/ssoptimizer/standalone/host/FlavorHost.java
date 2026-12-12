@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 final class FlavorHost {
     static final String NAMESPACE = "named";
@@ -19,18 +20,30 @@ final class FlavorHost {
 
     private FlavorHost() {}
 
-    static void initialize(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
+    static void initialize(LaunchPlan plan, LaunchClassLoader loader, boolean mountModsOnLaunch) throws IOException {
         System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
         NamedLoaderUrls.install(plan, loader);
         MOD_URLS.clear();
         for (Path path : plan.mods) MOD_URLS.add(path.toUri().toURL());
-        ArchiveClassPath.mount(loader, plan.archives, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
+        List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
+        ArchiveClassPath.mount(loader, initialArchives, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
         Path home = Path.of(System.getProperty("ssoptimizer.standalone.home"));
         ReflectionNames.initialize(home.resolve("mappings/game-full.tiny.gz"), plan.game, loader, plan.origins);
     }
 
-    static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader) throws IOException {
+    static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
+        if (plan.mods.isEmpty()) return;
+        ArchiveClassPath.mount(loader, plan.mods, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
+    }
+
+    static void mountSandboxMods(LaunchPlan plan, List<Path> resolved,
+                                 Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl) throws IOException {
+        if (resolved.isEmpty()) return;
+        ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
+    }
+
+    static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader, boolean mountOnLaunch) throws IOException {
         Path home = Path.of(System.getProperty("ssoptimizer.standalone.home"));
         Path cacheDir = plan.cacheDir != null ? plan.cacheDir : home.resolve("work/cache/dev");
         var hierarchy = new ArrayList<>(plan.libraries);
@@ -44,7 +57,9 @@ final class FlavorHost {
         plan.registerDynamicMod(source, mounted);
         NamedLoaderUrls.register(source.toRealPath(), mounted.toRealPath());
         MOD_URLS.add(mounted.toUri().toURL());
-        ArchiveClassPath.mount(loader, List.of(mounted), Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
+        if (mountOnLaunch) {
+            ArchiveClassPath.mount(loader, List.of(mounted), Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
+        }
         return mounted;
     }
 }

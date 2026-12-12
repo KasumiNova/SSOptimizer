@@ -13,12 +13,14 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 public final class StandaloneTweaker implements ITweaker {
@@ -55,11 +57,8 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.render.asm.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "mapping.");
             system.childDelegations.add("com.fs.");
-            for (String plugin : plan.plugins) {
-                if (!LaunchPlan.isSystem(plugin)) system.childDelegations.add(plugin);
-            }
             PreparedSources.install(plan, loader);
-            FlavorHost.initialize(plan, loader);
+            FlavorHost.initialize(plan, loader, false);
             if (optimizerEnabled) {
                 loader.registerTransformer(HYBRID);
                 loader.registerTransformer(GL);
@@ -68,14 +67,27 @@ public final class StandaloneTweaker implements ITweaker {
             MixinExtrasBootstrap.init();
             Mixins.addConfiguration("mixins.ssoptimizer.standalone.json");
             if (FlavorHost.NAMESPACE.equals("obf")) Mixins.addConfiguration("mixins.ssoptimizer.obf-save.json");
+            boolean scriptSandbox = true;
+            UnaryOperator<ClassLoader> enterDefiningLoader = null;
+            Consumer<ClassLoader> exitDefiningLoader = null;
             if (optimizerEnabled) {
                 for (String config : readMixinConfigs(loader)) {
                     Mixins.addConfiguration(config);
                 }
-                startPayload(loader);
+                Class<?> sharedBootstrap = startPayload(loader);
+                scriptSandbox = queryScriptSandbox(sharedBootstrap);
+                enterDefiningLoader = bindEnterDefiningLoader(sharedBootstrap);
+                exitDefiningLoader = bindExitDefiningLoader(sharedBootstrap);
             }
-            LogManager.getLogger(StandaloneTweaker.class).info("Standalone mounted {} archives, {} mod jars, payload={}",
-                    plan.archives.size(), plan.mods.size(), plan.payload);
+            if (!scriptSandbox) {
+                for (String plugin : plan.plugins) {
+                    if (!LaunchPlan.isSystem(plugin)) system.childDelegations.add(plugin);
+                }
+                FlavorHost.mountModsOnLaunch(plan, loader);
+            }
+            PreparedSources.configureSandbox(scriptSandbox, enterDefiningLoader, exitDefiningLoader);
+            LogManager.getLogger(StandaloneTweaker.class).info("Standalone mounted {} archives, {} mod jars, payload={}, scriptSandbox={}",
+                    plan.archives.size(), plan.mods.size(), plan.payload, scriptSandbox);
         } catch (IOException e) {
             throw new IllegalStateException("Cannot mount prepared Standalone archives", e);
         }
@@ -103,15 +115,70 @@ public final class StandaloneTweaker implements ITweaker {
         }
     }
 
-    private static void startPayload(LaunchClassLoader loader) {
+    private static Class<?> startPayload(LaunchClassLoader loader) {
         try {
             Class<?> entry = Class.forName(SHARED, false, loader);
             MethodHandles.publicLookup().findStatic(entry, "install", MethodType.methodType(void.class, BiConsumer.class))
                     .invokeExact((BiConsumer<String, UnaryOperator<byte[]>>) SystemTransforms::register);
+            return entry;
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("Cannot invoke shared Standalone bootstrap: " + SHARED, e);
+        }
+    }
+
+    private static boolean queryScriptSandbox(Class<?> sharedBootstrap) {
+        try {
+            return (boolean) MethodHandles.publicLookup()
+                    .findStatic(sharedBootstrap, "isScriptSandboxEnabled", MethodType.methodType(boolean.class))
+                    .invokeExact();
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException("Cannot read loading.scriptSandbox from " + SHARED, e);
+        }
+    }
+
+    private static UnaryOperator<ClassLoader> bindEnterDefiningLoader(Class<?> sharedBootstrap) {
+        try {
+            MethodHandle handle = MethodHandles.publicLookup().findStatic(
+                    sharedBootstrap,
+                    "enterDefiningLoader",
+                    MethodType.methodType(ClassLoader.class, ClassLoader.class)
+            );
+            return loader -> {
+                try {
+                    return (ClassLoader) handle.invokeExact(loader);
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable e) {
+                    throw new IllegalStateException("Failed to enter defining class loader context", e);
+                }
+            };
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot bind enterDefiningLoader on " + SHARED, e);
+        }
+    }
+
+    private static Consumer<ClassLoader> bindExitDefiningLoader(Class<?> sharedBootstrap) {
+        try {
+            MethodHandle handle = MethodHandles.publicLookup().findStatic(
+                    sharedBootstrap,
+                    "exitDefiningLoader",
+                    MethodType.methodType(void.class, ClassLoader.class)
+            );
+            return previous -> {
+                try {
+                    handle.invokeExact(previous);
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable e) {
+                    throw new IllegalStateException("Failed to exit defining class loader context", e);
+                }
+            };
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot bind exitDefiningLoader on " + SHARED, e);
         }
     }
 

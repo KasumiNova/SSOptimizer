@@ -269,6 +269,15 @@ public final class SsoConfigSchema {
             true
     ).asAdvanced();
 
+    public static final ConfigOption LOADING_SCRIPT_SANDBOX = ConfigOption.boolOption(
+            "loading.scriptSandbox",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "模组脚本安全沙盒",
+            "将模组 JAR 类纳入原版 ScriptClassLoader 的反射与文件访问安全检查，便于模组兼容原版游戏；关闭后模组类直接在宿主域加载。",
+            true
+    ).asAdvanced();
+
     public static final ConfigOption LOADING_PARALLEL_SOUND = ConfigOption.boolOption(
             "loading.parallelSound",
             ConfigCategory.LOADING,
@@ -486,6 +495,7 @@ public final class SsoConfigSchema {
             LOADING_TEX_CONVERSION_CACHE,
             LOADING_SCRIPT_CACHE,
             LOADING_DEFERRED_SCRIPT_LOADING,
+            LOADING_SCRIPT_SANDBOX,
             LOADING_PARALLEL_SOUND,
             LOADING_SPEC_PREFETCH_MB,
             FONT_TTF_ENABLE,
