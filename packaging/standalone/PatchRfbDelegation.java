@@ -2,6 +2,8 @@
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -26,10 +28,12 @@ import java.util.zip.ZipOutputStream;
 final class PatchRfbDelegation implements Opcodes {
     private static final String SYSTEM = "com/gtnewhorizons/retrofuturabootstrap/RfbSystemClassLoader";
     private static final String LAUNCH = "net/minecraft/launchwrapper/LaunchClassLoader";
-    private static final String LAUNCH_SUPER = "com/gtnewhorizons/retrofuturabootstrap/URLClassLoaderWithUtilities";
+    private static final String URL_LOADER_SUPER = "com/gtnewhorizons/retrofuturabootstrap/URLClassLoaderWithUtilities";
     private static final String CHILD = "com/gtnewhorizons/retrofuturabootstrap/api/ExtensibleClassLoader";
     private static final String FIND_CLASS = "(Ljava/lang/String;)Ljava/lang/Class;";
     private static final String GET_URLS = "()[Ljava/net/URL;";
+    private static final String GET_RESOURCE = "(Ljava/lang/String;)Ljava/net/URL;";
+    private static final String GET_RESOURCES = "(Ljava/lang/String;)Ljava/util/Enumeration;";
 
     public static void main(String[] args) throws IOException {
         Path input = Path.of(args[0]);
@@ -81,7 +85,7 @@ final class PatchRfbDelegation implements Opcodes {
         final boolean[] alreadyDefinesGetUrls = {false};
         reader.accept(new ClassVisitor(ASM9, writer) {
             @Override
-            public org.objectweb.asm.FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+            public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
                 if ("sources".equals(name) && "Ljava/util/List;".equals(descriptor)) {
                     hasSourcesField[0] = true;
                 }
@@ -104,7 +108,7 @@ final class PatchRfbDelegation implements Opcodes {
                 if (!alreadyDefinesGetUrls[0]) {
                     MethodVisitor mv = cv.visitMethod(ACC_PUBLIC, "getURLs", GET_URLS, null, null);
                     mv.visitCode();
-                    var fallback = new org.objectweb.asm.Label();
+                    var fallback = new Label();
                     mv.visitVarInsn(ALOAD, 0);
                     mv.visitFieldInsn(GETFIELD, LAUNCH, "sources", "Ljava/util/List;");
                     mv.visitVarInsn(ASTORE, 1);
@@ -118,7 +122,7 @@ final class PatchRfbDelegation implements Opcodes {
                     mv.visitInsn(ARETURN);
                     mv.visitLabel(fallback);
                     mv.visitVarInsn(ALOAD, 0);
-                    mv.visitMethodInsn(INVOKESPECIAL, LAUNCH_SUPER, "getURLs", GET_URLS, false);
+                    mv.visitMethodInsn(INVOKESPECIAL, URL_LOADER_SUPER, "getURLs", GET_URLS, false);
                     mv.visitInsn(ARETURN);
                     mv.visitMaxs(0, 0);
                     mv.visitEnd();
@@ -132,9 +136,25 @@ final class PatchRfbDelegation implements Opcodes {
     private static byte[] patch(byte[] original) {
         var reader = new ClassReader(original);
         var writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
+        final boolean[] hasChildLoaderField = {false};
+        final boolean[] alreadyDefinesGetResource = {false};
+        final boolean[] alreadyDefinesGetResources = {false};
         reader.accept(new ClassVisitor(ASM9, writer) {
             @Override
+            public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+                if ("childLoader".equals(name) && ("L" + CHILD + ";").equals(descriptor)) {
+                    hasChildLoaderField[0] = true;
+                }
+                return super.visitField(access, name, descriptor, signature, value);
+            }
+
+            @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                if ("getResource".equals(name) && GET_RESOURCE.equals(descriptor)) {
+                    alreadyDefinesGetResource[0] = true;
+                } else if ("getResources".equals(name) && GET_RESOURCES.equals(descriptor)) {
+                    alreadyDefinesGetResources[0] = true;
+                }
                 var next = super.visitMethod(access, name, descriptor, signature, exceptions);
                 if (!name.equals("findClass") || !descriptor.equals(FIND_CLASS)) return next;
                 return new MethodNode(ASM9, access, name, descriptor, signature, exceptions) {
@@ -145,8 +165,135 @@ final class PatchRfbDelegation implements Opcodes {
                     }
                 };
             }
+
+            @Override
+            public void visitEnd() {
+                if (!hasChildLoaderField[0]) {
+                    throw new IllegalStateException("RFB 1.0.12 的 RfbSystemClassLoader 缺少 childLoader 字段");
+                }
+                // 仅覆写 getResource / getResources 向 childLoader（LaunchClassLoader）回退，
+                // 保持 findResource 仅查找自身类路径，避免 findClass 的 findCodeSourceConnectionFor 误把游戏类定义到系统加载器。
+                if (!alreadyDefinesGetResource[0]) {
+                    emitSystemGetResource(cv);
+                }
+                if (!alreadyDefinesGetResources[0]) {
+                    emitSystemGetResources(cv);
+                }
+                super.visitEnd();
+            }
         }, 0);
         return writer.toByteArray();
+    }
+
+    private static void emitSystemGetResource(ClassVisitor cv) {
+        MethodVisitor mv = cv.visitMethod(ACC_PUBLIC, "getResource", GET_RESOURCE, null, null);
+        mv.visitCode();
+        var notFoundLocally = new Label();
+        var noChild = new Label();
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitVarInsn(ALOAD, 1);
+        mv.visitMethodInsn(INVOKESPECIAL, URL_LOADER_SUPER, "getResource", GET_RESOURCE, false);
+        mv.visitVarInsn(ASTORE, 2);
+        mv.visitVarInsn(ALOAD, 2);
+        mv.visitJumpInsn(IFNULL, notFoundLocally);
+        mv.visitVarInsn(ALOAD, 2);
+        mv.visitInsn(ARETURN);
+        mv.visitLabel(notFoundLocally);
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitFieldInsn(GETFIELD, SYSTEM, "childLoader", "L" + CHILD + ";");
+        mv.visitVarInsn(ASTORE, 3);
+        mv.visitVarInsn(ALOAD, 3);
+        mv.visitJumpInsn(IFNULL, noChild);
+        mv.visitVarInsn(ALOAD, 3);
+        mv.visitMethodInsn(INVOKEINTERFACE, CHILD, "asURLClassLoader", "()Ljava/net/URLClassLoader;", true);
+        mv.visitVarInsn(ALOAD, 1);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/net/URLClassLoader", "findResource", GET_RESOURCE, false);
+        mv.visitInsn(ARETURN);
+        mv.visitLabel(noChild);
+        mv.visitInsn(ACONST_NULL);
+        mv.visitInsn(ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitSystemGetResources(ClassVisitor cv) {
+        MethodVisitor mv = cv.visitMethod(ACC_PUBLIC, "getResources", GET_RESOURCES,
+                "(Ljava/lang/String;)Ljava/util/Enumeration<Ljava/net/URL;>;",
+                new String[]{"java/io/IOException"});
+        mv.visitCode();
+        var returnOwn = new Label();
+        var combine = new Label();
+        var ownLoop = new Label();
+        var childLoop = new Label();
+        var finish = new Label();
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitVarInsn(ALOAD, 1);
+        mv.visitMethodInsn(INVOKESPECIAL, URL_LOADER_SUPER, "getResources", GET_RESOURCES, false);
+        mv.visitVarInsn(ASTORE, 2);
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitFieldInsn(GETFIELD, SYSTEM, "childLoader", "L" + CHILD + ";");
+        mv.visitVarInsn(ASTORE, 3);
+        mv.visitVarInsn(ALOAD, 3);
+        mv.visitJumpInsn(IFNULL, returnOwn);
+        mv.visitVarInsn(ALOAD, 3);
+        mv.visitMethodInsn(INVOKEINTERFACE, CHILD, "asURLClassLoader", "()Ljava/net/URLClassLoader;", true);
+        mv.visitVarInsn(ALOAD, 1);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/net/URLClassLoader", "findResources", GET_RESOURCES, false);
+        mv.visitVarInsn(ASTORE, 4);
+        mv.visitVarInsn(ALOAD, 4);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Enumeration", "hasMoreElements", "()Z", true);
+        mv.visitJumpInsn(IFEQ, returnOwn);
+        mv.visitVarInsn(ALOAD, 2);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Enumeration", "hasMoreElements", "()Z", true);
+        mv.visitJumpInsn(IFNE, combine);
+        mv.visitVarInsn(ALOAD, 4);
+        mv.visitInsn(ARETURN);
+        // LaunchClassLoader 初始化时会复制系统加载器的初始 URL，合并时按 URL.toExternalForm() 保序去重。
+        mv.visitLabel(combine);
+        mv.visitTypeInsn(NEW, "java/util/LinkedHashMap");
+        mv.visitInsn(DUP);
+        mv.visitMethodInsn(INVOKESPECIAL, "java/util/LinkedHashMap", "<init>", "()V", false);
+        mv.visitVarInsn(ASTORE, 5);
+        mv.visitLabel(ownLoop);
+        mv.visitVarInsn(ALOAD, 2);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Enumeration", "hasMoreElements", "()Z", true);
+        mv.visitJumpInsn(IFEQ, childLoop);
+        mv.visitVarInsn(ALOAD, 2);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Enumeration", "nextElement", "()Ljava/lang/Object;", true);
+        mv.visitTypeInsn(CHECKCAST, "java/net/URL");
+        mv.visitVarInsn(ASTORE, 6);
+        mv.visitVarInsn(ALOAD, 5);
+        mv.visitVarInsn(ALOAD, 6);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/net/URL", "toExternalForm", "()Ljava/lang/String;", false);
+        mv.visitVarInsn(ALOAD, 6);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/LinkedHashMap", "putIfAbsent", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.visitInsn(POP);
+        mv.visitJumpInsn(GOTO, ownLoop);
+        mv.visitLabel(childLoop);
+        mv.visitVarInsn(ALOAD, 4);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Enumeration", "hasMoreElements", "()Z", true);
+        mv.visitJumpInsn(IFEQ, finish);
+        mv.visitVarInsn(ALOAD, 4);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Enumeration", "nextElement", "()Ljava/lang/Object;", true);
+        mv.visitTypeInsn(CHECKCAST, "java/net/URL");
+        mv.visitVarInsn(ASTORE, 6);
+        mv.visitVarInsn(ALOAD, 5);
+        mv.visitVarInsn(ALOAD, 6);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/net/URL", "toExternalForm", "()Ljava/lang/String;", false);
+        mv.visitVarInsn(ALOAD, 6);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/LinkedHashMap", "putIfAbsent", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.visitInsn(POP);
+        mv.visitJumpInsn(GOTO, childLoop);
+        mv.visitLabel(finish);
+        mv.visitVarInsn(ALOAD, 5);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/LinkedHashMap", "values", "()Ljava/util/Collection;", false);
+        mv.visitMethodInsn(INVOKESTATIC, "java/util/Collections", "enumeration", "(Ljava/util/Collection;)Ljava/util/Enumeration;", false);
+        mv.visitInsn(ARETURN);
+        mv.visitLabel(returnOwn);
+        mv.visitVarInsn(ALOAD, 2);
+        mv.visitInsn(ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
     }
 
     private static void patchFindClass(MethodNode method) {
