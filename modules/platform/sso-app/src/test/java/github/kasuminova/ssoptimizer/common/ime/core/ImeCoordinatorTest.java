@@ -13,12 +13,18 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ImeCoordinatorTest {
+    private static ImeCaretLocator.ViewportMetrics viewport(final int width,
+                                                            final int height,
+                                                            final float scale) {
+        return new ImeCaretLocator.ViewportMetrics(width, height, width / scale, height / scale, scale);
+    }
+
     @Test
     void selectsFocusedTextFieldAndComputesSpotFromPublicApi() {
         FakeTextField unfocused = new FakeTextField(false, 100f, 200f, 160f, 24f, "abc", 24f);
         FakeTextField focused = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
 
-        ImeCoordinator coordinator = new ImeCoordinator(new NoopImeBackend(), () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(new NoopImeBackend(), () -> viewport(1280, 824, 1.0f));
         coordinator.register(unfocused);
         coordinator.register(focused);
 
@@ -34,7 +40,7 @@ class ImeCoordinatorTest {
         FakeTextField focused = new FakeTextField(true, 10f, 20f, 200f, 24f, "", 0f);
         FakeImeBackend backend = new FakeImeBackend(List.of("中", "文"));
 
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
         coordinator.register(focused);
         coordinator.pollAndApplyCommittedText();
 
@@ -46,7 +52,7 @@ class ImeCoordinatorTest {
         FakeTextField focused = new FakeTextField(true, 10f, 20f, 200f, 24f, "", 0f);
         FakeImeBackend backend = new FakeImeBackend(List.of("中", "文"));
 
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
         coordinator.onFocusGained(focused);
         focused.setFocused(false);
 
@@ -60,7 +66,7 @@ class ImeCoordinatorTest {
         FakeTextField focused = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
         FakeImeBackend backend = new FakeImeBackend(List.of());
 
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
         coordinator.register(focused);
 
         assertEquals(1, backend.focusInCount);
@@ -76,7 +82,7 @@ class ImeCoordinatorTest {
         FakeTextField focused = new FakeTextField(true, 10f, 20f, 200f, 24f, "abc", 0f);
         FakeImeBackend backend = new FakeImeBackend(List.of("\b", "中"));
 
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
         coordinator.register(focused);
         coordinator.pollAndApplyCommittedText();
 
@@ -88,7 +94,7 @@ class ImeCoordinatorTest {
         FakeTextField focused = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
         FakeImeBackend backend = new FakeImeBackend(List.of());
 
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
         coordinator.onFocusGained(focused);
 
         assertEquals(1, backend.focusInCount);
@@ -105,7 +111,7 @@ class ImeCoordinatorTest {
     @Test
     void windowFocusGainDoesNotActivateImeWithoutFocusedTextField() {
         FakeImeBackend backend = new FakeImeBackend(List.of());
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
 
         coordinator.onWindowFocusChanged(false);
         coordinator.onWindowFocusChanged(true);
@@ -119,7 +125,7 @@ class ImeCoordinatorTest {
     void windowFocusGainReactivatesImeOnlyWhenTextFieldRemainsFocused() {
         FakeTextField focused = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
         FakeImeBackend backend = new FakeImeBackend(List.of());
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
 
         coordinator.onFocusGained(focused);
         coordinator.onWindowFocusChanged(false);
@@ -136,7 +142,7 @@ class ImeCoordinatorTest {
         FakeTextField first = new FakeTextField(true, 100f, 200f, 160f, 24f, "a", 12f);
         FakeTextField second = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
         FakeImeBackend backend = new FakeImeBackend(List.of());
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> 1.0d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
 
         coordinator.onFocusGained(first);
         coordinator.register(second);
@@ -152,9 +158,11 @@ class ImeCoordinatorTest {
     }
 
     @Test
-    void scalesCaretSpotByWindowScale() {
+    void scalesCaretSpotByViewportRatio() {
         FakeTextField focused = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
-        ImeCoordinator coordinator = new ImeCoordinator(new NoopImeBackend(), () -> 1.5d, () -> 824);
+        ImeCoordinator coordinator = new ImeCoordinator(
+                new NoopImeBackend(),
+                () -> new ImeCaretLocator.ViewportMetrics(1920, 824, 1280f, 824f / 1.5f, 1.5f));
         coordinator.register(focused);
 
         ImeCaretRect rect = coordinator.computeCurrentCaretRect();
@@ -171,7 +179,7 @@ class ImeCoordinatorTest {
                 300f, 100f, 220f, 24f,
                 "中文", 36f,
                 312f, 108f, 180f, 18f);
-        ImeCoordinator coordinator = new ImeCoordinator(new NoopImeBackend(), () -> 1.0d, () -> 900);
+        ImeCoordinator coordinator = new ImeCoordinator(new NoopImeBackend(), () -> viewport(1280, 900, 1.0f));
         coordinator.register(focused);
 
         ImeCaretRect rect = coordinator.computeCurrentCaretRect();
@@ -182,10 +190,68 @@ class ImeCoordinatorTest {
         assertEquals(18, rect.height());
     }
 
+    @Test
+    void ignoresUninitializedLayoutAndFallsBackWhenLabelLayoutIsEmpty() {
+        FakeTextField uninitialized = new FakeTextField(true, 0f, 0f, 0f, 0f, "", 0f);
+        FakeImeBackend backend = new FakeImeBackend(List.of());
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(2560, 1440, 1.0f));
+
+        coordinator.onFocusGained(uninitialized);
+        assertNull(coordinator.computeCurrentCaretRect());
+        assertEquals(0, backend.spotUpdateCount);
+
+        FakeTextField fieldWithEmptyLabel = new FakeTextField(true,
+                600f, 500f, 240f, 24f,
+                "abc", 30f,
+                0f, 0f, 0f, 0f);
+        coordinator.onFocusGained(fieldWithEmptyLabel);
+
+        assertEquals(new ImeCaretRect(630, 916, 24), backend.lastSpot);
+        assertEquals(1, backend.spotUpdateCount);
+    }
+
+    @Test
+    void clampsCaretSpotIntoWindowClientArea() {
+        FakeTextField overflowField = new FakeTextField(true, 2500f, 1430f, 200f, 24f, "overflow", 120f);
+        ImeCoordinator coordinator = new ImeCoordinator(new NoopImeBackend(), () -> viewport(2560, 1440, 1.0f));
+        coordinator.register(overflowField);
+
+        ImeCaretRect rect = coordinator.computeCurrentCaretRect();
+        assertEquals(new ImeCaretRect(2559, 0, 24), rect);
+    }
+
+    @Test
+    void syncCaretSpotDeduplicatesUnchangedRectAndUpdatesAfterLayoutOrTextChanges() {
+        FakeTextField focused = new FakeTextField(true, 0f, 0f, 0f, 0f, "", 0f);
+        FakeImeBackend backend = new FakeImeBackend(List.of("测试"));
+        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1920, 1080, 1.0f));
+
+        coordinator.onFocusGained(focused);
+        assertEquals(0, backend.spotUpdateCount);
+
+        focused.moveTo(400f, 300f, 200f, 24f);
+        coordinator.syncCaretSpot();
+        assertEquals(1, backend.spotUpdateCount);
+        assertEquals(new ImeCaretRect(400, 756, 24), backend.lastSpot);
+
+        coordinator.syncCaretSpot();
+        assertEquals(1, backend.spotUpdateCount);
+
+        focused.setTextWidth(48f);
+        coordinator.pollAndApplyCommittedText();
+        assertEquals(2, backend.spotUpdateCount);
+        assertEquals(new ImeCaretRect(448, 756, 24), backend.lastSpot);
+
+        coordinator.onWindowFocusChanged(false);
+        coordinator.onWindowFocusChanged(true);
+        assertEquals(3, backend.spotUpdateCount);
+    }
+
     private static final class FakeImeBackend implements ImeBackend {
         private final java.util.ArrayDeque<String> commits = new java.util.ArrayDeque<>();
         private       int                          focusInCount;
         private       int                          focusOutCount;
+        private       int                          spotUpdateCount;
         private       ImeCaretRect                 lastSpot;
 
         private FakeImeBackend(List<String> commits) {
@@ -217,6 +283,7 @@ class ImeCoordinatorTest {
 
         @Override
         public void updateSpot(ImeCaretRect rect) {
+            spotUpdateCount++;
             lastSpot = rect;
         }
 
@@ -314,6 +381,15 @@ class ImeCoordinatorTest {
 
         private void setFocused(boolean focused) {
             this.focused = focused;
+        }
+
+        private void moveTo(float x, float y, float width, float height) {
+            this.position.update(x, y, width, height);
+            this.label.position.update(x, y, width, height);
+        }
+
+        private void setTextWidth(float width) {
+            this.label.width = width;
         }
 
         @Override
@@ -448,13 +524,20 @@ class ImeCoordinatorTest {
     }
 
     private static final class FakePosition implements PositionAPI {
-        private final float   x;
-        private final float   y;
-        private final float   width;
-        private final float   height;
-        private       boolean suspendRecompute;
+        private float   x;
+        private float   y;
+        private float   width;
+        private float   height;
+        private boolean suspendRecompute;
 
         private FakePosition(float x, float y, float width, float height) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+        }
+
+        private void update(float x, float y, float width, float height) {
             this.x = x;
             this.y = y;
             this.width = width;
@@ -633,7 +716,7 @@ class ImeCoordinatorTest {
     }
 
     private static final class FakeLabel implements LabelAPI {
-        private final float        width;
+        private       float        width;
         private final FakePosition position;
         private       String       text;
 

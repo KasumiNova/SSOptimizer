@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -51,7 +52,8 @@ public final class ClassDefinitionRedirector {
     private static final String BUFFER_DEFINITION = "(Ljava/lang/String;Ljava/nio/ByteBuffer;Ljava/security/ProtectionDomain;)Ljava/lang/Class;";
     private static final String SOURCE_DEFINITION = "(Ljava/lang/String;[BIILjava/security/CodeSource;)Ljava/lang/Class;";
     private static final String SOURCE_BUFFER_DEFINITION = "(Ljava/lang/String;Ljava/nio/ByteBuffer;Ljava/security/CodeSource;)Ljava/lang/Class;";
-    private static final String BRIDGE_PREFIX = "github/kasuminova/ssoptimizer/bridge/opengl/";
+    private static final String BRIDGE_PREFIX = "github/kasuminova/ssoptimizer/bridge/";
+    private static final String ASM_RENDER_PREFIX = "github/kasuminova/ssoptimizer/asm/render/";
     private static final Type OWNER = Type.getType(ClassDefinitionRedirector.class);
     private static final Type BYTE_SLICE = Type.getType(ByteSlice.class);
     private static final Type CLASS_LOADER = Type.getType(ClassLoader.class);
@@ -65,14 +67,22 @@ public final class ClassDefinitionRedirector {
     private ClassDefinitionRedirector() { }
 
     public static byte[] rewrite(final byte[] bytes, final ClassLoader launchLoader) throws IOException {
+        final RewriteOutcome outcome = rewriteBytes(bytes, launchLoader);
+        if (outcome.injectedLookup()) {
+            recordGeneratedLookup(launchLoader, outcome.internalName());
+        }
+        return outcome.bytes();
+    }
+
+    private static RewriteOutcome rewriteBytes(final byte[] bytes, final ClassLoader launchLoader) throws IOException {
         final ClassReader reader = new ClassReader(bytes);
         final Hierarchy hierarchy = loaderAncestors(reader.getSuperName(), launchLoader);
         final Set<String> ancestors = hierarchy.names();
-        if (!ancestors.contains(LOADER)) return bytes;
+        if (!ancestors.contains(LOADER)) return new RewriteOutcome(bytes, false, null);
 
         final boolean mayInheritLookup = ancestors.contains(URL_LOADER) && !hierarchy.customLookup();
         final boolean explicitDefinitions = references(bytes, DEFINE_CLASS) || references(bytes, FIND_CLASS);
-        if (!mayInheritLookup && !explicitDefinitions) return bytes;
+        if (!mayInheritLookup && !explicitDefinitions) return new RewriteOutcome(bytes, false, null);
 
         final ClassNode node = new ClassNode(Opcodes.ASM9);
         reader.accept(node, 0);
@@ -109,7 +119,7 @@ public final class ClassDefinitionRedirector {
                         helper.getName(), helper.getDescriptor(), false));
             }
         }
-        if (!injectLookup && helpers.isEmpty()) return bytes;
+        if (!injectLookup && helpers.isEmpty()) return new RewriteOutcome(bytes, false, null);
 
         final ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         node.accept(writer);
@@ -127,13 +137,13 @@ public final class ClassDefinitionRedirector {
             }
             appendLookupOverride(writer, node.name, node.superName);
         }
-        final byte[] rewritten = writer.toByteArray();
-        if (injectLookup) {
-            synchronized (GENERATED_LOOKUPS) {
-                GENERATED_LOOKUPS.computeIfAbsent(launchLoader, ignored -> new HashSet<>()).add(node.name.replace('/', '.'));
-            }
+        return new RewriteOutcome(writer.toByteArray(), injectLookup, node.name);
+    }
+
+    private static void recordGeneratedLookup(final ClassLoader loader, final String internalName) {
+        synchronized (GENERATED_LOOKUPS) {
+            GENERATED_LOOKUPS.computeIfAbsent(loader, ignored -> new HashSet<>()).add(internalName.replace('/', '.'));
         }
-        return rewritten;
     }
 
     static boolean generatedLookup(final Class<?> owner) {
@@ -380,36 +390,61 @@ public final class ClassDefinitionRedirector {
         if (RESOLVING_BRIDGES.get() != null) return bytes;
         RESOLVING_BRIDGES.set(Boolean.TRUE);
         try {
-            final byte[] rewritten = RenderThreadRedirector.redirect(name, bytes);
-            if (rewritten == bytes) return bytes;
-            final Set<String> dependencies = new HashSet<>();
-            new ClassReader(rewritten).accept(new ClassRemapper(new ClassWriter(0), new Remapper() {
-                @Override
-                public String map(final String type) {
-                    if (type.startsWith(BRIDGE_PREFIX)) dependencies.add(type.replace('/', '.'));
-                    return type;
-                }
-            }), 0);
-            final ClassLoader bridgeLoader = ClassDefinitionRedirector.class.getClassLoader();
-            for (String dependency : dependencies) {
-                final Class<?> bridge = Class.forName(dependency, false, bridgeLoader);
-                if (Class.forName(dependency, false, loader) != bridge
-                        || !Modifier.isPublic(bridge.getModifiers())
-                        || !bridge.getModule().isExported(bridge.getPackageName(), loader.getUnnamedModule())) {
-                    LOGGER.debug("GL 重定向保留原字节：定义域无法访问 " + dependency);
-                    return bytes;
+            byte[] current = bytes;
+            final byte[] glRewritten = RenderThreadRedirector.redirect(name, current);
+            if (glRewritten != current && dependenciesAccessible(loader, glRewritten, BRIDGE_PREFIX)) {
+                current = glRewritten;
+            }
+            if (RenderThreadMode.isEnabled() || UrlClassDefinition.hasClassNormalizer()) {
+                final RewriteOutcome nested = rewriteBytes(current, loader);
+                if (nested.bytes() != current && dependenciesAccessible(loader, nested.bytes(), ASM_RENDER_PREFIX)) {
+                    if (nested.injectedLookup()) {
+                        recordGeneratedLookup(loader, nested.internalName());
+                    }
+                    current = nested.bytes();
                 }
             }
-            return rewritten;
-        } catch (ClassNotFoundException | LinkageError | RuntimeException ex) {
-            LOGGER.debug("GL 重定向保留原字节：" + name, ex);
+            return current;
+        } catch (IOException | LinkageError | RuntimeException ex) {
+            LOGGER.debug("类定义重定向保留原字节：" + name, ex);
             return bytes;
         } finally {
             RESOLVING_BRIDGES.remove();
         }
     }
 
+    private static boolean dependenciesAccessible(final ClassLoader loader,
+                                                  final byte[] bytecode,
+                                                  final String requiredPrefix) {
+        try {
+            final Set<String> dependencies = new HashSet<>();
+            new ClassReader(bytecode).accept(new ClassRemapper(new ClassWriter(0), new Remapper() {
+                @Override
+                public String map(final String type) {
+                    if (type.startsWith(requiredPrefix)) dependencies.add(type.replace('/', '.'));
+                    return type;
+                }
+            }), 0);
+            final ClassLoader hostLoader = ClassDefinitionRedirector.class.getClassLoader();
+            for (String dependency : dependencies) {
+                final Class<?> hostType = Class.forName(dependency, false, hostLoader);
+                if (Class.forName(dependency, false, loader) != hostType
+                        || !Modifier.isPublic(hostType.getModifiers())
+                        || !hostType.getModule().isExported(hostType.getPackageName(), loader.getUnnamedModule())) {
+                    LOGGER.debug("类定义重定向保留原字节：定义域无法访问 " + dependency);
+                    return false;
+                }
+            }
+            return true;
+        } catch (ClassNotFoundException | LinkageError | RuntimeException ex) {
+            LOGGER.debug("类定义重定向保留原字节：依赖解析失败 (" + requiredPrefix + ")", ex);
+            return false;
+        }
+    }
+
     public record ByteSlice(byte[] bytes, int offset, int length) { }
+
+    private record RewriteOutcome(byte[] bytes, boolean injectedLookup, String internalName) { }
 
     private record Hierarchy(Set<String> names, boolean customLookup) { }
 

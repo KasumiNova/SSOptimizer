@@ -57,6 +57,10 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.render.asm.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "mapping.");
             system.childDelegations.add("com.fs.");
+            if (optimizerEnabled) {
+                system.childDelegations.add(LaunchPlan.PAYLOAD_PACKAGE + "bridge.");
+                system.childDelegations.add(LaunchPlan.PAYLOAD_PACKAGE + "asm.render.");
+            }
             PreparedSources.install(plan, loader);
             FlavorHost.initialize(plan, loader, false);
             if (optimizerEnabled) {

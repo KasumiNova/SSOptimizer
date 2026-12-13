@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
-/** 解析字体图集与输入法定位使用的有效屏幕缩放值。 */
+/** 解析字体图集光栅化使用的有效屏幕缩放值。 */
 public final class EffectiveScreenScale {
     static final         String JAVA2D_UI_SCALE_PROPERTY  = "sun.java2d.uiScale";
     static final         String MODS_DIR_PROPERTY         = "com.fs.starfarer.settings.paths.mods";

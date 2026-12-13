@@ -1,18 +1,12 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
-import github.kasuminova.ssoptimizer.common.ime.windows.WindowsDisplayImeHooks;
 import com.fs.starfarer.api.ui.TextFieldAPI;
-import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
-import org.lwjgl.opengl.Display;
+import github.kasuminova.ssoptimizer.common.ime.windows.WindowsDisplayImeHooks;
 
-import java.util.function.DoubleSupplier;
-import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 public final class ImeCoordinator {
-    private static final ImeCoordinator INSTANCE = new ImeCoordinator(
-            ImeBackends.createDefault(),
-            EffectiveScreenScale::current,
-            () -> Display.getHeight());
+    private static final ImeCoordinator INSTANCE = new ImeCoordinator(ImeBackends.createDefault());
 
     private final ImeBackendSession session;
     private final ImeFocusTracker   focusTracker;
@@ -20,14 +14,13 @@ public final class ImeCoordinator {
     private final ImeTextCommitter  textCommitter;
 
     public ImeCoordinator(final ImeBackend backend) {
-        this(backend, EffectiveScreenScale::current, () -> Display.getHeight());
+        this(backend, null);
     }
 
     ImeCoordinator(final ImeBackend backend,
-                   final DoubleSupplier windowScaleSupplier,
-                   final IntSupplier windowHeightSupplier) {
+                   final Supplier<ImeCaretLocator.ViewportMetrics> viewportSupplier) {
         session = new ImeBackendSession(backend);
-        caretLocator = new ImeCaretLocator(windowScaleSupplier, windowHeightSupplier);
+        caretLocator = new ImeCaretLocator(viewportSupplier);
         focusTracker = new ImeFocusTracker(this::onImplicitFocus);
         textCommitter = new ImeTextCommitter(session);
     }
@@ -52,9 +45,7 @@ public final class ImeCoordinator {
         }
         focusTracker.onFocusGained(textField);
         WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
-        session.focusIn();
-        final ImeCaretRect rect = caretLocator.locate(textField);
-        session.updateSpot(rect);
+        session.focusIn(caretLocator.locate(textField));
         ImeDiagnostics.logTextFieldFocus("focused", textField, focusTracker.registeredFieldCount());
     }
 
@@ -70,24 +61,21 @@ public final class ImeCoordinator {
             return;
         }
 
-        session.updateSpot(computeCurrentCaretRect());
+        session.updateSpot(computeCurrentCaretRect(), true);
     }
 
     public void onWindowFocusChanged(final boolean focused) {
-        session.setWindowFocused(focused);
         if (!focused) {
-            session.focusOut();
+            session.onWindowFocusLost();
             return;
         }
 
         final TextFieldAPI currentFocusedField = focusTracker.currentFocusedField();
-        if (currentFocusedField == null) {
-            return;
+        if (currentFocusedField != null) {
+            WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
         }
-
-        WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
-        session.focusIn();
-        session.updateSpot(computeCurrentCaretRect());
+        session.onWindowFocusGained(currentFocusedField != null,
+                currentFocusedField != null ? caretLocator.locate(currentFocusedField) : null);
     }
 
     public boolean shouldCaptureImeInput() {
@@ -99,17 +87,25 @@ public final class ImeCoordinator {
         return caretLocator.locate(focusTracker.currentFocusedField());
     }
 
+    public void syncCaretSpot() {
+        if (!shouldCaptureImeInput()) {
+            return;
+        }
+        session.updateSpot(computeCurrentCaretRect());
+    }
+
     public void pollAndApplyCommittedText() {
         focusTracker.cleanupStaleReferences();
         final TextFieldAPI focused = focusTracker.currentFocusedField();
-        textCommitter.pollAndApplyCommittedText(focused, focusTracker.registeredFieldCount());
+        if (textCommitter.pollAndApplyCommittedText(focused, focusTracker.registeredFieldCount()) && focused != null) {
+            session.updateSpot(caretLocator.locate(focused));
+        }
     }
 
     private void onImplicitFocus(final TextFieldAPI textField) {
         if (session.isWindowFocused()) {
             WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
-            session.focusIn();
-            session.updateSpot(caretLocator.locate(textField));
+            session.focusIn(caretLocator.locate(textField));
         }
         ImeDiagnostics.logTextFieldFocus("focused-implicit", textField, focusTracker.registeredFieldCount());
     }

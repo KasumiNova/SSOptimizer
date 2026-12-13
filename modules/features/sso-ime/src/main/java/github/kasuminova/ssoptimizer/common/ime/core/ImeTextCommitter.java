@@ -9,28 +9,33 @@ final class ImeTextCommitter {
         this.session = session;
     }
 
-    void pollAndApplyCommittedText(final TextFieldAPI focused,
-                                   final int registeredFieldCount) {
+    boolean pollAndApplyCommittedText(final TextFieldAPI focused,
+                                      final int registeredFieldCount) {
         if (focused == null) {
             ImeDiagnostics.logFocuslessComposition(
                     registeredFieldCount,
                     session.backend().isComposing(),
                     session.backend().currentPreeditText());
-            return;
+            return false;
         }
 
+        boolean applied = false;
         String committed;
         while ((committed = session.backend().pollCommittedText()) != null) {
             ImeDiagnostics.logCommittedText(committed);
-            appendCommittedText(focused, committed);
+            if (appendCommittedText(focused, committed)) {
+                applied = true;
+            }
         }
+        return applied;
     }
 
-    private void appendCommittedText(final TextFieldAPI focused,
-                                     final String committed) {
+    private boolean appendCommittedText(final TextFieldAPI focused,
+                                        final String committed) {
         if (committed.isEmpty()) {
-            return;
+            return false;
         }
+        boolean applied = false;
         for (int i = 0; i < committed.length(); i++) {
             final char ch = committed.charAt(i);
             if (Character.isISOControl(ch)) {
@@ -40,6 +45,8 @@ final class ImeTextCommitter {
                 final String existing = focused.getText() != null ? focused.getText() : "";
                 focused.setText(existing + ch);
             }
+            applied = true;
         }
+        return applied;
     }
 }

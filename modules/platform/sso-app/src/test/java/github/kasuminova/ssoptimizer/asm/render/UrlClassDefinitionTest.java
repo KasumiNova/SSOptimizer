@@ -28,6 +28,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -218,6 +219,109 @@ class UrlClassDefinitionTest {
             jar.write(writer.toByteArray());
         }
         return archive.toUri().toURL();
+    }
+
+    @Test
+    void nestedCustomClassLoaderDefinedByUrlLoaderStillRedirectsOpenGl() throws Throwable {
+        final String nestedLoaderName = "fixture.NestedExplicitLoader";
+        final byte[] payloadBytes = drawPayloadBytes();
+        final URL nestedArchive = nestedExplicitLoaderArchive(nestedLoaderName);
+        final ClassLoader host = getClass().getClassLoader();
+        final var types = new ByteDefinition(host);
+
+        try (var outer = types.create(DefaultLoader.class, nestedArchive, host)) {
+            final Class<?> nestedType = outer.loadClass(nestedLoaderName);
+            assertSame(outer, nestedType.getClassLoader());
+            final var ctor = MethodHandles.publicLookup().findConstructor(
+                    nestedType, MethodType.methodType(void.class, URL[].class, ClassLoader.class));
+            try (var nested = (URLClassLoader) ctor.invoke(new URL[0], host)) {
+                final var define = MethodHandles.publicLookup().findVirtual(
+                        nestedType, "defineFromBytes", MethodType.methodType(Class.class, String.class, byte[].class));
+                final Class<?> definition = (Class<?>) define.invoke(nested, PAYLOAD.replace('/', '.'), payloadBytes);
+                assertSame(nested, definition.getClassLoader());
+                assertEquals(BRIDGE_SYNC, readOpenGlType(definition).getName());
+            }
+        }
+    }
+
+    @Test
+    void nestedCustomClassLoaderWithoutAsmRenderAccessKeepsOriginalBytes() throws Throwable {
+        final String nestedLoaderName = "fixture.IsolatedNestedLoader";
+        final byte[] payloadBytes = drawPayloadBytes();
+        final URL nestedArchive = nestedExplicitLoaderArchive(nestedLoaderName);
+        final URL lwjgl = org.lwjgl.opengl.GLSync.class.getProtectionDomain().getCodeSource().getLocation();
+
+        try (var isolatedParent = new URLClassLoader(new URL[]{lwjgl}, null);
+             var outer = loadTransformedLoader(nestedArchive, isolatedParent, false)) {
+            final Class<?> nestedType = outer.loadClass(nestedLoaderName);
+            assertSame(outer, nestedType.getClassLoader());
+            assertFalse(ClassDefinitionRedirector.generatedLookup(nestedType));
+            final var ctor = MethodHandles.publicLookup().findConstructor(
+                    nestedType, MethodType.methodType(void.class, URL[].class, ClassLoader.class));
+            try (var nested = (URLClassLoader) ctor.invoke(new URL[0], isolatedParent)) {
+                final var define = MethodHandles.publicLookup().findVirtual(
+                        nestedType, "defineFromBytes", MethodType.methodType(Class.class, String.class, byte[].class));
+                final Class<?> definition = (Class<?>) define.invoke(nested, PAYLOAD.replace('/', '.'), payloadBytes);
+                assertSame(nested, definition.getClassLoader());
+                assertSame(isolatedParent.loadClass(LWJGL_SYNC), readOpenGlType(definition));
+            }
+        }
+    }
+
+    private URL nestedExplicitLoaderArchive(final String binaryName) throws Exception {
+        final String internalName = binaryName.replace('.', '/');
+        final ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/net/URLClassLoader", null);
+
+        final GeneratorAdapter ctor = new GeneratorAdapter(Opcodes.ACC_PUBLIC,
+                new Method("<init>", "([Ljava/net/URL;Ljava/lang/ClassLoader;)V"), null, null, writer);
+        ctor.loadThis();
+        ctor.loadArg(0);
+        ctor.loadArg(1);
+        ctor.invokeConstructor(Type.getType(URLClassLoader.class),
+                new Method("<init>", "([Ljava/net/URL;Ljava/lang/ClassLoader;)V"));
+        ctor.returnValue();
+        ctor.endMethod();
+
+        final GeneratorAdapter define = new GeneratorAdapter(Opcodes.ACC_PUBLIC,
+                new Method("defineFromBytes", "(Ljava/lang/String;[B)Ljava/lang/Class;"), null, null, writer);
+        define.loadThis();
+        define.loadArg(0);
+        define.loadArg(1);
+        define.push(0);
+        define.loadArg(1);
+        define.arrayLength();
+        define.visitMethodInsn(Opcodes.INVOKEVIRTUAL, internalName, "defineClass",
+                "(Ljava/lang/String;[BII)Ljava/lang/Class;", false);
+        define.returnValue();
+        define.endMethod();
+
+        writer.visitEnd();
+        final Path archive = directory.resolve(binaryName + ".jar");
+        try (var jar = new JarOutputStream(Files.newOutputStream(archive))) {
+            jar.putNextEntry(new JarEntry(internalName + ".class"));
+            jar.write(writer.toByteArray());
+        }
+        return archive.toUri().toURL();
+    }
+
+    private byte[] drawPayloadBytes() {
+        final ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, PAYLOAD, null, "java/lang/Object",
+                new String[]{Type.getInternalName(Supplier.class)});
+        final GeneratorAdapter ctor = constructor(writer);
+        ctor.loadThis();
+        ctor.invokeConstructor(Type.getType(Object.class), new Method("<init>", "()V"));
+        ctor.returnValue();
+        ctor.endMethod();
+
+        final GeneratorAdapter get = new GeneratorAdapter(Opcodes.ACC_PUBLIC,
+                new Method("get", "()Ljava/lang/Object;"), null, null, writer);
+        get.push(Type.getObjectType(LWJGL_SYNC.replace('.', '/')));
+        get.returnValue();
+        get.endMethod();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     private static GeneratorAdapter constructor(final ClassWriter writer) {

@@ -34,9 +34,11 @@ public final class WindowsDisplayImeHooks {
 
     public static void onUpdate() {
         try {
-            ImeCoordinator.getInstance().pollAndApplyCommittedText();
+            final ImeCoordinator coordinator = ImeCoordinator.getInstance();
+            coordinator.pollAndApplyCommittedText();
+            coordinator.syncCaretSpot();
         } catch (Exception t) {
-            LOGGER.debug("[SSOptimizer] Failed to poll Windows IME committed text: " + t.getMessage());
+            LOGGER.debug("[SSOptimizer] Failed to update Windows IME state: " + t.getMessage());
         }
     }
 

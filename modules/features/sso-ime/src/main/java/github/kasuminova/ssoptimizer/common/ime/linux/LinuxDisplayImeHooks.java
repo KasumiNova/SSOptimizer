@@ -79,10 +79,7 @@ public final class LinuxDisplayImeHooks {
                 ImeDiagnostics.logPreeditState(eventType, backend.isComposing(), backend.currentPreeditText());
             }
 
-            final ImeCaretRect rect = coordinator.computeCurrentCaretRect();
-            if (rect != null) {
-                backend.updateSpot(rect);
-            }
+            coordinator.syncCaretSpot();
             coordinator.pollAndApplyCommittedText();
             // 非键盘事件即使被 XIM 消费也必须交给 LWJGL 维护窗口状态。
             return consumed && keyEvent;
