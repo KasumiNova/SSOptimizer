@@ -30,9 +30,9 @@ public final class ResolvedCampaignWeaponSlot {
         this.hardpoint = slot.isHardpoint();
         if (!this.hidden) {
             if (this.turret) {
-                this.baseSpriteName = spec.getTurretSpriteName();
+                this.baseSpriteName = normalizeSpriteName(spec.getTurretSpriteName());
             } else if (this.hardpoint) {
-                this.baseSpriteName = spec.getHardpointSpriteName();
+                this.baseSpriteName = normalizeSpriteName(spec.getHardpointSpriteName());
             } else {
                 this.baseSpriteName = null;
             }
@@ -42,9 +42,9 @@ public final class ResolvedCampaignWeaponSlot {
         if (spec instanceof ProjectileWeaponSpec projectileSpec) {
             if (!this.hidden) {
                 if (this.turret) {
-                    this.gunSpriteName = projectileSpec.getTurretGunSpriteName();
+                    this.gunSpriteName = normalizeSpriteName(projectileSpec.getTurretGunSpriteName());
                 } else if (this.hardpoint) {
-                    this.gunSpriteName = projectileSpec.getHardpointGunSpriteName();
+                    this.gunSpriteName = normalizeSpriteName(projectileSpec.getHardpointGunSpriteName());
                 } else {
                     this.gunSpriteName = null;
                 }
@@ -62,5 +62,9 @@ public final class ResolvedCampaignWeaponSlot {
             this.renderLoadedMissiles = false;
             this.missileSpec = null;
         }
+    }
+
+    private static String normalizeSpriteName(final String spriteName) {
+        return spriteName == null || spriteName.isEmpty() ? null : spriteName;
     }
 }

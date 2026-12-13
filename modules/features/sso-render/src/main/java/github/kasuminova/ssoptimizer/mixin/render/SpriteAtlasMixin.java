@@ -58,11 +58,13 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     @Unique
     private transient float ssoptimizer$atlasOriginTexHeight;
     @Unique
-    private transient String ssoptimizer$atlasOriginTexturePath;
-    @Unique
     private transient float ssoptimizer$atlasLastTexX;
     @Unique
     private transient float ssoptimizer$atlasLastTexY;
+    @Unique
+    private transient float ssoptimizer$atlasLastTexWidth;
+    @Unique
+    private transient float ssoptimizer$atlasLastTexHeight;
 
     @Unique
     private transient float ssoptimizer$atlasOriginU;
@@ -85,26 +87,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Inject(method = "setTexture", at = @At("RETURN"), remap = false)
     private void ssoptimizer$remapToAtlas(final TextureObject newTexture, final CallbackInfo ci) {
+        // 原版 setTexture 不重置 texX/texY，必须先将旧图集原点还原回原始 UV 空间，避免跨贴图或经 null 切换时污染后续采样。
+        this.ssoptimizer$restoreOriginalTexOrigin();
         if (newTexture == null) {
-            this.ssoptimizer$atlasRemapped = false;
-            this.ssoptimizer$atlasTextureId = 0;
-            this.ssoptimizer$checkedTexture = null;
-            this.ssoptimizer$clearAtlasOriginCache();
+            this.ssoptimizer$resetAtlasState();
             return;
-        }
-        if (this.ssoptimizer$atlasOriginCached
-                && this.ssoptimizer$atlasOriginTexturePath.equals(newTexture.getTexturePath())
-                && this.texX == this.ssoptimizer$atlasLastTexX
-                && this.texY == this.ssoptimizer$atlasLastTexY) {
-            // 同贴图重复设置时从原始 UV 重算，避免二次平移。
-            this.ssoptimizer$atlasRemapped = this.ssoptimizer$remapFromOrigin(newTexture);
-            return;
-        }
-        // 换贴图时旧图集原点不能作为新贴图的原始 UV。
-        if (this.ssoptimizer$atlasOriginCached
-                && !this.ssoptimizer$atlasOriginTexturePath.equals(newTexture.getTexturePath())) {
-            this.texX = 0.0F;
-            this.texY = 0.0F;
         }
         this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(newTexture);
     }
@@ -112,10 +99,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     @Inject(method = "readResolve", at = @At("RETURN"), remap = false)
     private void ssoptimizer$remapToAtlasAfterDeserialize(final CallbackInfoReturnable<Object> cir) {
         if (this.texture == null) {
-            this.ssoptimizer$atlasRemapped = false;
-            this.ssoptimizer$atlasTextureId = 0;
-            this.ssoptimizer$checkedTexture = null;
-            this.ssoptimizer$clearAtlasOriginCache();
+            this.ssoptimizer$resetAtlasState();
             return;
         }
         this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(this.texture);
@@ -176,13 +160,15 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             return true;
         }
         if (this.texture == null) {
-            this.ssoptimizer$atlasRemapped = false;
-            this.ssoptimizer$atlasTextureId = 0;
-            this.ssoptimizer$checkedTexture = null;
+            this.ssoptimizer$resetAtlasState();
             return false;
         }
         if (this.texture == this.ssoptimizer$checkedTexture) {
             return false;
+        }
+        // 绕过 setTexture 直接替换 texture 字段时，先还原旧图集 UV 状态再按新贴图重判。
+        if (this.ssoptimizer$atlasOriginCached) {
+            this.ssoptimizer$resetAtlasState();
         }
         final String path = this.texture.getTexturePath();
         if (path == null) {
@@ -238,7 +224,6 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     private boolean ssoptimizer$cacheOriginAndRemap(final TextureObject source) {
         this.ssoptimizer$atlasOriginCached = true;
-        this.ssoptimizer$atlasOriginTexturePath = source.getTexturePath();
         this.ssoptimizer$atlasOriginTexX = this.texX;
         this.ssoptimizer$atlasOriginTexY = this.texY;
         this.ssoptimizer$atlasOriginTexWidth = this.texWidth;
@@ -246,9 +231,41 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         return this.ssoptimizer$remapFromOrigin(source);
     }
 
+    private void ssoptimizer$restoreOriginalTexOrigin() {
+        if (!this.ssoptimizer$atlasOriginCached) {
+            return;
+        }
+        if (this.texX == this.ssoptimizer$atlasLastTexX) {
+            this.texX = this.ssoptimizer$atlasOriginTexX;
+        }
+        if (this.texY == this.ssoptimizer$atlasLastTexY) {
+            this.texY = this.ssoptimizer$atlasOriginTexY;
+        }
+    }
+
+    private void ssoptimizer$restoreOriginalTexSize() {
+        if (!this.ssoptimizer$atlasRemapped) {
+            return;
+        }
+        if (this.texWidth == this.ssoptimizer$atlasLastTexWidth) {
+            this.texWidth = this.ssoptimizer$atlasOriginTexWidth;
+        }
+        if (this.texHeight == this.ssoptimizer$atlasLastTexHeight) {
+            this.texHeight = this.ssoptimizer$atlasOriginTexHeight;
+        }
+    }
+
+    private void ssoptimizer$resetAtlasState() {
+        this.ssoptimizer$restoreOriginalTexOrigin();
+        this.ssoptimizer$restoreOriginalTexSize();
+        this.ssoptimizer$atlasRemapped = false;
+        this.ssoptimizer$atlasTextureId = 0;
+        this.ssoptimizer$checkedTexture = null;
+        this.ssoptimizer$clearAtlasOriginCache();
+    }
+
     private void ssoptimizer$clearAtlasOriginCache() {
         this.ssoptimizer$atlasOriginCached = false;
-        this.ssoptimizer$atlasOriginTexturePath = null;
     }
 
     private boolean ssoptimizer$remapFromOrigin(final TextureObject source) {
@@ -277,6 +294,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         this.ssoptimizer$atlasScaleV = uv.scaleV();
         this.ssoptimizer$atlasLastTexX = this.texX;
         this.ssoptimizer$atlasLastTexY = this.texY;
+        this.ssoptimizer$atlasLastTexWidth = this.texWidth;
+        this.ssoptimizer$atlasLastTexHeight = this.texHeight;
         this.ssoptimizer$atlasTextureId = region.textureId();
         this.ssoptimizer$checkedTexture = source;
         return true;
@@ -311,6 +330,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (this.ssoptimizer$atlasRemapped) {
             this.ssoptimizer$atlasOriginTexWidth = width;
             this.texWidth = AtlasUvMapper.originalToAtlas(0.0F, this.ssoptimizer$atlasScaleU, width);
+            this.ssoptimizer$atlasLastTexWidth = this.texWidth;
         } else {
             this.texWidth = width;
         }
@@ -321,6 +341,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (this.ssoptimizer$atlasRemapped) {
             this.ssoptimizer$atlasOriginTexHeight = height;
             this.texHeight = AtlasUvMapper.originalToAtlas(0.0F, this.ssoptimizer$atlasScaleV, height);
+            this.ssoptimizer$atlasLastTexHeight = this.texHeight;
         } else {
             this.texHeight = height;
         }
