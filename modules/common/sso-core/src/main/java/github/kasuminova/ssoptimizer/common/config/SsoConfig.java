@@ -101,7 +101,11 @@ public final class SsoConfig {
     }
 
     public static String getString(final ConfigOption option) {
-        requireType(option, ConfigOption.ValueType.ENUM);
+        Objects.requireNonNull(option, "option");
+        if (option.type() != ConfigOption.ValueType.ENUM && option.type() != ConfigOption.ValueType.STRING) {
+            throw new IllegalArgumentException("配置项 " + option.key()
+                    + " 类型为 " + option.type() + "，不能按字符串读取");
+        }
         return fileSnapshot.getString(option);
     }
 
@@ -192,7 +196,7 @@ public final class SsoConfig {
             switch (option.type()) {
                 case BOOLEAN -> values.addProperty(option.key(), (Boolean) value);
                 case INT -> values.addProperty(option.key(), (Integer) value);
-                case ENUM -> values.addProperty(option.key(), (String) value);
+                case ENUM, STRING -> values.addProperty(option.key(), (String) value);
             }
         }
         root.add("values", values);
@@ -320,6 +324,7 @@ public final class SsoConfig {
                 final String lower = primitive.getAsString().trim().toLowerCase(Locale.ROOT);
                 yield option.enumValues().contains(lower) ? lower : null;
             }
+            case STRING -> primitive.isString() ? primitive.getAsString().trim() : null;
         };
     }
 

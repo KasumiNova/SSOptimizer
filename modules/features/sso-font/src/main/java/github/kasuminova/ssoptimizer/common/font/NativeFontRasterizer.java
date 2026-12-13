@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
 
 import java.nio.file.Path;
+import java.util.List;
 
 public final class NativeFontRasterizer {
     private static final Logger LOGGER = Logger.getLogger(NativeFontRasterizer.class);
@@ -49,7 +50,7 @@ public final class NativeFontRasterizer {
     }
 
     public static String describeSettings(final boolean antiAlias) {
-        final HintMode hintMode = resolvedHintMode(antiAlias);
+        final HintMode hintMode = resolvedHintMode(antiAlias, 16.0f);
         final boolean forceAutoHint = resolvedForceAutoHint(antiAlias, hintMode);
         return "hint=" + hintMode.configValue()
                 + ", forceAutoHint=" + forceAutoHint
@@ -60,20 +61,36 @@ public final class NativeFontRasterizer {
     public static long createFace(final Path sourcePath,
                                   final float pixelSize,
                                   final boolean antiAlias) {
+        return createFace(sourcePath, 0, pixelSize, antiAlias, 1.0f, 0.0f);
+    }
+
+    public static long createFace(final Path sourcePath,
+                                  final int faceIndex,
+                                  final float pixelSize,
+                                  final boolean antiAlias,
+                                  final float gamma,
+                                  final float emboldenPx) {
         if (sourcePath == null || !isAvailable() || !Float.isFinite(pixelSize) || pixelSize <= 0.0f) {
             return 0L;
         }
 
         try {
-            final HintMode hintMode = resolvedHintMode(antiAlias);
+            final HintMode hintMode = resolvedHintMode(antiAlias, pixelSize);
             final boolean forceAutoHint = resolvedForceAutoHint(antiAlias, hintMode);
+            final float clampedGamma = Float.isFinite(gamma) ? Math.max(1.0f, Math.min(3.0f, gamma)) : 1.0f;
+            final float clampedEmbolden = Float.isFinite(emboldenPx)
+                    ? Math.max(0.0f, Math.min(2.0f, emboldenPx))
+                    : 0.0f;
             return nativeCreateFace(
                     sourcePath.toAbsolutePath().normalize().toString(),
+                    Math.max(0, faceIndex),
                     pixelSize,
                     hintMode.nativeCode(),
                     forceAutoHint,
                     antiAlias,
-                    false
+                    false,
+                    clampedGamma,
+                    clampedEmbolden
             );
         } catch (UnsatisfiedLinkError | RuntimeException e) {
             LOGGER.warn("[SSOptimizer] Native font rasterizer createFace failed: " + e.getMessage());
@@ -132,6 +149,63 @@ public final class NativeFontRasterizer {
         }
     }
 
+    public static NativeGlyphMetrics measureGlyph(final long faceHandle,
+                                                  final int codePoint,
+                                                  final int baseline) {
+        if (faceHandle == 0L || !isAvailable()) {
+            return null;
+        }
+        try {
+            final int[] raw = nativeMeasureGlyph(faceHandle, codePoint, baseline);
+            if (raw == null || raw.length < 5) {
+                return null;
+            }
+            return new NativeGlyphMetrics(raw[0], raw[1], raw[2], raw[3], raw[4]);
+        } catch (UnsatisfiedLinkError | RuntimeException e) {
+            LOGGER.warn("[SSOptimizer] Native font rasterizer measureGlyph failed: " + e.getMessage());
+            markUnavailable();
+            return null;
+        }
+    }
+
+    public static int getKerning(final long faceHandle,
+                                 final int leftCodePoint,
+                                 final int rightCodePoint) {
+        if (faceHandle == 0L || leftCodePoint <= 0 || rightCodePoint <= 0 || !isAvailable()) {
+            return 0;
+        }
+        try {
+            return nativeGetKerning(faceHandle, leftCodePoint, rightCodePoint);
+        } catch (UnsatisfiedLinkError | RuntimeException e) {
+            LOGGER.warn("[SSOptimizer] Native font rasterizer getKerning failed: " + e.getMessage());
+            markUnavailable();
+            return 0;
+        }
+    }
+
+    public static List<NativeFontFaceInfo> inspectFontFaces(final Path sourcePath) {
+        if (sourcePath == null || !isAvailable()) {
+            return List.of();
+        }
+        try {
+            final NativeFontFaceInfo[] faces = nativeInspectFontFaces(
+                    sourcePath.toAbsolutePath().normalize().toString());
+            if (faces == null || faces.length == 0) {
+                return List.of();
+            }
+            final java.util.List<NativeFontFaceInfo> valid = new java.util.ArrayList<>(faces.length);
+            for (final NativeFontFaceInfo face : faces) {
+                if (face != null) {
+                    valid.add(face);
+                }
+            }
+            return List.copyOf(valid);
+        } catch (UnsatisfiedLinkError | RuntimeException e) {
+            LOGGER.warn("[SSOptimizer] Native font rasterizer inspectFontFaces failed: " + e.getMessage());
+            return List.of();
+        }
+    }
+
     public static boolean hasGlyph(final long faceHandle,
                                    final int codePoint) {
         if (faceHandle == 0L || codePoint == 0 || !isAvailable()) {
@@ -165,29 +239,37 @@ public final class NativeFontRasterizer {
         availabilityChecked = true;
     }
 
-    private static HintMode resolvedHintMode(final boolean antiAlias) {
+    private static HintMode resolvedHintMode(final boolean antiAlias, final float pixelSize) {
         return switch (SsoConfig.getString(SsoConfigSchema.FONT_HINTING)) {
             case "light" -> HintMode.LIGHT;
             case "normal" -> HintMode.NORMAL;
             case "mono" -> HintMode.MONO;
             case "none" -> HintMode.NONE;
-            default -> antiAlias ? HintMode.LIGHT : HintMode.MONO;
+            default -> {
+                if (!antiAlias) {
+                    yield HintMode.MONO;
+                }
+                yield pixelSize <= 18.5f ? HintMode.NORMAL : HintMode.LIGHT;
+            }
         };
     }
 
     private static boolean resolvedForceAutoHint(final boolean antiAlias,
                                                  final HintMode hintMode) {
-        return antiAlias && hintMode == HintMode.LIGHT;
+        return antiAlias && (hintMode == HintMode.LIGHT || hintMode == HintMode.NORMAL);
     }
 
     private static native boolean nativeIsAvailable();
 
     private static native long nativeCreateFace(String fontPath,
+                                                int faceIndex,
                                                 float pixelSize,
                                                 int hintMode,
                                                 boolean forceAutoHint,
                                                 boolean antiAlias,
-                                                boolean embeddedBitmaps);
+                                                boolean embeddedBitmaps,
+                                                float gamma,
+                                                float emboldenPx);
 
     private static native NativeGlyphBitmap nativeRasterizeGlyph(long faceHandle,
                                                                  int codePoint,
@@ -202,6 +284,16 @@ public final class NativeFontRasterizer {
                                                                     int[] codePoints,
                                                                     int baseline,
                                                                     float strokeWidthPx);
+
+    private static native int[] nativeMeasureGlyph(long faceHandle,
+                                                   int codePoint,
+                                                   int baseline);
+
+    private static native int nativeGetKerning(long faceHandle,
+                                               int leftCodePoint,
+                                               int rightCodePoint);
+
+    private static native NativeFontFaceInfo[] nativeInspectFontFaces(String fontPath);
 
     private static native boolean nativeHasGlyph(long faceHandle,
                                                  int codePoint);

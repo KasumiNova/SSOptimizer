@@ -23,18 +23,28 @@ public final class GlyphAtlasPage {
 
     private volatile int textureId;
     private final BooleanSupplier directOwner;
+    private volatile boolean nearestFilter;
 
     public GlyphAtlasPage(final int size) {
-        this(size, null);
+        this(size, null, false);
     }
 
     GlyphAtlasPage(final int size, final BooleanSupplier directOwner) {
+        this(size, directOwner, false);
+    }
+
+    GlyphAtlasPage(final int size, final BooleanSupplier directOwner, final boolean nearestFilter) {
         this.directOwner = directOwner;
+        this.nearestFilter = nearestFilter;
         if (size <= 0) {
             throw new IllegalArgumentException("图集页尺寸必须为正: " + size);
         }
         this.size = size;
         this.staging = ByteBuffer.allocateDirect(size * size);
+    }
+
+    synchronized void setNearestFilter(final boolean nearestFilter) {
+        this.nearestFilter = nearestFilter;
     }
 
     public int size() {
@@ -153,6 +163,13 @@ public final class GlyphAtlasPage {
         }
     }
 
+    synchronized int detachTextureForDeferredDelete() {
+        final int texture = textureId;
+        textureId = 0;
+        dirtyRects.clear();
+        return texture;
+    }
+
     /** 复用前必须清零 staging，避免旧像素经整页回传残留到 cell 间隙并产生采样渗色。 */
     synchronized void resetForReuse() {
         shelfY = 0;
@@ -184,6 +201,6 @@ public final class GlyphAtlasPage {
     }
 
     private int createTexture() {
-        return FontAtlasGl.createAlphaTexture(size);
+        return FontAtlasGl.createAlphaTexture(size, nearestFilter);
     }
 }

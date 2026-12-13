@@ -10,7 +10,7 @@ public final class TextLayoutEngine {
 
     private static final int FALLBACK_GLYPH = 63;
     private static final int UNDERLINE_GLYPH = 95;
-    private static final float BORDER_STROKE_WIDTH = 1f;
+    private static final float LOW_SCALE_AUTO_SHADOW_THRESHOLD = 1.05f;
 
     private TextLayoutEngine() {
     }
@@ -52,27 +52,45 @@ public final class TextLayoutEngine {
             final OutlineGlyphProvider outline,
             final float scale,
             final int iterations) {
-        // 原版边框与阴影互斥，剪影合成路径保持该语义。
+        final float bucketScale = Math.max(0.5f, outline.currentBucketScale());
         final boolean border = s.borderEnabled();
+        final OutlineGlyphProvider.BorderStyle resolvedBorderStyle = resolveBorderStyle(
+                outline.borderStyle(), bucketScale);
+        final float alphaScale = clampUnit(outline.borderAlphaScale());
+        final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
+
         if (!border && s.shadowEnabled()) {
-            final float bucketScale = outline.currentBucketScale();
             final float snapX = Math.round(s.shadowOffsetX() * bucketScale) / bucketScale;
             final float snapY = Math.round(s.shadowOffsetY() * bucketScale) / bucketScale;
             buildPass(passes, s, sized, scale, snapX, snapY,
                     packColor(s.outlineColorRgb(), s.shadowAlpha()), false, iterations, null, 0f, null);
+        } else if (border && resolvedBorderStyle == OutlineGlyphProvider.BorderStyle.SHADOW && alphaScale > 0f) {
+            final float borderShadowAlpha = clampUnit(
+                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
+            if (borderShadowAlpha > 0f) {
+                final float dropX = 1f / bucketScale;
+                final float dropY = -1f / bucketScale;
+                buildPass(passes, s, sized, scale, dropX, dropY,
+                        packColor(s.outlineColorRgb(), borderShadowAlpha), false, iterations, null, 0f, null);
+            }
         }
 
-        // 单剪影需按原版四向边框与放大副本的总层数重聚合 alpha。
+        final boolean emitBorderStroke = border
+                && resolvedBorderStyle == OutlineGlyphProvider.BorderStyle.STROKE
+                && configuredStrokeWidth > 0f
+                && alphaScale > 0f;
         final float strokeWidth;
         final Integer strokeColor;
-        if (border && s.shadowCopies() > 0) {
-            strokeWidth = Math.max(BORDER_STROKE_WIDTH, s.shadowCopies() * s.shadowScale());
-            strokeColor = packColor(s.outlineColorRgb(),
-                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)));
-        } else if (border) {
-            strokeWidth = BORDER_STROKE_WIDTH;
-            strokeColor = packColor(s.outlineColorRgb(),
-                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)));
+        if (emitBorderStroke && s.shadowCopies() > 0) {
+            strokeWidth = Math.max(configuredStrokeWidth, s.shadowCopies() * s.shadowScale());
+            final float combined = clampUnit(
+                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
+            strokeColor = packColor(s.outlineColorRgb(), combined);
+        } else if (emitBorderStroke) {
+            strokeWidth = configuredStrokeWidth;
+            final float combined = clampUnit(
+                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
+            strokeColor = packColor(s.outlineColorRgb(), combined);
         } else if (s.shadowCopies() > 0) {
             strokeWidth = s.shadowCopies() * s.shadowScale();
             strokeColor = null;
@@ -83,6 +101,24 @@ public final class TextLayoutEngine {
         buildPass(passes, s, sized, scale, 0f, 0f,
                 packColor(s.textColorRgb(), s.textAlpha()), true, iterations,
                 outline, strokeWidth, strokeColor);
+    }
+
+    private static OutlineGlyphProvider.BorderStyle resolveBorderStyle(
+            final OutlineGlyphProvider.BorderStyle style,
+            final float bucketScale) {
+        if (style == OutlineGlyphProvider.BorderStyle.AUTO) {
+            return bucketScale <= LOW_SCALE_AUTO_SHADOW_THRESHOLD
+                    ? OutlineGlyphProvider.BorderStyle.SHADOW
+                    : OutlineGlyphProvider.BorderStyle.STROKE;
+        }
+        return style == null ? OutlineGlyphProvider.BorderStyle.STROKE : style;
+    }
+
+    private static float clampUnit(final float value) {
+        if (!Float.isFinite(value) || value <= 0f) {
+            return 0f;
+        }
+        return Math.min(1f, value);
     }
 
     private static float recombineLayers(final float perLayerAlpha, final int layers) {
@@ -241,9 +277,9 @@ public final class TextLayoutEngine {
                 float sxL = sx, sxR = sx + ssw, syT = -ssb, syB = -ssb - ssh;
                 if (devGrid > 0f) {
                     sxL = snapToDeviceGrid(sxL, baseX, devGrid);
-                    sxR = snapToDeviceGrid(sxR, baseX, devGrid);
                     syT = snapToDeviceGrid(syT, baseY, devGrid);
-                    syB = snapToDeviceGrid(syB, baseY, devGrid);
+                    sxR = sxL + ssw;
+                    syB = syT - ssh;
                 }
                 (silhouetteSink != null ? silhouetteSink : quads).add(
                         quad(s, offX, offY, lineY, silhouetteColor, sm.textureId(),
@@ -283,17 +319,18 @@ public final class TextLayoutEngine {
         float fxL = penX, fxR = penX + sw, fyT = -sb, fyB = -sh - sb;
         if (devGrid > 0f) {
             fxL = snapToDeviceGrid(fxL, baseX, devGrid);
-            fxR = snapToDeviceGrid(fxR, baseX, devGrid);
             fyT = snapToDeviceGrid(fyT, baseY, devGrid);
-            fyB = snapToDeviceGrid(fyB, baseY, devGrid);
+            fxR = fxL + sw;
+            fyB = fyT - sh;
         }
-        // 填充只绘制一层，需按剪影颜色及是否实际发射补齐原版叠画层数。
         int fillColor = color;
         if (strokeSynthesis) {
             final int layers = strokeColor != null || !silhouetteEmitted
                     ? s.shadowCopies() + 1
                     : s.shadowCopies();
             fillColor = recombineSplitAlpha(color, layers);
+        } else if (outline != null && s.shadowCopies() > 0) {
+            fillColor = recombineSplitAlpha(color, s.shadowCopies() + 1);
         }
         quads.add(quad(s, offX, offY, lineY, fillColor, gm.textureId(),
                 fxL, fyT, u0, v1,
@@ -445,6 +482,21 @@ public final class TextLayoutEngine {
         @Override
         public float currentBucketScale() {
             return outline.currentBucketScale();
+        }
+
+        @Override
+        public BorderStyle borderStyle() {
+            return outline.borderStyle();
+        }
+
+        @Override
+        public float borderStrokeWidthLogicalPx() {
+            return outline.borderStrokeWidthLogicalPx();
+        }
+
+        @Override
+        public float borderAlphaScale() {
+            return outline.borderAlphaScale();
         }
 
         @Override

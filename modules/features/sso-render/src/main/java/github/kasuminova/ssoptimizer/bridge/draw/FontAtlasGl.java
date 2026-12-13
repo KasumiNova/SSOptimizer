@@ -26,16 +26,21 @@ public final class FontAtlasGl {
     }
 
     public static int createAlphaTexture(final int size) {
+        return createAlphaTexture(size, false);
+    }
+
+    public static int createAlphaTexture(final int size, final boolean nearest) {
         final int previousBinding = org.lwjgl.opengl.GL11.glGetInteger(
                 org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
         final int unpackBuffer = unbindUnpackBuffer();
+        final int filter = nearest ? org.lwjgl.opengl.GL11.GL_NEAREST : org.lwjgl.opengl.GL11.GL_LINEAR;
         try {
             final int id = org.lwjgl.opengl.GL11.glGenTextures();
             org.lwjgl.opengl.GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, id);
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
-                    org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, filter);
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
-                    org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, filter);
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
                     org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_S, org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE);
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,

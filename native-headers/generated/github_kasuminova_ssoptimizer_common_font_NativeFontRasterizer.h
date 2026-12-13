@@ -18,10 +18,10 @@ JNIEXPORT jboolean JNICALL Java_github_kasuminova_ssoptimizer_common_font_Native
 /*
  * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer
  * Method:    nativeCreateFace
- * Signature: (Ljava/lang/String;FIZZZ)J
+ * Signature: (Ljava/lang/String;IFIZZZFF)J
  */
 JNIEXPORT jlong JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreateFace
-  (JNIEnv *, jclass, jstring, jfloat, jint, jboolean, jboolean, jboolean);
+  (JNIEnv *, jclass, jstring, jint, jfloat, jint, jboolean, jboolean, jboolean, jfloat, jfloat);
 
 /*
  * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer
@@ -46,6 +46,30 @@ JNIEXPORT jobject JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeF
  */
 JNIEXPORT jobjectArray JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeRasterizeGlyphs
   (JNIEnv *, jclass, jlong, jintArray, jint, jfloat);
+
+/*
+ * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer
+ * Method:    nativeMeasureGlyph
+ * Signature: (JII)[I
+ */
+JNIEXPORT jintArray JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeMeasureGlyph
+  (JNIEnv *, jclass, jlong, jint, jint);
+
+/*
+ * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer
+ * Method:    nativeGetKerning
+ * Signature: (JII)I
+ */
+JNIEXPORT jint JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeGetKerning
+  (JNIEnv *, jclass, jlong, jint, jint);
+
+/*
+ * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer
+ * Method:    nativeInspectFontFaces
+ * Signature: (Ljava/lang/String;)[Lgithub/kasuminova/ssoptimizer/common/font/NativeFontFaceInfo;
+ */
+JNIEXPORT jobjectArray JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeInspectFontFaces
+  (JNIEnv *, jclass, jstring);
 
 /*
  * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer

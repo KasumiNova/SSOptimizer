@@ -309,6 +309,180 @@ public final class SsoConfigSchema {
             true
     );
 
+    public static final ConfigOption FONT_CJK_FONT = ConfigOption.stringOption(
+            "font.cjkFont",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "中文字体（全局）",
+            "选择用于渲染中文与扩展字符的字体，支持扫描 fonts 目录与操作系统字体，保存后即时生效。",
+            "default"
+    );
+
+    public static final ConfigOption FONT_UI_FONT = ConfigOption.stringOption(
+            "font.uiFont",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "西文字体（界面与正文）",
+            "选择界面与正文西文字体；保持默认时使用原版匹配字族，也可指定 fonts 目录或系统字体。",
+            "default"
+    );
+
+    public static final ConfigOption FONT_TITLE_FONT = ConfigOption.stringOption(
+            "font.titleFont",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "标题西文字体",
+            "单独覆盖 Orbitron 标题字族的西文字体；默认跟随原版风格或西文字体设置。",
+            "default"
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_MONO_FONT = ConfigOption.stringOption(
+            "font.monoFont",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "战术等宽西文字体",
+            "单独覆盖 Victor 战术等宽字族的西文字体；默认使用 Oxanium。",
+            "default"
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_OUTLINE_STYLE = ConfigOption.enumOption(
+            "font.outlineStyle",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "文本描边样式",
+            "控制 UI 文本边框效果：auto 在 1x 缩放下自动采用轻投影避免黑边吃笔画，stroke 轮廓描边，shadow 单向投影，off 关闭。",
+            "auto",
+            List.of("auto", "stroke", "shadow", "off")
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_OUTLINE_WIDTH = ConfigOption.intOption(
+            "font.outlineWidth",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "文本描边宽度",
+            "轮廓描边模式下的逻辑扩张宽度（0.00 - 2.00 px），设为 0 可关闭轮廓扩张。",
+            60,
+            0,
+            200,
+            10
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_OUTLINE_ALPHA = ConfigOption.intOption(
+            "font.outlineAlpha",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "文本描边不透明度",
+            "缩放文本黑色描边与边框投影的不透明度，适当降低可改善低缩放率下的清晰度。",
+            65,
+            0,
+            100,
+            5
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_GAMMA = ConfigOption.intOption(
+            "font.gamma",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "字形抗锯齿伽马",
+            "深底浅字覆盖率亮度补偿（1.00 - 2.40）；适当提高可显著缓解 1x 缩放率下字体发虚与偏细问题。",
+            145,
+            100,
+            240,
+            5
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_WEIGHT = ConfigOption.intOption(
+            "font.weight",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "字形笔画加粗补偿",
+            "通过 FreeType 轮廓微加粗增强细字重字体在小字号下的可读性（0.00 - 1.00 px）。",
+            20,
+            0,
+            100,
+            5
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_SIZE_SCALE = ConfigOption.intOption(
+            "font.sizeScale",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "全局字号缩放",
+            "微调常规与标题 TTF 字体的整体字号比例（75% - 135%，不影响小字家族）。",
+            100,
+            75,
+            135,
+            5
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_CJK_SIZE_SCALE = ConfigOption.intOption(
+            "font.cjkSizeScale",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "中文字体相对缩放",
+            "在全局字号缩放基础上单独调整常规中文/回退字体的视觉大小（75% - 135%）。",
+            105,
+            75,
+            135,
+            5
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_SMALL_SIZE_SCALE = ConfigOption.intOption(
+            "font.smallSizeScale",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "小字字体独立缩放",
+            "独立控制 Victor/像素 小字家族的字号比例（75% - 135%），不受全局与中文缩放连带影响。",
+            100,
+            75,
+            135,
+            5
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_LETTER_SPACING = ConfigOption.intOption(
+            "font.letterSpacing",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "字形水平间距微调",
+            "按整数像素增量微调相邻字形的水平间距（-2 - +6 px），保证排版换行、光标定位与绘制严格一致。",
+            0,
+            -2,
+            6,
+            1
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_VERTICAL_OFFSET = ConfigOption.intOption(
+            "font.verticalOffset",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "字形垂直基线偏移",
+            "微调字形相对于基线的垂直偏移量（-4.0 - +4.0 px），用于适配基线偏高或偏低的第三方字体。",
+            0,
+            -20,
+            20,
+            1
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_HINTING = ConfigOption.enumOption(
+            "font.hinting",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "TTF 字体微调策略",
+            "控制 FreeType 字形微调方式：auto 在小字号自动强化对齐，或显式指定 light / normal / mono / none。",
+            "auto",
+            List.of("auto", "light", "normal", "mono", "none")
+    ).asAdvanced();
+
+    public static final ConfigOption FONT_FILTER_MODE = ConfigOption.enumOption(
+            "font.filterMode",
+            ConfigCategory.FONT_IME,
+            ConfigEffect.LIVE,
+            "字形图集纹理滤波",
+            "控制字形图集的 OpenGL 纹理采样模式：auto 自动选择，linear 平滑，nearest 点对点锐利。",
+            "auto",
+            List.of("auto", "linear", "nearest")
+    ).asAdvanced();
+
     public static final ConfigOption FONT_RASTERIZER = ConfigOption.enumOption(
             "font.rasterizer",
             ConfigCategory.FONT_IME,
@@ -317,16 +491,6 @@ public final class SsoConfigSchema {
             "选择字形光栅化模式：auto 自动探测 FreeType 原生库，native 强制使用原生库。",
             "auto",
             List.of("auto", "native")
-    ).asAdvanced();
-
-    public static final ConfigOption FONT_HINTING = ConfigOption.enumOption(
-            "font.hinting",
-            ConfigCategory.FONT_IME,
-            ConfigEffect.RESTART_REQUIRED,
-            "TTF 字体微调策略",
-            "控制 FreeType 字形微调方式：auto 自动，或显式指定 light / normal / mono / none。",
-            "auto",
-            List.of("auto", "light", "normal", "mono", "none")
     ).asAdvanced();
 
     public static final ConfigOption IME_ENABLE = ConfigOption.boolOption(
@@ -508,8 +672,23 @@ public final class SsoConfigSchema {
             LOADING_PARALLEL_SOUND,
             LOADING_SPEC_PREFETCH_MB,
             FONT_TTF_ENABLE,
-            FONT_RASTERIZER,
+            FONT_CJK_FONT,
+            FONT_UI_FONT,
+            FONT_TITLE_FONT,
+            FONT_MONO_FONT,
+            FONT_OUTLINE_STYLE,
+            FONT_OUTLINE_WIDTH,
+            FONT_OUTLINE_ALPHA,
+            FONT_GAMMA,
+            FONT_WEIGHT,
+            FONT_SIZE_SCALE,
+            FONT_CJK_SIZE_SCALE,
+            FONT_SMALL_SIZE_SCALE,
+            FONT_LETTER_SPACING,
+            FONT_VERTICAL_OFFSET,
             FONT_HINTING,
+            FONT_FILTER_MODE,
+            FONT_RASTERIZER,
             IME_ENABLE,
             IME_BACKEND,
             SAVE_TERRAIN_ZSTD,

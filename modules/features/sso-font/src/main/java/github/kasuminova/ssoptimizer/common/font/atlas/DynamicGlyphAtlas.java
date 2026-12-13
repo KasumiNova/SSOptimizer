@@ -23,14 +23,59 @@ public final class DynamicGlyphAtlas {
     private int totalPages;
     private volatile int textureGeneration;
     private final List<GlyphAtlasPage> recycledPages = new ArrayList<>();
+    private final List<Integer> pendingDeleteTextures = new ArrayList<>();
     private Thread directOwner;
     private org.lwjgl.opengl.ContextCapabilities directContext;
+    private boolean nearestFilter;
+
+    public synchronized void setNearestFilter(final boolean nearestFilter) {
+        this.nearestFilter = nearestFilter;
+    }
+
+    public synchronized void clearAll() {
+        final boolean hadEntries = !groups.isEmpty() || totalPages > 0;
+        for (final Group group : groups.values()) {
+            for (final GlyphAtlasPage page : group.pages) {
+                if (directOwner == null || Thread.currentThread() == directOwner) {
+                    page.release();
+                } else {
+                    final int detached = page.detachTextureForDeferredDelete();
+                    if (detached != 0) {
+                        pendingDeleteTextures.add(detached);
+                    }
+                }
+                page.resetForReuse();
+                page.setNearestFilter(nearestFilter);
+                if (recycledPages.size() < maxPages) {
+                    recycledPages.add(page);
+                }
+            }
+        }
+        groups.clear();
+        retained.clear();
+        totalPages = 0;
+        for (final GlyphAtlasPage page : recycledPages) {
+            page.setNearestFilter(nearestFilter);
+        }
+        if (hadEntries) {
+            textureGeneration++;
+        }
+    }
 
     public synchronized void beginDirectDraw() {
         final var context = org.lwjgl.opengl.GLContext.getCapabilities();
-        if (directContext != null && directContext != context) onContextRecreated();
+        if (directContext != null && directContext != context) {
+            pendingDeleteTextures.clear();
+            onContextRecreated();
+        }
         directContext = context;
         directOwner = Thread.currentThread();
+        if (!pendingDeleteTextures.isEmpty()) {
+            for (final int texture : pendingDeleteTextures) {
+                github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl.deleteTexture(texture);
+            }
+            pendingDeleteTextures.clear();
+        }
     }
 
     public DynamicGlyphAtlas() {
@@ -81,9 +126,15 @@ public final class DynamicGlyphAtlas {
         GlyphAtlasPage page = group.pages.isEmpty() ? null : group.pages.get(group.pages.size() - 1);
         int[] cell = page == null ? null : page.allocateCell(bitmap.width(), bitmap.height());
         if (cell == null) {
-            page = recycledPages.isEmpty()
-                    ? new GlyphAtlasPage(pageSize, directContext == null ? null : () -> Thread.currentThread() == directOwner)
-                    : recycledPages.remove(recycledPages.size() - 1);
+            if (recycledPages.isEmpty()) {
+                page = new GlyphAtlasPage(
+                        pageSize,
+                        directContext == null ? null : () -> Thread.currentThread() == directOwner,
+                        nearestFilter);
+            } else {
+                page = recycledPages.remove(recycledPages.size() - 1);
+                page.setNearestFilter(nearestFilter);
+            }
             group.pages.add(page);
             totalPages++;
             FontAtlasDiagnostics.recordPageCreated();

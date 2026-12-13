@@ -2,6 +2,7 @@
 #include "github_kasuminova_ssoptimizer_common_runtime_NativeRuntime.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -23,7 +24,10 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
+#include FT_OUTLINE_H
+#include FT_SFNT_NAMES_H
 #include FT_STROKER_H
+#include FT_TRUETYPE_IDS_H
 #define SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE 1
 #else
 #define SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE 0
@@ -32,8 +36,20 @@
 namespace {
 
 constexpr const char* NATIVE_GLYPH_BITMAP_CLASS = "github/kasuminova/ssoptimizer/common/font/NativeGlyphBitmap";
+constexpr const char* NATIVE_FONT_FACE_INFO_CLASS = "github/kasuminova/ssoptimizer/common/font/NativeFontFaceInfo";
 
 #if SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE
+struct MappedFontFile {
+#ifdef _WIN32
+    const FT_Byte* data = nullptr;
+    FT_Long size = 0;
+
+    ~MappedFontFile() {
+        if (data) UnmapViewOfFile(data);
+    }
+#endif
+};
+
 struct NativeFaceHandle {
     FT_Library library = nullptr;
     FT_Face    face    = nullptr;
@@ -43,17 +59,15 @@ struct NativeFaceHandle {
     bool       forceAutoHint = false;
     bool       embeddedBitmaps = false;
     int        hintMode  = 0;
-#ifdef _WIN32
-    const FT_Byte* mappedFont = nullptr;
-#endif
+    float      gamma = 1.0f;
+    float      emboldenPx = 0.0f;
+    std::array<unsigned char, 256> gammaLut{};
+    MappedFontFile mapped;
 
     ~NativeFaceHandle() {
         if (stroker) FT_Stroker_Done(stroker);
         if (face) FT_Done_Face(face);
         if (library) FT_Done_FreeType(library);
-#ifdef _WIN32
-        if (mappedFont) UnmapViewOfFile(mappedFont);
-#endif
     }
 };
 
@@ -62,6 +76,31 @@ int rounded26_6(const FT_Pos value) {
         return static_cast<int>((value + 32) >> 6);
     }
     return -static_cast<int>(((-value) + 32) >> 6);
+}
+
+int floor26_6(const FT_Pos value) {
+    return static_cast<int>(value >> 6);
+}
+
+int ceil26_6(const FT_Pos value) {
+    return static_cast<int>((value + 63) >> 6);
+}
+
+void buildGammaLut(const float gamma, std::array<unsigned char, 256>& out) {
+    if (!std::isfinite(gamma) || std::abs(gamma - 1.0f) < 0.005f) {
+        for (int i = 0; i < 256; i++) {
+            out[static_cast<size_t>(i)] = static_cast<unsigned char>(i);
+        }
+        return;
+    }
+    const double invGamma = 1.0 / static_cast<double>(std::clamp(gamma, 1.0f, 3.0f));
+    out[0] = 0;
+    out[255] = 255;
+    for (int i = 1; i < 255; i++) {
+        const double corrected = std::pow(static_cast<double>(i) / 255.0, invGamma) * 255.0;
+        const long rounded = std::lround(corrected);
+        out[static_cast<size_t>(i)] = static_cast<unsigned char>(std::clamp<long>(rounded, 0L, 255L));
+    }
 }
 
 FT_Int32 freetypeLoadFlags(const int hintMode,
@@ -133,8 +172,9 @@ bool fontFailure(const std::filesystem::path& path, const char* operation, long 
     return false;
 }
 
-bool openFace(const std::filesystem::path& path, NativeFaceHandle& out) {
+bool mapFontIfNeeded(const std::filesystem::path& path, MappedFontFile& mapped) {
 #ifdef _WIN32
+    if (mapped.data != nullptr) return true;
     HANDLE raw = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (raw == INVALID_HANDLE_VALUE) return fontFailure(path, "CreateFileW", GetLastError());
@@ -147,30 +187,51 @@ bool openFace(const std::filesystem::path& path, NativeFaceHandle& out) {
     }
     Handle mapping(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr), CloseHandle);
     if (!mapping) return fontFailure(path, "CreateFileMappingW", GetLastError());
-    out.mappedFont = static_cast<const FT_Byte*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
-    if (!out.mappedFont) return fontFailure(path, "MapViewOfFile", GetLastError());
-    const FT_Error status = FT_New_Memory_Face(out.library, out.mappedFont,
-                                               static_cast<FT_Long>(size.QuadPart), 0, &out.face);
+    mapped.data = static_cast<const FT_Byte*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
+    if (!mapped.data) return fontFailure(path, "MapViewOfFile", GetLastError());
+    mapped.size = static_cast<FT_Long>(size.QuadPart);
+    return true;
+#else
+    (void) path;
+    (void) mapped;
+    return true;
+#endif
+}
+
+bool openFaceAt(const std::filesystem::path& path,
+                const FT_Long faceIndex,
+                FT_Library library,
+                MappedFontFile& mapped,
+                FT_Face& outFace) {
+#ifdef _WIN32
+    if (!mapFontIfNeeded(path, mapped)) return false;
+    const FT_Error status = FT_New_Memory_Face(library, mapped.data, mapped.size, faceIndex, &outFace);
     return status == 0 || fontFailure(path, "FT_New_Memory_Face", status);
 #else
-    const FT_Error status = FT_New_Face(out.library, path.c_str(), 0, &out.face);
+    (void) mapped;
+    const FT_Error status = FT_New_Face(library, path.c_str(), faceIndex, &outFace);
     return status == 0 || fontFailure(path, "FT_New_Face", status);
 #endif
 }
 
 bool initFace(const std::filesystem::path& fontPath,
+              const int faceIndex,
               const float pixelSize,
               const int hintMode,
               const bool forceAutoHint,
               const bool antiAlias,
               const bool embeddedBitmaps,
+              const float gamma,
+              const float emboldenPx,
               NativeFaceHandle& out) {
     if (fontPath.empty() || !std::isfinite(pixelSize) || pixelSize <= 0.0f) {
         return fontFailure(fontPath, "invalid font path or pixel size", FT_Err_Invalid_Argument);
     }
     FT_Error status = FT_Init_FreeType(&out.library);
     if (status != 0) return fontFailure(fontPath, "FT_Init_FreeType", status);
-    if (!openFace(fontPath, out)) return false;
+    if (!openFaceAt(fontPath, static_cast<FT_Long>(std::max(0, faceIndex)), out.library, out.mapped, out.face)) {
+        return false;
+    }
 
     FT_Select_Charmap(out.face, FT_ENCODING_UNICODE);
     const FT_F26Dot6 charHeight = static_cast<FT_F26Dot6>(std::lround(pixelSize * 64.0f));
@@ -181,12 +242,45 @@ bool initFace(const std::filesystem::path& fontPath,
     out.forceAutoHint = forceAutoHint;
     out.embeddedBitmaps = embeddedBitmaps;
     out.hintMode = hintMode;
+    out.gamma = std::isfinite(gamma) ? std::clamp(gamma, 1.0f, 3.0f) : 1.0f;
+    out.emboldenPx = std::isfinite(emboldenPx) ? std::clamp(emboldenPx, 0.0f, 2.0f) : 0.0f;
+    buildGammaLut(out.gamma, out.gammaLut);
 
     status = FT_Stroker_New(out.library, &out.stroker);
     if (status != 0) {
         fontFailure(fontPath, "FT_Stroker_New", status);
         out.stroker = nullptr;
     }
+    return true;
+}
+
+bool loadPreparedGlyph(NativeFaceHandle* handle,
+                       const jint codePoint,
+                       int& outXAdvance) {
+    const FT_Int32 loadFlags = freetypeLoadFlags(
+            handle->hintMode,
+            handle->forceAutoHint,
+            handle->antiAlias,
+            handle->embeddedBitmaps
+    );
+    if (FT_Load_Char(handle->face, static_cast<FT_ULong>(codePoint), loadFlags) != 0) {
+        return false;
+    }
+
+    FT_GlyphSlot slot = handle->face->glyph;
+    FT_Pos advance26_6 = slot->advance.x;
+    if (handle->emboldenPx > 0.001f
+            && slot->format == FT_GLYPH_FORMAT_OUTLINE
+            && slot->outline.n_points > 0) {
+        const FT_Pos strength = static_cast<FT_Pos>(std::lround(handle->emboldenPx * 64.0f));
+        if (strength > 0) {
+            FT_Outline_Embolden(&slot->outline, strength);
+            if (advance26_6 > 0) {
+                advance26_6 += strength / 2;
+            }
+        }
+    }
+    outXAdvance = std::max(0, rounded26_6(advance26_6));
     return true;
 }
 
@@ -204,16 +298,19 @@ jobject createGlyphBitmap(JNIEnv* env,
 
     jmethodID constructor = env->GetMethodID(glyphClass, "<init>", "(II[IIII)V");
     if (constructor == nullptr) {
+        env->DeleteLocalRef(glyphClass);
         return nullptr;
     }
 
-    return env->NewObject(glyphClass, constructor,
+    jobject result = env->NewObject(glyphClass, constructor,
             static_cast<jint>(width),
             static_cast<jint>(height),
             argbPixels,
             static_cast<jint>(xOffset),
             static_cast<jint>(yOffset),
             static_cast<jint>(xAdvance));
+    env->DeleteLocalRef(glyphClass);
+    return result;
 }
 
 struct GrayBitmap {
@@ -262,6 +359,12 @@ GrayBitmap ftBitmapToGray(const FT_Bitmap& bitmap,
     return out;
 }
 
+void applyGammaLut(GrayBitmap& bitmap, const std::array<unsigned char, 256>& lut) {
+    for (unsigned char& alpha : bitmap.alpha) {
+        alpha = lut[alpha];
+    }
+}
+
 jobject grayBitmapToJava(JNIEnv* env,
                          const GrayBitmap& bitmap,
                          const int baseline,
@@ -285,10 +388,13 @@ jobject grayBitmapToJava(JNIEnv* env,
     }
     env->SetIntArrayRegion(pixelArray, 0, static_cast<jsize>(pixelCount), pixels.data());
     if (env->ExceptionCheck()) {
+        env->DeleteLocalRef(pixelArray);
         return nullptr;
     }
 
-    return createGlyphBitmap(env, bitmap.width, bitmap.height, pixelArray, xOffset, yOffset, xAdvance);
+    jobject result = createGlyphBitmap(env, bitmap.width, bitmap.height, pixelArray, xOffset, yOffset, xAdvance);
+    env->DeleteLocalRef(pixelArray);
+    return result;
 }
 
 jobject rasterizeGlyph(JNIEnv* env,
@@ -299,13 +405,8 @@ jobject rasterizeGlyph(JNIEnv* env,
         return nullptr;
     }
 
-    const FT_Int32 loadFlags = freetypeLoadFlags(
-            handle->hintMode,
-            handle->forceAutoHint,
-            handle->antiAlias,
-            handle->embeddedBitmaps
-    );
-    if (FT_Load_Char(handle->face, static_cast<FT_ULong>(codePoint), loadFlags) != 0) {
+    int xAdvance = 0;
+    if (!loadPreparedGlyph(handle, codePoint, xAdvance)) {
         return nullptr;
     }
 
@@ -317,8 +418,10 @@ jobject rasterizeGlyph(JNIEnv* env,
         }
     }
 
-    const int xAdvance = std::max(0, rounded26_6(slot->advance.x));
-    const GrayBitmap fill = ftBitmapToGray(slot->bitmap, slot->bitmap_left, slot->bitmap_top);
+    GrayBitmap fill = ftBitmapToGray(slot->bitmap, slot->bitmap_left, slot->bitmap_top);
+    if (renderMode != FT_RENDER_MODE_MONO && handle->gamma > 1.005f && !fill.empty()) {
+        applyGammaLut(fill, handle->gammaLut);
+    }
     return grayBitmapToJava(env, fill, baseline, xAdvance);
 }
 
@@ -334,13 +437,8 @@ jobject rasterizeGlyphStroked(JNIEnv* env,
         return rasterizeGlyph(env, handle, codePoint, baseline);
     }
 
-    const FT_Int32 loadFlags = freetypeLoadFlags(
-            handle->hintMode,
-            handle->forceAutoHint,
-            handle->antiAlias,
-            handle->embeddedBitmaps
-    );
-    if (FT_Load_Char(handle->face, static_cast<FT_ULong>(codePoint), loadFlags) != 0) {
+    int xAdvance = 0;
+    if (!loadPreparedGlyph(handle, codePoint, xAdvance)) {
         return nullptr;
     }
 
@@ -365,11 +463,16 @@ jobject rasterizeGlyphStroked(JNIEnv* env,
             return nullptr;
         }
     }
-    const int xAdvance = std::max(0, rounded26_6(slot->advance.x));
-    const GrayBitmap fill = ftBitmapToGray(slot->bitmap, slot->bitmap_left, slot->bitmap_top);
+    GrayBitmap fill = ftBitmapToGray(slot->bitmap, slot->bitmap_left, slot->bitmap_top);
+    const auto returnFallbackFill = [&]() -> jobject {
+        if (renderMode != FT_RENDER_MODE_MONO && handle->gamma > 1.005f && !fill.empty()) {
+            applyGammaLut(fill, handle->gammaLut);
+        }
+        return grayBitmapToJava(env, fill, baseline, xAdvance);
+    };
 
     if (outline == nullptr) {
-        return grayBitmapToJava(env, fill, baseline, xAdvance);
+        return returnFallbackFill();
     }
 
     FT_Stroker_Set(handle->stroker,
@@ -379,13 +482,13 @@ jobject rasterizeGlyphStroked(JNIEnv* env,
             0);
     if (FT_Glyph_StrokeBorder(&outline, handle->stroker, false, false) != 0) {
         FT_Done_Glyph(outline);
-        return grayBitmapToJava(env, fill, baseline, xAdvance);
+        return returnFallbackFill();
     }
     // destroy=false 保留原轮廓的显式释放责任，避开不同 FreeType 版本对失败路径所有权的含混语义。
     FT_Glyph strokeBitmap = outline;
     if (FT_Glyph_To_Bitmap(&strokeBitmap, renderMode, nullptr, false) != 0) {
         FT_Done_Glyph(outline);
-        return grayBitmapToJava(env, fill, baseline, xAdvance);
+        return returnFallbackFill();
     }
     FT_Done_Glyph(outline);
 
@@ -394,7 +497,7 @@ jobject rasterizeGlyphStroked(JNIEnv* env,
     FT_Done_Glyph(strokeBitmap);
 
     if (stroke.empty()) {
-        return grayBitmapToJava(env, fill, baseline, xAdvance);
+        return returnFallbackFill();
     }
 
     const int unionLeft = fill.empty() ? stroke.left : std::min(fill.left, stroke.left);
@@ -411,7 +514,6 @@ jobject rasterizeGlyphStroked(JNIEnv* env,
     merged.top = unionTop;
     merged.width = std::max(0, unionRight - unionLeft);
     merged.height = std::max(0, unionTop - unionBottom);
-    // alpha 尚未分配时 merged.empty() 恒为真，不能用其判断尺寸是否有效。
     if (merged.width > 0 && merged.height > 0) {
         merged.alpha.assign(
                 static_cast<size_t>(merged.width) * static_cast<size_t>(merged.height), 0);
@@ -444,6 +546,218 @@ jobject rasterizeGlyphStroked(JNIEnv* env,
 
     return grayBitmapToJava(env, merged, baseline, xAdvance);
 }
+
+jintArray measureGlyph(JNIEnv* env,
+                       NativeFaceHandle* handle,
+                       const jint codePoint,
+                       const jint baseline) {
+    if (handle == nullptr || handle->face == nullptr) {
+        return nullptr;
+    }
+
+    int xAdvance = 0;
+    if (!loadPreparedGlyph(handle, codePoint, xAdvance)) {
+        return nullptr;
+    }
+
+    FT_GlyphSlot slot = handle->face->glyph;
+    int width = 0;
+    int height = 0;
+    int xOffset = 0;
+    int yOffset = baseline;
+    if (slot->format == FT_GLYPH_FORMAT_OUTLINE && slot->outline.n_points > 0) {
+        FT_BBox cbox{};
+        FT_Outline_Get_CBox(&slot->outline, &cbox);
+        if (cbox.xMax > cbox.xMin && cbox.yMax > cbox.yMin) {
+            const int left = floor26_6(cbox.xMin);
+            const int right = ceil26_6(cbox.xMax);
+            const int bottom = floor26_6(cbox.yMin);
+            const int top = ceil26_6(cbox.yMax);
+            width = std::max(0, right - left);
+            height = std::max(0, top - bottom);
+            xOffset = left;
+            yOffset = baseline - top;
+        }
+    } else if (slot->format == FT_GLYPH_FORMAT_BITMAP) {
+        width = static_cast<int>(slot->bitmap.width);
+        height = static_cast<int>(slot->bitmap.rows);
+        xOffset = slot->bitmap_left;
+        yOffset = baseline - slot->bitmap_top;
+    }
+
+    jint values[5] = {
+            static_cast<jint>(width),
+            static_cast<jint>(height),
+            static_cast<jint>(xOffset),
+            static_cast<jint>(yOffset),
+            static_cast<jint>(xAdvance)
+    };
+    jintArray result = env->NewIntArray(5);
+    if (result == nullptr) {
+        return nullptr;
+    }
+    env->SetIntArrayRegion(result, 0, 5, values);
+    return result;
+}
+
+jstring cStringToJavaString(JNIEnv* env, const char* text) {
+    if (text == nullptr || text[0] == '\0') {
+        return env->NewStringUTF("");
+    }
+    std::vector<jchar> chars;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != '\0' && chars.size() < 4096; ++p) {
+        chars.push_back(static_cast<jchar>(*p));
+    }
+    return env->NewString(chars.data(), static_cast<jsize>(chars.size()));
+}
+
+jstring utf16BeToJavaString(JNIEnv* env, const FT_Byte* bytes, const FT_UInt byteLength) {
+    if (bytes == nullptr || byteLength < 2) {
+        return env->NewStringUTF("");
+    }
+    const FT_UInt clampedBytes = std::min<FT_UInt>(byteLength, 65534u);
+    const jsize charCount = static_cast<jsize>(clampedBytes / 2);
+    std::vector<jchar> chars(static_cast<size_t>(charCount));
+    for (jsize i = 0; i < charCount; i++) {
+        const size_t offset = static_cast<size_t>(i) * 2;
+        chars[static_cast<size_t>(i)] = static_cast<jchar>(
+                (static_cast<unsigned int>(bytes[offset]) << 8)
+                | static_cast<unsigned int>(bytes[offset + 1]));
+    }
+    return env->NewString(chars.data(), charCount);
+}
+
+int sfntNamePriority(const FT_SfntName& name) {
+    if (name.platform_id != TT_PLATFORM_MICROSOFT) {
+        return -1;
+    }
+    if (name.encoding_id != TT_MS_ID_UNICODE_CS && name.encoding_id != TT_MS_ID_SYMBOL_CS) {
+        return -1;
+    }
+    const bool isTypographic = (name.name_id == TT_NAME_ID_TYPOGRAPHIC_FAMILY);
+    const bool isFamily = (name.name_id == TT_NAME_ID_FONT_FAMILY);
+    if (!isTypographic && !isFamily) {
+        return -1;
+    }
+    const int base = isTypographic ? 10 : 0;
+    if (name.language_id == TT_MS_LANGID_CHINESE_PRC) {
+        return base + 100;
+    }
+    if (name.language_id == TT_MS_LANGID_CHINESE_TAIWAN
+            || name.language_id == TT_MS_LANGID_CHINESE_HONG_KONG
+            || name.language_id == TT_MS_LANGID_CHINESE_SINGAPORE) {
+        return base + 80;
+    }
+    if (name.language_id == TT_MS_LANGID_ENGLISH_UNITED_STATES) {
+        return base + 40;
+    }
+    return base + 10;
+}
+
+jstring readLocalizedFamilyName(JNIEnv* env, FT_Face face) {
+    const FT_UInt count = FT_Get_Sfnt_Name_Count(face);
+    int bestPriority = -1;
+    FT_SfntName best{};
+    for (FT_UInt i = 0; i < count; i++) {
+        FT_SfntName entry{};
+        if (FT_Get_Sfnt_Name(face, i, &entry) != 0) {
+            continue;
+        }
+        const int priority = sfntNamePriority(entry);
+        if (priority > bestPriority && entry.string != nullptr && entry.string_len >= 2) {
+            bestPriority = priority;
+            best = entry;
+        }
+    }
+    if (bestPriority >= 0) {
+        return utf16BeToJavaString(env, best.string, best.string_len);
+    }
+    return cStringToJavaString(env, face->family_name);
+}
+
+jobjectArray inspectFontFaces(JNIEnv* env, const std::filesystem::path& path) {
+    if (path.empty()) {
+        return nullptr;
+    }
+    FT_Library library = nullptr;
+    if (FT_Init_FreeType(&library) != 0 || library == nullptr) {
+        return nullptr;
+    }
+    struct LibraryGuard {
+        FT_Library lib;
+        ~LibraryGuard() {
+            if (lib) FT_Done_FreeType(lib);
+        }
+    } libGuard{library};
+
+    MappedFontFile mapped;
+    FT_Face firstFace = nullptr;
+    if (!openFaceAt(path, 0, library, mapped, firstFace) || firstFace == nullptr) {
+        return nullptr;
+    }
+
+    const FT_Long totalFaces = std::clamp<FT_Long>(firstFace->num_faces, 1L, 64L);
+    jclass infoClass = env->FindClass(NATIVE_FONT_FACE_INFO_CLASS);
+    if (infoClass == nullptr) {
+        FT_Done_Face(firstFace);
+        return nullptr;
+    }
+    jmethodID ctor = env->GetMethodID(
+            infoClass,
+            "<init>",
+            "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V");
+    if (ctor == nullptr) {
+        FT_Done_Face(firstFace);
+        return nullptr;
+    }
+
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(totalFaces), infoClass, nullptr);
+    if (result == nullptr) {
+        FT_Done_Face(firstFace);
+        return nullptr;
+    }
+
+    for (FT_Long index = 0; index < totalFaces; index++) {
+        FT_Face face = nullptr;
+        if (index == 0) {
+            face = firstFace;
+            firstFace = nullptr;
+        } else if (!openFaceAt(path, index, library, mapped, face) || face == nullptr) {
+            continue;
+        }
+
+        FT_Select_Charmap(face, FT_ENCODING_UNICODE);
+        const bool hasCjk = FT_Get_Char_Index(face, 0x4E2Du) != 0
+                && FT_Get_Char_Index(face, 0x661Fu) != 0;
+
+        jstring family = cStringToJavaString(env, face->family_name);
+        jstring localized = readLocalizedFamilyName(env, face);
+        jstring style = cStringToJavaString(env, face->style_name);
+        jobject item = env->NewObject(infoClass, ctor,
+                static_cast<jint>(index),
+                family,
+                localized,
+                style,
+                hasCjk ? JNI_TRUE : JNI_FALSE);
+        FT_Done_Face(face);
+
+        if (family) env->DeleteLocalRef(family);
+        if (localized) env->DeleteLocalRef(localized);
+        if (style) env->DeleteLocalRef(style);
+        if (item != nullptr) {
+            env->SetObjectArrayElement(result, static_cast<jsize>(index), item);
+            env->DeleteLocalRef(item);
+        }
+        if (env->ExceptionCheck()) {
+            if (firstFace) FT_Done_Face(firstFace);
+            return nullptr;
+        }
+    }
+    if (firstFace) {
+        FT_Done_Face(firstFace);
+    }
+    return result;
+}
 #endif
 
 }
@@ -474,11 +788,14 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreateFace(JNIEnv* env,
                                                                               jclass clazz,
                                                                               jstring fontPath,
+                                                                              jint faceIndex,
                                                                               jfloat pixelSize,
                                                                               jint hintMode,
                                                                               jboolean forceAutoHint,
                                                                               jboolean antiAlias,
-                                                                              jboolean embeddedBitmaps) {
+                                                                              jboolean embeddedBitmaps,
+                                                                              jfloat gamma,
+                                                                              jfloat emboldenPx) {
     (void) clazz;
 #if SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE
     if (fontPath == nullptr) {
@@ -489,8 +806,8 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreate
         const auto path = fontFilePath(env, fontPath);
         if (env->ExceptionCheck()) return 0L;
         auto handle = std::make_unique<NativeFaceHandle>();
-        if (!initFace(path, pixelSize, hintMode, forceAutoHint == JNI_TRUE, antiAlias == JNI_TRUE,
-                      embeddedBitmaps == JNI_TRUE, *handle)) return 0L;
+        if (!initFace(path, faceIndex, pixelSize, hintMode, forceAutoHint == JNI_TRUE, antiAlias == JNI_TRUE,
+                      embeddedBitmaps == JNI_TRUE, gamma, emboldenPx, *handle)) return 0L;
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(handle.release()));
     } catch (const std::exception& error) {
         std::fprintf(stderr, "[SSOptimizer] font: createFace failed: %s\n", error.what());
@@ -499,11 +816,14 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreate
 #else
     (void) env;
     (void) fontPath;
+    (void) faceIndex;
     (void) pixelSize;
     (void) hintMode;
     (void) forceAutoHint;
     (void) antiAlias;
     (void) embeddedBitmaps;
+    (void) gamma;
+    (void) emboldenPx;
     return 0L;
 #endif
 }
@@ -583,21 +903,33 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeRaster
 
     const bool stroked = std::isfinite(strokeWidthPx) && strokeWidthPx > 0.0f;
     for (jsize i = 0; i < count; i++) {
+        if (env->PushLocalFrame(16) != 0) {
+            env->ReleaseIntArrayElements(codePoints, codePointElements, JNI_ABORT);
+            env->DeleteLocalRef(glyphClass);
+            return nullptr;
+        }
         jobject bitmap = stroked
                 ? rasterizeGlyphStroked(env, handle, codePointElements[i], baseline, strokeWidthPx)
                 : rasterizeGlyph(env, handle, codePointElements[i], baseline);
-        if (bitmap == nullptr) {
-            continue;
+        if (env->ExceptionCheck()) {
+            env->PopLocalFrame(nullptr);
+            env->ReleaseIntArrayElements(codePoints, codePointElements, JNI_ABORT);
+            env->DeleteLocalRef(glyphClass);
+            return nullptr;
         }
-        env->SetObjectArrayElement(result, i, bitmap);
-        env->DeleteLocalRef(bitmap);
+        if (bitmap != nullptr) {
+            env->SetObjectArrayElement(result, i, bitmap);
+        }
+        env->PopLocalFrame(nullptr);
         if (env->ExceptionCheck()) {
             env->ReleaseIntArrayElements(codePoints, codePointElements, JNI_ABORT);
+            env->DeleteLocalRef(glyphClass);
             return nullptr;
         }
     }
 
     env->ReleaseIntArrayElements(codePoints, codePointElements, JNI_ABORT);
+    env->DeleteLocalRef(glyphClass);
     return result;
 #else
     (void) env;
@@ -609,11 +941,85 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeRaster
 #endif
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeMeasureGlyph(JNIEnv* env,
+                                                                                 jclass clazz,
+                                                                                 jlong faceHandle,
+                                                                                 jint codePoint,
+                                                                                 jint baseline) {
+    (void) clazz;
+#if SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE
+    auto* handle = reinterpret_cast<NativeFaceHandle*>(static_cast<std::uintptr_t>(faceHandle));
+    return measureGlyph(env, handle, codePoint, baseline);
+#else
+    (void) env;
+    (void) faceHandle;
+    (void) codePoint;
+    (void) baseline;
+    return nullptr;
+#endif
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeGetKerning(JNIEnv* env,
+                                                                               jclass clazz,
+                                                                               jlong faceHandle,
+                                                                               jint leftCodePoint,
+                                                                               jint rightCodePoint) {
+    (void) env;
+    (void) clazz;
+#if SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE
+    auto* handle = reinterpret_cast<NativeFaceHandle*>(static_cast<std::uintptr_t>(faceHandle));
+    if (handle == nullptr || handle->face == nullptr || !FT_HAS_KERNING(handle->face)) {
+        return 0;
+    }
+    const FT_UInt leftIdx = FT_Get_Char_Index(handle->face, static_cast<FT_ULong>(leftCodePoint));
+    const FT_UInt rightIdx = FT_Get_Char_Index(handle->face, static_cast<FT_ULong>(rightCodePoint));
+    if (leftIdx == 0 || rightIdx == 0) {
+        return 0;
+    }
+    FT_Vector delta{};
+    if (FT_Get_Kerning(handle->face, leftIdx, rightIdx, FT_KERNING_DEFAULT, &delta) != 0) {
+        return 0;
+    }
+    return static_cast<jint>(rounded26_6(delta.x));
+#else
+    (void) faceHandle;
+    (void) leftCodePoint;
+    (void) rightCodePoint;
+    return 0;
+#endif
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeInspectFontFaces(JNIEnv* env,
+                                                                                     jclass clazz,
+                                                                                     jstring fontPath) {
+    (void) clazz;
+#if SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE
+    if (fontPath == nullptr) {
+        return nullptr;
+    }
+    try {
+        const auto path = fontFilePath(env, fontPath);
+        if (env->ExceptionCheck()) return nullptr;
+        return inspectFontFaces(env, path);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "[SSOptimizer] font: inspectFontFaces failed: %s\n", error.what());
+        return nullptr;
+    }
+#else
+    (void) env;
+    (void) fontPath;
+    return nullptr;
+#endif
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeHasGlyph(JNIEnv* env,
-                                                                            jclass clazz,
-                                                                            jlong faceHandle,
-                                                                            jint codePoint) {
+                                                                             jclass clazz,
+                                                                             jlong faceHandle,
+                                                                             jint codePoint) {
     (void) env;
     (void) clazz;
 #if SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE

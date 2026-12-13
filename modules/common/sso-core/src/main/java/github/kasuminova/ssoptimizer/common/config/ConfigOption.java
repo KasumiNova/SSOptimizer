@@ -13,7 +13,8 @@ public final class ConfigOption {
     public enum ValueType {
         BOOLEAN,
         ENUM,
-        INT
+        INT,
+        STRING
     }
 
     private final String key;
@@ -126,6 +127,18 @@ public final class ConfigOption {
                 ValueType.INT, defaultValue, minValue, maxValue, step, List.of(), false);
     }
 
+    public static ConfigOption stringOption(final String key,
+                                            final ConfigCategory category,
+                                            final ConfigEffect effect,
+                                            final String title,
+                                            final String description,
+                                            final String defaultValue) {
+        final String normalizedDefault = Objects.requireNonNull(defaultValue, "defaultValue").trim();
+        return new ConfigOption(
+                key, category, effect, title, description,
+                ValueType.STRING, normalizedDefault, 0, 0, 0, List.of(), false);
+    }
+
     /**
      * 返回标记为高级设置的不可变副本，供设置界面默认折叠展示。
      */
@@ -208,6 +221,7 @@ public final class ConfigOption {
                 }
                 yield null;
             }
+            case STRING -> raw instanceof String s ? s.trim() : null;
         };
     }
 

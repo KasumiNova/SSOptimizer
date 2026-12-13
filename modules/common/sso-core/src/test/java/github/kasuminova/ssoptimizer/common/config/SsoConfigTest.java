@@ -40,6 +40,7 @@ class SsoConfigTest {
                     "render.shieldOpt": false,
                     "combat.autofireMode": "VANILLA",
                     "runtime.workerThreads": 6,
+                    "font.cjkFont": "fonts:MiSans-Regular.ttf#0",
                     "unknown.legacyKey": true
                   }
                 }
@@ -49,6 +50,7 @@ class SsoConfigTest {
         assertFalse(data.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
         assertEquals("vanilla", data.getString(SsoConfigSchema.COMBAT_AUTOFIRE_MODE));
         assertEquals(6, data.getInt(SsoConfigSchema.RUNTIME_WORKER_THREADS));
+        assertEquals("fonts:MiSans-Regular.ttf#0", data.getString(SsoConfigSchema.FONT_CJK_FONT));
         assertEquals(SsoConfigSchema.RENDER_THREAD_SEPARATION.defaultValue(),
                 data.getBoolean(SsoConfigSchema.RENDER_THREAD_SEPARATION));
         assertEquals(SsoConfigSchema.LOADING_SPEC_PREFETCH_MB.defaultValue(),

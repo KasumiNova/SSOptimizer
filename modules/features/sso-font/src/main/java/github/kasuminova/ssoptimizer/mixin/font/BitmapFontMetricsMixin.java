@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.font;
 
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
+import com.fs.graphics.font.FontGlyph;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,18 +26,32 @@ public abstract class BitmapFontMetricsMixin {
             "drawTextWrapped(FF)V",
             "drawTextWrappedCjk(FF)V"
     }, at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getGlyph(I)Lcom/fs/graphics/font/BitmapGlyph;"), remap = false)
-    private BitmapGlyph ssoptimizer$missingLayoutGlyph(final BitmapFont source, final int codePoint) {
-        final BitmapGlyph original = source.getGlyph(codePoint);
-        if (original != null) {
-            return original;
+    private BitmapGlyph ssoptimizer$resolveLayoutGlyph(final BitmapFont source, final int codePoint) {
+        if (FontGlyphSources.isTtfManaged(source)) {
+            return FontGlyphSources.layoutGlyph(source, codePoint);
         }
-        return FontGlyphSources.missingGlyphMetrics(source, codePoint);
+        return source.getGlyph(codePoint);
+    }
+
+    @Redirect(method = {
+            "getTextWidth(Ljava/lang/String;)F",
+            "getCharPosition(I)Lorg/lwjgl/util/vector/Vector2f;",
+            "drawTextWrapped(FF)V",
+            "drawTextWrappedCjk(FF)V"
+    }, at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getKerning(II)Lcom/fs/graphics/font/FontGlyph;"), remap = false)
+    private FontGlyph ssoptimizer$resolveLayoutKerning(final BitmapFont source,
+                                                       final int prevCodePoint,
+                                                       final int codePoint) {
+        if (FontGlyphSources.isTtfManaged(source)) {
+            return FontGlyphSources.layoutKerning(source, prevCodePoint, codePoint);
+        }
+        return source.getKerning(prevCodePoint, codePoint);
     }
 
     @Inject(method = "hasGlyph(I)Z", at = @At("RETURN"), cancellable = true, remap = false)
     private void ssoptimizer$hasDynamicGlyph(final int codePoint, final CallbackInfoReturnable<Boolean> cir) {
-        if (!cir.getReturnValueZ()) {
-            cir.setReturnValue(FontGlyphSources.missingGlyphMetrics(font, codePoint) != null);
+        if (!cir.getReturnValueZ() && font != null) {
+            cir.setReturnValue(FontGlyphSources.layoutGlyph(font, codePoint) != null);
         }
     }
 }

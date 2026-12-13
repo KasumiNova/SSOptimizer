@@ -19,7 +19,10 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
 import github.kasuminova.ssoptimizer.common.render.asm.RenderThreadRedirectTransformer;
+import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
+import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
+import github.kasuminova.ssoptimizer.common.font.FontLibraryImpl;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
@@ -88,6 +91,8 @@ public final class SharedBootstrap {
     private static void registerModuleServices() {
         ServiceRegistry.register(SavePhaseTelemetry.class, UnmarshalPhaseTimer::lastUnmarshalMs);
         ServiceRegistry.register(FrameCaptureHook.class, DebugFrameCapture::onDisplayUpdate);
+        ServiceRegistry.register(FontLibrary.class, FontLibraryImpl.shared());
+        FontGlyphSources.registerConfigListener();
         ServiceRegistry.register(FontResourceOverride.class, new FontResourceOverride() {
             @Override
             public String normalize(final String resourcePath) {

@@ -81,14 +81,14 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$renderWithLayoutEngine(final CallbackInfo ci) {
         final boolean direct = !RenderThreadMode.isEnabled();
-        if (direct && !ssoptimizer$needsDynamicGlyphs()) {
-            return;
-        }
         if (renderText != null && font == null) {
             ci.cancel();
             if (SSOPTIMIZER$NULL_FONT_LOGGED.compareAndSet(false, true)) {
                 SSOPTIMIZER$LOGGER.warn("[SSOptimizer] trying to render non-null text with a null font (subsequent occurrences suppressed)");
             }
+            return;
+        }
+        if (font == null || renderText == null) {
             return;
         }
         GlyphProvider selected = FontGlyphSources.resolve(font, ssoptimizer$floatingGlyphs);
@@ -162,20 +162,6 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             ssoptimizer$scaleHistory.observe(ssoptimizer$initialSize * inverse, now);
         }
         return ssoptimizer$scaleHistory.observe(requestedFontSize * inverse, now);
-    }
-
-    private boolean ssoptimizer$needsDynamicGlyphs() {
-        if (font == null || renderText == null) {
-            return false;
-        }
-        for (int offset = 0; offset < renderText.length();) {
-            final int codePoint = renderText.codePointAt(offset);
-            offset += Character.charCount(codePoint);
-            if (font.getGlyph(codePoint) == null && FontGlyphSources.missingGlyphMetrics(font, codePoint) != null) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private int[] ssoptimizer$wordColorRgbs() {

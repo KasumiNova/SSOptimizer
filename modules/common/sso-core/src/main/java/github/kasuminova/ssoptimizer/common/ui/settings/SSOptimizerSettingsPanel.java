@@ -17,6 +17,7 @@ import com.fs.starfarer.ui.ScrollPanelImpl;
 import com.fs.starfarer.ui.ToggleButton;
 import com.fs.starfarer.ui.UIComponent;
 import com.fs.starfarer.ui.UIElementFactory;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.config.ConfigCategory;
 import github.kasuminova.ssoptimizer.common.config.ConfigEffect;
 import github.kasuminova.ssoptimizer.common.config.ConfigOption;
@@ -25,6 +26,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerRecorder;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
+import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
@@ -32,6 +34,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -49,9 +52,12 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float ROW_WIDTH = 990.0f;
     private static final float HEADER_HEIGHT = 24.0f;
     private static final float CATEGORY_HEIGHT = 28.0f;
-    private static final float ROW_HEIGHT = 48.0f;
-    private static final float PROFILER_CONTROL_ROW_HEIGHT = 54.0f;
-    private static final float ADVANCED_TOGGLE_ROW_HEIGHT = 52.0f;
+    private static final float MIN_ROW_HEIGHT = 48.0f;
+    private static final float ROW_TOP_PADDING = 7.0f;
+    private static final float ROW_BOTTOM_PADDING = 7.0f;
+    private static final float TITLE_DESC_GAP = 4.0f;
+    private static final float PROFILER_CONTROL_ROW_HEIGHT = 56.0f;
+    private static final float ADVANCED_TOGGLE_ROW_HEIGHT = 54.0f;
     private static final float ROW_GAP = 4.0f;
     private static final float CATEGORY_TOP_GAP = 12.0f;
     private static final float ADVANCED_SECTION_TOP_GAP = 18.0f;
@@ -59,6 +65,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
     private static final float TOGGLE_WIDTH = 104.0f;
     private static final float ENUM_BUTTON_WIDTH = 140.0f;
+    private static final float STRING_BUTTON_WIDTH = 228.0f;
     private static final float PROFILER_BUTTON_WIDTH = 156.0f;
     private static final float ADVANCED_BUTTON_WIDTH = 156.0f;
     private static final float CONTROL_HEIGHT = 24.0f;
@@ -67,9 +74,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float SLIDER_WIDTH = 170.0f;
     private static final float SLIDER_HEIGHT = 20.0f;
     private static final float SLIDER_VALUE_WIDTH = 72.0f;
+    private static final float SLIDER_VALUE_GAP = 8.0f;
+    private static final float TEXT_CONTROL_GAP = 24.0f;
     private static final float RIGHT_MARGIN = 14.0f;
     private static final float LEFT_MARGIN = 12.0f;
-    private static final float TEXT_COLUMN_WIDTH = 690.0f;
     private static final float PROFILER_TEXT_COLUMN_WIDTH = 790.0f;
 
     private final SettingsDialog settingsDialog;
@@ -127,7 +135,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
         final LabelImpl headerHint = createHeaderHint();
         scrollPanel.add(headerHint).inTMid(6.0f);
-        contentHeight += HEADER_HEIGHT + 6.0f;
+        contentHeight += headerHint.getHeight() + 6.0f;
         UIComponent previous = headerHint;
 
         for (final ConfigCategory category : ConfigCategory.values()) {
@@ -138,7 +146,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
             final LabelImpl categoryLabel = createCategoryLabel(category.displayName());
             scrollPanel.add(categoryLabel).belowLeft(previous, CATEGORY_TOP_GAP);
-            contentHeight += CATEGORY_HEIGHT + CATEGORY_TOP_GAP;
+            contentHeight += categoryLabel.getHeight() + CATEGORY_TOP_GAP;
             previous = categoryLabel;
 
             boolean shaded = false;
@@ -146,7 +154,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 shaded = true;
                 final OptionRow controlRow = createProfilerControlRow();
                 scrollPanel.add(controlRow).belowLeft(previous, ROW_GAP);
-                contentHeight += PROFILER_CONTROL_ROW_HEIGHT + ROW_GAP;
+                contentHeight += controlRow.getHeight() + ROW_GAP;
                 previous = controlRow;
             }
 
@@ -154,7 +162,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 shaded = !shaded;
                 final OptionRow row = createOptionRow(option, shaded);
                 scrollPanel.add(row).belowLeft(previous, ROW_GAP);
-                contentHeight += ROW_HEIGHT + ROW_GAP;
+                contentHeight += row.getHeight() + ROW_GAP;
                 previous = row;
             }
         }
@@ -162,7 +170,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (SsoConfigSchema.advancedOptionCount() > 0) {
             final OptionRow advancedToggleRow = createAdvancedToggleRow();
             scrollPanel.add(advancedToggleRow).belowLeft(previous, ADVANCED_SECTION_TOP_GAP);
-            contentHeight += ADVANCED_TOGGLE_ROW_HEIGHT + ADVANCED_SECTION_TOP_GAP;
+            contentHeight += advancedToggleRow.getHeight() + ADVANCED_SECTION_TOP_GAP;
             previous = advancedToggleRow;
 
             if (advancedExpanded) {
@@ -176,7 +184,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                             : "高级 · " + category.displayName();
                     final LabelImpl categoryLabel = createCategoryLabel(sectionTitle);
                     scrollPanel.add(categoryLabel).belowLeft(previous, CATEGORY_TOP_GAP);
-                    contentHeight += CATEGORY_HEIGHT + CATEGORY_TOP_GAP;
+                    contentHeight += categoryLabel.getHeight() + CATEGORY_TOP_GAP;
                     previous = categoryLabel;
 
                     boolean shaded = false;
@@ -184,7 +192,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                         shaded = !shaded;
                         final OptionRow row = createOptionRow(option, shaded);
                         scrollPanel.add(row).belowLeft(previous, ROW_GAP);
-                        contentHeight += ROW_HEIGHT + ROW_GAP;
+                        contentHeight += row.getHeight() + ROW_GAP;
                         previous = row;
                     }
                 }
@@ -211,9 +219,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 + "  |  标有 [需重启] 的选项将在下次启动游戏时生效";
         final LabelImpl label = new LabelImpl(hintText, Fonts.DEFAULT_SMALL);
         label.setColor(UISettingsColors.textGrayColor);
-        label.setAlignment(Alignment.LMID);
-        label.setSize(ROW_WIDTH, HEADER_HEIGHT);
+        label.setAlignment(Alignment.TL);
         label.getRenderer().setBorderEnabled(true);
+        final float height = measureWrappedLabelHeight(label, ROW_WIDTH, HEADER_HEIGHT);
+        label.setSize(ROW_WIDTH, height);
         return label;
     }
 
@@ -221,28 +230,41 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         final LabelImpl label = new LabelImpl(title, CATEGORY_FONT);
         label.setColor(UISettingsColors.buttonText);
         label.setAlignment(Alignment.LMID);
-        label.setSize(ROW_WIDTH, CATEGORY_HEIGHT);
+        final float height = Math.max(CATEGORY_HEIGHT, (float) Math.ceil(label.getLineHeight()) + 4.0f);
+        label.setSize(ROW_WIDTH, height);
         label.getRenderer().setBorderEnabled(true);
         return label;
     }
 
     private OptionRow createAdvancedToggleRow() {
-        final OptionRow row = new OptionRow(ROW_WIDTH, ADVANCED_TOGGLE_ROW_HEIGHT, true);
-
         final String heading = advancedExpanded ? "[-] 高级设置" : "[+] 高级设置";
         final LabelImpl titleLabel = new LabelImpl(heading, CATEGORY_FONT);
         titleLabel.setColor(UISettingsColors.buttonText);
-        titleLabel.setAlignment(Alignment.LMID);
-        titleLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 22.0f);
+        titleLabel.setAlignment(Alignment.TL);
         titleLabel.getRenderer().setBorderEnabled(true);
-        row.add(titleLabel).inTL(LEFT_MARGIN, 5.0f);
+        final float titleHeight = Math.max(22.0f, (float) Math.ceil(titleLabel.getLineHeight()) + 2.0f);
+        titleLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, titleHeight);
 
-        advancedSummaryLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
+        final int totalAdvanced = SsoConfigSchema.advancedOptionCount();
+        final int modifiedCount = countModifiedAdvancedOptions(draft);
+        final String summaryText = formatAdvancedSummary(advancedExpanded, totalAdvanced, modifiedCount);
+        advancedSummaryLabel = new LabelImpl(summaryText, Fonts.DEFAULT_SMALL);
         advancedSummaryLabel.setColor(UISettingsColors.textGrayColor);
-        advancedSummaryLabel.setAlignment(Alignment.LMID);
-        advancedSummaryLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 18.0f);
+        advancedSummaryLabel.setAlignment(Alignment.TL);
         advancedSummaryLabel.getRenderer().setBorderEnabled(true);
-        row.add(advancedSummaryLabel).inTL(LEFT_MARGIN, 29.0f);
+        final float summaryHeight = measureWrappedLabelHeight(advancedSummaryLabel, PROFILER_TEXT_COLUMN_WIDTH, 18.0f);
+        advancedSummaryLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, summaryHeight);
+
+        final float textBlockHeight = titleHeight + TITLE_DESC_GAP + summaryHeight;
+        final float rowHeight = Math.max(
+                ADVANCED_TOGGLE_ROW_HEIGHT,
+                ROW_TOP_PADDING + textBlockHeight + ROW_BOTTOM_PADDING
+        );
+        final float titleY = Math.max(ROW_TOP_PADDING, (float) Math.floor((rowHeight - textBlockHeight) * 0.5f));
+
+        final OptionRow row = new OptionRow(ROW_WIDTH, rowHeight, true);
+        row.add(titleLabel).inTL(LEFT_MARGIN, titleY);
+        row.add(advancedSummaryLabel).inTL(LEFT_MARGIN, titleY + titleHeight + TITLE_DESC_GAP);
 
         final String buttonText = advancedExpanded ? "收起高级设置" : "展开高级设置";
         advancedToggleButton = UIElementFactory.createTextButton(buttonText, BUTTON_FONT, this);
@@ -280,21 +302,30 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private OptionRow createProfilerControlRow() {
-        final OptionRow row = new OptionRow(ROW_WIDTH, PROFILER_CONTROL_ROW_HEIGHT, true);
-
         profilerStatusLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
         profilerStatusLabel.setColor(UISettingsColors.standardTextColor);
-        profilerStatusLabel.setAlignment(Alignment.LMID);
-        profilerStatusLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 20.0f);
+        profilerStatusLabel.setAlignment(Alignment.TL);
         profilerStatusLabel.getRenderer().setBorderEnabled(true);
-        row.add(profilerStatusLabel).inTL(LEFT_MARGIN, 6.0f);
+        final float statusHeight = Math.max(20.0f, (float) Math.ceil(profilerStatusLabel.getLineHeight()) + 2.0f);
+        profilerStatusLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, statusHeight);
 
         profilerDetailLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
         profilerDetailLabel.setColor(UISettingsColors.textGrayColor);
-        profilerDetailLabel.setAlignment(Alignment.LMID);
-        profilerDetailLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, 18.0f);
+        profilerDetailLabel.setAlignment(Alignment.TL);
         profilerDetailLabel.getRenderer().setBorderEnabled(true);
-        row.add(profilerDetailLabel).inTL(LEFT_MARGIN, 28.0f);
+        final float detailHeight = Math.max(18.0f, (float) Math.ceil(profilerDetailLabel.getLineHeight()) + 2.0f);
+        profilerDetailLabel.setSize(PROFILER_TEXT_COLUMN_WIDTH, detailHeight);
+
+        final float textBlockHeight = statusHeight + TITLE_DESC_GAP + detailHeight;
+        final float rowHeight = Math.max(
+                PROFILER_CONTROL_ROW_HEIGHT,
+                ROW_TOP_PADDING + textBlockHeight + ROW_BOTTOM_PADDING
+        );
+        final float topY = Math.max(ROW_TOP_PADDING, (float) Math.floor((rowHeight - textBlockHeight) * 0.5f));
+
+        final OptionRow row = new OptionRow(ROW_WIDTH, rowHeight, true);
+        row.add(profilerStatusLabel).inTL(LEFT_MARGIN, topY);
+        row.add(profilerDetailLabel).inTL(LEFT_MARGIN, topY + statusHeight + TITLE_DESC_GAP);
 
         profilerActionButton = UIElementFactory.createTextButton("开始录制", BUTTON_FONT, this);
         row.add(profilerActionButton).setSize(PROFILER_BUTTON_WIDTH, PROFILER_BUTTON_HEIGHT).inRMid(RIGHT_MARGIN);
@@ -363,17 +394,28 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private OptionRow createOptionRow(final ConfigOption option, final boolean showBg) {
-        final OptionRow row = new OptionRow(ROW_WIDTH, ROW_HEIGHT, showBg);
+        final float textWidth = textColumnWidthFor(option);
 
-        final LabelImpl titleLabel = createTitleLabel(option);
-        row.add(titleLabel).inTL(LEFT_MARGIN, 5.0f);
+        final LabelImpl titleLabel = createTitleLabel(option, textWidth);
+        final float titleHeight = titleLabel.getHeight();
 
         final LabelImpl descLabel = new LabelImpl(option.description(), Fonts.DEFAULT_SMALL);
         descLabel.setColor(UISettingsColors.textGrayColor);
-        descLabel.setAlignment(Alignment.LMID);
-        descLabel.setSize(TEXT_COLUMN_WIDTH, 18.0f);
+        descLabel.setAlignment(Alignment.TL);
         descLabel.getRenderer().setBorderEnabled(true);
-        row.add(descLabel).inTL(LEFT_MARGIN, 25.0f);
+        final float descHeight = measureWrappedLabelHeight(descLabel, textWidth, 16.0f);
+        descLabel.setSize(textWidth, descHeight);
+
+        final float textBlockHeight = titleHeight + TITLE_DESC_GAP + descHeight;
+        final float rowHeight = Math.max(
+                MIN_ROW_HEIGHT,
+                ROW_TOP_PADDING + textBlockHeight + ROW_BOTTOM_PADDING
+        );
+        final float titleY = Math.max(ROW_TOP_PADDING, (float) Math.floor((rowHeight - textBlockHeight) * 0.5f));
+
+        final OptionRow row = new OptionRow(ROW_WIDTH, rowHeight, showBg);
+        row.add(titleLabel).inTL(LEFT_MARGIN, titleY);
+        row.add(descLabel).inTL(LEFT_MARGIN, titleY + titleHeight + TITLE_DESC_GAP);
 
         switch (option.type()) {
             case BOOLEAN -> {
@@ -389,8 +431,17 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             }
             case ENUM -> {
                 final String value = draft.getString(option);
-                final Button button = UIElementFactory.createTextButton(value, BUTTON_FONT, this);
+                final Button button = UIElementFactory.createTextButton(formatEnumValue(option, value), BUTTON_FONT, this);
                 row.add(button).setSize(ENUM_BUTTON_WIDTH, CONTROL_HEIGHT).inRMid(RIGHT_MARGIN);
+
+                final OptionControl control = OptionControl.forButton(option, button);
+                controls.add(control);
+                buttonToControl.put(button, control);
+            }
+            case STRING -> {
+                final String value = draft.getString(option);
+                final Button button = UIElementFactory.createTextButton(formatStringValue(option, value), BUTTON_FONT, this);
+                row.add(button).setSize(STRING_BUTTON_WIDTH, CONTROL_HEIGHT).inRMid(RIGHT_MARGIN);
 
                 final OptionControl control = OptionControl.forButton(option, button);
                 controls.add(control);
@@ -405,18 +456,19 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 valueLabel.getRenderer().setBorderEnabled(true);
                 row.add(valueLabel).inRMid(RIGHT_MARGIN);
 
-                final ProgressBar bar = new ProgressBar("", option.minValue(), option.maxValue());
+                final float sliderSpan = Math.max(1.0f, (float) (option.maxValue() - option.minValue()));
+                final ProgressBar bar = new ProgressBar("", 0.0f, sliderSpan);
                 bar.setBarColor(UISettingsColors.progressBarStandardColor);
-                bar.setRangeMin(option.minValue());
-                bar.setRangeMax(option.maxValue());
+                bar.setRangeMin(0.0f);
+                bar.setRangeMax(sliderSpan);
                 bar.setRoundBarValue(true);
                 bar.setRoundingIncrement(option.step());
                 bar.setShowNoText(true);
                 bar.setUserAdjustable(true);
                 bar.setShowAdjustableIndicator(true);
-                bar.setProgress(value);
+                bar.setProgress(toSliderProgress(option, value));
                 bar.forceSync();
-                row.add(bar).setSize(SLIDER_WIDTH, SLIDER_HEIGHT).leftOfMid(valueLabel, 8.0f);
+                row.add(bar).setSize(SLIDER_WIDTH, SLIDER_HEIGHT).leftOfMid(valueLabel, SLIDER_VALUE_GAP);
 
                 final OptionControl control = OptionControl.forSlider(option, bar, valueLabel);
                 controls.add(control);
@@ -426,19 +478,44 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         return row;
     }
 
-    private LabelImpl createTitleLabel(final ConfigOption option) {
+    private LabelImpl createTitleLabel(final ConfigOption option, final float textWidth) {
         final boolean restartRequired = option.effect() == ConfigEffect.RESTART_REQUIRED;
         final String text = restartRequired ? option.title() + "  [需重启]" : option.title();
         final LabelImpl label = new LabelImpl(text, Fonts.DEFAULT_SMALL);
         label.setColor(UISettingsColors.standardTextColor);
-        label.setAlignment(Alignment.LMID);
-        label.setSize(TEXT_COLUMN_WIDTH, 20.0f);
+        label.setAlignment(Alignment.TL);
         label.getRenderer().setBorderEnabled(true);
+        final float height = measureWrappedLabelHeight(label, textWidth, 18.0f);
+        label.setSize(textWidth, height);
+        // setSize 会触发 sizeChanged -> setText 清空高亮区间，因此必须在最终定尺后设置高亮
         if (restartRequired) {
             label.setHighlight(new String[]{"[需重启]"});
             label.setHighlightColors(new Color[]{UISettingsColors.yellowTextColor});
         }
         return label;
+    }
+
+    private static float textColumnWidthFor(final ConfigOption option) {
+        final float controlWidth = switch (option.type()) {
+            case BOOLEAN -> TOGGLE_WIDTH;
+            case ENUM -> ENUM_BUTTON_WIDTH;
+            case STRING -> STRING_BUTTON_WIDTH;
+            case INT -> SLIDER_WIDTH + SLIDER_VALUE_GAP + SLIDER_VALUE_WIDTH;
+        };
+        return ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN - controlWidth - TEXT_CONTROL_GAP;
+    }
+
+    /**
+     * 先按目标宽度执行换行测量，再为 {@link LabelImpl#setSize(float, float)} 附加 2px 容错余量，
+     * 防止 {@code BitmapFontRenderer.drawTextWrapped} 因浮点舍入裁掉最后一行。
+     */
+    private static float measureWrappedLabelHeight(final LabelImpl label,
+                                                   final float width,
+                                                   final float minHeight) {
+        label.autoSizeToWidth(width);
+        final float measured = label.getHeight();
+        final float base = measured > 0.0f ? measured : label.getLineHeight();
+        return Math.max(minHeight, (float) Math.ceil(base) + 2.0f);
     }
 
     @Override
@@ -457,7 +534,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     protected void advanceImpl(final float amount) {
         super.advanceImpl(amount);
         for (final OptionControl control : sliderControls) {
-            final int snapped = snapIntValue(control.option, control.slider.getProgress());
+            final int snapped = fromSliderProgress(control.option, control.slider.getProgress());
             if (snapped != draft.getInt(control.option)) {
                 draft = draft.with(control.option, snapped);
                 control.valueLabel.setText(formatIntValue(control.option, snapped));
@@ -515,11 +592,12 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 final int index = candidates.indexOf(current);
                 final String next = candidates.get((index + 1) % candidates.size());
                 draft = draft.with(option, next);
-                button.setText(next);
+                button.setText(formatEnumValue(option, next));
                 if (option.advanced()) {
                     refreshAdvancedSummary();
                 }
             }
+            case STRING -> openFontPicker(option, button);
             case INT -> {
                 // 整数选项由滑条在 advanceImpl 中同步
             }
@@ -544,7 +622,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         }
         baseline = SsoConfig.current();
         draft = baseline;
-        syncControlsFromDraft();
+        if (hasFontOptionChange(result.changedOptions())) {
+            buildLayout();
+        } else {
+            syncControlsFromDraft();
+        }
         if (result.restartRequired()) {
             showMessage("SSOptimizer 设置已保存，部分选项将在重启游戏后生效");
         } else if (!result.changedOptions().isEmpty()) {
@@ -575,7 +657,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         }
         baseline = SsoConfig.current();
         draft = baseline;
-        syncControlsFromDraft();
+        if (hasFontOptionChange(result.changedOptions())) {
+            buildLayout();
+        } else {
+            syncControlsFromDraft();
+        }
         if (result.restartRequired()) {
             showMessage("SSOptimizer 设置已重置为默认值，部分选项将在重启游戏后生效");
         } else {
@@ -592,10 +678,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                     control.button.setChecked(value);
                     updateToggleButtonText(control.button, booleanLabel(value));
                 }
-                case ENUM -> control.button.setText(draft.getString(option));
+                case ENUM -> control.button.setText(formatEnumValue(option, draft.getString(option)));
+                case STRING -> control.button.setText(formatStringValue(option, draft.getString(option)));
                 case INT -> {
                     final int value = draft.getInt(option);
-                    control.slider.setProgress(value);
+                    control.slider.setProgress(toSliderProgress(option, value));
                     control.slider.forceSync();
                     control.valueLabel.setText(formatIntValue(option, value));
                 }
@@ -622,6 +709,18 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
     private static String booleanLabel(final boolean enabled) {
         return enabled ? "开启" : "关闭";
+    }
+
+    /**
+     * 原版 {@link ProgressBar} 内部将 {@code shownMin} 默认设为 {@code 0} 并在每帧钳位，
+     * 传入负数下界会导致滑条无法拖入负区；因此统一将逻辑区间平移至 {@code [0, max - min]}。
+     */
+    static float toSliderProgress(final ConfigOption option, final int value) {
+        return (float) (value - option.minValue());
+    }
+
+    static int fromSliderProgress(final ConfigOption option, final float sliderProgress) {
+        return snapIntValue(option, option.minValue() + sliderProgress);
     }
 
     static int snapIntValue(final ConfigOption option, final float rawProgress) {
@@ -658,7 +757,107 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (option == SsoConfigSchema.PROFILER_INTERVAL_MS) {
             return value + " ms";
         }
+        if (option == SsoConfigSchema.FONT_OUTLINE_WIDTH) {
+            return value <= 0 ? "关闭" : String.format(Locale.ROOT, "%.2f px", value / 100.0f);
+        }
+        if (option == SsoConfigSchema.FONT_OUTLINE_ALPHA
+                || option == SsoConfigSchema.FONT_SIZE_SCALE
+                || option == SsoConfigSchema.FONT_CJK_SIZE_SCALE
+                || option == SsoConfigSchema.FONT_SMALL_SIZE_SCALE) {
+            return value + "%";
+        }
+        if (option == SsoConfigSchema.FONT_GAMMA) {
+            return String.format(Locale.ROOT, "%.2f", value / 100.0f);
+        }
+        if (option == SsoConfigSchema.FONT_WEIGHT) {
+            return value <= 0 ? "0.00 px" : String.format(Locale.ROOT, "+%.2f px", value / 100.0f);
+        }
+        if (option == SsoConfigSchema.FONT_LETTER_SPACING) {
+            return value == 0 ? "0 px" : String.format(Locale.ROOT, "%+d px", value);
+        }
+        if (option == SsoConfigSchema.FONT_VERTICAL_OFFSET) {
+            final float px = value * 0.2f;
+            return value == 0 ? "0.0 px" : String.format(Locale.ROOT, "%+.1f px", px);
+        }
         return Integer.toString(value);
+    }
+
+    private void openFontPicker(final ConfigOption option, final Button button) {
+        if (settingsDialog == null || settingsDialog.getDialogParent() == null) {
+            return;
+        }
+        final FontLibrary library = ServiceRegistry.getOrNull(FontLibrary.class);
+        final FontPickerDialog dialog = new FontPickerDialog(
+                settingsDialog.getDialogParent(),
+                "选择 " + option.title(),
+                draft.getString(option),
+                defaultFontLabel(option),
+                option == SsoConfigSchema.FONT_CJK_FONT,
+                library,
+                selectedId -> {
+                    draft = draft.with(option, selectedId);
+                    button.setText(formatStringValue(option, selectedId));
+                    if (option.advanced()) {
+                        refreshAdvancedSummary();
+                    }
+                }
+        );
+        dialog.show(0.2f, 0.15f);
+    }
+
+    private static boolean hasFontOptionChange(final List<ConfigOption> changed) {
+        for (final ConfigOption option : changed) {
+            if (option.key().startsWith("font.")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String formatEnumValue(final ConfigOption option, final String value) {
+        if (option == SsoConfigSchema.FONT_OUTLINE_STYLE) {
+            return switch (value) {
+                case "auto" -> "自动";
+                case "stroke" -> "轮廓描边";
+                case "shadow" -> "单向投影";
+                case "off" -> "关闭";
+                default -> value;
+            };
+        }
+        if (option == SsoConfigSchema.FONT_FILTER_MODE) {
+            return switch (value) {
+                case "auto" -> "自动";
+                case "linear" -> "线性平滑";
+                case "nearest" -> "邻近锐利";
+                default -> value;
+            };
+        }
+        return value;
+    }
+
+    private static String formatStringValue(final ConfigOption option, final String value) {
+        final String defaultLabel = defaultFontLabel(option);
+        final FontLibrary library = ServiceRegistry.getOrNull(FontLibrary.class);
+        final String label = library != null
+                ? library.resolveDisplayLabel(value, defaultLabel)
+                : (value == null || value.isBlank() || "default".equalsIgnoreCase(value) ? defaultLabel : value);
+        return label.length() > 22 ? label.substring(0, 19) + "..." : label;
+    }
+
+    private static String defaultFontLabel(final ConfigOption option) {
+        if (option == SsoConfigSchema.FONT_CJK_FONT) {
+            return "默认 (MiSans)";
+        }
+        if (option == SsoConfigSchema.FONT_UI_FONT) {
+            return "默认 (原版匹配)";
+        }
+        if (option == SsoConfigSchema.FONT_TITLE_FONT) {
+            return "默认 (Orbitron)";
+        }
+        if (option == SsoConfigSchema.FONT_MONO_FONT) {
+            return "默认 (Oxanium)";
+        }
+        return "默认";
     }
 
     static String formatElapsedDuration(final long elapsedMillis) {

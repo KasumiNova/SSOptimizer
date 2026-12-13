@@ -57,7 +57,11 @@ public final class SsoConfigData {
     }
 
     public String getString(final ConfigOption option) {
-        requireType(option, ConfigOption.ValueType.ENUM);
+        Objects.requireNonNull(option, "option");
+        if (option.type() != ConfigOption.ValueType.ENUM && option.type() != ConfigOption.ValueType.STRING) {
+            throw new IllegalArgumentException("配置项 " + option.key()
+                    + " 类型为 " + option.type() + "，不能按字符串读取");
+        }
         return (String) getValue(option);
     }
 

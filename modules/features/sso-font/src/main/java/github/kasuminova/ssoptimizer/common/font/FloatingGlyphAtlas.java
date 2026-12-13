@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -66,6 +67,31 @@ final class FloatingGlyphAtlas {
         entries = 0;
     }
 
+    void resetForConfigChange() {
+        final List<Integer> texturesToDelete;
+        synchronized (this) {
+            texturesToDelete = new ArrayList<>(pages.size());
+            for (final Page page : pages) {
+                if (page.texture != 0) {
+                    texturesToDelete.add(page.texture);
+                }
+            }
+            epoch++;
+            pending.clear();
+            ready.clear();
+            demand.invalidate();
+            pages.clear();
+            entries = 0;
+        }
+        if (!texturesToDelete.isEmpty()) {
+            GlDispatch.submit(() -> {
+                for (final int texture : texturesToDelete) {
+                    FontAtlasGl.deleteTexture(texture);
+                }
+            });
+        }
+    }
+
     synchronized int epoch() { return epoch; }
 
     synchronized Choice lookup(Shape shape, int bucket, GlyphMetrics base) {
@@ -105,14 +131,15 @@ final class FloatingGlyphAtlas {
                 if (epoch != job.epoch() || demand.full()) { finish(job, false); return; }
             }
             Key key = job.key();
-            NativeGlyphBitmap ink = key.shape().font().floatingBitmap(key.shape().cp(), key.bucket(), key.shape().stroke(), job.base());
+            NativeGlyphBitmap ink = key.shape().font().floatingBitmap(key.shape().cp(), key.bucket(), key.shape().stroke());
             if (ink == null || !ink.hasImage() || ink.width() > SIZE - 2 || ink.height() > SIZE - 2) {
                 finish(job, true);
                 return;
             }
             ByteBuffer payload = paddedAlpha(ink);
             int w = ink.width(), h = ink.height();
-            GlDispatch.submit(() -> upload(job, w, h, payload));
+            int ox = ink.xOffset(), oy = ink.yOffset();
+            GlDispatch.submit(() -> upload(job, w, h, ox, oy, payload));
         } catch (RuntimeException ex) {
             finish(job, true);
             LOG.warn("飘字字形准备失败: " + job.key(), ex);
@@ -141,7 +168,7 @@ final class FloatingGlyphAtlas {
         return page.reserve(w, h);
     }
 
-    private void upload(Ticket job, int w, int h, ByteBuffer payload) {
+    private void upload(Ticket job, int w, int h, int ox, int oy, ByteBuffer payload) {
         boolean failed = true;
         try {
             Cell cell;
@@ -158,8 +185,11 @@ final class FloatingGlyphAtlas {
             }
             FontAtlasGl.uploadAlphaRect(page.texture, SIZE, cell.x(), cell.y(), w + 2, h + 2, payload);
             Key key = job.key();
-            GlyphMetrics glyph = geometry(job.base(), key.shape().stroke(), (cell.x() + 1f) / SIZE,
-                    (cell.y() + 1f) / SIZE, (float) w / SIZE, (float) h / SIZE, page.texture);
+            float scale = key.bucket() / 1000f;
+            float verticalOffsetPx = key.shape().font().verticalOffsetPx();
+            GlyphMetrics glyph = geometryFromInk(job.base(), ox, oy, w, h, scale, verticalOffsetPx,
+                    (cell.x() + 1f) / SIZE, (cell.y() + 1f) / SIZE,
+                    (float) w / SIZE, (float) h / SIZE, page.texture);
             synchronized (this) {
                 if (job.epoch() != epoch) return;
                 ready.computeIfAbsent(key.shape(), k -> new TreeMap<>()).put(key.bucket(), new Choice(glyph,false));
@@ -184,5 +214,15 @@ final class FloatingGlyphAtlas {
     static GlyphMetrics geometry(GlyphMetrics base, float stroke, float u, float v, float uw, float vh, int texture) {
         return new GlyphMetrics(base.xOffset() - stroke, base.xAdvance() + stroke, base.bearingY() - stroke,
                 base.width() + 2 * stroke, base.height() + 2 * stroke, u, v, uw, vh, texture);
+    }
+
+    static GlyphMetrics geometryFromInk(GlyphMetrics base, int originX, int originY, int width, int height,
+                                        float bucketScale, float verticalOffsetPx,
+                                        float u, float v, float uw, float vh, int texture) {
+        final float inv = 1.0f / Math.max(0.1f, bucketScale);
+        final float xOffset = originX * inv;
+        final float logicalAdvance = base.xOffset() + base.xAdvance();
+        return new GlyphMetrics(xOffset, logicalAdvance - xOffset, originY * inv + verticalOffsetPx,
+                width * inv, height * inv, u, v, uw, vh, texture);
     }
 }

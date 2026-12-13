@@ -230,58 +230,16 @@ class AtlasSoftwareRenderIT {
                 ? NativeFontRasterizer.rasterizeGlyphStroked(face, cp, baseline, strokeDevicePx)
                 : NativeFontRasterizer.rasterizeGlyph(face, cp, baseline);
         assertNotNull(ink, "native 栅格化失败: " + cpLabel(cp) + " bucket=" + bucket + " kind=" + kind);
+        assertTrue(ink.hasImage(), cpLabel(cp) + " " + kind + " 栅格化结果应包含非空墨迹");
 
-        final NativeGlyphBitmap canvas =
-                provider.composeToFontBox(ink, base, strokeBucketMillis, bucket);
-
-        final int expand = Math.round(strokeBucketMillis / 1000f);
-        final int boxLeft = Math.round(base.xOffset() * bucket) - expand;
-        final int boxTop = Math.round(base.bearingY() * bucket) - expand;
-        final int boxRight = boxLeft + Math.max(1, Math.round(base.width() * bucket) + expand * 2);
-        final int boxBottom = boxTop + Math.max(1, Math.round(base.height() * bucket) + expand * 2);
-        final int expectedLeft = Math.min(boxLeft, ink.xOffset());
-        final int expectedTop = Math.min(boxTop, ink.yOffset());
-        final int expectedW = Math.max(boxRight, ink.xOffset() + ink.width()) - expectedLeft;
-        final int expectedH = Math.max(boxBottom, ink.yOffset() + ink.height()) - expectedTop;
-        final int inkRows = inkedRows(canvas.argbPixels(), canvas.width(), canvas.height());
-
-        System.out.printf("[compose] %s %s bucket=%.3f pixelSize=%.1f baseline=%d "
-                        + "fntBox=%.0fx%.0f xOffset=%.0f bearingY=%.0f | ink=%dx%d@(%d,%d) | canvas=%dx%d (期望 %dx%d) 墨行=%d%n",
-                cpLabel(cp), kind, bucket, pixelSize, baseline,
-                base.width(), base.height(), base.xOffset(), base.bearingY(),
-                ink.width(), ink.height(), ink.xOffset(), ink.yOffset(),
-                canvas.width(), canvas.height(), expectedW, expectedH, inkRows);
-
-        assertEquals(expectedW, canvas.width(),
-                cpLabel(cp) + " " + kind + " 画布宽必须等于「缩放 fnt 盒 ∪ 墨迹」并集宽");
-        assertEquals(expectedH, canvas.height(),
-                cpLabel(cp) + " " + kind + " 画布高必须等于「缩放 fnt 盒 ∪ 墨迹」并集高");
-        assertEquals(expectedLeft, canvas.xOffset(), cpLabel(cp) + " 画布原点 = 并集左缘");
-        assertEquals(expectedTop, canvas.yOffset(), cpLabel(cp) + " 画布原点 = 并集顶缘");
-
-        final int[] canvasPixels = canvas.argbPixels();
-        final int[] inkPixels = ink.argbPixels();
-        final int destX = ink.xOffset() - canvas.xOffset();
-        final int destY = ink.yOffset() - canvas.yOffset();
-        int clip = -1;
-        for (int row = 0; row < ink.height() && clip < 0; row++) {
-            for (int col = 0; col < ink.width(); col++) {
-                if (canvasPixels[(destY + row) * canvas.width() + destX + col]
-                        != inkPixels[row * ink.width() + col]) {
-                    clip = row * ink.width() + col;
-                    break;
-                }
-            }
-        }
-        assertTrue(clip < 0,
-                cpLabel(cp) + " " + kind + " 墨迹必须零裁剪落入画布，首个差异像素=" + clip);
+        final int inkRows = inkedRows(ink.argbPixels(), ink.width(), ink.height());
         if (cp != '_' && strokeWidthLogicalPx == 0f) {
-            assertTrue(inkRows >= canvas.height() * 0.5,
-                    cpLabel(cp) + " 墨迹行数(" + inkRows + ")不足画布高(" + canvas.height() + ")一半，疑似垂直压扁");
+            assertTrue(inkRows >= ink.height() * 0.5,
+                    cpLabel(cp) + " 墨迹行数(" + inkRows + ")不足图块高(" + ink.height() + ")一半，疑似垂直压扁");
         }
 
         writePng(String.format("compose_%s_U+%04X_bucket%.3f.png", kind, cp, bucket),
-                alphaToGray(canvas.argbPixels()), canvas.width(), canvas.height(), 4);
+                alphaToGray(ink.argbPixels()), ink.width(), ink.height(), 4);
     }
 
     @Test
@@ -438,14 +396,16 @@ class AtlasSoftwareRenderIT {
 
         int silhouetteCount = 0;
         final List<GlyphQuad> fills = new ArrayList<>();
-        for (final GlyphQuad quad : passes.get(0).quads()) {
-            if (quad.color() == 0xFF000000) {
-                silhouetteCount++;
-            } else {
-                fills.add(quad);
+        for (final TextPass pass : passes) {
+            for (final GlyphQuad quad : pass.quads()) {
+                if ((quad.color() & 0xFFFFFF) == 0 && (quad.color() >>> 24) > 0) {
+                    silhouetteCount++;
+                } else {
+                    fills.add(quad);
+                }
             }
         }
-        assertTrue(silhouetteCount > 0, "border 描边合成必须产出黑色剪影 quad");
+        assertTrue(silhouetteCount > 0, "border 模式必须产出黑色描边或投影 quad");
         int yellowFills = 0;
         GlyphQuad firstYellow = null;
         for (final GlyphQuad quad : fills) {
@@ -893,12 +853,15 @@ class AtlasSoftwareRenderIT {
             textures.put(page.textureId(), AtlasTestHooks.stagingSnapshot(page));
         }
 
+        final FontRenderProfile activeProfile = FontRenderProfile.current();
         final float pixelSize = provider.calibratedPixelSize(ttfPath, 1000);
         final float cjkPixelSize = provider.calibratedPixelSize(misansPath, 1000);
         final int baseline = Math.round(fixtureFont.getBase());
-        final long face = NativeFontRasterizer.createFace(ttfPath, pixelSize, true);
+        final long face = NativeFontRasterizer.createFace(
+                ttfPath, 0, pixelSize, true, activeProfile.gamma(), activeProfile.weightPx());
         assertTrue(face != 0L, "createFace(lte50549) 失败，pixelSize=" + pixelSize);
-        final long cjkFace = NativeFontRasterizer.createFace(misansPath, cjkPixelSize, true);
+        final long cjkFace = NativeFontRasterizer.createFace(
+                misansPath, 0, cjkPixelSize, true, activeProfile.gamma(), activeProfile.weightPx());
         assertTrue(cjkFace != 0L, "createFace(MiSans) 失败，pixelSize=" + cjkPixelSize);
         try {
             final Random random = new Random(42);
@@ -915,13 +878,11 @@ class AtlasSoftwareRenderIT {
                 final int slotH = Math.round(gm.texHeight() * ATLAS_PAGE_SIZE);
 
                 final long inkFace = NativeFontRasterizer.hasGlyph(face, cp) ? face : cjkFace;
-                final NativeGlyphBitmap ink = NativeFontRasterizer.rasterizeGlyph(inkFace, cp, baseline);
-                assertNotNull(ink, cpLabel(cp) + " 重栅格化失败");
-                final NativeGlyphBitmap expected =
-                        provider.composeToFontBox(ink, fixtureMetrics.glyph(cp), 0, 1.0f);
+                final NativeGlyphBitmap expected = NativeFontRasterizer.rasterizeGlyph(inkFace, cp, baseline);
+                assertNotNull(expected, cpLabel(cp) + " 重栅格化失败");
 
-                assertEquals(expected.width(), slotW, cpLabel(cp) + " 槽位宽 ≠ compose 画布宽");
-                assertEquals(expected.height(), slotH, cpLabel(cp) + " 槽位高 ≠ compose 画布高");
+                assertEquals(expected.width(), slotW, cpLabel(cp) + " 槽位宽 ≠ ink 宽");
+                assertEquals(expected.height(), slotH, cpLabel(cp) + " 槽位高 ≠ ink 高");
 
                 final int[] argb = expected.argbPixels();
                 int mismatch = -1;

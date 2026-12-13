@@ -2,7 +2,10 @@ package github.kasuminova.ssoptimizer.common.font;
 
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
+import com.fs.graphics.font.FontGlyph;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
@@ -15,13 +18,57 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class FontGlyphSources {
     private static final Logger LOGGER = Logger.getLogger(FontGlyphSources.class);
 
-    private static final Map<String, GlyphProvider> CACHE                    = new ConcurrentHashMap<>();
-    private static final Object                     ATLAS_LOCK               = new Object();
+    private static final Map<String, GlyphProvider> CACHE                     = new ConcurrentHashMap<>();
+    private static final Object                     ATLAS_LOCK                = new Object();
     private static final AtomicBoolean              NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
+    private static final AtomicBoolean              LISTENER_REGISTERED       = new AtomicBoolean(false);
 
     private static volatile DynamicGlyphAtlas sharedAtlas;
+    private static volatile FontRenderProfile activeProfile = FontRenderProfile.current();
 
     private FontGlyphSources() {
+    }
+
+    public static void registerConfigListener() {
+        if (LISTENER_REGISTERED.compareAndSet(false, true)) {
+            activeProfile = FontRenderProfile.current();
+            SsoConfig.addChangeListener(FontGlyphSources::onConfigChanged);
+        }
+    }
+
+    private static void onConfigChanged(final SsoConfigData nextConfig) {
+        final FontRenderProfile next = FontRenderProfile.from(nextConfig);
+        if (next.equals(activeProfile)) {
+            return;
+        }
+        activeProfile = next;
+        reloadAllProviders(next);
+    }
+
+    static void reloadAllProviders(final FontRenderProfile next) {
+        int reloaded = 0;
+        for (final GlyphProvider provider : CACHE.values()) {
+            if (provider instanceof TtfGlyphProvider ttf) {
+                try {
+                    ttf.reload(next);
+                    reloaded++;
+                } catch (RuntimeException e) {
+                    LOGGER.warn("[SSOptimizer] 字体配置热重载失败: " + ttf.fontFileName(), e);
+                }
+            }
+        }
+        final DynamicGlyphAtlas atlas = sharedAtlas;
+        if (atlas != null) {
+            atlas.setNearestFilter(next.useNearestFilter());
+            atlas.clearAll();
+        }
+        FloatingGlyphAtlas.shared().resetForConfigChange();
+        LOGGER.info("[SSOptimizer] 字体渲染配置已热更新，重建 " + reloaded + " 个字体实例"
+                + " (cjk=" + next.cjkFontId()
+                + ", ui=" + next.uiFontId()
+                + ", outline=" + next.borderStyle()
+                + ", gamma=" + next.gamma()
+                + ", weight=" + next.weightPx() + ")");
     }
 
     public static GlyphProvider resolve(final BitmapFont font) {
@@ -33,11 +80,14 @@ public final class FontGlyphSources {
         if (!OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) {
             return new BitmapFontGlyphProvider(font);
         }
+        registerConfigListener();
         final GlyphProvider provider = providerFor(font);
         if (provider instanceof TtfGlyphProvider ttf) {
             if (RenderThreadMode.isEnabled()) {
                 ttf.startWarmup();
-                if (floatingText && GlDispatch.isMainRecordingThread()) return ttf.floatingTextGlyphs();
+                if (floatingText && GlDispatch.isMainRecordingThread()) {
+                    return ttf.floatingTextGlyphs();
+                }
             } else {
                 sharedAtlas().beginDirectDraw();
             }
@@ -45,14 +95,40 @@ public final class FontGlyphSources {
         return provider;
     }
 
+    public static boolean isTtfManaged(final BitmapFont font) {
+        if (font == null || !OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) {
+            return false;
+        }
+        return providerFor(font) instanceof TtfGlyphProvider;
+    }
+
+    public static BitmapGlyph layoutGlyph(final BitmapFont font, final int codePoint) {
+        if (font == null || !OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) {
+            return null;
+        }
+        registerConfigListener();
+        return providerFor(font) instanceof TtfGlyphProvider ttf ? ttf.layoutGlyph(codePoint) : null;
+    }
+
+    public static FontGlyph layoutKerning(final BitmapFont font, final int prevCodePoint, final int codePoint) {
+        if (font == null || !OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) {
+            return null;
+        }
+        registerConfigListener();
+        return providerFor(font) instanceof TtfGlyphProvider ttf
+                ? ttf.layoutKerning(prevCodePoint, codePoint)
+                : null;
+    }
+
     public static BitmapGlyph missingGlyphMetrics(final BitmapFont font, final int codePoint) {
-        if (!OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) return null;
-        return providerFor(font) instanceof TtfGlyphProvider ttf ? ttf.missingGlyphMetrics(codePoint) : null;
+        return layoutGlyph(font, codePoint);
     }
 
     private static GlyphProvider providerFor(final BitmapFont font) {
         final String path = OriginalGameFontOverrides.normalize(font.getFontPath());
-        if (path.isEmpty()) return new BitmapFontGlyphProvider(font);
+        if (path.isEmpty()) {
+            return new BitmapFontGlyphProvider(font);
+        }
         return CACHE.computeIfAbsent(path, key -> createProvider(font, key));
     }
 
@@ -70,8 +146,11 @@ public final class FontGlyphSources {
             return new BitmapFontGlyphProvider(font);
         }
         try {
-            final TtfGlyphProvider provider =
-                    new TtfGlyphProvider(font, spec, OriginalGameFontOverrides.currentFontDir(), FontGlyphSources::sharedAtlas);
+            final TtfGlyphProvider provider = new TtfGlyphProvider(
+                    font,
+                    spec,
+                    OriginalGameFontOverrides.currentFontDir(),
+                    FontGlyphSources::sharedAtlas);
             LOGGER.debug("[SSOptimizer] TTF 动态图集字形源就绪: " + path + " fontFile=" + provider.fontFileName());
             return provider;
         } catch (RuntimeException e) {
@@ -88,7 +167,10 @@ public final class FontGlyphSources {
         synchronized (ATLAS_LOCK) {
             if (sharedAtlas == null) {
                 final DynamicGlyphAtlas created = new DynamicGlyphAtlas();
-                if (RenderThreadMode.isEnabled()) GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
+                created.setNearestFilter(activeProfile.useNearestFilter());
+                if (RenderThreadMode.isEnabled()) {
+                    GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
+                }
                 sharedAtlas = created;
             }
             return sharedAtlas;
@@ -98,6 +180,7 @@ public final class FontGlyphSources {
     static void resetForTests() {
         CACHE.clear();
         NATIVE_UNAVAILABLE_WARNED.set(false);
+        activeProfile = FontRenderProfile.current();
         synchronized (ATLAS_LOCK) {
             sharedAtlas = null;
         }
