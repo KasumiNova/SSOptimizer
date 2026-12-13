@@ -603,4 +603,71 @@ class SimulatedGlStateTest {
         assertFalse(state.isTexture(5));
         assertNull(state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
     }
+
+    @Test
+    void frustumComputesPerspectiveProjectionMatrix() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onMatrixMode(GL11.GL_PROJECTION);
+        state.onLoadIdentity();
+        state.onFrustum(-2.0, 2.0, -1.0, 1.0, 1.0, 11.0);
+
+        final FloatBuffer out = directFloatBuffer(16);
+        assertTrue(state.getFloat(GL11.GL_PROJECTION_MATRIX, out));
+        assertEquals(0.5f, out.get(0), EPS);
+        assertEquals(1.0f, out.get(5), EPS);
+        assertEquals(0.0f, out.get(8), EPS);
+        assertEquals(0.0f, out.get(9), EPS);
+        assertEquals(-1.2f, out.get(10), EPS);
+        assertEquals(-1.0f, out.get(11), EPS);
+        assertEquals(-2.2f, out.get(14), EPS);
+        assertEquals(0.0f, out.get(15), EPS);
+    }
+
+    @Test
+    void callListInvalidatesTrackedStateAndPreservesInvalidLowerMatrixSlots() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onViewport(0, 0, 1280, 720);
+        state.onEnable(GL11.GL_BLEND);
+        state.onActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 9);
+        state.onTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 128, 64);
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        state.onTranslate(10.0, 20.0, 0.0);
+
+        state.onCallList();
+        assertNull(state.getInteger(GL11.GL_MATRIX_MODE));
+        assertNull(state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertNull(state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
+        assertNull(state.getBoolean(GL11.GL_BLEND));
+        assertFalse(state.getFloat(GL11.GL_MODELVIEW_MATRIX, directFloatBuffer(16)));
+        assertFalse(state.getInteger(GL11.GL_VIEWPORT, IntBuffer.allocate(4)));
+
+        // push -> loadIdentity -> pop 仅使压栈顶槽恢复有效，pop 后底层失效槽位不得误返回旧矩阵
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        state.onPushMatrix();
+        state.onLoadIdentity();
+        final FloatBuffer pushedIdentity = directFloatBuffer(16);
+        assertTrue(state.getFloat(GL11.GL_MODELVIEW_MATRIX, pushedIdentity));
+        assertEquals(1.0f, pushedIdentity.get(0), EPS);
+        assertEquals(0.0f, pushedIdentity.get(12), EPS);
+
+        state.onPopMatrix();
+        assertFalse(state.getFloat(GL11.GL_MODELVIEW_MATRIX, directFloatBuffer(16)),
+                "pop 退回未重写的底层槽位时必须维持失效，防止返回 glCallList 前的陈旧矩阵");
+
+        // 直接在底层槽位 glLoadIdentity 后恢复有效
+        state.onLoadIdentity();
+        final FloatBuffer baseIdentity = directFloatBuffer(16);
+        assertTrue(state.getFloat(GL11.GL_MODELVIEW_MATRIX, baseIdentity));
+        assertEquals(1.0f, baseIdentity.get(0), EPS);
+
+        // 重新设定 activeTexture 与 bindTexture 后恢复纹理查询
+        state.onActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+        assertEquals(org.lwjgl.opengl.GL13.GL_TEXTURE0, state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 9);
+        assertEquals(9, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(128, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
+    }
 }

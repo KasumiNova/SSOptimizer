@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntSupplier;
 
 /**
@@ -104,6 +105,9 @@ public final class BridgeSupport {
     }
     private static volatile int displayListCompileDepth;
     private static volatile Object mainGlContextToken = new Object();
+    private static volatile GlDriverProfile driverProfile = GlDriverProfile.UNKNOWN;
+    /** Windows Intel 驱动专用：在渲染线程任务与 aux 原生线程 GL 调用之间建立互斥。 */
+    private static volatile ReentrantLock sharedContextLock;
 
     private static volatile RenderQueue queue;
 
@@ -127,6 +131,7 @@ public final class BridgeSupport {
         if (renderQueue instanceof RenderQueueImpl) {
             final RenderQueueImpl impl = (RenderQueueImpl) renderQueue;
             impl.setFrameFailureHook(BridgeSupport::reconcileArrayBufferBindingAfterFailure);
+            impl.setExecutionLock(sharedContextLock);
         } else if (renderQueue != null) {
             LOGGER.warn("[SSOptimizer] 命令消费者不是 RenderQueueImpl（"
                     + renderQueue.getClass().getName() + "），帧失败簿记自愈钩子未注册");
@@ -137,7 +142,9 @@ public final class BridgeSupport {
         if (queue instanceof RenderQueueImpl) {
             final RenderQueueImpl impl = (RenderQueueImpl) queue;
             impl.setFrameFailureHook(null);
+            impl.setExecutionLock(null);
         }
+        sharedContextLock = null;
         queue = null;
         CONTEXT_RECREATED_LISTENERS.clear();
         RECORDING_CONTEXT.remove();
@@ -184,6 +191,14 @@ public final class BridgeSupport {
     public static void swapFrames() {
         flushVertexStream();
         queue().swapFrames();
+        frameSubmitSeq++;
+        refreshMainRecordingContext();
+    }
+
+    /** 将当前已录制命令立即派发给渲染线程，不覆盖帧尾 swapFramesAndSync 等待的上一帧完成锚点。 */
+    public static void flushFrameSegment() {
+        flushVertexStream();
+        queue().flushFrameSegment();
         frameSubmitSeq++;
         refreshMainRecordingContext();
     }
@@ -275,9 +290,13 @@ public final class BridgeSupport {
     public static void submitWithStateImpact(GlCommand command, int stateInvalidationMask) {
         final RecordingContext ctx = recordingContext();
         flushVertexStream(ctx);
+        if (ctx.auxNative) {
+            runWithSharedContextLock(command::execute);
+            ctx.stateDedup.invalidate();
+            return;
+        }
         if (stateInvalidationMask == GlDispatch.STATE_IMPACT_ALL
                 || !stateDedupEnabled
-                || ctx.auxNative
                 || ctx.isRecordingDisplayList()
                 || isCompilingDisplayList()
                 || queue().isRenderThread()) {
@@ -304,7 +323,7 @@ public final class BridgeSupport {
     private static int enqueueReturningSeq(RecordingContext ctx, GlCommand command) {
         flushVertexStream(ctx);
         if (ctx.auxNative) {
-            command.execute();
+            runWithSharedContextLock(command::execute);
             return -1;
         }
         RenderFrame frame = currentDedupFrame(ctx);
@@ -527,7 +546,7 @@ public final class BridgeSupport {
         if (ctx.auxNative) {
             // VertexArrayBatch 是渲染线程共享单例，aux 线程必须独立逐指令回放
             try {
-                VertexStream.replayBody(data, length, ImmediateVertexSink.INSTANCE);
+                runWithSharedContextLock(() -> VertexStream.replayBody(data, length, ImmediateVertexSink.INSTANCE));
             } finally {
                 releaseVertexStreamBuffer(data, ctx.returnedVertexBuffers);
             }
@@ -546,7 +565,7 @@ public final class BridgeSupport {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
-                return callInline(getter);
+                return callWithSharedContextLock(getter);
             }
             flushVertexStream();
             swapFrames();
@@ -566,7 +585,7 @@ public final class BridgeSupport {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
-                task.run();
+                runWithSharedContextLock(task);
                 return;
             }
             flushVertexStream();
@@ -579,7 +598,7 @@ public final class BridgeSupport {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
-                return callInline(getter);
+                return callWithSharedContextLock(getter);
             }
             flushVertexStream();
             swapFrames();
@@ -591,7 +610,7 @@ public final class BridgeSupport {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
-                task.run();
+                runWithSharedContextLock(task);
                 return;
             }
             flushVertexStream();
@@ -615,7 +634,7 @@ public final class BridgeSupport {
     /** stash 空时由渲染线程批量生成，id 唯一性由真实 glGenBuffers 保证。 */
     public static int acquireBufferId() {
         if (recordingContext().auxNative) {
-            return org.lwjgl.opengl.GL15.glGenBuffers();
+            return callWithSharedContextLock(org.lwjgl.opengl.GL15::glGenBuffers);
         }
         Integer stashed = bufferIdStash.poll();
         if (stashed != null) {
@@ -663,7 +682,7 @@ public final class BridgeSupport {
     /** stash 空时由渲染线程批量生成纹理名，避免每张贴图逐次跨线程同步等待驱动返回。 */
     public static int acquireTextureId() {
         if (recordingContext().auxNative) {
-            return org.lwjgl.opengl.GL11.glGenTextures();
+            return callWithSharedContextLock(org.lwjgl.opengl.GL11::glGenTextures);
         }
         final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
         final AtomicInteger stashCount = textureIdStashCount;
@@ -688,8 +707,10 @@ public final class BridgeSupport {
             return;
         }
         if (recordingContext().auxNative) {
-            org.lwjgl.opengl.GL11.glGenTextures(textures);
-            validateGeneratedGlIds(textures, base, count, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
+            runWithSharedContextLock(() -> {
+                org.lwjgl.opengl.GL11.glGenTextures(textures);
+                validateGeneratedGlIds(textures, base, count, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
+            });
             return;
         }
         if (count > TEXTURE_ID_STASH_BATCH) {
@@ -922,10 +943,82 @@ public final class BridgeSupport {
         return mainGlContextToken;
     }
 
+    public static GlDriverProfile driverProfile() {
+        return driverProfile;
+    }
+
+    public static void runWithSharedContextLock(final Runnable action) {
+        final ReentrantLock lock = sharedContextLock;
+        if (lock == null) {
+            action.run();
+            return;
+        }
+        lock.lock();
+        try {
+            action.run();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public static <T> T callWithSharedContextLock(final Callable<T> action) {
+        final ReentrantLock lock = sharedContextLock;
+        if (lock == null) {
+            return callInline(action);
+        }
+        lock.lock();
+        try {
+            return callInline(action);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public static void runWithSharedContextLockLwjgl(final ThrowingTask action) throws LWJGLException {
+        final ReentrantLock lock = sharedContextLock;
+        if (lock == null) {
+            action.run();
+            return;
+        }
+        lock.lock();
+        try {
+            action.run();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static void applySharedContextLock(final ReentrantLock lock) {
+        sharedContextLock = lock;
+        final RenderQueue current = queue;
+        if (current instanceof RenderQueueImpl impl) {
+            impl.setExecutionLock(lock);
+        }
+    }
+
     private static void resetMainGlContext() {
         UniformLookup.clear();
         displayListCompileDepth = 0;
         mainGlContextToken = new Object();
+        driverProfile = GlDriverProfile.UNKNOWN;
+        applySharedContextLock(null);
+    }
+
+    /** 仅在渲染线程真实 GL 上下文就绪后调用，探测当前驱动档案并记录日志。 */
+    public static void probeDriverProfileOnRenderThread() {
+        final String osName = System.getProperty("os.name", "");
+        final String vendor = org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR);
+        final String renderer = org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER);
+        final String version = org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VERSION);
+        final GlDriverProfile detected = GlDriverProfile.detect(osName, vendor, renderer, version);
+        driverProfile = detected;
+        applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock() : null);
+        if (detected.isWindowsIntel()) {
+            LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
+                    + ")：已启用 Windows Intel 核显/独显兼容保护（共享上下文互斥 + 非 Sprite 图元直出）");
+        } else {
+            LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary() + ")");
+        }
     }
 
     /** 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。 */

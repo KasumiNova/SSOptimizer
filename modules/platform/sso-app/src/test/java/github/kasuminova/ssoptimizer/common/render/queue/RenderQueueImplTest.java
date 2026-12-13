@@ -375,4 +375,53 @@ class RenderQueueImplTest {
         assertEquals(42, (int) queue.get(() -> 42));
         assertEquals(43, (int) queue.get(() -> 43), "持续击穿期间后续调用仍须正常服务");
     }
+
+    @Test
+    void flushFrameSegmentDispatchesWithoutAdvancingSyncAnchor() throws Exception {
+        queue = new RenderQueueImpl();
+        CountDownLatch segmentStarted = new CountDownLatch(1);
+        CountDownLatch releaseSegment = new CountDownLatch(1);
+        CountDownLatch tailExecuted = new CountDownLatch(1);
+
+        queue.submit(() -> {
+            segmentStarted.countDown();
+            try {
+                releaseSegment.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        queue.flushFrameSegment();
+        assertTrue(segmentStarted.await(2, TimeUnit.SECONDS),
+                "flushFrameSegment 应立即将分段派发给渲染线程执行");
+
+        queue.submit(tailExecuted::countDown);
+        long startNanos = System.nanoTime();
+        queue.swapFramesAndSync();
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        assertTrue(elapsedMs < 500,
+                "swapFramesAndSync 不应等待本帧中段 flushFrameSegment 的未完成分段，实际等待 " + elapsedMs + "ms");
+
+        releaseSegment.countDown();
+        assertTrue(tailExecuted.await(2, TimeUnit.SECONDS), "中段放行后帧尾命令必须按序执行");
+    }
+
+    @Test
+    void executionLockSerializesRenderTasksAgainstExternalLockHolders() throws Exception {
+        queue = new RenderQueueImpl();
+        java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
+        queue.setExecutionLock(lock);
+
+        CountDownLatch executed = new CountDownLatch(1);
+        lock.lock();
+        try {
+            queue.submit(executed::countDown);
+            queue.swapFrames();
+            assertFalse(executed.await(80, TimeUnit.MILLISECONDS),
+                    "外部持有 executionLock 期间渲染线程任务必须等待，不得并发进入 GL");
+        } finally {
+            lock.unlock();
+        }
+        assertTrue(executed.await(2, TimeUnit.SECONDS), "释放 executionLock 后渲染任务应立即执行");
+    }
 }

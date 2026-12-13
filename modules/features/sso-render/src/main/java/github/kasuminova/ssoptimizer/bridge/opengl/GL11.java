@@ -111,8 +111,9 @@ public final class GL11 extends GL11Gen {
         final RecordingContext ctx = BridgeSupport.recordingContext();
         if (ctx.auxNative) {
             BridgeSupport.flushVertexStream(ctx);
-            ImmediateVertexSink.INSTANCE.sprite(flags, textureId, rgba, blendSrc, blendDest,
-                    x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
+            BridgeSupport.runWithSharedContextLock(() -> ImmediateVertexSink.INSTANCE.sprite(
+                    flags, textureId, rgba, blendSrc, blendDest,
+                    x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight));
             return;
         }
         final SimulatedGlState sim = ctx.simulatedState;
@@ -256,6 +257,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glFrustum(double left, double right, double bottom, double top, double zNear, double zFar) {
+        BridgeSupport.simulatedState().onFrustum(left, right, bottom, top, zNear, zFar);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glFrustum(left, right, bottom, top, zNear, zFar);
             BridgeSupport.onExecutedMatrixModified();
@@ -1205,6 +1207,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallList(int list) {
+        BridgeSupport.simulatedState().onCallList();
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glCallList(list);
@@ -1213,6 +1216,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(ByteBuffer lists) {
+        BridgeSupport.simulatedState().onCallList();
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
             org.lwjgl.opengl.GL11.glCallLists(snapshot);
@@ -1221,6 +1225,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(IntBuffer lists) {
+        BridgeSupport.simulatedState().onCallList();
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
             final IntBuffer intBuf = snapshot.asIntBuffer();
@@ -1230,6 +1235,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(ShortBuffer lists) {
+        BridgeSupport.simulatedState().onCallList();
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
             final ShortBuffer shortBuf = snapshot.asShortBuffer();

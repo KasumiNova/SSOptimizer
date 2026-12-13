@@ -194,8 +194,10 @@ def classify(owner, method):
                     if buf in FILL_METHOD:
                         return 'get_fill', None
                     return 'passthrough', 'ShortBuffer 无对应 fill，直通'
-                if method.name.startswith('glGen'):
+                if method.name.startswith('glGen') or method.name.startswith('glCreate'):
                     return 'gen_resource', None
+                if method.name.startswith('glRead'):
+                    return 'passthrough', '像素或数据回读，直通阻塞'
                 if buf == 'java.nio.LongBuffer':
                     return 'downgrade_longbuffer', 'enqueueSnapshot 无 LongBuffer 重载，降级直通'
                 return 'snapshot', None

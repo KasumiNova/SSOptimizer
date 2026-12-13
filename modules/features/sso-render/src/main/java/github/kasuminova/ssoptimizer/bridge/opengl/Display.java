@@ -46,6 +46,7 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create();
             BridgeSupport.onRenderThreadGlContextReady();
+            BridgeSupport.probeDriverProfileOnRenderThread();
         });
         BridgeSupport.onContextRecreated();
         GLContext.invalidateCapabilities();
@@ -56,6 +57,7 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat);
             BridgeSupport.onRenderThreadGlContextReady();
+            BridgeSupport.probeDriverProfileOnRenderThread();
         });
         BridgeSupport.onContextRecreated();
         GLContext.invalidateCapabilities();
@@ -84,7 +86,7 @@ public final class Display {
         });
         BridgeSupport.swapFramesAndSync();
         if ((syncBeforeSwap || PRESENTATION_GUARD.shouldSyncCurrentFrame()) && !q.isRenderThread()) {
-            // 恢复收敛期：等待本帧呈递与 glFinish 全部完成后再录制下一帧，确保多缓冲表面逐一刷新。
+            // 最小化恢复收敛期等待本帧呈递完成后再录制下一帧，防止 DWM 多缓冲表面竞态。
             q.waitUncounted(() -> {});
         }
     }
@@ -349,6 +351,7 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat, attribs);
             BridgeSupport.onRenderThreadGlContextReady();
+            BridgeSupport.probeDriverProfileOnRenderThread();
         });
         BridgeSupport.onContextRecreated();
         GLContext.invalidateCapabilities();
@@ -365,6 +368,7 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat);
             BridgeSupport.onRenderThreadGlContextReady();
+            BridgeSupport.probeDriverProfileOnRenderThread();
         });
         BridgeSupport.onContextRecreated();
         GLContext.invalidateCapabilities();
@@ -376,6 +380,7 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat, attribs);
             BridgeSupport.onRenderThreadGlContextReady();
+            BridgeSupport.probeDriverProfileOnRenderThread();
         });
         BridgeSupport.onContextRecreated();
         GLContext.invalidateCapabilities();

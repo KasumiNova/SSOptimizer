@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
@@ -60,9 +61,15 @@ public final class RenderQueueImpl implements RenderQueue {
     private final java.util.Set<String> probeSiteKeys = new java.util.HashSet<>();
 
     private volatile Runnable frameFailureHook;
+    /** 可选渲染任务互斥锁：用于在特定驱动上隔离主渲染线程与共享上下文辅助线程的并发 GL 调用。 */
+    private volatile ReentrantLock executionLock;
 
     public void setFrameFailureHook(final Runnable hook) {
         this.frameFailureHook = hook;
+    }
+
+    public void setExecutionLock(final ReentrantLock lock) {
+        this.executionLock = lock;
     }
 
     public RenderQueueImpl() {
@@ -123,7 +130,16 @@ public final class RenderQueueImpl implements RenderQueue {
     public void swapFrames() {
         RejectedFrame rejected;
         synchronized (frameLock) {
-            rejected = submitCurrentFrameLocked();
+            rejected = submitCurrentFrameLocked(true);
+        }
+        releaseRejectedFrame(rejected);
+    }
+
+    @Override
+    public void flushFrameSegment() {
+        RejectedFrame rejected;
+        synchronized (frameLock) {
+            rejected = submitCurrentFrameLocked(false);
         }
         releaseRejectedFrame(rejected);
     }
@@ -135,7 +151,7 @@ public final class RenderQueueImpl implements RenderQueue {
         RejectedFrame rejected;
         synchronized (frameLock) {
             previousCompletion = lastSubmittedCompletion;
-            rejected = submitCurrentFrameLocked();
+            rejected = submitCurrentFrameLocked(true);
         }
         releaseRejectedFrame(rejected);
         stallDetector.onSwap();
@@ -293,7 +309,7 @@ public final class RenderQueueImpl implements RenderQueue {
         renderThread.interrupt();
     }
 
-    private RejectedFrame submitCurrentFrameLocked() {
+    private RejectedFrame submitCurrentFrameLocked(final boolean trackForSync) {
         ensureRunning();
         RenderFrame submitted = currentFrame;
         long sequence = submitted.sequence();
@@ -309,7 +325,9 @@ public final class RenderQueueImpl implements RenderQueue {
         lastSubmittedSequence = sequence;
         next.assignSequence(frameSequenceCounter++);
         currentFrame = next;
-        lastSubmittedCompletion = completion;
+        if (trackForSync) {
+            lastSubmittedCompletion = completion;
+        }
         return null;
     }
 
@@ -369,7 +387,17 @@ public final class RenderQueueImpl implements RenderQueue {
                     continue;
                 }
                 if (running) {
-                    task.run();
+                    final ReentrantLock lock = executionLock;
+                    if (lock != null) {
+                        lock.lock();
+                        try {
+                            task.run();
+                        } finally {
+                            lock.unlock();
+                        }
+                    } else {
+                        task.run();
+                    }
                 } else {
                     task.discard(termination);
                 }

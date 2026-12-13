@@ -685,23 +685,23 @@ public final class ARBRobustness {
     }
 
     public static void glReadnPixelsARB(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.ByteBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, snapshot));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixelsARB(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.DoubleBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, snapshot.asDoubleBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixelsARB(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.FloatBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, snapshot.asFloatBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixelsARB(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.IntBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, snapshot.asIntBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixelsARB(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.ShortBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, snapshot.asShortBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBRobustness.glReadnPixelsARB(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixelsARB(int p0, int p1, int p2, int p3, int p4, int p5, int p6, long p7) {

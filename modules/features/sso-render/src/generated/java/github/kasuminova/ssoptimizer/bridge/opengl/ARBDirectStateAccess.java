@@ -93,7 +93,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateBuffers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateBuffers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateBuffers(p0));
     }
 
     public static int glCreateFramebuffers() {
@@ -101,7 +101,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateFramebuffers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateFramebuffers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateFramebuffers(p0));
     }
 
     public static int glCreateProgramPipelines() {
@@ -109,7 +109,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateProgramPipelines(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateProgramPipelines(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateProgramPipelines(p0));
     }
 
     public static int glCreateQueries(int p0) {
@@ -117,7 +117,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateQueries(int p0, java.nio.IntBuffer p1) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateQueries(p0, snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateQueries(p0, p1));
     }
 
     public static int glCreateRenderbuffers() {
@@ -125,7 +125,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateRenderbuffers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateRenderbuffers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateRenderbuffers(p0));
     }
 
     public static int glCreateSamplers() {
@@ -133,7 +133,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateSamplers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateSamplers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateSamplers(p0));
     }
 
     public static int glCreateTextures(int p0) {
@@ -160,7 +160,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateTransformFeedbacks(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateTransformFeedbacks(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateTransformFeedbacks(p0));
     }
 
     public static int glCreateVertexArrays() {
@@ -168,7 +168,7 @@ public final class ARBDirectStateAccess {
     }
 
     public static void glCreateVertexArrays(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateVertexArrays(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBDirectStateAccess.glCreateVertexArrays(p0));
     }
 
     public static void glDisableVertexArrayAttrib(int p0, int p1) {

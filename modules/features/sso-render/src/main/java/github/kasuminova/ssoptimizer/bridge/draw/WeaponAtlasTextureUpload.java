@@ -60,6 +60,9 @@ public final class WeaponAtlasTextureUpload {
         RecordingContext context = BridgeSupport.recordingContext();
         if (renderThread || context.auxNative) {
             try {
+                if (context.auxNative && !renderThread) {
+                    return BridgeSupport.callWithSharedContextLock(operation::get);
+                }
                 return operation.get();
             } finally {
                 context.stateDedup.invalidate();

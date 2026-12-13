@@ -49,6 +49,11 @@ public final class NativeSyncOpsImpl implements RealSyncOps {
         nativeMemoryBarrier(barriers);
     }
 
+    @Override
+    public void flush() {
+        org.lwjgl.opengl.GL11.glFlush();
+    }
+
     private static native boolean nativeSyncOpsSupported();
 
     private static native long nativeFenceSync(int condition, int flags);

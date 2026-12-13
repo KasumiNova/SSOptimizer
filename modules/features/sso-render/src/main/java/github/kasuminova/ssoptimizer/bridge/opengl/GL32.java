@@ -11,6 +11,7 @@ public final class GL32 extends GL32Gen {
     private GL32() {
     }
 
+    private static final long AUX_WAIT_ATTACH_TIMEOUT_NANOS = 200_000_000L;
     private static volatile boolean auxWaitWithoutRealWarned;
 
     public static void install(RenderQueue renderQueue) {
@@ -21,10 +22,14 @@ public final class GL32 extends GL32Gen {
         BridgeSupport.uninstall();
     }
 
-    /** 真实 sync 在信号序列点附着；帧失败时队列仍完成 fence，避免等待方永久悬挂。 */
+    /** 真实 sync 在信号序列点附着并刷新命令流，立即落帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
     public static GLSync glFenceSync(int condition, int flags) {
         if (BridgeSupport.recordingContext().auxNative) {
-            Object real = BridgeSupport.syncOps().fenceSync(condition, flags);
+            final Object real = BridgeSupport.callWithSharedContextLock(() -> {
+                final Object created = BridgeSupport.syncOps().fenceSync(condition, flags);
+                BridgeSupport.syncOps().flush();
+                return created;
+            });
             FrameFence fence = new FrameFence();
             fence.signal();
             return new GLSync(fence, real);
@@ -37,29 +42,44 @@ public final class GL32 extends GL32Gen {
         queue.currentFrame().addFence(fence);
         queue.submit(new SignalFenceCommand(fence, () -> {
             Object real = BridgeSupport.syncOps().fenceSync(condition, flags);
-            handle.attachReal(real);
             if (handle.isDeleted()) {
+                handle.attachReal(real);
                 // 信号前删除的句柄由信号命令随建随删，避免真实 sync 泄漏。
                 BridgeSupport.syncOps().deleteSync(real);
+                return;
             }
+            // 按 OpenGL 3.2 规范在跨上下文共享前刷新产生端命令流，确保服务端 glWaitSync 立即可见。
+            BridgeSupport.syncOps().flush();
+            handle.attachReal(real);
         }));
+        if (!queue.isRenderThread()) {
+            BridgeSupport.flushFrameSegment();
+        }
         return handle;
     }
 
-    /** 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程在 sync 未附着时告警并跳过。 */
+    /** 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程先有界等待主产 fence 附着后再执行服务端等待。 */
     public static void glWaitSync(GLSync sync, int flags, long timeout) {
         if (BridgeSupport.recordingContext().auxNative) {
             Object real = sync.realSync();
             if (real == null) {
+                final long waitNanos = (timeout > 0L && timeout < AUX_WAIT_ATTACH_TIMEOUT_NANOS)
+                        ? timeout
+                        : AUX_WAIT_ATTACH_TIMEOUT_NANOS;
+                sync.fence().awaitSignaled(waitNanos);
+                real = sync.realSync();
+            }
+            if (real == null) {
                 if (!auxWaitWithoutRealWarned) {
                     auxWaitWithoutRealWarned = true;
                     org.apache.log4j.Logger.getLogger(GL32.class).warn(
-                            "[SSOptimizer] aux 线程 glWaitSync 遇到主产 fence 的真实 sync 未附着"
-                                    + "（信号命令尚未执行），本次服务端等待跳过（恢复路径，稳态不应出现）");
+                            "[SSOptimizer] aux 线程 glWaitSync 等待主产 fence 附着超时或源帧失败，"
+                                    + "本次服务端等待跳过（恢复路径，稳态不应出现）");
                 }
                 return;
             }
-            BridgeSupport.syncOps().waitSync(real, flags, timeout);
+            final Object syncHandle = real;
+            BridgeSupport.runWithSharedContextLock(() -> BridgeSupport.syncOps().waitSync(syncHandle, flags, timeout));
             return;
         }
         BridgeSupport.enqueue(new WaitFenceCommand(sync.fence(), () -> {
@@ -78,7 +98,7 @@ public final class GL32 extends GL32Gen {
             return;
         }
         if (BridgeSupport.recordingContext().auxNative) {
-            BridgeSupport.syncOps().deleteSync(real);
+            BridgeSupport.runWithSharedContextLock(() -> BridgeSupport.syncOps().deleteSync(real));
             return;
         }
         BridgeSupport.enqueue(() -> BridgeSupport.syncOps().deleteSync(real));
@@ -126,7 +146,8 @@ public final class GL32 extends GL32Gen {
             return org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED;
         }
         if (BridgeSupport.recordingContext().auxNative) {
-            return BridgeSupport.syncOps().clientWaitSync(real, flags, remaining);
+            return BridgeSupport.callWithSharedContextLock(
+                    () -> BridgeSupport.syncOps().clientWaitSync(real, flags, remaining));
         }
         final int[] result = new int[1];
         BridgeSupport.blockingWaitResource(

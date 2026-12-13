@@ -97,7 +97,7 @@ public final class GL45 {
     }
 
     public static void glCreateBuffers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateBuffers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateBuffers(p0));
     }
 
     public static int glCreateFramebuffers() {
@@ -105,7 +105,7 @@ public final class GL45 {
     }
 
     public static void glCreateFramebuffers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateFramebuffers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateFramebuffers(p0));
     }
 
     public static int glCreateProgramPipelines() {
@@ -113,7 +113,7 @@ public final class GL45 {
     }
 
     public static void glCreateProgramPipelines(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateProgramPipelines(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateProgramPipelines(p0));
     }
 
     public static int glCreateQueries(int p0) {
@@ -121,7 +121,7 @@ public final class GL45 {
     }
 
     public static void glCreateQueries(int p0, java.nio.IntBuffer p1) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.GL45.glCreateQueries(p0, snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateQueries(p0, p1));
     }
 
     public static int glCreateRenderbuffers() {
@@ -129,7 +129,7 @@ public final class GL45 {
     }
 
     public static void glCreateRenderbuffers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateRenderbuffers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateRenderbuffers(p0));
     }
 
     public static int glCreateSamplers() {
@@ -137,7 +137,7 @@ public final class GL45 {
     }
 
     public static void glCreateSamplers(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateSamplers(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateSamplers(p0));
     }
 
     public static int glCreateTextures(int p0) {
@@ -164,7 +164,7 @@ public final class GL45 {
     }
 
     public static void glCreateTransformFeedbacks(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateTransformFeedbacks(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateTransformFeedbacks(p0));
     }
 
     public static int glCreateVertexArrays() {
@@ -172,7 +172,7 @@ public final class GL45 {
     }
 
     public static void glCreateVertexArrays(java.nio.IntBuffer p0) {
-        BridgeSupport.enqueueSnapshot(p0, snapshot -> org.lwjgl.opengl.GL45.glCreateVertexArrays(snapshot.asIntBuffer()));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL45.glCreateVertexArrays(p0));
     }
 
     public static void glDisableVertexArrayAttrib(int p0, int p1) {
@@ -588,23 +588,23 @@ public final class GL45 {
     }
 
     public static void glReadnPixels(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.ByteBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, snapshot));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixels(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.DoubleBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, snapshot.asDoubleBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixels(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.FloatBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, snapshot.asFloatBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixels(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.IntBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, snapshot.asIntBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixels(int p0, int p1, int p2, int p3, int p4, int p5, java.nio.ShortBuffer p6) {
-        BridgeSupport.enqueueSnapshot(p6, snapshot -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, snapshot.asShortBuffer()));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL45.glReadnPixels(p0, p1, p2, p3, p4, p5, p6));
     }
 
     public static void glReadnPixels(int p0, int p1, int p2, int p3, int p4, int p5, int p6, long p7) {

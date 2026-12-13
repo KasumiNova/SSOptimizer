@@ -25,17 +25,20 @@ public final class SimulatedGlState {
 
     private int currentProgram;
     private int activeTexture = GL13.GL_TEXTURE0;
+    private boolean activeTextureValid = true;
     private int drawBuffer = GL11.GL_BACK;
     private boolean drawBufferValid = true;
     private final int[] viewport = new int[4];
     private boolean viewportValid;
     private final int[] texture2dBinding = new int[MAX_TEXTURE_UNITS];
+    private int texture2dBindingValidMask = -1;
     private int matrixMode = GL11.GL_MODELVIEW;
     private boolean matrixModeValid = true;
 
     private final float[][] matrixStacks = new float[MODE_COUNT][MAX_MATRIX_STACK * 16];
     private final int[]     matrixDepths = new int[MODE_COUNT];
-    private final boolean[] matrixValid  = {true, true, true};
+    /** 按栈槽位记录矩阵有效性（位 idx 对应深度 idx+1），避免 push + loadIdentity + pop 误恢复底层失效矩阵。 */
+    private final long[]    matrixValidMask = {1L, 1L, 1L};
     private final int[] attribMasks = new int[MAX_ATTRIB_STACK];
     private final int[] attribViewportSnaps = new int[MAX_ATTRIB_STACK * 4];
     private final boolean[] attribViewportSnapValid = new boolean[MAX_ATTRIB_STACK];
@@ -177,6 +180,7 @@ public final class SimulatedGlState {
 
     public void onActiveTexture(final int texture) {
         activeTexture = texture;
+        activeTextureValid = true;
     }
 
     public void onDrawBuffer(final int mode) {
@@ -210,9 +214,14 @@ public final class SimulatedGlState {
         if (target != GL11.GL_TEXTURE_2D) {
             return;
         }
+        if (!activeTextureValid) {
+            texture2dBindingValidMask = 0;
+            return;
+        }
         final int unit = activeTexture - GL13.GL_TEXTURE0;
         if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
             texture2dBinding[unit] = texture;
+            texture2dBindingValidMask |= (1 << unit);
         }
     }
 
@@ -220,7 +229,7 @@ public final class SimulatedGlState {
         removeTextureName(texture);
         texLevel0Params.remove(texture);
         for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
-            if (texture2dBinding[unit] == texture) {
+            if ((texture2dBindingValidMask & (1 << unit)) != 0 && texture2dBinding[unit] == texture) {
                 texture2dBinding[unit] = 0;
             }
         }
@@ -232,11 +241,11 @@ public final class SimulatedGlState {
      */
     public void onTexImage2D(final int target, final int level, final int internalformat,
                       final int width, final int height) {
-        if (target != GL11.GL_TEXTURE_2D || level != 0) {
+        if (target != GL11.GL_TEXTURE_2D || level != 0 || !activeTextureValid) {
             return;
         }
         final int unit = activeTexture - GL13.GL_TEXTURE0;
-        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (texture2dBindingValidMask & (1 << unit)) == 0) {
             return;
         }
         final int bound = texture2dBinding[unit];
@@ -250,11 +259,11 @@ public final class SimulatedGlState {
      * WIDTH/HEIGHT/INTERNAL_FORMAT/BORDER（border 恒 0）；其余返回 null 回退阻塞。
      */
     public Integer getTexLevelParam(final int target, final int level, final int pname) {
-        if (target != GL11.GL_TEXTURE_2D || level != 0) {
+        if (target != GL11.GL_TEXTURE_2D || level != 0 || !activeTextureValid) {
             return null;
         }
         final int unit = activeTexture - GL13.GL_TEXTURE0;
-        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (texture2dBindingValidMask & (1 << unit)) == 0) {
             return null;
         }
         final int[] params = texLevel0Params.get(texture2dBinding[unit]);
@@ -355,14 +364,20 @@ public final class SimulatedGlState {
     public void onLoadIdentity() {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         identity(matrixStacks[mode], topOffset(mode));
+        setTopMatrixValid(mode, true);
     }
 
     public void onLoadMatrix(final FloatBuffer matrix) {
         final int mode = currentMatrixMode();
-        if (mode < 0 || matrix.remaining() < 16) {
+        if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
+            return;
+        }
+        if (matrix.remaining() < 16) {
             return;
         }
         final float[] stack = matrixStacks[mode];
@@ -371,11 +386,16 @@ public final class SimulatedGlState {
         for (int i = 0; i < 16; i++) {
             stack[top + i] = matrix.get(position + i);
         }
+        setTopMatrixValid(mode, true);
     }
 
     public void onMultMatrix(final FloatBuffer matrix) {
         final int mode = currentMatrixMode();
-        if (mode < 0 || matrix.remaining() < 16) {
+        if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
+            return;
+        }
+        if (matrix.remaining() < 16) {
             return;
         }
         final float[] operand = new float[16];
@@ -389,7 +409,11 @@ public final class SimulatedGlState {
 
     public void onLoadMatrix(final DoubleBuffer matrix) {
         final int mode = currentMatrixMode();
-        if (mode < 0 || matrix.remaining() < 16) {
+        if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
+            return;
+        }
+        if (matrix.remaining() < 16) {
             return;
         }
         final float[] stack = matrixStacks[mode];
@@ -398,11 +422,16 @@ public final class SimulatedGlState {
         for (int i = 0; i < 16; i++) {
             stack[top + i] = (float) matrix.get(position + i);
         }
+        setTopMatrixValid(mode, true);
     }
 
     public void onMultMatrix(final DoubleBuffer matrix) {
         final int mode = currentMatrixMode();
-        if (mode < 0 || matrix.remaining() < 16) {
+        if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
+            return;
+        }
+        if (matrix.remaining() < 16) {
             return;
         }
         final float[] operand = new float[16];
@@ -417,6 +446,7 @@ public final class SimulatedGlState {
     public void onTranslate(final double x, final double y, final double z) {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         final float[] stack = matrixStacks[mode];
@@ -433,6 +463,7 @@ public final class SimulatedGlState {
     public void onScale(final double x, final double y, final double z) {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         final float[] stack = matrixStacks[mode];
@@ -447,6 +478,7 @@ public final class SimulatedGlState {
     public void onRotate(final double angleDegrees, final double x, final double y, final double z) {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         final double length = Math.sqrt(x * x + y * y + z * z);
@@ -480,6 +512,7 @@ public final class SimulatedGlState {
                  final double zNear, final double zFar) {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         final float[] ortho = new float[16];
@@ -494,9 +527,50 @@ public final class SimulatedGlState {
         multiplyInPlace(stack, topOffset(mode), ortho);
     }
 
+    public void onFrustum(final double left, final double right, final double bottom, final double top,
+                          final double zNear, final double zFar) {
+        final int mode = currentMatrixMode();
+        if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
+            return;
+        }
+        if (right == left || top == bottom || zNear <= 0.0 || zFar <= 0.0 || zNear == zFar) {
+            return;
+        }
+        final float[] frustum = new float[16];
+        frustum[0] = (float) ((2.0 * zNear) / (right - left));
+        frustum[5] = (float) ((2.0 * zNear) / (top - bottom));
+        frustum[8] = (float) ((right + left) / (right - left));
+        frustum[9] = (float) ((top + bottom) / (top - bottom));
+        frustum[10] = (float) (-(zFar + zNear) / (zFar - zNear));
+        frustum[11] = -1.0f;
+        frustum[14] = (float) ((-2.0 * zFar * zNear) / (zFar - zNear));
+        final float[] stack = matrixStacks[mode];
+        multiplyInPlace(stack, topOffset(mode), frustum);
+    }
+
+    /** 显示列表内部可能修改任意矩阵、视口、纹理绑定或服务端状态，调用后使可变跟踪项失效以回退权威回读。 */
+    public void onCallList() {
+        activeTextureValid = false;
+        texture2dBindingValidMask = 0;
+        drawBufferValid = false;
+        viewportValid = false;
+        matrixModeValid = false;
+        for (int mode = 0; mode < MODE_COUNT; mode++) {
+            matrixValidMask[mode] = 0L;
+        }
+        for (int slot = 0; slot < CAP_COUNT; slot++) {
+            capValid[slot] = false;
+        }
+        blendEquationValid = false;
+        alphaFuncValid = false;
+        alphaRefValid = false;
+    }
+
     public void onPushMatrix() {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         final int depth = matrixDepths[mode];
@@ -506,18 +580,42 @@ public final class SimulatedGlState {
         }
         final float[] stack = matrixStacks[mode];
         System.arraycopy(stack, (depth - 1) * 16, stack, depth * 16, 16);
+        final boolean topValid = isTopMatrixValid(mode);
         matrixDepths[mode] = depth + 1;
+        setTopMatrixValid(mode, topValid);
     }
 
     public void onPopMatrix() {
         final int mode = currentMatrixMode();
         if (mode < 0) {
+            invalidateAllMatricesIfModeUnknown();
             return;
         }
         if (matrixDepths[mode] > 1) {
             matrixDepths[mode]--;
         }
         // 深度 1 时真实 GL 报 GL_STACK_UNDERFLOW 且栈顶不变，簿记保持一致
+    }
+
+    private void invalidateAllMatricesIfModeUnknown() {
+        if (!matrixModeValid) {
+            for (int m = 0; m < MODE_COUNT; m++) {
+                matrixValidMask[m] = 0L;
+            }
+        }
+    }
+
+    private boolean isTopMatrixValid(final int mode) {
+        return (matrixValidMask[mode] & (1L << (matrixDepths[mode] - 1))) != 0L;
+    }
+
+    private void setTopMatrixValid(final int mode, final boolean valid) {
+        final long bit = 1L << (matrixDepths[mode] - 1);
+        if (valid) {
+            matrixValidMask[mode] |= bit;
+        } else {
+            matrixValidMask[mode] &= ~bit;
+        }
     }
 
 
@@ -658,15 +756,17 @@ public final class SimulatedGlState {
     public void onContextRecreated() {
         currentProgram = 0;
         activeTexture = GL13.GL_TEXTURE0;
+        activeTextureValid = true;
         drawBuffer = GL11.GL_BACK;
         drawBufferValid = true;
         viewportValid = false;
         java.util.Arrays.fill(texture2dBinding, 0);
+        texture2dBindingValidMask = -1;
         matrixMode = GL11.GL_MODELVIEW;
         matrixModeValid = true;
         for (int mode = 0; mode < MODE_COUNT; mode++) {
             matrixDepths[mode] = 1;
-            matrixValid[mode] = true;
+            matrixValidMask[mode] = 1L;
             identity(matrixStacks[mode], 0);
         }
         attribDepth = 0;
@@ -696,12 +796,15 @@ public final class SimulatedGlState {
             case GL20.GL_CURRENT_PROGRAM:
                 return currentProgram;
             case GL13.GL_ACTIVE_TEXTURE:
-                return activeTexture;
+                return activeTextureValid ? activeTexture : null;
             case GL11.GL_DRAW_BUFFER:
                 return drawBufferValid ? drawBuffer : null;
             case GL11.GL_TEXTURE_BINDING_2D: {
+                if (!activeTextureValid) {
+                    return null;
+                }
                 final int unit = activeTexture - GL13.GL_TEXTURE0;
-                if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+                if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (texture2dBindingValidMask & (1 << unit)) == 0) {
                     return null;
                 }
                 return texture2dBinding[unit];
@@ -759,6 +862,19 @@ public final class SimulatedGlState {
     /** glGetInteger 回退读回后采入，语义同 {@link #adoptBoolean(int, boolean)}。 */
     public void adoptInteger(final int pname, final int value) {
         switch (pname) {
+            case GL13.GL_ACTIVE_TEXTURE:
+                activeTexture = value;
+                activeTextureValid = true;
+                break;
+            case GL11.GL_TEXTURE_BINDING_2D:
+                if (activeTextureValid) {
+                    final int unit = activeTexture - GL13.GL_TEXTURE0;
+                    if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
+                        texture2dBinding[unit] = value;
+                        texture2dBindingValidMask |= (1 << unit);
+                    }
+                }
+                break;
             case GL11.GL_MATRIX_MODE:
                 matrixMode = value;
                 matrixModeValid = true;
@@ -802,11 +918,13 @@ public final class SimulatedGlState {
     public void adoptSnapshot(final GlStateSnapshot snapshot) {
         currentProgram = snapshot.currentProgram;
         activeTexture = snapshot.activeTexture;
+        activeTextureValid = true;
         drawBuffer = snapshot.drawBuffer;
         drawBufferValid = true;
         System.arraycopy(snapshot.viewport, 0, viewport, 0, 4);
         viewportValid = true;
         System.arraycopy(snapshot.texture2dBinding, 0, texture2dBinding, 0, MAX_TEXTURE_UNITS);
+        texture2dBindingValidMask = -1;
         matrixMode = snapshot.matrixMode;
         matrixModeValid = true;
         adoptMatrixTop(MODE_MODELVIEW, snapshot.modelviewTop);
@@ -829,7 +947,7 @@ public final class SimulatedGlState {
 
     private void adoptMatrixTop(final int mode, final float[] top) {
         matrixDepths[mode] = 1;
-        matrixValid[mode] = true;
+        matrixValidMask[mode] = 1L;
         System.arraycopy(top, 0, matrixStacks[mode], 0, 16);
     }
 
@@ -856,7 +974,7 @@ public final class SimulatedGlState {
             default:
                 return false;
         }
-        if (!matrixValid[mode] || params.remaining() < 16) {
+        if (!isTopMatrixValid(mode) || params.remaining() < 16) {
             return false;
         }
         final float[] stack = matrixStacks[mode];
@@ -877,6 +995,9 @@ public final class SimulatedGlState {
     }
 
     private int currentMatrixMode() {
+        if (!matrixModeValid) {
+            return -1;
+        }
         switch (matrixMode) {
             case GL11.GL_MODELVIEW:
                 return MODE_MODELVIEW;

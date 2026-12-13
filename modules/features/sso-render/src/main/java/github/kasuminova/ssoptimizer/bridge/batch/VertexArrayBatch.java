@@ -4,7 +4,11 @@ import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.sprite.ModernSpriteBackend;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
 import github.kasuminova.ssoptimizer.bridge.sprite.SpriteBatchPlanner;
+import org.lwjgl.opengl.ARBVertexArrayObject;
+import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -728,8 +732,10 @@ public final class VertexArrayBatch implements VertexSink {
         }
 
         final RenderExecutionState execState = BridgeSupport.executionState();
+        final boolean avoidClientArrays = BridgeSupport.driverProfile().avoidClientVertexArrays();
         final int streamBinding = BridgeSupport.executedArrayBufferBinding();
         boolean arrayBufferUnboundForClient = false;
+        int savedVaoForClient = 0;
         boolean pointersSet = false;
         boolean vertexArrayOn = false;
         boolean texOn = false;
@@ -753,6 +759,10 @@ public final class VertexArrayBatch implements VertexSink {
                                 org.lwjgl.opengl.GL15.glBindBuffer(
                                         org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
                                 arrayBufferUnboundForClient = false;
+                            }
+                            if (savedVaoForClient != 0) {
+                                bindVertexArrayCompat(savedVaoForClient);
+                                savedVaoForClient = 0;
                             }
                         }
                         final int idx = ops[base + 1];
@@ -781,7 +791,16 @@ public final class VertexArrayBatch implements VertexSink {
                     }
                     case OP_DRAW -> {
                         spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.OP_DRAW);
+                        if (avoidClientArrays) {
+                            emitImmediateDraw(ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i]);
+                            break;
+                        }
                         if (!pointersSet) {
+                            final int boundVao = execState.boundVao();
+                            if (boundVao != 0) {
+                                bindVertexArrayCompat(0);
+                                savedVaoForClient = boundVao;
+                            }
                             if (streamBinding != 0 && !arrayBufferUnboundForClient) {
                                 org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, 0);
                                 arrayBufferUnboundForClient = true;
@@ -937,6 +956,9 @@ public final class VertexArrayBatch implements VertexSink {
                 if (arrayBufferUnboundForClient) {
                     org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
                 }
+                if (savedVaoForClient != 0) {
+                    bindVertexArrayCompat(savedVaoForClient);
+                }
                 if (spriteBackend.hasPendingMatrixState()) {
                     spriteBackend.syncMatrixStackToGl();
                 }
@@ -950,6 +972,47 @@ public final class VertexArrayBatch implements VertexSink {
                 segmentCount = 0;
                 vertexCount = 0;
             }
+        }
+    }
+
+    private void emitImmediateDraw(final int mode, final int first, final int count, final int flags) {
+        final boolean hasTex = (flags & FLAG_TEX) != 0;
+        final boolean hasColor = (flags & FLAG_COLOR) != 0;
+        final boolean hasNorm = (flags & FLAG_NORM) != 0;
+        final int end = first + count;
+        GL11.glBegin(mode);
+        try {
+            for (int v = first; v < end; v++) {
+                if (hasNorm) {
+                    final int nb = v * 3;
+                    GL11.glNormal3f(normBuf.get(nb), normBuf.get(nb + 1), normBuf.get(nb + 2));
+                }
+                if (hasColor) {
+                    final int cb = v * 4;
+                    GL11.glColor4ub(
+                            colorBuf.get(cb),
+                            colorBuf.get(cb + 1),
+                            colorBuf.get(cb + 2),
+                            colorBuf.get(cb + 3));
+                }
+                if (hasTex) {
+                    final int tb = v * 2;
+                    GL11.glTexCoord2f(texBuf.get(tb), texBuf.get(tb + 1));
+                }
+                final int pb = v * 3;
+                GL11.glVertex3f(posBuf.get(pb), posBuf.get(pb + 1), posBuf.get(pb + 2));
+            }
+        } finally {
+            GL11.glEnd();
+        }
+    }
+
+    private static void bindVertexArrayCompat(final int vao) {
+        final ContextCapabilities caps = GLContext.getCapabilities();
+        if (caps.OpenGL30) {
+            GL30.glBindVertexArray(vao);
+        } else if (caps.GL_ARB_vertex_array_object) {
+            ARBVertexArrayObject.glBindVertexArray(vao);
         }
     }
 

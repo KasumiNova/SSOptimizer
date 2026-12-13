@@ -24,6 +24,7 @@ class SyncBridgeTest {
         final List<Object> waited = new ArrayList<>();
         final List<Object> clientWaited = new ArrayList<>();
         final List<Object> deleted = new ArrayList<>();
+        int flushCount;
         private int nextToken;
 
         @Override
@@ -51,6 +52,11 @@ class SyncBridgeTest {
 
         @Override
         public void memoryBarrier(final int barriers) {
+        }
+
+        @Override
+        public void flush() {
+            flushCount++;
         }
     }
 
@@ -217,5 +223,35 @@ class SyncBridgeTest {
         assertFalse(drawable.isCurrent());
         assertEquals(1, ctx.destroyCount);
         assertThrows(IllegalStateException.class, drawable::makeCurrent, "销毁后拒绝 makeCurrent");
+    }
+
+    @Test
+    void auxWaitSyncAwaitsMainFenceAttachmentInsteadOfSkipping() throws Exception {
+        final GLSync sync = GL32.glFenceSync(org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        assertEquals(1, queue.swapCount, "主线程创建 fence 必须立即落帧，确保渲染线程尽快执行信号命令");
+
+        final CountDownLatch auxStarted = new CountDownLatch(1);
+        final CountDownLatch auxFinished = new CountDownLatch(1);
+        final Thread auxThread = new Thread(() -> {
+            BridgeSupport.recordingContext().auxNative = true;
+            auxStarted.countDown();
+            try {
+                GL32.glWaitSync(sync, 0, org.lwjgl.opengl.GL32.GL_TIMEOUT_IGNORED);
+            } finally {
+                BridgeSupport.recordingContext().auxNative = false;
+                auxFinished.countDown();
+            }
+        });
+        auxThread.start();
+        assertTrue(auxStarted.await(2, TimeUnit.SECONDS));
+
+        // 模拟渲染线程随后执行信号命令，附着真实 sync 并刷新命令流
+        queue.recorded.get(0).execute();
+        assertTrue(auxFinished.await(2, TimeUnit.SECONDS), "信号命令执行后 aux 等待线程应被唤醒");
+        auxThread.join(2000);
+
+        assertEquals(1, syncOps.flushCount, "主产 fence 附着前必须刷新主上下文命令流");
+        assertEquals(1, syncOps.waited.size(), "aux 线程等待到真实 sync 附着后必须执行服务端 glWaitSync");
+        assertSame(sync.realSync(), syncOps.waited.get(0));
     }
 }

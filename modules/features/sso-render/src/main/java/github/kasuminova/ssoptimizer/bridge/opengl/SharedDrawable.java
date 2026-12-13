@@ -78,7 +78,7 @@ public final class SharedDrawable implements Drawable {
                     // 创建在渲染线程串行执行，makeCurrent 必须在调用线程执行。
                     final RealSharedContext created =
                             BridgeSupport.blockingGetLwjgl(realContextFactory::create);
-                    created.makeCurrent();
+                    BridgeSupport.runWithSharedContextLockLwjgl(created::makeCurrent);
                     real = created;
                     ctx = created;
                     LOGGER.debug("[SSOptimizer] aux 线程 \"" + Thread.currentThread().getName()
@@ -86,7 +86,8 @@ public final class SharedDrawable implements Drawable {
                 }
             }
         } else {
-            ctx.makeCurrent();
+            final RealSharedContext active = ctx;
+            BridgeSupport.runWithSharedContextLockLwjgl(active::makeCurrent);
         }
         currentThread = Thread.currentThread();
         BridgeSupport.recordingContext().auxNative = true;
@@ -96,7 +97,7 @@ public final class SharedDrawable implements Drawable {
     public void releaseContext() throws LWJGLException {
         final RealSharedContext ctx = real;
         if (ctx != null && currentThread == Thread.currentThread()) {
-            ctx.releaseContext();
+            BridgeSupport.runWithSharedContextLockLwjgl(ctx::releaseContext);
         }
         currentThread = null;
         BridgeSupport.recordingContext().auxNative = false;
@@ -114,7 +115,7 @@ public final class SharedDrawable implements Drawable {
         if (ctx != null) {
             real = null;
             try {
-                ctx.destroy();
+                BridgeSupport.runWithSharedContextLockLwjgl(ctx::destroy);
             } catch (LWJGLException e) {
                 throw new IllegalStateException("[SSOptimizer] 销毁真实共享 GL 上下文失败", e);
             }

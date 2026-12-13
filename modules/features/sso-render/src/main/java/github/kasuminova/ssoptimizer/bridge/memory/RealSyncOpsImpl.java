@@ -30,4 +30,9 @@ public final class RealSyncOpsImpl implements RealSyncOps {
     public void memoryBarrier(final int barriers) {
         org.lwjgl.opengl.GL42.glMemoryBarrier(barriers);
     }
+
+    @Override
+    public void flush() {
+        org.lwjgl.opengl.GL11.glFlush();
+    }
 }

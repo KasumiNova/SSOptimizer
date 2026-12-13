@@ -18,6 +18,14 @@ public interface RenderQueue {
 
     void swapFrames();
 
+    /**
+     * 将当前已录制命令立即派发给渲染线程执行，但不推进帧尾 swapFramesAndSync 等待的上一帧完成锚点。
+     * 用于帧中跨上下文 fence 提前冲刷，避免破坏主线程与渲染线程的 1-frame-in-flight 并行流水线。
+     */
+    default void flushFrameSegment() {
+        swapFrames();
+    }
+
     /** 上一帧失败时向主线程抛出 IllegalStateException，cause 为原始异常。 */
     void swapFramesAndSync();
 
