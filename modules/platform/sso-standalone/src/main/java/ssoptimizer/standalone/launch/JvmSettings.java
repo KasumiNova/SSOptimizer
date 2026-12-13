@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 final class JvmSettings {
     private static final String DIRECTIVES = "${compilerDirectives}";
@@ -20,6 +21,14 @@ final class JvmSettings {
                   "com/fs/starfarer/combat/entities/Ship.render",
                   "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
                   "com/fs/starfarer/campaign/ai/TacticalModule.advance",
+                  "com/fs/starfarer/combat/ai/attack/AttackAIModule.evaluateAttackGroup",
+                  "com/fs/starfarer/combat/ai/attack/AttackAIModule.o00000(ILcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/attack/A;",
+                  "com/fs/starfarer/combat/ai/ThreatEvalAI.evaluateShipThreat",
+                  "com/fs/starfarer/combat/ai/D.new(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/D$Oo;)V",
+                  "com/fs/starfarer/combat/ai/FiringSolutionEval.computeIncomingWeaponDamage",
+                  "com/fs/starfarer/combat/ai/ooOO.o00000(FFFLcom/fs/starfarer/combat/ai/ooOO$o;)V",
+                  "com/fs/starfarer/combat/CollisionEngine.checkCollisions",
+                  "com/fs/starfarer/combat/E/oOOO.super(Ljava/util/List;F)V",
                   "org/dark/shaders/light/LightShader.*",
                   "org/dark/shaders/util/ShaderLib.renderForeground",
                   "org/dark/graphics/plugins/ShipDestructionEffects.advance"
@@ -28,6 +37,30 @@ final class JvmSettings {
               }
             ]
             """;
+    private static final Set<String> LEGACY_NORMALIZED_DIRECTIVES = Set.of(
+            normalizeDirectiveText("""
+                    [
+                      { "match": ["com/fs/starfarer/combat/*.*"], "c1": {"Exclude": false}, "c2": {"Exclude": true} },
+                      { "match": ["com/fs/graphics/*.*", "com/fs/state/*.*", "com/fs/util/*.*"], "c1": {"Exclude": true}, "c2": {"Exclude": false, "Vectorize": true} }
+                    ]
+                    """),
+            normalizeDirectiveText("""
+                    [
+                      {
+                        "match": [
+                          "com/fs/starfarer/combat/entities/Ship.advance",
+                          "com/fs/starfarer/combat/entities/Ship.render",
+                          "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
+                          "com/fs/starfarer/campaign/ai/TacticalModule.advance",
+                          "org/dark/shaders/light/LightShader.*",
+                          "org/dark/shaders/util/ShaderLib.renderForeground",
+                          "org/dark/graphics/plugins/ShipDestructionEffects.advance"
+                        ],
+                        "c2": { "Inline": ["-*.*"] }
+                      }
+                    ]
+                    """)
+    );
 
     private JvmSettings() {}
 
@@ -49,6 +82,7 @@ final class JvmSettings {
                 -XX:+TieredCompilation
                 -XX:+AlwaysPreTouch
                 -XX:+UseZGC
+                -XX:+UseCompactObjectHeaders
                 -XX:+ExplicitGCInvokesConcurrent
                 -XX:ReservedCodeCacheSize=512m
                 -XX:LiveNodeCountInliningCutoff=12000
@@ -92,8 +126,24 @@ final class JvmSettings {
 
     private static Path compilerDirectives(Path work) throws IOException {
         Path directives = work.resolve("compiler-directives.json");
-        if (Files.notExists(directives)) write(directives, DEFAULT_DIRECTIVES);
+        if (Files.notExists(directives)) {
+            write(directives, DEFAULT_DIRECTIVES);
+            return directives;
+        }
+        String existing = Files.readString(directives, StandardCharsets.UTF_8);
+        if (isLegacyDefaultDirectives(existing)) {
+            write(directives, DEFAULT_DIRECTIVES);
+        }
         return directives;
+    }
+
+    static boolean isLegacyDefaultDirectives(String text) {
+        return LEGACY_NORMALIZED_DIRECTIVES.contains(normalizeDirectiveText(text));
+    }
+
+    private static String normalizeDirectiveText(String text) {
+        if (text.startsWith("\ufeff")) text = text.substring(1);
+        return text.replace("\r\n", "\n").replace('\r', '\n').strip();
     }
 
     private static void write(Path file, String text) throws IOException {

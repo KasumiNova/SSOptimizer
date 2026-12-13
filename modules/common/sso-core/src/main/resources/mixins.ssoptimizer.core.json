@@ -1,10 +1,13 @@
 {
   "required": true,
   "package": "github.kasuminova.ssoptimizer.mixin",
+  "plugin": "github.kasuminova.ssoptimizer.mixin.CoreMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "core.AppDriverMixin",
-    "core.SettingsDialogMixin"
+    "core.MiscNormalizeAngleMixin",
+    "core.SettingsDialogMixin",
+    "core.UtilsNormalizeAngleMixin"
   ],
   "client": [],
   "injectors": {

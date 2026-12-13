@@ -23,6 +23,40 @@ class JvmSettingsTest {
         assertEquals(List.of("-skip", "ship name"), custom.game());
     }
 
+    @Test void matchesLegacyDefaultDirectivesWithBomAndCrlf() {
+        String legacyV1 = "\ufeff[\r\n"
+                + "  { \"match\": [\"com/fs/starfarer/combat/*.*\"], \"c1\": {\"Exclude\": false}, \"c2\": {\"Exclude\": true} },\r\n"
+                + "  { \"match\": [\"com/fs/graphics/*.*\", \"com/fs/state/*.*\", \"com/fs/util/*.*\"], \"c1\": {\"Exclude\": true}, \"c2\": {\"Exclude\": false, \"Vectorize\": true} }\r\n"
+                + "]\r\n";
+        assertTrue(JvmSettings.isLegacyDefaultDirectives(legacyV1));
+
+        String legacyV2 = "[\r\n"
+                + "  {\r\n"
+                + "    \"match\": [\r\n"
+                + "      \"com/fs/starfarer/combat/entities/Ship.advance\",\r\n"
+                + "      \"com/fs/starfarer/combat/entities/Ship.render\",\r\n"
+                + "      \"com/fs/starfarer/combat/entities/terrain/Planet.render3d\",\r\n"
+                + "      \"com/fs/starfarer/campaign/ai/TacticalModule.advance\",\r\n"
+                + "      \"org/dark/shaders/light/LightShader.*\",\r\n"
+                + "      \"org/dark/shaders/util/ShaderLib.renderForeground\",\r\n"
+                + "      \"org/dark/graphics/plugins/ShipDestructionEffects.advance\"\r\n"
+                + "    ],\r\n"
+                + "    \"c2\": { \"Inline\": [\"-*.*\"] }\r\n"
+                + "  }\r\n"
+                + "]\r\n";
+        assertTrue(JvmSettings.isLegacyDefaultDirectives(legacyV2));
+
+        String customDirectives = """
+                [
+                  {
+                    "match": ["com/fs/starfarer/combat/entities/Ship.advance"],
+                    "c2": { "Inline": ["-*.*"] }
+                  }
+                ]
+                """;
+        assertFalse(JvmSettings.isLegacyDefaultDirectives(customDirectives));
+    }
+
     private GameInstall game() throws java.io.IOException {
         Path root = Files.createDirectory(temp.resolve("game"));
         return new GameInstall(root, Files.createDirectory(root.resolve("starsector-core")), "windows-en-rc8", List.of());

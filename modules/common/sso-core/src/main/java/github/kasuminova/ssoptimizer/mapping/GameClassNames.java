@@ -162,6 +162,8 @@ public final class GameClassNames {
     public static final String SHIP_ENGINE_CONTROLLER_DOTTED       = "com.fs.starfarer.combat.entities.ship.ShipEngineController";
     public static final String RULE_EXPRESSION                     = "com/fs/starfarer/campaign/rules/RuleExpression";
     public static final String RULE_EXPRESSION_DOTTED              = "com.fs.starfarer.campaign.rules.RuleExpression";
+    public static final String PROTOTYPE_UTILS_DOTTED              = "com.fs.starfarer.prototype.Utils";
+    public static final String MISC_DOTTED                         = "com.fs.starfarer.api.util.Misc";
 
     private GameClassNames() {
     }
