@@ -55,13 +55,9 @@ final class JvmSettings {
                 # 使用工作目录下的 compiler-directives.json（对巨型方法限制 C2 内联以防寄存器分配耗时激增）。
                 -XX:CompilerDirectivesFile=${compilerDirectives}
                 -Djdk.xml.maxElementDepth=10000
-                """);
-        if (ArchiveProfile.FLAVOR.equals("dev")) text.append("""
-                # 使用 -Xverify:all 可启用全部字节码校验。
+                # 与原版 Starsector 一致默认关闭字节码校验，避免校验器提前解析未执行分支触发脚本沙盒误报；使用 -Xverify:all 可开启全部字节码校验。
                 -XX:-BytecodeVerificationLocal
                 -XX:-BytecodeVerificationRemote
-                """);
-        text.append("""
                 -Djava.util.Arrays.useLegacyMergeSort=true
                 --enable-preview
 

@@ -258,13 +258,28 @@ public final class TextureConversionCache {
             return;
         }
 
+        final int imageWidth = image.getWidth();
+        final int imageHeight = image.getHeight();
+        final boolean hasAlpha = image.getColorModel().hasAlpha();
+        final long expectedBytes = expectedBufferLength(result.textureWidth(), result.textureHeight(), hasAlpha);
+        final int actualBytes = result.buffer().capacity();
+        if (imageWidth <= 0 || imageHeight <= 0 || expectedBytes <= 0L || (long) actualBytes != expectedBytes) {
+            LOGGER.error("[SSOptimizer] Refusing to store inconsistent texture cache entry for " + image.resourcePath()
+                    + " (image=" + imageWidth + 'x' + imageHeight
+                    + ", texture=" + result.textureWidth() + 'x' + result.textureHeight()
+                    + ", hasAlpha=" + hasAlpha
+                    + ", expectedBytes=" + expectedBytes
+                    + ", actualBytes=" + actualBytes + ')');
+            return;
+        }
+
         final String sourceHash = image.sourceHash();
         final Path currentDir = cacheDirectory();
         final Path cacheFile = cacheFile(currentDir, sourceHash);
         final CachedTextureMetadata metadata = CachedTextureMetadata.of(
-                image.getWidth(),
-                image.getHeight(),
-                image.getColorModel().hasAlpha(),
+                imageWidth,
+                imageHeight,
+                hasAlpha,
                 result);
 
         synchronized (lockFor(sourceHash)) {
@@ -273,7 +288,7 @@ public final class TextureConversionCache {
                     : Files.isRegularFile(cacheFile);
             if (!alreadyOnDisk) {
                 try {
-                    final byte[] compressedBytes = encodeCompressed(image, result);
+                    final byte[] compressedBytes = encodeCompressed(image, imageWidth, imageHeight, hasAlpha, result);
                     AtomicFileWriter.write(cacheFile, compressedBytes, true);
                     if (!indexReleased && (scannedPayloadDirectory == null || currentDir.equals(scannedPayloadDirectory))) {
                         AVAILABLE_DISK_PAYLOADS.add(sourceHash);
@@ -694,6 +709,9 @@ public final class TextureConversionCache {
     }
 
     private static byte[] encodeCompressed(final TrackedResourceImage image,
+                                           final int imageWidth,
+                                           final int imageHeight,
+                                           final boolean hasAlpha,
                                            final TexturePixelConversionResult result) throws IOException {
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
              DataOutputStream output = new DataOutputStream(new BufferedOutputStream(new ZstdOutputStream(bytes)))) {
@@ -702,9 +720,9 @@ public final class TextureConversionCache {
             output.writeInt(VERSION);
             output.writeUTF(image.sourceHash());
             output.writeUTF(image.resourcePath());
-            output.writeInt(image.getWidth());
-            output.writeInt(image.getHeight());
-            output.writeBoolean(image.getColorModel().hasAlpha());
+            output.writeInt(imageWidth);
+            output.writeInt(imageHeight);
+            output.writeBoolean(hasAlpha);
             output.writeByte(result.alphaKind().ordinal());
             output.writeInt(result.textureWidth());
             output.writeInt(result.textureHeight());
@@ -752,8 +770,17 @@ public final class TextureConversionCache {
         final int upperHalfColor = input.readInt();
         final int lowerHalfColor = input.readInt();
         final int bufferLength = input.readInt();
-        if (bufferLength < 0) {
-            throw new IOException("Texture cache buffer length is negative");
+        final long expectedBufferLength = expectedBufferLength(textureWidth, textureHeight, hasAlpha);
+        if (imageWidth <= 0
+                || imageHeight <= 0
+                || expectedBufferLength <= 0L
+                || (long) bufferLength != expectedBufferLength) {
+            throw new IOException("Texture cache dimensions/buffer length mismatch: image="
+                    + imageWidth + 'x' + imageHeight
+                    + ", texture=" + textureWidth + 'x' + textureHeight
+                    + ", hasAlpha=" + hasAlpha
+                    + ", expected=" + expectedBufferLength
+                    + ", actual=" + bufferLength);
         }
 
         return new CachedTextureMetadata(
@@ -768,6 +795,15 @@ public final class TextureConversionCache {
                 lowerHalfColor,
                 bufferLength
         );
+    }
+
+    static long expectedBufferLength(final int textureWidth,
+                                     final int textureHeight,
+                                     final boolean hasAlpha) {
+        if (textureWidth <= 0 || textureHeight <= 0) {
+            return -1L;
+        }
+        return (long) textureWidth * (long) textureHeight * (hasAlpha ? 4L : 3L);
     }
 
     private static CachedTextureData decodeCompressed(final String sourceHash,

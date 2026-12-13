@@ -258,6 +258,13 @@ public final class PreparedSources {
                     Class<?> parentLoaded = getParent().loadClass(name);
                     if (resolve) resolveClass(parentLoaded);
                     return parentLoaded;
+                } catch (SecurityException blocked) {
+                    LogManager.getLogger(PreparedSources.class).error(
+                            "脚本沙盒拦截类加载: {} ({})",
+                            name,
+                            blocked.getMessage()
+                    );
+                    throw blocked;
                 } catch (ClassNotFoundException notInParent) {
                     if (LaunchPlan.isSystem(name)) {
                         throw notInParent;

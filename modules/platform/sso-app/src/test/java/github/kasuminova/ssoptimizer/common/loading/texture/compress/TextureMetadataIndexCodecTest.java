@@ -167,6 +167,30 @@ class TextureMetadataIndexCodecTest {
             out.writeInt(1024);
         });
         assertThrows(IOException.class, () -> TextureMetadataIndexCodec.decode(invalidDim));
+
+        final byte[] mismatchedBufferLength = withValidCrc(out -> {
+            out.writeInt(TextureMetadataIndexCodec.MAGIC);
+            out.writeInt(TextureMetadataIndexCodec.VERSION);
+            out.writeInt(0);
+            out.writeInt(1);
+            out.writeUTF("graphics/ships/mismatched.png");
+            out.writeInt(-1);
+            out.writeUTF("/root/graphics/ships/mismatched.png");
+            out.writeLong(1L);
+            out.writeLong(10L);
+            out.writeByte(2);
+            out.writeUTF("hash");
+            out.writeInt(16);
+            out.writeInt(16);
+            out.writeByte(1);
+            out.writeInt(16);
+            out.writeInt(16);
+            out.writeInt(0);
+            out.writeInt(0);
+            out.writeInt(0);
+            out.writeInt(16 * 16 * 3);
+        });
+        assertThrows(IOException.class, () -> TextureMetadataIndexCodec.decode(mismatchedBufferLength));
     }
 
     @FunctionalInterface

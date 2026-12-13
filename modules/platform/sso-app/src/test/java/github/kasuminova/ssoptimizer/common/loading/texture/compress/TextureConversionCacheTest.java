@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import com.github.luben.zstd.ZstdOutputStream;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
@@ -9,6 +10,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -192,6 +196,40 @@ class TextureConversionCacheTest {
         seedTrackedConversion("graphics/ships/recover.png", sourceBytes, sourceFile.toString());
         TextureConversionCache.flushMetadataIndex();
         assertTrue(Files.isRegularFile(indexFile), "New valid metadata index should be written cleanly");
+    }
+
+    @Test
+    void discardsZstdCacheEntryWhoseBufferLengthDisagreesWithDimensions() throws Exception {
+        final Path cacheDir = tempDir.resolve("cache");
+        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, cacheDir.toString());
+
+        final String sourceHash = TrackedResourceImage.computeSourceHash(new byte[]{42, 43, 44});
+        final Path cacheFile = cacheDir.resolve(sourceHash.substring(0, 2)).resolve(sourceHash + ".ssotex.zst");
+        Files.createDirectories(cacheFile.getParent());
+
+        final ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new ZstdOutputStream(raw)))) {
+            out.writeUTF("SSOTEX");
+            out.writeInt(4);
+            out.writeUTF(sourceHash);
+            out.writeUTF("graphics/ships/mismatched.png");
+            out.writeInt(16);
+            out.writeInt(16);
+            out.writeBoolean(true);
+            out.writeByte(AlphaKind.FULL.ordinal());
+            out.writeInt(16);
+            out.writeInt(16);
+            out.writeInt(0);
+            out.writeInt(0);
+            out.writeInt(0);
+            out.writeInt(16 * 16 * 3);
+            out.write(new byte[16 * 16 * 3]);
+            out.flush();
+        }
+        Files.write(cacheFile, raw.toByteArray());
+
+        assertNull(TextureConversionCache.load(sourceHash));
+        assertFalse(Files.exists(cacheFile));
     }
 
     private String seedTrackedConversion(final String resourcePath,

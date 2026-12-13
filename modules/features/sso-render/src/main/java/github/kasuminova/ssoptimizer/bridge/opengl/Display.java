@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.DisplayDrawable;
+import github.kasuminova.ssoptimizer.bridge.state.DisplayPresentationGuard;
+import github.kasuminova.ssoptimizer.bridge.state.NativeWindowState;
 import github.kasuminova.ssoptimizer.bridge.state.UniformLookup;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
@@ -13,10 +15,14 @@ import org.lwjgl.opengl.OpenGLException;
 import org.lwjgl.opengl.PixelFormat;
 
 import java.nio.ByteBuffer;
+import java.util.Locale;
 
 /** LWJGL 窗口由渲染线程创建。 */
 public final class Display {
     private static final Logger LOGGER = Logger.getLogger(Display.class);
+    private static final boolean IS_WINDOWS =
+            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    private static final DisplayPresentationGuard PRESENTATION_GUARD = new DisplayPresentationGuard();
     private static Object presentationContext;
     private static long normalPresentationSequence;
     private static boolean overlayPending;
@@ -26,15 +32,18 @@ public final class Display {
     }
 
     public static void install(RenderQueue renderQueue) {
+        PRESENTATION_GUARD.reset();
         BridgeSupport.install(renderQueue);
     }
 
     public static void uninstall() {
+        PRESENTATION_GUARD.reset();
         BridgeSupport.uninstall();
     }
 
     public static void create() throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
+            PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create();
             BridgeSupport.onRenderThreadGlContextReady();
         });
@@ -44,6 +53,7 @@ public final class Display {
 
     public static void create(PixelFormat pixelFormat) throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
+            PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat);
             BridgeSupport.onRenderThreadGlContextReady();
         });
@@ -65,15 +75,111 @@ public final class Display {
     public static void update(boolean processMessages) {
         RenderQueue q = BridgeSupport.queue();
         BridgeSupport.flushVertexStream();
+        final boolean syncBeforeSwap = PRESENTATION_GUARD.shouldSyncCurrentFrame();
         q.submit(() -> {
             BridgeSupport.refillBufferIdStashIfLow();
             BridgeSupport.refillTextureIdStashIfLow();
             fireFrameCaptureHook();
-            final boolean visible = org.lwjgl.opengl.Display.isVisible();
-            org.lwjgl.opengl.Display.update(processMessages);
-            onPresentation(visible);
+            presentOnRenderThread(processMessages);
         });
         BridgeSupport.swapFramesAndSync();
+        if ((syncBeforeSwap || PRESENTATION_GUARD.shouldSyncCurrentFrame()) && !q.isRenderThread()) {
+            // 恢复收敛期：等待本帧呈递与 glFinish 全部完成后再录制下一帧，确保多缓冲表面逐一刷新。
+            q.waitUncounted(() -> {});
+        }
+    }
+
+    private static void presentOnRenderThread(final boolean processMessages) {
+        resetPresentationIfContextChanged();
+        if (!org.lwjgl.opengl.Display.isCreated()) {
+            org.lwjgl.opengl.Display.update(processMessages);
+            onPresentation(false);
+            return;
+        }
+
+        final DisplayPresentationGuard.PresentAction action =
+                PRESENTATION_GUARD.beforePresent(isWindowPresentableOnRenderThread());
+        switch (action) {
+            case SKIP_MINIMIZED -> {
+                // 消费可能因 WM_PAINT 置起的脏标志，避免最小化期间触发 SwapBuffers。
+                org.lwjgl.opengl.Display.isDirty();
+                flushIfCurrent();
+                if (processMessages) {
+                    org.lwjgl.opengl.Display.processMessages();
+                    if (PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+                        rebindRestoredSurface();
+                    }
+                }
+                onPresentation(false);
+            }
+            case SKIP_AND_REBIND -> {
+                // 本帧在表面恢复重绑之前绘制，跳过该过渡帧呈递并立即重绑上下文表面。
+                org.lwjgl.opengl.Display.isDirty();
+                rebindRestoredSurface();
+                if (processMessages) {
+                    org.lwjgl.opengl.Display.processMessages();
+                    PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread());
+                }
+                onPresentation(false);
+            }
+            case PRESENT_SYNC -> {
+                org.lwjgl.opengl.Display.update(processMessages);
+                finishIfCurrent();
+                if (processMessages
+                        && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+                    rebindRestoredSurface();
+                }
+                onPresentation(true);
+            }
+            case PRESENT_NORMAL -> {
+                org.lwjgl.opengl.Display.update(processMessages);
+                if (processMessages
+                        && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+                    rebindRestoredSurface();
+                }
+                onPresentation(true);
+            }
+        }
+    }
+
+    private static boolean isWindowPresentableOnRenderThread() {
+        return org.lwjgl.opengl.Display.isVisible() && !NativeWindowState.isCurrentWindowMinimized();
+    }
+
+    private static boolean isDisplayContextCurrent() {
+        try {
+            return org.lwjgl.opengl.Display.isCreated() && org.lwjgl.opengl.Display.isCurrent();
+        } catch (LWJGLException e) {
+            LOGGER.warn("[SSOptimizer] 查询 Display 上下文绑定状态失败", e);
+            return false;
+        }
+    }
+
+    private static void flushIfCurrent() {
+        if (isDisplayContextCurrent()) {
+            org.lwjgl.opengl.GL11.glFlush();
+        }
+    }
+
+    private static void finishIfCurrent() {
+        if (isDisplayContextCurrent()) {
+            org.lwjgl.opengl.GL11.glFinish();
+        }
+    }
+
+    private static void rebindRestoredSurface() {
+        if (!isDisplayContextCurrent()) {
+            return;
+        }
+        org.lwjgl.opengl.GL11.glFinish();
+        if (!IS_WINDOWS) {
+            return;
+        }
+        try {
+            org.lwjgl.opengl.Display.makeCurrent();
+        } catch (LWJGLException e) {
+            LOGGER.warn("[SSOptimizer] 窗口从最小化恢复后重绑 OpenGL 上下文失败", e);
+        }
     }
 
     public static long markSaveOverlayFrame() {
@@ -103,12 +209,20 @@ public final class Display {
             normalPresentationSequence = 0;
             overlayPending = false;
             overlayPresented = false;
+            PRESENTATION_GUARD.reset();
         }
     }
 
     /** Win32 只派发调用线程的窗口消息，失焦时游戏循环可能只调用此方法。 */
     public static void processMessages() {
-        BridgeSupport.queue().waitUncounted(org.lwjgl.opengl.Display::processMessages);
+        BridgeSupport.blockingWaitResource(() -> {
+            resetPresentationIfContextChanged();
+            org.lwjgl.opengl.Display.processMessages();
+            if (org.lwjgl.opengl.Display.isCreated()
+                    && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+                rebindRestoredSurface();
+            }
+        });
     }
 
     public static boolean isCloseRequested() {
@@ -213,6 +327,7 @@ public final class Display {
 
     public static void destroy() {
         BridgeSupport.blockingWait(() -> {
+            PRESENTATION_GUARD.reset();
             UniformLookup.clear();
             org.lwjgl.opengl.Display.destroy();
         });
@@ -231,6 +346,7 @@ public final class Display {
     public static void create(PixelFormat pixelFormat,
                               org.lwjgl.opengl.ContextAttribs attribs) throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
+            PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat, attribs);
             BridgeSupport.onRenderThreadGlContextReady();
         });
@@ -246,6 +362,7 @@ public final class Display {
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat) throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
+            PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat);
             BridgeSupport.onRenderThreadGlContextReady();
         });
@@ -256,6 +373,7 @@ public final class Display {
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat,
                               org.lwjgl.opengles.ContextAttribs attribs) throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
+            PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat, attribs);
             BridgeSupport.onRenderThreadGlContextReady();
         });
@@ -331,6 +449,7 @@ public final class Display {
 
     private static void changeWindow(BridgeSupport.ThrowingTask change) throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
+            PRESENTATION_GUARD.reset();
             if (org.lwjgl.opengl.Display.isCreated()) {
                 clearIfDisplayNotCurrent();
             }

@@ -39,7 +39,11 @@ final class GameProcess {
                 "-Dstderr.encoding=UTF-8",
                 "-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader",
                 "-Dlog4j2.configurationFile=classpath:standalone-log4j2.xml",
-                "-Dmixin.env.compatLevel=JAVA_17"
+                "-Dmixin.env.compatLevel=JAVA_17",
+                // 与原版 Starsector 一致默认关闭字节码校验（位于用户 jvm.args 之前，允许用户通过 -Xverify:all 覆盖）。
+                "-XX:+UnlockDiagnosticVMOptions",
+                "-XX:-BytecodeVerificationLocal",
+                "-XX:-BytecodeVerificationRemote"
         ));
         for (String pkg : List.of("java.base/java.lang", "java.base/java.lang.invoke", "java.base/java.lang.reflect",
                 "java.base/java.lang.ref", "java.base/java.io", "java.base/java.nio", "java.base/java.text",

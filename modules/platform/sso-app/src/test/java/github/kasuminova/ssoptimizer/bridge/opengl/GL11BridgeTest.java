@@ -207,7 +207,7 @@ class GL11BridgeTest {
 
     @Test
     void textureAndPixelCallsAreRecorded() {
-        java.nio.ByteBuffer pixels = java.nio.ByteBuffer.allocateDirect(4);
+        java.nio.ByteBuffer pixels = java.nio.ByteBuffer.allocateDirect(2 * 2 * 4);
         java.nio.IntBuffer ids = java.nio.ByteBuffer.allocateDirect(2 * Integer.BYTES).asIntBuffer();
         ids.put(new int[]{1, 2});
         ids.flip();

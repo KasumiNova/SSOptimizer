@@ -40,7 +40,7 @@ public final class TextureResourceLoader {
             final HashMap<String, com.fs.graphics.TextureObject> textureCache,
             final String resourcePath) throws IOException {
         TextureCompressionSupport.preferredFormat();
-        final com.fs.graphics.TextureObject cached = textureCache.get(resourcePath);
+        final com.fs.graphics.TextureObject cached = getCachedTexture(loader, textureCache, resourcePath);
         if (cached != null) {
             TextureContextTracker.ensureContextBoundTextureTracked(cached, resourcePath);
             return cached;
@@ -49,9 +49,9 @@ public final class TextureResourceLoader {
         final String normalizedPath = normalizeResourcePath(resourcePath);
         final String effectivePath = normalizedPath.isEmpty() ? resourcePath : normalizedPath;
         if (!effectivePath.equals(resourcePath)) {
-            final com.fs.graphics.TextureObject normalizedCached = textureCache.get(effectivePath);
+            final com.fs.graphics.TextureObject normalizedCached = getCachedTexture(loader, textureCache, effectivePath);
             if (normalizedCached != null) {
-                textureCache.put(resourcePath, normalizedCached);
+                cacheTexture(loader, textureCache, resourcePath, null, normalizedCached);
                 TextureContextTracker.ensureContextBoundTextureTracked(normalizedCached, effectivePath);
                 return normalizedCached;
             }
@@ -60,7 +60,7 @@ public final class TextureResourceLoader {
         if (isOriginalLazyModeEnabled()) {
             final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
             texture.setDeferredLoadingEnabled(true);
-            cacheTexture(textureCache, resourcePath, effectivePath, texture);
+            cacheTexture(loader, textureCache, resourcePath, effectivePath, texture);
             return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
         }
 
@@ -104,7 +104,7 @@ public final class TextureResourceLoader {
 
         final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
         applyMetadata(texture, metadata);
-        cacheTexture(textureCache, resourcePath, effectivePath, texture);
+        cacheTexture(loader, textureCache, resourcePath, effectivePath, texture);
         TextureResidency.trackPending(texture, effectivePath, source.sourceHash(), metadata, now, true);
         TextureUploader.maybeScheduleDeferredPrepass(effectivePath, source.sourceHash(), metadata);
         return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
@@ -179,17 +179,37 @@ public final class TextureResourceLoader {
             final HashMap<String, com.fs.graphics.TextureObject> textureCache,
             final String loadPath,
             final String requestedPath) throws IOException {
-        final com.fs.graphics.TextureObject texture = loader.loadTextureData(
-                null,
-                loadPath,
-                TARGET_2D,
-                INTERNAL_FORMAT_RGBA,
-                TextureBinding.minFilterForResourcePath(loadPath),
-                TextureBinding.magFilterForResourcePath(loadPath),
-                false
-        );
-        cacheTexture(textureCache, requestedPath, loadPath, texture);
-        return texture;
+        synchronized (loader) {
+            final com.fs.graphics.TextureObject existing = textureCache.get(requestedPath);
+            if (existing != null) {
+                return existing;
+            }
+            if (loadPath != null && !loadPath.equals(requestedPath)) {
+                final com.fs.graphics.TextureObject normalizedExisting = textureCache.get(loadPath);
+                if (normalizedExisting != null) {
+                    textureCache.put(requestedPath, normalizedExisting);
+                    return normalizedExisting;
+                }
+            }
+            final com.fs.graphics.TextureObject texture;
+            try {
+                texture = loader.loadTextureData(
+                        null,
+                        loadPath,
+                        TARGET_2D,
+                        INTERNAL_FORMAT_RGBA,
+                        TextureBinding.minFilterForResourcePath(loadPath),
+                        TextureBinding.magFilterForResourcePath(loadPath),
+                        false
+                );
+            } catch (final IllegalArgumentException e) {
+                LOGGER.error("[SSOptimizer] TextureLoader.loadTextureData 失败: path=" + loadPath
+                        + " (requested=" + requestedPath + "), thread=" + Thread.currentThread().getName(), e);
+                throw e;
+            }
+            cacheTextureLocked(textureCache, requestedPath, loadPath, texture);
+            return texture;
+        }
     }
 
     private static com.fs.graphics.TextureObject loadPreparedTexture(
@@ -210,7 +230,7 @@ public final class TextureResourceLoader {
         applyMetadata(texture, metadata);
 
         if (trackResidency && defer) {
-            cacheTexture(textureCache, requestedPath, effectivePath, texture);
+            cacheTexture(loader, textureCache, requestedPath, effectivePath, texture);
             TextureResidency.trackPending(texture, effectivePath, prepared.sourceHash(), metadata, now, true);
             TextureUploader.maybeScheduleDeferredPrepass(effectivePath, prepared.sourceHash(), metadata);
             return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
@@ -226,7 +246,7 @@ public final class TextureResourceLoader {
 
         final TextureCompressionSupport.Format usedFormat = TextureUploader.uploadConverted(
                 texture, TARGET_2D, effectivePath, prepared.sourceHash(), pixels);
-        cacheTexture(textureCache, requestedPath, effectivePath, texture);
+        cacheTexture(loader, textureCache, requestedPath, effectivePath, texture);
         if (trackResidency) {
             TextureResidency.trackResident(
                     texture, effectivePath, prepared.sourceHash(), metadata, now, true, usedFormat);
@@ -234,10 +254,29 @@ public final class TextureResourceLoader {
         return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
     }
 
-    private static void cacheTexture(final HashMap<String, com.fs.graphics.TextureObject> textureCache,
+    private static com.fs.graphics.TextureObject getCachedTexture(
+            final TextureLoader loader,
+            final HashMap<String, com.fs.graphics.TextureObject> textureCache,
+            final String path) {
+        synchronized (loader) {
+            return textureCache.get(path);
+        }
+    }
+
+    private static void cacheTexture(final TextureLoader loader,
+                                     final HashMap<String, com.fs.graphics.TextureObject> textureCache,
                                      final String requestedPath,
                                      final String normalizedPath,
                                      final com.fs.graphics.TextureObject texture) {
+        synchronized (loader) {
+            cacheTextureLocked(textureCache, requestedPath, normalizedPath, texture);
+        }
+    }
+
+    private static void cacheTextureLocked(final HashMap<String, com.fs.graphics.TextureObject> textureCache,
+                                           final String requestedPath,
+                                           final String normalizedPath,
+                                           final com.fs.graphics.TextureObject texture) {
         textureCache.put(requestedPath, texture);
         if (normalizedPath != null && !normalizedPath.isEmpty() && !normalizedPath.equals(requestedPath)) {
             textureCache.put(normalizedPath, texture);

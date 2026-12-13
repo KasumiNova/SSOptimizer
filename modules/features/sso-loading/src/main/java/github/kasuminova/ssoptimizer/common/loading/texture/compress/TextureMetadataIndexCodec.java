@@ -188,8 +188,18 @@ final class TextureMetadataIndexCodec {
                 final int lowerHalfColorRgb = input.readInt();
                 final int bufferLength = input.readInt();
 
-                if (imageWidth <= 0 || imageHeight <= 0 || textureWidth <= 0 || textureHeight <= 0 || bufferLength < 0) {
-                    throw new IOException("Texture metadata index entry has invalid dimensions");
+                final long expectedBufferLength =
+                        TextureConversionCache.expectedBufferLength(textureWidth, textureHeight, hasAlpha);
+                if (imageWidth <= 0
+                        || imageHeight <= 0
+                        || expectedBufferLength <= 0L
+                        || (long) bufferLength != expectedBufferLength) {
+                    throw new IOException("Texture metadata index entry has invalid dimensions or buffer length: image="
+                            + imageWidth + 'x' + imageHeight
+                            + ", texture=" + textureWidth + 'x' + textureHeight
+                            + ", hasAlpha=" + hasAlpha
+                            + ", expected=" + expectedBufferLength
+                            + ", actual=" + bufferLength);
                 }
 
                 final TextureConversionCache.CachedTextureMetadata metadata =

@@ -30,6 +30,12 @@ public abstract class TextureLoaderMixin {
     private HashMap<String, TextureObject> textureCache;
 
     @Shadow(remap = false)
+    private int imageWidth;
+
+    @Shadow(remap = false)
+    private int imageHeight;
+
+    @Shadow(remap = false)
     private Color upperHalfColor;
 
     @Shadow(remap = false)
@@ -41,6 +47,8 @@ public abstract class TextureLoaderMixin {
     @Overwrite(remap = false)
     private ByteBuffer convertPixels(final BufferedImage image, final TextureObject texture) {
         final TexturePixelConversionResult result = TexturePixelConverter.convert(image);
+        this.imageWidth = image.getWidth();
+        this.imageHeight = image.getHeight();
         texture.setTextureHeight(result.textureHeight());
         texture.setTextureWidth(result.textureWidth());
         this.upperHalfColor = result.upperHalfColor();

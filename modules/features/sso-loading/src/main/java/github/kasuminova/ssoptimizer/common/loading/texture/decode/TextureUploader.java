@@ -89,9 +89,26 @@ public final class TextureUploader {
         }
 
         final int format = cached.hasAlpha() ? FORMAT_RGBA : FORMAT_RGB;
+        final ByteBuffer pixelBuffer = result.buffer();
+        final long requiredBytes = (long) result.textureWidth() * (long) result.textureHeight()
+                * (cached.hasAlpha() ? 4L : 3L);
+        if (pixelBuffer == null || (long) pixelBuffer.remaining() < requiredBytes) {
+            final String message = "[SSOptimizer] TextureUploader 像素缓冲区尺寸不匹配: path=" + resourcePath
+                    + ", sourceHash=" + sourceHash
+                    + ", image=" + cached.imageWidth() + 'x' + cached.imageHeight()
+                    + ", texture=" + result.textureWidth() + 'x' + result.textureHeight()
+                    + ", hasAlpha=" + cached.hasAlpha()
+                    + ", requiredBytes=" + requiredBytes
+                    + ", remaining=" + (pixelBuffer == null ? -1 : pixelBuffer.remaining())
+                    + ", position=" + (pixelBuffer == null ? -1 : pixelBuffer.position())
+                    + ", limit=" + (pixelBuffer == null ? -1 : pixelBuffer.limit())
+                    + ", capacity=" + (pixelBuffer == null ? -1 : pixelBuffer.capacity());
+            LOGGER.error(message);
+            throw new IllegalArgumentException(message);
+        }
         TextureUploadHelper.glTexImage2D(target, 0, INTERNAL_FORMAT_RGBA,
                 result.textureWidth(), result.textureHeight(), 0,
-                format, TYPE_UNSIGNED_BYTE, result.buffer());
+                format, TYPE_UNSIGNED_BYTE, pixelBuffer);
 
         maybeScheduleCompression(resourcePath, sourceHash, generateMipmaps, result);
         return TextureCompressionSupport.Format.NONE;

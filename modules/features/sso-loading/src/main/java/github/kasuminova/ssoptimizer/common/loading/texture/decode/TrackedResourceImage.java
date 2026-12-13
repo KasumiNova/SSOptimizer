@@ -150,6 +150,9 @@ public final class TrackedResourceImage extends BufferedImage {
 
     @Override
     public ColorModel getColorModel() {
+        if (cachedMetadata != null) {
+            return hasAlpha ? ARGB_COLOR_MODEL : RGB_COLOR_MODEL;
+        }
         BufferedImage current = delegate;
         if (current != null) {
             return current.getColorModel();
@@ -159,6 +162,9 @@ public final class TrackedResourceImage extends BufferedImage {
 
     @Override
     public int getType() {
+        if (cachedMetadata != null) {
+            return hasAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+        }
         BufferedImage current = delegate;
         if (current != null) {
             return current.getType();
@@ -168,6 +174,9 @@ public final class TrackedResourceImage extends BufferedImage {
 
     @Override
     public boolean isAlphaPremultiplied() {
+        if (cachedMetadata != null) {
+            return false;
+        }
         BufferedImage current = delegate;
         return current != null && current.isAlphaPremultiplied();
     }
