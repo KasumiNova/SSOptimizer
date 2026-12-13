@@ -10,6 +10,7 @@ import java.util.Objects;
  */
 public record ProfilerSettings(boolean autoStartup,
                                boolean autoGameplay,
+                               boolean autoSaveLoad,
                                ProfileEvent event,
                                int intervalMs,
                                ProfileFormat format) {
@@ -26,6 +27,7 @@ public record ProfilerSettings(boolean autoStartup,
         return new ProfilerSettings(
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_STARTUP),
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_GAMEPLAY),
+                data.getBoolean(SsoConfigSchema.PROFILER_AUTO_SAVE_LOAD),
                 ProfileEvent.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_EVENT)),
                 data.getInt(SsoConfigSchema.PROFILER_INTERVAL_MS),
                 ProfileFormat.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_FORMAT))

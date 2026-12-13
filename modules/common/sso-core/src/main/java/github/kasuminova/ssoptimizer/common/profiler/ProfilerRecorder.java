@@ -18,7 +18,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * 性能分析会话状态机，统一协调启动自动录制、战役/战斗分段录制、手动录制与配置热更新。
+ * 性能分析会话状态机，统一协调启动自动录制、战役/战斗分段录制、存读档自动录制、手动录制与配置热更新。
  * 线程安全：所有状态读写与后端启停调用均受内部锁串行化保护。
  */
 public final class ProfilerRecorder {
@@ -34,6 +34,7 @@ public final class ProfilerRecorder {
     private final Set<Path> allocatedFiles = new HashSet<>();
 
     private GameFlowPhase currentPhase = GameFlowPhase.STARTUP;
+    private int saveLoadDepth;
     private ActiveSession activeSession;
     private LastExport lastExport;
 
@@ -55,6 +56,7 @@ public final class ProfilerRecorder {
     public enum SessionOrigin {
         AUTO_STARTUP("自动启动"),
         AUTO_GAMEPLAY("自动对局"),
+        AUTO_SAVE_LOAD("自动存读档"),
         MANUAL("手动");
 
         private final String displayName;
@@ -152,7 +154,11 @@ public final class ProfilerRecorder {
      */
     public void onEnterState(final GameFlowPhase nextPhase) {
         Objects.requireNonNull(nextPhase, "nextPhase");
+        if (nextPhase == GameFlowPhase.SAVE || nextPhase == GameFlowPhase.LOAD) {
+            throw new IllegalArgumentException("存读档阶段应通过 onBeginSaveLoad / onEndSaveLoad 触发: " + nextPhase);
+        }
         synchronized (stateLock) {
+            saveLoadDepth = 0;
             currentPhase = nextPhase;
             switch (nextPhase) {
                 case STARTUP -> {
@@ -175,6 +181,58 @@ public final class ProfilerRecorder {
                     }
                 }
                 case EXIT -> stopAnySessionOnExitLocked();
+                case SAVE, LOAD -> throw new IllegalArgumentException("不支持的主流程阶段: " + nextPhase);
+            }
+        }
+    }
+
+    /**
+     * 存档或读档开始时调用；开启存读档自动分析时，暂停当前自动分段并启动独立的存读档采样，不打断手动录制。
+     */
+    public void onBeginSaveLoad(final GameFlowPhase phase) {
+        requireSaveLoadPhase(phase);
+        synchronized (stateLock) {
+            saveLoadDepth++;
+            if (saveLoadDepth > 1) {
+                return;
+            }
+            final ProfilerSettings settings = settingsSupplier.get();
+            if (!settings.autoSaveLoad()) {
+                return;
+            }
+            if (activeSession != null && activeSession.origin() == SessionOrigin.MANUAL) {
+                return;
+            }
+            if (activeSession != null && activeSession.origin().isAuto()) {
+                final ActionResult stopResult = stopActiveSessionLocked("开始" + phase.displayName());
+                if (!stopResult.success()) {
+                    return;
+                }
+            }
+            startSessionLocked(SessionOrigin.AUTO_SAVE_LOAD, phase, settings);
+        }
+    }
+
+    /**
+     * 存档或读档结束时调用；停止并导出存读档采样报告，若处于战役/战斗且启用了自动分段则无缝恢复。
+     */
+    public void onEndSaveLoad(final GameFlowPhase phase) {
+        requireSaveLoadPhase(phase);
+        synchronized (stateLock) {
+            if (saveLoadDepth > 0) {
+                saveLoadDepth--;
+            }
+            if (saveLoadDepth > 0) {
+                return;
+            }
+            if (activeSession != null && activeSession.origin() == SessionOrigin.AUTO_SAVE_LOAD) {
+                final ActionResult stopResult = stopActiveSessionLocked(phase.displayName() + "完成");
+                if (stopResult.success()) {
+                    final ProfilerSettings settings = settingsSupplier.get();
+                    if (settings.autoGameplay() && isGameplayPhase(currentPhase) && activeSession == null) {
+                        startSessionLocked(SessionOrigin.AUTO_GAMEPLAY, currentPhase, settings);
+                    }
+                }
             }
         }
     }
@@ -184,6 +242,7 @@ public final class ProfilerRecorder {
      */
     public void onExitGame() {
         synchronized (stateLock) {
+            saveLoadDepth = 0;
             currentPhase = GameFlowPhase.EXIT;
             stopAnySessionOnExitLocked();
         }
@@ -199,13 +258,11 @@ public final class ProfilerRecorder {
                 if (activeSession != null && activeSession.origin() == SessionOrigin.AUTO_GAMEPLAY) {
                     if (hasSamplingParametersChanged(activeSession, settings)) {
                         final ActionResult stopResult = stopActiveSessionLocked("采样参数已更新");
-                        if (stopResult.success()
-                                && (currentPhase == GameFlowPhase.CAMPAIGN || currentPhase == GameFlowPhase.COMBAT)) {
+                        if (stopResult.success() && isGameplayPhase(currentPhase)) {
                             startSessionLocked(SessionOrigin.AUTO_GAMEPLAY, currentPhase, settings);
                         }
                     }
-                } else if ((currentPhase == GameFlowPhase.CAMPAIGN || currentPhase == GameFlowPhase.COMBAT)
-                        && activeSession == null) {
+                } else if (saveLoadDepth == 0 && isGameplayPhase(currentPhase) && activeSession == null) {
                     startSessionLocked(SessionOrigin.AUTO_GAMEPLAY, currentPhase, settings);
                 }
             } else if (activeSession != null && activeSession.origin() == SessionOrigin.AUTO_GAMEPLAY) {
@@ -380,10 +437,21 @@ public final class ProfilerRecorder {
                 || session.format() != settings.format();
     }
 
+    private static boolean isGameplayPhase(final GameFlowPhase phase) {
+        return phase == GameFlowPhase.CAMPAIGN || phase == GameFlowPhase.COMBAT;
+    }
+
+    private static void requireSaveLoadPhase(final GameFlowPhase phase) {
+        Objects.requireNonNull(phase, "phase");
+        if (phase != GameFlowPhase.SAVE && phase != GameFlowPhase.LOAD) {
+            throw new IllegalArgumentException("仅允许 SAVE 或 LOAD 阶段，实际: " + phase);
+        }
+    }
+
     private static String resolveFilePrefix(final SessionOrigin origin, final GameFlowPhase phase) {
         return switch (origin) {
             case AUTO_STARTUP -> GameFlowPhase.STARTUP.filePrefix();
-            case AUTO_GAMEPLAY -> phase.filePrefix();
+            case AUTO_GAMEPLAY, AUTO_SAVE_LOAD -> phase.filePrefix();
             case MANUAL -> "manual_" + phase.filePrefix();
         };
     }

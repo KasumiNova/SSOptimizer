@@ -407,6 +407,15 @@ public final class SsoConfigSchema {
             false
     );
 
+    public static final ConfigOption PROFILER_AUTO_SAVE_LOAD = ConfigOption.boolOption(
+            "profiler.autoSaveLoad",
+            ConfigCategory.PROFILER,
+            ConfigEffect.LIVE,
+            "存读档自动分析",
+            "存档或读档开始时自动开始性能采样，完成时自动停止并导出独立报告。",
+            false
+    );
+
     public static final ConfigOption PROFILER_EVENT = ConfigOption.enumOption(
             "profiler.event",
             ConfigCategory.PROFILER,
@@ -509,6 +518,7 @@ public final class SsoConfigSchema {
             SAVE_PROGRESS_FPS,
             PROFILER_AUTO_STARTUP,
             PROFILER_AUTO_GAMEPLAY,
+            PROFILER_AUTO_SAVE_LOAD,
             PROFILER_EVENT,
             PROFILER_INTERVAL_MS,
             PROFILER_FORMAT,

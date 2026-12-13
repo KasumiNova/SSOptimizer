@@ -1,6 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.fs.starfarer.api.ModPlugin;
+import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
+import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.save.MemoryRefResolveGuard;
 import github.kasuminova.ssoptimizer.common.save.ModPluginLoadTimer;
 import github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator;
@@ -13,14 +15,34 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameMixinSignatures.CampaignGameManager.TARGET_CLASS)
 public abstract class CampaignGameManagerMixin {
+    @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME, at = @At("HEAD"), remap = false)
+    private static void ssoptimizer$beginSaveProfile(final CallbackInfoReturnable<String> cir) {
+        SsoProfiler.onBeginSaveLoad(GameFlowPhase.SAVE);
+    }
+
+    @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME, at = @At("RETURN"), remap = false)
+    private static void ssoptimizer$endSaveProfile(final CallbackInfoReturnable<String> cir) {
+        SsoProfiler.onEndSaveLoad(GameFlowPhase.SAVE);
+    }
+
+    @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("HEAD"), remap = false)
+    private static void ssoptimizer$beginLoadProfile(final CallbackInfoReturnable<String> cir) {
+        SsoProfiler.onBeginSaveLoad(GameFlowPhase.LOAD);
+    }
+
+    @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("RETURN"), remap = false)
+    private static void ssoptimizer$endLoadProfile(final CallbackInfoReturnable<String> cir) {
+        SsoProfiler.onEndSaveLoad(GameFlowPhase.LOAD);
+    }
+
     @Inject(method = {GameMixinSignatures.CampaignGameManager.LOAD_GAME,
-            "saveGame(Lcom/fs/starfarer/campaign/CampaignEngine$CampaignUI;JZ)Ljava/lang/String;"},
+            GameMixinSignatures.CampaignGameManager.SAVE_GAME},
             at = @At("RETURN"), remap = false)
     private static void ssoptimizer$releaseProgressDialog(final CallbackInfoReturnable<String> cir) {
         SaveProgressOverlayCoordinator.releaseStreamDialog();
     }
 
-    @Inject(method = "saveGame(Lcom/fs/starfarer/campaign/CampaignEngine$CampaignUI;JZ)Ljava/lang/String;",
+    @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME,
             at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/campaign/save/CampaignGameManager;setLastSaveTime(J)V",
                     shift = At.Shift.AFTER), remap = false)
     private static void ssoptimizer$presentCompletedSave(final CallbackInfoReturnable<String> cir) {

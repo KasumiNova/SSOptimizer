@@ -38,6 +38,7 @@ public final class GameMixinSignatures {
     public static final class CampaignGameManager {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.save.CampaignGameManager";
         public static final String LOAD_GAME = "loadGame(Ljava/lang/String;Lcom/fs/starfarer/campaign/CampaignListener;Lcom/fs/starfarer/campaign/CampaignEngine$CampaignUI;ZZ)Ljava/lang/String;";
+        public static final String SAVE_GAME = "saveGame(Lcom/fs/starfarer/campaign/CampaignEngine$CampaignUI;JZ)Ljava/lang/String;";
         public static final String MOD_PLUGIN_ON_GAME_LOAD = "Lcom/fs/starfarer/api/ModPlugin;onGameLoad(Z)V";
         public static final String ENGINE_SET_INSTANCE =
                 "Lcom/fs/starfarer/campaign/CampaignEngine;setInstance(Lcom/fs/starfarer/campaign/CampaignEngine;)V";

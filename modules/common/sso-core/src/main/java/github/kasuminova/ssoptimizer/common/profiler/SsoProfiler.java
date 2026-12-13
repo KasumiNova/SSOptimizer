@@ -43,6 +43,14 @@ public final class SsoProfiler {
         RECORDER.onEnterState(phase);
     }
 
+    public static void onBeginSaveLoad(final GameFlowPhase phase) {
+        RECORDER.onBeginSaveLoad(phase);
+    }
+
+    public static void onEndSaveLoad(final GameFlowPhase phase) {
+        RECORDER.onEndSaveLoad(phase);
+    }
+
     public static void onExitGame() {
         RECORDER.onExitGame();
     }

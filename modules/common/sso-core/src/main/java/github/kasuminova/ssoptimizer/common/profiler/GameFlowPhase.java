@@ -8,6 +8,8 @@ public enum GameFlowPhase {
     TITLE_SCREEN("title", "主菜单"),
     CAMPAIGN("campaign", "战役"),
     COMBAT("combat", "战斗"),
+    SAVE("save", "存档"),
+    LOAD("load", "读档"),
     EXIT("exit", "退出");
 
     private final String filePrefix;

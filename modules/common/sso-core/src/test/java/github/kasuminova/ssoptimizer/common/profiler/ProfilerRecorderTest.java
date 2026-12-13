@@ -34,7 +34,7 @@ class ProfilerRecorderTest {
         final RecordingBackend backend = new RecordingBackend();
         final AtomicLong nanos = new AtomicLong(1_000_000_000L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(true, false, ProfileEvent.CPU, 2, ProfileFormat.JFR));
+                new ProfilerSettings(true, false, false, ProfileEvent.CPU, 2, ProfileFormat.JFR));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         recorder.onAppDriverBegin();
@@ -63,7 +63,7 @@ class ProfilerRecorderTest {
         final RecordingBackend backend = new RecordingBackend();
         final AtomicLong nanos = new AtomicLong(10_000_000_000L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(false, true, ProfileEvent.WALL, 5, ProfileFormat.HTML));
+                new ProfilerSettings(false, true, false, ProfileEvent.WALL, 5, ProfileFormat.HTML));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         recorder.onAppDriverBegin();
@@ -101,7 +101,7 @@ class ProfilerRecorderTest {
         final RecordingBackend backend = new RecordingBackend();
         final AtomicLong nanos = new AtomicLong(0L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(false, true, ProfileEvent.ALLOC, 1, ProfileFormat.JFR_COLLAPSED));
+                new ProfilerSettings(false, true, false, ProfileEvent.ALLOC, 1, ProfileFormat.JFR_COLLAPSED));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         recorder.onEnterState(GameFlowPhase.TITLE_SCREEN);
@@ -137,7 +137,7 @@ class ProfilerRecorderTest {
         final RecordingBackend backend = new RecordingBackend();
         final AtomicLong nanos = new AtomicLong(0L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(false, true, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+                new ProfilerSettings(false, true, false, ProfileEvent.CPU, 1, ProfileFormat.JFR));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         assertFalse(recorder.stopAndExport().success());
@@ -170,16 +170,16 @@ class ProfilerRecorderTest {
         final RecordingBackend backend = new RecordingBackend();
         final AtomicLong nanos = new AtomicLong(0L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(false, false, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+                new ProfilerSettings(false, false, false, ProfileEvent.CPU, 1, ProfileFormat.JFR));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         recorder.onEnterState(GameFlowPhase.TITLE_SCREEN);
-        final ProfilerSettings enabled = new ProfilerSettings(false, true, ProfileEvent.CPU, 1, ProfileFormat.JFR);
+        final ProfilerSettings enabled = new ProfilerSettings(false, true, false, ProfileEvent.CPU, 1, ProfileFormat.JFR);
         settings.set(enabled);
         recorder.onConfigChanged(enabled);
         assertFalse(recorder.snapshot().isRecording());
 
-        final ProfilerSettings disabled = new ProfilerSettings(false, false, ProfileEvent.CPU, 1, ProfileFormat.JFR);
+        final ProfilerSettings disabled = new ProfilerSettings(false, false, false, ProfileEvent.CPU, 1, ProfileFormat.JFR);
         settings.set(disabled);
         recorder.onEnterState(GameFlowPhase.CAMPAIGN);
         assertFalse(recorder.snapshot().isRecording());
@@ -189,7 +189,7 @@ class ProfilerRecorderTest {
         assertTrue(recorder.snapshot().isRecording());
         assertEquals(ProfilerRecorder.SessionOrigin.AUTO_GAMEPLAY, recorder.snapshot().activeSession().origin());
 
-        final ProfilerSettings updatedParams = new ProfilerSettings(false, true, ProfileEvent.WALL, 4, ProfileFormat.HTML);
+        final ProfilerSettings updatedParams = new ProfilerSettings(false, true, false, ProfileEvent.WALL, 4, ProfileFormat.HTML);
         settings.set(updatedParams);
         recorder.onConfigChanged(updatedParams);
         assertTrue(recorder.snapshot().isRecording());
@@ -219,7 +219,7 @@ class ProfilerRecorderTest {
         final RecordingBackend backend = new RecordingBackend();
         final AtomicLong nanos = new AtomicLong(0L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(false, false, ProfileEvent.CPU, 1, ProfileFormat.JFR_COLLAPSED));
+                new ProfilerSettings(false, false, false, ProfileEvent.CPU, 1, ProfileFormat.JFR_COLLAPSED));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         recorder.onEnterState(GameFlowPhase.COMBAT);
@@ -239,7 +239,7 @@ class ProfilerRecorderTest {
         backend.availability = ProfilerBackend.Availability.unavailable("Windows 平台不支持");
         final AtomicLong nanos = new AtomicLong(0L);
         final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
-                new ProfilerSettings(true, true, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+                new ProfilerSettings(true, true, false, ProfileEvent.CPU, 1, ProfileFormat.JFR));
         final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
 
         recorder.onAppDriverBegin();
@@ -362,6 +362,99 @@ class ProfilerRecorderTest {
         assertEquals("300/s", JfrProfilerBackend.allocThrottleRate(1));
         assertEquals("150/s", JfrProfilerBackend.allocThrottleRate(2));
         assertEquals("50/s", JfrProfilerBackend.allocThrottleRate(20));
+    }
+
+    @Test
+    void autoSaveLoadRecordsStandaloneSaveAndLoadWithoutOverwritingCurrentPhase() {
+        final RecordingBackend backend = new RecordingBackend();
+        final AtomicLong nanos = new AtomicLong(1_000_000_000L);
+        final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
+                new ProfilerSettings(false, false, true, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+        final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
+
+        recorder.onEnterState(GameFlowPhase.TITLE_SCREEN);
+        recorder.onBeginSaveLoad(GameFlowPhase.LOAD);
+        assertTrue(recorder.snapshot().isRecording());
+        assertEquals(ProfilerRecorder.SessionOrigin.AUTO_SAVE_LOAD, recorder.snapshot().activeSession().origin());
+        assertEquals(GameFlowPhase.LOAD, recorder.snapshot().activeSession().phase());
+        assertEquals(GameFlowPhase.TITLE_SCREEN, recorder.snapshot().currentPhase());
+        assertEquals("load_20261212_123456.jfr", backend.starts.get(0).primaryFile().getFileName().toString());
+
+        nanos.addAndGet(2_500_000_000L);
+        recorder.onEndSaveLoad(GameFlowPhase.LOAD);
+        assertFalse(recorder.snapshot().isRecording());
+        assertEquals(1, backend.stops.size());
+        assertEquals(2_500L, recorder.snapshot().lastExport().durationMillis());
+
+        recorder.onEnterState(GameFlowPhase.CAMPAIGN);
+        assertFalse(recorder.snapshot().isRecording());
+
+        recorder.onBeginSaveLoad(GameFlowPhase.SAVE);
+        assertTrue(recorder.snapshot().isRecording());
+        assertEquals(GameFlowPhase.SAVE, recorder.snapshot().activeSession().phase());
+        assertEquals(GameFlowPhase.CAMPAIGN, recorder.snapshot().currentPhase());
+        assertEquals("save_20261212_123456.jfr", backend.starts.get(1).primaryFile().getFileName().toString());
+
+        nanos.addAndGet(1_200_000_000L);
+        recorder.onEndSaveLoad(GameFlowPhase.SAVE);
+        assertFalse(recorder.snapshot().isRecording());
+        assertEquals(2, backend.stops.size());
+        assertEquals(1_200L, recorder.snapshot().lastExport().durationMillis());
+    }
+
+    @Test
+    void autoSaveLoadSegmentsAutoGameplayResumesAfterwardsAndRespectsManualAndNesting() {
+        final RecordingBackend backend = new RecordingBackend();
+        final AtomicLong nanos = new AtomicLong(0L);
+        final AtomicReference<ProfilerSettings> settings = new AtomicReference<>(
+                new ProfilerSettings(false, true, true, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+        final ProfilerRecorder recorder = newRecorder(backend, nanos, settings);
+
+        recorder.onEnterState(GameFlowPhase.TITLE_SCREEN);
+        recorder.onBeginSaveLoad(GameFlowPhase.LOAD);
+        assertEquals("load_20261212_123456.jfr", backend.starts.get(0).primaryFile().getFileName().toString());
+        recorder.onEndSaveLoad(GameFlowPhase.LOAD);
+        assertFalse(recorder.snapshot().isRecording());
+        assertEquals(1, backend.stops.size());
+
+        recorder.onEnterState(GameFlowPhase.CAMPAIGN);
+        assertEquals("campaign_20261212_123456.jfr", backend.starts.get(1).primaryFile().getFileName().toString());
+
+        recorder.onBeginSaveLoad(GameFlowPhase.SAVE);
+        assertEquals(2, backend.stops.size());
+        assertEquals("save_20261212_123456.jfr", backend.starts.get(2).primaryFile().getFileName().toString());
+        recorder.onBeginSaveLoad(GameFlowPhase.SAVE);
+        assertEquals(3, backend.starts.size());
+        recorder.onEndSaveLoad(GameFlowPhase.SAVE);
+        assertTrue(recorder.snapshot().isRecording());
+        assertEquals(ProfilerRecorder.SessionOrigin.AUTO_SAVE_LOAD, recorder.snapshot().activeSession().origin());
+
+        recorder.onEndSaveLoad(GameFlowPhase.SAVE);
+        assertEquals(3, backend.stops.size());
+        assertEquals(4, backend.starts.size());
+        assertEquals(ProfilerRecorder.SessionOrigin.AUTO_GAMEPLAY, recorder.snapshot().activeSession().origin());
+        assertEquals("campaign_20261212_123456-2.jfr", backend.starts.get(3).primaryFile().getFileName().toString());
+
+        settings.set(new ProfilerSettings(false, true, false, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+        recorder.onBeginSaveLoad(GameFlowPhase.LOAD);
+        recorder.onEndSaveLoad(GameFlowPhase.LOAD);
+        assertEquals(4, backend.starts.size());
+        assertEquals(3, backend.stops.size());
+
+        settings.set(new ProfilerSettings(false, true, true, ProfileEvent.CPU, 1, ProfileFormat.JFR));
+        assertTrue(recorder.startManual().success());
+        assertEquals(5, backend.starts.size());
+        assertEquals(4, backend.stops.size());
+        recorder.onBeginSaveLoad(GameFlowPhase.SAVE);
+        recorder.onEndSaveLoad(GameFlowPhase.SAVE);
+        assertEquals(5, backend.starts.size());
+        assertEquals(4, backend.stops.size());
+        assertEquals(ProfilerRecorder.SessionOrigin.MANUAL, recorder.snapshot().activeSession().origin());
+
+        assertThrows(IllegalArgumentException.class, () -> recorder.onEnterState(GameFlowPhase.SAVE));
+        assertThrows(IllegalArgumentException.class, () -> recorder.onEnterState(GameFlowPhase.LOAD));
+        assertThrows(IllegalArgumentException.class, () -> recorder.onBeginSaveLoad(GameFlowPhase.CAMPAIGN));
+        assertThrows(IllegalArgumentException.class, () -> recorder.onEndSaveLoad(GameFlowPhase.COMBAT));
     }
 
     private ProfilerRecorder newRecorder(final RecordingBackend backend,
