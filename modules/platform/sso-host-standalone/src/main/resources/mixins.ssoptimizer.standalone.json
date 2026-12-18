@@ -13,6 +13,7 @@
     "ScriptStoreMixin",
     "StarfarerLauncherMixin",
     "StarfarerSettingsMixin",
+    "XStreamCompatMixin",
     "XStreamLambdaMixin"
   ],
   "injectors": {"defaultRequire": 1}

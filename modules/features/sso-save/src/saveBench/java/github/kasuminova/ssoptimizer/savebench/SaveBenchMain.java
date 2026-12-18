@@ -11,6 +11,7 @@ import com.fs.starfarer.loading.SpecStore;
 import com.fs.starfarer.loading.StarfarerStrings;
 import com.thoughtworks.xstream.XStream;
 import com.thoughtworks.xstream.converters.reflection.ReflectionConverter;
+import com.thoughtworks.xstream.security.AnyTypePermission;
 import github.kasuminova.ssoptimizer.common.bench.BenchmarkProfiler;
 import org.apache.log4j.Logger;
 
@@ -96,6 +97,8 @@ public final class SaveBenchMain {
         }
         try {
             final XStream xstream = CampaignGameManager.getXStream("0.6");
+            xstream.addPermission(AnyTypePermission.ANY);
+            xstream.setCollectionUpdateLimit(0);
             shadowCampaignEngineConverter(xstream);
             final Summary summary = new Summary();
             summary.saveDir = saveDir.toString();

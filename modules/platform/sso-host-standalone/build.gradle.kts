@@ -20,6 +20,7 @@ dependencies {
     compileOnly(libs.mixinextras.common) { isTransitive = false }
     compileOnly(libs.asm.tree)
     compileOnly(libs.log4j.api)
+    compileOnly(libs.xstream) { isTransitive = false }
     compileOnly(libs.lwjgly.spi) { isTransitive = false }
     compileOnly(libs.lwjgly) { isTransitive = false }
     compileOnly(libs.lwjgl3.core)
@@ -48,7 +49,6 @@ configurations[obf.compileOnlyConfigurationName].extendsFrom(configurations.comp
 dependencies {
     implementation(project(":modules:platform:sso-remap"))
     add(obf.compileOnlyConfigurationName, project(":modules:platform:sso-obf"))
-    obf.compileOnlyConfigurationName(libs.xstream) { isTransitive = false }
 }
 
 tasks.jar { manifest.attributes("SSOptimizer-Namespace" to "named") }

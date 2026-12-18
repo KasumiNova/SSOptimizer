@@ -31,7 +31,7 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
     List<Path> libraries(Path home) throws IOException {
         var result = new ArrayList<Path>();
         for (String name : LIBRARIES) result.add(core.resolve(name));
-        result.add(serializer(System.getenv("SSO_XSTREAM")));
+        result.add(serializer(home, System.getenv("SSO_XSTREAM")));
         Path gameLib = home.resolve("game-lib");
         if (Files.isDirectory(gameLib)) {
             for (Path jar : jars(gameLib)) {
@@ -41,7 +41,7 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
         return List.copyOf(result);
     }
 
-    Path serializer(String override) throws IOException {
+    Path serializer(Path home, String override) throws IOException {
         if (override != null && !override.isBlank()) {
             Path path = Path.of(override);
             if (!path.isAbsolute()) {
@@ -50,16 +50,21 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
             }
             return selected(path.toRealPath(), "SSO_XSTREAM");
         }
-        List<Path> candidates;
-        try (var paths = Files.list(core)) {
-            candidates = paths.filter(p -> isSerializerName(p.getFileName().toString()) && Files.isRegularFile(p))
-                    .sorted().toList();
+        Path gameLib = home.resolve("game-lib");
+        List<Path> candidates = List.of();
+        if (Files.isDirectory(gameLib)) {
+            try (var paths = Files.list(gameLib)) {
+                candidates = paths.filter(p -> isSerializerName(p.getFileName().toString()) && Files.isRegularFile(p))
+                        .sorted().toList();
+            }
         }
         if (candidates.size() == 1) {
-            return selected(candidates.getFirst().toRealPath(), "核心目录中的唯一候选库");
+            return selected(candidates.getFirst().toRealPath(), "SSOptimizer 内置基线");
         }
-        String problem = candidates.isEmpty() ? "核心目录中没有 XStream JAR：" + core : "核心目录中有多个 XStream JAR：" + candidates;
-        throw new IOException(problem + "；请通过 SSO_XSTREAM 指定游戏使用的 JAR 路径");
+        String problem = candidates.isEmpty()
+                ? "内置目录缺少 XStream 基线 JAR：" + gameLib
+                : "内置目录中有多个 XStream JAR：" + candidates;
+        throw new IOException(problem + "；请重新部署 SSOptimizer 或通过 SSO_XSTREAM 指定 JAR 路径");
     }
 
     private static boolean isSerializerName(String file) {

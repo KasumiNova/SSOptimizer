@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "com.thoughtworks.xstream.mapper.FieldAliasingMapper")
 public abstract class XStreamFieldAliasingMapperMixin extends MapperWrapper {
-    // miko 补丁版 XStream 的别名字段为 private MemberStore，@Shadow 必须匹配运行期签名。
     @Shadow(remap = false)
     private MemberStore fieldToAliasMap;
 
