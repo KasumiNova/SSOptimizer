@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.ime;
 
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.ime.core.ImeCoordinator;
+import github.kasuminova.ssoptimizer.common.ime.core.TextFieldImeHooks;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
@@ -27,6 +28,7 @@ public abstract class InputStateImeMixin {
 
     @Inject(method = "getEvents()Lcom/fs/starfarer/util/InputEventList;", at = @At("RETURN"), remap = false)
     private static void ssoptimizer$pollImeAfterEvents(final CallbackInfoReturnable<InputEventList> cir) {
+        TextFieldImeHooks.handleCandidatePanelMouseEvents(cir.getReturnValue());
         final ImeCoordinator coordinator = ImeCoordinator.getInstance();
         coordinator.pollAndApplyCommittedText();
         coordinator.syncCaretSpot();

@@ -19,9 +19,8 @@ public final class ImeProperties {
             return BackendMode.AUTO;
         }
         return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+            case "fcitx5", "fcitx" -> BackendMode.FCITX5;
             case "sdl" -> BackendMode.SDL;
-            case "xim", "linux-xim" -> BackendMode.LINUX_XIM;
-            case "imm", "windows-imm" -> BackendMode.WINDOWS_IMM;
             case "none" -> BackendMode.NONE;
             default -> BackendMode.AUTO;
         };
@@ -33,9 +32,8 @@ public final class ImeProperties {
 
     public enum BackendMode {
         AUTO,
+        FCITX5,
         SDL,
-        LINUX_XIM,
-        WINDOWS_IMM,
         NONE
     }
 }

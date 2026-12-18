@@ -1,9 +1,11 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
+import com.fs.starfarer.util.InputEventList;
 
 public final class TextFieldImeHooks {
     private static final ImePreeditOverlayRenderer PREEDIT_OVERLAY_RENDERER = new ImePreeditOverlayRenderer();
+    private static final ImeCandidatePanelRenderer CANDIDATE_PANEL_RENDERER = new ImeCandidatePanelRenderer();
 
     private TextFieldImeHooks() {
     }
@@ -28,5 +30,13 @@ public final class TextFieldImeHooks {
 
     public static void renderPreeditOverlay(final TextFieldAPI textField, final float alphaMult) {
         PREEDIT_OVERLAY_RENDERER.render(textField, alphaMult);
+    }
+
+    public static void renderCandidatePanelOverlay() {
+        CANDIDATE_PANEL_RENDERER.render();
+    }
+
+    public static void handleCandidatePanelMouseEvents(final InputEventList events) {
+        CANDIDATE_PANEL_RENDERER.handleMouseEvents(events);
     }
 }

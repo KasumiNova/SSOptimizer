@@ -1,11 +1,9 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
+import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
+
 public interface ImeBackend {
     boolean isAvailable();
-
-    void attach(long display, long window);
-
-    void detach();
 
     void focusIn();
 
@@ -13,15 +11,28 @@ public interface ImeBackend {
 
     void updateSpot(ImeCaretRect rect);
 
-    boolean onX11KeyEvent(long keyEventAddress, int eventType);
-
-    String lastKeyEventSummary();
-
     String pollCommittedText();
 
     String currentPreeditText();
 
     boolean isComposing();
 
-    boolean filterXimProtocolEvent(long eventAddress);
+    default void detach() {
+    }
+
+    default void pollEvents() {
+    }
+
+    default ImeCandidateState currentCandidateState() {
+        return ImeCandidateState.EMPTY;
+    }
+
+    default void selectCandidate(final int index) {
+    }
+
+    default void prevPage() {
+    }
+
+    default void nextPage() {
+    }
 }

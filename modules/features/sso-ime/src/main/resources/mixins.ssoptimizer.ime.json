@@ -4,6 +4,8 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.ImeMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "ime.BaseGameStateImeOverlayMixin",
+    "ime.CombatStateImeOverlayMixin",
     "ime.InputStateImeMixin",
     "ime.SettingsTextFieldFactoryMixin",
     "ime.TextFieldImplementationMixin",

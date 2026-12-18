@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.sdl;
 import github.kasuminova.ssoptimizer.common.ime.core.ImeBackend;
 import github.kasuminova.ssoptimizer.common.ime.core.ImeCaretRect;
 import github.kasuminova.ssoptimizer.common.ime.core.ImeDiagnostics;
+import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 
@@ -23,16 +24,6 @@ public final class SdlImeBackend implements ImeBackend {
     @Override
     public boolean isAvailable() {
         return bridgeSupplier.get() != null;
-    }
-
-    @Override
-    public void attach(final long display, final long window) {
-        // SDL3 宿主通过 WindowPlatformBridge 托管窗口生命周期，无需原生窗口句柄附着。
-    }
-
-    @Override
-    public void detach() {
-        // SDL3 宿主通过 WindowPlatformBridge 托管窗口生命周期，无需原生窗口句柄分离。
     }
 
     @Override
@@ -70,16 +61,6 @@ public final class SdlImeBackend implements ImeBackend {
     }
 
     @Override
-    public boolean onX11KeyEvent(final long keyEventAddress, final int eventType) {
-        return false;
-    }
-
-    @Override
-    public String lastKeyEventSummary() {
-        return "";
-    }
-
-    @Override
     public String pollCommittedText() {
         final WindowPlatformBridge bridge = bridgeSupplier.get();
         return bridge != null ? bridge.pollCommittedText() : null;
@@ -102,7 +83,8 @@ public final class SdlImeBackend implements ImeBackend {
     }
 
     @Override
-    public boolean filterXimProtocolEvent(final long eventAddress) {
-        return false;
+    public ImeCandidateState currentCandidateState() {
+        final WindowPlatformBridge bridge = bridgeSupplier.get();
+        return bridge != null ? bridge.currentCandidateState() : ImeCandidateState.EMPTY;
     }
 }

@@ -46,6 +46,24 @@ public interface WindowPlatformBridge {
     boolean isComposing();
 
     /**
+     * 返回当前由宿主 SDL 事件驱动的输入法候选词状态快照；无候选词时返回 {@link ImeCandidateState#EMPTY}。
+     */
+    ImeCandidateState currentCandidateState();
+
+    /**
+     * 声明是否由外部输入法后端（例如 Linux Fcitx5 D-Bus）接管文本输入与候选框。
+     *
+     * <p>启用后，宿主不再对 SDL 窗口调用 {@code SDL_StartTextInput}，避免 Wayland {@code text-input-v3}
+     * 抢占原始按键，并允许通过 {@link #setKeyEventFilter(WindowKeyEventFilter)} 同步拦截按键。</p>
+     */
+    void setExternalImeActive(boolean active);
+
+    /**
+     * 注册或清除外部输入法的按键拦截回调；传入 {@code null} 解除拦截。
+     */
+    void setKeyEventFilter(WindowKeyEventFilter filter);
+
+    /**
      * 轮询一次待消费的窗口焦点变化事件。
      *
      * <p>无新变化时返回 {@code null}，获得焦点返回 {@link Boolean#TRUE}，失去焦点返回 {@link Boolean#FALSE}。</p>

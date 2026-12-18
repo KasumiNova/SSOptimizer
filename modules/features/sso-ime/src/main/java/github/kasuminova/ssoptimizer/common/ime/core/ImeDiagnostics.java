@@ -45,10 +45,6 @@ public final class ImeDiagnostics {
                 suffix);
         if (ImeProperties.diagnosticsEnabled()) {
             LOGGER.info(message);
-            return;
-        }
-        if ("attach-failed".equals(event)) {
-            LOGGER.warn(message);
         }
     }
 
@@ -61,24 +57,6 @@ public final class ImeDiagnostics {
                 "[SSOptimizer] IME committed text length=%d preview=%s",
                 committed.length(),
                 preview(committed)));
-    }
-
-    public static void logPreeditState(final int eventType,
-                                final boolean composing,
-                                final String preeditText) {
-        if (!ImeProperties.diagnosticsEnabled()) {
-            return;
-        }
-
-        if (!composing && (preeditText == null || preeditText.isBlank())) {
-            return;
-        }
-
-        LOGGER.info(String.format(Locale.ROOT,
-                "[SSOptimizer] IME preedit eventType=%d composing=%s preedit=%s",
-                eventType,
-                composing,
-                preview(preeditText == null ? "" : preeditText)));
     }
 
     static void logTextFieldRegistration(final TextFieldAPI textField,
@@ -129,24 +107,6 @@ public final class ImeDiagnostics {
                 registeredCount,
                 composing,
                 preview(preeditText == null ? "" : preeditText)));
-    }
-
-    public static void logX11KeyEvent(final int eventType,
-                               final long displayWindow,
-                               final long eventWindow,
-                               final boolean filtered,
-                               final boolean consumed) {
-        if (!ImeProperties.diagnosticsEnabled()) {
-            return;
-        }
-
-        LOGGER.info(String.format(Locale.ROOT,
-                "[SSOptimizer] IME X11 key event type=%d displayWindow=%s eventWindow=%s filtered=%s consumed=%s",
-                eventType,
-                hex(displayWindow),
-                hex(eventWindow),
-                filtered,
-                consumed));
     }
 
     private static String preview(final String text) {

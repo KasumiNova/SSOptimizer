@@ -264,14 +264,6 @@ class ImeCoordinatorTest {
         }
 
         @Override
-        public void attach(long display, long window) {
-        }
-
-        @Override
-        public void detach() {
-        }
-
-        @Override
         public void focusIn() {
             focusInCount++;
         }
@@ -288,16 +280,6 @@ class ImeCoordinatorTest {
         }
 
         @Override
-        public boolean onX11KeyEvent(long keyEventAddress, int eventType) {
-            return false;
-        }
-
-        @Override
-        public String lastKeyEventSummary() {
-            return "";
-        }
-
-        @Override
         public String pollCommittedText() {
             return commits.pollFirst();
         }
@@ -309,11 +291,6 @@ class ImeCoordinatorTest {
 
         @Override
         public boolean isComposing() {
-            return false;
-        }
-
-        @Override
-        public boolean filterXimProtocolEvent(long eventAddress) {
             return false;
         }
     }

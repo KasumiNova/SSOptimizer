@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapFontRenderer;
+import com.fs.graphics.util.RenderStateUtils;
+import com.fs.starfarer.UISettingsColors;
 import com.fs.starfarer.api.ui.LabelAPI;
 import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.api.ui.TextFieldAPI;
@@ -19,9 +21,6 @@ import java.awt.Color;
 final class ImePreeditOverlayRenderer {
     private static final Logger LOGGER = Logger.getLogger(ImePreeditOverlayRenderer.class);
 
-    private static final Color PREEDIT_BG_COLOR = new Color(12, 32, 42, 232);
-    private static final Color PREEDIT_TEXT_COLOR = new Color(155, 240, 255, 255);
-    private static final Color PREEDIT_UNDERLINE_COLOR = new Color(110, 225, 255, 235);
     private static final float UNDERLINE_HEIGHT = 1.5f;
     private static final float BG_PAD_X = 2.0f;
     private static final float BG_PAD_Y = 1.0f;
@@ -71,13 +70,17 @@ final class ImePreeditOverlayRenderer {
         final float x = labelPos.getX() + committedWidth;
         final float y = labelPos.getY();
 
+        final Color bgColor = RenderStateUtils.setAlpha(
+                RenderStateUtils.scaleColor(UISettingsColors.buttonBgDark, 0.55f), 230);
+        final Color underlineColor = RenderStateUtils.setAlpha(UISettingsColors.buttonBg, 225);
+
         try {
             ShapeRenderer.drawRectStandard(
                     x - BG_PAD_X,
                     y - BG_PAD_Y,
                     preeditWidth + BG_PAD_X * 2.0f,
                     lineHeight + BG_PAD_Y * 2.0f,
-                    PREEDIT_BG_COLOR,
+                    bgColor,
                     alphaMult
             );
             ShapeRenderer.drawRectStandard(
@@ -85,9 +88,10 @@ final class ImePreeditOverlayRenderer {
                     y - 1.0f,
                     preeditWidth,
                     UNDERLINE_HEIGHT,
-                    PREEDIT_UNDERLINE_COLOR,
+                    underlineColor,
                     alphaMult
             );
+            renderer.setTextColor(UISettingsColors.tooltipTitleAndLightHighlightColor);
             renderer.setAlpha(alphaMult);
             renderer.drawTextBottomLeft(x, y);
         } catch (RuntimeException e) {
@@ -100,7 +104,7 @@ final class ImePreeditOverlayRenderer {
         final float fontSize = source.getFontSize();
         if (cachedRenderer == null || cachedFont != font) {
             cachedRenderer = new BitmapFontRenderer(font);
-            cachedRenderer.setTextColor(PREEDIT_TEXT_COLOR);
+            cachedRenderer.setTextColor(UISettingsColors.tooltipTitleAndLightHighlightColor);
             cachedRenderer.setShadowEnabled(true);
             cachedFont = font;
             cachedFontSize = -1.0f;

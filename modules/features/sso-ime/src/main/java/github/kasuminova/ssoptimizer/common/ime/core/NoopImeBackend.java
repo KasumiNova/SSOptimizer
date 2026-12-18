@@ -7,14 +7,6 @@ public final class NoopImeBackend implements ImeBackend {
     }
 
     @Override
-    public void attach(final long display, final long window) {
-    }
-
-    @Override
-    public void detach() {
-    }
-
-    @Override
     public void focusIn() {
     }
 
@@ -24,16 +16,6 @@ public final class NoopImeBackend implements ImeBackend {
 
     @Override
     public void updateSpot(final ImeCaretRect rect) {
-    }
-
-    @Override
-    public boolean onX11KeyEvent(final long keyEventAddress, final int eventType) {
-        return false;
-    }
-
-    @Override
-    public String lastKeyEventSummary() {
-        return "";
     }
 
     @Override
@@ -48,11 +30,6 @@ public final class NoopImeBackend implements ImeBackend {
 
     @Override
     public boolean isComposing() {
-        return false;
-    }
-
-    @Override
-    public boolean filterXimProtocolEvent(final long eventAddress) {
         return false;
     }
 }

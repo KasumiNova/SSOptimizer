@@ -1,6 +1,8 @@
 package ssoptimizer.standalone.host;
 
 import com.cleanroommc.lwjgly.spi.WindowBridge;
+import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
+import github.kasuminova.ssoptimizer.util.window.WindowKeyEventFilter;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -27,12 +29,16 @@ import org.lwjgl.sdl.SDL_MouseMotionEvent;
 import org.lwjgl.sdl.SDL_MouseWheelEvent;
 import org.lwjgl.sdl.SDL_Rect;
 import org.lwjgl.sdl.SDL_Surface;
+import org.lwjgl.sdl.SDL_TextEditingCandidatesEvent;
+import org.lwjgl.sdl.SDL_TextEditingEvent;
 import org.lwjgl.sdl.SDL_WindowEvent;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Queue;
@@ -91,6 +97,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private volatile boolean visible = true;
     private volatile IconPixels pendingIcon;
     private volatile TextInputArea pendingTextInputArea;
+    private volatile WindowKeyEventFilter keyEventFilter;
 
     public SdlWindowBridge() {
         this.spec = SdlWindowSpec.fromSystemProperties();
@@ -573,6 +580,32 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
+    public ImeCandidateState currentCandidateState() {
+        return inputState.currentCandidateState();
+    }
+
+    @Override
+    public void setExternalImeActive(boolean active) {
+        inputState.setExternalImeActive(active);
+        runOnVideoThread(() -> {
+            long win = windowHandle;
+            if (win == 0L) {
+                return;
+            }
+            if (active) {
+                SDLKeyboard.SDL_StopTextInput(win);
+            } else if (inputState.isTextInputEnabled()) {
+                applyTextInputEnabledNow(win, true);
+            }
+        });
+    }
+
+    @Override
+    public void setKeyEventFilter(WindowKeyEventFilter filter) {
+        this.keyEventFilter = filter;
+    }
+
+    @Override
     public Boolean pollWindowFocusChange() {
         return inputState.pollWindowFocusChange();
     }
@@ -685,6 +718,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                     LOG.warn("设置 SDL_HINT_VIDEO_DRIVER={} 失败: {}", spec.videoDriver(), SDLError.SDL_GetError());
                 }
             }
+            SDLHints.SDL_SetHint(SDLHints.SDL_HINT_IME_IMPLEMENTED_UI, "composition,candidates");
             if (!SDLInit.SDL_Init(SDLInit.SDL_INIT_VIDEO | SDLInit.SDL_INIT_EVENTS)) {
                 String error = SDLError.SDL_GetError();
                 LOG.error("SDL_Init 失败: {}", error);
@@ -1005,6 +1039,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         if (win == 0L) {
             return;
         }
+        if (enabled && inputState.isExternalImeActive()) {
+            SDLKeyboard.SDL_StopTextInput(win);
+            return;
+        }
         boolean ok = enabled ? SDLKeyboard.SDL_StartTextInput(win) : SDLKeyboard.SDL_StopTextInput(win);
         if (!ok) {
             LOG.warn("切换 SDL 文本输入状态 {} 失败: {}", enabled, SDLError.SDL_GetError());
@@ -1292,12 +1330,30 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 }
             }
             case SDLEvents.SDL_EVENT_TEXT_EDITING -> {
-                if (matchesWindow(event.edit().windowID())) {
-                    inputState.onTextEditing(event.edit().textString());
+                SDL_TextEditingEvent edit = event.edit();
+                if (matchesWindow(edit.windowID()) && !inputState.isExternalImeActive()) {
+                    inputState.onTextEditing(edit.textString(), edit.start());
+                }
+            }
+            case SDLEvents.SDL_EVENT_TEXT_EDITING_CANDIDATES -> {
+                SDL_TextEditingCandidatesEvent candEvent = event.edit_candidates();
+                if (matchesWindow(candEvent.windowID()) && !inputState.isExternalImeActive()) {
+                    int count = candEvent.num_candidates();
+                    PointerBuffer ptrs = candEvent.candidates();
+                    List<String> list = List.of();
+                    if (count > 0 && ptrs != null) {
+                        int limit = Math.min(count, ptrs.remaining());
+                        list = new ArrayList<>(limit);
+                        for (int i = 0; i < limit; i++) {
+                            long addr = ptrs.get(i);
+                            list.add(addr != 0L ? MemoryUtil.memUTF8(addr) : "");
+                        }
+                    }
+                    inputState.onTextEditingCandidates(list, candEvent.selected_candidate(), candEvent.horizontal());
                 }
             }
             case SDLEvents.SDL_EVENT_TEXT_INPUT -> {
-                if (matchesWindow(event.text().windowID())) {
+                if (matchesWindow(event.text().windowID()) && !inputState.isExternalImeActive()) {
                     inputState.onTextInput(event.text().textString());
                 }
             }
@@ -1308,16 +1364,27 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                     int scancode = keyEvent.scancode();
                     int keycode = keyEvent.key();
                     short rawMod = keyEvent.mod();
-                    int translatedKey = keyEvent.down()
+                    int unsignedMods = Short.toUnsignedInt(rawMod);
+                    boolean down = keyEvent.down();
+                    boolean repeat = keyEvent.repeat();
+                    WindowKeyEventFilter filter = keyEventFilter;
+                    if (filter != null && inputState.isExternalImeActive() && inputState.isTextInputEnabled()) {
+                        long timestampMs = Long.divideUnsigned(keyEvent.timestamp(), 1_000_000L);
+                        if (filter.onKeyEvent(scancode, keycode, unsignedMods, down, repeat, timestampMs)) {
+                            inputState.onKeyConsumedByExternalIme(scancode, down);
+                            break;
+                        }
+                    }
+                    int translatedKey = down
                             ? SDLKeyboard.SDL_GetKeyFromScancode(scancode, rawMod, false)
                             : keycode;
                     inputState.onKeyEvent(
                             scancode,
                             keycode,
                             translatedKey,
-                            Short.toUnsignedInt(rawMod),
-                            keyEvent.down(),
-                            keyEvent.repeat(),
+                            unsignedMods,
+                            down,
+                            repeat,
                             keyEvent.timestamp()
                     );
                 }

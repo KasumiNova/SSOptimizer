@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
+import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 
 import java.util.function.Supplier;
 
@@ -77,6 +78,37 @@ public final class ImeCoordinator {
         return session.isWindowFocused() && focusTracker.currentFocusedField() != null;
     }
 
+    public TextFieldAPI focusedTextField() {
+        focusTracker.cleanupStaleReferences();
+        return focusTracker.currentFocusedField();
+    }
+
+    public ImeCandidateState currentCandidateState() {
+        if (!shouldCaptureImeInput()) {
+            return ImeCandidateState.EMPTY;
+        }
+        final ImeCandidateState state = session.backend().currentCandidateState();
+        return state != null ? state : ImeCandidateState.EMPTY;
+    }
+
+    public void selectCandidate(final int index) {
+        if (shouldCaptureImeInput()) {
+            session.backend().selectCandidate(index);
+        }
+    }
+
+    public void prevPage() {
+        if (shouldCaptureImeInput()) {
+            session.backend().prevPage();
+        }
+    }
+
+    public void nextPage() {
+        if (shouldCaptureImeInput()) {
+            session.backend().nextPage();
+        }
+    }
+
     public String currentPreeditFor(final TextFieldAPI textField) {
         if (textField == null || !shouldCaptureImeInput() || focusTracker.currentFocusedField() != textField) {
             return "";
@@ -98,6 +130,7 @@ public final class ImeCoordinator {
     }
 
     public void pollAndApplyCommittedText() {
+        session.backend().pollEvents();
         focusTracker.cleanupStaleReferences();
         final TextFieldAPI focused = focusTracker.currentFocusedField();
         if (textCommitter.pollAndApplyCommittedText(focused, focusTracker.registeredFieldCount()) && focused != null) {
