@@ -61,8 +61,8 @@ public final class SaveOverlayFrames {
         if (token == null) {
             return;
         }
-        final long normalPresentation = Display.markSaveOverlayFrame();
-        if (normalPresentation == 0 && capturedPresentation == 0) {
+        final Display.SaveOverlayCapture capture = Display.markSaveOverlayFrame();
+        if (capture.sequence() == 0L && capturedPresentation == 0L) {
             return;
         }
 
@@ -100,15 +100,24 @@ public final class SaveOverlayFrames {
                 GL11.glDisable(GL30.GL_FRAMEBUFFER_SRGB);
             }
             final int samples = GL11.glGetInteger(GL13.GL_SAMPLES);
-            if (normalPresentation != 0 && normalPresentation != capturedPresentation) {
+            if (capture.sequence() != 0L && capture.sequence() != capturedPresentation) {
+                final boolean readBack = capture.readFromBackBuffer() || isWaylandSession();
                 final int format = defaultColorFormat();
                 if (!prepareFramebuffer(width, height, samples, format)) {
                     return;
                 }
-                GL11.glReadBuffer(GL11.GL_FRONT);
+                // Wayland EGL 不可读 GL_FRONT（会返回全黑）；无论存读档前是否已执行 doubleRender()，
+                // 在 Wayland 上统一从 GL_BACK 捕获背景帧，防止跳过恢复后半透明进度框反复叠画成纯黑。
+                GL11.glReadBuffer(readBack ? GL11.GL_BACK : GL11.GL_FRONT);
                 ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
                 blit(width, height, width, height);
-                capturedPresentation = normalPresentation;
+                capturedPresentation = capture.sequence();
+                if (readBack) {
+                    return;
+                }
+            }
+            if (capturedPresentation == 0L) {
+                return;
             }
             if (capturedSamples > 0 && samples > 0 && capturedSamples != samples) {
                 warnUnsupported();
@@ -203,6 +212,19 @@ public final class SaveOverlayFrames {
         failedWidth = width;
         failedHeight = height;
         LOGGER.warn("[SSOptimizer] 存档背景帧缓冲创建失败 (" + width + "x" + height + ")：" + reason);
+    }
+
+    private static boolean isWaylandSession() {
+        final String driver = System.getenv("SDL_VIDEO_DRIVER");
+        if (driver != null && !driver.isBlank()) {
+            return "wayland".equalsIgnoreCase(driver.trim());
+        }
+        final String legacyDriver = System.getenv("SDL_VIDEODRIVER");
+        if (legacyDriver != null && !legacyDriver.isBlank()) {
+            return "wayland".equalsIgnoreCase(legacyDriver.trim());
+        }
+        final String waylandDisplay = System.getenv("WAYLAND_DISPLAY");
+        return waylandDisplay != null && !waylandDisplay.isBlank();
     }
 
     private static int defaultColorFormat() {

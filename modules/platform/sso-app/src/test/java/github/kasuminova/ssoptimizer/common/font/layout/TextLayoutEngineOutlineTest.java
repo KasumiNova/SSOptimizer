@@ -118,20 +118,21 @@ class TextLayoutEngineOutlineTest {
     }
 
     @Test
-    void outlineCopiesSynthesizeSilhouetteWithGlyphColor() {
+    void legacyBitmapShadowCopiesDoNotSynthesizeForegroundStrokeOnTtf() {
         final FakeOutlineGlyphs font = font();
         final List<TextPass> passes = TextLayoutEngine.layout(
                 state("A").outline(2, 0.25f).build(), font);
 
         assertEquals(1, passes.size());
         final List<GlyphQuad> quads = passes.get(0).quads();
-        assertEquals(2, quads.size(), "outline 合成：不再有 N 个放大副本，只 1 剪影 + 1 填充");
-        assertEquals(0xFFFFFFFF, quads.get(0).color(), "仅 outline 时剪影跟随字形当前色（原版放大副本语义）");
-        assertEquals(0.5f, font.strokeRequests.get(0)[1], 1e-6f, "剪影宽度 = shadowCopies × shadowScale");
+        assertEquals(1, quads.size(), "动态 TTF 不把原版位图 shadowCopies 合成同色外扩描边");
+        assertEquals(7, quads.get(0).textureId());
+        assertEquals(0xFFFFFFFF, quads.get(0).color());
+        assertTrue(font.strokeRequests.isEmpty(), "无显式边框时不请求描边剪影");
     }
 
     @Test
-    void borderAndCopiesCombineIntoSingleSilhouetteWithMaxWidth() {
+    void borderWithLegacyShadowCopiesKeepsConfiguredStrokeWidth() {
         final FakeOutlineGlyphs font = font();
         final List<TextPass> passes = TextLayoutEngine.layout(
                 state("A").borderEnabled(true).outlineColor(0x00FF00).outline(3, 1.0f).build(), font);
@@ -139,24 +140,29 @@ class TextLayoutEngineOutlineTest {
         assertEquals(1, passes.size());
         final List<GlyphQuad> quads = passes.get(0).quads();
         assertEquals(2, quads.size());
-        assertEquals(0xFF00FF00, quads.get(0).color(), "合并剪影用描边色");
-        assertEquals(3.0f, font.strokeRequests.get(0)[1], 1e-6f, "宽度取 max(1px 边框, copies×scale)");
+        assertEquals(0xFF00FF00, quads.get(0).color(), "边框剪影使用描边色");
+        assertEquals(1.0f, font.strokeRequests.get(0)[1], 1e-6f, "边框宽度仅遵循配置值，不被 shadowCopies 放大");
     }
 
     @Test
-    void shadowOffsetSnapsToScreenPixels() {
+    void shadowOffsetSnapsToScreenPixelsAndRecombinesSplitShadowAlpha() {
         final FakeOutlineGlyphs font = font();
         font.bucketScale = 1.5f;
+        final float splitShadow = 1f - (float) Math.pow(1.0 - 0.5, 1.0 / 3.0);
         final List<TextPass> passes = TextLayoutEngine.layout(
                 state("A").shadowEnabled(true).shadowOffset(1.3f, -0.7f)
-                        .outlineColor(0x000000).shadowAlpha(0.5f).build(), font);
+                        .outlineColor(0x000000).shadowAlpha(splitShadow).outline(2, 0.125f).build(), font);
 
         assertEquals(2, passes.size(), "阴影偏移黑副本维持独立 pass");
+        assertEquals(1, passes.get(0).quads().size(), "动态 TTF 阴影不展开旧位图 shadowCopies 副本");
         final GlyphQuad shadow = passes.get(0).quads().get(0);
-        assertEquals(101f + 2f / 1.5f, shadow.x1(), 1e-4f);
-        assertEquals(189f - 1f / 1.5f, shadow.y1(), 1e-4f);
-        assertEquals(0x7F000000, shadow.color());
-        assertTrue(font.strokeRequests.isEmpty(), "纯阴影（无边框/outline）不请求描边剪影");
+        final GlyphQuad fill = passes.get(1).quads().get(0);
+        assertEquals(2f / 1.5f, shadow.x1() - fill.x1(), 1e-4f, "阴影与正文保持量化后的设备像素偏移");
+        assertEquals(-1f / 1.5f, shadow.y1() - fill.y1(), 1e-4f);
+        final int shadowAlpha = shadow.color() >>> 24;
+        assertTrue(shadowAlpha >= 126 && shadowAlpha <= 129,
+                "阴影预拆透明度应重聚合回 0.5（≈127），实际=" + shadowAlpha);
+        assertTrue(font.strokeRequests.isEmpty(), "纯阴影不请求描边剪影");
     }
 
     @Test
@@ -279,20 +285,26 @@ class TextLayoutEngineOutlineTest {
     }
 
     @Test
-    void followColorSilhouetteCountsAsOneLayerOnFillRecombination() {
+    void splitFillAlphaRecombinesAcrossAllLayersWithoutForegroundSilhouette() {
         final FakeOutlineGlyphs font = font();
         final float splitText = 1f - (float) Math.pow(1.0 - 0.85, 1.0 / 3.0);
         final List<TextPass> passes = TextLayoutEngine.layout(
                 state("A").textColor(0xFFFFFF, splitText).outline(2, 0.25f).build(), font);
 
         final List<GlyphQuad> quads = passes.get(0).quads();
-        assertEquals(2, quads.size());
-        final int silhouetteAlpha = quads.get(0).color() >>> 24;
-        assertEquals((int) (255f * splitText), silhouetteAlpha,
-                "随字色剪影保持预分解单层 alpha（充当叠画一层）");
-        final int fillAlpha = quads.get(1).color() >>> 24;
-        assertTrue(fillAlpha >= 179 && fillAlpha <= 185,
-                "填充按 copies=2 层重聚合（≈182），实际=" + fillAlpha);
+        assertEquals(1, quads.size(), "不合成同色外扩剪影，仅输出单层填充");
+        final int fillAlpha = quads.get(0).color() >>> 24;
+        assertTrue(fillAlpha >= 215 && fillAlpha <= 219,
+                "填充按 copies+1=3 层重聚合回 0.85（≈217），实际=" + fillAlpha);
+    }
+
+    @Test
+    void compactFontDoesNotTripleDrawOnDynamicTtf() {
+        final FakeOutlineGlyphs font = font();
+        final List<TextPass> passes = TextLayoutEngine.layout(
+                state("A").compactFont(true).shadowEnabled(true).build(), font);
+
+        assertEquals(2, passes.size(), "动态 TTF 下 compactFont 不重复 3 遍（仅阴影 + 正文共 2 pass）");
     }
 
     @Test

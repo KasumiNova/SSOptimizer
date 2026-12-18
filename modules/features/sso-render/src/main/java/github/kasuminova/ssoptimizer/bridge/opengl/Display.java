@@ -26,7 +26,10 @@ public final class Display {
             System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     private static final DisplayPresentationGuard PRESENTATION_GUARD = new DisplayPresentationGuard();
     private static Object presentationContext;
+    private static long frameSequence;
     private static long normalPresentationSequence;
+    private static long backBufferFrameSequence;
+    private static boolean backBufferHasNormalFrame;
     private static boolean overlayPending;
     private static boolean overlayPresented;
 
@@ -186,23 +189,47 @@ public final class Display {
         }
     }
 
-    public static long markSaveOverlayFrame() {
+    public record SaveOverlayCapture(long sequence, boolean readFromBackBuffer) {
+        public static final SaveOverlayCapture NONE = new SaveOverlayCapture(0L, false);
+    }
+
+    public static void onDefaultColorBufferCleared() {
+        resetPresentationIfContextChanged();
+        if (!overlayPending) {
+            backBufferFrameSequence = ++frameSequence;
+            backBufferHasNormalFrame = true;
+            overlayPresented = false;
+        }
+    }
+
+    public static SaveOverlayCapture markSaveOverlayFrame() {
         resetPresentationIfContextChanged();
         overlayPending = true;
-        return overlayPresented ? 0 : normalPresentationSequence;
+        if (overlayPresented) {
+            return SaveOverlayCapture.NONE;
+        }
+        if (backBufferHasNormalFrame && backBufferFrameSequence != 0L) {
+            return new SaveOverlayCapture(backBufferFrameSequence, true);
+        }
+        if (normalPresentationSequence != 0L) {
+            return new SaveOverlayCapture(normalPresentationSequence, false);
+        }
+        return SaveOverlayCapture.NONE;
     }
 
     private static void onPresentation(final boolean swapped) {
         resetPresentationIfContextChanged();
         if (swapped) {
             overlayPresented = overlayPending;
+            backBufferHasNormalFrame = false;
             if (!overlayPresented) {
-                normalPresentationSequence++;
+                normalPresentationSequence = ++frameSequence;
             }
             overlayPending = false;
         } else if (overlayPending) {
             // 隐藏窗口仍可能因 dirty 标志交换缓冲，禁止将该前缓冲标记为普通帧。
             overlayPresented = true;
+            backBufferHasNormalFrame = false;
         }
     }
 
@@ -210,7 +237,10 @@ public final class Display {
         final Object token = BridgeSupport.mainGlContextToken();
         if (presentationContext != token) {
             presentationContext = token;
-            normalPresentationSequence = 0;
+            frameSequence = 0L;
+            normalPresentationSequence = 0L;
+            backBufferFrameSequence = 0L;
+            backBufferHasNormalFrame = false;
             overlayPending = false;
             overlayPresented = false;
             PRESENTATION_GUARD.reset();

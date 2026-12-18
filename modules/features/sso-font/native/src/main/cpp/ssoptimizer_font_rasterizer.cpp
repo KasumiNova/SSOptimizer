@@ -272,11 +272,13 @@ bool loadPreparedGlyph(NativeFaceHandle* handle,
     if (handle->emboldenPx > 0.001f
             && slot->format == FT_GLYPH_FORMAT_OUTLINE
             && slot->outline.n_points > 0) {
-        const FT_Pos strength = static_cast<FT_Pos>(std::lround(handle->emboldenPx * 64.0f));
-        if (strength > 0) {
-            FT_Outline_Embolden(&slot->outline, strength);
+        // 横向按目标字重增粗，纵向收敛至 60%，避免小号方块字（CJK）内部留白被垂直笔画堵死。
+        const FT_Pos strengthX = static_cast<FT_Pos>(std::lround(handle->emboldenPx * 64.0f));
+        const FT_Pos strengthY = static_cast<FT_Pos>(std::lround(handle->emboldenPx * 0.6f * 64.0f));
+        if (strengthX > 0 || strengthY > 0) {
+            FT_Outline_EmboldenXY(&slot->outline, strengthX, strengthY);
             if (advance26_6 > 0) {
-                advance26_6 += strength / 2;
+                advance26_6 += strengthX / 2;
             }
         }
     }

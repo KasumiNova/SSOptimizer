@@ -4,15 +4,15 @@ package github.kasuminova.ssoptimizer.common.ime.core;
  * 输入法候选框纯几何布局与命中检测算法（左下角为原点的 Starsector UI 坐标系）。
  */
 public final class ImeCandidateLayout {
-    public static final float PANEL_PAD_X = 14.0f;
-    public static final float PANEL_PAD_Y = 12.0f;
-    public static final float ITEM_PAD_X = 7.0f;
-    public static final float ITEM_PAD_Y = 3.0f;
-    public static final float ITEM_GAP = 5.0f;
+    public static final float PANEL_PAD_X = 12.0f;
+    public static final float PANEL_PAD_Y = 7.0f;
+    public static final float ITEM_PAD_X = 5.0f;
+    public static final float ITEM_PAD_Y = 2.0f;
+    public static final float ITEM_GAP = 6.0f;
     public static final float SECTION_GAP = 5.0f;
     public static final float ANCHOR_GAP = 6.0f;
     public static final float SCREEN_MARGIN = 8.0f;
-    public static final float PAGE_BUTTON_WIDTH = 18.0f;
+    public static final float PAGE_BUTTON_WIDTH = 22.0f;
     public static final float PAGE_BUTTON_GAP = 4.0f;
 
     private ImeCandidateLayout() {

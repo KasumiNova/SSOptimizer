@@ -20,8 +20,8 @@ public final class OriginalGameFontOverrides {
             "original-match",
             List.of("lte50549.ttf", "MiSans-Regular.ttf"),
             List.of("lte50549.ttf", "MiSans-Regular.ttf"),
-            List.of("orbitron-light.ttf", "MiSans-Regular.ttf"),
-            List.of("orbitron-semibold.ttf", "MiSans-Regular.ttf"),
+            List.of("orbitron-semibold.ttf", "orbitron-medium.ttf", "MiSans-Regular.ttf"),
+            List.of("orbitron-bold.ttf", "orbitron-semibold.ttf", "MiSans-Regular.ttf"),
             List.of("Oxanium-Medium.ttf", "MiSans-Regular.ttf"),
             List.of("MiSans-Regular.ttf"),
             List.of("MiSans-Regular.ttf", "font.ttf"),
@@ -168,7 +168,7 @@ public final class OriginalGameFontOverrides {
                 "graphics/fonts/insignia12bold.fnt"
         );
 
-        registerFamily(specs, profile, FontRole.ORBITRON_BOLD,
+        registerFamily(specs, profile, FontRole.ORBITRON_REGULAR,
                 "graphics/fonts/orbitron10.fnt",
                 "graphics/fonts/orbitron12condensed.fnt",
                 "graphics/fonts/orbitron12.fnt",

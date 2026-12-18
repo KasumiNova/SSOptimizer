@@ -34,6 +34,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private static final int KERNING_CACHE_MAX = 4096;
     private static final float MIN_CJK_VISUAL_SCALE = 0.78f;
     private static final float MAX_CJK_VISUAL_SCALE = 1.20f;
+    private static final float ROLE_BOLD_EMBOLDEN_LOGICAL_PX = 0.28f;
+    private static final float ROLE_DISPLAY_EMBOLDEN_LOGICAL_PX = 0.14f;
     private static final Integer NO_KERNING_SENTINEL = Integer.MIN_VALUE;
 
     private final BitmapFont                                  baseFont;
@@ -611,7 +613,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (face == -1L) {
             final float pixelSize = computeFacePixelSizeLocked(index, bucketMillis);
             final FontFaceRef ref = fontFaces.get(index);
-            final float emboldenDevicePx = profile.weightPx() * (bucketMillis / 1000.0f);
+            final float logicalWeight = Math.max(0.0f,
+                    profile.weightPx() + roleEmboldenLogicalPx(faceKey, ref.path()));
+            final float emboldenDevicePx = logicalWeight * (bucketMillis / 1000.0f);
             face = backend.createFace(ref, pixelSize, profile.gamma(), emboldenDevicePx);
             chain[index] = face;
         }
@@ -810,6 +814,56 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 slot.height() * invBucket,
                 slot.texX(), slot.texY(), slot.texWidth(), slot.texHeight(),
                 slot.textureId());
+    }
+
+    static float roleEmboldenLogicalPx(final String normalizedFaceKey, final Path fontPath) {
+        if (normalizedFaceKey == null || normalizedFaceKey.isEmpty()) {
+            return 0.0f;
+        }
+        final String key = normalizedFaceKey.toLowerCase(Locale.ROOT);
+        final float targetWeight;
+        final boolean displayTier;
+        if (key.endsWith("bold.fnt")) {
+            targetWeight = ROLE_BOLD_EMBOLDEN_LOGICAL_PX;
+            displayTier = false;
+        } else if (isDisplayWeightFace(key)) {
+            targetWeight = ROLE_DISPLAY_EMBOLDEN_LOGICAL_PX;
+            displayTier = true;
+        } else {
+            return 0.0f;
+        }
+        final Path fileNamePath = fontPath != null ? fontPath.getFileName() : null;
+        if (fileNamePath != null) {
+            final String fileName = fileNamePath.toString().toLowerCase(Locale.ROOT);
+            if (isHeavyFontFileName(fileName)) {
+                return 0.0f;
+            }
+            if (displayTier && isMediumOrSemiBoldFontFileName(fileName)) {
+                return 0.0f;
+            }
+        }
+        return targetWeight;
+    }
+
+    private static boolean isDisplayWeightFace(final String lowerFaceKey) {
+        return lowerFaceKey.equals("graphics/fonts/orbitron20aa.fnt")
+                || lowerFaceKey.equals("graphics/fonts/orbitron24aa.fnt")
+                || lowerFaceKey.equals("graphics/fonts/insignia21ltaa.fnt")
+                || lowerFaceKey.equals("graphics/fonts/insignia25ltaa.fnt");
+    }
+
+    private static boolean isHeavyFontFileName(final String lowerFileName) {
+        return (lowerFileName.contains("bold")
+                && !lowerFileName.contains("semibold")
+                && !lowerFileName.contains("demibold"))
+                || lowerFileName.contains("black")
+                || lowerFileName.contains("heavy");
+    }
+
+    private static boolean isMediumOrSemiBoldFontFileName(final String lowerFileName) {
+        return lowerFileName.contains("semibold")
+                || lowerFileName.contains("demibold")
+                || lowerFileName.contains("medium");
     }
 
     static boolean isCjkCodePoint(final int codePoint) {

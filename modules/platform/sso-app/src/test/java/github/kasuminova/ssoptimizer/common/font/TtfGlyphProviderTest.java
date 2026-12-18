@@ -417,4 +417,31 @@ class TtfGlyphProviderTest {
         assertEquals(insigniaNominal * 0.80f * 0.85f,
                 insignia.calibratedPixelSize(fontDir.resolve("MiSans-Regular.ttf"), 1000), 1e-3f);
     }
+
+    @Test
+    void roleEmboldenDifferentiatesRolesAndAvoidsDoubleBolding() {
+        final Path misansRegular = fontDir.resolve("MiSans-Regular.ttf");
+        final Path orbitronSemiBold = fontDir.resolve("orbitron-semibold.ttf");
+        final Path orbitronBold = fontDir.resolve("orbitron-bold.ttf");
+
+        assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(INSIGNIA_PATH, misansRegular), 1e-6f);
+        assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(VICTOR_PATH, misansRegular), 1e-6f);
+
+        final float displayWeight = TtfGlyphProvider.roleEmboldenLogicalPx(
+                "graphics/fonts/orbitron20aa.fnt", misansRegular);
+        final float boldWeight = TtfGlyphProvider.roleEmboldenLogicalPx(
+                "graphics/fonts/orbitron20aabold.fnt", misansRegular);
+        assertTrue(displayWeight > 0.0f, "大号展示/按钮字体应对静态常规体施加轻度矢量增重");
+        assertTrue(boldWeight > displayWeight, "显式粗体角色字重应高于大号展示常规体");
+
+        assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(
+                "graphics/fonts/orbitron20aa.fnt", orbitronSemiBold), 1e-6f,
+                "展示层级面对已是 SemiBold 的字形文件不应重复增重");
+        assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(
+                "graphics/fonts/orbitron20aabold.fnt", orbitronBold), 1e-6f,
+                "粗体角色面对已是 Bold 的字形文件不应重复增重");
+        assertEquals(boldWeight, TtfGlyphProvider.roleEmboldenLogicalPx(
+                "graphics/fonts/orbitron20aabold.fnt", orbitronSemiBold), 1e-6f,
+                "粗体角色回退到 SemiBold 文件时仍应补充粗体矢量增重");
+    }
 }

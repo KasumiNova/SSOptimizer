@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.font.BitmapFont;
+import com.fs.graphics.font.BitmapFontManager;
 import com.fs.graphics.font.BitmapFontRenderer;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.UISettingsColors;
@@ -25,7 +26,7 @@ import java.awt.Color;
 import java.util.List;
 
 /**
- * 复用 Starsector 原版 TriPad 面板边框（{@code ui_border1}）与官方 UI 蓝色色板的输入法候选框渲染与交互处理器。
+ * 复用 Starsector 原版船插/悬浮卡全息细线框（{@code ui_border1b}）、原版色板与切角按钮风格的输入法候选框渲染器。
  *
  * <p>在每帧 {@code BaseGameState} / {@code CombatState} 渲染结束后于全屏顶层 UI 投影中绘制（临时禁用 Scissor 裁切），
  * 保证候选框不被滚动面板、弹窗或 Wayland 真全屏图层遮挡，并支持鼠标点击选词与滚轮/按钮翻页。</p>
@@ -33,18 +34,16 @@ import java.util.List;
 final class ImeCandidatePanelRenderer {
     private static final Logger LOGGER = Logger.getLogger(ImeCandidatePanelRenderer.class);
 
-    private static final String TRIPAD_BORDER_SPRITE = "ui_border1";
+    private static final String TOOLTIP_BORDER_SPRITE = "ui_border1b";
     private static final int GL_CLAMP_TO_EDGE = 0x812F;
-    /** 略大于 4px 外斜角宽度，保证深色底板完全收进 8px 圆角金属外框内部不溢出。 */
-    private static final float BG_INSET = 4.0f;
     private static final float BACKDROP_BLACK_ALPHA = 0.88f;
-    private static final float SELECTED_ADDITIVE_ALPHA = 0.14f;
+    private static final float BUTTON_CUT_SIZE = 4.0f;
     private static final float LABEL_TEXT_GAP = 4.0f;
 
-    private TriPadBorderSprites borderSprites;
+    private HoloBracketBorderSprites borderSprites;
     private BitmapFont cachedFont;
-    private float cachedFontSize = -1.0f;
     private BitmapFontRenderer textRenderer;
+    private boolean warnedDefaultFontMissing;
 
     private volatile ImeCandidateLayout.LayoutResult lastLayout;
     private volatile ImeCandidateState lastState = ImeCandidateState.EMPTY;
@@ -87,7 +86,11 @@ final class ImeCandidatePanelRenderer {
         }
 
         final BitmapFontRenderer renderer = acquireRenderer(sourceRenderer);
-        final float lineHeight = resolveLineHeight(renderer, labelPos);
+        if (renderer == null) {
+            clearActiveLayout();
+            return;
+        }
+        final float lineHeight = resolveLineHeight(renderer);
 
         final String committed = focused.getText() != null ? focused.getText() : "";
         float committedWidth = 0.0f;
@@ -212,24 +215,22 @@ final class ImeCandidatePanelRenderer {
                            final float lineHeight) {
         final ImeCandidateLayout.Rect panel = layout.panelRect();
         final Color buttonBgDark = UISettingsColors.buttonBgDark;
-        final Color buttonBg = UISettingsColors.buttonBg;
         final Color buttonText = UISettingsColors.buttonText;
-        final Color selectedText = RenderStateUtils.blendColors(buttonText, Color.WHITE, 0.5f);
+        final Color highlightGold = UISettingsColors.buttonShortcut;
         final Color standardText = UISettingsColors.standardTextColor;
-        final Color disabledText = UISettingsColors.textGrayColor;
+        final Color grayText = UISettingsColors.textGrayColor;
+        final Color dividerColor = RenderStateUtils.setAlpha(buttonBgDark, 175);
+        final Color disabledButtonFill = RenderStateUtils.scaleAlpha(buttonBgDark, 0.4f);
 
-        // 内部底色遵循原版 HoloPanel + TextFieldImpl 配色：黑色衬底叠加低亮度 buttonBgDark。
-        final float bgX = panel.x() + BG_INSET;
-        final float bgY = panel.y() + BG_INSET;
-        final float bgW = Math.max(0.0f, panel.width() - BG_INSET * 2.0f);
-        final float bgH = Math.max(0.0f, panel.height() - BG_INSET * 2.0f);
-        final Color panelTint = RenderStateUtils.setAlpha(RenderStateUtils.scaleColor(buttonBgDark, 0.32f), 190);
-        final Color dividerColor = RenderStateUtils.setAlpha(buttonBgDark, 185);
-        final Color subtleBorder = RenderStateUtils.setAlpha(buttonBgDark, 210);
-        final Color pagingFill = RenderStateUtils.scaleAlpha(buttonBgDark, 0.55f);
-
-        ShapeRenderer.drawRectStandard(bgX, bgY, bgW, bgH, Color.BLACK, BACKDROP_BLACK_ALPHA);
-        ShapeRenderer.drawRectStandard(bgX, bgY, bgW, bgH, panelTint, 1.0f);
+        // 沿用原版 StandardTooltipV2 黑色半透明底板，紧贴左右 ui_border1b 全息细线框。
+        ShapeRenderer.drawRectStandard(
+                panel.x() + 1.0f,
+                panel.y() + 1.0f,
+                Math.max(0.0f, panel.width() - 2.0f),
+                Math.max(0.0f, panel.height() - 2.0f),
+                Color.BLACK,
+                BACKDROP_BLACK_ALPHA
+        );
 
         final float textLeft = panel.x() + ImeCandidateLayout.PANEL_PAD_X;
         final float dividerWidth = Math.max(0.0f, panel.width() - ImeCandidateLayout.PANEL_PAD_X * 2.0f);
@@ -247,32 +248,24 @@ final class ImeCandidatePanelRenderer {
         for (int i = 0; i < itemRects.length && i < candidates.size(); i++) {
             final ImeCandidateLayout.Rect rect = itemRects[i];
             final boolean selected = i == state.selectedIndex();
-            if (selected) {
-                // 复用原版 StandardButtonRenderer 选中配色：原生 buttonBgDark 底色叠加轻度 buttonText 加法提亮。
-                ShapeRenderer.drawRectStandard(rect.x(), rect.y(), rect.width(), rect.height(), buttonBgDark, 1.0f);
-                ShapeRenderer.drawRectAdditive(
-                        rect.x(), rect.y(), rect.width(), rect.height(), buttonText, SELECTED_ADDITIVE_ALPHA
-                );
-                ShapeRenderer.drawRectBorder(rect.x(), rect.y(), rect.width(), rect.height(), 1.0f, subtleBorder, 1.0f);
-            }
             final float textY = rect.y() + ImeCandidateLayout.ITEM_PAD_Y;
             final float labelX = rect.x() + ImeCandidateLayout.ITEM_PAD_X;
             final String label = state.labelAt(i);
-            drawText(renderer, label, labelX, textY, selected ? buttonBg : buttonText);
+            drawText(renderer, label, labelX, textY, grayText);
             drawText(renderer, candidates.get(i), labelX + labelWidths[i] + LABEL_TEXT_GAP, textY,
-                    selected ? selectedText : standardText);
+                    selected ? highlightGold : standardText);
         }
 
         if (layout.prevButtonRect() != null) {
-            drawPagingButton(
+            drawCutPagingButton(
                     renderer, layout.prevButtonRect(), "<", state.hasPrev(),
-                    lineHeight, pagingFill, subtleBorder, buttonText, disabledText
+                    lineHeight, buttonBgDark, disabledButtonFill, buttonText, grayText
             );
         }
         if (layout.nextButtonRect() != null) {
-            drawPagingButton(
+            drawCutPagingButton(
                     renderer, layout.nextButtonRect(), ">", state.hasNext(),
-                    lineHeight, pagingFill, subtleBorder, buttonText, disabledText
+                    lineHeight, buttonBgDark, disabledButtonFill, buttonText, grayText
             );
         }
 
@@ -288,116 +281,132 @@ final class ImeCandidatePanelRenderer {
         acquireBorderSprites().render(panel.x(), panel.y(), panel.width(), panel.height(), 1.0f);
     }
 
-    private void drawPagingButton(final BitmapFontRenderer renderer,
-                                  final ImeCandidateLayout.Rect rect,
-                                  final String glyph,
-                                  final boolean enabled,
-                                  final float lineHeight,
-                                  final Color bgColor,
-                                  final Color borderColor,
-                                  final Color activeColor,
-                                  final Color inactiveColor) {
-        ShapeRenderer.drawRectStandard(rect.x(), rect.y(), rect.width(), rect.height(), bgColor, 1.0f);
-        ShapeRenderer.drawRectBorder(rect.x(), rect.y(), rect.width(), rect.height(), 1.0f, borderColor, 1.0f);
+    private void drawCutPagingButton(final BitmapFontRenderer renderer,
+                                     final ImeCandidateLayout.Rect rect,
+                                     final String glyph,
+                                     final boolean enabled,
+                                     final float lineHeight,
+                                     final Color activeFill,
+                                     final Color disabledFill,
+                                     final Color activeGlyph,
+                                     final Color inactiveGlyph) {
+        drawCutCornerQuad(rect.x(), rect.y(), rect.width(), rect.height(), BUTTON_CUT_SIZE,
+                enabled ? activeFill : disabledFill);
         final float gw = measureTextWidth(renderer, glyph);
         final float gx = rect.x() + (rect.width() - gw) * 0.5f;
         final float gy = rect.y() + (rect.height() - lineHeight) * 0.5f;
-        drawText(renderer, glyph, gx, gy, enabled ? activeColor : inactiveColor);
+        drawText(renderer, glyph, gx, gy, enabled ? activeGlyph : inactiveGlyph);
     }
 
-    private TriPadBorderSprites acquireBorderSprites() {
+    /** 绘制与原版 {@code CutStyle.TL_BR} 一致的左上/右下 45° 切角按钮填充。 */
+    private static void drawCutCornerQuad(final float x,
+                                          final float y,
+                                          final float width,
+                                          final float height,
+                                          final float cutSize,
+                                          final Color color) {
+        final float cut = Math.max(0.0f, Math.min(cutSize, Math.min(width, height) * 0.45f));
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glColor4ub(
+                (byte) color.getRed(),
+                (byte) color.getGreen(),
+                (byte) color.getBlue(),
+                (byte) color.getAlpha()
+        );
+        GL11.glBegin(GL11.GL_POLYGON);
+        GL11.glVertex2f(x, y);
+        GL11.glVertex2f(x + width - cut, y);
+        GL11.glVertex2f(x + width, y + cut);
+        GL11.glVertex2f(x + width, y + height);
+        GL11.glVertex2f(x + cut, y + height);
+        GL11.glVertex2f(x, y + height - cut);
+        GL11.glEnd();
+        GL11.glDisable(GL11.GL_BLEND);
+    }
+
+    private HoloBracketBorderSprites acquireBorderSprites() {
         if (borderSprites == null) {
-            borderSprites = TriPadBorderSprites.load(TRIPAD_BORDER_SPRITE);
+            borderSprites = HoloBracketBorderSprites.load(TOOLTIP_BORDER_SPRITE);
         }
         return borderSprites;
     }
 
     /**
-     * 复用原版 {@code ui_border1_*} 九宫格贴图并按方向配置 {@code GL_CLAMP_TO_EDGE}，
-     * 消除原版 {@code PanelBorderRenderer} 在 HiDPI 下因 {@code GL_REPEAT} 引起的四角接缝漏像素与边线卷绕。
+     * 复用原版船插/悬浮提示卡的 {@code ui_border1b_*} 左右对称全息细线框贴图，
+     * 对上下端帽设置 {@code GL_CLAMP_TO_EDGE} 防止 HiDPI 下水平渐隐端线发生卷绕漏像素。
      */
-    private static final class TriPadBorderSprites {
-        private final Sprite botLeft;
-        private final Sprite botRight;
-        private final Sprite topLeft;
-        private final Sprite topRight;
-        private final Sprite left;
-        private final Sprite right;
-        private final Sprite top;
-        private final Sprite bot;
-        private final float cornerSize;
+    private static final class HoloBracketBorderSprites {
+        private final Sprite westTop;
+        private final Sprite westMid;
+        private final Sprite westBot;
+        private final Sprite eastTop;
+        private final Sprite eastMid;
+        private final Sprite eastBot;
+        private final float capWidth;
+        private final float capHeight;
 
-        private TriPadBorderSprites(final Sprite botLeft,
-                                    final Sprite botRight,
-                                    final Sprite topLeft,
-                                    final Sprite topRight,
-                                    final Sprite left,
-                                    final Sprite right,
-                                    final Sprite top,
-                                    final Sprite bot) {
-            this.botLeft = botLeft;
-            this.botRight = botRight;
-            this.topLeft = topLeft;
-            this.topRight = topRight;
-            this.left = left;
-            this.right = right;
-            this.top = top;
-            this.bot = bot;
-            this.cornerSize = botLeft.getWidth();
+        private HoloBracketBorderSprites(final Sprite westTop,
+                                         final Sprite westMid,
+                                         final Sprite westBot,
+                                         final Sprite eastTop,
+                                         final Sprite eastMid,
+                                         final Sprite eastBot) {
+            this.westTop = westTop;
+            this.westMid = westMid;
+            this.westBot = westBot;
+            this.eastTop = eastTop;
+            this.eastMid = eastMid;
+            this.eastBot = eastBot;
+            this.capWidth = westTop.getWidth();
+            this.capHeight = westTop.getHeight();
         }
 
-        static TriPadBorderSprites load(final String prefix) {
-            final Sprite botLeft = loadCorner(prefix + "_bot_left");
-            final Sprite botRight = loadCorner(prefix + "_bot_right");
-            final Sprite topLeft = loadCorner(prefix + "_top_left");
-            final Sprite topRight = loadCorner(prefix + "_top_right");
-            final Sprite left = loadEdge(prefix + "_left", GL_CLAMP_TO_EDGE, GL11.GL_REPEAT);
-            final Sprite right = loadEdge(prefix + "_right", GL_CLAMP_TO_EDGE, GL11.GL_REPEAT);
-            final Sprite top = loadEdge(prefix + "_top", GL11.GL_REPEAT, GL_CLAMP_TO_EDGE);
-            final Sprite bot = loadEdge(prefix + "_bot", GL11.GL_REPEAT, GL_CLAMP_TO_EDGE);
-            return new TriPadBorderSprites(botLeft, botRight, topLeft, topRight, left, right, top, bot);
+        static HoloBracketBorderSprites load(final String prefix) {
+            final Sprite westTop = loadCap(prefix + "_w_top");
+            final Sprite westMid = loadVerticalEdge(prefix + "_w");
+            final Sprite westBot = loadCap(prefix + "_w_bot");
+            final Sprite eastTop = loadCap(prefix + "_e_top");
+            final Sprite eastMid = loadVerticalEdge(prefix + "_e");
+            final Sprite eastBot = loadCap(prefix + "_e_bot");
+            return new HoloBracketBorderSprites(westTop, westMid, westBot, eastTop, eastMid, eastBot);
         }
 
         void render(final float x, final float y, final float width, final float height, final float alpha) {
-            final float innerW = Math.max(0.0f, width - cornerSize * 2.0f);
-            final float innerH = Math.max(0.0f, height - cornerSize * 2.0f);
-            final float scaleX = innerW / cornerSize;
-            final float scaleY = innerH / cornerSize;
+            final float innerH = Math.max(0.0f, height - capHeight * 2.0f);
+            final float scaleY = innerH / capHeight;
+            final float eastX = x + width - capWidth;
+            final float topY = y + height - capHeight;
 
-            botLeft.setAlphaMult(alpha);
-            botRight.setAlphaMult(alpha);
-            topLeft.setAlphaMult(alpha);
-            topRight.setAlphaMult(alpha);
-            left.setAlphaMult(alpha);
-            right.setAlphaMult(alpha);
-            top.setAlphaMult(alpha);
-            bot.setAlphaMult(alpha);
+            westTop.setAlphaMult(alpha);
+            westMid.setAlphaMult(alpha);
+            westBot.setAlphaMult(alpha);
+            eastTop.setAlphaMult(alpha);
+            eastMid.setAlphaMult(alpha);
+            eastBot.setAlphaMult(alpha);
 
-            botLeft.render(x, y);
-            botRight.render(x + width - cornerSize, y);
-            topLeft.render(x, y + height - cornerSize);
-            topRight.render(x + width - cornerSize, y + height - cornerSize);
+            westBot.render(x, y);
+            westTop.render(x, topY);
+            eastBot.render(eastX, y);
+            eastTop.render(eastX, topY);
 
             if (scaleY > 0.0f) {
-                left.renderRegion(x, y + cornerSize, 0.0f, 0.0f, 1.0f, scaleY);
-                right.renderRegion(x + width - cornerSize, y + cornerSize, 0.0f, 0.0f, 1.0f, scaleY);
-            }
-            if (scaleX > 0.0f) {
-                top.renderRegion(x + cornerSize, y + height - cornerSize, 0.0f, 0.0f, scaleX, 1.0f);
-                bot.renderRegion(x + cornerSize, y, 0.0f, 0.0f, scaleX, 1.0f);
+                westMid.renderRegion(x, y + capHeight, 0.0f, 0.0f, 1.0f, scaleY);
+                eastMid.renderRegion(eastX, y + capHeight, 0.0f, 0.0f, 1.0f, scaleY);
             }
         }
 
-        private static Sprite loadCorner(final String spriteKey) {
+        private static Sprite loadCap(final String spriteKey) {
             final Sprite sprite = StarfarerSettings.getSpriteStrict("ui", spriteKey);
             sprite.setTexClamp(true);
             applyWrapMode(sprite, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
             return sprite;
         }
 
-        private static Sprite loadEdge(final String spriteKey, final int wrapS, final int wrapT) {
+        private static Sprite loadVerticalEdge(final String spriteKey) {
             final Sprite sprite = StarfarerSettings.getSpriteStrict("ui", spriteKey);
-            applyWrapMode(sprite, wrapS, wrapT);
+            applyWrapMode(sprite, GL_CLAMP_TO_EDGE, GL11.GL_REPEAT);
             return sprite;
         }
 
@@ -434,15 +443,12 @@ final class ImeCandidatePanelRenderer {
         return Float.isFinite(w) && w > 0.0f ? w : 0.0f;
     }
 
-    private static float resolveLineHeight(final BitmapFontRenderer renderer, final PositionAPI labelPos) {
+    private static float resolveLineHeight(final BitmapFontRenderer renderer) {
         final float fontLine = renderer.getFontLineHeight();
         if (Float.isFinite(fontLine) && fontLine > 0.0f) {
             return fontLine;
         }
-        if (ImeCaretLocator.hasValidLayout(labelPos) && labelPos.getHeight() > 0.0f) {
-            return labelPos.getHeight();
-        }
-        return 18.0f;
+        return 15.0f;
     }
 
     private static float[] resolveUiDimensions() {
@@ -457,19 +463,32 @@ final class ImeCandidatePanelRenderer {
         return new float[]{Math.max(0, Display.getWidth()), Math.max(0, Display.getHeight())};
     }
 
-    private BitmapFontRenderer acquireRenderer(final BitmapFontRenderer source) {
-        final BitmapFont font = source.getFont();
-        final float fontSize = source.getFontSize();
+    private BitmapFontRenderer acquireRenderer(final BitmapFontRenderer fallbackSource) {
+        BitmapFont font = resolveGlobalUiBodyFont();
+        if (font == null) {
+            if (!warnedDefaultFontMissing) {
+                warnedDefaultFontMissing = true;
+                LOGGER.warn("[SSOptimizer] 无法获取全局正文 UI 字体 " + StarfarerSettings.defaultFont
+                        + "，输入法候选框回退至当前输入框字体");
+            }
+            font = fallbackSource.getFont();
+        }
+        if (font == null) {
+            return null;
+        }
         if (textRenderer == null || cachedFont != font) {
             textRenderer = new BitmapFontRenderer(font);
             textRenderer.setShadowEnabled(true);
             cachedFont = font;
-            cachedFontSize = -1.0f;
-        }
-        if (Float.isFinite(fontSize) && fontSize > 0.0f && Float.compare(cachedFontSize, fontSize) != 0) {
-            textRenderer.setFontSize(fontSize);
-            cachedFontSize = fontSize;
         }
         return textRenderer;
+    }
+
+    private static BitmapFont resolveGlobalUiBodyFont() {
+        final String defaultFontPath = StarfarerSettings.defaultFont;
+        if (defaultFontPath == null || defaultFontPath.isBlank()) {
+            return null;
+        }
+        return BitmapFontManager.getFont(defaultFontPath);
     }
 }

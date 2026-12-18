@@ -27,21 +27,22 @@ public final class TextLayoutEngine {
 
         final List<TextPass> passes = new ArrayList<>();
         if (outline != null) {
-            layoutWithStrokeSynthesis(passes, s, cache, cache, scale, iterations);
+            // 动态 TTF 已按物理缩放倍率栅格化，无需原版位图的 isCompactFont 三遍叠画补偿。
+            layoutWithStrokeSynthesis(passes, s, cache, cache, scale);
             return passes;
         }
         if (s.borderEnabled()) {
             final int borderColor = packColor(s.outlineColorRgb(), s.borderAlpha());
-            buildPass(passes, s, cache, scale, 1f, 0f, borderColor, false, iterations, null, 0f, null);
-            buildPass(passes, s, cache, scale, -1f, 0f, borderColor, false, iterations, null, 0f, null);
-            buildPass(passes, s, cache, scale, 0f, 1f, borderColor, false, iterations, null, 0f, null);
-            buildPass(passes, s, cache, scale, 0f, -1f, borderColor, false, iterations, null, 0f, null);
+            buildPass(passes, s, cache, scale, 1f, 0f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, cache, scale, -1f, 0f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, cache, scale, 0f, 1f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, cache, scale, 0f, -1f, borderColor, false, iterations, null, 0f, null, false);
         } else if (s.shadowEnabled()) {
             buildPass(passes, s, cache, scale, s.shadowOffsetX(), s.shadowOffsetY(),
-                    packColor(s.outlineColorRgb(), s.shadowAlpha()), false, iterations, null, 0f, null);
+                    packColor(s.outlineColorRgb(), s.shadowAlpha()), false, iterations, null, 0f, null, false);
         }
         buildPass(passes, s, cache, scale, 0f, 0f,
-                packColor(s.textColorRgb(), s.textAlpha()), true, iterations, null, 0f, null);
+                packColor(s.textColorRgb(), s.textAlpha()), true, iterations, null, 0f, null, false);
         return passes;
     }
 
@@ -50,8 +51,7 @@ public final class TextLayoutEngine {
             final TextRenderState s,
             final GlyphProvider sized,
             final OutlineGlyphProvider outline,
-            final float scale,
-            final int iterations) {
+            final float scale) {
         final float bucketScale = Math.max(0.5f, outline.currentBucketScale());
         final boolean border = s.borderEnabled();
         final OutlineGlyphProvider.BorderStyle resolvedBorderStyle = resolveBorderStyle(
@@ -62,8 +62,10 @@ public final class TextLayoutEngine {
         if (!border && s.shadowEnabled()) {
             final float snapX = Math.round(s.shadowOffsetX() * bucketScale) / bucketScale;
             final float snapY = Math.round(s.shadowOffsetY() * bucketScale) / bucketScale;
+            final float combinedShadowAlpha = clampUnit(
+                    recombineLayers(s.shadowAlpha(), s.shadowCopies() + 1));
             buildPass(passes, s, sized, scale, snapX, snapY,
-                    packColor(s.outlineColorRgb(), s.shadowAlpha()), false, iterations, null, 0f, null);
+                    packColor(s.outlineColorRgb(), combinedShadowAlpha), false, 1, outline, 0f, null, false);
         } else if (border && resolvedBorderStyle == OutlineGlyphProvider.BorderStyle.SHADOW && alphaScale > 0f) {
             final float borderShadowAlpha = clampUnit(
                     recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
@@ -71,7 +73,7 @@ public final class TextLayoutEngine {
                 final float dropX = 1f / bucketScale;
                 final float dropY = -1f / bucketScale;
                 buildPass(passes, s, sized, scale, dropX, dropY,
-                        packColor(s.outlineColorRgb(), borderShadowAlpha), false, iterations, null, 0f, null);
+                        packColor(s.outlineColorRgb(), borderShadowAlpha), false, 1, outline, 0f, null, false);
             }
         }
 
@@ -79,28 +81,16 @@ public final class TextLayoutEngine {
                 && resolvedBorderStyle == OutlineGlyphProvider.BorderStyle.STROKE
                 && configuredStrokeWidth > 0f
                 && alphaScale > 0f;
-        final float strokeWidth;
-        final Integer strokeColor;
-        if (emitBorderStroke && s.shadowCopies() > 0) {
-            strokeWidth = Math.max(configuredStrokeWidth, s.shadowCopies() * s.shadowScale());
-            final float combined = clampUnit(
-                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
-            strokeColor = packColor(s.outlineColorRgb(), combined);
-        } else if (emitBorderStroke) {
-            strokeWidth = configuredStrokeWidth;
-            final float combined = clampUnit(
-                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
-            strokeColor = packColor(s.outlineColorRgb(), combined);
-        } else if (s.shadowCopies() > 0) {
-            strokeWidth = s.shadowCopies() * s.shadowScale();
-            strokeColor = null;
-        } else {
-            strokeWidth = 0f;
-            strokeColor = null;
-        }
+        // 原版 BitmapFontRenderer 为 orbitron20aa/insignia21LTaa 等旧位图设置的 shadowCopies 仅用于位图加粗，
+        // 动态 TTF 不合成同色外扩描边，只重聚合 setAlpha 预拆后的透明度，避免部分字体发糊膨胀。
+        final float strokeWidth = emitBorderStroke ? configuredStrokeWidth : 0f;
+        final Integer strokeColor = emitBorderStroke
+                ? packColor(s.outlineColorRgb(),
+                        clampUnit(recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale))
+                : null;
         buildPass(passes, s, sized, scale, 0f, 0f,
-                packColor(s.textColorRgb(), s.textAlpha()), true, iterations,
-                outline, strokeWidth, strokeColor);
+                packColor(s.textColorRgb(), s.textAlpha()), true, 1,
+                outline, strokeWidth, strokeColor, true);
     }
 
     private static OutlineGlyphProvider.BorderStyle resolveBorderStyle(
@@ -149,7 +139,8 @@ public final class TextLayoutEngine {
             final int iterations,
             final OutlineGlyphProvider outline,
             final float strokeWidth,
-            final Integer strokeColor) {
+            final Integer strokeColor,
+            final boolean recombineFillAlpha) {
         final boolean coloring = selectionColoring && !s.visible();
         final int textColor = packColor(s.textColorRgb(), s.textAlpha());
         final String text = s.text();
@@ -208,9 +199,13 @@ public final class TextLayoutEngine {
                     currentColor = resolveHighlight(s, i);
                 }
 
-                emitGlyph(fills, silhouettes, s, outline, strokeWidth, strokeColor, c, gm, scale, penX, lineY, currentColor, offX, offY);
+                emitGlyph(fills, silhouettes, s, outline, strokeWidth, strokeColor, recombineFillAlpha,
+                        c, gm, scale, penX, lineY, currentColor, offX, offY);
                 if (s.underlineEnabled() && isSelectionStart(s, i)) {
-                    emitUnderline(fills, s, g, gm, scale, penX, lineY, currentColor, offX, offY);
+                    final int underlineColor = recombineFillAlpha && s.shadowCopies() > 0
+                            ? recombineSplitAlpha(currentColor, s.shadowCopies() + 1)
+                            : currentColor;
+                    emitUnderline(fills, s, g, gm, scale, penX, lineY, underlineColor, offX, offY);
                 }
 
                 penX += scale * gm.xAdvance();
@@ -237,6 +232,7 @@ public final class TextLayoutEngine {
             final OutlineGlyphProvider outline,
             final float strokeWidth,
             final Integer strokeColor,
+            final boolean recombineFillAlpha,
             final int codePoint,
             final GlyphMetrics gm,
             final float scale,
@@ -260,11 +256,9 @@ public final class TextLayoutEngine {
         final float baseY = s.drawY() + offY + lineY;
 
         final boolean strokeSynthesis = outline != null && strokeWidth > 0f;
-        boolean silhouetteEmitted = false;
         if (strokeSynthesis) {
             final GlyphMetrics sm = outline.strokedGlyph(codePoint, strokeWidth);
             if (sm != null) {
-                silhouetteEmitted = true;
                 final float su0 = sm.texX();
                 final float sv0 = sm.texY();
                 final float su1 = sm.texX() + sm.texWidth();
@@ -323,15 +317,9 @@ public final class TextLayoutEngine {
             fxR = fxL + sw;
             fyB = fyT - sh;
         }
-        int fillColor = color;
-        if (strokeSynthesis) {
-            final int layers = strokeColor != null || !silhouetteEmitted
-                    ? s.shadowCopies() + 1
-                    : s.shadowCopies();
-            fillColor = recombineSplitAlpha(color, layers);
-        } else if (outline != null && s.shadowCopies() > 0) {
-            fillColor = recombineSplitAlpha(color, s.shadowCopies() + 1);
-        }
+        final int fillColor = recombineFillAlpha && s.shadowCopies() > 0
+                ? recombineSplitAlpha(color, s.shadowCopies() + 1)
+                : color;
         quads.add(quad(s, offX, offY, lineY, fillColor, gm.textureId(),
                 fxL, fyT, u0, v1,
                 fxL, fyB, u0, v0,

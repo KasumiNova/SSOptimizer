@@ -515,6 +515,14 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glClear(int mask) {
+        if ((mask & org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT) != 0
+                && BridgeSupport.framebufferBinding() == 0) {
+            BridgeSupport.enqueue(() -> {
+                org.lwjgl.opengl.GL11.glClear(mask);
+                Display.onDefaultColorBufferCleared();
+            });
+            return;
+        }
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glClear(mask));
     }
 
