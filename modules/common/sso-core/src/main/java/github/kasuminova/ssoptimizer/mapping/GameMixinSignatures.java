@@ -47,6 +47,14 @@ public final class GameMixinSignatures {
         }
     }
 
+    public static final class SaveXmlDriver {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.save.CampaignGameManager$SaveXMLDriver";
+        public static final String CREATE_WRITER = "createWriter(Ljava/io/OutputStream;)Lcom/thoughtworks/xstream/io/HierarchicalStreamWriter;";
+
+        private SaveXmlDriver() {
+        }
+    }
+
     public static final class CommodityOnMarket {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.econ.CommodityOnMarket";
         public static final String ADD_TRADE_MOD = "addTradeMod(Ljava/lang/String;FF)V";

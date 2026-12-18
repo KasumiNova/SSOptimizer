@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.thoughtworks.xstream.converters.Converter;
+import github.kasuminova.ssoptimizer.common.save.xstream.ConverterLookupVersioned;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamConverterLookupCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -10,9 +11,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.DefaultConverterLookup")
-public abstract class XStreamDefaultConverterLookupMixin {
+public abstract class XStreamDefaultConverterLookupMixin implements ConverterLookupVersioned {
     @Unique
     private final XStreamConverterLookupCache ssoptimizer$fastLookupCache = new XStreamConverterLookupCache();
+
+    @Override
+    public int ssoptimizer$converterVersion() {
+        return ssoptimizer$fastLookupCache.version();
+    }
 
     @Inject(method = "lookupConverterForType", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$lookupFastCachedConverter(final Class<?> type,

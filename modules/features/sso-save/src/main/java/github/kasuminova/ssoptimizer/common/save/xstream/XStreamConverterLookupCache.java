@@ -5,24 +5,41 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 /** 转换器注册表变化或 XStream 主缓存清空时必须同步清空此缓存。 */
 public final class XStreamConverterLookupCache {
-    private final Reference2ObjectOpenHashMap<Class<?>, Converter> converters = new Reference2ObjectOpenHashMap<>();
+    private static final int INITIAL_CAPACITY = 64;
 
-    public synchronized Converter lookup(final Class<?> type) {
+    private volatile Reference2ObjectOpenHashMap<Class<?>, Converter> snapshot = newSnapshot(INITIAL_CAPACITY);
+    private volatile int version;
+
+    public Converter lookup(final Class<?> type) {
         if (type == null) {
             return null;
         }
-        return converters.get(type);
+        return snapshot.get(type);
     }
 
-    public synchronized void remember(final Class<?> type,
-                                      final Converter converter) {
+    public int version() {
+        return version;
+    }
+
+    public synchronized void remember(final Class<?> type, final Converter converter) {
         if (type == null || converter == null) {
             return;
         }
-        converters.put(type, converter);
+        final Reference2ObjectOpenHashMap<Class<?>, Converter> current = snapshot;
+        if (current.get(type) == converter) {
+            return;
+        }
+        final Reference2ObjectOpenHashMap<Class<?>, Converter> updated = current.clone();
+        updated.put(type, converter);
+        snapshot = updated;
     }
 
     public synchronized void clear() {
-        converters.clear();
+        snapshot = newSnapshot(INITIAL_CAPACITY);
+        version++;
+    }
+
+    private static Reference2ObjectOpenHashMap<Class<?>, Converter> newSnapshot(final int capacity) {
+        return new Reference2ObjectOpenHashMap<>(capacity, 0.5f);
     }
 }

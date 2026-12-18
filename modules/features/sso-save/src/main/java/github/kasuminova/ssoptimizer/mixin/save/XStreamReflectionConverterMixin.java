@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
+import com.thoughtworks.xstream.converters.Converter;
 import com.thoughtworks.xstream.converters.ConversionException;
 import com.thoughtworks.xstream.converters.MarshallingContext;
 import com.thoughtworks.xstream.converters.SingleValueConverter;
@@ -19,9 +20,12 @@ import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import com.thoughtworks.xstream.mapper.CannotResolveClassException;
 import com.thoughtworks.xstream.mapper.Mapper;
+import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
+import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceMarshallerAccess;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamImplicitState;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamMarshalPlan;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamUnmarshalPlan;
+import github.kasuminova.ssoptimizer.common.save.xstream.XmlUtf8NameCache;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -316,87 +320,287 @@ public abstract class XStreamReflectionConverterMixin {
     protected void doMarshal(final Object source, final HierarchicalStreamWriter writer,
                              final MarshallingContext context) {
         final Class<?> sourceType = source.getClass();
-        final XStreamMarshalPlan plan = ssoptimizer$marshalPlans.computeIfAbsent(
-                sourceType, t -> ssoptimizer$buildMarshalPlan(t, source));
-
-        Set<String> writtenAttributes = plan.dupAttrFieldNames != null ? new HashSet<>() : null;
-        for (final XStreamMarshalPlan.AttrEntry entry : plan.attrEntries) {
-            final Object value = Fields.read(entry.field, source);
-            if (value != null) {
-                if (writtenAttributes != null && writtenAttributes.contains(entry.fieldName)) {
-                    final ConversionException exception = new ConversionException(
-                            "Cannot write field as attribute for object, attribute name already in use");
-                    exception.add("field-name", entry.fieldName);
-                    exception.add("object-type", sourceType.getName());
-                    throw exception;
-                }
-                final String str = entry.converter.toString(value);
-                if (str != null) {
-                    writer.addAttribute(entry.attributeAlias, str);
-                }
-            }
-            if (writtenAttributes != null) {
-                writtenAttributes.add(entry.fieldName);
+        XStreamMarshalPlan plan = ssoptimizer$marshalPlans.get(sourceType);
+        if (plan == null) {
+            plan = ssoptimizer$buildMarshalPlan(sourceType, source);
+            final XStreamMarshalPlan existing = ssoptimizer$marshalPlans.putIfAbsent(sourceType, plan);
+            if (existing != null) {
+                plan = existing;
             }
         }
 
-        for (final XStreamMarshalPlan.ElemEntry entry : plan.elemEntries) {
-            final Object value = Fields.read(entry.field, source);
+        final FastUtf8XmlWriter fastWriter = writer instanceof FastUtf8XmlWriter fw ? fw : null;
+        final FastReferenceMarshallerAccess fastCtx =
+                context instanceof FastReferenceMarshallerAccess fc ? fc : null;
+
+        final XStreamMarshalPlan.AttrEntry[] attrEntries = plan.attrEntries;
+        if (attrEntries.length > 0) {
+            if (plan.dupAttrFieldNames == null && fastWriter != null) {
+                for (int i = 0; i < attrEntries.length; i++) {
+                    ssoptimizer$writeFastAttr(attrEntries[i], source, fastWriter);
+                }
+            } else {
+                final Set<String> writtenAttributes = plan.dupAttrFieldNames != null ? new HashSet<>() : null;
+                for (int i = 0; i < attrEntries.length; i++) {
+                    final XStreamMarshalPlan.AttrEntry entry = attrEntries[i];
+                    final Object value = ssoptimizer$readFieldValue(entry.field, entry.varHandle, entry.isStatic, source);
+                    if (value != null) {
+                        if (writtenAttributes != null && writtenAttributes.contains(entry.fieldName)) {
+                            final ConversionException exception = new ConversionException(
+                                    "Cannot write field as attribute for object, attribute name already in use");
+                            exception.add("field-name", entry.fieldName);
+                            exception.add("object-type", sourceType.getName());
+                            throw exception;
+                        }
+                        final String str = entry.converter.toString(value);
+                        if (str != null) {
+                            if (fastWriter != null) {
+                                fastWriter.addEncodedAttribute(entry.encodedAttrPrefix, str);
+                            } else {
+                                writer.addAttribute(entry.attributeAlias, str);
+                            }
+                        }
+                    }
+                    if (writtenAttributes != null) {
+                        writtenAttributes.add(entry.fieldName);
+                    }
+                }
+            }
+        }
+
+        final XStreamMarshalPlan.ElemEntry[] elemEntries = plan.elemEntries;
+        final int converterVersion = fastCtx != null ? fastCtx.ssoptimizer$converterVersion() : 0;
+        for (int i = 0; i < elemEntries.length; i++) {
+            final XStreamMarshalPlan.ElemEntry entry = elemEntries[i];
+            if (fastWriter != null && fastCtx != null && entry.isEligibleForFastLeaf()) {
+                if (ssoptimizer$tryWriteFastLeaf(entry, source, fastWriter, fastCtx, converterVersion)) {
+                    continue;
+                }
+            }
+            final Object value = ssoptimizer$readFieldValue(entry.field, entry.varHandle, entry.isStatic, source);
             if (value == null) {
                 continue;
             }
             if (entry.implicitMapping != null) {
-                ssoptimizer$marshalImplicitCollection(writer, context, plan, entry, value);
+                ssoptimizer$marshalImplicitCollection(writer, fastWriter, context, fastCtx, plan, entry, value);
                 continue;
             }
-            ssoptimizer$writeFieldElement(writer, context, plan, entry,
-                    entry.serializedMemberName, entry.type, value);
+            ssoptimizer$writeFieldElement(writer, fastWriter, context, fastCtx, converterVersion, plan, entry,
+                    entry.serializedMemberName, entry.encodedName, entry.type, value);
+        }
+    }
+
+    @Unique
+    private static Object ssoptimizer$readFieldValue(final Field field,
+                                                     final java.lang.invoke.VarHandle varHandle,
+                                                     final boolean isStatic,
+                                                     final Object source) {
+        if (varHandle == null) {
+            return Fields.read(field, source);
+        }
+        return isStatic ? varHandle.get() : varHandle.get(source);
+    }
+
+    @Unique
+    private static void ssoptimizer$writeFastAttr(final XStreamMarshalPlan.AttrEntry entry,
+                                                  final Object source,
+                                                  final FastUtf8XmlWriter fastWriter) {
+        if (entry.standardFastAttr) {
+            switch (entry.valueKind) {
+                case XStreamMarshalPlan.KIND_INT -> {
+                    fastWriter.addEncodedIntAttribute(entry.encodedAttrPrefix, (int) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_FLOAT -> {
+                    fastWriter.addEncodedFloatAttribute(entry.encodedAttrPrefix, (float) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_BOOLEAN -> {
+                    fastWriter.addEncodedBooleanAttribute(entry.encodedAttrPrefix, (boolean) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_LONG -> {
+                    fastWriter.addEncodedLongAttribute(entry.encodedAttrPrefix, (long) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_DOUBLE -> {
+                    fastWriter.addEncodedDoubleAttribute(entry.encodedAttrPrefix, (double) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_SHORT -> {
+                    fastWriter.addEncodedIntAttribute(entry.encodedAttrPrefix, (short) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_BYTE -> {
+                    fastWriter.addEncodedIntAttribute(entry.encodedAttrPrefix, (byte) entry.varHandle.get(source));
+                    return;
+                }
+                case XStreamMarshalPlan.KIND_STRING -> {
+                    final String str = (String) entry.varHandle.get(source);
+                    if (str != null) {
+                        fastWriter.addEncodedAttribute(entry.encodedAttrPrefix, str);
+                    }
+                    return;
+                }
+                default -> {
+                }
+            }
+        }
+        final Object value = ssoptimizer$readFieldValue(entry.field, entry.varHandle, entry.isStatic, source);
+        if (value != null) {
+            final String str = entry.converter.toString(value);
+            if (str != null) {
+                fastWriter.addEncodedAttribute(entry.encodedAttrPrefix, str);
+            }
+        }
+    }
+
+    @Unique
+    private static boolean ssoptimizer$tryWriteFastLeaf(final XStreamMarshalPlan.ElemEntry entry,
+                                                        final Object source,
+                                                        final FastUtf8XmlWriter fastWriter,
+                                                        final FastReferenceMarshallerAccess fastCtx,
+                                                        final int converterVersion) {
+        final int cachedVersion = entry.cachedConverterVersion;
+        byte state = entry.leafFastState;
+        if (cachedVersion != converterVersion || state == XStreamMarshalPlan.LEAF_UNRESOLVED) {
+            final Converter conv = fastCtx.ssoptimizer$converterLookup().lookupConverterForType(entry.boxedType);
+            entry.cachedDefaultConverter = conv;
+            state = fastCtx.ssoptimizer$isImmutableValueType(entry.boxedType)
+                    && XStreamMarshalPlan.isStandardSingleValueConverter(entry.valueKind, conv)
+                    ? XStreamMarshalPlan.LEAF_FAST_STANDARD
+                    : XStreamMarshalPlan.LEAF_GENERAL;
+            entry.leafFastState = state;
+            entry.cachedConverterVersion = converterVersion;
+        }
+        if (state != XStreamMarshalPlan.LEAF_FAST_STANDARD) {
+            return false;
+        }
+        switch (entry.valueKind) {
+            case XStreamMarshalPlan.KIND_INT -> {
+                fastWriter.writeEncodedLeafInt(entry.encodedName, (int) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_FLOAT -> {
+                fastWriter.writeEncodedLeafFloat(entry.encodedName, (float) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_BOOLEAN -> {
+                fastWriter.writeEncodedLeafBoolean(entry.encodedName, (boolean) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_LONG -> {
+                fastWriter.writeEncodedLeafLong(entry.encodedName, (long) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_DOUBLE -> {
+                fastWriter.writeEncodedLeafDouble(entry.encodedName, (double) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_SHORT -> {
+                fastWriter.writeEncodedLeafInt(entry.encodedName, (short) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_BYTE -> {
+                fastWriter.writeEncodedLeafInt(entry.encodedName, (byte) entry.varHandle.get(source));
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_STRING -> {
+                final String str = (String) entry.varHandle.get(source);
+                if (str != null) {
+                    fastWriter.writeEncodedLeafString(entry.encodedName, str);
+                }
+                return true;
+            }
+            default -> {
+                return false;
+            }
         }
     }
 
     @Unique
     private void ssoptimizer$writeFieldElement(final HierarchicalStreamWriter writer,
+                                               final FastUtf8XmlWriter fastWriter,
                                                final MarshallingContext context,
+                                               final FastReferenceMarshallerAccess fastCtx,
+                                               final int converterVersion,
                                                final XStreamMarshalPlan plan,
                                                final XStreamMarshalPlan.ElemEntry entry,
-                                               final String nodeName, final Class<?> fieldType,
+                                               final String nodeName,
+                                               final XmlUtf8NameCache.EncodedXmlName encodedNodeName,
+                                               final Class<?> fieldType,
                                                final Object value) {
         final Class<?> actualType = value != null ? value.getClass() : fieldType;
-        ExtendedHierarchicalStreamWriterHelper.startNode(writer, nodeName, actualType);
+        if (fastWriter != null) {
+            fastWriter.startEncodedNode(encodedNodeName != null ? encodedNodeName : XmlUtf8NameCache.encode(nodeName));
+        } else {
+            ExtendedHierarchicalStreamWriterHelper.startNode(writer, nodeName, actualType);
+        }
         if (value != null) {
             final Class<?> defaultType;
             final String defaultTypeName;
-            if (fieldType == entry.type) {
+            final boolean isDeclaredFieldType = fieldType == entry.type;
+            if (isDeclaredFieldType) {
                 defaultType = entry.defaultType;
                 defaultTypeName = entry.defaultTypeSerializedName;
             } else {
                 defaultType = mapper.defaultImplementationOf(fieldType);
                 defaultTypeName = ssoptimizer$serializedClass(defaultType);
             }
-            if (!actualType.equals(defaultType)) {
+            final boolean matchesDefaultType = actualType == defaultType;
+            if (!matchesDefaultType) {
                 final String serializedClassName = ssoptimizer$serializedClass(actualType);
                 if (!serializedClassName.equals(defaultTypeName) && plan.classAttrName != null) {
-                    writer.addAttribute(plan.classAttrName, serializedClassName);
+                    if (fastWriter != null) {
+                        fastWriter.addEncodedAttribute(plan.encodedClassAttrPrefix, serializedClassName);
+                    } else {
+                        writer.addAttribute(plan.classAttrName, serializedClassName);
+                    }
                 }
             }
             if (entry.definedInAttrValue != null && plan.definedInAttrName != null) {
-                writer.addAttribute(plan.definedInAttrName, entry.definedInAttrValue);
+                if (fastWriter != null) {
+                    fastWriter.addEncodedAttribute(plan.encodedDefinedInAttrPrefix, entry.definedInAttrValue);
+                } else {
+                    writer.addAttribute(plan.definedInAttrName, entry.definedInAttrValue);
+                }
             }
-            context.convertAnother(value, entry.localConverter);
+            if (entry.localConverter == null && isDeclaredFieldType && matchesDefaultType && fastCtx != null) {
+                final int cachedVersion = entry.cachedConverterVersion;
+                Converter cached = entry.cachedDefaultConverter;
+                if (cachedVersion != converterVersion || cached == null) {
+                    cached = fastCtx.ssoptimizer$converterLookup().lookupConverterForType(actualType);
+                    entry.cachedDefaultConverter = cached;
+                    entry.cachedConverterVersion = converterVersion;
+                }
+                fastCtx.ssoptimizer$convertKnown(value, cached);
+            } else {
+                context.convertAnother(value, entry.localConverter);
+            }
         }
         writer.endNode();
     }
 
     @Unique
     private void ssoptimizer$writeImplicitItem(final HierarchicalStreamWriter writer,
+                                               final FastUtf8XmlWriter fastWriter,
                                                final MarshallingContext context,
                                                final XStreamMarshalPlan plan, final Object item) {
         if (item == null) {
-            ExtendedHierarchicalStreamWriterHelper.startNode(writer, plan.nullTypeName, Mapper.Null.class);
+            if (fastWriter != null) {
+                fastWriter.startEncodedNode(plan.encodedNullTypeName);
+            } else {
+                ExtendedHierarchicalStreamWriterHelper.startNode(writer, plan.nullTypeName, Mapper.Null.class);
+            }
             writer.endNode();
         } else {
-            ExtendedHierarchicalStreamWriterHelper.startNode(
-                    writer, ssoptimizer$serializedClass(item.getClass()), item.getClass());
+            final Class<?> itemClass = item.getClass();
+            final String serialized = ssoptimizer$serializedClass(itemClass);
+            if (fastWriter != null) {
+                fastWriter.startEncodedNode(XmlUtf8NameCache.encode(serialized));
+            } else {
+                ExtendedHierarchicalStreamWriterHelper.startNode(writer, serialized, itemClass);
+            }
             context.convertAnother(item);
             writer.endNode();
         }
@@ -404,7 +608,9 @@ public abstract class XStreamReflectionConverterMixin {
 
     @Unique
     private void ssoptimizer$marshalImplicitCollection(final HierarchicalStreamWriter writer,
+                                                       final FastUtf8XmlWriter fastWriter,
                                                        final MarshallingContext context,
+                                                       final FastReferenceMarshallerAccess fastCtx,
                                                        final XStreamMarshalPlan plan,
                                                        final XStreamMarshalPlan.ElemEntry entry,
                                                        final Object value) {
@@ -422,6 +628,7 @@ public abstract class XStreamReflectionConverterMixin {
                 : isCollection ? ((Collection<?>) value).iterator()
                 : isEntry ? ((Map<?, ?>) value).entrySet().iterator()
                 : ((Map<?, ?>) value).values().iterator();
+        final int converterVersion = fastCtx != null ? fastCtx.ssoptimizer$converterVersion() : 0;
         while (iter.hasNext()) {
             final Object obj = iter.next();
             final String itemName;
@@ -435,9 +642,13 @@ public abstract class XStreamReflectionConverterMixin {
                             ? mapping.getItemFieldName()
                             : ssoptimizer$serializedClass(Map.Entry.class);
                     final Map.Entry<?, ?> mapEntry = (Map.Entry<?, ?>) obj;
-                    ExtendedHierarchicalStreamWriterHelper.startNode(writer, entryName, mapEntry.getClass());
-                    ssoptimizer$writeImplicitItem(writer, context, plan, mapEntry.getKey());
-                    ssoptimizer$writeImplicitItem(writer, context, plan, mapEntry.getValue());
+                    if (fastWriter != null) {
+                        fastWriter.startEncodedNode(XmlUtf8NameCache.encode(entryName));
+                    } else {
+                        ExtendedHierarchicalStreamWriterHelper.startNode(writer, entryName, mapEntry.getClass());
+                    }
+                    ssoptimizer$writeImplicitItem(writer, fastWriter, context, plan, mapEntry.getKey());
+                    ssoptimizer$writeImplicitItem(writer, fastWriter, context, plan, mapEntry.getValue());
                     writer.endNode();
                     continue;
                 }
@@ -449,7 +660,8 @@ public abstract class XStreamReflectionConverterMixin {
                     itemName = ssoptimizer$serializedClass(itemType);
                 }
             }
-            ssoptimizer$writeFieldElement(writer, context, plan, entry, itemName, itemType, obj);
+            ssoptimizer$writeFieldElement(writer, fastWriter, context, fastCtx, converterVersion, plan, entry,
+                    itemName, null, itemType, obj);
         }
     }
 
@@ -528,7 +740,13 @@ public abstract class XStreamReflectionConverterMixin {
 
     @Unique
     private String ssoptimizer$serializedClass(final Class<?> type) {
-        return ssoptimizer$serializedClassCache.computeIfAbsent(type, mapper::serializedClass);
+        final String cached = ssoptimizer$serializedClassCache.get(type);
+        if (cached != null) {
+            return cached;
+        }
+        final String computed = mapper.serializedClass(type);
+        final String existing = ssoptimizer$serializedClassCache.putIfAbsent(type, computed);
+        return existing != null ? existing : computed;
     }
 
 

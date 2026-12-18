@@ -19,6 +19,12 @@ public final class XStreamReferenceIdHelper {
     private static final int PROACTIVE_WARMUP_REMAINING_THRESHOLD = REFERENCE_ID_CHUNK_SIZE >>> 2;
 
     private static final char[] DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz".toCharArray();
+    private static final byte[] ASCII_DIGITS = {
+            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+            'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j',
+            'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't',
+            'u', 'v', 'w', 'x', 'y', 'z'
+    };
     private static final AtomicInteger REQUESTED_WARMUP_LIMIT = new AtomicInteger(REFERENCE_ID_CHUNK_SIZE);
     private static final AtomicBoolean WARMUP_RUNNING = new AtomicBoolean(false);
 
@@ -44,6 +50,29 @@ public final class XStreamReferenceIdHelper {
 
     public static String nextReferenceId(final int value) {
         return toCompactString(value);
+    }
+
+    /** 直接将非负引用 ID 以 36 进制 ASCII 写入目标字节数组，返回写入字节数（1..7）。 */
+    public static int writeCompactAscii(final int value, final byte[] dst, final int offset) {
+        if (value < 0) {
+            throw new IllegalArgumentException("Reference id must be non-negative: " + value);
+        }
+        if (value < 36) {
+            dst[offset] = ASCII_DIGITS[value];
+            return 1;
+        }
+        int current = value;
+        int len = 0;
+        while (current != 0) {
+            dst[offset + len++] = ASCII_DIGITS[current % 36];
+            current /= 36;
+        }
+        for (int left = 0, right = len - 1; left < right; left++, right--) {
+            final byte tmp = dst[offset + left];
+            dst[offset + left] = dst[offset + right];
+            dst[offset + right] = tmp;
+        }
+        return len;
     }
 
     static String toCompactString(final int value) {

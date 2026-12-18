@@ -22,6 +22,13 @@ public final class XStreamFieldAccessHelper {
         return !field.getDeclaringClass().getModule().isNamed();
     }
 
+    public static VarHandle resolveVarHandleOrNull(final Field field) {
+        if (!supports(field)) {
+            return null;
+        }
+        return accessorFor(field).varHandle();
+    }
+
     public static Object read(final Field field, final Object target) {
         final FieldAccessor accessor = accessorFor(field);
         try {
@@ -89,12 +96,19 @@ public final class XStreamFieldAccessHelper {
     }
 
     private interface FieldAccessor {
+        VarHandle varHandle();
+
         Object read(Object target);
 
         void write(Object target, Object value);
     }
 
     private record InstanceVarHandleFieldAccessor(VarHandle handle) implements FieldAccessor {
+        @Override
+        public VarHandle varHandle() {
+            return handle;
+        }
+
         @Override
         public Object read(final Object target) {
             return handle.get(target);
@@ -107,6 +121,11 @@ public final class XStreamFieldAccessHelper {
     }
 
     private record StaticVarHandleFieldAccessor(VarHandle handle) implements FieldAccessor {
+        @Override
+        public VarHandle varHandle() {
+            return handle;
+        }
+
         @Override
         public Object read(final Object target) {
             return handle.get();

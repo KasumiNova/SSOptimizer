@@ -12,7 +12,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.util.SerializationMembers")
@@ -25,10 +24,10 @@ public abstract class XStreamSerializationMembersMixin {
             MethodHandles.constant(Object.class, null), 0, Object.class);
 
     @Unique
-    private final Map<String, MethodHandle> ssoptimizer$readResolveHandles = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, MethodHandle> ssoptimizer$readResolveHandles = new ConcurrentHashMap<>();
 
     @Unique
-    private final Map<String, MethodHandle> ssoptimizer$writeReplaceHandles = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, MethodHandle> ssoptimizer$writeReplaceHandles = new ConcurrentHashMap<>();
 
     @Shadow
     private Method getRRMethod(final Class<?> type, final String name) {
@@ -84,9 +83,9 @@ public abstract class XStreamSerializationMembersMixin {
     }
 
     @Unique
-    private MethodHandle ssoptimizer$handleFor(final Map<String, MethodHandle> cache,
+    private MethodHandle ssoptimizer$handleFor(final ConcurrentHashMap<Class<?>, MethodHandle> cache,
                                                final Class<?> type, final String name) {
-        final MethodHandle cached = cache.get(type.getName() + '.' + name);
+        final MethodHandle cached = cache.get(type);
         if (cached != null) {
             return cached == SSNO_HANDLE ? null : cached;
         }
@@ -102,7 +101,7 @@ public abstract class XStreamSerializationMembersMixin {
                 throw ex;
             }
         }
-        cache.put(type.getName() + '.' + name, handle);
+        cache.put(type, handle);
         return handle == SSNO_HANDLE ? null : handle;
     }
 }
