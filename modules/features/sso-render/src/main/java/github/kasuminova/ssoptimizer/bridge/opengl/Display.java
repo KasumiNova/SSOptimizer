@@ -8,6 +8,8 @@ import github.kasuminova.ssoptimizer.bridge.state.UniformLookup;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.DisplayMode;
@@ -332,6 +334,10 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             UniformLookup.clear();
             org.lwjgl.opengl.Display.destroy();
+            WindowPlatformBridge platformBridge = WindowPlatformBridges.currentOrNull();
+            if (platformBridge != null) {
+                platformBridge.destroyWindow();
+            }
         });
     }
 
@@ -376,14 +382,8 @@ public final class Display {
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat,
                               org.lwjgl.opengles.ContextAttribs attribs) throws LWJGLException {
-        BridgeSupport.blockingWaitLwjgl(() -> {
-            PRESENTATION_GUARD.reset();
-            org.lwjgl.opengl.Display.create(pixelFormat, attribs);
-            BridgeSupport.onRenderThreadGlContextReady();
-            BridgeSupport.probeDriverProfileOnRenderThread();
-        });
-        BridgeSupport.onContextRecreated();
-        GLContext.invalidateCapabilities();
+        LOGGER.warn("[SSOptimizer] 拒绝调用 OpenGL ES Display.create(PixelFormatLWJGL, ContextAttribs)：LWJGL 3 不支持 OpenGL ES 上下文");
+        throw new LWJGLException("OpenGL ES Display.create is not supported under LWJGL 3");
     }
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat,
@@ -394,8 +394,8 @@ public final class Display {
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat, Drawable drawable,
                               org.lwjgl.opengles.ContextAttribs attribs) throws LWJGLException {
-        requireDisplayDrawable(drawable);
-        create(pixelFormat);
+        LOGGER.warn("[SSOptimizer] 拒绝调用 OpenGL ES Display.create(PixelFormatLWJGL, Drawable, ContextAttribs)：LWJGL 3 不支持 OpenGL ES 上下文");
+        throw new LWJGLException("OpenGL ES Display.create is not supported under LWJGL 3");
     }
 
     private static void requireDisplayDrawable(Drawable drawable) {

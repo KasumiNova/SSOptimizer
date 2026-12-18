@@ -41,4 +41,9 @@ public abstract class TextFieldImplementationMixin {
     private void ssoptimizer$onTextFieldFocusLost(final InputEvent event, final CallbackInfo ci) {
         TextFieldImeHooks.onTextFieldFocusLost((TextFieldAPI) (Object) this);
     }
+
+    @Inject(method = "renderImpl(F)V", at = @At("TAIL"), remap = false)
+    private void ssoptimizer$renderImePreeditOverlay(final float alphaMult, final CallbackInfo ci) {
+        TextFieldImeHooks.renderPreeditOverlay((TextFieldAPI) (Object) this, alphaMult);
+    }
 }

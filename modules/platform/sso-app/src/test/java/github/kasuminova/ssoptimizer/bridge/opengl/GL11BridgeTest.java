@@ -175,7 +175,7 @@ class GL11BridgeTest {
         GL11.glClearStencil(0);
         GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPopAttrib();
-        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_ALL_CLIENT_ATTRIB_BITS);
+        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_ALL_ATTRIB_BITS);
         GL11.glPopClientAttrib();
         assertEquals(21, queue.recorded.size());
     }

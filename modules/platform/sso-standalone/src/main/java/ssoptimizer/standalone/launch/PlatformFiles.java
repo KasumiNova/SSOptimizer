@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-record PlatformFiles(String id, Path gameNative, Path optimizerNative, Path lwjgl, Path lwjglUtil) {
+record PlatformFiles(String id, Path gameNative, Path optimizerNative) {
     static PlatformFiles inspect(GameInstall game, Path home) throws IOException {
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch").toLowerCase(Locale.ROOT);
@@ -17,15 +17,12 @@ record PlatformFiles(String id, Path gameNative, Path optimizerNative, Path lwjg
         if (!arch.equals("amd64") && !arch.equals("x86_64")) throw new IOException("需要 x64 JVM，实际架构为 " + arch);
         Path nativeDir = game.core().resolve("native").resolve(platform);
         Path sso = home.resolve("native").resolve(platform);
-        Path lwjgl = game.core().resolve("lwjgl.jar");
-        return new PlatformFiles(platform, nativeDir, sso, lwjgl,
-                game.core().resolve("lwjgl_util.jar"));
+        return new PlatformFiles(platform, nativeDir, sso);
     }
 
     List<String> arguments() {
         var args = new ArrayList<String>();
         args.add("-Djava.library.path=" + gameNative + java.io.File.pathSeparator + optimizerNative);
-        args.add("-Dorg.lwjgl.librarypath=" + gameNative);
         args.add("-Dnet.java.games.input.librarypath=" + gameNative);
         if (id.equals("linux")) args.add("-Dcom.fs.starfarer.settings.linux=true");
         for (String module : List.of("render", "loading", "texcompress", "font", "ime")) {

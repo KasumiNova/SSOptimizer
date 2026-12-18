@@ -1,0 +1,61 @@
+package github.kasuminova.ssoptimizer.util.window;
+
+/**
+ * 宿主原生窗口系统向渲染模块与输入法模块提供的最小平台桥接接口。
+ *
+ * <p>实例由宿主在启动早期注册，供渲染线程与游戏主线程跨线程调用；
+ * 实现必须保证窗口最小化查询、文本输入开关、候选框坐标更新与已提交文本轮询的线程安全性。</p>
+ */
+public interface WindowPlatformBridge {
+    /**
+     * 返回当前宿主窗口是否处于最小化状态。
+     *
+     * <p>允许在渲染线程或游戏主线程调用，窗口尚未创建时返回 {@code false}。</p>
+     */
+    boolean isWindowMinimized();
+
+    /**
+     * 开启或关闭宿主窗口的原生文本输入（IME）会话。
+     *
+     * <p>允许在游戏主线程调用；若底层平台要求在视频线程操作，实现须将其安全投递至视频线程执行。</p>
+     */
+    void setTextInputEnabled(boolean enabled);
+
+    /**
+     * 更新宿主输入法候选框对应的光标矩形区域（窗口左上角为原点的物理像素坐标）。
+     *
+     * <p>实现负责按当前窗口像素密度换算为平台逻辑坐标并在视频线程提交。</p>
+     */
+    void setTextInputArea(int pixelX, int pixelY, int pixelWidth, int pixelHeight, int cursorOffset);
+
+    /**
+     * 取出并移除一条已由输入法提交的文本，无待消费文本时返回 {@code null}。
+     *
+     * <p>仅限游戏主线程轮询消费。</p>
+     */
+    String pollCommittedText();
+
+    /**
+     * 返回当前输入法预编辑串（无预编辑时返回空串）。
+     */
+    String currentPreeditText();
+
+    /**
+     * 返回输入法当前是否处于预编辑组合状态。
+     */
+    boolean isComposing();
+
+    /**
+     * 轮询一次待消费的窗口焦点变化事件。
+     *
+     * <p>无新变化时返回 {@code null}，获得焦点返回 {@link Boolean#TRUE}，失去焦点返回 {@link Boolean#FALSE}。</p>
+     */
+    Boolean pollWindowFocusChange();
+
+    /**
+     * 立即释放当前原生窗口与关联的图形上下文。
+     *
+     * <p>实现必须保证幂等；应在建窗所在的视频线程中调用，避免窗口在退出清理期间滞留无响应。</p>
+     */
+    void destroyWindow();
+}

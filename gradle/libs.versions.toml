@@ -3,6 +3,8 @@ asm = "9.10.1"
 spongeMixin = "0.16.3+mixin.0.8.7"
 mixinExtras = "0.5.0"
 rfb = "1.0.12"
+lwjgl3 = "3.4.2"
+lwjgly = "2.9.0"
 fastutil = "8.5.18"
 jctools = "4.0.5"
 zstdJni = "1.5.7-3"
@@ -32,6 +34,12 @@ asm-analysis = { module = "org.ow2.asm:asm-analysis", version.ref = "asm" }
 sponge-mixin = { module = "net.fabricmc:sponge-mixin", version.ref = "spongeMixin" }
 mixinextras-common = { module = "io.github.llamalad7:mixinextras-common", version.ref = "mixinExtras" }
 rfb = { module = "com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap", version.ref = "rfb" }
+lwjgl3-core = { module = "org.lwjgl:lwjgl", version.ref = "lwjgl3" }
+lwjgl3-opengl = { module = "org.lwjgl:lwjgl-opengl", version.ref = "lwjgl3" }
+lwjgl3-openal = { module = "org.lwjgl:lwjgl-openal", version.ref = "lwjgl3" }
+lwjgl3-sdl = { module = "org.lwjgl:lwjgl-sdl", version.ref = "lwjgl3" }
+lwjgly = { module = "com.cleanroommc:lwjgly", version.ref = "lwjgly" }
+lwjgly-spi = { module = "com.cleanroommc:lwjgly-spi", version.ref = "lwjgly" }
 
 fastutil = { module = "it.unimi.dsi:fastutil", version.ref = "fastutil" }
 jctools-core = { module = "org.jctools:jctools-core", version.ref = "jctools" }

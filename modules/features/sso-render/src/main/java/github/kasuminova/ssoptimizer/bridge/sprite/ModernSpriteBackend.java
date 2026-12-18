@@ -1175,9 +1175,8 @@ public final class ModernSpriteBackend {
     }
 
     private GLSync createFence() {
-        return gl32Sync
-                ? GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
-                : ARBSync.glFenceSync(ARBSync.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        final long handle = org.lwjgl.opengl.GL32C.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        return handle == 0L ? null : org.lwjgl.opengl.GLSyncBridge.wrap(handle);
     }
 
     private void deleteFence(final GLSync fence) {

@@ -1,7 +1,9 @@
 package ssoptimizer.standalone.host;
 
+import com.cleanroommc.lwjgly.LWJGLY;
 import com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader;
 import com.llamalad7.mixinextras.MixinExtrasBootstrap;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import net.minecraft.launchwrapper.ITweaker;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.logging.log4j.LogManager;
@@ -42,6 +44,7 @@ public final class StandaloneTweaker implements ITweaker {
             optimizerEnabled = plan.payload != null;
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
             loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);
+            loader.addClassLoaderExclusion("com.cleanroommc.lwjgly.");
             loader.addClassLoaderExclusion("org.apache.log4j.");
             loader.addClassLoaderExclusion("com.google.gson.");
             loader.addClassLoaderExclusion("it.unimi.dsi.fastutil.");
@@ -61,6 +64,9 @@ public final class StandaloneTweaker implements ITweaker {
                 system.childDelegations.add(LaunchPlan.PAYLOAD_PACKAGE + "bridge.");
                 system.childDelegations.add(LaunchPlan.PAYLOAD_PACKAGE + "asm.render.");
             }
+            SdlWindowBridge windowBridge = new SdlWindowBridge();
+            LWJGLY.setWindowBridge(windowBridge);
+            WindowPlatformBridges.register(windowBridge);
             PreparedSources.install(plan, loader);
             FlavorHost.initialize(plan, loader, false);
             if (optimizerEnabled) {

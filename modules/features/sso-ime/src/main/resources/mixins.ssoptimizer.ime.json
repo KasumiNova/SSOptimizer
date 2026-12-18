@@ -4,6 +4,7 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.ImeMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "ime.InputStateImeMixin",
     "ime.SettingsTextFieldFactoryMixin",
     "ime.TextFieldImplementationMixin",
     "ime.TooltipTextFieldFactoryMixin"

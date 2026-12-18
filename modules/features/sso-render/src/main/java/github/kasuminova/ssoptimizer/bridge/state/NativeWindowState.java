@@ -1,15 +1,17 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
 
 import java.util.Locale;
 
 /**
- * 借助 render 原生模块在渲染线程上实时探测当前 OpenGL 上下文关联窗口的操作系统级最小化状态。
+ * 在渲染线程查询当前窗口的操作系统级最小化状态。
  *
- * <p>在 Windows 上，{@code IsIconic} / {@code GetClientRect} 能先于 LWJGL2 消息泵反映窗口已被收缩为 0x0，
- * 避免渲染线程在收到 {@code WM_SIZE(SIZE_MINIMIZED)} 之前仍对最小化窗口调用 {@code SwapBuffers}。</p>
+ * <p>宿主已注册 {@link WindowPlatformBridge} 时直接通过桥接接口查询；未注册宿主桥时，
+ * 在 Windows 上使用 render 原生模块的 {@code IsIconic} / {@code GetClientRect} 探测。</p>
  */
 public final class NativeWindowState {
     private static final Logger LOGGER = Logger.getLogger(NativeWindowState.class);
@@ -24,9 +26,13 @@ public final class NativeWindowState {
 
     /**
      * 仅在持有当前 OpenGL 上下文的渲染线程调用。
-     * 非 Windows 平台或原生库不可用时返回 {@code false}，由调用方继续依赖 LWJGL 自身状态。
+     * 宿主桥可用时直接返回其最小化状态；未注册宿主桥且原生探测不可用时返回 {@code false}。
      */
     public static boolean isCurrentWindowMinimized() {
+        final WindowPlatformBridge bridge = WindowPlatformBridges.currentOrNull();
+        if (bridge != null) {
+            return bridge.isWindowMinimized();
+        }
         if (!IS_WINDOWS || nativeProbeBroken) {
             return false;
         }

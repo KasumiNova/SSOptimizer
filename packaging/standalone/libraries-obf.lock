@@ -22,3 +22,9 @@ lib it.unimi.dsi:fastutil:8.5.18
 lib org.jctools:jctools-core:4.0.5
 lib com.github.luben:zstd-jni:1.5.7-3
 lib tools.profiler:async-profiler:4.5
+lib com.cleanroommc:lwjgly-spi:2.9.0
+lib com.cleanroommc:lwjgly:2.9.0
+lib org.lwjgl:lwjgl:3.4.2
+lib org.lwjgl:lwjgl-opengl:3.4.2
+lib org.lwjgl:lwjgl-openal:3.4.2
+lib org.lwjgl:lwjgl-sdl:3.4.2

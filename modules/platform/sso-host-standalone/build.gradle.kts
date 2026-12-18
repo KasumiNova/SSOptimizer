@@ -10,14 +10,29 @@ repositories {
     mavenCentral()
     maven("https://nexus.gtnewhorizons.com/repository/releases/")
     maven("https://maven.fabricmc.net/")
+    maven("https://maven.cleanroommc.com/")
 }
 
 dependencies {
+    compileOnly(project(":modules:common:sso-util"))
     compileOnly(libs.rfb) { isTransitive = false }
     compileOnly(libs.sponge.mixin) { isTransitive = false }
     compileOnly(libs.mixinextras.common) { isTransitive = false }
     compileOnly(libs.asm.tree)
     compileOnly(libs.log4j.api)
+    compileOnly(libs.lwjgly.spi) { isTransitive = false }
+    compileOnly(libs.lwjgly) { isTransitive = false }
+    compileOnly(libs.lwjgl3.core)
+    compileOnly(libs.lwjgl3.opengl)
+    compileOnly(libs.lwjgl3.openal)
+    compileOnly(libs.lwjgl3.sdl)
+    testImplementation(project(":modules:common:sso-util"))
+    testImplementation(libs.lwjgly.spi) { isTransitive = false }
+    testImplementation(libs.lwjgly) { isTransitive = false }
+    testImplementation(libs.lwjgl3.core)
+    testImplementation(libs.lwjgl3.opengl)
+    testImplementation(libs.lwjgl3.openal)
+    testImplementation(libs.lwjgl3.sdl)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

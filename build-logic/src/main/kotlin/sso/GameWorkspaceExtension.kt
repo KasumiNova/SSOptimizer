@@ -69,8 +69,12 @@ internal object GameWorkspaceLayout {
         if (name in CORE_JAR_SET) {
             return false
         }
-        // 排除旧版 xstream-1.4.10.jar（与 xstream 1.4.21 冲突）以及旧版 log4j-1.2.9.jar（避免遮蔽 log4j-1.2-api 2.25.2）。
+        // 排除旧版 xstream-1.4.10.jar（与 xstream 1.4.21 冲突）、旧版 log4j-1.2.9.jar（避免遮蔽 log4j-1.2-api）
+        // 以及原版 LWJGL 2 JAR（已替换为 LWJGL 3 + LWJGLY）。
         if (lower == "xstream-1.4.10.jar") {
+            return false
+        }
+        if (lower == "lwjgl.jar" || lower == "lwjgl_util.jar") {
             return false
         }
         if (lower.matches(Regex("log4j-1\\.2\\..+\\.jar"))) {
@@ -95,6 +99,10 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     lateinit var prepareTask: TaskProvider<PrepareNamedGameJarsTask>
         internal set
 
+    /** 离线预合并 LWJGL 3 与 LWJGLY 编译期 JAR 的任务。 */
+    lateinit var prepareLwjglyTask: TaskProvider<PrepareLwjglyCompileJarTask>
+        internal set
+
     /** 解析得到的本地游戏安装根目录（来自 starsector.gameDir / SSOPTIMIZER_GAME_DIR / local.properties）。 */
     lateinit var gameDir: Provider<File>
         internal set
@@ -111,12 +119,28 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     lateinit var namedCoreJars: FileCollection
         internal set
 
-    /** 游戏目录中的第三方运行库 JAR（已排除 4 核心 JAR 与旧版 xstream）。 */
+    /** 游戏目录中的第三方运行库 JAR（已排除 4 核心 JAR、旧版 xstream、旧版 log4j 与原版 LWJGL 2）。 */
     lateinit var gameLibraryJars: FileCollection
         internal set
 
     /** 统一由 Maven 提供的 xstream 1.4.21 文件集合。 */
     lateinit var xstreamLibraryFiles: FileCollection
+        internal set
+
+    /** 离线预合并后的单一 LWJGL 3 + LWJGLY 编译期 JAR，携带 prepareLwjglyCompileJar 任务依赖。 */
+    lateinit var lwjglyCompileJar: FileCollection
+        internal set
+
+    /** 当前宿主机平台对应的 LWJGL 3 原生库 JAR 集合。 */
+    lateinit var lwjglNativeFiles: FileCollection
+        internal set
+
+    /** 编译期与重映射使用的 LWJGL 3 + LWJGLY 类库集合。 */
+    lateinit var lwjglLibraryFiles: FileCollection
+        internal set
+
+    /** 测试运行期使用的 LWJGL 3 + LWJGLY 类库与宿主机原生库集合。 */
+    lateinit var lwjglRuntimeFiles: FileCollection
         internal set
 
     /**

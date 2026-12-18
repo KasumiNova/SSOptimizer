@@ -252,7 +252,14 @@ public final class GL45 {
     }
 
     public static java.nio.ByteBuffer glGetNamedBufferPointer(int p0, int p1) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL45.glGetNamedBufferPointer(p0, p1));
+        return BridgeSupport.blockingGet(() -> {
+            long address = org.lwjgl.opengl.GL45C.glGetNamedBufferPointer(p0, p1);
+            if (address == 0L) {
+                return null;
+            }
+            int size = org.lwjgl.opengl.GL45C.glGetNamedBufferParameteri(p0, org.lwjgl.opengl.GL15C.GL_BUFFER_SIZE);
+            return org.lwjgl.system.MemoryUtil.memByteBuffer(address, Math.max(0, size));
+        });
     }
 
     public static void glGetNamedBufferSubData(int p0, long p1, java.nio.ByteBuffer p2) {

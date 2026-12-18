@@ -6,12 +6,14 @@ import net.minecraft.launchwrapper.LaunchClassLoader;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 final class FlavorHost {
     static final String NAMESPACE = "named";
@@ -47,10 +49,14 @@ final class FlavorHost {
         Path home = Path.of(System.getProperty("ssoptimizer.standalone.home"));
         Path cacheDir = plan.cacheDir != null ? plan.cacheDir : home.resolve("work/cache/dev");
         var hierarchy = new ArrayList<>(plan.libraries);
-        Path gameCore = plan.gameSources.getFirst().getParent();
-        if (gameCore != null) {
-            hierarchy.add(gameCore.resolve("lwjgl.jar"));
-            hierarchy.add(gameCore.resolve("lwjgl_util.jar"));
+        Path libDir = home.resolve("lib");
+        if (Files.isDirectory(libDir)) {
+            try (Stream<Path> entries = Files.list(libDir)) {
+                entries.filter(Files::isRegularFile)
+                        .filter(FlavorHost::isLwjglLibraryJar)
+                        .sorted()
+                        .forEach(hierarchy::add);
+            }
         }
         Path mounted = ArchivePreparation.prepareSingleMod(cacheDir, home.resolve("mappings/game-full.tiny.gz"),
                 plan.gameSources, source, plan.modSources, hierarchy);
@@ -61,5 +67,10 @@ final class FlavorHost {
             ArchiveClassPath.mount(loader, List.of(mounted), Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
         }
         return mounted;
+    }
+
+    private static boolean isLwjglLibraryJar(Path path) {
+        String name = path.getFileName().toString();
+        return name.endsWith(".jar") && (name.startsWith("lwjgl") || name.startsWith("lwjgly"));
     }
 }

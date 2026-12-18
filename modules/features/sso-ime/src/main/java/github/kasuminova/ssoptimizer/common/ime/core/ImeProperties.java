@@ -3,6 +3,8 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
+import java.util.Locale;
+
 public final class ImeProperties {
     private ImeProperties() {
     }
@@ -12,9 +14,14 @@ public final class ImeProperties {
     }
 
     public static BackendMode backendMode() {
-        return switch (SsoConfig.getString(SsoConfigSchema.IME_BACKEND)) {
-            case "xim" -> BackendMode.LINUX_XIM;
-            case "imm" -> BackendMode.WINDOWS_IMM;
+        final String raw = SsoConfig.getString(SsoConfigSchema.IME_BACKEND);
+        if (raw == null) {
+            return BackendMode.AUTO;
+        }
+        return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+            case "sdl" -> BackendMode.SDL;
+            case "xim", "linux-xim" -> BackendMode.LINUX_XIM;
+            case "imm", "windows-imm" -> BackendMode.WINDOWS_IMM;
             case "none" -> BackendMode.NONE;
             default -> BackendMode.AUTO;
         };
@@ -26,6 +33,7 @@ public final class ImeProperties {
 
     public enum BackendMode {
         AUTO,
+        SDL,
         LINUX_XIM,
         WINDOWS_IMM,
         NONE

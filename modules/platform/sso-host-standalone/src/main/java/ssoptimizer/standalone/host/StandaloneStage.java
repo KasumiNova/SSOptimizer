@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.host;
 
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -28,6 +30,7 @@ public final class StandaloneStage {
 
     private static final Logger LOG = LogManager.getLogger(StandaloneStage.class);
 
+    private static volatile boolean launchPending;
     private static volatile DisplayPrefsSource displayPrefsSource;
     private static volatile boolean screenScaleRecorded;
     private static volatile boolean aaSamplesRecorded;
@@ -80,6 +83,27 @@ public final class StandaloneStage {
         }
         cachedAASamples = aaSamples;
         aaSamplesRecorded = true;
+    }
+
+    public static void markLaunchPending() {
+        launchPending = true;
+    }
+
+    public static boolean isLaunchPending() {
+        return launchPending;
+    }
+
+    public static void destroyWindowIfPresent() {
+        WindowPlatformBridge bridge = WindowPlatformBridges.currentOrNull();
+        if (bridge != null) {
+            bridge.destroyWindow();
+        }
+    }
+
+    public static void exitLauncher() {
+        destroyWindowIfPresent();
+        LOG.info("启动器已由用户关闭，退出启动器进程");
+        System.exit(0);
     }
 
     public static void handoffLaunch(boolean fullscreen, boolean sound, String width, String height) {

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 final class ArchiveProfile {
@@ -18,8 +19,12 @@ final class ArchiveProfile {
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, List<ModCatalog.Archive> mods,
                                   List<Path> libraries) throws IOException {
         var hierarchy = new ArrayList<>(libraries);
-        hierarchy.add(game.core().resolve("lwjgl.jar"));
-        hierarchy.add(game.core().resolve("lwjgl_util.jar"));
+        for (Path jar : GameInstall.jars(home.resolve("lib"))) {
+            String name = jar.getFileName().toString().toLowerCase(Locale.ROOT);
+            if ((name.startsWith("lwjgl") || name.startsWith("lwjgly")) && !name.contains("-natives-")) {
+                hierarchy.add(jar);
+            }
+        }
         var named = new HashSet<Path>();
         for (var mod : mods) if (mod.named()) named.add(mod.path());
         var inputs = mods.stream().map(ModCatalog.Archive::path).toList();

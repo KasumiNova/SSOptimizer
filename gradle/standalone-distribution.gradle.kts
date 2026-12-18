@@ -1,4 +1,5 @@
 import org.apache.tools.ant.filters.FixCrLfFilter
+import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import java.io.File
@@ -30,6 +31,32 @@ val allowSubsetDevProvider = extra["ssoMapping.allowSubsetDev"] as Provider<Bool
 repositories {
     maven { url = uri("https://maven.fabricmc.net/"); content { includeModule("net.fabricmc", "tiny-remapper") } }
     maven { url = uri("https://nexus.gtnewhorizons.com/repository/releases/"); content { includeGroup("com.gtnewhorizons.retrofuturabootstrap") } }
+    maven { url = uri("https://maven.cleanroommc.com/"); content { includeGroup("com.cleanroommc") } }
+}
+
+val lwjgl3Version = extensions.getByType<VersionCatalogsExtension>()
+    .named("libs")
+    .findVersion("lwjgl3")
+    .get()
+    .requiredVersion
+
+val lwjglNatives = listOf("linux", "windows").associateWith { platform ->
+    configurations.create("standaloneLwjglNatives${platform.replaceFirstChar(Char::uppercase)}") {
+        isCanBeResolved = true
+        isCanBeConsumed = false
+        isTransitive = false
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+        }
+    }.also { config ->
+        for (artifact in listOf("lwjgl", "lwjgl-opengl", "lwjgl-openal", "lwjgl-sdl")) {
+            dependencies.add(config.name, "org.lwjgl:$artifact:$lwjgl3Version:natives-$platform@jar")
+        }
+    }
 }
 
 fun lockedLibraries(flavor: String, libraries: List<List<String>>) = listOf("lib", "game-lib").associateWith { domain ->
@@ -205,6 +232,7 @@ for (flavor in flavors) {
                     exclude(rfbName)
                 }
             }
+            from(lwjglNatives.getValue(platform)) { into("ssoptimizer/lib") }
             from(patchedRfb) { into("ssoptimizer/lib") }
             from(sources.resolve("rfb-license")) { into("ssoptimizer/licenses/retrofuturabootstrap") }
             from(rfbPatchSource) { into("ssoptimizer/licenses/retrofuturabootstrap") }

@@ -64,8 +64,6 @@ final class GameProcess {
         var platform = PlatformFiles.inspect(game, home);
         var cp = new ArrayList<>(GameInstall.jars(home.resolve("lib")));
         cp.add(agent);
-        cp.add(platform.lwjgl());
-        cp.add(platform.lwjglUtil());
 
         Path java = Path.of(System.getProperty("java.home"), "bin", platform.id().equals("windows") ? "java.exe" : "java");
         Path cache = work.resolve("cache");
@@ -141,7 +139,10 @@ final class GameProcess {
         ProcessBuilder builder = new ProcessBuilder(command).directory(game.core().toFile());
         boolean windows = platform.id().equals("windows");
         var env = builder.environment();
-        if (!windows) env.putIfAbsent("mesa_glthread", "false");
+        if (!windows) {
+            env.putIfAbsent("mesa_glthread", "false");
+            env.putIfAbsent("__GL_THREADED_OPTIMIZATIONS", "0");
+        }
         String libVar = windows
                 ? env.keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst().orElse("PATH")
                 : "LD_LIBRARY_PATH";
@@ -198,6 +199,7 @@ final class GameProcess {
         return !key.isEmpty()
                 && !key.startsWith("ssoptimizer.standalone.")
                 && !key.startsWith("ssoptimizer.window.")
+                && !key.startsWith("ssoptimizer.debug.")
                 && !key.startsWith("ssoptimizer.launcher.autostart")
                 && !DIRECT_LAUNCH_PROPERTIES.contains(key);
     }
@@ -227,7 +229,16 @@ final class GameProcess {
         replaceSystemProperty(jvmArgs, "ssoptimizer.window.fullscreen", Boolean.toString(handoff.fullscreen()));
         replaceSystemProperty(jvmArgs, "ssoptimizer.window.aaSamples", Integer.toString(handoff.aaSamples()));
         replaceSystemProperty(jvmArgs, "ssoptimizer.window.screenScale", Double.toString(handoff.screenScale()));
-        replaceSystemProperty(jvmArgs, "ssoptimizer.window.undecorated", "false");
+        removeSystemProperty(jvmArgs, "ssoptimizer.window.undecorated");
+    }
+
+    private static void removeSystemProperty(List<String> jvmArgs, String key) {
+        String exact = "-D" + key;
+        String prefix = exact + "=";
+        jvmArgs.removeIf(arg -> {
+            String trimmed = arg.trim();
+            return trimmed.equals(exact) || trimmed.startsWith(prefix);
+        });
     }
 
     private static void replaceSystemProperty(List<String> jvmArgs, String key, String value) {

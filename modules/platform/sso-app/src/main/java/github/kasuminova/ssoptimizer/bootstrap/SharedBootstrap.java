@@ -6,7 +6,6 @@ import github.kasuminova.ssoptimizer.asm.combat.CollisionImpulseClampProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.CompactStatMapProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipStatsLazyInitProcessor;
-import github.kasuminova.ssoptimizer.asm.ime.*;
 import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
@@ -129,14 +128,6 @@ public final class SharedBootstrap {
     static void registerEngineProcessors(BiConsumer<String, AsmClassProcessor> registrator,
                                          BiConsumer<String, UnaryOperator<byte[]>> systemTransforms) {
         registrator.accept(GameClassNames.STARFARER_LAUNCHER, new LauncherDirectStartProcessor());
-        if (SsoConfig.getBoolean(SsoConfigSchema.IME_ENABLE)) {
-            registerSystemProcessor(systemTransforms, GameClassNames.LINUX_DISPLAY, new LinuxDisplayImeProcessor());
-            registerSystemProcessor(systemTransforms, GameClassNames.LINUX_KEYBOARD, new LinuxKeyboardImeProcessor());
-            registerSystemProcessor(systemTransforms, LinuxEventImeProcessor.TARGET_CLASS, new LinuxEventImeProcessor());
-            registerSystemProcessor(systemTransforms, "org/lwjgl/opengl/WindowsDisplay", new WindowsDisplayImeProcessor());
-        } else {
-            LOGGER.debug("[SSOptimizer] IME ASM 处理器已通过配置禁用");
-        }
         registrator.accept(GameClassNames.SHIP, new ShipDamageStageTwoProcessor());
         registrator.accept(GameClassNames.COLLISION_HANDLER_IMPL, new CollisionImpulseClampProcessor());
         final CompactStatMapProcessor compactStatMapProcessor = new CompactStatMapProcessor();
@@ -150,12 +141,6 @@ public final class SharedBootstrap {
         HybridWeaverTransformer.registerGlobalProcessor(new ColorCtorSanitizeProcessor());
         HybridWeaverTransformer.registerGlobalProcessor(new FastMathHypotProcessor());
         HybridWeaverTransformer.registerGlobalProcessor(new ExplicitGcSuppressProcessor());
-    }
-
-    private static void registerSystemProcessor(BiConsumer<String, UnaryOperator<byte[]>> systemTransforms,
-                                                String className, AsmClassProcessor processor) {
-        systemTransforms.accept(className, processor::process);
-        LOGGER.debug("[SSOptimizer] Registered system-domain ASM processor for " + className);
     }
 
     private static BytecodeTransformPipeline createHotswapTransformPipeline(final ClassLoader loader) {

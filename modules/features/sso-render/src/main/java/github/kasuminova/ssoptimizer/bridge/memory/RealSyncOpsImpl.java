@@ -8,22 +8,22 @@ public final class RealSyncOpsImpl implements RealSyncOps {
 
     @Override
     public Object fenceSync(final int condition, final int flags) {
-        return org.lwjgl.opengl.GL32.glFenceSync(condition, flags);
+        return org.lwjgl.opengl.GL32C.glFenceSync(condition, flags);
     }
 
     @Override
     public void waitSync(final Object sync, final int flags, final long timeout) {
-        org.lwjgl.opengl.GL32.glWaitSync((org.lwjgl.opengl.GLSync) sync, flags, timeout);
+        org.lwjgl.opengl.GL32C.glWaitSync((Long) sync, flags, timeout);
     }
 
     @Override
     public int clientWaitSync(final Object sync, final int flags, final long timeout) {
-        return org.lwjgl.opengl.GL32.glClientWaitSync((org.lwjgl.opengl.GLSync) sync, flags, timeout);
+        return org.lwjgl.opengl.GL32C.glClientWaitSync((Long) sync, flags, timeout);
     }
 
     @Override
     public void deleteSync(final Object sync) {
-        org.lwjgl.opengl.GL32.glDeleteSync((org.lwjgl.opengl.GLSync) sync);
+        org.lwjgl.opengl.GL32C.glDeleteSync((Long) sync);
     }
 
     @Override

@@ -21,7 +21,7 @@ final class LaunchPlan {
     static final String PAYLOAD_PACKAGE = "github.kasuminova.ssoptimizer.";
     static final String UTIL_PACKAGE = "github.kasuminova.ssoptimizer.util.";
     private static final List<String> SYSTEM = List.of("java.", "jdk.", "sun.", "javax.imageio.", "javax.sound.",
-            "javax.swing.", "org.lwjgl.", "org.apache.log4j.", "org.apache.logging.", "org.slf4j.", "org.objectweb.asm.",
+            "javax.swing.", "org.lwjgl.", "com.cleanroommc.lwjgly.", "org.apache.log4j.", "org.apache.logging.", "org.slf4j.", "org.objectweb.asm.",
             "org.spongepowered.asm.", "net.minecraft.launchwrapper.", "com.gtnewhorizons.retrofuturabootstrap.",
             "com.google.gson.", "it.unimi.dsi.fastutil.", "org.jctools.", "com.github.luben.zstd.", "one.profiler.",
             "ssoptimizer.standalone.host.", UTIL_PACKAGE, FlavorHost.SYSTEM_PACKAGE);

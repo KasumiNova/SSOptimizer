@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
-import github.kasuminova.ssoptimizer.common.ime.windows.WindowsDisplayImeHooks;
 
 import java.util.function.Supplier;
 
@@ -44,7 +43,6 @@ public final class ImeCoordinator {
             return;
         }
         focusTracker.onFocusGained(textField);
-        WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
         session.focusIn(caretLocator.locate(textField));
         ImeDiagnostics.logTextFieldFocus("focused", textField, focusTracker.registeredFieldCount());
     }
@@ -71,15 +69,20 @@ public final class ImeCoordinator {
         }
 
         final TextFieldAPI currentFocusedField = focusTracker.currentFocusedField();
-        if (currentFocusedField != null) {
-            WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
-        }
         session.onWindowFocusGained(currentFocusedField != null,
                 currentFocusedField != null ? caretLocator.locate(currentFocusedField) : null);
     }
 
     public boolean shouldCaptureImeInput() {
         return session.isWindowFocused() && focusTracker.currentFocusedField() != null;
+    }
+
+    public String currentPreeditFor(final TextFieldAPI textField) {
+        if (textField == null || !shouldCaptureImeInput() || focusTracker.currentFocusedField() != textField) {
+            return "";
+        }
+        final String preedit = session.backend().currentPreeditText();
+        return preedit != null ? preedit : "";
     }
 
     public ImeCaretRect computeCurrentCaretRect() {
@@ -104,7 +107,6 @@ public final class ImeCoordinator {
 
     private void onImplicitFocus(final TextFieldAPI textField) {
         if (session.isWindowFocused()) {
-            WindowsDisplayImeHooks.ensureAttached(session.backend(), this);
             session.focusIn(caretLocator.locate(textField));
         }
         ImeDiagnostics.logTextFieldFocus("focused-implicit", textField, focusTracker.registeredFieldCount());

@@ -10,10 +10,12 @@ val abi = (extra["ssoMapping.gameAbi"] as Provider<String>).get()
 val mappingProvider = extra["ssoMapping.mappingFile"] as Provider<File>
 @Suppress("UNCHECKED_CAST")
 val prepareNamedTask = extra["ssoGameWorkspace.prepareTask"] as TaskProvider<*>
+val prepareLwjglyTask = extra["ssoGameWorkspace.prepareLwjglyTask"] as TaskProvider<*>
 val obfCoreJars = extra["ssoGameWorkspace.obfCoreJars"] as FileCollection
 val namedCoreJars = extra["ssoGameWorkspace.namedCoreJars"] as FileCollection
 val gameLibraryJars = extra["ssoGameWorkspace.gameLibraryJars"] as FileCollection
 val xstreamLibraryFiles = extra["ssoGameWorkspace.xstreamLibraryFiles"] as FileCollection
+val lwjglyCompileJar = extra["ssoGameWorkspace.lwjglyCompileJar"] as FileCollection
 
 val output = layout.buildDirectory.dir("reobf/$abi")
 
@@ -38,15 +40,18 @@ val jobs = listOf(Triple("Payload", app, "standalonePayload"), Triple("Host", ho
     val input = provider { component.tasks.named<Jar>(jarTask).get().archiveFile.get().asFile }
     val dest = output.map { it.file("${kind.lowercase()}.jar").asFile }
     val libraries = provider {
-        val hostLibraries = configurations.getByName("standaloneObfSystemLibraries").files +
-            configurations.getByName("standaloneObfGameLibraries").files
-        (gameLibraryJars.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get())
+        val hostLibraries = configurations.getByName("standaloneObfSystemLibraries").files
+            .filterNot { file ->
+                val lower = file.name.lowercase()
+                lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
+            } + configurations.getByName("standaloneObfGameLibraries").files
+        (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get())
             .distinct()
             .sortedBy { it.name }
     }
     tasks.register<JavaExec>("reobf$kind") {
         group = "distribution"
-        dependsOn(prepareNamedTask, "${component.path}:$jarTask", "${util.path}:jar")
+        dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar")
         classpath(toolClasspath)
         mainClass.set("github.kasuminova.ssoptimizer.reobf.ReobfMain")
         maxHeapSize = "3g"

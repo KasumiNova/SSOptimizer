@@ -18,7 +18,7 @@ public final class ARBPixelBufferObject {
             recordThread = null;
         }
         BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.ARBPixelBufferObject.glBindBufferARB(p0, p1);
+            org.lwjgl.opengl.ARBBufferObject.glBindBufferARB(p0, p1);
             if (p0 == org.lwjgl.opengl.ARBVertexBufferObject.GL_ARRAY_BUFFER_ARB) {
                 BridgeSupport.executedArrayBufferBinding(p1, "ARBPixelBufferObject", recordThread);
             }
@@ -26,47 +26,47 @@ public final class ARBPixelBufferObject {
     }
 
     public static void glBufferDataARB(int p0, java.nio.ByteBuffer p1, int p2) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferDataARB(p0, snapshot, p2));
+        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferDataARB(p0, snapshot, p2));
     }
 
     public static void glBufferDataARB(int p0, java.nio.DoubleBuffer p1, int p2) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferDataARB(p0, snapshot.asDoubleBuffer(), p2));
+        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferDataARB(p0, snapshot.asDoubleBuffer(), p2));
     }
 
     public static void glBufferDataARB(int p0, java.nio.FloatBuffer p1, int p2) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferDataARB(p0, snapshot.asFloatBuffer(), p2));
+        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferDataARB(p0, snapshot.asFloatBuffer(), p2));
     }
 
     public static void glBufferDataARB(int p0, java.nio.IntBuffer p1, int p2) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferDataARB(p0, snapshot.asIntBuffer(), p2));
+        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferDataARB(p0, snapshot.asIntBuffer(), p2));
     }
 
     public static void glBufferDataARB(int p0, java.nio.ShortBuffer p1, int p2) {
-        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferDataARB(p0, snapshot.asShortBuffer(), p2));
+        BridgeSupport.enqueueSnapshot(p1, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferDataARB(p0, snapshot.asShortBuffer(), p2));
     }
 
     public static void glBufferDataARB(int p0, long p1, int p2) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferDataARB(p0, p1, p2));
+        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBBufferObject.glBufferDataARB(p0, p1, p2));
     }
 
     public static void glBufferSubDataARB(int p0, long p1, java.nio.ByteBuffer p2) {
-        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferSubDataARB(p0, p1, snapshot));
+        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferSubDataARB(p0, p1, snapshot));
     }
 
     public static void glBufferSubDataARB(int p0, long p1, java.nio.DoubleBuffer p2) {
-        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferSubDataARB(p0, p1, snapshot.asDoubleBuffer()));
+        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferSubDataARB(p0, p1, snapshot.asDoubleBuffer()));
     }
 
     public static void glBufferSubDataARB(int p0, long p1, java.nio.FloatBuffer p2) {
-        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferSubDataARB(p0, p1, snapshot.asFloatBuffer()));
+        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferSubDataARB(p0, p1, snapshot.asFloatBuffer()));
     }
 
     public static void glBufferSubDataARB(int p0, long p1, java.nio.IntBuffer p2) {
-        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferSubDataARB(p0, p1, snapshot.asIntBuffer()));
+        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferSubDataARB(p0, p1, snapshot.asIntBuffer()));
     }
 
     public static void glBufferSubDataARB(int p0, long p1, java.nio.ShortBuffer p2) {
-        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBPixelBufferObject.glBufferSubDataARB(p0, p1, snapshot.asShortBuffer()));
+        BridgeSupport.enqueueSnapshot(p2, snapshot -> org.lwjgl.opengl.ARBBufferObject.glBufferSubDataARB(p0, p1, snapshot.asShortBuffer()));
     }
 
     public static void glDeleteBuffersARB(int p0) {
@@ -75,7 +75,7 @@ public final class ARBPixelBufferObject {
         }
         final String recordThread = Thread.currentThread().getName();
         BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.ARBPixelBufferObject.glDeleteBuffersARB(p0);
+            org.lwjgl.opengl.ARBBufferObject.glDeleteBuffersARB(p0);
             if (BridgeSupport.executedArrayBufferBinding() == p0) {
                 BridgeSupport.executedArrayBufferBinding(0, "ARBPixelBufferObject.glDeleteBuffersARB", recordThread);
             }
@@ -93,7 +93,7 @@ public final class ARBPixelBufferObject {
         BridgeSupport.enqueueSnapshot(p0, snapshot -> {
             final java.nio.IntBuffer view = snapshot.asIntBuffer();
             final int count = view.remaining();
-            org.lwjgl.opengl.ARBPixelBufferObject.glDeleteBuffersARB(view);
+            org.lwjgl.opengl.ARBBufferObject.glDeleteBuffersARB(view);
             for (int i = 0; i < count; i++) {
                 if (BridgeSupport.executedArrayBufferBinding() == view.get(i)) {
                     BridgeSupport.executedArrayBufferBinding(0, "ARBPixelBufferObject.glDeleteBuffersARB", recordThread);
@@ -103,62 +103,62 @@ public final class ARBPixelBufferObject {
     }
 
     public static int glGenBuffersARB() {
-        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.ARBPixelBufferObject.glGenBuffersARB());
+        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.ARBBufferObject.glGenBuffersARB());
     }
 
     public static void glGenBuffersARB(java.nio.IntBuffer p0) {
-        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBPixelBufferObject.glGenBuffersARB(p0));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.ARBBufferObject.glGenBuffersARB(p0));
     }
 
     public static int glGetBufferParameterARB(int p0, int p1) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferParameterARB(p0, p1));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glGetBufferParameterARB(p0, p1));
     }
 
     public static void glGetBufferParameterARB(int p0, int p1, java.nio.IntBuffer p2) {
-        BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(p2, 16, buf -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferParameterARB(p0, p1, buf)));
+        BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(p2, 16, buf -> org.lwjgl.opengl.ARBBufferObject.glGetBufferParameterARB(p0, p1, buf)));
     }
 
     public static int glGetBufferParameteriARB(int p0, int p1) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferParameteriARB(p0, p1));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glGetBufferParameteriARB(p0, p1));
     }
 
     public static java.nio.ByteBuffer glGetBufferPointerARB(int p0, int p1) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferPointerARB(p0, p1));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glGetBufferPointerARB(p0, p1));
     }
 
     public static void glGetBufferSubDataARB(int p0, long p1, java.nio.ByteBuffer p2) {
-        BridgeSupport.blockingWait(() -> GetBufferFill.fillBooleans(p2, 16, buf -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
+        BridgeSupport.blockingWait(() -> GetBufferFill.fillBooleans(p2, 16, buf -> org.lwjgl.opengl.ARBBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
     }
 
     public static void glGetBufferSubDataARB(int p0, long p1, java.nio.DoubleBuffer p2) {
-        BridgeSupport.blockingWait(() -> GetBufferFill.fillDoubles(p2, 16, buf -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
+        BridgeSupport.blockingWait(() -> GetBufferFill.fillDoubles(p2, 16, buf -> org.lwjgl.opengl.ARBBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
     }
 
     public static void glGetBufferSubDataARB(int p0, long p1, java.nio.FloatBuffer p2) {
-        BridgeSupport.blockingWait(() -> GetBufferFill.fillFloats(p2, 16, buf -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
+        BridgeSupport.blockingWait(() -> GetBufferFill.fillFloats(p2, 16, buf -> org.lwjgl.opengl.ARBBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
     }
 
     public static void glGetBufferSubDataARB(int p0, long p1, java.nio.IntBuffer p2) {
-        BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(p2, 16, buf -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
+        BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(p2, 16, buf -> org.lwjgl.opengl.ARBBufferObject.glGetBufferSubDataARB(p0, p1, buf)));
     }
 
     public static void glGetBufferSubDataARB(int p0, long p1, java.nio.ShortBuffer p2) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBPixelBufferObject.glGetBufferSubDataARB(p0, p1, p2));
+        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.ARBBufferObject.glGetBufferSubDataARB(p0, p1, p2));
     }
 
     public static boolean glIsBufferARB(int p0) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glIsBufferARB(p0));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glIsBufferARB(p0));
     }
 
     public static java.nio.ByteBuffer glMapBufferARB(int p0, int p1, java.nio.ByteBuffer p2) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glMapBufferARB(p0, p1, p2));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glMapBufferARB(p0, p1, p2));
     }
 
     public static java.nio.ByteBuffer glMapBufferARB(int p0, int p1, long p2, java.nio.ByteBuffer p3) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glMapBufferARB(p0, p1, p2, p3));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glMapBufferARB(p0, p1, p2, p3));
     }
 
     public static boolean glUnmapBufferARB(int p0) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBPixelBufferObject.glUnmapBufferARB(p0));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBBufferObject.glUnmapBufferARB(p0));
     }
 }

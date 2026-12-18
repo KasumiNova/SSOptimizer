@@ -498,7 +498,7 @@ public final class SsoConfigSchema {
             ConfigCategory.FONT_IME,
             ConfigEffect.RESTART_REQUIRED,
             "系统输入法支持",
-            "启用 Linux XIM / Windows IMM 文本输入框集成，允许在游戏内直接输入中文。",
+            "启用 SDL3 / Linux XIM / Windows IMM 文本输入框集成，允许在游戏内直接输入中文。",
             true
     );
 
@@ -507,9 +507,9 @@ public final class SsoConfigSchema {
             ConfigCategory.FONT_IME,
             ConfigEffect.RESTART_REQUIRED,
             "输入法后端",
-            "选择系统输入法后端：auto 按系统自动识别，或显式指定 xim / imm / none。",
+            "选择系统输入法后端：auto 优先使用 SDL3 原生输入法，或显式指定 sdl / xim / imm / none。",
             "auto",
-            List.of("auto", "xim", "imm", "none")
+            List.of("auto", "sdl", "xim", "imm", "none")
     ).asAdvanced();
 
     // 存档优化

@@ -147,7 +147,14 @@ public class GL15Gen {
     }
 
     public static java.nio.ByteBuffer glGetBufferPointer(int p0, int p1) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL15.glGetBufferPointer(p0, p1));
+        return BridgeSupport.blockingGet(() -> {
+            long address = org.lwjgl.opengl.GL15C.glGetBufferPointer(p0, p1);
+            if (address == 0L) {
+                return null;
+            }
+            int size = org.lwjgl.opengl.GL15C.glGetBufferParameteri(p0, org.lwjgl.opengl.GL15C.GL_BUFFER_SIZE);
+            return org.lwjgl.system.MemoryUtil.memByteBuffer(address, Math.max(0, size));
+        });
     }
 
     public static void glGetBufferSubData(int p0, long p1, java.nio.ByteBuffer p2) {

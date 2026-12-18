@@ -68,6 +68,7 @@ public final class GameClassNames {
     public static final String FOCUSED_COMPONENT_TRACKER           = "com/fs/starfarer/ui/FocusedComponentTracker";
     public static final String FOCUSED_COMPONENT                   = "com/fs/starfarer/ui/FocusedComponent";
     public static final String INPUT_EVENT                         = "com/fs/starfarer/util/InputEvent";
+    public static final String INPUT_STATE                         = "com/fs/starfarer/util/InputState";
     public static final String PARALLEL_IMAGE_PRELOADER            = "com/fs/graphics/ParallelImagePreloader";
     public static final String PARALLEL_IMAGE_PRELOADER_DOTTED     = "com.fs.graphics.ParallelImagePreloader";
     public static final String TEXTURE_MANAGER                     = "com/fs/graphics/TextureManager";
@@ -106,10 +107,6 @@ public final class GameClassNames {
     public static final String COMMODITY_ON_MARKET_DOTTED          = "com.fs.starfarer.campaign.econ.CommodityOnMarket";
     public static final String CAMPAIGN_LOCATION_MAP_CANVAS        = "com/fs/starfarer/coreui/CampaignLocationMapCanvas";
     public static final String CAMPAIGN_LOCATION_MAP_CANVAS_DOTTED = "com.fs.starfarer.coreui.CampaignLocationMapCanvas";
-    public static final String LINUX_DISPLAY                       = "org/lwjgl/opengl/LinuxDisplay";
-    public static final String LINUX_EVENT                         = "org/lwjgl/opengl/LinuxEvent";
-    public static final String LINUX_EVENT_DOTTED                  = "org.lwjgl.opengl.LinuxEvent";
-    public static final String LINUX_KEYBOARD                      = "org/lwjgl/opengl/LinuxKeyboard";
     public static final String STANDARD_TOOLTIP_V2_EXPANDABLE      = "com/fs/starfarer/ui/impl/StandardTooltipV2Expandable";
     public static final String STARFARER_SETTINGS_TEXT_FIELD_OWNER = "com/fs/starfarer/settings/StarfarerSettings$SettingsTextFieldFactory";
     public static final String STARFARER_SETTINGS_API_IMPL_DOTTED  = "com.fs.starfarer.settings.StarfarerSettings$SettingsTextFieldFactory";

@@ -2,9 +2,13 @@
   "required": true,
   "minVersion": "0.8.7",
   "package": "ssoptimizer.standalone.mixin",
+  "plugin": "ssoptimizer.standalone.mixin.StandaloneMixinConfigPlugin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
+    "GLLauncherGameLaunchRunnableMixin",
+    "GLLauncherMixin",
     "GLSettingsMixin",
+    "KeyUtilMixin",
     "LauncherSettingsMixin",
     "ScriptStoreMixin",
     "StarfarerLauncherMixin",

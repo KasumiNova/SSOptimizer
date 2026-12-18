@@ -208,7 +208,8 @@ class MappingPlugin : Plugin<Project> {
                 ":modules:platform:sso-app:standalonePayload",
                 ":modules:platform:sso-host-standalone:obfJar",
                 ":modules:common:sso-util:jar",
-                ":prepareNamedGameJars"
+                ":prepareNamedGameJars",
+                ":prepareLwjglyCompileJar"
             )
             doLast {
                 val resolved = ext.resolvedProvider.get()
@@ -238,9 +239,14 @@ class MappingPlugin : Plugin<Project> {
 
                 val namedJars = workspace.namedCoreJars.files.sortedBy { it.name }
                 val gameJars = workspace.obfCoreJars.files.sortedBy { it.name }
+                val hostLibraries = project.configurations.getByName("standaloneObfSystemLibraries").files
+                    .filterNot { file ->
+                        val lower = file.name.lowercase()
+                        lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
+                    } + project.configurations.getByName("standaloneObfGameLibraries").files
                 val libraries = (workspace.gameLibraryJars.files +
-                    project.configurations.getByName("standaloneObfSystemLibraries").files +
-                    project.configurations.getByName("standaloneObfGameLibraries").files +
+                    workspace.lwjglyCompileJar.files +
+                    hostLibraries +
                     workspace.xstreamLibraryFiles.files +
                     utilJar).distinct().sortedBy { it.name }
 

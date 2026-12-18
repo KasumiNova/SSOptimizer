@@ -220,7 +220,20 @@ public final class ARBDirectStateAccess {
     }
 
     public static java.nio.ByteBuffer glGetNamedBufferPointer(int p0, int p1) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.ARBDirectStateAccess.glGetNamedBufferPointer(p0, p1));
+        return BridgeSupport.blockingGet(() -> {
+            long address;
+            try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+                org.lwjgl.PointerBuffer ptr = stack.mallocPointer(1);
+                org.lwjgl.opengl.ARBDirectStateAccess.glGetNamedBufferPointerv(p0, p1, ptr);
+                address = ptr.get(0);
+            }
+            if (address == 0L) {
+                return null;
+            }
+            int size = org.lwjgl.opengl.ARBDirectStateAccess.glGetNamedBufferParameteri(
+                    p0, org.lwjgl.opengl.GL15C.GL_BUFFER_SIZE);
+            return org.lwjgl.system.MemoryUtil.memByteBuffer(address, Math.max(0, size));
+        });
     }
 
     public static void glGetNamedBufferSubData(int p0, long p1, java.nio.ByteBuffer p2) {

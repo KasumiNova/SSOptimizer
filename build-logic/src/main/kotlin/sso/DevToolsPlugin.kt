@@ -95,17 +95,13 @@ class DevToolsPlugin : Plugin<Project> {
                 }
 
                 val (vmArgsFromFile, gameArgsFromFile) = parseJvmArgsFile(File(workDir, "jvm.args"), gameRoot, gameCore, workDir)
-                val lwjglJar = File(gameCore, "lwjgl.jar")
-                val lwjglUtilJar = File(gameCore, "lwjgl_util.jar")
                 val gameNativeDir = File(gameCore, "native/$platform")
                 val optimizerNativeDir = File(stagedHome, "native/$platform")
 
                 workingDir = gameCore
                 classpath = project.files(
                     libDir.listFiles().orEmpty().filter { it.isFile && it.extension == "jar" }.sortedBy { it.name },
-                    agentJar,
-                    lwjglJar,
-                    lwjglUtilJar
+                    agentJar
                 )
 
                 val assembledJvmArgs = mutableListOf(
@@ -139,7 +135,6 @@ class DevToolsPlugin : Plugin<Project> {
                     assembledJvmArgs.add("-Dcom.fs.starfarer.settings.paths.$dirName=${File(gameRoot, dirName).absolutePath}")
                 }
                 assembledJvmArgs.add("-Djava.library.path=${gameNativeDir.absolutePath}${File.pathSeparator}${optimizerNativeDir.absolutePath}")
-                assembledJvmArgs.add("-Dorg.lwjgl.librarypath=${gameNativeDir.absolutePath}")
                 assembledJvmArgs.add("-Dnet.java.games.input.librarypath=${gameNativeDir.absolutePath}")
                 if (!isWindows) {
                     assembledJvmArgs.add("-Dcom.fs.starfarer.settings.linux=true")
@@ -185,6 +180,9 @@ class DevToolsPlugin : Plugin<Project> {
                 if (!isWindows) {
                     if (!environment.containsKey("mesa_glthread") && System.getenv("mesa_glthread") == null) {
                         environment("mesa_glthread", "false")
+                    }
+                    if (!environment.containsKey("__GL_THREADED_OPTIMIZATIONS") && System.getenv("__GL_THREADED_OPTIMIZATIONS") == null) {
+                        environment("__GL_THREADED_OPTIMIZATIONS", "0")
                     }
                     val currentLd = System.getenv("LD_LIBRARY_PATH").orEmpty()
                     val combinedLd = listOf(optimizerNativeDir.absolutePath, gameNativeDir.absolutePath, currentLd)

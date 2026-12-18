@@ -2,15 +2,17 @@ package sso
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.attributes.Bundling
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
 import java.io.File
+import java.util.Locale
 
 /**
- * 解析本地原版 Starsector 游戏目录并注册增量反混淆任务 prepareNamedGameJars。
+ * 解析本地原版 Starsector 游戏目录，注册离线 LWJGL3+LWJGLY 预合并任务与增量反混淆任务 prepareNamedGameJars。
  */
 class GameWorkspacePlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -18,19 +20,57 @@ class GameWorkspacePlugin : Plugin<Project> {
         val mappingExt = project.extensions.getByType(MappingExtension::class.java)
         val ext = project.extensions.create("ssoGameWorkspace", GameWorkspaceExtension::class.java, project)
 
-        val xstreamConfig = project.configurations.create("ssoWorkspaceXstream") {
-            isCanBeConsumed = false
-            isCanBeResolved = true
-            isTransitive = false
-            attributes {
-                attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
-                attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
-                attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
-                attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
+        project.repositories.maven {
+            url = project.uri("https://maven.cleanroommc.com/")
+            content {
+                includeGroup("com.cleanroommc")
             }
         }
+
         val libs = project.extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
+        val lwjgl3Version = libs.findVersion("lwjgl3").get().requiredVersion
+        val hostOs = System.getProperty("os.name", "").lowercase(Locale.ROOT)
+        val nativeClassifier = if (hostOs.contains("win")) "natives-windows" else "natives-linux"
+
+        val xstreamConfig = createJarConfiguration(project, "ssoWorkspaceXstream", transitive = false)
         project.dependencies.add(xstreamConfig.name, libs.findLibrary("xstream").get())
+
+        val lwjgl3Config = createJarConfiguration(project, "ssoWorkspaceLwjgl3", transitive = false)
+        for (alias in listOf("lwjgl3-core", "lwjgl3-opengl", "lwjgl3-openal", "lwjgl3-sdl")) {
+            project.dependencies.add(lwjgl3Config.name, libs.findLibrary(alias).get())
+        }
+
+        val lwjglyConfig = createJarConfiguration(project, "ssoWorkspaceLwjgly", transitive = false)
+        project.dependencies.add(lwjglyConfig.name, libs.findLibrary("lwjgly").get())
+        project.dependencies.add(lwjglyConfig.name, libs.findLibrary("lwjgly-spi").get())
+
+        val lwjglyToolConfig = createJarConfiguration(project, "ssoWorkspaceLwjglyTool", transitive = false)
+        project.dependencies.add(lwjglyToolConfig.name, libs.findLibrary("lwjgly").get())
+        project.dependencies.add(lwjglyToolConfig.name, libs.findLibrary("lwjgly-spi").get())
+        project.dependencies.add(lwjglyToolConfig.name, libs.findLibrary("asm").get())
+        project.dependencies.add(lwjglyToolConfig.name, libs.findLibrary("asm-tree").get())
+        project.dependencies.add(lwjglyToolConfig.name, libs.findLibrary("asm-commons").get())
+
+        val lwjglNativesConfig = createJarConfiguration(project, "ssoWorkspaceLwjglNatives", transitive = false)
+        for (artifact in LWJGL3_ARTIFACTS) {
+            project.dependencies.add(
+                lwjglNativesConfig.name,
+                "org.lwjgl:$artifact:$lwjgl3Version:$nativeClassifier@jar"
+            )
+        }
+
+        val prepareLwjglyTask = project.tasks.register("prepareLwjglyCompileJar", PrepareLwjglyCompileJarTask::class.java) {
+            group = "game workspace"
+            description = "离线合并 LWJGL 3 与 LWJGLY 兼容层为单一编译与测试期 JAR"
+            lwjgl3Jars.from(lwjgl3Config)
+            lwjglyJars.from(lwjglyConfig)
+            transformerClasspath.from(lwjglyToolConfig)
+            mergerVersion.set("1")
+            outputJar.set(project.layout.buildDirectory.file("game-workspace/lwjgly/lwjgl3-lwjgly-merged.jar"))
+        }
+        val lwjglyCompileJar = project.files(prepareLwjglyTask.flatMap { it.outputJar })
+        val lwjglNativeFiles = project.files(lwjglNativesConfig)
+        val lwjglRuntimeFiles = project.files(lwjglyCompileJar, lwjglNativeFiles)
 
         val rawGameInstallDir = project.providers.provider {
             val raw = LocalProperties.resolve(
@@ -86,6 +126,7 @@ class GameWorkspacePlugin : Plugin<Project> {
             obfCoreJars.from(obfCoreFilesProvider)
             libraryJars.from(libraryFilesProvider)
             libraryJars.from(fallbackXstreamFiles)
+            libraryJars.from(lwjglyCompileJar)
             sanitizerVersion.set("1")
             outputDir.set(
                 project.layout.buildDirectory.dir(mappingExt.gameAbi.map { abi -> "game-workspace/$abi/named" })
@@ -93,6 +134,7 @@ class GameWorkspacePlugin : Plugin<Project> {
         }
 
         ext.prepareTask = prepareTask
+        ext.prepareLwjglyTask = prepareLwjglyTask
         ext.gameDir = rawGameInstallDir
         ext.obfCoreDir = resolvedCoreDir
         ext.obfCoreJars = project.files(obfCoreFilesProvider)
@@ -101,13 +143,40 @@ class GameWorkspacePlugin : Plugin<Project> {
         })
         ext.gameLibraryJars = project.files(libraryFilesProvider)
         ext.xstreamLibraryFiles = fallbackXstreamFiles
+        ext.lwjglyCompileJar = lwjglyCompileJar
+        ext.lwjglNativeFiles = lwjglNativeFiles
+        ext.lwjglLibraryFiles = lwjglyCompileJar
+        ext.lwjglRuntimeFiles = lwjglRuntimeFiles
 
         // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
         project.extensions.extraProperties["ssoGameWorkspace.prepareTask"] = prepareTask
+        project.extensions.extraProperties["ssoGameWorkspace.prepareLwjglyTask"] = prepareLwjglyTask
         project.extensions.extraProperties["ssoGameWorkspace.gameDir"] = ext.gameDir
         project.extensions.extraProperties["ssoGameWorkspace.obfCoreJars"] = ext.obfCoreJars
         project.extensions.extraProperties["ssoGameWorkspace.namedCoreJars"] = ext.namedCoreJars
         project.extensions.extraProperties["ssoGameWorkspace.gameLibraryJars"] = ext.gameLibraryJars
         project.extensions.extraProperties["ssoGameWorkspace.xstreamLibraryFiles"] = ext.xstreamLibraryFiles
+        project.extensions.extraProperties["ssoGameWorkspace.lwjglyCompileJar"] = ext.lwjglyCompileJar
+        project.extensions.extraProperties["ssoGameWorkspace.lwjglNativeFiles"] = ext.lwjglNativeFiles
+        project.extensions.extraProperties["ssoGameWorkspace.lwjglLibraryFiles"] = ext.lwjglLibraryFiles
+        project.extensions.extraProperties["ssoGameWorkspace.lwjglRuntimeFiles"] = ext.lwjglRuntimeFiles
+    }
+
+    private fun createJarConfiguration(project: Project, name: String, transitive: Boolean): Configuration {
+        return project.configurations.create(name) {
+            isCanBeConsumed = false
+            isCanBeResolved = true
+            isTransitive = transitive
+            attributes {
+                attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
+                attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
+                attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
+                attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
+            }
+        }
+    }
+
+    companion object {
+        private val LWJGL3_ARTIFACTS = listOf("lwjgl", "lwjgl-opengl", "lwjgl-openal", "lwjgl-sdl")
     }
 }

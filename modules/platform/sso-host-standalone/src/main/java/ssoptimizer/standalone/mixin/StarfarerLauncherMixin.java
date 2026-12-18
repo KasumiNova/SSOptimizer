@@ -9,6 +9,13 @@ import ssoptimizer.standalone.host.StandaloneStage;
 
 @Mixin(targets = "com.fs.starfarer.StarfarerLauncher", remap = false)
 public abstract class StarfarerLauncherMixin {
+    @Inject(method = "actionPerformed(Ljava/awt/event/ActionEvent;)V", at = @At("HEAD"))
+    private void ssoptimizer$markLaunchPending(CallbackInfo ci) {
+        if (StandaloneStage.isLauncherStage()) {
+            StandaloneStage.markLaunchPending();
+        }
+    }
+
     @Inject(method = "launchGame(ZZLjava/lang/String;Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true)
     private static void ssoptimizer$handoffLaunch(boolean fullscreen, boolean sound, String width, String height,
                                                   CallbackInfo ci) {
@@ -24,13 +31,11 @@ public abstract class StarfarerLauncherMixin {
                     value = "INVOKE",
                     target = "Ljava/lang/System;setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                     ordinal = 0
-            ),
-            cancellable = true
+            )
     )
     private void ssoptimizer$handoffRestart(boolean recreate, CallbackInfo ci) {
         if (recreate && StandaloneStage.isLauncherStage()) {
             StandaloneStage.handoffRestart();
-            ci.cancel();
         }
     }
 

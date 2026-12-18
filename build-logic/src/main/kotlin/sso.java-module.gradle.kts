@@ -15,6 +15,12 @@ repositories {
     mavenCentral()
     maven { url = uri("https://maven.fabricmc.net/") }
     maven { url = uri("https://nexus.gtnewhorizons.com/repository/releases/") }
+    maven {
+        url = uri("https://maven.cleanroommc.com/")
+        content {
+            includeGroup("com.cleanroommc")
+        }
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -24,6 +30,12 @@ tasks.withType<JavaCompile>().configureEach {
 
 val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
 val workspace = rootProject.extensions.getByType<GameWorkspaceExtension>()
+val lwjgl3Version = libs.findVersion("lwjgl3").get().requiredVersion
+val lwjglNativeClassifier = if (System.getProperty("os.name", "").lowercase().contains("win")) {
+    "natives-windows"
+} else {
+    "natives-linux"
+}
 
 val gameLibraries = configurations.create("gameLibraries") {
     isCanBeConsumed = false
@@ -41,6 +53,7 @@ configurations.testCompileOnly {
 dependencies {
     add(gameLibraries.name, workspace.gameLibraryJars)
     add(gameLibraries.name, workspace.xstreamLibraryFiles)
+    add(gameLibraries.name, workspace.lwjglLibraryFiles)
 
     compileOnly(libs.findLibrary("asm").get())
     compileOnly(libs.findLibrary("asm-commons").get())
@@ -52,4 +65,8 @@ dependencies {
 
     compileOnly(workspace.namedCoreJars)
     testCompileOnly(workspace.namedCoreJars)
+    testRuntimeOnly(workspace.lwjglyCompileJar)
+    for (artifact in listOf("lwjgl", "lwjgl-opengl", "lwjgl-openal", "lwjgl-sdl")) {
+        testRuntimeOnly("org.lwjgl:$artifact:$lwjgl3Version:$lwjglNativeClassifier")
+    }
 }
