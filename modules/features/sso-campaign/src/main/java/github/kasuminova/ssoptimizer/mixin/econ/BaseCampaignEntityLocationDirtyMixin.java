@@ -6,6 +6,7 @@ import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.campaign.econ.EconomyAPI;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.campaign.BaseLocation;
+import github.kasuminova.ssoptimizer.common.campaign.LocationEntityIdIndexBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.EconomyLocationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,6 +33,13 @@ public abstract class BaseCampaignEntityLocationDirtyMixin {
         final EconomyAPI economy = sector != null ? sector.getEconomy() : null;
         if (economy instanceof EconomyLocationBridge bridge) {
             bridge.ssoptimizer$markLocationMapDirty();
+        }
+    }
+
+    @Inject(method = "setId(Ljava/lang/String;)V", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$invalidateLocationIdIndexOnRename(final String id, final CallbackInfo ci) {
+        if (this.containingLocation instanceof LocationEntityIdIndexBridge bridge) {
+            bridge.ssoptimizer$invalidateEntityIdIndex();
         }
     }
 }

@@ -20,8 +20,11 @@ import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import com.thoughtworks.xstream.mapper.CannotResolveClassException;
 import com.thoughtworks.xstream.mapper.Mapper;
+import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlReader;
 import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
 import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceMarshallerAccess;
+import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceUnmarshallerAccess;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamClassUnmarshalPlan;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamImplicitState;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamMarshalPlan;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamUnmarshalPlan;
@@ -37,6 +40,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -58,7 +62,7 @@ public abstract class XStreamReflectionConverterMixin {
     protected ReflectionProvider reflectionProvider;
 
     @Unique
-    private final ConcurrentHashMap<Class<?>, ConcurrentHashMap<String, XStreamUnmarshalPlan>>
+    private final ConcurrentHashMap<Class<?>, XStreamClassUnmarshalPlan>
             ssoptimizer$unmarshalPlans = new ConcurrentHashMap<>();
 
     @Unique
@@ -91,40 +95,77 @@ public abstract class XStreamReflectionConverterMixin {
     public Object doUnmarshal(final Object result, final HierarchicalStreamReader reader,
                               final UnmarshallingContext context) {
         final Class<?> resultType = result.getClass();
-        final MemberDictionary seenFields = new MemberDictionary();
-        final Iterator<String> it = reader.getAttributeNames();
-        while (it.hasNext()) {
-            final String attrAlias = it.next();
-            final String attrName = mapper.realMember(resultType, mapper.attributeForAlias(attrAlias));
-            final Field field = reflectionProvider.getFieldOrNull(resultType, attrName);
-            if (field == null || !shouldUnmarshalField(field)
-                    || !mapper.shouldSerializeMember(field.getDeclaringClass(), attrName)) {
+        final XStreamClassUnmarshalPlan classPlan = ssoptimizer$plansFor(resultType);
+        long seenMask = 0L;
+        BitSet extraSeen = null;
+
+        final int attrCount = reader.getAttributeCount();
+        for (int i = 0; i < attrCount; i++) {
+            final String attrAlias = reader.getAttributeName(i);
+            XStreamClassUnmarshalPlan.AttrPlan attrPlan = classPlan.getAttrPlan(attrAlias);
+            if (attrPlan == null) {
+                attrPlan = classPlan.putAttrPlanIfAbsent(attrAlias, ssoptimizer$resolveAttrPlan(resultType, attrAlias, classPlan));
+            }
+            if (attrPlan.isSkip()) {
                 continue;
             }
-            final SingleValueConverter converter =
-                    mapper.getConverterFromAttribute(field.getDeclaringClass(), attrName, field.getType());
-            Class<?> type = field.getType();
-            if (converter == null) {
+            final String rawAttrVal = reader.getAttribute(i);
+            final int slot = attrPlan.fieldSlot;
+            if (attrPlan.standardFastAttr && attrPlan.valueKind != XStreamMarshalPlan.KIND_STRING
+                    && ssoptimizer$isSimpleDecimalOrBool(attrPlan.valueKind, rawAttrVal)) {
+                if (slot < 64) {
+                    final long bit = 1L << slot;
+                    if ((seenMask & bit) != 0L) {
+                        throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
+                    }
+                    seenMask |= bit;
+                } else {
+                    if (extraSeen == null) {
+                        extraSeen = new BitSet(slot + 16);
+                    }
+                    if (extraSeen.get(slot)) {
+                        throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
+                    }
+                    extraSeen.set(slot);
+                }
+                ssoptimizer$writeFastPrimitiveAttr(attrPlan, result, rawAttrVal);
                 continue;
             }
-            final Object value = converter.fromString(reader.getAttribute(attrAlias));
-            if (type.isPrimitive()) {
-                type = Primitives.box(type);
-            }
-            if (value != null && !type.isAssignableFrom(value.getClass())) {
+            final Object value = attrPlan.converter.fromString(rawAttrVal);
+            if (value != null && !attrPlan.targetBoxedType.isAssignableFrom(value.getClass())) {
                 final ConversionException exception = new ConversionException("Cannot convert type");
                 exception.add("source-type", value.getClass().getName());
-                exception.add("target-type", type.getName());
+                exception.add("target-type", attrPlan.targetBoxedType.getName());
                 throw exception;
             }
-            if (!seenFields.add(field.getDeclaringClass(), attrName)) {
-                throw new AbstractReflectionConverter.DuplicateFieldException(attrName);
+            if (slot < 64) {
+                final long bit = 1L << slot;
+                if ((seenMask & bit) != 0L) {
+                    throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
+                }
+                seenMask |= bit;
+            } else {
+                if (extraSeen == null) {
+                    extraSeen = new BitSet(slot + 16);
+                }
+                if (extraSeen.get(slot)) {
+                    throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
+                }
+                extraSeen.set(slot);
             }
-            reflectionProvider.writeField(result, attrName, value, field.getDeclaringClass());
+            if (attrPlan.writableVarHandle != null) {
+                attrPlan.writableVarHandle.set(result, value);
+            } else {
+                reflectionProvider.writeField(result, attrPlan.attrName, value, attrPlan.field.getDeclaringClass());
+            }
         }
 
+        final FastUtf8XmlReader fastReader = reader instanceof FastUtf8XmlReader fr ? fr : null;
+        final FastReferenceUnmarshallerAccess fastCtx =
+                context instanceof FastReferenceUnmarshallerAccess fc ? fc : null;
+        final int converterVersion = fastCtx != null ? fastCtx.ssoptimizer$converterVersion() : 0;
+
         Map<XStreamImplicitState.Location, Collection<Object>> implicitCollectionsForCurrentObject = null;
-        final ConcurrentHashMap<String, XStreamUnmarshalPlan> plans = ssoptimizer$plansFor(resultType);
         while (reader.hasMoreChildren()) {
             reader.moveDown();
             final String originalNodeName = reader.getNodeName();
@@ -135,19 +176,59 @@ public abstract class XStreamReflectionConverterMixin {
             Object value;
             Class<?> type = null;
             Field field = null;
+            java.lang.invoke.VarHandle writableHandle = null;
+            int fieldSlot = -1;
             String fieldName;
             String implicitFieldName = null;
 
             if (explicitDeclaringClass == null) {
-                final XStreamUnmarshalPlan plan =
-                        plans.computeIfAbsent(originalNodeName, n -> ssoptimizer$resolvePlan(resultType, n));
+                XStreamUnmarshalPlan plan = classPlan.getElemPlan(originalNodeName);
+                if (plan == null) {
+                    plan = classPlan.putElemPlanIfAbsent(originalNodeName,
+                            ssoptimizer$resolvePlan(resultType, originalNodeName, classPlan));
+                }
                 fieldName = plan.fieldName;
                 switch (plan.kind) {
                     case FIELD: {
                         field = plan.field;
+                        writableHandle = plan.writableVarHandle;
+                        fieldSlot = plan.fieldSlot;
                         final String classAttribute = HierarchicalStreams.readClassAttribute(reader, mapper);
+                        if (classAttribute == null && fastReader != null && fastCtx != null
+                                && plan.isEligibleForFastLeaf()
+                                && plan.valueKind != XStreamMarshalPlan.KIND_STRING
+                                && ssoptimizer$tryReadFastPrimitiveLeaf(plan, result, fastReader, fastCtx, converterVersion)) {
+                            if (fieldSlot < 64) {
+                                final long bit = 1L << fieldSlot;
+                                if ((seenMask & bit) != 0L) {
+                                    throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
+                                }
+                                seenMask |= bit;
+                            } else {
+                                if (extraSeen == null) {
+                                    extraSeen = new BitSet(fieldSlot + 16);
+                                }
+                                if (extraSeen.get(fieldSlot)) {
+                                    throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
+                                }
+                                extraSeen.set(fieldSlot);
+                            }
+                            reader.moveUp();
+                            continue;
+                        }
                         type = classAttribute != null ? mapper.realClass(classAttribute) : plan.defaultType;
-                        value = context.convertAnother(result, type, plan.localConverter);
+                        if (plan.localConverter == null && classAttribute == null && fastCtx != null) {
+                            final int cachedVersion = plan.cachedConverterVersion;
+                            Converter conv = plan.cachedDefaultConverter;
+                            if (cachedVersion != converterVersion || conv == null) {
+                                conv = fastCtx.ssoptimizer$converterLookup().lookupConverterForType(type);
+                                plan.cachedDefaultConverter = conv;
+                                plan.cachedConverterVersion = converterVersion;
+                            }
+                            value = fastCtx.ssoptimizer$convertKnown(result, type, conv);
+                        } else {
+                            value = context.convertAnother(result, type, plan.localConverter);
+                        }
                         final Class<?> definedType = field.getType();
                         if (!definedType.isPrimitive()) {
                             type = definedType;
@@ -243,6 +324,7 @@ public abstract class XStreamReflectionConverterMixin {
                     } else {
                         if (shouldUnmarshalField(field)
                                 && mapper.shouldSerializeMember(field.getDeclaringClass(), fieldName)) {
+                            fieldSlot = classPlan.slotForField(field);
                             final String classAttribute = HierarchicalStreams.readClassAttribute(reader, mapper);
                             type = classAttribute != null
                                     ? mapper.realClass(classAttribute)
@@ -254,6 +336,7 @@ public abstract class XStreamReflectionConverterMixin {
                                 type = definedType;
                             }
                         } else {
+                            field = null;
                             value = null;
                         }
                     }
@@ -273,9 +356,25 @@ public abstract class XStreamReflectionConverterMixin {
                         "Cannot convert type " + value.getClass().getName() + " to type " + type.getName());
             }
             if (field != null) {
-                reflectionProvider.writeField(result, fieldName, value, field.getDeclaringClass());
-                if (!seenFields.add(field.getDeclaringClass(), fieldName)) {
-                    throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
+                if (writableHandle != null) {
+                    writableHandle.set(result, value);
+                } else {
+                    reflectionProvider.writeField(result, fieldName, value, field.getDeclaringClass());
+                }
+                if (fieldSlot < 64) {
+                    final long bit = 1L << fieldSlot;
+                    if ((seenMask & bit) != 0L) {
+                        throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
+                    }
+                    seenMask |= bit;
+                } else {
+                    if (extraSeen == null) {
+                        extraSeen = new BitSet(fieldSlot + 16);
+                    }
+                    if (extraSeen.get(fieldSlot)) {
+                        throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
+                    }
+                    extraSeen.set(fieldSlot);
                 }
             } else if (type != null) {
                 if (implicitFieldName == null) {
@@ -306,6 +405,110 @@ public abstract class XStreamReflectionConverterMixin {
             }
         }
         return result;
+    }
+
+    @Unique
+    private static boolean ssoptimizer$isSimpleDecimalOrBool(final byte valueKind, final String s) {
+        if (s == null || s.isEmpty()) {
+            return false;
+        }
+        if (valueKind == XStreamMarshalPlan.KIND_FLOAT || valueKind == XStreamMarshalPlan.KIND_DOUBLE
+                || valueKind == XStreamMarshalPlan.KIND_BOOLEAN) {
+            return true;
+        }
+        final int start = (s.charAt(0) == '-' || s.charAt(0) == '+') ? 1 : 0;
+        if (start >= s.length()) {
+            return false;
+        }
+        final char first = s.charAt(start);
+        if (first == '#' || (first == '0' && start + 1 < s.length())) {
+            return false;
+        }
+        return first >= '0' && first <= '9';
+    }
+
+    @Unique
+    private static void ssoptimizer$writeFastPrimitiveAttr(final XStreamClassUnmarshalPlan.AttrPlan attrPlan,
+                                                           final Object result,
+                                                           final String rawVal) {
+        switch (attrPlan.valueKind) {
+            case XStreamMarshalPlan.KIND_INT -> attrPlan.writableVarHandle.set(result, Integer.parseInt(rawVal));
+            case XStreamMarshalPlan.KIND_FLOAT -> attrPlan.writableVarHandle.set(result, Float.parseFloat(rawVal));
+            case XStreamMarshalPlan.KIND_BOOLEAN -> attrPlan.writableVarHandle.set(result, "true".equalsIgnoreCase(rawVal));
+            case XStreamMarshalPlan.KIND_LONG -> attrPlan.writableVarHandle.set(result, Long.parseLong(rawVal));
+            case XStreamMarshalPlan.KIND_DOUBLE -> attrPlan.writableVarHandle.set(result, Double.parseDouble(rawVal));
+            case XStreamMarshalPlan.KIND_SHORT -> attrPlan.writableVarHandle.set(result, Short.parseShort(rawVal));
+            case XStreamMarshalPlan.KIND_BYTE -> attrPlan.writableVarHandle.set(result, Byte.parseByte(rawVal));
+            default -> throw new IllegalStateException("Unexpected primitive kind: " + attrPlan.valueKind);
+        }
+    }
+
+    @Unique
+    private static boolean ssoptimizer$tryReadFastPrimitiveLeaf(final XStreamUnmarshalPlan plan,
+                                                                final Object result,
+                                                                final FastUtf8XmlReader fastReader,
+                                                                final FastReferenceUnmarshallerAccess fastCtx,
+                                                                final int converterVersion) {
+        final int cachedVersion = plan.cachedConverterVersion;
+        byte state = plan.leafFastState;
+        if (cachedVersion != converterVersion || state == XStreamMarshalPlan.LEAF_UNRESOLVED) {
+            final Converter conv = fastCtx.ssoptimizer$converterLookup().lookupConverterForType(plan.boxedType);
+            plan.cachedDefaultConverter = conv;
+            state = !fastCtx.ssoptimizer$isReferenceable(plan.boxedType)
+                    && XStreamMarshalPlan.isStandardSingleValueConverter(plan.valueKind, conv)
+                    ? XStreamMarshalPlan.LEAF_FAST_STANDARD
+                    : XStreamMarshalPlan.LEAF_GENERAL;
+            plan.leafFastState = state;
+            plan.cachedConverterVersion = converterVersion;
+        }
+        if (state != XStreamMarshalPlan.LEAF_FAST_STANDARD) {
+            return false;
+        }
+        final String refAlias = fastCtx.ssoptimizer$refAttrAlias();
+        if (refAlias != null && fastReader.getAttribute(refAlias) != null) {
+            return false;
+        }
+        switch (plan.valueKind) {
+            case XStreamMarshalPlan.KIND_INT -> {
+                plan.writableVarHandle.set(result, fastReader.getValueAsInt());
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_FLOAT -> {
+                plan.writableVarHandle.set(result, fastReader.getValueAsFloat());
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_BOOLEAN -> {
+                plan.writableVarHandle.set(result, fastReader.getValueAsBoolean());
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_LONG -> {
+                plan.writableVarHandle.set(result, fastReader.getValueAsLong());
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_DOUBLE -> {
+                plan.writableVarHandle.set(result, fastReader.getValueAsDouble());
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_SHORT -> {
+                final int v = fastReader.getValueAsInt();
+                if (v < Short.MIN_VALUE || v > Short.MAX_VALUE) {
+                    throw new NumberFormatException("Value out of range for short: " + v);
+                }
+                plan.writableVarHandle.set(result, (short) v);
+                return true;
+            }
+            case XStreamMarshalPlan.KIND_BYTE -> {
+                final int v = fastReader.getValueAsInt();
+                if (v < Byte.MIN_VALUE || v > Byte.MAX_VALUE) {
+                    throw new NumberFormatException("Value out of range for byte: " + v);
+                }
+                plan.writableVarHandle.set(result, (byte) v);
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
     }
 
     @Inject(method = "flushCache", at = @At("HEAD"), remap = false)
@@ -751,12 +954,39 @@ public abstract class XStreamReflectionConverterMixin {
 
 
     @Unique
-    private ConcurrentHashMap<String, XStreamUnmarshalPlan> ssoptimizer$plansFor(final Class<?> resultType) {
-        return ssoptimizer$unmarshalPlans.computeIfAbsent(resultType, k -> new ConcurrentHashMap<>());
+    private XStreamClassUnmarshalPlan ssoptimizer$plansFor(final Class<?> resultType) {
+        final XStreamClassUnmarshalPlan existing = ssoptimizer$unmarshalPlans.get(resultType);
+        if (existing != null) {
+            return existing;
+        }
+        final XStreamClassUnmarshalPlan created = new XStreamClassUnmarshalPlan();
+        final XStreamClassUnmarshalPlan race = ssoptimizer$unmarshalPlans.putIfAbsent(resultType, created);
+        return race != null ? race : created;
     }
 
     @Unique
-    private XStreamUnmarshalPlan ssoptimizer$resolvePlan(final Class<?> resultType, final String nodeName) {
+    private XStreamClassUnmarshalPlan.AttrPlan ssoptimizer$resolveAttrPlan(
+            final Class<?> resultType,
+            final String attrAlias,
+            final XStreamClassUnmarshalPlan classPlan) {
+        final String attrName = mapper.realMember(resultType, mapper.attributeForAlias(attrAlias));
+        final Field field = reflectionProvider.getFieldOrNull(resultType, attrName);
+        if (field == null || !shouldUnmarshalField(field)
+                || !mapper.shouldSerializeMember(field.getDeclaringClass(), attrName)) {
+            return XStreamClassUnmarshalPlan.AttrPlan.SKIP;
+        }
+        final SingleValueConverter converter =
+                mapper.getConverterFromAttribute(field.getDeclaringClass(), attrName, field.getType());
+        if (converter == null) {
+            return XStreamClassUnmarshalPlan.AttrPlan.SKIP;
+        }
+        return XStreamClassUnmarshalPlan.AttrPlan.of(attrName, field, converter, classPlan.slotForField(field));
+    }
+
+    @Unique
+    private XStreamUnmarshalPlan ssoptimizer$resolvePlan(final Class<?> resultType,
+                                                         final String nodeName,
+                                                         final XStreamClassUnmarshalPlan classPlan) {
         final String fieldName = mapper.realMember(resultType, nodeName);
         final Mapper.ImplicitCollectionMapping implicitMapping =
                 mapper.getImplicitCollectionDefForFieldName(resultType, fieldName);
@@ -787,6 +1017,7 @@ public abstract class XStreamReflectionConverterMixin {
             return XStreamUnmarshalPlan.unchecked(fieldName);
         }
         return XStreamUnmarshalPlan.field(fieldName, field,
+                classPlan.slotForField(field),
                 mapper.defaultImplementationOf(field.getType()),
                 mapper.getLocalConverter(field.getDeclaringClass(), fieldName));
     }

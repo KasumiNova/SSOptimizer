@@ -6,7 +6,9 @@
   "mixins": [
     "save.accessor.Txw2DelegatingXmlStreamWriterAccessor",
     "save.accessor.XStreamAbstractReferenceMarshallerAccessor",
+    "save.accessor.XStreamAbstractReferenceUnmarshallerAccessor",
     "save.accessor.XStreamSingleValueConverterWrapperAccessor",
+    "save.accessor.XStreamTreeUnmarshallerAccessor",
     "save.accessor.XStreamWriterWrapperAccessor",
     "save.BaseTiledTerrainMixin",
     "save.CampaignSaveProgressDialogMixin",
@@ -17,6 +19,7 @@
     "save.Txw2IndentingXmlStreamWriterMixin",
     "save.XStreamDefaultConverterLookupMixin",
     "save.XStreamReferenceByIdMarshallerMixin",
+    "save.XStreamReferenceByIdUnmarshallerMixin",
     "save.XStreamSequenceGeneratorAccessor",
     "save.XStreamFieldAliasingMapperMixin",
     "save.XStreamFieldDictionaryMixin",

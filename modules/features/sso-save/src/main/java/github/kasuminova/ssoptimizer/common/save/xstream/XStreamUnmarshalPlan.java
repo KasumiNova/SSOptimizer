@@ -3,7 +3,9 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 import com.thoughtworks.xstream.converters.Converter;
 import com.thoughtworks.xstream.mapper.Mapper;
 
+import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 
 /** 解析计划随 XStream flushCache 整体失效。 */
 public final class XStreamUnmarshalPlan {
@@ -18,6 +20,10 @@ public final class XStreamUnmarshalPlan {
     public final Kind kind;
     public final String fieldName;
     public final Field field;
+    public final VarHandle writableVarHandle;
+    public final byte valueKind;
+    public final Class<?> boxedType;
+    public final int fieldSlot;
     public final Class<?> defaultType;
     public final Converter localConverter;
     public final Class<?> itemType;
@@ -25,9 +31,14 @@ public final class XStreamUnmarshalPlan {
     public final String nodeImplicitFieldName;
     public final Mapper.ImplicitCollectionMapping implicitMapping;
 
+    public volatile Converter cachedDefaultConverter;
+    public volatile int cachedConverterVersion = Integer.MIN_VALUE;
+    public volatile byte leafFastState = XStreamMarshalPlan.LEAF_UNRESOLVED;
+
     private XStreamUnmarshalPlan(final Kind kind,
                                  final String fieldName,
                                  final Field field,
+                                 final int fieldSlot,
                                  final Class<?> defaultType,
                                  final Converter localConverter,
                                  final Class<?> itemType,
@@ -37,37 +48,58 @@ public final class XStreamUnmarshalPlan {
         this.kind = kind;
         this.fieldName = fieldName;
         this.field = field;
+        this.fieldSlot = fieldSlot;
         this.defaultType = defaultType;
         this.localConverter = localConverter;
         this.itemType = itemType;
         this.nodeClass = nodeClass;
         this.nodeImplicitFieldName = nodeImplicitFieldName;
         this.implicitMapping = implicitMapping;
+        if (field != null) {
+            final int mods = field.getModifiers();
+            this.writableVarHandle = (!Modifier.isFinal(mods) && !Modifier.isStatic(mods))
+                    ? XStreamFieldAccessHelper.resolveVarHandleOrNull(field)
+                    : null;
+            this.valueKind = XStreamMarshalPlan.classifyFieldType(field.getType());
+            this.boxedType = XStreamMarshalPlan.boxIfPrimitive(field.getType());
+        } else {
+            this.writableVarHandle = null;
+            this.valueKind = XStreamMarshalPlan.KIND_OBJECT;
+            this.boxedType = null;
+        }
+    }
+
+    public boolean isEligibleForFastLeaf() {
+        return writableVarHandle != null
+                && valueKind != XStreamMarshalPlan.KIND_OBJECT
+                && localConverter == null
+                && defaultType == boxedType;
     }
 
     public static XStreamUnmarshalPlan field(final String fieldName, final Field field,
+                                             final int fieldSlot,
                                              final Class<?> defaultType, final Converter localConverter) {
-        return new XStreamUnmarshalPlan(Kind.FIELD, fieldName, field, defaultType, localConverter,
+        return new XStreamUnmarshalPlan(Kind.FIELD, fieldName, field, fieldSlot, defaultType, localConverter,
                 null, null, null, null);
     }
 
     public static XStreamUnmarshalPlan unchecked(final String fieldName) {
-        return new XStreamUnmarshalPlan(Kind.UNCHECKED, fieldName, null, null, null, null, null, null, null);
+        return new XStreamUnmarshalPlan(Kind.UNCHECKED, fieldName, null, -1, null, null, null, null, null, null);
     }
 
     public static XStreamUnmarshalPlan item(final String fieldName, final Class<?> itemType) {
-        return new XStreamUnmarshalPlan(Kind.ITEM, fieldName, null, null, null, itemType, null, null, null);
+        return new XStreamUnmarshalPlan(Kind.ITEM, fieldName, null, -1, null, null, itemType, null, null, null);
     }
 
     public static XStreamUnmarshalPlan unknown(final String fieldName, final Class<?> nodeClass,
                                                final String nodeImplicitFieldName) {
-        return new XStreamUnmarshalPlan(Kind.UNKNOWN, fieldName, null, null, null, null,
+        return new XStreamUnmarshalPlan(Kind.UNKNOWN, fieldName, null, -1, null, null, null,
                 nodeClass, nodeImplicitFieldName, null);
     }
 
     public static XStreamUnmarshalPlan implicit(final String fieldName,
                                                 final Mapper.ImplicitCollectionMapping implicitMapping) {
-        return new XStreamUnmarshalPlan(Kind.IMPLICIT, fieldName, null, null, null, null, null, null,
+        return new XStreamUnmarshalPlan(Kind.IMPLICIT, fieldName, null, -1, null, null, null, null, null,
                 implicitMapping);
     }
 }
