@@ -14,7 +14,13 @@ public final class RenderThreadMode {
     private RenderThreadMode() {
     }
 
+    private static final String STANDALONE_STAGE_PROPERTY = "ssoptimizer.standalone.stage";
+    private static final String LAUNCHER_STAGE = "launcher";
+
     public static boolean isEnabled() {
+        if (LAUNCHER_STAGE.equals(System.getProperty(STANDALONE_STAGE_PROPERTY))) {
+            return false;
+        }
         return SsoConfig.getBoolean(SsoConfigSchema.RENDER_THREAD_SEPARATION);
     }
 

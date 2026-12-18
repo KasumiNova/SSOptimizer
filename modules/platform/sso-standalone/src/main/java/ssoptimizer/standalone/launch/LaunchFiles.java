@@ -16,12 +16,22 @@ public final class LaunchFiles {
     private LaunchFiles() {}
 
     static Path prepare(GameInstall game, Path home, Path work, boolean enableOptimizer) throws IOException {
-        Path payload = home.resolve("payload.jar");
         Path modsDir = game.root().resolve("mods");
-        List<Path> libs = game.libraries(home);
-        Path cache = Files.createDirectories(work.resolve("cache"));
         List<String> enabled = ModCatalog.enabledIds(modsDir);
         var selection = ModCatalog.selection(modsDir, enabled);
+        return writePlan(game, home, work, enableOptimizer, selection, "launch.properties");
+    }
+
+    static Path prepareLauncher(GameInstall game, Path home, Path work, boolean enableOptimizer) throws IOException {
+        var emptySelection = new ModCatalog.Selection(List.of(), List.of(), List.of());
+        return writePlan(game, home, work, enableOptimizer, emptySelection, "launch-launcher.properties");
+    }
+
+    private static Path writePlan(GameInstall game, Path home, Path work, boolean enableOptimizer,
+                                  ModCatalog.Selection selection, String fileName) throws IOException {
+        Path payload = home.resolve("payload.jar");
+        List<Path> libs = game.libraries(home);
+        Path cache = Files.createDirectories(work.resolve("cache"));
         Map<Path, Path> archives = ArchiveProfile.mounts(home, cache, game, selection.archives(), libs);
 
         Properties plan = new Properties();
@@ -56,7 +66,7 @@ public final class LaunchFiles {
             plan.setProperty("plugin." + i, selection.plugins().get(i));
         }
 
-        Path dest = cache.resolve("launch.properties");
+        Path dest = cache.resolve(fileName);
         AtomicFileWriter.write(dest, false, tmp -> {
             try (var out = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 plan.store(out, null);

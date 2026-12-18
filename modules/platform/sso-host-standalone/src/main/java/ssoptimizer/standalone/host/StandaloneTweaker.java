@@ -90,8 +90,8 @@ public final class StandaloneTweaker implements ITweaker {
                 FlavorHost.mountModsOnLaunch(plan, loader);
             }
             PreparedSources.configureSandbox(scriptSandbox, enterDefiningLoader, exitDefiningLoader);
-            LogManager.getLogger(StandaloneTweaker.class).info("Standalone mounted {} archives, {} mod jars, payload={}, scriptSandbox={}",
-                    plan.archives.size(), plan.mods.size(), plan.payload, scriptSandbox);
+            LogManager.getLogger(StandaloneTweaker.class).info("Standalone mounted {} archives, {} mod jars, payload={}, scriptSandbox={}, stage={}",
+                    plan.archives.size(), plan.mods.size(), plan.payload, scriptSandbox, StandaloneStage.currentStage());
         } catch (IOException e) {
             throw new IllegalStateException("Cannot mount prepared Standalone archives", e);
         }

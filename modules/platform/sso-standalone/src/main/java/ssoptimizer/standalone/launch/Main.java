@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Set;
 
 public final class Main {
-    private static final String USAGE = "用法：launch|prepare|config --home <启动器目录> [--game <游戏目录>] [--no-sso] [-- <游戏参数>]";
+    private static final String USAGE = "用法：launch|prepare|config --home <启动器目录> [--game <游戏目录>] [--no-sso] [--direct] [-- <游戏参数>]";
+    private static final int MAX_LAUNCHER_RESTARTS = 16;
+    private static final int MAX_UNACTIVATED_RETRIES = 8;
 
     private Main() {}
 
@@ -31,6 +33,7 @@ public final class Main {
         var options = new HashMap<String, String>();
         var tail = new ArrayList<String>();
         boolean enableOptimizer = !Boolean.getBoolean("ssoptimizer.disabled");
+        boolean direct = false;
         for (int i = 1; i < argv.length; i++) {
             String arg = argv[i];
             if (arg.equals("--") && command.equals("launch")) {
@@ -39,6 +42,10 @@ public final class Main {
             }
             if (arg.equals("--no-sso")) {
                 enableOptimizer = false;
+                continue;
+            }
+            if (arg.equals("--direct")) {
+                direct = true;
                 continue;
             }
             if (!Set.of("--game", "--home").contains(arg) || ++i >= argv.length) {
@@ -58,8 +65,76 @@ public final class Main {
             System.out.println("游戏 JVM 参数：" + JvmSettings.configure(game, work));
             return 0;
         }
-        Path plan = LaunchFiles.prepare(game, home, work, enableOptimizer);
-        if (!command.equals("launch")) return 0;
-        return GameProcess.launch(game, home, work, plan, tail);
+        if (command.equals("prepare")) {
+            LaunchFiles.prepare(game, home, work, enableOptimizer);
+            return 0;
+        }
+
+        Path cache = Files.createDirectories(work.resolve("cache"));
+        Path handoffFile = cache.resolve(LaunchHandoff.DEFAULT_FILE_NAME);
+        if (direct || isDirectSystemPropertyEnabled()) {
+            Path plan = LaunchFiles.prepare(game, home, work, enableOptimizer);
+            LaunchHandoff.clear(handoffFile);
+            return GameProcess.launchGame(game, home, work, plan, handoffFile, null, tail);
+        }
+        return runTwoStageLaunch(game, home, work, handoffFile, enableOptimizer, tail);
+    }
+
+    private static int runTwoStageLaunch(GameInstall game, Path home, Path work, Path handoffFile,
+                                         boolean enableOptimizer, List<String> gameArguments) throws Exception {
+        int consecutiveRestarts = 0;
+        int unactivatedRetries = 0;
+        while (true) {
+            Path launcherPlan = LaunchFiles.prepareLauncher(game, home, work, enableOptimizer);
+            LaunchHandoff.clear(handoffFile);
+            int launcherExit = GameProcess.launchLauncher(game, home, work, launcherPlan, handoffFile, gameArguments);
+            if (launcherExit != 0) {
+                return launcherExit;
+            }
+            LaunchHandoff handoff = LaunchHandoff.read(handoffFile);
+            switch (handoff.action()) {
+                case EXIT -> {
+                    return 0;
+                }
+                case RESTART -> {
+                    consecutiveRestarts++;
+                    if (consecutiveRestarts > MAX_LAUNCHER_RESTARTS) {
+                        throw new IllegalStateException("启动器连续重启超过上限（" + MAX_LAUNCHER_RESTARTS + " 次），已中止启动");
+                    }
+                    System.out.println("[Standalone] 启动器请求重启（第 " + consecutiveRestarts + " 次）");
+                }
+                case UNACTIVATED -> throw new IllegalStateException("启动器阶段收到非法交接动作：unactivated");
+                case LAUNCH -> {
+                    consecutiveRestarts = 0;
+                    Path gamePlan = LaunchFiles.prepare(game, home, work, enableOptimizer);
+                    LaunchHandoff.clear(handoffFile);
+                    int gameExit = GameProcess.launchGame(game, home, work, gamePlan, handoffFile, handoff, gameArguments);
+                    if (gameExit != 0) {
+                        return gameExit;
+                    }
+                    LaunchHandoff postGame = LaunchHandoff.read(handoffFile);
+                    if (postGame.action() == LaunchHandoff.Action.UNACTIVATED) {
+                        unactivatedRetries++;
+                        if (unactivatedRetries > MAX_UNACTIVATED_RETRIES) {
+                            throw new IllegalStateException("游戏连续返回未激活状态超过上限（" + MAX_UNACTIVATED_RETRIES + " 次），已中止启动");
+                        }
+                        System.out.println("[Standalone] 游戏未激活，返回启动器激活界面（第 " + unactivatedRetries + " 次）");
+                    } else {
+                        return 0;
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isDirectSystemPropertyEnabled() {
+        if (Boolean.getBoolean("ssoptimizer.launcher.autostart")) {
+            return true;
+        }
+        String launchDirect = System.getProperty("launchDirect");
+        if (launchDirect == null) {
+            return false;
+        }
+        return launchDirect.isBlank() || Boolean.parseBoolean(launchDirect.trim());
     }
 }

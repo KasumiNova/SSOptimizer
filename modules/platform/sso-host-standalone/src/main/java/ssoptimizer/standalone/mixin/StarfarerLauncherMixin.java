@@ -1,0 +1,51 @@
+package ssoptimizer.standalone.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import ssoptimizer.standalone.host.StandaloneStage;
+
+@Mixin(targets = "com.fs.starfarer.StarfarerLauncher", remap = false)
+public abstract class StarfarerLauncherMixin {
+    @Inject(method = "launchGame(ZZLjava/lang/String;Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true)
+    private static void ssoptimizer$handoffLaunch(boolean fullscreen, boolean sound, String width, String height,
+                                                  CallbackInfo ci) {
+        if (StandaloneStage.isLauncherStage()) {
+            StandaloneStage.handoffLaunch(fullscreen, sound, width, height);
+            ci.cancel();
+        }
+    }
+
+    @Inject(
+            method = "<init>(Z)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Ljava/lang/System;setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    ordinal = 0
+            ),
+            cancellable = true
+    )
+    private void ssoptimizer$handoffRestart(boolean recreate, CallbackInfo ci) {
+        if (recreate && StandaloneStage.isLauncherStage()) {
+            StandaloneStage.handoffRestart();
+            ci.cancel();
+        }
+    }
+
+    @ModifyExpressionValue(
+            method = "<init>(Z)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/launcher/LauncherSettings;isSerialValid()Z",
+                    ordinal = 0
+            )
+    )
+    private boolean ssoptimizer$detectUnactivated(boolean valid) {
+        if (!valid && StandaloneStage.isGameStage()) {
+            StandaloneStage.handoffUnactivated();
+        }
+        return valid;
+    }
+}
