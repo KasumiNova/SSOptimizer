@@ -8,8 +8,8 @@ val sources = rootProject.file("packaging/standalone")
 val base = layout.buildDirectory.dir("standalone")
 val versionId = providers.gradleProperty("standalone.version").orElse(project.version.toString()).get()
 val os = System.getProperty("os.name").lowercase()
-val target = providers.gradleProperty("ssoptimizer.native.target").orElse(providers.gradleProperty("starsector.platform"))
-    .orElse(if (os.contains("windows")) "windows" else "linux").get().lowercase()
+val isLinuxHost = os.contains("linux")
+val isWindowsHost = os.contains("windows")
 val nativeModules = mapOf(
     "font" to "sso-font:native-font",
     "ime" to "sso-ime:native-ime",
@@ -197,7 +197,7 @@ for (flavor in flavors) {
             else dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
             inputs.files(lockFile, helper)
             inputs.property("versionId", versionId)
-            inputs.property("nativeTarget", target)
+            inputs.property("platform", platform)
             inputs.property("gameTargets", targetKeySummary)
             if (!obf) {
                 inputs.property("allowSubsetDev", allowSubsetDevProvider)
@@ -287,25 +287,30 @@ for (flavor in flavors) {
 
             for ((module, path) in nativeModules) {
                 val sub = project(":modules:features:$path")
-                if (windows && os.contains("linux")) {
-                    sub.tasks.matching { it.name == "compileWindowsCrossObjects" }.configureEach {
-                        mustRunAfter(prepareJdk)
+                val crossWindows = windows && isLinuxHost
+                dependsOn("${sub.path}:" + if (crossWindows) "linkWindowsCrossSharedLibrary" else "assembleRelease")
+                val nativeFile = sub.layout.buildDirectory.file(
+                    when {
+                        crossWindows -> "lib/main/windows-cross/ssoptimizer_$module.dll"
+                        windows -> "lib/main/release/ssoptimizer_$module.dll"
+                        else -> "lib/main/release/libssoptimizer_$module.so"
                     }
-                }
-                dependsOn("${sub.path}:" + if (windows && os.contains("linux")) "linkWindowsCrossSharedLibrary" else "assembleRelease")
-                val nativeFile = sub.layout.buildDirectory.file("lib/main/release/" + if (windows) "ssoptimizer_$module.dll" else "libssoptimizer_$module.so")
+                )
                 from(nativeFile) { into("ssoptimizer/native/$platform") }
             }
             from(provider {
                 nativeModules.values.flatMap { path ->
                     val ext = project(":modules:features:$path").extensions.extraProperties
+                    val key = if (windows) "windowsRuntimeDlls" else "linuxRuntimeSharedLibs"
                     @Suppress("UNCHECKED_CAST")
-                    (if (windows) ext["windowsRuntimeDlls"] as List<File> else (ext["linuxRuntimeSharedLibs"] as Provider<List<File>>).get())
+                    (ext[key] as Provider<List<File>>).get()
                 }.distinct()
             }) { into("ssoptimizer/native/$platform") }
 
             doFirst {
-                require(platform == target) { "构建 $platform 包时请设置 -Pssoptimizer.native.target=$platform" }
+                if (!windows && isWindowsHost) {
+                    throw GradleException("Linux 原生库与 Linux Standalone 运行目录需要在 Linux 主机上构建。")
+                }
                 if (!obf) {
                     for (targetEntry in targets) {
                         val targetAbi = targetEntry["abi"] as String

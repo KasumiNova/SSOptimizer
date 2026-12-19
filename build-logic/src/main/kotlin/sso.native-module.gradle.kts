@@ -2,6 +2,7 @@ import org.gradle.language.cpp.tasks.CppCompile
 import org.gradle.nativeplatform.Linkage
 import org.gradle.nativeplatform.tasks.LinkSharedLibrary
 import sso.SsoNativeExtension
+import sso.WindowsCrossToolchain
 
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -21,16 +22,9 @@ ssoNative.linuxSystemLibs.convention(emptyList())
 val hostOs = System.getProperty("os.name", "").lowercase()
 val isWindowsHost = hostOs.contains("win")
 val isLinuxHost = hostOs.contains("linux")
-val requestedNativeTarget = providers.gradleProperty("ssoptimizer.native.target").orNull?.lowercase()
-val requestedBuildPlatform = providers.gradleProperty("starsector.platform").orNull?.lowercase()
-val targetOs = when {
-    requestedNativeTarget == "windows" || requestedBuildPlatform == "windows" -> "windows"
-    requestedNativeTarget == "linux" || requestedBuildPlatform == "linux" -> "linux"
-    isWindowsHost -> "windows"
-    else -> "linux"
-}
-val buildTargetIsWindows = targetOs == "windows"
-val useWindowsCrossCompileTask = buildTargetIsWindows && !isWindowsHost && isLinuxHost
+val requestedNativeTarget = providers.gradleProperty("ssoptimizer.native.target")
+    .orElse(providers.gradleProperty("starsector.platform"))
+    .orNull?.lowercase()
 
 val javaHome = file(System.getProperty("java.home"))
 val jdkHome = if (javaHome.resolve("include").exists()) {
@@ -39,33 +33,8 @@ val jdkHome = if (javaHome.resolve("include").exists()) {
     javaHome.parentFile ?: javaHome
 }
 val jniIncludeDir = jdkHome.resolve("include")
-val processPath = providers.environmentVariable("PATH").orNull ?: ""
-
-fun envOrProperty(propertyName: String, envName: String): String? {
-    return providers.gradleProperty(propertyName).orNull
-        ?: providers.environmentVariable(envName).orNull
-}
-
-fun pathWithPrependedBin(binDir: String?): String {
-    if (binDir.isNullOrBlank()) {
-        return processPath
-    }
-    return if (processPath.isBlank()) binDir else "$binDir:${processPath}"
-}
-
-fun resolveToolCommand(
-    configuredCommand: String,
-    binDir: String?
-): String {
-    val configuredFile = File(configuredCommand)
-    if (configuredFile.isAbsolute) {
-        return configuredFile.absolutePath
-    }
-    if (binDir.isNullOrBlank()) {
-        return configuredCommand
-    }
-    return File(binDir, configuredCommand).absolutePath
-}
+val hostJniPlatformIncludeDir = jniIncludeDir.resolve(if (isWindowsHost) "win32" else "linux")
+val winToolchain = WindowsCrossToolchain.resolve(project, isWindowsHost, jdkHome)
 
 fun runCommand(
     workingDir: File,
@@ -83,63 +52,11 @@ fun runCommand(
     val output = process.inputStream.bufferedReader().use { it.readText() }
     val exitCode = process.waitFor()
     if (output.isNotBlank()) {
-        println(output)
+        logger.lifecycle(output.trimEnd())
     }
-    check(exitCode == 0) {
-        "命令执行失败($exitCode): ${command.joinToString(" ")}"
+    if (exitCode != 0) {
+        throw GradleException("命令执行失败 (exitCode=$exitCode): ${command.joinToString(" ")}")
     }
-}
-
-fun resolveWindowsPackageRoot(packageName: String): File? {
-    val explicitRoot = envOrProperty(
-        "ssoptimizer.native.windows.${packageName}.root",
-        "SSOPTIMIZER_NATIVE_${packageName.uppercase()}_ROOT"
-    )
-    if (!explicitRoot.isNullOrBlank()) {
-        val root = file(explicitRoot)
-        if (root.isDirectory) {
-            return root
-        }
-    }
-
-    val vcpkgRoot = envOrProperty("ssoptimizer.native.windows.vcpkgRoot", "VCPKG_ROOT")
-    val defaultTriplet = if (isWindowsHost) "x64-windows" else "x64-mingw-static"
-    val triplet = envOrProperty("ssoptimizer.native.windows.triplet", "VCPKG_DEFAULT_TRIPLET") ?: defaultTriplet
-    if (vcpkgRoot.isNullOrBlank()) {
-        return null
-    }
-
-    val installedRoot = file(vcpkgRoot).resolve("installed").resolve(triplet)
-    return installedRoot.takeIf { it.isDirectory }
-}
-
-fun includeDirArgsWindows(root: File?, msvcStyle: Boolean): List<String> {
-    if (root == null) {
-        return emptyList()
-    }
-    val includeDir = root.resolve("include")
-    val prefix = if (msvcStyle) "/I" else "-I"
-    return if (includeDir.isDirectory) listOf("${prefix}${includeDir.absolutePath}") else emptyList()
-}
-
-fun resolveWindowsLibrary(libDirRoot: File?, vararg candidates: String): String? {
-    if (libDirRoot == null) {
-        return null
-    }
-
-    val candidateDirs = listOf(libDirRoot.resolve("lib"), libDirRoot.resolve("debug/lib"))
-    for (dir in candidateDirs) {
-        if (!dir.isDirectory) {
-            continue
-        }
-        for (candidate in candidates) {
-            val file = dir.resolve(candidate)
-            if (file.isFile) {
-                return file.absolutePath
-            }
-        }
-    }
-    return null
 }
 
 fun runPkgConfig(required: Boolean, vararg args: String): List<String> {
@@ -187,116 +104,12 @@ val x11CompilerArgs by lazy { runPkgConfig(ssoNative.x11.get(), "--cflags", "x11
 val x11LinkerArgs by lazy { runPkgConfig(ssoNative.x11.get(), "--libs", "x11") }
 val hasX11 by lazy { x11LinkerArgs.isNotEmpty() }
 
-val windowsLibpngRoot = if (buildTargetIsWindows) resolveWindowsPackageRoot("libpng") else null
-val windowsFreetypeRoot = if (buildTargetIsWindows) resolveWindowsPackageRoot("freetype") else null
-val windowsDependencyRoot = windowsLibpngRoot ?: windowsFreetypeRoot
-val windowsLibpngCompilerArgs = if (buildTargetIsWindows) includeDirArgsWindows(windowsLibpngRoot, isWindowsHost) else emptyList()
-val windowsFreetypeCompilerArgs = if (buildTargetIsWindows) includeDirArgsWindows(windowsFreetypeRoot, isWindowsHost) else emptyList()
-val windowsLibpngLinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(
-        resolveWindowsLibrary(
-            windowsLibpngRoot,
-            "libpng16.lib",
-            "png.lib",
-            "libpng.lib",
-            "libpng16.a",
-            "libpng.a",
-            "libpng16.dll.a",
-            "libpng.dll.a"
-        )
-    )
-} else {
-    emptyList()
-}
-val windowsFreetypeLinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(
-        resolveWindowsLibrary(
-            windowsFreetypeRoot,
-            "freetype.lib",
-            "freetyped.lib",
-            "libfreetype.a",
-            "libfreetype.dll.a"
-        )
-    )
-} else {
-    emptyList()
-}
-val windowsZlibLinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(resolveWindowsLibrary(windowsDependencyRoot, "libzlib.a", "zlib.lib", "zlib1.lib"))
-} else {
-    emptyList()
-}
-val windowsBzip2LinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(resolveWindowsLibrary(windowsDependencyRoot, "libbz2.a", "bz2.lib", "libbz2.lib"))
-} else {
-    emptyList()
-}
-val windowsBrotliLinkerArgs = if (buildTargetIsWindows) {
-    listOfNotNull(
-        resolveWindowsLibrary(windowsDependencyRoot, "libbrotlicommon.a", "brotlicommon.lib"),
-        resolveWindowsLibrary(windowsDependencyRoot, "libbrotlidec.a", "brotlidec.lib")
-    )
-} else {
-    emptyList()
-}
-val hasWindowsLibpng = windowsLibpngLinkerArgs.isNotEmpty() || windowsLibpngCompilerArgs.isNotEmpty()
-val hasWindowsFreetype = windowsFreetypeLinkerArgs.isNotEmpty() || windowsFreetypeCompilerArgs.isNotEmpty()
-
-val windowsToolchainBinDir = envOrProperty("ssoptimizer.native.windows.toolchainBinDir", "SSOPTIMIZER_NATIVE_WINDOWS_TOOLCHAIN_BIN")
-val windowsCrossPath = pathWithPrependedBin(windowsToolchainBinDir)
-val windowsCrossCc = resolveToolCommand(envOrProperty("ssoptimizer.native.windows.cc", "CC") ?: "x86_64-w64-mingw32-gcc", windowsToolchainBinDir)
-val windowsCrossCxx = resolveToolCommand(envOrProperty("ssoptimizer.native.windows.cxx", "CXX") ?: "x86_64-w64-mingw32-g++", windowsToolchainBinDir)
-val windowsCrossRc = resolveToolCommand(envOrProperty("ssoptimizer.native.windows.rc", "RC") ?: "x86_64-w64-mingw32-windres", windowsToolchainBinDir)
-val windowsJniPlatformIncludeOverride = envOrProperty(
-    "ssoptimizer.native.windows.jniPlatformIncludeDir",
-    "SSOPTIMIZER_NATIVE_WINDOWS_JNI_PLATFORM_INCLUDE"
-)
-val jniPlatformIncludeDir = when {
-    buildTargetIsWindows -> windowsJniPlatformIncludeOverride?.let(::file) ?: jniIncludeDir.resolve("win32")
-    else -> jniIncludeDir.resolve("linux")
-}
-
-val windowsCrossOutputFile = layout.buildDirectory.file(
-    providers.provider { "lib/main/release/ssoptimizer_${ssoNative.moduleName.get()}.dll" }
-)
-val windowsCrossObjectDir = layout.buildDirectory.dir("tmp/windows-cross/obj")
 val moduleHeaderDirs = listOf(file("src/main/headers")).filter { it.exists() }
 val generatedHeaderDir = rootProject.layout.projectDirectory.dir("native-headers/generated")
 val nativeHeaderDirs = moduleHeaderDirs + listOf(generatedHeaderDir.asFile)
-val windowsCrossSources = fileTree("src/main/cpp") {
-    include("**/*.cpp")
-}.files.sortedBy { it.absolutePath }
-
-fun resolveWindowsRuntimeDlls(): List<File> {
-    if (!buildTargetIsWindows) return emptyList()
-    val found = mutableSetOf<File>()
-    if (ssoNative.libpng.getOrElse(false)) {
-        windowsLibpngRoot?.let { root ->
-            val binDir = root.resolve("bin")
-            if (binDir.isDirectory) {
-                for (name in listOf("libpng16.dll", "zlib1.dll")) {
-                    val candidate = binDir.resolve(name)
-                    if (candidate.isFile) found.add(candidate)
-                }
-            }
-        }
-    }
-    if (ssoNative.freetype.getOrElse(false)) {
-        windowsFreetypeRoot?.let { root ->
-            val binDir = root.resolve("bin")
-            if (binDir.isDirectory) {
-                for (name in listOf("freetype.dll", "zlib1.dll", "bz2.dll", "brotlidec.dll", "brotlicommon.dll")) {
-                    val candidate = binDir.resolve(name)
-                    if (candidate.isFile) found.add(candidate)
-                }
-            }
-        }
-    }
-    return found.toList()
-}
 
 fun resolveLinuxRuntimeSharedLibs(): List<File> {
-    if (buildTargetIsWindows) return emptyList()
+    if (!isLinuxHost) return emptyList()
     val libDirs = mutableSetOf<File>()
     val allLinkerArgs = mutableListOf<String>()
     if (ssoNative.libpng.getOrElse(false)) allLinkerArgs.addAll(libpngLinkerArgs)
@@ -319,14 +132,20 @@ fun resolveLinuxRuntimeSharedLibs(): List<File> {
     return found.toList()
 }
 
-// ssoNative 在模块脚本中配置，运行时依赖收集必须延后求值。
+// ssoNative 在模块脚本中配置，两套平台的运行时依赖收集均延迟求值并互相隔离。
 afterEvaluate {
-    extra["windowsRuntimeDlls"] = resolveWindowsRuntimeDlls()
+    extra["windowsRuntimeDlls"] = providers.provider {
+        winToolchain.runtimeDlls(
+            ssoNative.libpng.getOrElse(false),
+            ssoNative.freetype.getOrElse(false)
+        )
+    }
     extra["linuxRuntimeSharedLibs"] = providers.provider { resolveLinuxRuntimeSharedLibs() }
 }
 
+// Gradle cpp-library 始终面向当前宿主操作系统；Linux 交叉编译 Windows 由独立任务负责，互不干扰。
 library {
-    targetMachines.set(listOf(if (buildTargetIsWindows) machines.windows.x86_64 else machines.linux.x86_64))
+    targetMachines.set(listOf(if (isWindowsHost) machines.windows.x86_64 else machines.linux.x86_64))
     linkage.set(listOf(Linkage.SHARED))
     baseName.set(providers.provider { "ssoptimizer_${ssoNative.moduleName.get()}" })
 
@@ -338,7 +157,7 @@ tasks.withType<CppCompile>().configureEach {
     val enableLibpng = ssoNative.libpng.get()
     val enableFreetype = ssoNative.freetype.get()
     val enableX11 = ssoNative.x11.get()
-    if (buildTargetIsWindows && isWindowsHost) {
+    if (isWindowsHost) {
         compilerArgs.addAll(
             listOf(
                 "/std:c++20",
@@ -349,45 +168,19 @@ tasks.withType<CppCompile>().configureEach {
                 "/DNOMINMAX",
                 "/D_CRT_SECURE_NO_WARNINGS",
                 "/I${jniIncludeDir.absolutePath}",
-                "/I${jniPlatformIncludeDir.absolutePath}"
+                "/I${winToolchain.jniPlatformIncludeDir.absolutePath}"
             )
         )
         if (enableLibpng) {
-            compilerArgs.addAll(windowsLibpngCompilerArgs)
-            if (hasWindowsLibpng) {
+            compilerArgs.addAll(winToolchain.libpngCompilerArgs)
+            if (winToolchain.hasLibpng) {
                 compilerArgs.add("/DSSOPTIMIZER_HAVE_LIBPNG=1")
             }
         }
         if (enableFreetype) {
-            compilerArgs.addAll(windowsFreetypeCompilerArgs)
-            if (hasWindowsFreetype) {
+            compilerArgs.addAll(winToolchain.freetypeCompilerArgs)
+            if (winToolchain.hasFreetype) {
                 compilerArgs.add("/DSSOPTIMIZER_HAVE_FREETYPE=1")
-            }
-        }
-    } else if (buildTargetIsWindows) {
-        compilerArgs.addAll(
-            listOf(
-                "-std=c++20",
-                "-O3",
-                "-fno-math-errno",
-                "-fno-trapping-math",
-                "-DWIN32_LEAN_AND_MEAN",
-                "-DNOMINMAX",
-                "-D_CRT_SECURE_NO_WARNINGS",
-                "-I${jniIncludeDir.absolutePath}",
-                "-I${jniPlatformIncludeDir.absolutePath}"
-            )
-        )
-        if (enableLibpng) {
-            compilerArgs.addAll(windowsLibpngCompilerArgs)
-            if (hasWindowsLibpng) {
-                compilerArgs.add("-DSSOPTIMIZER_HAVE_LIBPNG=1")
-            }
-        }
-        if (enableFreetype) {
-            compilerArgs.addAll(windowsFreetypeCompilerArgs)
-            if (hasWindowsFreetype) {
-                compilerArgs.add("-DSSOPTIMIZER_HAVE_FREETYPE=1")
             }
         }
     } else {
@@ -399,7 +192,7 @@ tasks.withType<CppCompile>().configureEach {
                 "-fno-trapping-math",
                 "-fPIC",
                 "-I${jniIncludeDir.absolutePath}",
-                "-I${jniPlatformIncludeDir.absolutePath}"
+                "-I${hostJniPlatformIncludeDir.absolutePath}"
             )
         )
         if (enableLibpng) {
@@ -429,14 +222,10 @@ tasks.withType<LinkSharedLibrary>().configureEach {
     val enableX11 = ssoNative.x11.get()
     val windowsSystemLibs = ssoNative.windowsSystemLibs.getOrElse(emptyList())
     val linuxSystemLibs = ssoNative.linuxSystemLibs.getOrElse(emptyList())
-    if (buildTargetIsWindows && isWindowsHost) {
+    if (isWindowsHost) {
         linkerArgs.addAll(windowsSystemLibs.map { "${it}.lib" })
-        if (enableLibpng) linkerArgs.addAll(windowsLibpngLinkerArgs)
-        if (enableFreetype) linkerArgs.addAll(windowsFreetypeLinkerArgs)
-    } else if (buildTargetIsWindows) {
-        linkerArgs.addAll(windowsSystemLibs.map { "-l$it" })
-        if (enableLibpng) linkerArgs.addAll(windowsLibpngLinkerArgs)
-        if (enableFreetype) linkerArgs.addAll(windowsFreetypeLinkerArgs)
+        if (enableLibpng) linkerArgs.addAll(winToolchain.libpngLinkerArgs)
+        if (enableFreetype) linkerArgs.addAll(winToolchain.freetypeLinkerArgs)
     } else {
         linkerArgs.addAll(linuxSystemLibs.map { "-l$it" })
         linkerArgs.addAll(providers.provider { if (enableLibpng) libpngLinkerArgs else emptyList() })
@@ -447,11 +236,22 @@ tasks.withType<LinkSharedLibrary>().configureEach {
     }
 }
 
-if (useWindowsCrossCompileTask) {
+if (isLinuxHost) {
+    val windowsCrossOutputFile = layout.buildDirectory.file(
+        providers.provider { "lib/main/windows-cross/ssoptimizer_${ssoNative.moduleName.get()}.dll" }
+    )
+    val windowsCrossObjectDir = layout.buildDirectory.dir("tmp/windows-cross/obj")
+    val windowsCrossSources = fileTree("src/main/cpp") {
+        include("**/*.cpp")
+    }.files.sortedBy { it.absolutePath }
+
     val compileWindowsCrossObjects = tasks.register("compileWindowsCrossObjects") {
         group = "build"
-        description = "Compile Windows native objects on Linux using a MinGW-compatible cross toolchain"
+        description = "在 Linux 主机上使用 MinGW 交叉工具链编译 Windows 原生目标文件"
         dependsOn(":modules:platform:sso-app:compileJava")
+        if (winToolchain.usesPreparedWindowsJdk) {
+            dependsOn(":prepareStandaloneWindowsJdk")
+        }
 
         val compilerArgs = providers.provider {
             val commonArgs = mutableListOf(
@@ -462,21 +262,21 @@ if (useWindowsCrossCompileTask) {
                 "-DWIN32_LEAN_AND_MEAN",
                 "-DNOMINMAX",
                 "-D_CRT_SECURE_NO_WARNINGS",
-                "-I${jniIncludeDir.absolutePath}",
-                "-I${jniPlatformIncludeDir.absolutePath}"
+                "-I${winToolchain.jniIncludeDir.absolutePath}",
+                "-I${winToolchain.jniPlatformIncludeDir.absolutePath}"
             )
             nativeHeaderDirs.forEach { headerDir ->
                 commonArgs.add("-I${headerDir.absolutePath}")
             }
             if (ssoNative.libpng.get()) {
-                commonArgs.addAll(windowsLibpngCompilerArgs)
-                if (hasWindowsLibpng) {
+                commonArgs.addAll(winToolchain.libpngCompilerArgs)
+                if (winToolchain.hasLibpng) {
                     commonArgs.add("-DSSOPTIMIZER_HAVE_LIBPNG=1")
                 }
             }
             if (ssoNative.freetype.get()) {
-                commonArgs.addAll(windowsFreetypeCompilerArgs)
-                if (hasWindowsFreetype) {
+                commonArgs.addAll(winToolchain.freetypeCompilerArgs)
+                if (winToolchain.hasFreetype) {
                     commonArgs.add("-DSSOPTIMIZER_HAVE_FREETYPE=1")
                 }
             }
@@ -484,44 +284,36 @@ if (useWindowsCrossCompileTask) {
         }
 
         inputs.files(windowsCrossSources)
-        inputs.dir(jniIncludeDir)
-        inputs.dir(jniPlatformIncludeDir)
+        inputs.dir(winToolchain.jniIncludeDir)
+        inputs.dir(winToolchain.jniPlatformIncludeDir)
         nativeHeaderDirs.forEach { inputs.dir(it) }
-        if (ssoNative.libpng.get()) {
-            windowsLibpngRoot?.let { inputs.dir(it.resolve("include")) }
-        }
-        if (ssoNative.freetype.get()) {
-            windowsFreetypeRoot?.let { inputs.dir(it.resolve("include")) }
-        }
+        inputs.files(providers.provider {
+            val dirs = mutableListOf<File>()
+            if (ssoNative.libpng.get()) {
+                winToolchain.libpngRoot?.resolve("include")?.takeIf { it.isDirectory }?.let(dirs::add)
+            }
+            if (ssoNative.freetype.get()) {
+                winToolchain.freetypeRoot?.resolve("include")?.takeIf { it.isDirectory }?.let(dirs::add)
+            }
+            dirs
+        })
         inputs.property("compilerArgs", compilerArgs)
+        inputs.property("cxx", winToolchain.cxx)
         outputs.dir(windowsCrossObjectDir)
 
         doFirst {
-            check(windowsCrossSources.isNotEmpty()) {
-                "未找到任何 native C++ 源文件。"
-            }
-            if (ssoNative.libpng.get()) {
-                check(hasWindowsLibpng) {
-                    "未找到 Windows libpng 依赖，请设置 VCPKG_ROOT 或 -Pssoptimizer.native.windows.libpng.root。"
-                }
-            }
-            if (ssoNative.freetype.get()) {
-                check(hasWindowsFreetype) {
-                    "未找到 Windows freetype 依赖，请设置 VCPKG_ROOT 或 -Pssoptimizer.native.windows.freetype.root。"
-                }
-            }
+            check(windowsCrossSources.isNotEmpty()) { "未找到任何 native C++ 源文件。" }
+            winToolchain.validateForCrossCompile(
+                enableLibpng = ssoNative.libpng.get(),
+                enableFreetype = ssoNative.freetype.get()
+            )
             windowsCrossObjectDir.get().asFile.mkdirs()
         }
 
         doLast {
             val objectDir = windowsCrossObjectDir.get().asFile
             val workingDir = project.projectDir
-            val environment = mapOf(
-                "PATH" to windowsCrossPath,
-                "CC" to windowsCrossCc,
-                "CXX" to windowsCrossCxx,
-                "RC" to windowsCrossRc
-            )
+            val environment = winToolchain.environment()
             val commonArgs = compilerArgs.get()
 
             windowsCrossSources.forEach { source ->
@@ -529,16 +321,37 @@ if (useWindowsCrossCompileTask) {
                 runCommand(
                     workingDir,
                     environment,
-                    listOf(windowsCrossCxx) + commonArgs + listOf("-c", source.absolutePath, "-o", objectFile.absolutePath)
+                    listOf(winToolchain.cxx) + commonArgs + listOf("-c", source.absolutePath, "-o", objectFile.absolutePath)
                 )
             }
         }
     }
 
-    tasks.register("linkWindowsCrossSharedLibrary") {
+    val linkWindowsCrossSharedLibrary = tasks.register("linkWindowsCrossSharedLibrary") {
         group = "build"
-        description = "Link the Windows native shared library on Linux using a MinGW-compatible cross toolchain"
+        description = "在 Linux 主机上使用 MinGW 交叉工具链链接 Windows 动态库"
         dependsOn(compileWindowsCrossObjects)
+
+        val linkedLibraries = providers.provider {
+            val enableLibpng = ssoNative.libpng.get()
+            val enableFreetype = ssoNative.freetype.get()
+            val libs = LinkedHashSet<String>()
+            // 静态链接按依赖顺序排列：freetype -> libpng -> bzip2/brotli -> zlib。
+            if (enableFreetype) {
+                libs.addAll(winToolchain.freetypeLinkerArgs)
+            }
+            if (enableLibpng || (enableFreetype && winToolchain.freetypeNeedsLibpng)) {
+                libs.addAll(winToolchain.libpngLinkerArgs)
+            }
+            if (enableFreetype) {
+                libs.addAll(winToolchain.bzip2LinkerArgs)
+                libs.addAll(winToolchain.brotliLinkerArgs)
+            }
+            if (enableLibpng || enableFreetype) {
+                libs.addAll(winToolchain.zlibLinkerArgs)
+            }
+            libs.toList()
+        }
 
         val linkerArgs = providers.provider {
             val outputFile = windowsCrossOutputFile.get().asFile
@@ -554,61 +367,40 @@ if (useWindowsCrossCompileTask) {
             )
             argsList.addAll(objectFiles)
             argsList.addAll(ssoNative.windowsSystemLibs.getOrElse(emptyList()).map { "-l$it" })
-            if (ssoNative.libpng.get()) {
-                argsList.addAll(windowsLibpngLinkerArgs)
-                argsList.addAll(windowsZlibLinkerArgs)
-            }
-            if (ssoNative.freetype.get()) {
-                argsList.addAll(windowsFreetypeLinkerArgs)
-                argsList.addAll(windowsBzip2LinkerArgs)
-                argsList.addAll(windowsBrotliLinkerArgs)
-            }
+            argsList.addAll(linkedLibraries.get())
             argsList
-        }
-        val linkedLibraryFiles = providers.provider {
-            val files = mutableListOf<File>()
-            if (ssoNative.libpng.get()) {
-                files.addAll((windowsLibpngLinkerArgs + windowsZlibLinkerArgs).map { File(it) })
-            }
-            if (ssoNative.freetype.get()) {
-                files.addAll((windowsFreetypeLinkerArgs + windowsBzip2LinkerArgs + windowsBrotliLinkerArgs).map { File(it) })
-            }
-            files
         }
 
         inputs.dir(windowsCrossObjectDir)
-        inputs.files(linkedLibraryFiles)
+        inputs.files(linkedLibraries.map { list -> list.map(::File) })
         inputs.property("windowsSystemLibs", ssoNative.windowsSystemLibs)
         inputs.property("linkerArgs", linkerArgs)
+        inputs.property("cxx", winToolchain.cxx)
         outputs.file(windowsCrossOutputFile)
 
         doFirst {
-            val outputFile = windowsCrossOutputFile.get().asFile
-            outputFile.parentFile.mkdirs()
+            winToolchain.validateForCrossCompile(
+                enableLibpng = ssoNative.libpng.get(),
+                enableFreetype = ssoNative.freetype.get()
+            )
+            windowsCrossOutputFile.get().asFile.parentFile.mkdirs()
         }
 
         doLast {
-            val workingDir = project.projectDir
-            val environment = mapOf(
-                "PATH" to windowsCrossPath,
-                "CC" to windowsCrossCc,
-                "CXX" to windowsCrossCxx,
-                "RC" to windowsCrossRc
+            runCommand(
+                project.projectDir,
+                winToolchain.environment(),
+                listOf(winToolchain.cxx) + linkerArgs.get()
             )
-
-            runCommand(workingDir, environment, listOf(windowsCrossCxx) + linkerArgs.get())
         }
     }
 
-    tasks.named("assemble") {
-        dependsOn("linkWindowsCrossSharedLibrary")
-    }
-
-    tasks.matching { it.name == "assembleRelease" }.configureEach {
-        dependsOn("linkWindowsCrossSharedLibrary")
-    }
-
-    tasks.named("build") {
-        dependsOn("linkWindowsCrossSharedLibrary")
+    if (requestedNativeTarget == "windows") {
+        tasks.named("assemble") {
+            dependsOn(linkWindowsCrossSharedLibrary)
+        }
+        tasks.named("build") {
+            dependsOn(linkWindowsCrossSharedLibrary)
+        }
     }
 }

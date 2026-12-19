@@ -161,20 +161,22 @@ build/standalone/linux/obf/launch-ssoptimizer.sh --game '/path/to/Starsector'
 ./gradlew verifySubsetReobf -Pssoptimizer.mapping=/path/to/mappings-named.tiny
 
 # 暂存 Linux obf / dev 运行目录
-./gradlew stageStandaloneLinuxObf -Pssoptimizer.native.target=linux -Pstandalone.gameAbi=windows-rc8
-./gradlew stageStandaloneLinuxDev -Pssoptimizer.native.target=linux -Pssoptimizer.mapping=/path/to/mappings-named.tiny
+./gradlew stageStandaloneLinuxObf
+./gradlew stageStandaloneLinuxDev
 
 # 构建 Windows x64 发行压缩包（产物输出到 build/distributions/）
-./gradlew packageStandaloneWindowsObf packageStandaloneWindowsObfWithJdk \
-  -Pssoptimizer.native.target=windows -Pstarsector.platform=windows
+# Linux 主机自动使用 MinGW 交叉编译 Windows 原生库并复用准备好的 Windows JDK 头文件，
+# 工具链与 vcpkg 路径可通过 local.properties 配置（也支持自动探测 ~/.local/opt/llvm-mingw* 与 ~/.local/opt/vcpkg）
+./gradlew packageStandaloneWindowsObf packageStandaloneWindowsObfWithJdk
 
-# Linux 主机交叉编译 Windows 原生库并打包示例
-./gradlew packageStandaloneWindows packageStandaloneWindowsWithJdk \
-  -Pssoptimizer.mapping=/path/to/mappings-named.tiny \
-  -Pssoptimizer.native.target=windows -Pstarsector.platform=windows \
-  -Pssoptimizer.native.windows.toolchainBinDir=/path/to/llvm-mingw/bin \
-  -Pssoptimizer.native.windows.vcpkgRoot=/path/to/vcpkg \
-  -Pssoptimizer.native.windows.jniPlatformIncludeDir=/path/to/win32-jni-include
+# 一次命令同时构建全套 Windows x64 发行包与 Linux 暂存目录
+./gradlew packageStandaloneWindows packageStandaloneWindowsWithJdk stageStandaloneLinux
+
+# 如需显式指定交叉编译路径（也可直接写入根目录 local.properties）：
+# ssoptimizer.native.windows.toolchainBinDir=/path/to/llvm-mingw/bin
+# ssoptimizer.native.windows.vcpkgRoot=/path/to/vcpkg
+# ssoptimizer.native.windows.triplet=x64-mingw-static
+# ssoptimizer.native.windows.jniPlatformIncludeDir=/path/to/win32-jni-include（可选，默认复用 Windows JDK）
 ```
 
 ## 设计与参考文档

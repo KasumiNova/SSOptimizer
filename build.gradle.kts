@@ -54,6 +54,14 @@ tasks.register("doctor") {
         println("Java Runtime  : ${System.getProperty("java.runtime.version")}")
         println("Java Home     : ${System.getProperty("java.home")}")
         println("OS            : ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
+        val hostOs = System.getProperty("os.name", "").lowercase()
+        val jdkRoot = file(System.getProperty("java.home")).let { home ->
+            if (home.resolve("include").exists()) home else home.parentFile ?: home
+        }
+        val winCross = sso.WindowsCrossToolchain.resolve(project, hostOs.contains("win"), jdkRoot)
+        for (line in winCross.diagnosticLines()) {
+            println(line)
+        }
     }
 }
 
