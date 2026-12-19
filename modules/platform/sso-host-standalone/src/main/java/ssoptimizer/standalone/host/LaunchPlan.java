@@ -26,6 +26,7 @@ final class LaunchPlan {
             "com.google.gson.", "it.unimi.dsi.fastutil.", "org.jctools.", "com.github.luben.zstd.", "one.profiler.",
             "ssoptimizer.standalone.host.", UTIL_PACKAGE, FlavorHost.SYSTEM_PACKAGE);
 
+    final String profile;
     final List<Path> game;
     final List<Path> gameSources;
     final List<Path> libraries;
@@ -43,6 +44,7 @@ final class LaunchPlan {
 
     LaunchPlan(Properties p) throws IOException {
         var order = new LinkedHashSet<Path>();
+        profile = p.getProperty("profile", "unknown");
         game = paths(p, "game");
         plugins = strings(p, "plugin");
         libraries = paths(p, "library");

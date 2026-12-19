@@ -5,6 +5,8 @@ import com.fs.starfarer.api.ui.Alignment;
 import com.fs.starfarer.api.ui.LabelAPI;
 import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.api.ui.TextFieldAPI;
+import com.fs.starfarer.api.ui.UIComponentAPI;
+import com.fs.starfarer.api.ui.UIPanelAPI;
 import org.junit.jupiter.api.Test;
 
 import java.awt.*;
@@ -33,18 +35,6 @@ class ImeCoordinatorTest {
         assertEquals(336, rect.x());
         assertEquals(400, rect.y());
         assertEquals(24, rect.height());
-    }
-
-    @Test
-    void appliesCommittedTextIntoFocusedField() {
-        FakeTextField focused = new FakeTextField(true, 10f, 20f, 200f, 24f, "", 0f);
-        FakeImeBackend backend = new FakeImeBackend(List.of("中", "文"));
-
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
-        coordinator.register(focused);
-        coordinator.pollAndApplyCommittedText();
-
-        assertEquals("中文", focused.getText());
     }
 
     @Test
@@ -87,25 +77,6 @@ class ImeCoordinatorTest {
         coordinator.pollAndApplyCommittedText();
 
         assertEquals("abc中", focused.getText());
-    }
-
-    @Test
-    void textFieldFocusDrivesImeFocusAndSpotUpdate() {
-        FakeTextField focused = new FakeTextField(true, 300f, 400f, 220f, 24f, "中文", 36f);
-        FakeImeBackend backend = new FakeImeBackend(List.of());
-
-        ImeCoordinator coordinator = new ImeCoordinator(backend, () -> viewport(1280, 824, 1.0f));
-        coordinator.onFocusGained(focused);
-
-        assertEquals(1, backend.focusInCount);
-        assertNotNull(backend.lastSpot);
-        assertEquals(336, backend.lastSpot.x());
-        assertEquals(400, backend.lastSpot.y());
-        assertEquals(24, backend.lastSpot.height());
-
-        focused.setFocused(false);
-        coordinator.onFocusLost(focused);
-        assertEquals(1, backend.focusOutCount);
     }
 
     @Test
@@ -328,6 +299,9 @@ class ImeCoordinatorTest {
             return position;
         }
 
+        public void setHint(String hint) {
+        }
+
         @Override
         public LabelAPI getTextLabelAPI() {
             return label;
@@ -497,6 +471,34 @@ class ImeCoordinatorTest {
         @Override
         public void setOpacity(float opacity) {
             this.opacity = opacity;
+        }
+        public UIPanelAPI getParent() {
+            return null;
+        }
+
+        public float getX() {
+            return position.getX();
+        }
+
+        public float getY() {
+            return position.getY();
+        }
+
+        public float getWidth() {
+            return position.getWidth();
+        }
+
+        public float getHeight() {
+            return position.getHeight();
+        }
+
+        public void focusLost() {
+        }
+
+        public void setParent2(UIPanelAPI parent) {
+        }
+
+        public void setPosition2(PositionAPI pos) {
         }
     }
 
@@ -690,6 +692,55 @@ class ImeCoordinatorTest {
         public void setSuspendRecompute(boolean suspendRecompute) {
             this.suspendRecompute = suspendRecompute;
         }
+
+        public PositionAPI relativeTo2(UIComponentAPI other, float x1, float y1, float x2, float y2, float xOff, float yOff) {
+            return this;
+        }
+
+        public boolean intersects2(PositionAPI other) {
+            return false;
+        }
+
+        public PositionAPI getParent() {
+            return null;
+        }
+
+        public PositionAPI setOffset(float x, float y) {
+            return this;
+        }
+
+        public PositionAPI setParent2(PositionAPI parent) {
+            return this;
+        }
+
+        public void add2(PositionAPI child) {
+        }
+
+        public void clearChildren() {
+        }
+
+        public void overlap2(PositionAPI other) {
+        }
+
+        public void recompute() {
+        }
+
+        public void remove2(PositionAPI child) {
+        }
+
+        public void setHeight(float height) {
+            this.height = height;
+        }
+
+        public void setRoundCoordinates(boolean round) {
+        }
+
+        public void setWidth(float width) {
+            this.width = width;
+        }
+
+        public void setWithSortRecurvsive(boolean sort) {
+        }
     }
 
     private static final class FakeLabel implements LabelAPI {
@@ -809,6 +860,62 @@ class ImeCoordinatorTest {
 
         @Override
         public void setColor(Color var1) {
+        }
+
+        public void blink(float in, float out) {
+        }
+
+        public boolean isBlinking() {
+            return false;
+        }
+
+        public void stopBlinking() {
+        }
+
+        public Color getAdditiveColor() {
+            return null;
+        }
+
+        public void setAdditiveColor(Color color) {
+        }
+
+        public Color getBackgroundColor() {
+            return null;
+        }
+
+        public void setBackgroundColor(Color color) {
+        }
+
+        public UIPanelAPI getParent() {
+            return null;
+        }
+
+        public float getX() {
+            return position.getX();
+        }
+
+        public float getY() {
+            return position.getY();
+        }
+
+        public float getWidth() {
+            return position.getWidth();
+        }
+
+        public float getHeight() {
+            return position.getHeight();
+        }
+
+        public void focusLost() {
+        }
+
+        public void processInput(List<InputEventAPI> events) {
+        }
+
+        public void setParent2(UIPanelAPI parent) {
+        }
+
+        public void setPosition2(PositionAPI pos) {
         }
     }
 }

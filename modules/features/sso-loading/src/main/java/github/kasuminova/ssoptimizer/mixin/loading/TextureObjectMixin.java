@@ -11,11 +11,11 @@ import org.spongepowered.asm.mixin.Unique;
 @Mixin(targets = GameClassNames.TEXTURE_OBJECT_DOTTED)
 public abstract class TextureObjectMixin implements TextureFastState {
 
-    @Shadow(remap = false, aliases = "bindTarget")
-    private int ssoptimizer$bindTarget;
+    @Shadow(remap = false)
+    private int bindTarget;
 
-    @Shadow(remap = false, aliases = "textureId")
-    private int ssoptimizer$textureId;
+    @Shadow(remap = false)
+    private int textureId;
 
     @Unique
     private transient volatile long ssoptimizer$fastReadyContextGen = Long.MIN_VALUE;
@@ -45,18 +45,18 @@ public abstract class TextureObjectMixin implements TextureFastState {
 
     @Overwrite(remap = false)
     public void bind() {
-        LazyTextureManager.bindTexture((com.fs.graphics.TextureObject) (Object) this, ssoptimizer$bindTarget);
+        LazyTextureManager.bindTexture((com.fs.graphics.TextureObject) (Object) this, bindTarget);
     }
 
     @Overwrite(remap = false)
     public int getTextureId() {
-        final int id = ssoptimizer$textureId;
+        final int id = textureId;
         if (id > 0
                 && ssoptimizer$fastReadyContextGen == LazyTextureManager.fastReadyContextGeneration()
                 && LazyTextureManager.canUseGetTextureIdFastPath()) {
             return id;
         }
         return LazyTextureManager.getTextureId(
-                (com.fs.graphics.TextureObject) (Object) this, ssoptimizer$bindTarget, id);
+                (com.fs.graphics.TextureObject) (Object) this, bindTarget, id);
     }
 }

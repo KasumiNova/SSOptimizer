@@ -71,7 +71,7 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
                     "请通过以下任一方式提供映射文件：\n" +
                     "  1. -Pssoptimizer.mapping=<路径> 或环境变量 SSOPTIMIZER_MAPPING\n" +
                     "  2. -Pssoptimizer.privateMappingDir=<目录> / SSOPTIMIZER_PRIVATE_MAPPING_DIR / local.properties\n" +
-                    "  3. 公开仓库内置子集 mappings/windows-rc8-subset.tiny.gz"
+                    "  3. 公开仓库内置子集 mappings/<gameAbi>-subset.tiny.gz"
             )
         }
 

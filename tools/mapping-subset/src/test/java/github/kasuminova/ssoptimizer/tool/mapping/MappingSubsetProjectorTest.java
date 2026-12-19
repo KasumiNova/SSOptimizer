@@ -223,6 +223,58 @@ class MappingSubsetProjectorTest {
         assertTrue(errBuf.toString(StandardCharsets.UTF_8).contains("pkg/B.class"));
     }
 
+    @Test
+    void retainsChainedMemberRenamesToPreventReverseCollision() throws IOException {
+        final String fullTiny = """
+                tiny\t2\t0\tobf\tnamed
+                c\ta/Btn\tcom/fs/ui/ButtonLogic
+                \tm\t()Z\tcontainsMouse\tisMouseOver
+                \tm\t()Z\tisMouseOver\tisMouseInside
+                """;
+        final Path fullPath = tempDir.resolve("chain-full.tiny");
+        Files.writeString(fullPath, fullTiny, StandardCharsets.UTF_8);
+
+        final Path namedJar = tempDir.resolve("chain-named.jar");
+        writeJar(namedJar, Map.of(
+                "com/fs/ui/ButtonLogic.class", buildClass(
+                        "com/fs/ui/ButtonLogic",
+                        "java/lang/Object",
+                        new String[0],
+                        null,
+                        List.of(),
+                        List.of(
+                                new MethodDef(Opcodes.ACC_PUBLIC, "isMouseOver", "()Z"),
+                                new MethodDef(Opcodes.ACC_PUBLIC, "isMouseInside", "()Z")
+                        ))
+        ), 1700000000000L);
+
+        final ClassWriter caller = new ClassWriter(0);
+        caller.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "github/kasuminova/ssoptimizer/test/BtnCaller",
+                null, "java/lang/Object", null);
+        final MethodVisitor mv = caller.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                "check", "(Lcom/fs/ui/ButtonLogic;)Z", null, null);
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "com/fs/ui/ButtonLogic", "isMouseInside", "()Z", false);
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitMaxs(1, 1);
+        mv.visitEnd();
+        caller.visitEnd();
+
+        final Path scanJar = tempDir.resolve("chain-scan.jar");
+        writeJar(scanJar, Map.of("github/kasuminova/ssoptimizer/test/BtnCaller.class", caller.toByteArray()), 1700000000000L);
+
+        final Path outPath = tempDir.resolve("chain-subset.tiny.gz");
+        MappingSubsetProjector.projectToFile(fullPath, outPath, List.of(scanJar), List.of(namedJar),
+                MappingSubsetProjector.ProjectionMode.MINIMAL);
+
+        final MemoryMappingTree subset = MappingSubsetProjector.readTinyTree(outPath);
+        final MappingTree.ClassMapping btn = subset.getClass("a/Btn");
+        assertNotNull(btn);
+        assertNotNull(btn.getMethod("isMouseOver", "()Z"), "直接引用的 isMouseInside 必须保留");
+        assertNotNull(btn.getMethod("containsMouse", "()Z"), "串联改名 containsMouse -> isMouseOver 必须一并保留，防止反向重混淆冲突");
+    }
+
     private static MappingTree.ClassMapping findNamedClass(final MemoryMappingTree tree, final String named) {
         final int namedIdx = tree.getNamespaceId("named");
         for (MappingTree.ClassMapping cls : tree.getClasses()) {

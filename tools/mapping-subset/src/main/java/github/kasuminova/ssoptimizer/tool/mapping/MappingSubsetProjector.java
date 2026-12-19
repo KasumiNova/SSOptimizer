@@ -325,6 +325,14 @@ public final class MappingSubsetProjector {
                 final Set<MemberSignature> classMethods =
                         retainedMethods.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
 
+                final Set<MemberSignature> retainedFieldSrcSigs = new HashSet<>();
+                for (MappingTree.FieldMapping f : cls.getFields()) {
+                    final String fn = resolvedName(f, fullIndex.namedIndex);
+                    final String fd = fullIndex.toNamedDescriptor(f.getSrcDesc());
+                    if (classFields.contains(new MemberSignature(fn, fd))) {
+                        retainedFieldSrcSigs.add(new MemberSignature(f.getSrcName(), fd));
+                    }
+                }
                 for (MappingTree.FieldMapping field : cls.getFields()) {
                     final String fieldName = resolvedName(field, fullIndex.namedIndex);
                     final String fieldDesc = fullIndex.toNamedDescriptor(field.getSrcDesc());
@@ -334,9 +342,11 @@ public final class MappingSubsetProjector {
                     }
                     final boolean keep = mode == ProjectionMode.CLOSURE_MEMBERS
                             || scanRefs.fieldNames.contains(fieldName)
+                            || retainedFieldSrcSigs.contains(sig)
                             || isInvalidJvmName(field.getSrcName(), false);
                     if (keep) {
                         classFields.add(sig);
+                        retainedFieldSrcSigs.add(new MemberSignature(field.getSrcName(), fieldDesc));
                         changed = true;
                         changed |= addMappedClassesFromDescriptor(fieldDesc, fullIndex, closedClasses);
                         if (gameInfo != null) {
@@ -349,6 +359,14 @@ public final class MappingSubsetProjector {
                     }
                 }
 
+                final Set<MemberSignature> retainedMethodSrcSigs = new HashSet<>();
+                for (MappingTree.MethodMapping m : cls.getMethods()) {
+                    final String mn = resolvedName(m, fullIndex.namedIndex);
+                    final String md = fullIndex.toNamedDescriptor(m.getSrcDesc());
+                    if (classMethods.contains(new MemberSignature(mn, md))) {
+                        retainedMethodSrcSigs.add(new MemberSignature(m.getSrcName(), md));
+                    }
+                }
                 for (MappingTree.MethodMapping method : cls.getMethods()) {
                     final String methodName = resolvedName(method, fullIndex.namedIndex);
                     final String methodDesc = fullIndex.toNamedDescriptor(method.getSrcDesc());
@@ -358,10 +376,12 @@ public final class MappingSubsetProjector {
                     }
                     final boolean keep = mode == ProjectionMode.CLOSURE_MEMBERS
                             || scanRefs.methodNames.contains(methodName)
+                            || retainedMethodSrcSigs.contains(sig)
                             || isInvalidJvmName(method.getSrcName(), true)
                             || (seedHierarchyClasses.contains(className) && isInterfaceOrAbstractMethod(gameInfo, methodName, methodDesc));
                     if (keep) {
                         classMethods.add(sig);
+                        retainedMethodSrcSigs.add(new MemberSignature(method.getSrcName(), methodDesc));
                         changed = true;
                         changed |= addMappedClassesFromDescriptor(methodDesc, fullIndex, closedClasses);
                         changed |= addMethodExtrasToClosure(gameInfo, methodName, methodDesc, fullIndex, closedClasses);

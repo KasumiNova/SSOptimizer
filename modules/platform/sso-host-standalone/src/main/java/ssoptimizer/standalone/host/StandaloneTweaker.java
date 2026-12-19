@@ -41,6 +41,7 @@ public final class StandaloneTweaker implements ITweaker {
         var system = (RfbSystemClassLoader) ClassLoader.getSystemClassLoader();
         try {
             LaunchPlan plan = LaunchPlan.read();
+            System.setProperty("ssoptimizer.standalone.profile", plan.profile);
             optimizerEnabled = plan.payload != null;
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
             loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);

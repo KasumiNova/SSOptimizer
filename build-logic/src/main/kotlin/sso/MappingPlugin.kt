@@ -21,16 +21,21 @@ import java.util.zip.GZIPInputStream
 class MappingPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val ext = project.extensions.create("ssoMapping", MappingExtension::class.java)
-        val abi = project.providers.gradleProperty("standalone.gameAbi").getOrElse("windows-rc8")
+        val abi = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("standalone.gameAbi", "ssoptimizer.gameAbi"),
+            envVariables = listOf("SSOPTIMIZER_GAME_ABI"),
+            localProperties = listOf("standalone.gameAbi", "ssoptimizer.gameAbi")
+        ) ?: DEFAULT_GAME_ABI
         require(abi.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) { "无效的游戏 ABI：$abi" }
         ext.gameAbi.convention(abi)
-        ext.subsetFile.convention(project.layout.projectDirectory.file("mappings/windows-rc8-subset.tiny.gz"))
+        ext.subsetFile.convention(project.layout.projectDirectory.file(ext.gameAbi.map { "mappings/$it-subset.tiny.gz" }))
         ext.allowSubsetDev.convention(
             project.providers.gradleProperty("ssoptimizer.allowSubsetDev").map { it.equals("true", ignoreCase = true) }.orElse(false)
         )
 
         ext.resolvedProvider = project.providers.provider {
-            resolveMapping(project, ext.subsetFile.get().asFile)
+            resolveMapping(project, ext.gameAbi.get(), ext.subsetFile.get().asFile)
         }
 
         // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
@@ -43,7 +48,7 @@ class MappingPlugin : Plugin<Project> {
         registerSubsetTasks(project, ext)
     }
 
-    private fun resolveMapping(project: Project, subsetFile: File): ResolvedMapping {
+    private fun resolveMapping(project: Project, abi: String, subsetFile: File): ResolvedMapping {
         val explicit = LocalProperties.resolve(
             project = project,
             gradleProperties = listOf("ssoptimizer.mapping", "standalone.mapping"),
@@ -59,6 +64,7 @@ class MappingPlugin : Plugin<Project> {
             )
         }
 
+        val candidates = privateCandidates(abi)
         val configuredPrivateDir = LocalProperties.resolve(
             project = project,
             gradleProperties = listOf("ssoptimizer.privateMappingDir"),
@@ -67,9 +73,9 @@ class MappingPlugin : Plugin<Project> {
         )
         if (configuredPrivateDir != null) {
             val dir = LocalProperties.resolvePath(project.rootDir, configuredPrivateDir)
-            val found = findMappingInDir(dir)
+            val found = findMappingInDir(dir, candidates)
                 ?: throw GradleException(
-                    "已配置私有映射目录 ${dir.absolutePath}，但未找到候选映射文件（已检查：${PRIVATE_CANDIDATES.joinToString(", ")}）。"
+                    "已配置私有映射目录 ${dir.absolutePath}，但未找到适用于 ABI=$abi 的候选映射文件（已检查：${candidates.joinToString(", ")}）。"
                 )
             return ResolvedMapping(
                 file = found,
@@ -80,7 +86,7 @@ class MappingPlugin : Plugin<Project> {
 
         val autoPrivateDir = File(project.rootDir, "../SSOptimizer-Mappings").normalize()
         if (autoPrivateDir.isDirectory) {
-            val found = findMappingInDir(autoPrivateDir)
+            val found = findMappingInDir(autoPrivateDir, candidates)
             if (found != null) {
                 return ResolvedMapping(
                     file = found,
@@ -97,11 +103,11 @@ class MappingPlugin : Plugin<Project> {
         )
     }
 
-    private fun findMappingInDir(dir: File): File? {
+    private fun findMappingInDir(dir: File, candidates: List<String>): File? {
         if (!dir.isDirectory) {
             return null
         }
-        for (relative in PRIVATE_CANDIDATES) {
+        for (relative in candidates) {
             val candidate = File(dir, relative)
             if (candidate.isFile) {
                 return candidate
@@ -322,12 +328,21 @@ class MappingPlugin : Plugin<Project> {
     }
 
     companion object {
-        private val PRIVATE_CANDIDATES = listOf(
-            "mappings-named.tiny",
-            "mappings/mappings-named.tiny",
-            "mappings/windows-rc8.tiny",
-            "mappings/windows-rc8.tiny.gz"
-        )
+        private const val DEFAULT_GAME_ABI = "windows-0985-rc10"
+
+        private fun privateCandidates(abi: String): List<String> {
+            val result = mutableListOf(
+                "mappings/$abi.tiny.gz",
+                "mappings/$abi.tiny",
+                "$abi.tiny.gz",
+                "$abi.tiny"
+            )
+            if (abi == "windows-rc8") {
+                result.add("mappings-named.tiny")
+                result.add("mappings/mappings-named.tiny")
+            }
+            return result
+        }
 
         /**
          * 若映射文件为 gzip 压缩格式则解压到目标临时文件，否则直接返回原文件。
