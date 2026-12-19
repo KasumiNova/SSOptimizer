@@ -11,6 +11,8 @@ import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.bridge.draw.WeaponAtlasTextureUpload;
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.GlDriverProfile;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
@@ -98,6 +100,9 @@ public final class ShipWeaponAtlas {
         }
 
         final int pageSize = resolvePageSize();
+        if (pageSize <= 0) {
+            return;
+        }
         final Set<String> excludedPaths = collectSettingsGraphicsPaths();
         final Map<String, String> pathAffinity = collectSpecSpritePaths(excludedPaths);
         if (pathAffinity.isEmpty()) {
@@ -159,6 +164,9 @@ public final class ShipWeaponAtlas {
             usedAsyncPrepare = true;
         } else {
             final int pageSize = resolvePageSize();
+            if (pageSize <= 0) {
+                return;
+            }
             final Set<String> excludedPaths = collectSettingsGraphicsPaths();
             final Map<String, String> pathAffinity = collectSpecSpritePaths(excludedPaths);
             final DecodeCounters counters = new DecodeCounters();
@@ -242,6 +250,22 @@ public final class ShipWeaponAtlas {
                 }
             }
             regions = Collections.unmodifiableMap(readyRegions);
+        } catch (WeaponAtlasTextureUpload.WeaponAtlasUploadException failure) {
+            basePrepared.cancelRemaining();
+            if (deltaPrepared != null) {
+                deltaPrepared.cancelRemaining();
+            }
+            try {
+                textureUpload.delete(textureIds);
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != failure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+            }
+            LOGGER.error("[SSOptimizer] Ship/weapon texture atlas upload failed (pageSize=" + pageSize
+                    + ", uploadedPages=" + uploadedCount + "/" + totalPages
+                    + "), disabling atlas and keeping individual textures", failure);
+            return;
         } catch (RuntimeException | Error failure) {
             basePrepared.cancelRemaining();
             if (deltaPrepared != null) {
@@ -260,7 +284,7 @@ public final class ShipWeaponAtlas {
         final double totalArea = (double) totalPages * pageSize * pageSize;
         final long buildElapsedMs = (System.nanoTime() - buildStartNanos) / 1_000_000L;
         final long prepareElapsedMs = basePrepared.prepareElapsedNanos() / 1_000_000L;
-        LOGGER.debug(String.format(
+        LOGGER.info(String.format(
                 "[SSOptimizer] Ship/weapon texture atlas built: %d regions in %d page(s) of %d², %d skipped (oversize),"
                         + " fill=%.1f%% (cell), content=%.1f%%, async=%s, prepare=%d ms, build=%d ms",
                 regionCount, totalPages, pageSize, skippedOversize,
@@ -289,12 +313,39 @@ public final class ShipWeaponAtlas {
 
     private static int resolvePageSize() {
         final int maxTextureSize = GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
-        final int pageSize = Math.min(DESIRED_ATLAS_SIZE, maxTextureSize);
+        final GlDriverProfile driverProfile = resolveDriverProfile();
+        final int driverCap = driverProfile.maxSafeAtlasTextureSize();
+        final int pageSize = resolveEffectivePageSize(maxTextureSize, driverCap);
+        if (pageSize <= 0) {
+            LOGGER.error("[SSOptimizer] Ship/weapon texture atlas disabled: invalid GL_MAX_TEXTURE_SIZE="
+                    + maxTextureSize);
+            return 0;
+        }
         if (pageSize < DESIRED_ATLAS_SIZE) {
-            LOGGER.warn("[SSOptimizer] Ship/weapon texture atlas: GL_MAX_TEXTURE_SIZE=" + maxTextureSize
-                    + ", page size limited to " + pageSize);
+            LOGGER.info("[SSOptimizer] Ship/weapon texture atlas page size limited to " + pageSize
+                    + " (GL_MAX_TEXTURE_SIZE=" + maxTextureSize
+                    + ", driverCap=" + (driverCap == Integer.MAX_VALUE ? "none" : driverCap) + ")");
         }
         return pageSize;
+    }
+
+    private static GlDriverProfile resolveDriverProfile() {
+        final GlDriverProfile cached = BridgeSupport.driverProfile();
+        if (cached != GlDriverProfile.UNKNOWN) {
+            return cached;
+        }
+        return GlDriverProfile.detect(
+                System.getProperty("os.name", ""),
+                GL11.glGetString(GL11.GL_VENDOR),
+                GL11.glGetString(GL11.GL_RENDERER),
+                GL11.glGetString(GL11.GL_VERSION));
+    }
+
+    static int resolveEffectivePageSize(final int maxTextureSize, final int driverSafeLimit) {
+        if (maxTextureSize <= 0 || driverSafeLimit <= 0) {
+            return 0;
+        }
+        return Math.min(DESIRED_ATLAS_SIZE, Math.min(maxTextureSize, driverSafeLimit));
     }
 
     private static Map<String, String> collectSpecSpritePaths(final Set<String> excludedPaths) {

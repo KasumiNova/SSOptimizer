@@ -584,6 +584,21 @@ class SimulatedGlStateTest {
     }
 
     @Test
+    void directTextureUploadRecordsLevel0WithoutChangingCurrentBinding() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 7);
+        state.onDirectTextureUploaded(42, GL11.GL_RGBA, 4096, 4096);
+
+        assertEquals(7, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertTrue(state.isTexture(42));
+
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 42);
+        assertEquals(4096, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
+        assertEquals(4096, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT));
+        assertEquals(GL11.GL_RGBA, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT));
+    }
+
+    @Test
     void capsCacheAdoptAndContextRecreation() {
         final SimulatedGlState state = new SimulatedGlState();
         assertTrue(SimulatedGlState.isCapConstant(GL11.GL_MAX_TEXTURE_SIZE));

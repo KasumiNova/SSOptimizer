@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.bridge.state;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,21 @@ class GlDriverProfileTest {
         assertTrue(irisXe.isWindowsIntel());
         assertTrue(irisXe.requireSharedContextLock());
         assertTrue(irisXe.avoidClientVertexArrays());
+        assertTrue(irisXe.avoidInstancedSpriteShader());
+        assertTrue(irisXe.avoidPersistentBufferMapping());
+        assertEquals(GlDriverProfile.WINDOWS_INTEL_MAX_ATLAS_SIZE, irisXe.maxSafeAtlasTextureSize());
+
+        final GlDriverProfile hd530 = GlDriverProfile.detect(
+                "Windows 10",
+                "Intel",
+                "Intel(R) HD Graphics 530",
+                "4.6.0 - Build 31.0.101.2125");
+        assertTrue(hd530.isWindowsIntel());
+        assertTrue(hd530.requireSharedContextLock());
+        assertTrue(hd530.avoidClientVertexArrays());
+        assertTrue(hd530.avoidInstancedSpriteShader());
+        assertTrue(hd530.avoidPersistentBufferMapping());
+        assertEquals(GlDriverProfile.WINDOWS_INTEL_MAX_ATLAS_SIZE, hd530.maxSafeAtlasTextureSize());
 
         final GlDriverProfile arc = GlDriverProfile.detect(
                 "Windows 11",
@@ -26,6 +42,9 @@ class GlDriverProfileTest {
         assertTrue(arc.isWindowsIntel());
         assertTrue(arc.requireSharedContextLock());
         assertTrue(arc.avoidClientVertexArrays());
+        assertTrue(arc.avoidInstancedSpriteShader());
+        assertTrue(arc.avoidPersistentBufferMapping());
+        assertEquals(GlDriverProfile.WINDOWS_INTEL_MAX_ATLAS_SIZE, arc.maxSafeAtlasTextureSize());
 
         final GlDriverProfile uhdFallbackVendor = GlDriverProfile.detect(
                 "Windows 10",
@@ -47,6 +66,9 @@ class GlDriverProfileTest {
         assertFalse(nvidia.isWindowsIntel());
         assertFalse(nvidia.requireSharedContextLock());
         assertFalse(nvidia.avoidClientVertexArrays());
+        assertFalse(nvidia.avoidInstancedSpriteShader());
+        assertFalse(nvidia.avoidPersistentBufferMapping());
+        assertEquals(Integer.MAX_VALUE, nvidia.maxSafeAtlasTextureSize());
 
         final GlDriverProfile amd = GlDriverProfile.detect(
                 "Windows 11",
@@ -56,6 +78,9 @@ class GlDriverProfileTest {
         assertFalse(amd.isWindowsIntel());
         assertFalse(amd.requireSharedContextLock());
         assertFalse(amd.avoidClientVertexArrays());
+        assertFalse(amd.avoidInstancedSpriteShader());
+        assertFalse(amd.avoidPersistentBufferMapping());
+        assertEquals(Integer.MAX_VALUE, amd.maxSafeAtlasTextureSize());
 
         final GlDriverProfile linuxMesa = GlDriverProfile.detect(
                 "Linux",
@@ -65,6 +90,9 @@ class GlDriverProfileTest {
         assertFalse(linuxMesa.isWindowsIntel());
         assertFalse(linuxMesa.requireSharedContextLock());
         assertFalse(linuxMesa.avoidClientVertexArrays());
+        assertFalse(linuxMesa.avoidInstancedSpriteShader());
+        assertFalse(linuxMesa.avoidPersistentBufferMapping());
+        assertEquals(Integer.MAX_VALUE, linuxMesa.maxSafeAtlasTextureSize());
     }
 
     @Test

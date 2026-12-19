@@ -6,6 +6,7 @@ import java.util.Locale;
  * 渲染线程当前 OpenGL 驱动特征档案，用于识别需要帧尾同步呈递保护的平台驱动。
  */
 public final class GlDriverProfile {
+    public static final int WINDOWS_INTEL_MAX_ATLAS_SIZE = 4096;
     public static final GlDriverProfile UNKNOWN = new GlDriverProfile("", "", "", "", false);
 
     private final String osName;
@@ -97,6 +98,33 @@ public final class GlDriverProfile {
      */
     public boolean avoidClientVertexArrays() {
         return windowsIntel;
+    }
+
+    /**
+     * Windows Intel OpenGL ICD（尤其是 Gen9 Skylake 等驱动的 ig9icd64.dll）对
+     * glDrawArraysInstancedBaseInstance、无逐顶点属性的纯实例 VAO（依赖 gl_VertexID）
+     * 以及兼容上下文下的多采样器 switch 存在缺陷，会导致合批后的武器等 Sprite 丢失、错位或变黑/变白；
+     * 返回 true 时 Sprite 渲染统一走 VBO + 静态 Quad EBO 路径。
+     */
+    public boolean avoidInstancedSpriteShader() {
+        return windowsIntel;
+    }
+
+    /**
+     * Windows Intel OpenGL ICD 对 GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT 持久映射缓冲
+     * 存在一致性与显存损坏风险；返回 true 时回退到 glBufferData(NULL) orphaning + glBufferSubData。
+     */
+    public boolean avoidPersistentBufferMapping() {
+        return windowsIntel;
+    }
+
+    /**
+     * 限制单张图集纹理的安全边长上限。
+     * Windows Intel 核显共享内存环境下 8192² 含 mipmap 单页高达 ~341 MiB，易触发分配失败、
+     * mipmap 不完整或长时间驱动停顿，限制为 4096²（~85 MiB）可显著提高稳定性。
+     */
+    public int maxSafeAtlasTextureSize() {
+        return windowsIntel ? WINDOWS_INTEL_MAX_ATLAS_SIZE : Integer.MAX_VALUE;
     }
 
     public String summary() {

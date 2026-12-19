@@ -255,6 +255,19 @@ public final class SimulatedGlState {
     }
 
     /**
+     * 记录不改变当前绑定槽位的直接纹理上传（例如内部上传后已恢复原 GL_TEXTURE_BINDING_2D 的图集页），
+     * 同步登记纹理句柄与 level 0 参数。
+     */
+    public void onDirectTextureUploaded(final int texture, final int internalFormat,
+                                        final int width, final int height) {
+        if (texture <= 0) {
+            return;
+        }
+        addTextureName(texture);
+        texLevel0Params.put(texture, new int[]{width, height, internalFormat});
+    }
+
+    /**
      * glGetTexLevelParameteri 仿真：仅 TEXTURE_2D + level 0 + 已簿记纹理 +
      * WIDTH/HEIGHT/INTERNAL_FORMAT/BORDER（border 恒 0）；其余返回 null 回退阻塞。
      */

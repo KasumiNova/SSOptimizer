@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.sprite;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.GlDriverProfile;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
 import github.kasuminova.ssoptimizer.bridge.memory.RingBufferAllocator;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
@@ -909,8 +910,10 @@ public final class ModernSpriteBackend {
         gl32Sync = caps.OpenGL32;
         arbSync = caps.GL_ARB_sync;
 
+        final GlDriverProfile driverProfile = BridgeSupport.driverProfile();
         vboAvailable = gl15Vbo || arbVbo;
-        final boolean persistentSupported = (gl44BufferStorage || arbBufferStorage)
+        final boolean persistentSupported = !driverProfile.avoidPersistentBufferMapping()
+                && (gl44BufferStorage || arbBufferStorage)
                 && (gl32Sync || arbSync)
                 && (gl30MapRange || arbMapRange);
 
@@ -931,6 +934,7 @@ public final class ModernSpriteBackend {
         maxTextureSlots = Math.min(SpriteBatchPlanner.MAX_TEXTURE_SLOTS, Math.max(1, maxUnits));
 
         if (instancedConfigured
+                && !driverProfile.avoidInstancedSpriteShader()
                 && vboAvailable
                 && caps.OpenGL33
                 && vaoSupported
@@ -945,7 +949,7 @@ public final class ModernSpriteBackend {
                 MAX_INSTANCED_BATCH,
                 MAX_VBO_QUADS);
 
-        LOGGER.debug("[SSOptimizer] Sprite 现代渲染管线已初始化：instanced=" + instancedAvailable
+        LOGGER.info("[SSOptimizer] Sprite 现代渲染管线已初始化：instanced=" + instancedAvailable
                 + " (slots=" + maxTextureSlots + ", baseInstance=" + (gl42BaseInstance || arbBaseInstance)
                 + ", persistent=" + persistentInstanceActive + ")"
                 + ", vbo=" + vboAvailable + " (persistent=" + persistentVboActive + ")");

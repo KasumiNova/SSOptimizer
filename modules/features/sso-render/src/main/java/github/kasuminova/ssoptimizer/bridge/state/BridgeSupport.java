@@ -1015,7 +1015,8 @@ public final class BridgeSupport {
         applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock() : null);
         if (detected.isWindowsIntel()) {
             LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
-                    + ")：已启用 Windows Intel 核显/独显兼容保护（共享上下文互斥 + 非 Sprite 图元直出）");
+                    + ")：已启用 Windows Intel 核显/独显兼容保护（共享上下文互斥 + 非 Sprite 图元直出"
+                    + " + Sprite VBO/非持久缓冲 + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
         } else {
             LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary() + ")");
         }
