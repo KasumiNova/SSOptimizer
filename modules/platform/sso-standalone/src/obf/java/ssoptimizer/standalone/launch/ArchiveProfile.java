@@ -2,6 +2,7 @@ package ssoptimizer.standalone.launch;
 
 import ssoptimizer.standalone.mods.ModCatalog;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,8 +13,12 @@ final class ArchiveProfile {
 
     private ArchiveProfile() {}
 
-    static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, List<ModCatalog.Archive> mods,
-                                  List<Path> libraries) {
+    static TargetBundle resolveTarget(Path home, GameInstall game) throws IOException {
+        return TargetResolver.resolveObf(home, game.profile());
+    }
+
+    static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
+                                  List<ModCatalog.Archive> mods, List<Path> libraries) {
         var originals = new LinkedHashMap<Path, Path>();
         for (Path jar : game.gameJars()) originals.put(jar, jar);
         for (var mod : mods) originals.put(mod.path(), mod.path());

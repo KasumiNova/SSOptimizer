@@ -29,17 +29,23 @@ public final class LaunchFiles {
 
     private static Path writePlan(GameInstall game, Path home, Path work, boolean enableOptimizer,
                                   ModCatalog.Selection selection, String fileName) throws IOException {
-        Path payload = home.resolve("payload.jar");
+        TargetBundle target = ArchiveProfile.resolveTarget(home, game);
+        if (enableOptimizer && !Files.isRegularFile(target.payload())) {
+            throw new IOException("缺少优化载荷归档：" + target.payload() + "；请重新部署 SSOptimizer 或传入 --no-sso");
+        }
         List<Path> libs = game.libraries(home);
         Path cache = Files.createDirectories(work.resolve("cache"));
-        Map<Path, Path> archives = ArchiveProfile.mounts(home, cache, game, selection.archives(), libs);
+        Map<Path, Path> archives = ArchiveProfile.mounts(home, cache, game, target, selection.archives(), libs);
 
         Properties plan = new Properties();
         plan.setProperty("profile", game.profile());
         plan.setProperty("namespace", ArchiveProfile.NAMESPACE);
         plan.setProperty("cache.dir", cache.resolve("dev").toString());
-        if (enableOptimizer && Files.isRegularFile(payload)) {
-            plan.setProperty("payload", payload.toString());
+        if (target.mapping() != null) {
+            plan.setProperty("mapping", target.mapping().toString());
+        }
+        if (enableOptimizer) {
+            plan.setProperty("payload", target.payload().toString());
         }
 
         List<Path> preparedGame = new ArrayList<>();

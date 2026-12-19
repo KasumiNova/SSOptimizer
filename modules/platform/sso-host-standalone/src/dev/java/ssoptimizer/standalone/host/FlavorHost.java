@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -30,8 +31,10 @@ final class FlavorHost {
         List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
         ArchiveClassPath.mount(loader, initialArchives, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
-        Path home = Path.of(System.getProperty("ssoptimizer.standalone.home"));
-        ReflectionNames.initialize(home.resolve("mappings/game-full.tiny.gz"), plan.game, loader, plan.origins);
+        if (plan.mapping == null) {
+            throw new IOException("启动清单缺少 mapping 路径，无法初始化 dev 模式反射映射");
+        }
+        ReflectionNames.initialize(plan.mapping, plan.game, loader, plan.origins);
     }
 
     static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
@@ -58,7 +61,10 @@ final class FlavorHost {
                         .forEach(hierarchy::add);
             }
         }
-        Path mounted = ArchivePreparation.prepareSingleMod(cacheDir, home.resolve("mappings/game-full.tiny.gz"),
+        if (plan.mapping == null) {
+            throw new IOException("启动清单缺少 mapping 路径，无法动态重映射模组：" + source);
+        }
+        Path mounted = ArchivePreparation.prepareSingleMod(cacheDir, plan.mapping,
                 plan.gameSources, source, plan.modSources, hierarchy);
         plan.registerDynamicMod(source, mounted);
         NamedLoaderUrls.register(source.toRealPath(), mounted.toRealPath());
@@ -70,7 +76,9 @@ final class FlavorHost {
     }
 
     private static boolean isLwjglLibraryJar(Path path) {
-        String name = path.getFileName().toString();
-        return name.endsWith(".jar") && (name.startsWith("lwjgl") || name.startsWith("lwjgly"));
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.endsWith(".jar")
+                && (name.startsWith("lwjgl") || name.startsWith("lwjgly"))
+                && !name.contains("-natives-");
     }
 }

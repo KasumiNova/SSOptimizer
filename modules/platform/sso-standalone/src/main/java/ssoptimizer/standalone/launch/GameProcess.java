@@ -60,9 +60,25 @@ final class GameProcess {
                               LaunchHandoff handoff, String stage, String argFileName,
                               List<String> gameArguments, GameProcessLog log) throws Exception {
         Path agent = home.resolve("agent.jar");
+        TargetBundle target = ArchiveProfile.resolveTarget(home, game);
         var settings = JvmSettings.read(game, work);
         var platform = PlatformFiles.inspect(game, home);
-        var cp = new ArrayList<>(GameInstall.jars(home.resolve("lib")));
+        var cp = new ArrayList<Path>();
+        for (Path jar : GameInstall.jars(home.resolve("lib"))) {
+            String jarName = jar.getFileName().toString();
+            if (target.host() != null && jarName.startsWith("sso-host-standalone")) {
+                System.getLogger(GameProcess.class.getName()).log(
+                        System.Logger.Level.WARNING,
+                        "检测到旧版残留宿主归档并已跳过（建议删除）：{0}",
+                        jar
+                );
+                continue;
+            }
+            cp.add(jar);
+        }
+        if (target.host() != null) {
+            cp.add(target.host());
+        }
         cp.add(agent);
 
         Path java = Path.of(System.getProperty("java.home"), "bin", platform.id().equals("windows") ? "java.exe" : "java");

@@ -36,6 +36,7 @@ final class LaunchPlan {
     final List<Path> modSources;
     final Set<Path> modRoots;
     final Path payload;
+    final Path mapping;
     final Path cacheDir;
     final Map<Path, Path> origins;
     final List<String> plugins;
@@ -68,6 +69,7 @@ final class LaunchPlan {
         gameSources = List.copyOf(gameOriginList);
 
         payload = p.containsKey("payload") ? path(p, "payload") : null;
+        mapping = p.containsKey("mapping") ? path(p, "mapping") : null;
         if (payload != null) {
             replacements.put(payload, payload);
             order.add(payload);

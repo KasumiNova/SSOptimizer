@@ -3,21 +3,14 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Jar
 import java.io.File
+import java.util.function.Function
 
 @Suppress("UNCHECKED_CAST")
-val abi = (extra["ssoMapping.gameAbi"] as Provider<String>).get()
+val targets = extra["ssoTargets"] as List<Map<String, Any>>
 @Suppress("UNCHECKED_CAST")
-val mappingProvider = extra["ssoMapping.mappingFile"] as Provider<File>
-@Suppress("UNCHECKED_CAST")
-val prepareNamedTask = extra["ssoGameWorkspace.prepareTask"] as TaskProvider<*>
+val detectCoreJarVersion = extra["ssoGameWorkspace.detectCoreJarVersion"] as Function<File, String>
 val prepareLwjglyTask = extra["ssoGameWorkspace.prepareLwjglyTask"] as TaskProvider<*>
-val obfCoreJars = extra["ssoGameWorkspace.obfCoreJars"] as FileCollection
-val namedCoreJars = extra["ssoGameWorkspace.namedCoreJars"] as FileCollection
-val gameLibraryJars = extra["ssoGameWorkspace.gameLibraryJars"] as FileCollection
-val xstreamLibraryFiles = extra["ssoGameWorkspace.xstreamLibraryFiles"] as FileCollection
 val lwjglyCompileJar = extra["ssoGameWorkspace.lwjglyCompileJar"] as FileCollection
-
-val output = layout.buildDirectory.dir("reobf/$abi")
 
 val toolClasspath = configurations.create("releaseReobfTool") {
     isCanBeConsumed = false
@@ -36,52 +29,90 @@ val host = project(":modules:platform:sso-host-standalone")
 val util = project(":modules:common:sso-util")
 val utilJar = provider { util.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 
-val jobs = listOf(Triple("Payload", app, "standalonePayload"), Triple("Host", host, "obfJar")).map { (kind, component, jarTask) ->
-    val input = provider { component.tasks.named<Jar>(jarTask).get().archiveFile.get().asFile }
-    val dest = output.map { it.file("${kind.lowercase()}.jar").asFile }
-    val libraries = provider {
-        val hostLibraries = configurations.getByName("standaloneObfSystemLibraries").files
-            .filterNot { file ->
-                val lower = file.name.lowercase()
-                lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
-            } + configurations.getByName("standaloneObfGameLibraries").files
-        (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get())
-            .distinct()
-            .sortedBy { it.name }
-    }
-    tasks.register<JavaExec>("reobf$kind") {
-        group = "distribution"
-        dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar")
-        classpath(toolClasspath)
-        mainClass.set("github.kasuminova.ssoptimizer.reobf.ReobfMain")
-        maxHeapSize = "3g"
-        inputs.files(mappingProvider, input, namedCoreJars, obfCoreJars, libraries)
-        outputs.file(dest)
-        doFirst {
-            val mappingFile = mappingProvider.get()
-            if (!mappingFile.isFile) {
-                throw GradleException("映射文件不存在：${mappingFile.absolutePath}")
+val allJobs = mutableListOf<TaskProvider<JavaExec>>()
+
+for (target in targets) {
+    val targetAbi = target["abi"] as String
+    val targetVersion = target["version"] as String
+    val shortId = target["shortId"] as String
+    val isPrimary = target["isPrimary"] as Boolean
+    @Suppress("UNCHECKED_CAST")
+    val mappingProvider = target["mappingFile"] as Provider<File>
+    @Suppress("UNCHECKED_CAST")
+    val prepareNamedTask = target["prepareTask"] as TaskProvider<*>
+    val obfCoreJars = target["obfCoreJars"] as FileCollection
+    val namedCoreJars = target["namedCoreJars"] as FileCollection
+    val gameLibraryJars = target["gameLibraryJars"] as FileCollection
+    val xstreamLibraryFiles = target["xstreamLibraryFiles"] as FileCollection
+
+    val output = layout.buildDirectory.dir("reobf/$targetAbi")
+    val suffix = if (isPrimary) "" else "_$shortId"
+
+    val targetJobs = listOf(Triple("Payload", app, "standalonePayload"), Triple("Host", host, "obfJar")).map { (kind, component, jarTask) ->
+        val input = provider { component.tasks.named<Jar>(jarTask).get().archiveFile.get().asFile }
+        val dest = output.map { it.file("${kind.lowercase()}.jar").asFile }
+        val libraries = provider {
+            val hostLibraries = configurations.getByName("standaloneObfSystemLibraries").files
+                .filterNot { file ->
+                    val lower = file.name.lowercase()
+                    lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
+                } + configurations.getByName("standaloneObfGameLibraries").files
+            (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get())
+                .distinct()
+                .sortedBy { it.name }
+        }
+        tasks.register<JavaExec>("reobf$kind$suffix") {
+            group = "distribution"
+            description = "将 $kind 重混淆为 Starsector $targetVersion ($targetAbi)"
+            dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar")
+            classpath(toolClasspath)
+            mainClass.set("github.kasuminova.ssoptimizer.reobf.ReobfMain")
+            maxHeapSize = "3g"
+            inputs.files(mappingProvider, input, namedCoreJars, obfCoreJars, libraries)
+            outputs.file(dest)
+            doFirst {
+                val mappingFile = mappingProvider.get()
+                if (!mappingFile.isFile) {
+                    throw GradleException("目标 $targetVersion ($targetAbi) 的映射文件不存在：${mappingFile.absolutePath}")
+                }
+                val namedFiles = namedCoreJars.files.sortedBy { it.name }
+                val gameFiles = obfCoreJars.files.sortedBy { it.name }
+                if (gameFiles.size < 4) {
+                    val hint = if (isPrimary) {
+                        "-Pstarsector.gameDir / -Pssoptimizer.obfGameDir 或 local.properties"
+                    } else {
+                        "-Pstarsector.gameDir.$shortId / -Pssoptimizer.obfGameDir.$shortId 或 local.properties"
+                    }
+                    throw GradleException(
+                        "目标 $targetVersion ($targetAbi) 未找到完整的 4 个原版游戏核心 JAR，请通过 $hint 配置（或通过 -Pstandalone.targets 限定打包目标）。"
+                    )
+                }
+                val starfarerJar = gameFiles.firstOrNull { it.name == "starfarer_obf.jar" }
+                if (starfarerJar != null) {
+                    val actualVersion = detectCoreJarVersion.apply(starfarerJar)
+                    if (actualVersion != targetVersion) {
+                        throw GradleException(
+                            "目标 $targetVersion ($targetAbi) 的核心 JAR 版本不匹配：期望 $targetVersion，实际在 ${starfarerJar.absolutePath} 检测到 $actualVersion。"
+                        )
+                    }
+                }
+                val arguments = mutableListOf(
+                    "--mapping", mappingFile.absolutePath,
+                    "--input", input.get().absolutePath,
+                    "--output", dest.get().absolutePath
+                )
+                for (path in namedFiles) arguments.addAll(listOf("--named", path.absolutePath))
+                for (path in gameFiles) arguments.addAll(listOf("--game", path.absolutePath))
+                for (path in libraries.get()) arguments.addAll(listOf("--classpath", path.absolutePath))
+                args(arguments)
             }
-            val namedFiles = namedCoreJars.files.sortedBy { it.name }
-            val gameFiles = obfCoreJars.files.sortedBy { it.name }
-            if (gameFiles.size < 4) {
-                throw GradleException("未找到完整的 4 个原版游戏核心 JAR，请通过 -Pstarsector.gameDir / -Pssoptimizer.obfGameDir 或 local.properties 配置。")
-            }
-            val arguments = mutableListOf(
-                "--mapping", mappingFile.absolutePath,
-                "--input", input.get().absolutePath,
-                "--output", dest.get().absolutePath
-            )
-            for (path in namedFiles) arguments.addAll(listOf("--named", path.absolutePath))
-            for (path in gameFiles) arguments.addAll(listOf("--game", path.absolutePath))
-            for (path in libraries.get()) arguments.addAll(listOf("--classpath", path.absolutePath))
-            args(arguments)
         }
     }
+    allJobs.addAll(targetJobs)
 }
 
 tasks.register("reobfRelease") {
     group = "distribution"
-    description = "生成与原版游戏 ABI 匹配的 obf 归档"
-    dependsOn(jobs)
+    description = "生成与全部选定游戏版本 ABI 匹配的 obf 归档"
+    dependsOn(allJobs)
 }

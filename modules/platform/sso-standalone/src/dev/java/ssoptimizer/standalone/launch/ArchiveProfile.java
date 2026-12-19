@@ -16,8 +16,12 @@ final class ArchiveProfile {
 
     private ArchiveProfile() {}
 
-    static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, List<ModCatalog.Archive> mods,
-                                  List<Path> libraries) throws IOException {
+    static TargetBundle resolveTarget(Path home, GameInstall game) throws IOException {
+        return TargetResolver.resolveDev(home, game.profile());
+    }
+
+    static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
+                                  List<ModCatalog.Archive> mods, List<Path> libraries) throws IOException {
         var hierarchy = new ArrayList<>(libraries);
         for (Path jar : GameInstall.jars(home.resolve("lib"))) {
             String name = jar.getFileName().toString().toLowerCase(Locale.ROOT);
@@ -28,7 +32,7 @@ final class ArchiveProfile {
         var named = new HashSet<Path>();
         for (var mod : mods) if (mod.named()) named.add(mod.path());
         var inputs = mods.stream().map(ModCatalog.Archive::path).toList();
-        return ArchivePreparation.prepare(cache.resolve("dev"), home.resolve("mappings/game-full.tiny.gz"),
+        return ArchivePreparation.prepare(cache.resolve("dev"), target.mapping(),
                 game.gameJars(), inputs, hierarchy, named);
     }
 }

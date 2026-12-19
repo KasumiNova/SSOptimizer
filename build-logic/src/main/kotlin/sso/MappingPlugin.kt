@@ -35,7 +35,10 @@ class MappingPlugin : Plugin<Project> {
         )
 
         ext.resolvedProvider = project.providers.provider {
-            resolveMapping(project, ext.gameAbi.get(), ext.subsetFile.get().asFile)
+            val currentAbi = ext.gameAbi.get()
+            val target = GameTargets.find(currentAbi)
+                ?: GameTarget(abi = currentAbi, version = currentAbi, shortId = currentAbi.replace("-", ""))
+            resolveMappingForTarget(project, target, currentAbi, ext.subsetFile.get().asFile)
         }
 
         // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
@@ -46,82 +49,6 @@ class MappingPlugin : Plugin<Project> {
         project.extensions.extraProperties["ssoMapping.allowSubsetDev"] = ext.allowSubsetDev
 
         registerSubsetTasks(project, ext)
-    }
-
-    private fun resolveMapping(project: Project, abi: String, subsetFile: File): ResolvedMapping {
-        val explicit = LocalProperties.resolve(
-            project = project,
-            gradleProperties = listOf("ssoptimizer.mapping", "standalone.mapping"),
-            envVariables = listOf("SSOPTIMIZER_MAPPING"),
-            localProperties = listOf("ssoptimizer.mapping", "standalone.mapping")
-        )
-        if (explicit != null) {
-            val file = LocalProperties.resolvePath(project.rootDir, explicit)
-            return ResolvedMapping(
-                file = file,
-                isSubset = sameCanonicalPath(file, subsetFile),
-                sourceDescription = "显式指定 (${file.absolutePath})"
-            )
-        }
-
-        val candidates = privateCandidates(abi)
-        val configuredPrivateDir = LocalProperties.resolve(
-            project = project,
-            gradleProperties = listOf("ssoptimizer.privateMappingDir"),
-            envVariables = listOf("SSOPTIMIZER_PRIVATE_MAPPING_DIR"),
-            localProperties = listOf("ssoptimizer.privateMappingDir")
-        )
-        if (configuredPrivateDir != null) {
-            val dir = LocalProperties.resolvePath(project.rootDir, configuredPrivateDir)
-            val found = findMappingInDir(dir, candidates)
-                ?: throw GradleException(
-                    "已配置私有映射目录 ${dir.absolutePath}，但未找到适用于 ABI=$abi 的候选映射文件（已检查：${candidates.joinToString(", ")}）。"
-                )
-            return ResolvedMapping(
-                file = found,
-                isSubset = false,
-                sourceDescription = "私有映射仓库 (${found.absolutePath})"
-            )
-        }
-
-        val autoPrivateDir = File(project.rootDir, "../SSOptimizer-Mappings").normalize()
-        if (autoPrivateDir.isDirectory) {
-            val found = findMappingInDir(autoPrivateDir, candidates)
-            if (found != null) {
-                return ResolvedMapping(
-                    file = found,
-                    isSubset = false,
-                    sourceDescription = "自动探测私有映射仓库 (${found.absolutePath})"
-                )
-            }
-        }
-
-        return ResolvedMapping(
-            file = subsetFile,
-            isSubset = true,
-            sourceDescription = "公开仓库内置最小子集 (${subsetFile.absolutePath})"
-        )
-    }
-
-    private fun findMappingInDir(dir: File, candidates: List<String>): File? {
-        if (!dir.isDirectory) {
-            return null
-        }
-        for (relative in candidates) {
-            val candidate = File(dir, relative)
-            if (candidate.isFile) {
-                return candidate
-            }
-        }
-        return null
-    }
-
-    private fun sameCanonicalPath(left: File, right: File): Boolean {
-        return try {
-            left.canonicalFile == right.canonicalFile
-        } catch (_: Exception) {
-            left.absoluteFile.normalize() == right.absoluteFile.normalize()
-        }
     }
 
     private fun registerSubsetTasks(project: Project, ext: MappingExtension) {
@@ -329,6 +256,133 @@ class MappingPlugin : Plugin<Project> {
 
     companion object {
         private const val DEFAULT_GAME_ABI = "windows-0985-rc10"
+
+        internal fun resolveMappingForTarget(
+            project: Project,
+            target: GameTarget,
+            primaryAbi: String,
+            subsetFile: File = project.layout.projectDirectory.file("mappings/${target.abi}-subset.tiny.gz").asFile
+        ): ResolvedMapping {
+            val abi = target.abi
+            val shortUpper = target.shortId.uppercase()
+            val abiEnvSuffix = abi.uppercase().replace('-', '_')
+            val targetExplicit = LocalProperties.resolve(
+                project = project,
+                gradleProperties = listOf(
+                    "ssoptimizer.mapping.$abi",
+                    "ssoptimizer.mapping.${target.shortId}",
+                    "standalone.mapping.$abi",
+                    "standalone.mapping.${target.shortId}"
+                ),
+                envVariables = listOf(
+                    "SSOPTIMIZER_MAPPING_$abiEnvSuffix",
+                    "SSOPTIMIZER_MAPPING_$shortUpper"
+                ),
+                localProperties = listOf(
+                    "ssoptimizer.mapping.$abi",
+                    "ssoptimizer.mapping.${target.shortId}",
+                    "standalone.mapping.$abi",
+                    "standalone.mapping.${target.shortId}"
+                )
+            )
+            if (targetExplicit != null) {
+                val file = LocalProperties.resolvePath(project.rootDir, targetExplicit)
+                return ResolvedMapping(
+                    file = file,
+                    isSubset = sameCanonicalPath(project, file, subsetFile),
+                    sourceDescription = "显式指定 (${file.absolutePath})"
+                )
+            }
+
+            if (abi == primaryAbi) {
+                val explicit = LocalProperties.resolve(
+                    project = project,
+                    gradleProperties = listOf("ssoptimizer.mapping", "standalone.mapping"),
+                    envVariables = listOf("SSOPTIMIZER_MAPPING"),
+                    localProperties = listOf("ssoptimizer.mapping", "standalone.mapping")
+                )
+                if (explicit != null) {
+                    val file = LocalProperties.resolvePath(project.rootDir, explicit)
+                    return ResolvedMapping(
+                        file = file,
+                        isSubset = sameCanonicalPath(project, file, subsetFile),
+                        sourceDescription = "显式指定 (${file.absolutePath})"
+                    )
+                }
+            }
+
+            val candidates = privateCandidates(abi)
+            val configuredPrivateDir = LocalProperties.resolve(
+                project = project,
+                gradleProperties = listOf("ssoptimizer.privateMappingDir"),
+                envVariables = listOf("SSOPTIMIZER_PRIVATE_MAPPING_DIR"),
+                localProperties = listOf("ssoptimizer.privateMappingDir")
+            )
+            if (configuredPrivateDir != null) {
+                val dir = LocalProperties.resolvePath(project.rootDir, configuredPrivateDir)
+                val found = findMappingInDir(dir, candidates)
+                    ?: throw GradleException(
+                        "已配置私有映射目录 ${dir.absolutePath}，但未找到适用于 ABI=$abi 的候选映射文件（已检查：${candidates.joinToString(", ")}）。"
+                    )
+                return ResolvedMapping(
+                    file = found,
+                    isSubset = false,
+                    sourceDescription = "私有映射仓库 (${found.absolutePath})"
+                )
+            }
+
+            val autoPrivateDir = File(project.rootDir, "../SSOptimizer-Mappings").normalize()
+            if (autoPrivateDir.isDirectory) {
+                val found = findMappingInDir(autoPrivateDir, candidates)
+                if (found != null) {
+                    return ResolvedMapping(
+                        file = found,
+                        isSubset = false,
+                        sourceDescription = "自动探测私有映射仓库 (${found.absolutePath})"
+                    )
+                }
+            }
+
+            val localDevDir = File(project.rootDir, ".dev/mappings").normalize()
+            if (localDevDir.isDirectory) {
+                val found = findMappingInDir(localDevDir, candidates)
+                if (found != null) {
+                    return ResolvedMapping(
+                        file = found,
+                        isSubset = false,
+                        sourceDescription = "本地 .dev 映射 (${found.absolutePath})"
+                    )
+                }
+            }
+
+            return ResolvedMapping(
+                file = subsetFile,
+                isSubset = true,
+                sourceDescription = "公开仓库内置最小子集 (${subsetFile.absolutePath})"
+            )
+        }
+
+        private fun findMappingInDir(dir: File, candidates: List<String>): File? {
+            if (!dir.isDirectory) {
+                return null
+            }
+            for (relative in candidates) {
+                val candidate = File(dir, relative)
+                if (candidate.isFile) {
+                    return candidate
+                }
+            }
+            return null
+        }
+
+        private fun sameCanonicalPath(project: Project, left: File, right: File): Boolean {
+            return try {
+                left.canonicalFile == right.canonicalFile
+            } catch (e: java.io.IOException) {
+                project.logger.warn("无法解析映射文件规范路径，改用绝对路径比较（{} vs {}）：{}", left, right, e.message)
+                left.absoluteFile.normalize() == right.absoluteFile.normalize()
+            }
+        }
 
         private fun privateCandidates(abi: String): List<String> {
             val result = mutableListOf(

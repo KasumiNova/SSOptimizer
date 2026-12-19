@@ -20,11 +20,7 @@ val nativeModules = mapOf(
 
 val flavors = listOf("obf", "dev")
 @Suppress("UNCHECKED_CAST")
-val abi = (extra["ssoMapping.gameAbi"] as Provider<String>).get()
-@Suppress("UNCHECKED_CAST")
-val mappingProvider = extra["ssoMapping.mappingFile"] as Provider<File>
-@Suppress("UNCHECKED_CAST")
-val isSubsetMappingProvider = extra["ssoMapping.isSubset"] as Provider<Boolean>
+val targets = extra["ssoTargets"] as List<Map<String, Any>>
 @Suppress("UNCHECKED_CAST")
 val allowSubsetDevProvider = extra["ssoMapping.allowSubsetDev"] as Provider<Boolean>
 
@@ -83,26 +79,48 @@ fun Task.releaseTool(vararg args: String) {
     if (status != 0) throw GradleException("发行工具 ${args.first()} 退出：$status\n$diagnostic")
 }
 
-fun ensureDevMappingAllowed() {
-    val mappingFile = mappingProvider.get()
+fun ensureTargetDevMappingAllowed(targetVersion: String, targetAbi: String, shortId: String, mappingFile: File, isSubset: Boolean) {
     if (!mappingFile.isFile) {
-        throw GradleException("映射文件不存在：${mappingFile.absolutePath}")
+        throw GradleException("目标 $targetVersion ($targetAbi) 的映射文件不存在：${mappingFile.absolutePath}")
     }
-    if (isSubsetMappingProvider.get() && !allowSubsetDevProvider.get()) {
+    if (isSubset && !allowSubsetDevProvider.get()) {
         throw GradleException(
-            "构建 Standalone dev 运行目录需要全量映射，当前仅解析到公开最小子集 (${mappingFile.name})。\n" +
-                "请通过 -Pssoptimizer.mapping / -Pssoptimizer.privateMappingDir 或 local.properties 配置全量映射；\n" +
+            "构建 Standalone dev 运行目录需要目标 $targetVersion ($targetAbi) 的全量映射，当前仅解析到公开最小子集 (${mappingFile.name})。\n" +
+                "请将全量映射放到 .dev/mappings/$targetAbi.tiny.gz，或通过 -Pssoptimizer.mapping.$shortId / -Pssoptimizer.privateMappingDir / local.properties 配置；\n" +
                 "若确需使用公开子集进行本地调试，请显式传入 -Pssoptimizer.allowSubsetDev=true。"
         )
     }
 }
 
-val mapOut = base.map { it.file("prepared/mappings/game-full.tiny.gz").asFile }
+val preparedMappingsByVersion = LinkedHashMap<String, Provider<File>>()
+val prepareMappingTasks = targets.map { targetEntry ->
+    val targetAbi = targetEntry["abi"] as String
+    val targetVersion = targetEntry["version"] as String
+    val shortId = targetEntry["shortId"] as String
+    @Suppress("UNCHECKED_CAST")
+    val targetMappingProvider = targetEntry["mappingFile"] as Provider<File>
+    @Suppress("UNCHECKED_CAST")
+    val targetIsSubsetProvider = targetEntry["isSubset"] as Provider<Boolean>
+    val mapOut = base.map { it.file("prepared/mappings/$targetVersion.tiny.gz").asFile }
+    preparedMappingsByVersion[targetVersion] = mapOut
+    tasks.register("prepareStandaloneMapping_$shortId") {
+        inputs.files(targetMappingProvider, helper)
+        inputs.property("allowSubsetDev", allowSubsetDevProvider)
+        inputs.property("isSubset", targetIsSubsetProvider)
+        outputs.file(mapOut)
+        doFirst {
+            ensureTargetDevMappingAllowed(targetVersion, targetAbi, shortId, targetMappingProvider.get(), targetIsSubsetProvider.get())
+        }
+        doLast {
+            releaseTool("mapping", targetMappingProvider.get().absolutePath, mapOut.get().absolutePath)
+        }
+    }
+}
+
 val prepareMapping = tasks.register("prepareStandaloneMapping") {
-    inputs.files(mappingProvider, helper)
-    outputs.file(mapOut)
-    doFirst { ensureDevMappingAllowed() }
-    doLast { releaseTool("mapping", mappingProvider.get().absolutePath, mapOut.get().absolutePath) }
+    group = "distribution"
+    description = "为全部选定游戏版本准备 Standalone dev 映射文件"
+    dependsOn(prepareMappingTasks)
 }
 
 val jdkHome = providers.gradleProperty("standalone.windowsJdk").orNull?.let(rootProject::file)
@@ -153,17 +171,18 @@ val utilJar = provider {
     archive.archiveFile.get().asFile
 }
 
-val reobf = layout.buildDirectory.dir("reobf/$abi")
+val targetKeySummary = targets.joinToString(",") { "${it["abi"]}:${it["version"]}" }
+
 for (flavor in flavors) {
     val obf = flavor == "obf"
     val suffix = flavor.replaceFirstChar(Char::uppercase)
     val lockFile = sources.resolve(if (obf) "libraries-obf.lock" else "libraries.lock")
     val libraries = lockFile.readLines().map { it.split(' ') }
     val locked = lockedLibraries(flavor, libraries)
-    val payload = if (obf) reobf.map { it.file("payload.jar").asFile } else moduleArchive("sso-app", "standalonePayload")
+    val devPayload = moduleArchive("sso-app", "standalonePayload")
+    val devHost = moduleArchive("sso-host-standalone", "jar")
     val agentTask = if (obf) "obfJar" else "jar"
     val agent = moduleArchive("sso-standalone", agentTask)
-    val host = if (obf) reobf.map { it.file("host.jar").asFile } else moduleArchive("sso-host-standalone", "jar")
     val symbols = if (obf) "sso-obf" else "sso-remap"
     val symbolJar = moduleArchive(symbols, "jar")
 
@@ -172,14 +191,24 @@ for (flavor in flavors) {
         val output = base.map { it.dir("$platform/$flavor") }
         tasks.register<Sync>("stageStandalone${platform.replaceFirstChar(Char::uppercase)}$suffix") {
             group = "distribution"
-            description = "准备 Standalone $platform ($flavor) 扁平运行目录"
+            description = "准备 Standalone $platform ($flavor) 多版本运行目录"
             dependsOn(patchRfb, ":modules:common:sso-util:jar", ":modules:platform:sso-standalone:$agentTask", ":modules:platform:$symbols:jar")
             if (obf) dependsOn(":reobfRelease")
             else dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
             inputs.files(lockFile, helper)
             inputs.property("versionId", versionId)
             inputs.property("nativeTarget", target)
-            inputs.property("gameAbi", abi)
+            inputs.property("gameTargets", targetKeySummary)
+            if (!obf) {
+                inputs.property("allowSubsetDev", allowSubsetDevProvider)
+                inputs.property("targetSubsetFlags", provider {
+                    targets.joinToString(",") { entry ->
+                        @Suppress("UNCHECKED_CAST")
+                        val subset = (entry["isSubset"] as Provider<Boolean>).get()
+                        "${entry["abi"]}:$subset"
+                    }
+                })
+            }
             into(output)
             duplicatesStrategy = DuplicatesStrategy.FAIL
             preserve {
@@ -218,12 +247,31 @@ for (flavor in flavors) {
                 }
             }
 
-            from(payload) { into("ssoptimizer"); rename { "payload.jar" } }
+            if (obf) {
+                for (targetEntry in targets) {
+                    val targetAbi = targetEntry["abi"] as String
+                    val targetVersion = targetEntry["version"] as String
+                    val reobfDir = layout.buildDirectory.dir("reobf/$targetAbi")
+                    from(reobfDir.map { it.file("payload.jar").asFile }) {
+                        into("ssoptimizer/targets/$targetVersion")
+                        rename { "payload.jar" }
+                    }
+                    from(reobfDir.map { it.file("host.jar").asFile }) {
+                        into("ssoptimizer/targets/$targetVersion")
+                        rename { "sso-host-standalone-obf.jar" }
+                    }
+                }
+            } else {
+                from(devPayload) { into("ssoptimizer"); rename { "payload.jar" } }
+                from(devHost) { into("ssoptimizer/lib") }
+                for ((_, mapOut) in preparedMappingsByVersion) {
+                    from(mapOut) { into("ssoptimizer/mappings") }
+                }
+            }
+
             from(agent) { into("ssoptimizer"); rename { "agent.jar" } }
-            from(host) { into("ssoptimizer/lib"); if (obf) rename { "sso-host-standalone-obf.jar" } }
             from(utilJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
-            if (!obf) from(mapOut) { into("ssoptimizer/mappings") }
             from(rootProject.file("game-fonts/ttf")) { into("ssoptimizer/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }
 
             for ((domain, config) in locked) {
@@ -259,7 +307,16 @@ for (flavor in flavors) {
             doFirst {
                 require(platform == target) { "构建 $platform 包时请设置 -Pssoptimizer.native.target=$platform" }
                 if (!obf) {
-                    ensureDevMappingAllowed()
+                    for (targetEntry in targets) {
+                        val targetAbi = targetEntry["abi"] as String
+                        val targetVersion = targetEntry["version"] as String
+                        val shortId = targetEntry["shortId"] as String
+                        @Suppress("UNCHECKED_CAST")
+                        val tMap = (targetEntry["mappingFile"] as Provider<File>).get()
+                        @Suppress("UNCHECKED_CAST")
+                        val tSubset = (targetEntry["isSubset"] as Provider<Boolean>).get()
+                        ensureTargetDevMappingAllowed(targetVersion, targetAbi, shortId, tMap, tSubset)
+                    }
                 }
             }
         }
