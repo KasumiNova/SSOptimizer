@@ -79,6 +79,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private volatile int pixelWidth;
     private volatile int pixelHeight;
     private volatile float pixelDensity = 1.0f;
+    private volatile float desktopAspectRatio;
     private volatile int windowX;
     private volatile int windowY;
     private volatile int pendingX;
@@ -128,6 +129,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     @Override
     public int height() {
         return pixelHeight;
+    }
+
+    float desktopAspectRatio() {
+        return desktopAspectRatio;
     }
 
     @Override
@@ -1172,7 +1177,22 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             }
         }
         pixelDensity = SdlInputState.sanitizePixelDensity(SDLVideo.SDL_GetWindowPixelDensity(win));
+        refreshDesktopAspectRatio(win);
         refreshWindowPosition();
+    }
+
+    private void refreshDesktopAspectRatio(long win) {
+        int displayId = win != 0L ? SDLVideo.SDL_GetDisplayForWindow(win) : 0;
+        if (displayId == 0) {
+            displayId = SDLVideo.SDL_GetPrimaryDisplay();
+        }
+        if (displayId == 0) {
+            return;
+        }
+        SDL_DisplayMode desktop = SDLVideo.SDL_GetDesktopDisplayMode(displayId);
+        if (desktop != null && desktop.w() > 0 && desktop.h() > 0) {
+            desktopAspectRatio = (float) desktop.w() / (float) desktop.h();
+        }
     }
 
     private void refreshWindowPosition() {

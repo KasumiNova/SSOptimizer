@@ -68,6 +68,7 @@ public final class StandaloneTweaker implements ITweaker {
             SdlWindowBridge windowBridge = new SdlWindowBridge();
             LWJGLY.setWindowBridge(windowBridge);
             WindowPlatformBridges.register(windowBridge);
+            StandaloneStage.bindDesktopAspectSource(windowBridge::desktopAspectRatio);
             PreparedSources.install(plan, loader);
             FlavorHost.initialize(plan, loader, false);
             if (optimizerEnabled) {

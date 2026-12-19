@@ -43,6 +43,19 @@ public abstract class StarfarerLauncherMixin {
             method = "<init>(Z)V",
             at = @At(
                     value = "INVOKE",
+                    target = "Lcom/fs/starfarer/settings/StarfarerSettings;getFloatWithDefault(Ljava/lang/String;F)F",
+                    ordinal = 0
+            )
+    )
+    private float ssoptimizer$recordForceAspectRatio(float forceAspectRatio) {
+        StandaloneStage.recordForceAspectRatio(forceAspectRatio);
+        return forceAspectRatio;
+    }
+
+    @ModifyExpressionValue(
+            method = "<init>(Z)V",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lcom/fs/starfarer/launcher/LauncherSettings;isSerialValid()Z",
                     ordinal = 0
             )

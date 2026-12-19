@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
+import java.util.function.DoubleSupplier;
 
 /**
  * 两阶段独立启动的进程阶段判定与交接文件写入入口。
@@ -27,15 +28,19 @@ public final class StandaloneStage {
 
     private static final float DEFAULT_SCREEN_SCALE = 1.0f;
     private static final int DEFAULT_AA_SAMPLES = 0;
+    private static final float FALLBACK_DESKTOP_ASPECT_RATIO = 16.0f / 9.0f;
 
     private static final Logger LOG = LogManager.getLogger(StandaloneStage.class);
 
     private static volatile boolean launchPending;
     private static volatile DisplayPrefsSource displayPrefsSource;
+    private static volatile DoubleSupplier desktopAspectSource;
     private static volatile boolean screenScaleRecorded;
     private static volatile boolean aaSamplesRecorded;
     private static volatile float cachedScreenScale = DEFAULT_SCREEN_SCALE;
     private static volatile int cachedAASamples = DEFAULT_AA_SAMPLES;
+    private static volatile float cachedForceAspectRatio;
+    private static volatile boolean aspectRatioBackfillLogged;
 
     private StandaloneStage() {}
 
@@ -59,6 +64,62 @@ public final class StandaloneStage {
     public static void bindDisplayPrefsSource(DisplayPrefsSource source) {
         if (source != null) {
             displayPrefsSource = source;
+        }
+    }
+
+    static void bindDesktopAspectSource(DoubleSupplier source) {
+        if (source != null) {
+            desktopAspectSource = source;
+        }
+    }
+
+    public static void recordForceAspectRatio(float ratio) {
+        if (Float.isFinite(ratio) && ratio > 0.0f) {
+            cachedForceAspectRatio = ratio;
+        } else {
+            cachedForceAspectRatio = 0.0f;
+        }
+    }
+
+    /**
+     * 当游戏进程跳过启动器 UI 时，补全 {@code DisplaySettings} 中未初始化的桌面宽高比。
+     * 优先使用 settings.json 的 {@code forceAspectRatio}，其次使用 SDL 当前显示器的桌面分辨率比例，
+     * 否则退回当前游戏窗口的像素比例。
+     */
+    public static float resolveDesktopAspectRatio(float screenWidthPixels, float screenHeightPixels) {
+        float forced = cachedForceAspectRatio;
+        if (Float.isFinite(forced) && forced > 0.0f) {
+            logDesktopAspectBackfill(forced, "forceAspectRatio");
+            return forced;
+        }
+        DoubleSupplier source = desktopAspectSource;
+        if (source != null) {
+            float desktop = (float) source.getAsDouble();
+            if (Float.isFinite(desktop) && desktop > 0.0f) {
+                logDesktopAspectBackfill(desktop, "SDL桌面模式");
+                return desktop;
+            }
+        }
+        if (Float.isFinite(screenWidthPixels) && Float.isFinite(screenHeightPixels)
+                && screenWidthPixels > 0.0f && screenHeightPixels > 0.0f) {
+            float windowAspect = screenWidthPixels / screenHeightPixels;
+            if (!aspectRatioBackfillLogged) {
+                aspectRatioBackfillLogged = true;
+                LOG.warn("SDL 桌面宽高比不可用，使用当前游戏窗口像素比例补全 DisplaySettings: {}", windowAspect);
+            }
+            return windowAspect;
+        }
+        if (!aspectRatioBackfillLogged) {
+            aspectRatioBackfillLogged = true;
+            LOG.warn("无法读取桌面与窗口分辨率，使用默认 16:9 宽高比补全 DisplaySettings");
+        }
+        return FALLBACK_DESKTOP_ASPECT_RATIO;
+    }
+
+    private static void logDesktopAspectBackfill(float ratio, String source) {
+        if (!aspectRatioBackfillLogged) {
+            aspectRatioBackfillLogged = true;
+            LOG.info("已补全游戏进程桌面宽高比: {} (来源={})", ratio, source);
         }
     }
 
