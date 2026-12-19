@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "github.kasuminova.ssoptimizer"
-version = "0.2.3"
+version = "0.3.0"
 
 allprojects {
     repositories {
