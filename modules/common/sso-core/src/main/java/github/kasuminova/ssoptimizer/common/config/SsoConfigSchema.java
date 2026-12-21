@@ -345,23 +345,13 @@ public final class SsoConfigSchema {
             "default"
     ).asAdvanced();
 
-    public static final ConfigOption FONT_OUTLINE_STYLE = ConfigOption.enumOption(
-            "font.outlineStyle",
-            ConfigCategory.FONT_IME,
-            ConfigEffect.LIVE,
-            "文本描边样式",
-            "控制 UI 文本边框效果：auto 在 1x 缩放下自动采用轻投影避免黑边吃笔画，stroke 轮廓描边，shadow 单向投影，off 关闭。",
-            "auto",
-            List.of("auto", "stroke", "shadow", "off")
-    ).asAdvanced();
-
     public static final ConfigOption FONT_OUTLINE_WIDTH = ConfigOption.intOption(
             "font.outlineWidth",
             ConfigCategory.FONT_IME,
             ConfigEffect.LIVE,
             "文本描边宽度",
-            "轮廓描边模式下的逻辑扩张宽度（0.00 - 2.00 px），设为 0 可关闭轮廓扩张。",
-            60,
+            "UI 文本轮廓描边的逻辑扩张宽度（0.00 - 2.00 px），设为 0 可关闭文本描边。",
+            100,
             0,
             200,
             10
@@ -372,7 +362,7 @@ public final class SsoConfigSchema {
             ConfigCategory.FONT_IME,
             ConfigEffect.LIVE,
             "文本描边不透明度",
-            "缩放文本黑色描边与边框投影的不透明度，适当降低可改善低缩放率下的清晰度。",
+            "缩放文本黑色轮廓描边的不透明度，适当降低可改善低缩放率下的清晰度。",
             65,
             0,
             100,
@@ -397,7 +387,7 @@ public final class SsoConfigSchema {
             ConfigEffect.LIVE,
             "字形笔画加粗补偿",
             "通过 FreeType 轮廓微加粗增强细字重字体在小字号下的可读性（0.00 - 1.00 px）。",
-            20,
+            0,
             0,
             100,
             5
@@ -409,7 +399,7 @@ public final class SsoConfigSchema {
             ConfigEffect.LIVE,
             "全局字号缩放",
             "微调常规与标题 TTF 字体的整体字号比例（75% - 135%，不影响小字家族）。",
-            100,
+            95,
             75,
             135,
             5
@@ -421,7 +411,7 @@ public final class SsoConfigSchema {
             ConfigEffect.LIVE,
             "中文字体相对缩放",
             "在全局字号缩放基础上单独调整常规中文/回退字体的视觉大小（75% - 135%）。",
-            105,
+            95,
             75,
             135,
             5
@@ -457,7 +447,7 @@ public final class SsoConfigSchema {
             ConfigEffect.LIVE,
             "字形垂直基线偏移",
             "微调字形相对于基线的垂直偏移量（-4.0 - +4.0 px），用于适配基线偏高或偏低的第三方字体。",
-            0,
+            2,
             -20,
             20,
             1
@@ -676,7 +666,6 @@ public final class SsoConfigSchema {
             FONT_UI_FONT,
             FONT_TITLE_FONT,
             FONT_MONO_FONT,
-            FONT_OUTLINE_STYLE,
             FONT_OUTLINE_WIDTH,
             FONT_OUTLINE_ALPHA,
             FONT_GAMMA,

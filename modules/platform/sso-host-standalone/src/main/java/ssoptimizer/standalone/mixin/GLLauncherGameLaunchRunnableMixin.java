@@ -12,17 +12,19 @@ public abstract class GLLauncherGameLaunchRunnableMixin {
             method = "run()V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lorg/lwjgl/opengl/Display;destroy()V",
-                    shift = At.Shift.AFTER
+                    target = "Lcom/fs/starfarer/StarfarerLauncher;<init>(Z)V",
+                    shift = At.Shift.BEFORE
             )
     )
-    private void ssoptimizer$destroyLauncherWindow(CallbackInfo ci) {
-        StandaloneStage.destroyWindowIfPresent();
+    private void ssoptimizer$markLauncherRestartPending(CallbackInfo ci) {
+        StandaloneStage.markLauncherRestartPending();
     }
 
     @Inject(method = "run()V", at = @At("TAIL"))
     private void ssoptimizer$exitOnLauncherClose(CallbackInfo ci) {
-        if (StandaloneStage.isLauncherStage() && !StandaloneStage.isLaunchPending()) {
+        if (StandaloneStage.isLauncherActive()
+                && !StandaloneStage.isLaunchPending()
+                && !StandaloneStage.consumeLauncherRestartPending()) {
             StandaloneStage.exitLauncher();
         }
     }

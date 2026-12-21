@@ -13,11 +13,16 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.DoubleSupplier;
 
 /**
- * 两阶段独立启动的进程阶段判定与交接文件写入入口。
+ * 独立启动的进程阶段判定、模组变更检测与交接文件写入入口。
  * 供启动器与游戏进程的 Mixin 回调调用，所有写入操作采用同目录临时文件原子替换。
  */
 public final class StandaloneStage {
@@ -25,6 +30,7 @@ public final class StandaloneStage {
     static final String HANDOFF_PROPERTY = "ssoptimizer.standalone.handoff";
     static final String STAGE_LAUNCHER = "launcher";
     static final String STAGE_GAME = "game";
+    static final String STAGE_UNIFIED = "unified";
 
     private static final float DEFAULT_SCREEN_SCALE = 1.0f;
     private static final int DEFAULT_AA_SAMPLES = 0;
@@ -33,6 +39,11 @@ public final class StandaloneStage {
     private static final Logger LOG = LogManager.getLogger(StandaloneStage.class);
 
     private static volatile boolean launchPending;
+    private static volatile boolean inProcessGameStarted;
+    private static volatile boolean renderThreadEnabled;
+    private static final AtomicBoolean launcherRestartPending = new AtomicBoolean();
+    private static volatile Set<String> initialEnabledModIds = Set.of();
+    private static volatile EnabledModListSource enabledModListSource;
     private static volatile DisplayPrefsSource displayPrefsSource;
     private static volatile DoubleSupplier desktopAspectSource;
     private static volatile boolean screenScaleRecorded;
@@ -50,6 +61,102 @@ public final class StandaloneStage {
 
     public static boolean isGameStage() {
         return STAGE_GAME.equalsIgnoreCase(currentStage());
+    }
+
+    public static boolean isUnifiedStage() {
+        return STAGE_UNIFIED.equalsIgnoreCase(currentStage());
+    }
+
+    /**
+     * 当前是否处于启动器界面活动期（独立启动器进程，或统一进程中尚未切换到游戏本体前）。
+     */
+    public static boolean isLauncherActive() {
+        return isLauncherStage() || (isUnifiedStage() && !inProcessGameStarted);
+    }
+
+    static void setRenderThreadEnabled(boolean enabled) {
+        renderThreadEnabled = enabled;
+    }
+
+    public static boolean isRenderThreadEnabled() {
+        return renderThreadEnabled;
+    }
+
+    static void recordInitialEnabledMods(Collection<String> modIds) {
+        initialEnabledModIds = normalizeModIds(modIds);
+    }
+
+    public static void bindEnabledModListSource(EnabledModListSource source) {
+        if (source != null) {
+            enabledModListSource = source;
+        }
+    }
+
+    public static boolean shouldRestartForModChange() {
+        EnabledModListSource source = enabledModListSource;
+        if (source == null) {
+            LOG.warn("尚未绑定 ModManager 启用模组来源，按模组列表已变化处理并重启进程");
+            return true;
+        }
+        List<?> enabledMods = source.ssoptimizer$getEnabledMods();
+        if (enabledMods == null) {
+            LOG.warn("ModManager 返回的启用模组列表为 null，重启进程以重新挂载归档");
+            return true;
+        }
+        Set<String> currentIds = new LinkedHashSet<>();
+        for (Object item : enabledMods) {
+            if (!(item instanceof EnabledModIdSource idSource)) {
+                LOG.warn("启用模组条目未实现 EnabledModIdSource ({})，重启进程以重新挂载归档",
+                        item == null ? "null" : item.getClass().getName());
+                return true;
+            }
+            String id = idSource.ssoptimizer$getModId();
+            if (id != null && !id.isBlank()) {
+                currentIds.add(id.trim());
+            }
+        }
+        Set<String> initial = initialEnabledModIds;
+        if (!hasEnabledModsChanged(initial, currentIds)) {
+            LOG.info("启用模组列表未变化（共 {} 个），同进程直接进入游戏", currentIds.size());
+            return false;
+        }
+        Set<String> added = new LinkedHashSet<>(currentIds);
+        added.removeAll(initial);
+        Set<String> removed = new LinkedHashSet<>(initial);
+        removed.removeAll(currentIds);
+        LOG.info("检测到启用模组变化（新增 {}，移除 {}），重启游戏进程重新挂载归档", added, removed);
+        return true;
+    }
+
+    static boolean hasEnabledModsChanged(Set<String> initialIds, Collection<String> currentIds) {
+        return !normalizeModIds(initialIds).equals(normalizeModIds(currentIds));
+    }
+
+    private static Set<String> normalizeModIds(Collection<String> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String id : rawIds) {
+            if (id != null && !id.isBlank()) {
+                normalized.add(id.trim());
+            }
+        }
+        return Set.copyOf(normalized);
+    }
+
+    public static void enterInProcessGame() {
+        inProcessGameStarted = true;
+        launchPending = false;
+        launcherRestartPending.set(false);
+    }
+
+    public static void markLauncherRestartPending() {
+        launcherRestartPending.set(true);
+    }
+
+    public static boolean consumeLauncherRestartPending() {
+        return launcherRestartPending.getAndSet(false);
     }
 
     public static Path handoffPath() {

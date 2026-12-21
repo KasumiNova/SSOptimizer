@@ -10,7 +10,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
 public abstract class StarfarerSettingsMixin {
     @Inject(method = "setScreenScaleMultAndAASamples(FI)V", at = @At("HEAD"))
     private static void ssoptimizer$recordDisplayPrefs(float screenScaleMult, int aaSamples, CallbackInfo ci) {
-        if (StandaloneStage.isLauncherStage()) {
+        if (StandaloneStage.isLauncherActive()) {
             StandaloneStage.recordDisplayPrefs(screenScaleMult, aaSamples);
         }
     }

@@ -40,6 +40,7 @@ final class LaunchPlan {
     final Path cacheDir;
     final Map<Path, Path> origins;
     final List<String> plugins;
+    final Set<String> enabledModIds;
     private final Map<Path, Path> prepared;
     private final Map<Path, Path> declaredSources;
 
@@ -48,6 +49,7 @@ final class LaunchPlan {
         profile = p.getProperty("profile", "unknown");
         game = paths(p, "game");
         plugins = strings(p, "plugin");
+        enabledModIds = Set.copyOf(strings(p, "enabled.mods"));
         libraries = paths(p, "library");
         mods = paths(p, "mod");
         String cache = p.getProperty("cache.dir");

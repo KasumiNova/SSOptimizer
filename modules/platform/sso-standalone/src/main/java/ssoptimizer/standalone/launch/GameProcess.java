@@ -43,6 +43,20 @@ final class GameProcess {
         }
     }
 
+    static int launchUnified(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
+                             List<String> gameArguments) throws Exception {
+        Objects.requireNonNull(handoffFile, "handoffFile");
+        try (var log = GameProcessLog.open(game.root())) {
+            try {
+                return launch(game, home, work, gamePlan, handoffFile, null, LaunchHandoff.STAGE_UNIFIED,
+                        "launch.argfile", gameArguments, log);
+            } catch (Exception failure) {
+                log.failure(failure);
+                throw failure;
+            }
+        }
+    }
+
     static int launchGame(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
                           LaunchHandoff handoff, List<String> gameArguments) throws Exception {
         try (var log = GameProcessLog.open(game.root())) {
@@ -84,6 +98,7 @@ final class GameProcess {
         Path java = Path.of(System.getProperty("java.home"), "bin", platform.id().equals("windows") ? "java.exe" : "java");
         Path cache = work.resolve("cache");
         boolean launcherStage = LaunchHandoff.STAGE_LAUNCHER.equals(stage);
+        boolean unifiedStage = LaunchHandoff.STAGE_UNIFIED.equals(stage);
 
         var jvmArgs = baseJvmArgs(home, cache);
         if (launcherStage) {
@@ -108,7 +123,7 @@ final class GameProcess {
             }
             if (handoff != null && handoff.action() == LaunchHandoff.Action.LAUNCH) {
                 applyHandoffProperties(jvmArgs, handoff);
-            } else {
+            } else if (!unifiedStage) {
                 appendInheritedDirectLaunchProperties(jvmArgs);
             }
         }

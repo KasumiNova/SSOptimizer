@@ -459,6 +459,35 @@ final class SdlInputState {
         }
     }
 
+    /**
+     * 同进程销毁旧窗口并准备创建新窗口时重置全部输入状态，保留外部输入法激活标记。
+     */
+    void resetForNewWindow() {
+        clearPressedStates();
+        synchronized (keyEventsLock) {
+            keyEvents.clear();
+        }
+        synchronized (mouseEventsLock) {
+            mouseEvents.clear();
+        }
+        synchronized (mouseAccumLock) {
+            mouseDeltaX = 0.0f;
+            mouseDeltaY = 0.0f;
+            mouseWheel = 0.0f;
+        }
+        synchronized (committedTextsLock) {
+            committedTexts.clear();
+        }
+        synchronized (focusChangesLock) {
+            focusChanges.clear();
+        }
+        mouseX = 0.0f;
+        mouseY = 0.0f;
+        mouseInside = false;
+        textInputEnabled = false;
+        clearComposition();
+    }
+
     private void clearPressedStates() {
         for (int i = 0; i < keyDown.length(); i++) {
             keyDown.set(i, 0);

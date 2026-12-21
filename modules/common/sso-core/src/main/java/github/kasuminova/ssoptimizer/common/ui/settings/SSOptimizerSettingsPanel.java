@@ -815,15 +815,6 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private static String formatEnumValue(final ConfigOption option, final String value) {
-        if (option == SsoConfigSchema.FONT_OUTLINE_STYLE) {
-            return switch (value) {
-                case "auto" -> "自动";
-                case "stroke" -> "轮廓描边";
-                case "shadow" -> "单向投影";
-                case "off" -> "关闭";
-                default -> value;
-            };
-        }
         if (option == SsoConfigSchema.FONT_FILTER_MODE) {
             return switch (value) {
                 case "auto" -> "自动";

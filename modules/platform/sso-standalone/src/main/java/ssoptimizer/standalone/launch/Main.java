@@ -77,19 +77,19 @@ public final class Main {
             LaunchHandoff.clear(handoffFile);
             return GameProcess.launchGame(game, home, work, plan, handoffFile, null, tail);
         }
-        return runTwoStageLaunch(game, home, work, handoffFile, enableOptimizer, tail);
+        return runUnifiedLaunch(game, home, work, handoffFile, enableOptimizer, tail);
     }
 
-    private static int runTwoStageLaunch(GameInstall game, Path home, Path work, Path handoffFile,
-                                         boolean enableOptimizer, List<String> gameArguments) throws Exception {
+    private static int runUnifiedLaunch(GameInstall game, Path home, Path work, Path handoffFile,
+                                        boolean enableOptimizer, List<String> gameArguments) throws Exception {
         int consecutiveRestarts = 0;
         int unactivatedRetries = 0;
         while (true) {
-            Path launcherPlan = LaunchFiles.prepareLauncher(game, home, work, enableOptimizer);
+            Path unifiedPlan = LaunchFiles.prepare(game, home, work, enableOptimizer);
             LaunchHandoff.clear(handoffFile);
-            int launcherExit = GameProcess.launchLauncher(game, home, work, launcherPlan, handoffFile, gameArguments);
-            if (launcherExit != 0) {
-                return launcherExit;
+            int exitCode = GameProcess.launchUnified(game, home, work, unifiedPlan, handoffFile, gameArguments);
+            if (exitCode != 0) {
+                return exitCode;
             }
             LaunchHandoff handoff = LaunchHandoff.read(handoffFile);
             switch (handoff.action()) {
@@ -103,9 +103,16 @@ public final class Main {
                     }
                     System.out.println("[Standalone] 启动器请求重启（第 " + consecutiveRestarts + " 次）");
                 }
-                case UNACTIVATED -> throw new IllegalStateException("启动器阶段收到非法交接动作：unactivated");
+                case UNACTIVATED -> {
+                    unactivatedRetries++;
+                    if (unactivatedRetries > MAX_UNACTIVATED_RETRIES) {
+                        throw new IllegalStateException("游戏连续返回未激活状态超过上限（" + MAX_UNACTIVATED_RETRIES + " 次），已中止启动");
+                    }
+                    System.out.println("[Standalone] 游戏未激活，返回启动器激活界面（第 " + unactivatedRetries + " 次）");
+                }
                 case LAUNCH -> {
                     consecutiveRestarts = 0;
+                    System.out.println("[Standalone] 检测到启用模组列表变化，重启游戏进程以重新挂载模组归档");
                     Path gamePlan = LaunchFiles.prepare(game, home, work, enableOptimizer);
                     LaunchHandoff.clear(handoffFile);
                     int gameExit = GameProcess.launchGame(game, home, work, gamePlan, handoffFile, handoff, gameArguments);

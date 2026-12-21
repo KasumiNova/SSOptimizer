@@ -41,6 +41,7 @@ public final class StandaloneTweaker implements ITweaker {
         var system = (RfbSystemClassLoader) ClassLoader.getSystemClassLoader();
         try {
             LaunchPlan plan = LaunchPlan.read();
+            StandaloneStage.recordInitialEnabledMods(plan.enabledModIds);
             System.setProperty("ssoptimizer.standalone.profile", plan.profile);
             optimizerEnabled = plan.payload != null;
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
@@ -87,9 +88,12 @@ public final class StandaloneTweaker implements ITweaker {
                     Mixins.addConfiguration(config);
                 }
                 Class<?> sharedBootstrap = startPayload(loader);
+                StandaloneStage.setRenderThreadEnabled(queryRenderThreadEnabled(sharedBootstrap));
                 scriptSandbox = queryScriptSandbox(sharedBootstrap);
                 enterDefiningLoader = bindEnterDefiningLoader(sharedBootstrap);
                 exitDefiningLoader = bindExitDefiningLoader(sharedBootstrap);
+            } else {
+                StandaloneStage.setRenderThreadEnabled(false);
             }
             if (!scriptSandbox) {
                 for (String plugin : plan.plugins) {
@@ -149,6 +153,18 @@ public final class StandaloneTweaker implements ITweaker {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("Cannot read loading.scriptSandbox from " + SHARED, e);
+        }
+    }
+
+    private static boolean queryRenderThreadEnabled(Class<?> sharedBootstrap) {
+        try {
+            return (boolean) MethodHandles.publicLookup()
+                    .findStatic(sharedBootstrap, "isRenderThreadEnabled", MethodType.methodType(boolean.class))
+                    .invokeExact();
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException("Cannot read render thread mode from " + SHARED, e);
         }
     }
 

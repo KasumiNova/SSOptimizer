@@ -10,7 +10,6 @@ public final class TextLayoutEngine {
 
     private static final int FALLBACK_GLYPH = 63;
     private static final int UNDERLINE_GLYPH = 95;
-    private static final float LOW_SCALE_AUTO_SHADOW_THRESHOLD = 1.05f;
 
     private TextLayoutEngine() {
     }
@@ -54,8 +53,6 @@ public final class TextLayoutEngine {
             final float scale) {
         final float bucketScale = Math.max(0.5f, outline.currentBucketScale());
         final boolean border = s.borderEnabled();
-        final OutlineGlyphProvider.BorderStyle resolvedBorderStyle = resolveBorderStyle(
-                outline.borderStyle(), bucketScale);
         final float alphaScale = clampUnit(outline.borderAlphaScale());
         final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
 
@@ -66,19 +63,9 @@ public final class TextLayoutEngine {
                     recombineLayers(s.shadowAlpha(), s.shadowCopies() + 1));
             buildPass(passes, s, sized, scale, snapX, snapY,
                     packColor(s.outlineColorRgb(), combinedShadowAlpha), false, 1, outline, 0f, null, false);
-        } else if (border && resolvedBorderStyle == OutlineGlyphProvider.BorderStyle.SHADOW && alphaScale > 0f) {
-            final float borderShadowAlpha = clampUnit(
-                    recombineLayers(s.borderAlpha(), 4 * (s.shadowCopies() + 1)) * alphaScale);
-            if (borderShadowAlpha > 0f) {
-                final float dropX = 1f / bucketScale;
-                final float dropY = -1f / bucketScale;
-                buildPass(passes, s, sized, scale, dropX, dropY,
-                        packColor(s.outlineColorRgb(), borderShadowAlpha), false, 1, outline, 0f, null, false);
-            }
         }
 
         final boolean emitBorderStroke = border
-                && resolvedBorderStyle == OutlineGlyphProvider.BorderStyle.STROKE
                 && configuredStrokeWidth > 0f
                 && alphaScale > 0f;
         // 原版 BitmapFontRenderer 为 orbitron20aa/insignia21LTaa 等旧位图设置的 shadowCopies 仅用于位图加粗，
@@ -91,17 +78,6 @@ public final class TextLayoutEngine {
         buildPass(passes, s, sized, scale, 0f, 0f,
                 packColor(s.textColorRgb(), s.textAlpha()), true, 1,
                 outline, strokeWidth, strokeColor, true);
-    }
-
-    private static OutlineGlyphProvider.BorderStyle resolveBorderStyle(
-            final OutlineGlyphProvider.BorderStyle style,
-            final float bucketScale) {
-        if (style == OutlineGlyphProvider.BorderStyle.AUTO) {
-            return bucketScale <= LOW_SCALE_AUTO_SHADOW_THRESHOLD
-                    ? OutlineGlyphProvider.BorderStyle.SHADOW
-                    : OutlineGlyphProvider.BorderStyle.STROKE;
-        }
-        return style == null ? OutlineGlyphProvider.BorderStyle.STROKE : style;
     }
 
     private static float clampUnit(final float value) {
@@ -470,11 +446,6 @@ public final class TextLayoutEngine {
         @Override
         public float currentBucketScale() {
             return outline.currentBucketScale();
-        }
-
-        @Override
-        public BorderStyle borderStyle() {
-            return outline.borderStyle();
         }
 
         @Override

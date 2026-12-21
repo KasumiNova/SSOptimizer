@@ -6,6 +6,8 @@
   "mixins": [
     "loading.JaninoJavaSourceClassLoaderMixin",
     "loading.LoadingUtilsMixin",
+    "loading.MusicManagerShutdownMixin",
+    "loading.MusicPollingRunnableMixin",
     "loading.OggDecoderMixin",
     "loading.ParallelImagePreloaderMixin",
     "loading.ResourceLoaderMixin",
@@ -16,6 +18,8 @@
     "loading.ShipWeaponAtlasMixin",
     "loading.SoundManagerMixin",
     "loading.SoundMonoPrintMixin",
+    "loading.SoundMusicNullStreamMixin",
+    "loading.SoundMusicShutdownMixin",
     "loading.SpecStoreMixin",
     "loading.WeaponSpecLoaderMixin",
     "loading.TextureLoaderMixin",

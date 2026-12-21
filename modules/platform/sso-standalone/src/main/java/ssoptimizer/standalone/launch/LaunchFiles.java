@@ -72,6 +72,11 @@ public final class LaunchFiles {
             plan.setProperty("plugin." + i, selection.plugins().get(i));
         }
 
+        plan.setProperty("enabled.mods.count", Integer.toString(selection.enabledIds().size()));
+        for (int i = 0; i < selection.enabledIds().size(); i++) {
+            plan.setProperty("enabled.mods." + i, selection.enabledIds().get(i));
+        }
+
         Path dest = cache.resolve(fileName);
         AtomicFileWriter.write(dest, false, tmp -> {
             try (var out = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {

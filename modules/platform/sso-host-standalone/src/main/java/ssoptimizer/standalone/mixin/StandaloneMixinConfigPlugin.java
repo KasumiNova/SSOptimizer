@@ -9,11 +9,19 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 约束仅属于独立启动器阶段的 Mixin（锚定原始 LWJGL Display 调用，避免在游戏阶段开启渲染线程分离时发生织入冲突）。
+ * 按当前启动阶段与渲染线程分离状态选择独立宿主 Mixin，避免在开启渲染线程分离时锚定已被重定向的原始 Display 调用。
  */
 public final class StandaloneMixinConfigPlugin implements IMixinConfigPlugin {
-    private static final Set<String> LAUNCHER_ONLY_MIXINS = Set.of(
+    private static final Set<String> LAUNCHER_DIRECT_MIXINS = Set.of(
             "ssoptimizer.standalone.mixin.GLLauncherMixin",
+            "ssoptimizer.standalone.mixin.GLLauncherGameLaunchRunnableDirectMixin"
+    );
+
+    private static final Set<String> LAUNCHER_BRIDGE_MIXINS = Set.of(
+            "ssoptimizer.standalone.mixin.GLLauncherBridgeMixin"
+    );
+
+    private static final Set<String> LAUNCHER_COMMON_MIXINS = Set.of(
             "ssoptimizer.standalone.mixin.GLLauncherGameLaunchRunnableMixin"
     );
 
@@ -27,8 +35,14 @@ public final class StandaloneMixinConfigPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (LAUNCHER_ONLY_MIXINS.contains(mixinClassName)) {
-            return StandaloneStage.isLauncherStage();
+        if (LAUNCHER_DIRECT_MIXINS.contains(mixinClassName)) {
+            return StandaloneStage.isLauncherActive() && !StandaloneStage.isRenderThreadEnabled();
+        }
+        if (LAUNCHER_BRIDGE_MIXINS.contains(mixinClassName)) {
+            return StandaloneStage.isLauncherActive() && StandaloneStage.isRenderThreadEnabled();
+        }
+        if (LAUNCHER_COMMON_MIXINS.contains(mixinClassName)) {
+            return StandaloneStage.isLauncherActive();
         }
         return true;
     }

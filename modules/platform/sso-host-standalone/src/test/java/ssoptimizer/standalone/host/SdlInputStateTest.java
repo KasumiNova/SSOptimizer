@@ -202,4 +202,36 @@ class SdlInputStateTest {
                 8, 8, 8, 8, 32, 24, 8, 0
         ));
     }
+
+    @Test
+    void resetsInputQueuesAndCompositionForNewWindowWhileKeepingExternalImeFlag() {
+        SdlInputState state = new SdlInputState();
+        state.setExternalImeActive(true);
+        state.setTextInputEnabled(true);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_A, 'a', 'a', 0, true, false, 10L);
+        state.onMouseMotion(100.0f, 200.0f, 12.0f, -8.0f, 20L);
+        state.onMouseButton(SDLMouse.SDL_BUTTON_LEFT, true, 100.0f, 200.0f, 30L);
+        state.onMouseWheel(2.0f, 100.0f, 200.0f, 40L);
+        state.onFocusChanged(true);
+        state.onTextEditing("ni");
+
+        state.resetForNewWindow();
+
+        assertTrue(state.isExternalImeActive());
+        assertFalse(state.isTextInputEnabled());
+        assertFalse(state.isComposing());
+        assertEquals("", state.currentPreeditText());
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_A));
+        assertFalse(state.isMouseButtonDown(SDLMouse.SDL_BUTTON_LEFT));
+        assertFalse(state.isMouseInside());
+        assertEquals(0, state.queuedKeyEvents());
+        assertEquals(0, state.queuedMouseEvents());
+        assertEquals(0.0f, state.mouseX());
+        assertEquals(0.0f, state.mouseY());
+        assertEquals(0.0f, state.takeMouseDeltaX());
+        assertEquals(0.0f, state.takeMouseDeltaY());
+        assertEquals(0.0f, state.takeMouseWheel());
+        assertNull(state.pollCommittedText());
+        assertNull(state.pollWindowFocusChange());
+    }
 }

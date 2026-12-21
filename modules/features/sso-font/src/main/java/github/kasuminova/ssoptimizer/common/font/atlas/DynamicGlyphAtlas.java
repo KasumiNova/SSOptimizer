@@ -179,6 +179,7 @@ public final class DynamicGlyphAtlas {
     }
 
     public synchronized void onContextRecreated() {
+        pendingDeleteTextures.clear();
         for (final Group group : groups.values()) {
             for (final GlyphAtlasPage page : group.pages) {
                 page.onContextRecreated();

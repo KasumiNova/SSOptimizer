@@ -271,11 +271,6 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     @Override
-    public BorderStyle borderStyle() {
-        return profile.borderStyle();
-    }
-
-    @Override
     public float borderStrokeWidthLogicalPx() {
         return profile.outlineWidthPx();
     }
@@ -1042,11 +1037,6 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         @Override
         public float currentBucketScale() {
             return bucket / 1000f;
-        }
-
-        @Override
-        public BorderStyle borderStyle() {
-            return TtfGlyphProvider.this.borderStyle();
         }
 
         @Override

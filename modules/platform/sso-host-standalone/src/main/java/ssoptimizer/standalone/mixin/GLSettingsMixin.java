@@ -14,7 +14,7 @@ public abstract class GLSettingsMixin {
             cancellable = true
     )
     private static void ssoptimizer$disableSelfRestartOnLaunch(CallbackInfoReturnable<Boolean> cir) {
-        if (StandaloneStage.isLauncherStage()) {
+        if (StandaloneStage.isLauncherActive()) {
             cir.setReturnValue(false);
         }
     }

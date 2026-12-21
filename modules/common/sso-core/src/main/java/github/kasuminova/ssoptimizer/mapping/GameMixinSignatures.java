@@ -335,4 +335,49 @@ public final class GameMixinSignatures {
         private PositionImpl() {
         }
     }
+
+    public static final class FleetLogisticsResourceRow {
+        public static final String TARGET_CLASS = "com.fs.starfarer.coreui.FleetLogisticsPanel$LogisticsResourceRow";
+        public static final String CTOR_FULL =
+                "<init>(Ljava/lang/String;FFLjava/lang/String;ZLcom/fs/starfarer/coreui/FleetLogisticsPanel$LogisticsValueProvider;)V";
+
+        private FleetLogisticsResourceRow() {
+        }
+    }
+
+    public static final class MusicManager {
+        public static final String TARGET_CLASS = "com.fs.starfarer.MusicManager";
+        public static final String STOP_ALL_LOOPS = "stopAllLoops()V";
+        public static final String RESUME_CURRENT_MUSIC = "resumeCurrentMusic()V";
+
+        private MusicManager() {
+        }
+    }
+
+    public static final class MusicPollingRunnable {
+        public static final String TARGET_CLASS = "com.fs.starfarer.MusicManager$MusicPollingRunnable";
+        public static final String RUN = "run()V";
+        public static final String IS_MUSIC_ENABLED_TARGET =
+                "Lcom/fs/starfarer/settings/StarfarerSettings;isMusicEnabled()Z";
+
+        private MusicPollingRunnable() {
+        }
+    }
+
+    public static final class SoundMusicManager {
+        public static final String TARGET_CLASS = "sound.MusicManager";
+        public static final String SHUTDOWN = "shutdown(I)V";
+
+        private SoundMusicManager() {
+        }
+    }
+
+    public static final class SoundMusic {
+        public static final String TARGET_CLASS = "sound.Music";
+        public static final String IS_DONE = "isDone()Z";
+        public static final String STREAM_IS_FINISHED_TARGET = "Lsound/StreamingAudioSource;isFinished()Z";
+
+        private SoundMusic() {
+        }
+    }
 }

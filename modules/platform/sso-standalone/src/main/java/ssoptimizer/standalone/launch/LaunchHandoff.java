@@ -33,6 +33,7 @@ public record LaunchHandoff(
     static final String HANDOFF_PROPERTY = "ssoptimizer.standalone.handoff";
     static final String STAGE_LAUNCHER = "launcher";
     static final String STAGE_GAME = "game";
+    static final String STAGE_UNIFIED = "unified";
     static final String DEFAULT_FILE_NAME = "launch-handoff.properties";
 
     static final LaunchHandoff EXIT = new LaunchHandoff(Action.EXIT, 0, 0, false, false, 0, 1.0);

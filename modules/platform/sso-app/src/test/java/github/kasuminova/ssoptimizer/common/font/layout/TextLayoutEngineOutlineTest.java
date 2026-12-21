@@ -20,7 +20,6 @@ class TextLayoutEngineOutlineTest {
         final List<float[]> strokeRequests = new ArrayList<>();
         float bucketScale = 1f;
         boolean synthesize = true;
-        BorderStyle style = BorderStyle.STROKE;
         float strokeWidthPx = 1.0f;
         float alphaScale = 1.0f;
 
@@ -43,11 +42,6 @@ class TextLayoutEngineOutlineTest {
         @Override
         public float currentBucketScale() {
             return bucketScale;
-        }
-
-        @Override
-        public BorderStyle borderStyle() {
-            return style;
         }
 
         @Override
@@ -254,8 +248,8 @@ class TextLayoutEngineOutlineTest {
         assertEquals(6, quads.size(), "3 字形 × (剪影 + 填充)");
         assertEquals(List.of(99, 100, 99, 7, 8, 7),
                 quads.stream().map(GlyphQuad::textureId).toList(),
-                "剪影组（描边纹理 99/100）集中在 pass 头部、填充组（7/8）随后——"
-                        + "发射层按 textureId 切段时不再逐字形交错（2N 段 → 2 组）");
+                "剪影组（描边纹理 99/100）集中在 pass 头部，填充组（7/8）排在后面，"
+                        + "避免按 textureId 切段时逐字形交错");
         assertEquals(List.of(65, 66), glyphQueries, "逐码点缓存：同码点同 render 只穿透查询一次");
         assertEquals(List.of(65, 66), strokedQueries, "描边查询同样按码点去重");
     }
@@ -308,38 +302,9 @@ class TextLayoutEngineOutlineTest {
     }
 
     @Test
-    void autoBorderStyleSwitchesToDropShadowAt1xAndStrokeAtHiDpi() {
-        final FakeOutlineGlyphs lowScale = font();
-        lowScale.style = OutlineGlyphProvider.BorderStyle.AUTO;
-        lowScale.bucketScale = 1.0f;
-        lowScale.alphaScale = 0.65f;
-        lowScale.strokeWidthPx = 0.6f;
-
-        final List<TextPass> lowPasses = TextLayoutEngine.layout(
-                state("A").borderEnabled(true).outlineColor(0x000000).borderAlpha(1f).build(), lowScale);
-        assertEquals(2, lowPasses.size(), "1x 下 auto 边框转为单向投影 + 填充两遍");
-        assertTrue(lowScale.strokeRequests.isEmpty(), "1x 下 auto 边框不请求轮廓描边");
-        final GlyphQuad dropShadow = lowPasses.get(0).quads().get(0);
-        assertEquals(102f, dropShadow.x1(), 1e-4f);
-        assertEquals(188f, dropShadow.y1(), 1e-4f);
-
-        final FakeOutlineGlyphs hiScale = font();
-        hiScale.style = OutlineGlyphProvider.BorderStyle.AUTO;
-        hiScale.bucketScale = 1.5f;
-        hiScale.alphaScale = 0.65f;
-        hiScale.strokeWidthPx = 0.6f;
-
-        final List<TextPass> hiPasses = TextLayoutEngine.layout(
-                state("A").borderEnabled(true).outlineColor(0x000000).borderAlpha(1f).build(), hiScale);
-        assertEquals(1, hiPasses.size(), "1.5x 下 auto 边框保持轮廓描边合成");
-        assertEquals(1, hiScale.strokeRequests.size());
-        assertEquals(0.6f, hiScale.strokeRequests.get(0)[1], 1e-6f);
-    }
-
-    @Test
-    void offBorderStyleOmitsBorderOutline() {
+    void zeroStrokeWidthOmitsBorderOutline() {
         final FakeOutlineGlyphs font = font();
-        font.style = OutlineGlyphProvider.BorderStyle.OFF;
+        font.strokeWidthPx = 0.0f;
         final List<TextPass> passes = TextLayoutEngine.layout(
                 state("A").borderEnabled(true).outlineColor(0x000000).borderAlpha(1f).build(), font);
         assertEquals(1, passes.size());

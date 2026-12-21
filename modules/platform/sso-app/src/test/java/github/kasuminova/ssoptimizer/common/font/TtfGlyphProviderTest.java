@@ -5,7 +5,6 @@ import com.fs.graphics.font.BitmapGlyph;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
-import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +32,6 @@ class TtfGlyphProviderTest {
     private static FontRenderProfile neutralProfile() {
         return new FontRenderProfile(
                 "default", "default", "default", "default",
-                OutlineGlyphProvider.BorderStyle.STROKE,
                 1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
@@ -263,7 +261,6 @@ class TtfGlyphProviderTest {
         final FakeBackend backend = new FakeBackend();
         final FontRenderProfile adjusted = new FontRenderProfile(
                 "default", "default", "default", "default",
-                OutlineGlyphProvider.BorderStyle.STROKE,
                 1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 2.0f, -1.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
@@ -289,8 +286,7 @@ class TtfGlyphProviderTest {
         final FakeBackend backend = new FakeBackend();
         final FontRenderProfile custom = new FontRenderProfile(
                 "fonts:CustomCjk.ttf", "fonts:CustomUi.ttf", "default", "default",
-                OutlineGlyphProvider.BorderStyle.AUTO,
-                0.6f, 0.65f, 1.45f, 0.2f, 1.0f, 1.05f, 1.0f, 0.0f, 0.0f,
+                1.0f, 0.65f, 1.45f, 0.0f, 0.95f, 0.95f, 1.0f, 0.0f, 0.4f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
         final TtfGlyphProvider provider = provider(INSIGNIA_PATH, backend, custom);
@@ -321,7 +317,6 @@ class TtfGlyphProviderTest {
 
         final FontRenderProfile updated = new FontRenderProfile(
                 "fonts:AltCjk.ttf", "default", "default", "default",
-                OutlineGlyphProvider.BorderStyle.OFF,
                 0.0f, 0.5f, 1.6f, 0.3f, 1.1f, 1.1f, 1.0f, 1.0f, 0.0f,
                 "normal", FontRenderProfile.FilterMode.NEAREST
         );
@@ -396,8 +391,7 @@ class TtfGlyphProviderTest {
         Files.createFile(fontDir.resolve("MiSans-Regular.ttf"));
         final FontRenderProfile profile = new FontRenderProfile(
                 "default", "default", "default", "default",
-                OutlineGlyphProvider.BorderStyle.AUTO,
-                0.6f, 0.65f, 1.45f, 0.2f,
+                1.0f, 0.65f, 1.45f, 0.0f,
                 0.80f, 0.85f, 1.15f,
                 0.0f, 0.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO

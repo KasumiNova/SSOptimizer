@@ -8,10 +8,14 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StandaloneStageTest {
     @TempDir
@@ -57,6 +61,15 @@ class StandaloneStageTest {
             assertEquals(1, files.size());
             assertEquals(handoff.getFileName(), files.getFirst().getFileName());
         }
+    }
+
+    @Test
+    void detectsEnabledModSetChangesIgnoringOrderDuplicatesAndBlanks() {
+        assertFalse(StandaloneStage.hasEnabledModsChanged(Set.of("mod_a", "mod_b"), List.of("mod_b", " mod_a ", "mod_a", "")));
+        assertFalse(StandaloneStage.hasEnabledModsChanged(Set.of(), List.of("   ")));
+        assertTrue(StandaloneStage.hasEnabledModsChanged(Set.of("mod_a"), List.of("mod_a", "mod_b")));
+        assertTrue(StandaloneStage.hasEnabledModsChanged(Set.of("mod_a", "mod_b"), List.of("mod_a")));
+        assertTrue(StandaloneStage.hasEnabledModsChanged(Set.of("mod_a"), List.of("mod_c")));
     }
 
     private static Properties loadProperties(Path file) throws IOException {

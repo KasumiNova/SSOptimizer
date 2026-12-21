@@ -11,7 +11,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
 public abstract class StarfarerLauncherMixin {
     @Inject(method = "actionPerformed(Ljava/awt/event/ActionEvent;)V", at = @At("HEAD"))
     private void ssoptimizer$markLaunchPending(CallbackInfo ci) {
-        if (StandaloneStage.isLauncherStage()) {
+        if (StandaloneStage.isLauncherActive()) {
             StandaloneStage.markLaunchPending();
         }
     }
@@ -22,6 +22,15 @@ public abstract class StarfarerLauncherMixin {
         if (StandaloneStage.isLauncherStage()) {
             StandaloneStage.handoffLaunch(fullscreen, sound, width, height);
             ci.cancel();
+            return;
+        }
+        if (StandaloneStage.isUnifiedStage()) {
+            if (StandaloneStage.shouldRestartForModChange()) {
+                StandaloneStage.handoffLaunch(fullscreen, sound, width, height);
+                ci.cancel();
+            } else {
+                StandaloneStage.enterInProcessGame();
+            }
         }
     }
 
@@ -61,7 +70,8 @@ public abstract class StarfarerLauncherMixin {
             )
     )
     private boolean ssoptimizer$detectUnactivated(boolean valid) {
-        if (!valid && StandaloneStage.isGameStage()) {
+        if (!valid && (StandaloneStage.isGameStage()
+                || (StandaloneStage.isUnifiedStage() && !StandaloneStage.isLauncherActive()))) {
             StandaloneStage.handoffUnactivated();
         }
         return valid;

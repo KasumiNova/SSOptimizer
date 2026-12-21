@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
 
 import java.util.Map;
@@ -66,7 +67,7 @@ public final class FontGlyphSources {
         LOGGER.info("[SSOptimizer] 字体渲染配置已热更新，重建 " + reloaded + " 个字体实例"
                 + " (cjk=" + next.cjkFontId()
                 + ", ui=" + next.uiFontId()
-                + ", outline=" + next.borderStyle()
+                + ", outlineWidth=" + next.outlineWidthPx()
                 + ", gamma=" + next.gamma()
                 + ", weight=" + next.weightPx() + ")");
     }
@@ -170,6 +171,8 @@ public final class FontGlyphSources {
                 created.setNearestFilter(activeProfile.useNearestFilter());
                 if (RenderThreadMode.isEnabled()) {
                     GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
+                } else {
+                    WindowPlatformBridges.registerWindowDestroyedListener(created::onContextRecreated);
                 }
                 sharedAtlas = created;
             }

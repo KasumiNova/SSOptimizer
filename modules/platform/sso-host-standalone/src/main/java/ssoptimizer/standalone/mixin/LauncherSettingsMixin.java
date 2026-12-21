@@ -28,14 +28,14 @@ public abstract class LauncherSettingsMixin implements DisplayPrefsSource {
 
     @Inject(method = "<init>()V", at = @At("TAIL"))
     private void ssoptimizer$bindDisplayPrefsSource(CallbackInfo ci) {
-        if (StandaloneStage.isLauncherStage()) {
+        if (StandaloneStage.isLauncherActive()) {
             StandaloneStage.bindDisplayPrefsSource(this);
         }
     }
 
     @Inject(method = "setString(Ljava/lang/String;Ljava/lang/String;)V", at = @At("TAIL"))
     private void ssoptimizer$syncDisplayPrefs(String key, String value, CallbackInfo ci) {
-        if (!StandaloneStage.isLauncherStage()) {
+        if (!StandaloneStage.isLauncherActive()) {
             return;
         }
         if ("screenScale".equals(key)) {

@@ -26,6 +26,7 @@
     "campaign.HullVariantSpecCampaignModsMixin",
     "campaign.HullVariantSpecWeaponRenderCacheMixin",
     "campaign.ListenerManagerSyncMixin",
+    "campaign.LogisticsResourceRowAlignmentMixin",
     "campaign.TacticalModuleRangeCullMixin",
     "campaign.TacticalModuleStrengthCacheMixin",
     "campaign.TacticalModuleVisibilityPrefilterMixin",

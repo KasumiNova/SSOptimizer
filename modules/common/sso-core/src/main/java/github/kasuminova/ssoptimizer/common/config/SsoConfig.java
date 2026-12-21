@@ -30,8 +30,14 @@ import java.util.function.Consumer;
  */
 public final class SsoConfig {
     public static final String CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
     private static final String DEFAULT_FILE_NAME = "ssoptimizer.json";
+    private static final String LEGACY_FONT_OUTLINE_STYLE_KEY = "font.outlineStyle";
+    private static final int V1_DEFAULT_FONT_OUTLINE_WIDTH = 60;
+    private static final int V1_DEFAULT_FONT_WEIGHT = 20;
+    private static final int V1_DEFAULT_FONT_SIZE_SCALE = 100;
+    private static final int V1_DEFAULT_FONT_CJK_SIZE_SCALE = 105;
+    private static final int V1_DEFAULT_FONT_VERTICAL_OFFSET = 0;
 
     private static final Logger LOGGER = Logger.getLogger(SsoConfig.class);
     private static final Gson GSON = new GsonBuilder()
@@ -203,51 +209,68 @@ public final class SsoConfig {
         return GSON.toJson(root) + '\n';
     }
 
+    private record ParseResult(SsoConfigData data, boolean migrated, int sourceVersion) {
+    }
+
     static SsoConfigData parseJson(final String rawJson, final String sourceLabel) {
+        return parseJsonWithStatus(rawJson, sourceLabel).data();
+    }
+
+    private static ParseResult parseJsonWithStatus(final String rawJson, final String sourceLabel) {
         if (rawJson == null || rawJson.isBlank()) {
             LOGGER.warn("[SSOptimizer] 配置文件为空（" + sourceLabel + "），已回退默认配置");
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false, SCHEMA_VERSION);
         }
         final JsonElement parsed;
         try {
             parsed = JsonParser.parseString(rawJson);
         } catch (final JsonParseException e) {
             LOGGER.warn("[SSOptimizer] 配置文件 JSON 语法损坏（" + sourceLabel + "），已回退默认配置", e);
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false, SCHEMA_VERSION);
         }
         if (!parsed.isJsonObject()) {
             LOGGER.warn("[SSOptimizer] 配置文件根节点不是 JSON 对象（" + sourceLabel + "），已回退默认配置");
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false, SCHEMA_VERSION);
         }
 
         final JsonObject root = parsed.getAsJsonObject();
         final JsonElement versionElement = root.get("schemaVersion");
+        Integer parsedVersion = null;
         if (versionElement == null || !versionElement.isJsonPrimitive()) {
             LOGGER.warn("[SSOptimizer] 配置文件缺少 schemaVersion（" + sourceLabel + "），继续尝试读取有效配置项");
         } else {
-            final Integer parsedVersion = parseExactInt(versionElement.getAsJsonPrimitive());
+            parsedVersion = parseExactInt(versionElement.getAsJsonPrimitive());
             if (parsedVersion == null) {
                 LOGGER.warn("[SSOptimizer] 配置文件 schemaVersion 非整数（" + versionElement + "），继续尝试读取有效配置项");
-            } else if (parsedVersion != SCHEMA_VERSION) {
+            } else if (parsedVersion > SCHEMA_VERSION) {
                 LOGGER.warn("[SSOptimizer] 配置文件 schemaVersion=" + parsedVersion
-                        + " 与当前版本 " + SCHEMA_VERSION + " 不一致（" + sourceLabel + "），将按已知字段兼容读取");
+                        + " 高于当前版本 " + SCHEMA_VERSION + "（" + sourceLabel + "），将按已知字段兼容读取");
             }
         }
 
         final JsonElement valuesElement = root.get("values");
         if (valuesElement == null || !valuesElement.isJsonObject()) {
             LOGGER.warn("[SSOptimizer] 配置文件缺少 values 对象（" + sourceLabel + "），已回退默认配置");
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false, SCHEMA_VERSION);
         }
 
+        final boolean migrateFromV1 = parsedVersion != null && parsedVersion < SCHEMA_VERSION;
         final Map<String, Object> resolved = new LinkedHashMap<>(SsoConfigSchema.allOptions().size() * 2);
         for (final ConfigOption option : SsoConfigSchema.allOptions()) {
             resolved.put(option.key(), option.defaultValue());
         }
 
         final JsonObject valuesObject = valuesElement.getAsJsonObject();
+        String legacyOutlineStyle = null;
         for (final Map.Entry<String, JsonElement> entry : valuesObject.entrySet()) {
             final String key = entry.getKey();
+            if (LEGACY_FONT_OUTLINE_STYLE_KEY.equals(key)) {
+                if (entry.getValue() != null && entry.getValue().isJsonPrimitive()
+                        && entry.getValue().getAsJsonPrimitive().isString()) {
+                    legacyOutlineStyle = entry.getValue().getAsString().trim().toLowerCase(Locale.ROOT);
+                }
+                continue;
+            }
             final ConfigOption option = SsoConfigSchema.findByKey(key);
             if (option == null) {
                 LOGGER.debug("[SSOptimizer] 忽略配置文件中的未知项: " + key);
@@ -262,7 +285,43 @@ public final class SsoConfig {
             resolved.put(key, value);
         }
 
-        return SsoConfigData.fromNormalizedMap(resolved);
+        if (migrateFromV1) {
+            migrateV1FontSettings(resolved, valuesObject, legacyOutlineStyle);
+        }
+
+        return new ParseResult(
+                SsoConfigData.fromNormalizedMap(resolved),
+                migrateFromV1,
+                parsedVersion != null ? parsedVersion : SCHEMA_VERSION
+        );
+    }
+
+    private static void migrateV1FontSettings(final Map<String, Object> resolved,
+                                              final JsonObject valuesObject,
+                                              final String legacyOutlineStyle) {
+        if ("off".equals(legacyOutlineStyle)) {
+            resolved.put(SsoConfigSchema.FONT_OUTLINE_WIDTH.key(), 0);
+        } else {
+            migrateIntDefault(resolved, valuesObject, SsoConfigSchema.FONT_OUTLINE_WIDTH, V1_DEFAULT_FONT_OUTLINE_WIDTH);
+        }
+        migrateIntDefault(resolved, valuesObject, SsoConfigSchema.FONT_WEIGHT, V1_DEFAULT_FONT_WEIGHT);
+        migrateIntDefault(resolved, valuesObject, SsoConfigSchema.FONT_SIZE_SCALE, V1_DEFAULT_FONT_SIZE_SCALE);
+        migrateIntDefault(resolved, valuesObject, SsoConfigSchema.FONT_CJK_SIZE_SCALE, V1_DEFAULT_FONT_CJK_SIZE_SCALE);
+        migrateIntDefault(resolved, valuesObject, SsoConfigSchema.FONT_VERTICAL_OFFSET, V1_DEFAULT_FONT_VERTICAL_OFFSET);
+    }
+
+    private static void migrateIntDefault(final Map<String, Object> resolved,
+                                          final JsonObject valuesObject,
+                                          final ConfigOption option,
+                                          final int legacyDefault) {
+        final String key = option.key();
+        if (!valuesObject.has(key)) {
+            return;
+        }
+        final Object current = resolved.get(key);
+        if (current instanceof Integer currentInt && currentInt == legacyDefault) {
+            resolved.put(key, option.defaultValue());
+        }
     }
 
     private static void initializeFromEnvironment() {
@@ -296,7 +355,17 @@ public final class SsoConfig {
         }
         try {
             final String content = Files.readString(path, StandardCharsets.UTF_8);
-            return parseJson(content, path.toString());
+            final ParseResult result = parseJsonWithStatus(content, path.toString());
+            if (result.migrated()) {
+                try {
+                    AtomicFileWriter.write(path, serializeJson(result.data()), false);
+                    LOGGER.info("[SSOptimizer] 已将配置文件从 schemaVersion=" + result.sourceVersion()
+                            + " 自动迁移至 schemaVersion=" + SCHEMA_VERSION + ": " + path);
+                } catch (final IOException writeError) {
+                    LOGGER.warn("[SSOptimizer] 配置文件已完成内存迁移，但写回磁盘失败: " + path, writeError);
+                }
+            }
+            return result.data();
         } catch (final IOException e) {
             LOGGER.warn("[SSOptimizer] 读取配置文件失败，已回退默认配置: " + path, e);
             return SsoConfigData.defaults();

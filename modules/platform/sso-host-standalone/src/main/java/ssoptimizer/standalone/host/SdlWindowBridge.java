@@ -4,6 +4,7 @@ import com.cleanroommc.lwjgly.spi.WindowBridge;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import github.kasuminova.ssoptimizer.util.window.WindowKeyEventFilter;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
+import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.PointerBuffer;
@@ -54,6 +55,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge {
     private static final Logger LOG = LogManager.getLogger(SdlWindowBridge.class);
     private static final int EVENT_BATCH_SIZE = 64;
+    private static final String RENDER_THREAD_NAME = "SSOptimizer-Render";
 
     private final SdlWindowSpec spec;
     private final SdlInputState inputState = new SdlInputState();
@@ -65,6 +67,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private final AtomicBoolean destroyed = new AtomicBoolean();
 
     private volatile boolean sdlInitialized;
+    private volatile Thread sdlInitThread;
     private volatile boolean waylandDriver;
     private volatile long windowHandle;
     private volatile long glContextHandle;
@@ -117,7 +120,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         if (existing != 0L) {
             return existing;
         }
-        createWindowAndContextOnCurrentThread();
+        createWindowAndContextOnCurrentThread(null);
         return windowHandle;
     }
 
@@ -203,7 +206,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
 
     @Override
     public ContextResult adoptContext(ContextRequest request) {
-        createWindowAndContextOnCurrentThread();
+        createWindowAndContextOnCurrentThread(request);
         makeCurrent();
         long win = windowHandle;
         long ctx = glContextHandle;
@@ -617,7 +620,20 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
 
     @Override
     public void destroyWindow() {
-        destroy();
+        boolean notified;
+        synchronized (lifecycleLock) {
+            if (destroyed.get()) {
+                return;
+            }
+            notified = windowHandle != 0L || glContextHandle != 0L;
+            // 不使用渲染线程分离时，启动器阶段（含 main 线程查询显示模式）与游戏本体在不同线程操作窗口，
+            // 销毁窗口时统一退出 SDL，以便后续游戏线程重新初始化视频子系统。
+            boolean quitSdl = sdlInitialized && !isRenderThread(sdlInitThread);
+            destroyWindowResourcesLocked(quitSdl);
+        }
+        if (notified) {
+            WindowPlatformBridges.notifyWindowDestroyed();
+        }
     }
 
     public void destroy() {
@@ -625,41 +641,77 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (!destroyed.compareAndSet(false, true)) {
                 return;
             }
-            pendingActions.clear();
-            long win = windowHandle;
-            long ctx = glContextHandle;
-            windowHandle = 0L;
-            glContextHandle = 0L;
-            windowId = 0;
-            glCapabilities = null;
+            destroyWindowResourcesLocked(true);
+        }
+    }
 
-            if (eventBuffer != null) {
-                eventBuffer.free();
-                eventBuffer = null;
-            }
-            if (ctx != 0L) {
-                if (SDLVideo.SDL_GL_GetCurrentContext() == ctx && win != 0L) {
-                    if (!SDLVideo.SDL_GL_MakeCurrent(win, 0L)) {
-                        LOG.warn("销毁前释放主 OpenGL 上下文失败: {}", SDLError.SDL_GetError());
-                    }
-                    GL.setCapabilities(null);
+    private void destroyWindowResourcesLocked(boolean quitSdl) {
+        pendingActions.clear();
+        long win = windowHandle;
+        long ctx = glContextHandle;
+        windowHandle = 0L;
+        glContextHandle = 0L;
+        windowId = 0;
+        videoThread = null;
+        glCapabilities = null;
+
+        if (eventBuffer != null) {
+            eventBuffer.free();
+            eventBuffer = null;
+        }
+        if (ctx != 0L) {
+            if (SDLVideo.SDL_GL_GetCurrentContext() == ctx && win != 0L) {
+                if (!SDLVideo.SDL_GL_MakeCurrent(win, 0L)) {
+                    LOG.warn("销毁前释放主 OpenGL 上下文失败: {}", SDLError.SDL_GetError());
                 }
-                if (!SDLVideo.SDL_GL_DestroyContext(ctx)) {
-                    LOG.warn("销毁 SDL 主 OpenGL 上下文失败: {}", SDLError.SDL_GetError());
-                }
+                GL.setCapabilities(null);
             }
-            if (win != 0L) {
-                if (inputState.isTextInputEnabled()) {
-                    SDLKeyboard.SDL_StopTextInput(win);
-                    inputState.setTextInputEnabled(false);
-                }
-                SDLVideo.SDL_DestroyWindow(win);
-            }
-            if (sdlInitialized) {
-                SDLInit.SDL_Quit();
-                sdlInitialized = false;
+            if (!SDLVideo.SDL_GL_DestroyContext(ctx)) {
+                LOG.warn("销毁 SDL 主 OpenGL 上下文失败: {}", SDLError.SDL_GetError());
             }
         }
+        if (win != 0L) {
+            if (inputState.isTextInputEnabled()) {
+                SDLKeyboard.SDL_StopTextInput(win);
+            }
+            SDLVideo.SDL_DestroyWindow(win);
+        }
+
+        title = "";
+        resizable = false;
+        fullscreen = false;
+        actualFullscreen = false;
+        pendingFullscreenMode = null;
+        vsync = false;
+        mouseGrabbed = false;
+        closeRequested = false;
+        focused = false;
+        minimized = false;
+        visible = true;
+        hasPendingPosition = false;
+        pendingIcon = null;
+        pendingTextInputArea = null;
+        resized.set(false);
+        exposed.set(false);
+        inputState.resetForNewWindow();
+
+        if (quitSdl && sdlInitialized) {
+            SDLInit.SDL_Quit();
+            sdlInitialized = false;
+            sdlInitThread = null;
+            waylandDriver = false;
+        }
+    }
+
+    private static boolean isRenderThread(Thread thread) {
+        return thread != null && RENDER_THREAD_NAME.equals(thread.getName());
+    }
+
+    private static int resolveRequestedSamples(ContextRequest request, int fallbackSamples) {
+        if (request != null && request.pixelFormat() != null) {
+            return Math.max(0, request.pixelFormat().samples());
+        }
+        return Math.max(0, fallbackSamples);
     }
 
     static String validateContextRequest(ContextRequest request, int red, int green, int blue,
@@ -730,13 +782,14 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 throw new IllegalStateException("SDL_Init failed: " + error);
             }
             sdlInitialized = true;
+            sdlInitThread = Thread.currentThread();
             String driver = SDLVideo.SDL_GetCurrentVideoDriver();
             waylandDriver = "wayland".equalsIgnoreCase(driver);
             LOG.info("已初始化 SDL3 视频子系统: driver={}", driver);
         }
     }
 
-    private void createWindowAndContextOnCurrentThread() {
+    private void createWindowAndContextOnCurrentThread(ContextRequest request) {
         synchronized (lifecycleLock) {
             if (windowHandle != 0L) {
                 return;
@@ -760,7 +813,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 flags |= SDLVideo.SDL_WINDOW_RESIZABLE;
             }
 
-            int requestedSamples = spec.aaSamples();
+            int requestedSamples = resolveRequestedSamples(request, spec.aaSamples());
             float initialDensity = estimateInitialPixelDensity();
             int initialLogicalWidth = SdlInputState.toLogicalSize(pendingWidth, initialDensity);
             int initialLogicalHeight = SdlInputState.toLogicalSize(pendingHeight, initialDensity);

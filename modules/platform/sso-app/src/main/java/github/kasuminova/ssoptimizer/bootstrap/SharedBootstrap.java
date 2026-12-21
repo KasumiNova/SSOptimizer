@@ -59,6 +59,10 @@ public final class SharedBootstrap {
         return SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_SANDBOX);
     }
 
+    public static boolean isRenderThreadEnabled() {
+        return RenderThreadMode.isEnabled();
+    }
+
     public static ClassLoader enterDefiningLoader(final ClassLoader loader) {
         return RenderThreadRedirectTransformer.enterDefiningLoader(loader);
     }
