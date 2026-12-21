@@ -242,15 +242,6 @@ public final class SsoConfigSchema {
             true
     );
 
-    public static final ConfigOption LOADING_TEX_CONVERSION_CACHE = ConfigOption.boolOption(
-            "loading.texConversionCache",
-            ConfigCategory.LOADING,
-            ConfigEffect.RESTART_REQUIRED,
-            "纹理磁盘转换缓存",
-            "将解码后的贴图缓存至磁盘，显著缩短后续启动时的纹理加载时间。",
-            true
-    );
-
     public static final ConfigOption LOADING_SCRIPT_CACHE = ConfigOption.boolOption(
             "loading.scriptCache",
             ConfigCategory.LOADING,
@@ -655,7 +646,6 @@ public final class SsoConfigSchema {
             LOADING_TEX_COMPRESS_QUALITY,
             LOADING_TEX_COMPRESS_BC1_OPAQUE,
             LOADING_LAZY_TEXTURE,
-            LOADING_TEX_CONVERSION_CACHE,
             LOADING_SCRIPT_CACHE,
             LOADING_DEFERRED_SCRIPT_LOADING,
             LOADING_SCRIPT_SANDBOX,

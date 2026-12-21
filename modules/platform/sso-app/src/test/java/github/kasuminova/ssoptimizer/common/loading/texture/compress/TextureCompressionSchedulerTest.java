@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
-import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,8 +35,6 @@ class TextureCompressionSchedulerTest {
         TextureCompressionScheduler.resetForTests();
         SsoConfig.resetForTests();
         System.clearProperty(CompressedTextureCache.DIRECTORY_PROPERTY);
-        System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        TextureConversionCache.clearMemoryCache();
     }
 
     @Test
@@ -77,10 +75,7 @@ class TextureCompressionSchedulerTest {
     }
 
     @Test
-    void deferredPrepassDecodesConvertsAndStoresConversionMetadata() throws IOException {
-        final Path ssotexDir = tempDir.resolve("ssotex");
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, ssotexDir.toString());
-
+    void deferredPrepassDecodesAndConvertsPixelsToRgba8() throws IOException {
         final Path png = tempDir.resolve("graphics/prepass_opaque.png");
         Files.createDirectories(png.getParent());
         final BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
@@ -90,24 +85,18 @@ class TextureCompressionSchedulerTest {
             }
         }
         javax.imageio.ImageIO.write(image, "png", png.toFile());
-        final String sourceHash = TrackedResourceImage.computeSourceHash(Files.readAllBytes(png));
+        final String sourceHash = Digests.sha256Hex(Files.readAllBytes(png));
 
         final CompressedTextureCache.Key key =
                 new CompressedTextureCache.Key(sourceHash, 64, 64, false, Format.BC7, NativeTextureCompressor.QUALITY_NORMAL);
         final byte[] pixels = TextureCompressionScheduler.decodePrepassPixels(png.toString(), key);
 
-        assertNotNull(pixels, "prepass 应完成 解码→转换");
+        assertNotNull(pixels, "prepass 应完成解码与像素转换");
         assertEquals(64 * 64 * 4, pixels.length, "转换输出应规整为 RGBA8");
-        final TextureConversionCache.CachedTextureMetadata metadata =
-                TextureConversionCache.loadMetadata(sourceHash);
-        assertNotNull(metadata, "prepass 转换应写入 ssotex 缓存");
-        assertEquals(AlphaKind.OPAQUE, metadata.alphaKind(), "RGB 源的实际 alpha 内容应为 OPAQUE");
     }
 
     @Test
     void deferredPrepassSkipsWhenSourceHashMismatches() throws IOException {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.resolve("ssotex").toString());
-
         final Path png = tempDir.resolve("graphics/prepass_mismatch.png");
         Files.createDirectories(png.getParent());
         javax.imageio.ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB), "png", png.toFile());

@@ -3,7 +3,8 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionScheduler;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.DecodedTextureData;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
 import com.fs.graphics.TextureLoader;
 
@@ -62,6 +63,22 @@ public final class LazyTextureManager {
         return TextureBinding.getTextureId(texture, target, currentTextureId);
     }
 
+    public static void ensureColorsResolved(final com.fs.graphics.TextureObject texture) {
+        TextureResidency.ensureColorsResolved(texture);
+    }
+
+    public static boolean shouldDeferHeader(final String resourcePath,
+                                            final TextureResourceLoader.HeaderProbeResult headerResult) {
+        if (resourcePath == null || headerResult == null || !isResidencyAvailable()) {
+            return false;
+        }
+        final String effectivePath = TextureResourceLoader.normalizeResourcePath(resourcePath);
+        final String path = effectivePath.isEmpty() ? resourcePath : effectivePath;
+        final TextureResourceLoader.LazyTextureMetadata metadata = headerResult.metadata();
+        return TextureResidencyPolicy.shouldTrackResidency(path, headerResult.sourceByteLength(), metadata.estimatedGpuBytes)
+                && TextureResidencyPolicy.shouldDefer(path, headerResult.sourceByteLength(), metadata.estimatedGpuBytes);
+    }
+
     public static long fastReadyContextGeneration() {
         return TextureBinding.fastReadyGeneration();
     }
@@ -97,28 +114,6 @@ public final class LazyTextureManager {
 
     public static boolean isResidencyAvailable() {
         return TextureResidencyPolicy.isEnabled() && !TextureResourceLoader.isOriginalLazyModeEnabled();
-    }
-
-    /** 判定已命中元数据索引的纹理在启动期是否立即上传，供后台预加载线程决定是否提前预读磁盘压缩缓存。 */
-    public static boolean shouldPrefetchPreparedPayload(final String resourcePath,
-                                                        final long sourceByteLength,
-                                                        final TextureConversionCache.CachedTextureMetadata metadata) {
-        if (resourcePath == null || metadata == null || !isResidencyAvailable()) {
-            return false;
-        }
-        final String effectivePath = TextureResourceLoader.normalizeResourcePath(resourcePath);
-        final String path = effectivePath.isEmpty() ? resourcePath : effectivePath;
-        final long estimatedGpuBytes = TextureUploader.estimateTextureGpuBytes(
-                path,
-                metadata.imageWidth(),
-                metadata.imageHeight(),
-                metadata.textureWidth(),
-                metadata.textureHeight(),
-                TextureCompressionSupport.Format.NONE);
-        final int sourceBytes = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, sourceByteLength));
-        final boolean track = TextureResidencyPolicy.shouldTrackResidency(path, sourceBytes, estimatedGpuBytes);
-        final boolean defer = TextureResidencyPolicy.shouldDefer(path, sourceBytes, estimatedGpuBytes);
-        return !(track && defer);
     }
 
     static boolean shouldDefer(final String resourcePath,
@@ -288,12 +283,12 @@ public final class LazyTextureManager {
         return TextureResourceLoader.resolveManagedFile(resourcePath);
     }
 
-    public static TextureConversionCache.TextureSourceFingerprint probeManagedFingerprint(final String originalPath,
-                                                                                   final String normalizedPath) {
+    public static TextureSourceFingerprint probeManagedFingerprint(final String originalPath,
+                                                                   final String normalizedPath) {
         return TextureResourceLoader.probeManagedFingerprint(originalPath, normalizedPath);
     }
 
-    record ResolvedDeferredTexture(TextureConversionCache.CachedTextureData data,
+    record ResolvedDeferredTexture(DecodedTextureData data,
                                    String sourceHash) {
     }
 }

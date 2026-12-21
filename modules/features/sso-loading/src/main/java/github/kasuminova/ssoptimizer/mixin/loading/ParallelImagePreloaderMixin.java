@@ -10,9 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -94,16 +92,6 @@ public abstract class ParallelImagePreloaderMixin {
     @Overwrite(remap = false)
     public static BufferedImage awaitImage(final String path) {
         return ParallelImagePreloadQueueTracker.awaitImage(ssoptimizer$imageResults, path, ssoptimizer$imageSentinel);
-    }
-
-    @Inject(method = "decodeImage", at = @At("HEAD"), cancellable = true, remap = false)
-    private static void ssoptimizer$tryDecodeFromMetadataIndex(
-            final String path,
-            final CallbackInfoReturnable<BufferedImage> cir) {
-        final BufferedImage cached = FastResourceImageDecoder.tryDecodeFromMetadataIndex(path);
-        if (cached != null) {
-            cir.setReturnValue(cached);
-        }
     }
 
     @Redirect(

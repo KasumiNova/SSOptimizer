@@ -1,8 +1,9 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
@@ -102,14 +103,17 @@ public final class ParallelImagePreloadWorker implements Runnable {
 
             try {
                 processImage(path);
-            } catch (Exception exception) {
+            } catch (Throwable throwable) {
                 access.imageResults().remove(path);
                 TexturePreparationRegistry.complete(path, null);
-                if (isInterruptedFailure(exception)) {
+                if (throwable instanceof Error error) {
+                    throw error;
+                }
+                if (isInterruptedFailure(throwable)) {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                LOGGER.error("[SSOptimizer] Image preload decode failed for " + path, exception);
+                LOGGER.error("[SSOptimizer] Image preload decode failed for " + path, throwable);
             } finally {
                 ParallelImagePreloadQueueTracker.completeImage(path);
             }
@@ -127,61 +131,33 @@ public final class ParallelImagePreloadWorker implements Runnable {
             return;
         }
 
-        TextureConversionCache.TextureSourceFingerprint probedFingerprint = null;
-        final boolean preprobed;
-        if (LazyTextureManager.isResidencyAvailable()) {
-            probedFingerprint = LazyTextureManager.probeManagedFingerprint(path, path);
-            preprobed = true;
-            if (probedFingerprint != null) {
-                final TextureConversionCache.ResourceMetadataHit metadataHit =
-                        TextureConversionCache.probeMetadataByResourcePath(path, probedFingerprint);
-                if (metadataHit != null) {
-                    TexturePreparationRegistry.complete(path, new TexturePreparationRegistry.Prepared(
-                            metadataHit.sourceHash(),
-                            metadataHit.sourceByteLength(),
-                            metadataHit.metadata()));
-                    access.imageResults().remove(path);
-                    if (LazyTextureManager.shouldPrefetchPreparedPayload(
-                            path, metadataHit.sourceByteLength(), metadataHit.metadata())) {
-                        TextureConversionCache.prefetchCompressedBytes(metadataHit.sourceHash());
-                    }
-                    return;
-                }
-            }
-        } else {
-            preprobed = false;
-        }
-
-        final BufferedImage image = preprobed
-                ? FastResourceImageDecoder.withPreprobedMiss(path, probedFingerprint, () -> access.loadImage(path))
-                : access.loadImage(path);
-        if (!(image instanceof TrackedResourceImage tracked) || tracked.sourceByteLength() < 0L) {
-            TexturePreparationRegistry.complete(path, null);
-            if (image != null) {
-                access.imageResults().put(path, image);
-            }
-            return;
-        }
-
-        final TextureConversionCache.CachedTextureMetadata cachedMetadata = tracked.cachedMetadata();
-        if (cachedMetadata != null) {
-            TexturePreparationRegistry.complete(path, new TexturePreparationRegistry.Prepared(
-                    tracked.sourceHash(),
-                    tracked.sourceByteLength(),
-                    cachedMetadata));
+        final TextureSourceFingerprint probedFingerprint = LazyTextureManager.probeManagedFingerprint(path, path);
+        final TextureResourceLoader.HeaderProbeResult headerResult =
+                TextureResourceLoader.probeHeaderMetadata(path, path, probedFingerprint);
+        if (headerResult != null && LazyTextureManager.shouldDeferHeader(path, headerResult)) {
+            TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.headerOnly(
+                    headerResult.sourceByteLength(),
+                    headerResult.metadata()));
             access.imageResults().remove(path);
             return;
         }
 
-        final TexturePixelConversionResult result = TexturePixelConverter.convert(tracked);
-        TexturePreparationRegistry.complete(path, new TexturePreparationRegistry.Prepared(
-                tracked.sourceHash(),
-                tracked.sourceByteLength(),
-                TextureConversionCache.CachedTextureMetadata.of(
-                        tracked.getWidth(),
-                        tracked.getHeight(),
-                        tracked.getColorModel().hasAlpha(),
-                        result)));
+        final BufferedImage image = access.loadImage(path);
+        if (image == null) {
+            TexturePreparationRegistry.complete(path, null);
+            return;
+        }
+
+        final long byteLength = probedFingerprint != null ? probedFingerprint.byteLength() : 0L;
+        final TexturePixelConversionResult result = TexturePixelConverter.convert(image);
+        final TextureResourceLoader.LazyTextureMetadata convertedMetadata = TextureResourceLoader.metadataFrom(
+                path,
+                image.getWidth(),
+                image.getHeight(),
+                image.getColorModel().hasAlpha(),
+                result);
+        TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.converted(
+                byteLength, convertedMetadata, result));
         access.imageResults().remove(path);
     }
 

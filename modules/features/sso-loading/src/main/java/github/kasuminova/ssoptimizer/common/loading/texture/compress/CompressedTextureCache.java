@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import com.github.luben.zstd.Zstd;
 import com.github.luben.zstd.ZstdInputStream;
-import com.github.luben.zstd.ZstdOutputStream;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
@@ -108,7 +108,7 @@ public final class CompressedTextureCache {
     public static void store(final Key key,
                       final byte[] containerBytes,
                       final String resourcePath,
-                      final TextureConversionCache.TextureSourceFingerprint sourceFingerprint) {
+                      final TextureSourceFingerprint sourceFingerprint) {
         if (!isEnabled() || !isUsableKey(key) || containerBytes == null) {
             return;
         }
@@ -128,7 +128,7 @@ public final class CompressedTextureCache {
             }
 
             try {
-                AtomicFileWriter.write(cacheFile, zstdCompress(containerBytes), true);
+                AtomicFileWriter.write(cacheFile, zstdCompress(containerBytes), false);
                 rememberMemory(keyId, container);
                 storeResourceIndex(resourcePath, sourceFingerprint, key, keyId);
             } catch (IOException | RuntimeException e) {
@@ -148,7 +148,7 @@ public final class CompressedTextureCache {
     }
 
     public static Key probeKeyByResourcePath(final String resourcePath,
-                                      final TextureConversionCache.TextureSourceFingerprint sourceFingerprint) {
+                                      final TextureSourceFingerprint sourceFingerprint) {
         if (!isEnabled() || resourcePath == null || resourcePath.isBlank() || sourceFingerprint == null) {
             return null;
         }
@@ -201,14 +201,8 @@ public final class CompressedTextureCache {
                 key.format().nativeId(), key.width(), key.height(), mipCount);
     }
 
-    private static byte[] zstdCompress(final byte[] containerBytes) throws IOException {
-        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-             ZstdOutputStream output = new ZstdOutputStream(new BufferedOutputStream(bytes))) {
-            output.write(containerBytes);
-            output.flush();
-            output.close();
-            return bytes.toByteArray();
-        }
+    private static byte[] zstdCompress(final byte[] containerBytes) {
+        return Zstd.compress(containerBytes, 1);
     }
 
     private static byte[] zstdDecompress(final byte[] compressedBytes,
@@ -221,7 +215,7 @@ public final class CompressedTextureCache {
     }
 
     private static void storeResourceIndex(final String resourcePath,
-                                           final TextureConversionCache.TextureSourceFingerprint sourceFingerprint,
+                                           final TextureSourceFingerprint sourceFingerprint,
                                            final Key key,
                                            final String keyId) {
         if (sourceFingerprint == null || resourcePath == null || resourcePath.isBlank()) {
@@ -258,7 +252,7 @@ public final class CompressedTextureCache {
                 output.writeUTF(indexEntry.format().tag());
                 output.flush();
             }
-            AtomicFileWriter.write(indexFile, bytes.toByteArray(), true);
+            AtomicFileWriter.write(indexFile, bytes.toByteArray(), false);
             RESOURCE_INDEX_CACHE.put(normalizedResourcePath, indexEntry);
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("[SSOptimizer] 压缩纹理资源索引写入失败（" + resourcePath + "）", e);
@@ -431,7 +425,7 @@ public final class CompressedTextureCache {
                                       int height,
                                       boolean mipmaps,
                                       Format format) {
-        private boolean matches(final TextureConversionCache.TextureSourceFingerprint sourceFingerprint) {
+        private boolean matches(final TextureSourceFingerprint sourceFingerprint) {
             return sourceFingerprint != null
                     && resolvedSourcePath.equals(sourceFingerprint.resolvedSourcePath())
                     && lastModifiedMillis == sourceFingerprint.lastModifiedMillis()

@@ -1,38 +1,19 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
-import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.awt.*;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
-import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TexturePixelConverterTest {
-    @TempDir
-    Path tempDir;
-
-    private static boolean containsCacheFile(final Path directory) throws IOException {
-        try (Stream<Path> paths = Files.walk(directory)) {
-            return paths.anyMatch(path -> path.getFileName().toString().endsWith(".ssotex.zst"));
-        }
-    }
-
     @AfterEach
     void tearDown() {
-        SsoConfig.resetForTests();
-        System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
         TextureDimensionSupport.resetCachedSupport();
     }
 
@@ -90,47 +71,6 @@ class TexturePixelConverterTest {
     }
 
     @Test
-    void canDisableTextureCacheForLiveReconversion() throws IOException {
-        final Path cacheDir = tempDir.resolve("cache");
-        final Path configFile = tempDir.resolve("cache-off.json");
-        Files.writeString(configFile, """
-                {
-                  "schemaVersion": 1,
-                  "values": {
-                    "loading.texConversionCache": false
-                  }
-                }
-                """, StandardCharsets.UTF_8);
-        SsoConfig.reloadFrom(configFile);
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, cacheDir.toString());
-
-        BufferedImage source = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        source.setRGB(0, 0, new Color(10, 20, 30, 255).getRGB());
-
-        TexturePixelConversionResult first = TexturePixelConverter.convert(
-                TrackedResourceImage.wrap(
-                        "graphics/test.png",
-                        TrackedResourceImage.computeSourceHash(new byte[]{9, 8, 7, 6}),
-                        source)
-        );
-
-        BufferedImage mutated = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        mutated.setRGB(0, 0, new Color(200, 210, 220, 255).getRGB());
-
-        TexturePixelConversionResult second = TexturePixelConverter.convert(
-                TrackedResourceImage.wrap(
-                        "graphics/test.png",
-                        TrackedResourceImage.computeSourceHash(new byte[]{9, 8, 7, 6}),
-                        mutated)
-        );
-
-        assertEquals(10, Byte.toUnsignedInt(first.buffer().get(0)));
-        assertEquals(200, Byte.toUnsignedInt(second.buffer().get(0)));
-        assertFalse(Files.exists(cacheDir) && containsCacheFile(cacheDir),
-                "Disabled cache should not write persistent files");
-    }
-
-    @Test
     void detectsActualPixelAlphaContent() {
         final BufferedImage rgb = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
         assertEquals(AlphaKind.OPAQUE, TexturePixelConverter.convert(rgb).alphaKind());
@@ -169,5 +109,55 @@ class TexturePixelConverterTest {
         assertEquals(AlphaKind.BINARY, TexturePixelConverter.alphaKindOf(true, true, false));
         assertEquals(AlphaKind.FULL, TexturePixelConverter.alphaKindOf(true, false, true));
         assertEquals(AlphaKind.FULL, TexturePixelConverter.alphaKindOf(true, true, true));
+    }
+
+    @Test
+    void byteBgrAndAbgrFastPathsMatchGenericConversion() {
+        final BufferedImage bgr = new BufferedImage(3, 2, BufferedImage.TYPE_3BYTE_BGR);
+        final BufferedImage rgbRef = new BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB);
+        final int[] colors = {
+                new Color(12, 34, 56).getRGB(),
+                new Color(90, 120, 150).getRGB(),
+                new Color(200, 10, 250).getRGB(),
+                new Color(5, 255, 80).getRGB(),
+                new Color(128, 64, 32).getRGB(),
+                new Color(240, 220, 180).getRGB()
+        };
+        for (int y = 0; y < 2; y++) {
+            for (int x = 0; x < 3; x++) {
+                final int c = colors[y * 3 + x];
+                bgr.setRGB(x, y, c);
+                rgbRef.setRGB(x, y, c);
+            }
+        }
+        final TexturePixelConversionResult bgrResult = TexturePixelConverter.convert(bgr);
+        final TexturePixelConversionResult rgbResult = TexturePixelConverter.convert(rgbRef);
+        assertEquals(rgbResult.averageColor(), bgrResult.averageColor());
+        assertEquals(rgbResult.upperHalfColor(), bgrResult.upperHalfColor());
+        assertEquals(rgbResult.lowerHalfColor(), bgrResult.lowerHalfColor());
+        assertEquals(rgbResult.buffer(), bgrResult.buffer());
+
+        final BufferedImage abgr = new BufferedImage(2, 2, BufferedImage.TYPE_4BYTE_ABGR);
+        final BufferedImage argbRef = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        final int[] argbColors = {
+                new Color(255, 10, 20, 255).getRGB(),
+                new Color(11, 22, 33, 0).getRGB(),
+                new Color(40, 180, 90, 128).getRGB(),
+                new Color(70, 80, 210, 255).getRGB()
+        };
+        for (int y = 0; y < 2; y++) {
+            for (int x = 0; x < 2; x++) {
+                final int c = argbColors[y * 2 + x];
+                abgr.setRGB(x, y, c);
+                argbRef.setRGB(x, y, c);
+            }
+        }
+        final TexturePixelConversionResult abgrResult = TexturePixelConverter.convert(abgr);
+        final TexturePixelConversionResult argbResult = TexturePixelConverter.convert(argbRef);
+        assertEquals(argbResult.alphaKind(), abgrResult.alphaKind());
+        assertEquals(argbResult.averageColor(), abgrResult.averageColor());
+        assertEquals(argbResult.upperHalfColor(), abgrResult.upperHalfColor());
+        assertEquals(argbResult.lowerHalfColor(), abgrResult.lowerHalfColor());
+        assertEquals(argbResult.buffer(), abgrResult.buffer());
     }
 }

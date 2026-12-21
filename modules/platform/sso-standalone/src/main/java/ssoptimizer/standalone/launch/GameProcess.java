@@ -207,7 +207,6 @@ final class GameProcess {
         Map<String, Path> defaultDirs = new LinkedHashMap<>();
         defaultDirs.put("ssoptimizer.font.ttf.dir", home.resolve("fonts"));
         defaultDirs.put("ssoptimizer.fontcache.dir", cache.resolve("fonts"));
-        defaultDirs.put("ssoptimizer.texturecache.dir", cache.resolve("textures"));
         defaultDirs.put("ssoptimizer.bctexcache.dir", cache.resolve("textures-bc"));
         defaultDirs.put("ssoptimizer.scriptcache.dir", cache.resolve("scripts/janino"));
         for (var entry : defaultDirs.entrySet()) {

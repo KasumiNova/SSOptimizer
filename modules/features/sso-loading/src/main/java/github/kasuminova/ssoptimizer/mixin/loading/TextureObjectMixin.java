@@ -7,6 +7,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.awt.Color;
 
 @Mixin(targets = GameClassNames.TEXTURE_OBJECT_DOTTED)
 public abstract class TextureObjectMixin implements TextureFastState {
@@ -16,6 +21,15 @@ public abstract class TextureObjectMixin implements TextureFastState {
 
     @Shadow(remap = false)
     private int textureId;
+
+    @Shadow(remap = false)
+    private Color averageColor;
+
+    @Shadow(remap = false)
+    private Color upperHalfColor;
+
+    @Shadow(remap = false)
+    private Color lowerHalfColor;
 
     @Unique
     private transient volatile long ssoptimizer$fastReadyContextGen = Long.MIN_VALUE;
@@ -58,5 +72,26 @@ public abstract class TextureObjectMixin implements TextureFastState {
         }
         return LazyTextureManager.getTextureId(
                 (com.fs.graphics.TextureObject) (Object) this, bindTarget, id);
+    }
+
+    @Inject(method = "getAverageColor", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$ensureAverageColor(final CallbackInfoReturnable<Color> cir) {
+        if (this.averageColor == null) {
+            LazyTextureManager.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
+        }
+    }
+
+    @Inject(method = "getUpperHalfColor", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$ensureUpperHalfColor(final CallbackInfoReturnable<Color> cir) {
+        if (this.upperHalfColor == null) {
+            LazyTextureManager.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
+        }
+    }
+
+    @Inject(method = "getLowerHalfColor", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$ensureLowerHalfColor(final CallbackInfoReturnable<Color> cir) {
+        if (this.lowerHalfColor == null) {
+            LazyTextureManager.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
+        }
     }
 }

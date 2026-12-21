@@ -2,7 +2,6 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 
 final class TextureResidencyPolicy {
     private static final long MIN_GPU_BYTES = 1L << 20;
@@ -36,7 +35,7 @@ final class TextureResidencyPolicy {
     }
 
     static boolean isEnabled() {
-        return TextureConversionCache.isEnabled() && SsoConfig.getBoolean(SsoConfigSchema.LOADING_LAZY_TEXTURE);
+        return SsoConfig.getBoolean(SsoConfigSchema.LOADING_LAZY_TEXTURE);
     }
 
     static boolean isHotReloadEnabled() {

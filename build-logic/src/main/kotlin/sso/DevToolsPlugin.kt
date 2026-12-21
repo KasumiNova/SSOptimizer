@@ -121,7 +121,6 @@ class DevToolsPlugin : Plugin<Project> {
                 }
                 assembledJvmArgs.add("-Dssoptimizer.font.ttf.dir=${File(stagedHome, "fonts").absolutePath}")
                 assembledJvmArgs.add("-Dssoptimizer.fontcache.dir=${File(cacheDir, "fonts").absolutePath}")
-                assembledJvmArgs.add("-Dssoptimizer.texturecache.dir=${File(cacheDir, "textures").absolutePath}")
                 assembledJvmArgs.add("-Dssoptimizer.bctexcache.dir=${File(cacheDir, "textures-bc").absolutePath}")
                 assembledJvmArgs.add("-Dssoptimizer.scriptcache.dir=${File(cacheDir, "scripts/janino").absolutePath}")
 

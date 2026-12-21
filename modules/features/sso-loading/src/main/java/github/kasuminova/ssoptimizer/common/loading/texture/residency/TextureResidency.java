@@ -4,7 +4,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.DecodedTextureData;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -165,29 +166,72 @@ public final class TextureResidency {
     private static void uploadDeferredTexture(final com.fs.graphics.TextureObject texture,
                                               final int target,
                                               final ManagedTextureEntry entry) throws IOException {
-        final LazyTextureManager.ResolvedDeferredTexture resolved =
-                TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
+        LazyTextureManager.ResolvedDeferredTexture resolved = entry.consumePredecodedForUpload();
+        if (resolved == null) {
+            resolved = TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
+        }
         if (resolved == null) {
             uploadFallbackPixelTexture(texture, target, entry);
+            entry.markColorsResolved();
             return;
         }
 
         if (!resolved.sourceHash().equals(entry.sourceHash)) {
-            // 重建哈希变化后必须同步 entry 键，否则后续缓存查找仍使用旧键。
+            // 重建哈希变化或首次延迟解析完成后必须同步 entry 键，否则后续缓存查找仍使用旧键。
             entry.updateSourceHash(resolved.sourceHash());
         }
 
-        final TextureConversionCache.CachedTextureData cached = resolved.data();
+        final DecodedTextureData cached = resolved.data();
         final TexturePixelConversionResult result = cached.conversionResult();
         TextureResourceLoader.applyMetadata(texture, TextureResourceLoader.metadataFrom(entry.resourcePath,
                 cached.imageWidth(),
                 cached.imageHeight(),
                 cached.hasAlpha(),
                 result));
+        entry.markColorsResolved();
 
         final TextureCompressionSupport.Format usedFormat =
                 TextureUploader.uploadConverted(texture, target, entry.resourcePath, resolved.sourceHash(), cached);
         entry.applyCompressedFormat(usedFormat);
+    }
+
+    static void ensureColorsResolved(final com.fs.graphics.TextureObject texture) {
+        if (texture == null) {
+            return;
+        }
+        final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
+        if (entry == null || entry.colorsResolved()) {
+            return;
+        }
+        synchronized (entry) {
+            if (entry.colorsResolved()) {
+                return;
+            }
+            final LazyTextureManager.ResolvedDeferredTexture resolved =
+                    TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
+            if (resolved == null) {
+                texture.setAverageColor(Color.WHITE);
+                texture.setUpperHalfColor(Color.WHITE);
+                texture.setLowerHalfColor(Color.WHITE);
+                entry.markColorsResolved();
+                return;
+            }
+            if (!resolved.sourceHash().equals(entry.sourceHash)) {
+                entry.updateSourceHash(resolved.sourceHash());
+            }
+            final DecodedTextureData cached = resolved.data();
+            final TexturePixelConversionResult result = cached.conversionResult();
+            TextureResourceLoader.applyMetadata(texture, TextureResourceLoader.metadataFrom(
+                    entry.resourcePath,
+                    cached.imageWidth(),
+                    cached.imageHeight(),
+                    cached.hasAlpha(),
+                    result));
+            entry.markColorsResolved();
+            if (entry.pendingUpload()) {
+                entry.setPredecodedForUpload(resolved);
+            }
+        }
     }
 
     private static void uploadFallbackPixelTexture(final com.fs.graphics.TextureObject texture,
@@ -201,7 +245,7 @@ public final class TextureResidency {
         TextureResourceLoader.applyMetadata(texture,
                 TextureResourceLoader.metadataFrom(entry.resourcePath, 1, 1, true, result));
         TextureUploader.uploadConverted(texture, target, entry.resourcePath, null,
-                new TextureConversionCache.CachedTextureData(1, 1, true, result));
+                new DecodedTextureData(1, 1, true, result));
     }
 
     static void noteCompressedTextureAvailable(final String resourcePath,
@@ -218,7 +262,7 @@ public final class TextureResidency {
                 if (entry.pendingUpload()
                         || entry.compressionFormat != TextureCompressionSupport.Format.NONE
                         || !entry.resourcePath.equals(normalized)
-                        || !entry.sourceHash.equals(key.sourceHash())) {
+                        || !Objects.equals(entry.sourceHash, key.sourceHash())) {
                     return;
                 }
                 if (entry.compressedUpgradeKey == null) {
@@ -343,7 +387,7 @@ public final class TextureResidency {
         if (key == null) {
             return;
         }
-        if (!entry.sourceHash.equals(key.sourceHash())) {
+        if (!Objects.equals(entry.sourceHash, key.sourceHash())) {
             entry.compressedUpgradeKey = null;
             return;
         }
@@ -579,7 +623,7 @@ public final class TextureResidency {
                         entry.textureHeight,
                         entry.estimatedGpuBytes,
                         textureId,
-                        entry.sourceHash
+                        entry.sourceHash != null ? entry.sourceHash : ""
                 ));
             });
         }
@@ -646,6 +690,8 @@ public final class TextureResidency {
         private volatile boolean evictable;
         private volatile boolean pendingUpload;
         private volatile boolean uploadedOnce;
+        private volatile boolean colorsResolved;
+        private volatile LazyTextureManager.ResolvedDeferredTexture predecodedForUpload;
         private volatile long bindCount;
         private volatile long lastBindNanos;
 
@@ -666,6 +712,7 @@ public final class TextureResidency {
             this.evictable = evictable;
             this.pendingUpload = pendingUpload;
             this.uploadedOnce = uploadedOnce;
+            this.colorsResolved = metadata.colorsResolved;
             this.bindCount = 0L;
             this.lastBindNanos = lastBindNanos;
         }
@@ -710,6 +757,7 @@ public final class TextureResidency {
         void markResident(final long now) {
             pendingUpload = false;
             uploadedOnce = true;
+            predecodedForUpload = null;
             lastBindNanos = now;
         }
 
@@ -724,6 +772,24 @@ public final class TextureResidency {
         // 仅在持有 entry 锁时调用。
         void updateSourceHash(final String sourceHash) {
             this.sourceHash = sourceHash;
+        }
+
+        boolean colorsResolved() {
+            return colorsResolved;
+        }
+
+        void markColorsResolved() {
+            this.colorsResolved = true;
+        }
+
+        void setPredecodedForUpload(final LazyTextureManager.ResolvedDeferredTexture resolved) {
+            this.predecodedForUpload = resolved;
+        }
+
+        LazyTextureManager.ResolvedDeferredTexture consumePredecodedForUpload() {
+            final LazyTextureManager.ResolvedDeferredTexture cached = this.predecodedForUpload;
+            this.predecodedForUpload = null;
+            return cached;
         }
 
         void applyCompressedFormat(final TextureCompressionSupport.Format format) {

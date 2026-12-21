@@ -1,94 +1,63 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
-import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
-import org.junit.jupiter.api.AfterEach;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
-import java.awt.*;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DeferredTextureRebuildTest {
     @TempDir
     Path tempDir;
 
-    @AfterEach
-    void tearDown() {
-        System.clearProperty(TextureConversionCache.DIRECTORY_PROPERTY);
-        TextureConversionCache.clearMemoryCache();
-    }
-
     @Test
-    void rebuildsFromSourceWhenCacheMisses() throws Exception {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.resolve("cache").toString());
-
+    void decodesDeferredTextureOnDemandFromSource() throws Exception {
         final Path sourceFile = tempDir.resolve("graphics/No101/weapons/worldisaster_1_hardpoint_base.png");
         Files.createDirectories(sourceFile.getParent());
         final byte[] pngBytes = encodePng(64, 64, new Color(120, 40, 200, 255));
         Files.write(sourceFile, pngBytes);
 
-        final String sourceHash = TrackedResourceImage.computeSourceHash(pngBytes);
-        assertNull(TextureConversionCache.load(sourceHash), "前置条件：空缓存目录下该条目必须 miss");
-
+        final String sourceHash = Digests.sha256Hex(pngBytes);
         final String resourcePath = sourceFile.toAbsolutePath().toString();
         final LazyTextureManager.ResolvedDeferredTexture resolved =
-                LazyTextureManager.resolveDeferredTextureData(resourcePath, sourceHash);
+                LazyTextureManager.resolveDeferredTextureData(resourcePath, null);
 
-        assertNotNull(resolved, "缓存 miss 后必须通过即时读源解码完成重建");
+        assertNotNull(resolved);
         assertEquals(sourceHash, resolved.sourceHash());
         assertEquals(64, resolved.data().imageWidth());
         assertEquals(64, resolved.data().imageHeight());
         assertTrue(resolved.data().hasAlpha());
-
-        final TextureConversionCache.CachedTextureData cachedAfterRebuild = TextureConversionCache.load(sourceHash);
-        assertNotNull(cachedAfterRebuild, "重建必须回写压缩缓存，后续绑定应直接命中");
-        assertEquals(64, cachedAfterRebuild.imageWidth());
-        assertEquals(64, cachedAfterRebuild.imageHeight());
-
-        final LazyTextureManager.ResolvedDeferredTexture second =
-                LazyTextureManager.resolveDeferredTextureData(resourcePath, sourceHash);
-        assertNotNull(second, "回写后再次解析应直接命中缓存");
-        assertEquals(sourceHash, second.sourceHash());
     }
 
     @Test
-    void rebuildStoresUnderRebuiltHashWhenRegisteredKeyDiffers() throws Exception {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.resolve("cache").toString());
-
+    void returnsActualSourceHashWhenRegisteredHashDiffers() throws Exception {
         final Path sourceFile = tempDir.resolve("graphics/weapons/railgun.png");
         Files.createDirectories(sourceFile.getParent());
         final byte[] pngBytes = encodePng(32, 32, new Color(30, 120, 90, 255));
         Files.write(sourceFile, pngBytes);
 
-        final String realHash = TrackedResourceImage.computeSourceHash(pngBytes);
-        final String staleHash = "stale-registered-key-not-in-cache";
-
+        final String realHash = Digests.sha256Hex(pngBytes);
         final LazyTextureManager.ResolvedDeferredTexture resolved =
-                LazyTextureManager.resolveDeferredTextureData(sourceFile.toAbsolutePath().toString(), staleHash);
+                LazyTextureManager.resolveDeferredTextureData(sourceFile.toAbsolutePath().toString(), "stale-hash");
 
         assertNotNull(resolved);
-        assertEquals(realHash, resolved.sourceHash(), "重建后应返回实际源字节哈希，供调用方同步 entry 键");
-        assertNotNull(TextureConversionCache.load(realHash), "重建应按实际哈希回写缓存");
-        assertNull(TextureConversionCache.load(staleHash), "旧登记键不应产生缓存条目");
+        assertEquals(realHash, resolved.sourceHash());
     }
 
     @Test
     void returnsNullWhenSourceIsUnreadable() {
-        System.setProperty(TextureConversionCache.DIRECTORY_PROPERTY, tempDir.resolve("cache").toString());
-
         final String missingPath = tempDir.resolve("graphics/missing.png").toAbsolutePath().toString();
-
-        final LazyTextureManager.ResolvedDeferredTexture resolved =
-                LazyTextureManager.resolveDeferredTextureData(missingPath, "some-hash");
-
-        assertNull(resolved, "源不可读时必须返回 null，由上传路径回退至 1x1 白图");
+        assertNull(LazyTextureManager.resolveDeferredTextureData(missingPath, null));
     }
 
     private byte[] encodePng(final int width,
@@ -102,7 +71,7 @@ class DeferredTextureRebuildTest {
         }
 
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        assertTrue(ImageIO.write(source, "png", out), "测试 PNG 编码必须成功");
+        assertTrue(ImageIO.write(source, "png", out));
         return out.toByteArray();
     }
 }

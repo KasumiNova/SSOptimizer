@@ -5,9 +5,9 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
-import github.kasuminova.ssoptimizer.common.loading.texture.decode.TrackedResourceImage;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 
@@ -402,7 +402,7 @@ public final class TextureCompressionScheduler {
             return null;
         }
 
-        final String actualHash = TrackedResourceImage.computeSourceHash(sourceBytes);
+        final String actualHash = Digests.sha256Hex(sourceBytes);
         if (!actualHash.equals(key.sourceHash())) {
             FAILED.incrementAndGet();
             LOGGER.warn("[SSOptimizer] deferred prepass 源哈希与登记键不一致（" + resourcePath
@@ -424,10 +424,7 @@ public final class TextureCompressionScheduler {
             return null;
         }
 
-        final java.awt.image.BufferedImage tracked = TrackedResourceImage.wrap(
-                resourcePath, actualHash, decoded,
-                LazyTextureManager.probeManagedFingerprint(resourcePath, resourcePath));
-        final TexturePixelConversionResult result = TexturePixelConverter.convert(tracked);
+        final TexturePixelConversionResult result = TexturePixelConverter.convert(decoded);
         if (result.textureWidth() != key.width() || result.textureHeight() != key.height()) {
             FAILED.incrementAndGet();
             LOGGER.warn("[SSOptimizer] deferred prepass 转换尺寸与登记键不一致（" + resourcePath

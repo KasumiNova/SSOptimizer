@@ -1,17 +1,16 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionScheduler;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import org.lwjgl.BufferUtils;
 
-import java.awt.*;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.awt.image.ComponentSampleModel;
+import java.awt.image.DataBufferByte;
+import java.awt.image.DataBufferInt;
+import java.awt.image.SinglePixelPackedSampleModel;
+import java.awt.image.WritableRaster;
 import java.nio.ByteBuffer;
 
 public final class TexturePixelConverter {
@@ -21,40 +20,7 @@ public final class TexturePixelConverter {
     }
 
     public static TexturePixelConversionResult convert(final BufferedImage image) {
-        if (image instanceof TrackedResourceImage trackedImage) {
-            final TexturePixelConversionResult converted = convertUncached(image);
-            if (!isCompressedCacheBacked(trackedImage, converted)) {
-                TextureConversionCache.store(trackedImage, converted);
-            }
-            return converted;
-        }
-
         return convertUncached(image);
-    }
-
-    // 仅在 BC 缓存已写入时抑制 RGBA 缓存写入，已投递但未完成时仍保留。
-    private static boolean isCompressedCacheBacked(final TrackedResourceImage image,
-                                                   final TexturePixelConversionResult result) {
-        final String sourceHash = image.sourceHash();
-        if (sourceHash == null || sourceHash.isBlank()) {
-            return false;
-        }
-
-        final TextureCompressionSupport.Format format = TextureCompressionEligibility.selectFormat(
-                image.resourcePath(),
-                result.textureWidth(),
-                result.textureHeight(),
-                result.alphaKind(),
-                TextureCompressionSupport.preferredFormat());
-        if (format == TextureCompressionSupport.Format.NONE) {
-            return false;
-        }
-
-        final boolean mipmaps = LazyTextureManager.shouldGenerateMipmaps(
-                image.resourcePath(), image.getWidth(), image.getHeight());
-        return CompressedTextureCache.load(new CompressedTextureCache.Key(
-                sourceHash, result.textureWidth(), result.textureHeight(), mipmaps, format,
-                TextureCompressionScheduler.resolveQuality(image.resourcePath()))) != null;
     }
 
     private static TexturePixelConversionResult convertUncached(final BufferedImage image) {
@@ -66,10 +32,74 @@ public final class TexturePixelConverter {
         final int channels = hasAlpha ? 4 : 3;
 
         final ByteBuffer buffer = BufferUtils.createByteBuffer(textureWidth * textureHeight * channels);
-        buffer.position(0);
-        buffer.limit(buffer.capacity());
+        final int type = image.getType();
+        final WritableRaster raster = image.getRaster();
+
+        if ((type == BufferedImage.TYPE_INT_ARGB || type == BufferedImage.TYPE_INT_RGB)
+                && raster.getDataBuffer() instanceof DataBufferInt dataBuffer
+                && raster.getSampleModel() instanceof SinglePixelPackedSampleModel sampleModel) {
+            final int scanlineStride = sampleModel.getScanlineStride();
+            final int baseOffset = dataBuffer.getOffset()
+                    - raster.getSampleModelTranslateY() * scanlineStride
+                    - raster.getSampleModelTranslateX();
+            final int[] data = dataBuffer.getData();
+            if (scanlineStride >= width && baseOffset >= 0
+                    && baseOffset + (long) (height - 1) * scanlineStride + width <= data.length) {
+                return convertFromIntArray(data, baseOffset, scanlineStride,
+                        width, height, textureWidth, textureHeight, hasAlpha, buffer);
+            }
+        }
+
+        if ((type == BufferedImage.TYPE_3BYTE_BGR || type == BufferedImage.TYPE_4BYTE_ABGR)
+                && raster.getDataBuffer() instanceof DataBufferByte dataBuffer
+                && raster.getSampleModel() instanceof ComponentSampleModel sampleModel) {
+            final int expectedStride = type == BufferedImage.TYPE_4BYTE_ABGR ? 4 : 3;
+            final int[] bandOffsets = sampleModel.getBandOffsets();
+            if (sampleModel.getPixelStride() == expectedStride
+                    && matchesBgrBandOffsets(bandOffsets, expectedStride == 4)) {
+                final int scanlineStride = sampleModel.getScanlineStride();
+                final int baseOffset = dataBuffer.getOffset()
+                        - raster.getSampleModelTranslateY() * scanlineStride
+                        - raster.getSampleModelTranslateX() * expectedStride;
+                final byte[] data = dataBuffer.getData();
+                if (scanlineStride >= width * expectedStride && baseOffset >= 0
+                        && baseOffset + (long) (height - 1) * scanlineStride + (long) width * expectedStride <= data.length) {
+                    return convertFromBgrByteArray(data, baseOffset, scanlineStride,
+                            width, height, textureWidth, textureHeight, hasAlpha, buffer);
+                }
+            }
+        }
 
         final int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
+        return convertFromIntArray(pixels, 0, width,
+                width, height, textureWidth, textureHeight, hasAlpha, buffer);
+    }
+
+    private static boolean matchesBgrBandOffsets(final int[] bandOffsets, final boolean withAlpha) {
+        if (withAlpha) {
+            return bandOffsets.length == 4
+                    && bandOffsets[0] == 3
+                    && bandOffsets[1] == 2
+                    && bandOffsets[2] == 1
+                    && bandOffsets[3] == 0;
+        }
+        return bandOffsets.length == 3
+                && bandOffsets[0] == 2
+                && bandOffsets[1] == 1
+                && bandOffsets[2] == 0;
+    }
+
+    private static TexturePixelConversionResult convertFromIntArray(final int[] pixels,
+                                                                    final int baseOffset,
+                                                                    final int scanlineStride,
+                                                                    final int width,
+                                                                    final int height,
+                                                                    final int textureWidth,
+                                                                    final int textureHeight,
+                                                                    final boolean hasAlpha,
+                                                                    final ByteBuffer buffer) {
+        final int channels = hasAlpha ? 4 : 3;
+        final byte[] rowBytes = new byte[width * channels];
         final int[] histogramR = new int[256];
         final int[] histogramG = new int[256];
         final int[] histogramB = new int[256];
@@ -82,43 +112,183 @@ public final class TexturePixelConverter {
         boolean sawPartialAlpha = false;
 
         for (int y = 0; y < height; y++) {
-            final int srcRow = (height - 1 - y) * width;
-            final int dstRow = y * textureWidth * channels;
+            final int srcRow = baseOffset + (height - 1 - y) * scanlineStride;
+            int out = 0;
 
-            for (int x = 0; x < width; x++) {
-                final int argb = pixels[srcRow + x];
-                final int alpha = (argb >>> 24) & 0xFF;
-                final int red = (argb >>> 16) & 0xFF;
-                final int green = (argb >>> 8) & 0xFF;
-                final int blue = argb & 0xFF;
+            if (hasAlpha) {
+                for (int x = 0; x < width; x++) {
+                    final int argb = pixels[srcRow + x];
+                    final int alpha = (argb >>> 24) & 0xFF;
+                    if (alpha == 0) {
+                        sawTransparentPixel = true;
+                        rowBytes[out] = 0;
+                        rowBytes[out + 1] = 0;
+                        rowBytes[out + 2] = 0;
+                        rowBytes[out + 3] = 0;
+                        out += 4;
+                        continue;
+                    }
+                    if (alpha != 255) {
+                        sawPartialAlpha = true;
+                    }
 
-                if (alpha == 0) {
-                    sawTransparentPixel = true;
-                } else if (alpha != 255) {
-                    sawPartialAlpha = true;
+                    final int red = (argb >>> 16) & 0xFF;
+                    final int green = (argb >>> 8) & 0xFF;
+                    final int blue = argb & 0xFF;
+
+                    rowBytes[out] = (byte) red;
+                    rowBytes[out + 1] = (byte) green;
+                    rowBytes[out + 2] = (byte) blue;
+                    rowBytes[out + 3] = (byte) alpha;
+                    out += 4;
+
+                    sumR += red;
+                    sumG += green;
+                    sumB += blue;
+                    histogramR[red]++;
+                    histogramG[green]++;
+                    histogramB[blue]++;
+                    sampledPixels++;
                 }
+            } else {
+                for (int x = 0; x < width; x++) {
+                    final int rgb = pixels[srcRow + x];
+                    final int red = (rgb >>> 16) & 0xFF;
+                    final int green = (rgb >>> 8) & 0xFF;
+                    final int blue = rgb & 0xFF;
 
-                if (hasAlpha && alpha == 0) {
-                    continue;
+                    rowBytes[out] = (byte) red;
+                    rowBytes[out + 1] = (byte) green;
+                    rowBytes[out + 2] = (byte) blue;
+                    out += 3;
+
+                    sumR += red;
+                    sumG += green;
+                    sumB += blue;
+                    histogramR[red]++;
+                    histogramG[green]++;
+                    histogramB[blue]++;
+                    sampledPixels++;
                 }
-
-                final int index = dstRow + x * channels;
-                buffer.put(index, (byte) red);
-                buffer.put(index + 1, (byte) green);
-                buffer.put(index + 2, (byte) blue);
-                if (hasAlpha) {
-                    buffer.put(index + 3, (byte) alpha);
-                }
-
-                sumR += red;
-                sumG += green;
-                sumB += blue;
-                histogramR[red]++;
-                histogramG[green]++;
-                histogramB[blue]++;
-                sampledPixels++;
             }
+
+            buffer.position(y * textureWidth * channels);
+            buffer.put(rowBytes);
         }
+
+        return finishConversion(buffer, textureWidth, textureHeight, hasAlpha,
+                sawTransparentPixel, sawPartialAlpha, sampledPixels,
+                sumR, sumG, sumB, histogramR, histogramG, histogramB);
+    }
+
+    private static TexturePixelConversionResult convertFromBgrByteArray(final byte[] data,
+                                                                        final int baseOffset,
+                                                                        final int scanlineStride,
+                                                                        final int width,
+                                                                        final int height,
+                                                                        final int textureWidth,
+                                                                        final int textureHeight,
+                                                                        final boolean hasAlpha,
+                                                                        final ByteBuffer buffer) {
+        final int channels = hasAlpha ? 4 : 3;
+        final byte[] rowBytes = new byte[width * channels];
+        final int[] histogramR = new int[256];
+        final int[] histogramG = new int[256];
+        final int[] histogramB = new int[256];
+
+        long sumR = 0L;
+        long sumG = 0L;
+        long sumB = 0L;
+        int sampledPixels = 0;
+        boolean sawTransparentPixel = false;
+        boolean sawPartialAlpha = false;
+
+        for (int y = 0; y < height; y++) {
+            int src = baseOffset + (height - 1 - y) * scanlineStride;
+            int out = 0;
+
+            if (hasAlpha) {
+                for (int x = 0; x < width; x++) {
+                    final int alpha = data[src] & 0xFF;
+                    if (alpha == 0) {
+                        sawTransparentPixel = true;
+                        rowBytes[out] = 0;
+                        rowBytes[out + 1] = 0;
+                        rowBytes[out + 2] = 0;
+                        rowBytes[out + 3] = 0;
+                        src += 4;
+                        out += 4;
+                        continue;
+                    }
+                    if (alpha != 255) {
+                        sawPartialAlpha = true;
+                    }
+
+                    final int blue = data[src + 1] & 0xFF;
+                    final int green = data[src + 2] & 0xFF;
+                    final int red = data[src + 3] & 0xFF;
+
+                    rowBytes[out] = (byte) red;
+                    rowBytes[out + 1] = (byte) green;
+                    rowBytes[out + 2] = (byte) blue;
+                    rowBytes[out + 3] = (byte) alpha;
+                    src += 4;
+                    out += 4;
+
+                    sumR += red;
+                    sumG += green;
+                    sumB += blue;
+                    histogramR[red]++;
+                    histogramG[green]++;
+                    histogramB[blue]++;
+                    sampledPixels++;
+                }
+            } else {
+                for (int x = 0; x < width; x++) {
+                    final int blue = data[src] & 0xFF;
+                    final int green = data[src + 1] & 0xFF;
+                    final int red = data[src + 2] & 0xFF;
+
+                    rowBytes[out] = (byte) red;
+                    rowBytes[out + 1] = (byte) green;
+                    rowBytes[out + 2] = (byte) blue;
+                    src += 3;
+                    out += 3;
+
+                    sumR += red;
+                    sumG += green;
+                    sumB += blue;
+                    histogramR[red]++;
+                    histogramG[green]++;
+                    histogramB[blue]++;
+                    sampledPixels++;
+                }
+            }
+
+            buffer.position(y * textureWidth * channels);
+            buffer.put(rowBytes);
+        }
+
+        return finishConversion(buffer, textureWidth, textureHeight, hasAlpha,
+                sawTransparentPixel, sawPartialAlpha, sampledPixels,
+                sumR, sumG, sumB, histogramR, histogramG, histogramB);
+    }
+
+    private static TexturePixelConversionResult finishConversion(final ByteBuffer buffer,
+                                                                 final int textureWidth,
+                                                                 final int textureHeight,
+                                                                 final boolean hasAlpha,
+                                                                 final boolean sawTransparentPixel,
+                                                                 final boolean sawPartialAlpha,
+                                                                 final int sampledPixels,
+                                                                 final long sumR,
+                                                                 final long sumG,
+                                                                 final long sumB,
+                                                                 final int[] histogramR,
+                                                                 final int[] histogramG,
+                                                                 final int[] histogramB) {
+        buffer.position(0);
+        buffer.limit(buffer.capacity());
 
         final AlphaKind alphaKind = alphaKindOf(hasAlpha, sawTransparentPixel, sawPartialAlpha);
 

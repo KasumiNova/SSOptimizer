@@ -120,8 +120,8 @@ class CompressedTextureCacheTest {
         Files.createDirectories(sourceFile.getParent());
         Files.write(sourceFile, new byte[]{9, 8, 7, 6});
 
-        TextureConversionCache.TextureSourceFingerprint fingerprint =
-                TextureConversionCache.probeFingerprint(sourceFile.toString());
+        TextureSourceFingerprint fingerprint =
+                TextureSourceFingerprint.probe(sourceFile.toString());
         assertNotNull(fingerprint);
 
         final CompressedTextureCache.Key key =
@@ -137,8 +137,8 @@ class CompressedTextureCacheTest {
         Files.write(sourceFile, new byte[]{9, 8, 7, 6, 5, 4, 3});
         Files.setLastModifiedTime(sourceFile,
                 FileTime.fromMillis(Files.getLastModifiedTime(sourceFile).toMillis() + 1_000L));
-        final TextureConversionCache.TextureSourceFingerprint changed =
-                TextureConversionCache.probeFingerprint(sourceFile.toString());
+        final TextureSourceFingerprint changed =
+                TextureSourceFingerprint.probe(sourceFile.toString());
         assertNull(CompressedTextureCache.probeKeyByResourcePath(sourceFile.toString(), changed),
                 "Changed fingerprint must invalidate the index entry");
     }

@@ -6,7 +6,6 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContai
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionScheduler;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureConversionCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
@@ -41,7 +40,7 @@ public final class TextureUploader {
             final int target,
             final String resourcePath,
             final String sourceHash,
-            final TextureConversionCache.CachedTextureData cached) {
+            final DecodedTextureData cached) {
         final TexturePixelConversionResult result = cached.conversionResult();
         int textureId = TextureResidency.readTextureId(texture, -1);
         if (textureId == -1) {
@@ -153,7 +152,7 @@ public final class TextureUploader {
             final String resourcePath,
             final String sourceHash,
             final boolean generateMipmaps,
-            final TextureConversionCache.CachedTextureData cached,
+            final DecodedTextureData cached,
             final TexturePixelConversionResult result) {
         if (sourceHash == null || sourceHash.isBlank()) {
             return null;
