@@ -23,7 +23,19 @@ class TextureCompressionEligibilityTest {
         assertEquals(Format.NONE, select("graphics/ships/kite_material.png", 512, 512, AlphaKind.OPAQUE, Format.BC3, true, false));
         assertEquals(Format.NONE, select("graphics/ships/KITE_NORMAL.PNG", 512, 512, AlphaKind.OPAQUE, Format.BC7, true, false));
         assertEquals(Format.NONE, select("graphics/ships/kite_Normal.tga", 512, 512, AlphaKind.OPAQUE, Format.BC7, true, false));
+        assertEquals(Format.NONE, select("graphics/normal/ships/PLSP_gravastar.png", 512, 512, AlphaKind.OPAQUE, Format.BC7, true, false));
+        assertEquals(Format.NONE, select("graphics/material/ships/PLSP_gravastar.png", 512, 512, AlphaKind.OPAQUE, Format.BC7, true, false));
+        assertEquals(Format.NONE, select("graphics/surface/ships/PLSP_gravastar.png", 512, 512, AlphaKind.OPAQUE, Format.BC7, true, false));
         assertEquals(Format.BC7, select("graphics/normal_maps/kite.png", 512, 512, AlphaKind.OPAQUE, Format.BC7, true, false));
+    }
+
+    @Test
+    void potentiallyEligibleMatchesDimensionAndPathRulesWithoutGlProbe() {
+        assertTrue(TextureCompressionEligibility.isPotentiallyEligible(SHIP, 64, 64));
+        assertFalse(TextureCompressionEligibility.isPotentiallyEligible(SHIP, 32, 32));
+        assertFalse(TextureCompressionEligibility.isPotentiallyEligible("graphics/normal/ships/a.png", 512, 512));
+        assertFalse(TextureCompressionEligibility.isPotentiallyEligible("graphics/ships/a_material.png", 512, 512));
+        assertFalse(TextureCompressionEligibility.isPotentiallyEligible("graphics/fonts/insignia15.png", 512, 512));
     }
 
     @Test

@@ -192,6 +192,123 @@ class TextureCompressionSchedulerTest {
                 "质量档变更必须使旧压缩缓存条目 miss（无需手动清缓存）");
     }
 
+    @Test
+    void resolvesWorkerThreadCountToHalfLogicalCoresByDefaultAndHonorsOverride() {
+        assertEquals(1, TextureCompressionScheduler.resolveWorkerThreadCount(0, 1));
+        assertEquals(1, TextureCompressionScheduler.resolveWorkerThreadCount(0, 2));
+        assertEquals(2, TextureCompressionScheduler.resolveWorkerThreadCount(0, 4));
+        assertEquals(8, TextureCompressionScheduler.resolveWorkerThreadCount(0, 16));
+        assertEquals(16, TextureCompressionScheduler.resolveWorkerThreadCount(0, 32));
+        assertEquals(6, TextureCompressionScheduler.resolveWorkerThreadCount(6, 32));
+        assertEquals(1, TextureCompressionScheduler.resolveWorkerThreadCount(1, 32));
+    }
+
+    @Test
+    void deferredPathPrepassHoldsUntilReleasedAndDeduplicatesPaths() {
+        assertFalse(TextureCompressionScheduler.isDeferredPrepassReleased());
+        assertTrue(TextureCompressionScheduler.submitDeferredPrepassPath(
+                "graphics/ships/kite.png", null, 128, 128, true,
+                Format.BC7, Format.BC7, true, false));
+        assertFalse(TextureCompressionScheduler.submitDeferredPrepassPath(
+                "/graphics\\ships\\kite.png", null, 128, 128, true,
+                Format.BC7, Format.BC7, true, false),
+                "规范化后相同的路径必须去重");
+        assertEquals(1, TextureCompressionScheduler.pendingDeferredPrepassCount());
+        assertEquals(0L, TextureCompressionScheduler.submittedCount(),
+                "未调用 releaseDeferredPrepass() 前不得提前启动预烘焙与进度计数");
+        assertFalse(TextureCompressionScheduler.progressSnapshot().visible());
+
+        TextureCompressionScheduler.releaseDeferredPrepass();
+        assertTrue(TextureCompressionScheduler.isDeferredPrepassReleased());
+        assertTrue(TextureCompressionScheduler.awaitIdle(10_000L));
+    }
+
+    @Test
+    void filterUncachedPrepassTasksSkipsCachedEntriesIncludingBc1Fallback() throws Exception {
+        final Path configFile = tempDir.resolve("texcompress-on.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 1,
+                  "values": {
+                    "loading.texCompress": true,
+                    "loading.texCompressQuality": "normal"
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+        SsoConfig.reloadFrom(configFile);
+        CompressedTextureCache.clearMemoryCache();
+
+        final Path cachedBc7File = tempDir.resolve("graphics/ships/cached_bc7.png");
+        final Path cachedBc1File = tempDir.resolve("graphics/ships/cached_bc1.png");
+        final Path uncachedFile = tempDir.resolve("graphics/ships/uncached.png");
+        Files.createDirectories(cachedBc7File.getParent());
+        Files.write(cachedBc7File, new byte[]{1, 2, 3});
+        Files.write(cachedBc1File, new byte[]{4, 5, 6});
+        Files.write(uncachedFile, new byte[]{7, 8, 9});
+
+        final TextureSourceFingerprint fpBc7 = TextureSourceFingerprint.probe(cachedBc7File.toString());
+        final TextureSourceFingerprint fpBc1 = TextureSourceFingerprint.probe(cachedBc1File.toString());
+        final TextureSourceFingerprint fpUncached = TextureSourceFingerprint.probe(uncachedFile.toString());
+        assertNotNull(fpBc7);
+        assertNotNull(fpBc1);
+        assertNotNull(fpUncached);
+
+        CompressedTextureCache.store(
+                new CompressedTextureCache.Key("h-bc7", 128, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_NORMAL),
+                SsobcTestContainers.buildFullChain(NativeTextureCompressor.FORMAT_BC7, 128, 128),
+                "graphics/ships/cached_bc7.png",
+                fpBc7);
+        CompressedTextureCache.store(
+                new CompressedTextureCache.Key("h-bc1", 256, 256, true, Format.BC1, NativeTextureCompressor.QUALITY_NORMAL),
+                SsobcTestContainers.buildFullChain(NativeTextureCompressor.FORMAT_BC1, 256, 256),
+                "graphics/ships/cached_bc1.png",
+                fpBc1);
+
+        final var taskBc7 = new TextureCompressionScheduler.DeferredPathPrepassTask(
+                "graphics/ships/cached_bc7.png", "graphics/ships/cached_bc7.png", fpBc7,
+                128, 128, true, Format.BC7, Format.BC7, true, false,
+                NativeTextureCompressor.QUALITY_NORMAL, 100L);
+        final var taskBc1Fallback = new TextureCompressionScheduler.DeferredPathPrepassTask(
+                "graphics/ships/cached_bc1.png", "graphics/ships/cached_bc1.png", fpBc1,
+                256, 256, true, Format.BC3, Format.BC3, true, false,
+                NativeTextureCompressor.QUALITY_NORMAL, 100L);
+        final var taskUncached = new TextureCompressionScheduler.DeferredPathPrepassTask(
+                "graphics/ships/uncached.png", "graphics/ships/uncached.png", fpUncached,
+                128, 128, true, Format.BC7, Format.BC7, true, false,
+                NativeTextureCompressor.QUALITY_NORMAL, 100L);
+
+        final var remaining = TextureCompressionScheduler.filterUncachedPrepassTasks(
+                java.util.List.of(taskBc7, taskBc1Fallback, taskUncached));
+        assertEquals(1, remaining.size());
+        assertEquals("graphics/ships/uncached.png", remaining.get(0).resourcePath());
+    }
+
+    @Test
+    void decodePathPrepassRefinesFormatUsingActualAlphaKind() throws Exception {
+        final Path png = tempDir.resolve("graphics/ships/opaque_256.png");
+        Files.createDirectories(png.getParent());
+        final BufferedImage image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < 256; x++) {
+            for (int y = 0; y < 256; y++) {
+                image.setRGB(x, y, 0xFF224466);
+            }
+        }
+        javax.imageio.ImageIO.write(image, "png", png.toFile());
+
+        final var task = new TextureCompressionScheduler.DeferredPathPrepassTask(
+                png.toString(), png.toString(), TextureSourceFingerprint.probe(png.toString()),
+                256, 256, true, Format.BC7, Format.BC7, true, true,
+                NativeTextureCompressor.QUALITY_NORMAL, 100L);
+        final TextureCompressionScheduler.DecodedPathPrepass decoded =
+                TextureCompressionScheduler.decodePathPrepass(task);
+        assertNotNull(decoded);
+        assertNotNull(decoded.key());
+        assertEquals(Format.BC1, decoded.key().format(),
+                "RGBA PNG 像素全不透明且开启 bc1ForOpaque 时，解码阶段必须精确细化为 BC1");
+        assertNotNull(decoded.rgbaPixels());
+        assertEquals(256 * 256 * 4, decoded.rgbaPixels().length);
+    }
+
     private static ByteBuffer rgba8(final int width, final int height) {
         final ByteBuffer buffer = BufferUtils.createByteBuffer(width * height * 4);
         buffer.position(0);

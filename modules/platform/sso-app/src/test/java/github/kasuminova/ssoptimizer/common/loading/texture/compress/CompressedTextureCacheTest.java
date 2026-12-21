@@ -157,6 +157,45 @@ class CompressedTextureCacheTest {
                 "Memory LRU should satisfy reload after disk eviction");
     }
 
+    @Test
+    void probeMatchingCachedKeyChecksFormatQualityDimensionsAndDataPresence() throws Exception {
+        useTempCacheDir();
+
+        final Path sourceFile = tempDir.resolve("graphics/ships/frigate.png");
+        Files.createDirectories(sourceFile.getParent());
+        Files.write(sourceFile, new byte[]{1, 2, 3, 4});
+        final TextureSourceFingerprint fingerprint = TextureSourceFingerprint.probe(sourceFile.toString());
+        assertNotNull(fingerprint);
+
+        final CompressedTextureCache.Key key = new CompressedTextureCache.Key(
+                "hash-frigate", 128, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_HIGH);
+        CompressedTextureCache.store(key, SsobcTestContainers.buildFullChain(
+                NativeTextureCompressor.FORMAT_BC7, 128, 128), "graphics/ships/frigate.png", fingerprint);
+
+        assertEquals(key, CompressedTextureCache.probeMatchingCachedKey(
+                "graphics/ships/frigate.png", fingerprint, 128, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_HIGH));
+        assertNull(CompressedTextureCache.probeMatchingCachedKey(
+                "graphics/ships/frigate.png", fingerprint, 128, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_NORMAL),
+                "质量档不匹配时对应 .ssobc.zst 不存在，必须按未命中处理");
+        assertNull(CompressedTextureCache.probeMatchingCachedKey(
+                "graphics/ships/frigate.png", fingerprint, 128, 128, true, Format.BC3, NativeTextureCompressor.QUALITY_HIGH),
+                "目标格式不匹配必须按未命中处理");
+        assertNull(CompressedTextureCache.probeMatchingCachedKey(
+                "graphics/ships/frigate.png", fingerprint, 64, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_HIGH));
+
+        // 相同内容对应另一资源路径时，重复 store 必须补写该路径的资源索引。
+        CompressedTextureCache.store(key, SsobcTestContainers.buildFullChain(
+                NativeTextureCompressor.FORMAT_BC7, 128, 128), "graphics/ships/frigate_alias.png", fingerprint);
+        assertEquals(key, CompressedTextureCache.probeMatchingCachedKey(
+                "graphics/ships/frigate_alias.png", fingerprint, 128, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_HIGH));
+
+        Files.delete(findCacheFile());
+        CompressedTextureCache.clearMemoryCache();
+        assertNull(CompressedTextureCache.probeMatchingCachedKey(
+                "graphics/ships/frigate.png", fingerprint, 128, 128, true, Format.BC7, NativeTextureCompressor.QUALITY_HIGH),
+                "底层 .ssobc.zst 数据文件缺失时必须按未命中处理");
+    }
+
     private void useTempCacheDir() {
         System.setProperty(CompressedTextureCache.DIRECTORY_PROPERTY, tempDir.toString());
     }

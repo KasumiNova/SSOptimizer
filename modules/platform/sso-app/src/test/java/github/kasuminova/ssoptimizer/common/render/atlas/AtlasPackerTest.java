@@ -105,4 +105,20 @@ class AtlasPackerTest {
             }
         }
     }
+
+    @Test
+    void cellAlignmentAlignsAllPlacementsToBlockBoundary() {
+        List<AtlasPacker.Entry> entries = List.of(
+                new AtlasPacker.Entry("a.png", 51, 46),
+                new AtlasPacker.Entry("b.png", 33, 29),
+                new AtlasPacker.Entry("c.png", 17, 63),
+                new AtlasPacker.Entry("d.png", 101, 77));
+        AtlasPacker.Result result = AtlasPacker.pack(entries, 512, 16, 4);
+
+        assertEquals(1, result.pages().size());
+        for (AtlasPacker.Placement placement : result.pages().get(0).placements()) {
+            assertEquals(0, placement.x() % 4, "x 坐标未对齐 4 像素块边界: " + placement);
+            assertEquals(0, placement.y() % 4, "y 坐标未对齐 4 像素块边界: " + placement);
+        }
+    }
 }

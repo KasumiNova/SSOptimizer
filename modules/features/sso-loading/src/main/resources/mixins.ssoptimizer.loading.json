@@ -4,6 +4,8 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.LoadingMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "loading.BaseGameStateTexCompressOverlayMixin",
+    "loading.CombatStateTexCompressOverlayMixin",
     "loading.JaninoJavaSourceClassLoaderMixin",
     "loading.LoadingUtilsMixin",
     "loading.MusicManagerShutdownMixin",

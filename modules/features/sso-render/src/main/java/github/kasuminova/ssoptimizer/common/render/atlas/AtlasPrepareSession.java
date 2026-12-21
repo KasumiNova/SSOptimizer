@@ -1,8 +1,11 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
+import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +22,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 final class AtlasPrepareSession {
 
@@ -46,6 +51,8 @@ final class AtlasPrepareSession {
         private final Set<String> excludedPaths;
         private final long prepareElapsedNanos;
         private final Object lock = new Object();
+        private final String[] pageHashes;
+        private final CompressedPageData[] cachedCompressedPages;
         private final Map<String, RawRgbaImage>[] pendingPageImages;
         private final Future<ByteBuffer>[] pageFutures;
         private final boolean[] consumedPages;
@@ -59,6 +66,8 @@ final class AtlasPrepareSession {
                       final Set<String> preparedPaths,
                       final Set<String> excludedPaths,
                       final long prepareElapsedNanos,
+                      final String[] pageHashes,
+                      final CompressedPageData[] cachedCompressedPages,
                       final Map<String, RawRgbaImage>[] pendingPageImages,
                       final Future<ByteBuffer>[] pageFutures) {
             this.pageSize = pageSize;
@@ -69,9 +78,38 @@ final class AtlasPrepareSession {
             this.preparedPaths = preparedPaths;
             this.excludedPaths = excludedPaths;
             this.prepareElapsedNanos = prepareElapsedNanos;
+            this.pageHashes = pageHashes;
+            this.cachedCompressedPages = cachedCompressedPages;
             this.pendingPageImages = pendingPageImages;
             this.pageFutures = pageFutures;
             this.consumedPages = new boolean[packed.pages().size()];
+        }
+
+        String pageHash(final int pageIndex) {
+            return pageHashes[pageIndex];
+        }
+
+        CompressedPageData takeCachedCompressedPage(final int pageIndex) {
+            final int pageCount = packed.pages().size();
+            if (pageIndex < 0 || pageIndex >= pageCount) {
+                throw new IndexOutOfBoundsException("pageIndex=" + pageIndex + ", pageCount=" + pageCount);
+            }
+            synchronized (lock) {
+                if (cancelled) {
+                    throw new CancellationException("[SSOptimizer] Atlas prepared pages were cancelled");
+                }
+                final CompressedPageData cached = cachedCompressedPages[pageIndex];
+                if (cached == null) {
+                    return null;
+                }
+                if (consumedPages[pageIndex]) {
+                    throw new IllegalStateException("[SSOptimizer] Atlas page already consumed: " + pageIndex);
+                }
+                consumedPages[pageIndex] = true;
+                cachedCompressedPages[pageIndex] = null;
+                scheduleNextUncachedPageLocked(pageIndex);
+                return cached;
+            }
         }
 
         int pageSize() {
@@ -117,13 +155,23 @@ final class AtlasPrepareSession {
                 }
                 currentFuture = pageFutures[pageIndex];
                 pageFutures[pageIndex] = null;
-
-                final int nextToSchedule = pageIndex + precomposeWindow;
-                if (nextToSchedule < pageCount && !consumedPages[nextToSchedule] && pageFutures[nextToSchedule] == null) {
-                    submitPageLocked(nextToSchedule);
-                }
+                scheduleNextUncachedPageLocked(pageIndex);
             }
             return awaitPage(currentFuture);
+        }
+
+        private void scheduleNextUncachedPageLocked(final int currentPageIndex) {
+            final int pageCount = packed.pages().size();
+            int scheduledAhead = 0;
+            for (int candidate = currentPageIndex + 1; candidate < pageCount && scheduledAhead < precomposeWindow; candidate++) {
+                if (consumedPages[candidate] || cachedCompressedPages[candidate] != null) {
+                    continue;
+                }
+                if (pageFutures[candidate] == null && pendingPageImages[candidate] != null) {
+                    submitPageLocked(candidate);
+                }
+                scheduledAhead++;
+            }
         }
 
         void cancelRemaining() {
@@ -136,6 +184,7 @@ final class AtlasPrepareSession {
                         pageFutures[i] = null;
                     }
                     pendingPageImages[i] = null;
+                    cachedCompressedPages[i] = null;
                 }
             }
         }
@@ -170,9 +219,12 @@ final class AtlasPrepareSession {
     private final Set<String> excludedPaths;
     private final int pageSize;
     private final int padding;
+    private final int cellAlignment;
     private final int decodeConcurrency;
     private final int precomposeWindow;
     private final PathImageLoader loader;
+    private final Function<String, String> sourceHashProvider;
+    private final BiFunction<String, Integer, CompressedPageData> cachedPageLoader;
     private final AtomicReference<State> state = new AtomicReference<>(State.IDLE);
     private final CompletableFuture<PreparedAtlas> preparation = new CompletableFuture<>();
     private final Object lifecycleLock = new Object();
@@ -186,6 +238,20 @@ final class AtlasPrepareSession {
                         final int decodeConcurrency,
                         final int precomposeWindow,
                         final PathImageLoader loader) {
+        this(pathAffinity, excludedPaths, pageSize, padding, 1, decodeConcurrency, precomposeWindow,
+                loader, null, null);
+    }
+
+    AtlasPrepareSession(final Map<String, String> pathAffinity,
+                        final Set<String> excludedPaths,
+                        final int pageSize,
+                        final int padding,
+                        final int cellAlignment,
+                        final int decodeConcurrency,
+                        final int precomposeWindow,
+                        final PathImageLoader loader,
+                        final Function<String, String> sourceHashProvider,
+                        final BiFunction<String, Integer, CompressedPageData> cachedPageLoader) {
         Objects.requireNonNull(pathAffinity, "pathAffinity");
         Objects.requireNonNull(excludedPaths, "excludedPaths");
         Objects.requireNonNull(loader, "loader");
@@ -194,6 +260,9 @@ final class AtlasPrepareSession {
         }
         if (padding < 0) {
             throw new IllegalArgumentException("padding must be non-negative: " + padding);
+        }
+        if (cellAlignment <= 0) {
+            throw new IllegalArgumentException("cellAlignment must be positive: " + cellAlignment);
         }
         if (decodeConcurrency <= 0) {
             throw new IllegalArgumentException("decodeConcurrency must be positive: " + decodeConcurrency);
@@ -205,9 +274,12 @@ final class AtlasPrepareSession {
         this.excludedPaths = Set.copyOf(excludedPaths);
         this.pageSize = pageSize;
         this.padding = padding;
+        this.cellAlignment = cellAlignment;
         this.decodeConcurrency = decodeConcurrency;
         this.precomposeWindow = precomposeWindow;
         this.loader = loader;
+        this.sourceHashProvider = sourceHashProvider;
+        this.cachedPageLoader = cachedPageLoader;
     }
 
     State state() {
@@ -301,14 +373,28 @@ final class AtlasPrepareSession {
                 images.forEach((path, image) -> entries.add(
                         new AtlasPacker.Entry(path, image.width(), image.height(),
                                 pathAffinity.getOrDefault(path, ""))));
-                packed = AtlasPacker.pack(entries, pageSize, padding);
+                packed = AtlasPacker.pack(entries, pageSize, padding, cellAlignment);
             }
 
             final List<AtlasPacker.Page> pages = packed.pages();
             final int pageCount = pages.size();
+            final String[] pageHashes = new String[pageCount];
+            final CompressedPageData[] cachedCompressedPages = new CompressedPageData[pageCount];
             final Map<String, RawRgbaImage>[] perPageImages = new Map[pageCount];
             for (int i = 0; i < pageCount; i++) {
                 final AtlasPacker.Page page = pages.get(i);
+                final String pageHash = computePageHash(page, pageSize, padding, cellAlignment, sourceHashProvider);
+                pageHashes[i] = pageHash;
+                final CompressedPageData cachedPage = (pageHash != null && cachedPageLoader != null)
+                        ? cachedPageLoader.apply(pageHash, pageSize)
+                        : null;
+                if (cachedPage != null) {
+                    cachedCompressedPages[i] = cachedPage;
+                    for (AtlasPacker.Placement placement : page.placements()) {
+                        images.remove(placement.path());
+                    }
+                    continue;
+                }
                 final Map<String, RawRgbaImage> pageMap = new HashMap<>(page.placements().size() * 2);
                 for (AtlasPacker.Placement placement : page.placements()) {
                     final RawRgbaImage image = images.remove(placement.path());
@@ -326,13 +412,17 @@ final class AtlasPrepareSession {
                 if (state.get() == State.CANCELLED) {
                     return;
                 }
-                final int initialBatch = Math.min(precomposeWindow, pageCount);
-                for (int i = 0; i < initialBatch; i++) {
+                int scheduled = 0;
+                for (int i = 0; i < pageCount && scheduled < precomposeWindow; i++) {
+                    if (cachedCompressedPages[i] != null) {
+                        continue;
+                    }
                     final AtlasPacker.Page page = pages.get(i);
                     final Map<String, RawRgbaImage> pageImages = perPageImages[i];
                     perPageImages[i] = null;
                     pageFutures[i] = VtWorkers.submit(
                             () -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
+                    scheduled++;
                 }
                 atlas = new PreparedAtlas(
                         pageSize,
@@ -343,6 +433,8 @@ final class AtlasPrepareSession {
                         pathAffinity.keySet(),
                         excludedPaths,
                         System.nanoTime() - startNanos,
+                        pageHashes,
+                        cachedCompressedPages,
                         perPageImages,
                         pageFutures);
                 preparedAtlas = atlas;
@@ -410,5 +502,33 @@ final class AtlasPrepareSession {
             throw failure;
         }
         return images;
+    }
+
+    static String computePageHash(final AtlasPacker.Page page,
+                                  final int pageSize,
+                                  final int padding,
+                                  final int cellAlignment,
+                                  final Function<String, String> sourceHashProvider) {
+        if (sourceHashProvider == null || page == null || page.placements().isEmpty()) {
+            return null;
+        }
+        final StringBuilder sb = new StringBuilder(page.placements().size() * 96 + 64);
+        sb.append("atlas-v1|size=").append(pageSize)
+                .append("|pad=").append(padding)
+                .append("|align=").append(cellAlignment);
+        for (final AtlasPacker.Placement placement : page.placements()) {
+            final String sourceHash = sourceHashProvider.apply(placement.path());
+            if (sourceHash == null || sourceHash.isBlank()) {
+                return null;
+            }
+            sb.append('\n')
+                    .append(placement.path()).append('|')
+                    .append(placement.x()).append('|')
+                    .append(placement.y()).append('|')
+                    .append(placement.width()).append('|')
+                    .append(placement.height()).append('|')
+                    .append(sourceHash);
+        }
+        return Digests.sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 }

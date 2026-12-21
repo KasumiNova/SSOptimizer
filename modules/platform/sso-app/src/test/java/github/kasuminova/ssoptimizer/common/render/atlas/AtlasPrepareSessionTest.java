@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
+import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedMipLevel;
+import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -184,6 +186,50 @@ class AtlasPrepareSessionTest {
         assertEquals(AtlasPrepareSession.State.CONSUMED, session.state());
         assertEquals(0, prepared.decodedCount());
         assertTrue(prepared.packed().pages().isEmpty());
+    }
+
+    @Test
+    void cachedCompressedPageSkipsPixelCompositionAndComputesStableHash() {
+        Map<String, String> paths = Map.of("ship_a.png", "h/a", "weapon_b.png", "w/b");
+        Map<String, RawRgbaImage> sourceImages = Map.of(
+                "ship_a.png", solidImage(4, 4, 0xFF112233),
+                "weapon_b.png", solidImage(4, 4, 0x80AABBCC)
+        );
+        Map<String, String> hashes = Map.of(
+                "ship_a.png", "hash-ship-a",
+                "weapon_b.png", "hash-weapon-b"
+        );
+        CompressedPageData cached = new CompressedPageData(
+                0x8E8C, 32, 32, new byte[64], 16, List.of(new CompressedMipLevel(32, 32, 16, 48)));
+
+        AtlasPrepareSession session = new AtlasPrepareSession(
+                paths,
+                Set.of(),
+                32,
+                4,
+                4,
+                2,
+                2,
+                sourceImages::get,
+                hashes::get,
+                (pageHash, pageSize) -> cached
+        );
+        assertTrue(session.start());
+        AtlasPrepareSession.PreparedAtlas prepared = session.awaitPrepared();
+
+        assertEquals(1, prepared.packed().pages().size());
+        String pageHash = prepared.pageHash(0);
+        assertTrue(pageHash != null && pageHash.length() == 64);
+        assertEquals(cached, prepared.takeCachedCompressedPage(0));
+
+        // 修改任一源哈希后页哈希必须变化，确保缓存自动失效。
+        String changedHash = AtlasPrepareSession.computePageHash(
+                prepared.packed().pages().get(0),
+                32,
+                4,
+                4,
+                path -> "ship_a.png".equals(path) ? "hash-ship-a-v2" : hashes.get(path));
+        assertTrue(changedHash != null && !changedHash.equals(pageHash));
     }
 
     private static RawRgbaImage solidImage(int width, int height, int argb) {

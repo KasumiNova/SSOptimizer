@@ -10,7 +10,8 @@ public final class TextureCompressionEligibility {
     static final int    MIN_MAX_DIMENSION     = 64;
     static final long   MIN_RGBA_BYTES        = 16L * 1024;
     static final int    BC1_MIN_MAX_DIMENSION = 256;
-    static final String DEFAULT_EXCLUDED_PATHS = "background,starscape,nebula,illustration,/fx/";
+    static final String DEFAULT_EXCLUDED_PATHS =
+            "background,starscape,nebula,illustration,/fx/,/normal/,/material/,/surface/";
 
     private static final String[] DEFAULT_EXCLUDED_PATH_PATTERNS =
             TextureCompressionScheduler.splitPatterns(DEFAULT_EXCLUDED_PATHS);
@@ -40,6 +41,32 @@ public final class TextureCompressionEligibility {
                 s3tcAvailable, bc1ForOpaque, DEFAULT_EXCLUDED_PATH_PATTERNS);
     }
 
+    public static boolean isPotentiallyEligible(final String resourcePath,
+                                                final int width,
+                                                final int height) {
+        return isPotentiallyEligible(resourcePath, width, height, DEFAULT_EXCLUDED_PATH_PATTERNS);
+    }
+
+    static boolean isPotentiallyEligible(final String resourcePath,
+                                         final int width,
+                                         final int height,
+                                         final String[] excludedPathPatterns) {
+        if (Math.max(width, height) < MIN_MAX_DIMENSION) {
+            return false;
+        }
+        if ((long) width * height * 4L < MIN_RGBA_BYTES) {
+            return false;
+        }
+        final String path = resourcePath == null ? "" : resourcePath;
+        if (hasExcludedNameSuffix(path)) {
+            return false;
+        }
+        if (TextureCompressionScheduler.pathMatchesAny(path, excludedPathPatterns)) {
+            return false;
+        }
+        return !LazyTextureManager.isFontAtlasWithoutMipmaps(path);
+    }
+
     static Format selectFormat(final String resourcePath,
                                final int width,
                                final int height,
@@ -51,24 +78,11 @@ public final class TextureCompressionEligibility {
         if (glPreferredFormat == null || glPreferredFormat == Format.NONE) {
             return Format.NONE;
         }
-        final int maxDimension = Math.max(width, height);
-        if (maxDimension < MIN_MAX_DIMENSION) {
-            return Format.NONE;
-        }
-        if ((long) width * height * 4L < MIN_RGBA_BYTES) {
-            return Format.NONE;
-        }
-        final String path = resourcePath == null ? "" : resourcePath;
-        if (hasExcludedNameSuffix(path)) {
-            return Format.NONE;
-        }
-        if (TextureCompressionScheduler.pathMatchesAny(path, excludedPathPatterns)) {
-            return Format.NONE;
-        }
-        if (LazyTextureManager.isFontAtlasWithoutMipmaps(path)) {
+        if (!isPotentiallyEligible(resourcePath, width, height, excludedPathPatterns)) {
             return Format.NONE;
         }
 
+        final int maxDimension = Math.max(width, height);
         final AlphaKind kind = alphaKind == null ? AlphaKind.FULL : alphaKind;
         final boolean bc1Eligible = maxDimension >= BC1_MIN_MAX_DIMENSION && s3tcAvailable;
         if (glPreferredFormat == Format.BC3) {

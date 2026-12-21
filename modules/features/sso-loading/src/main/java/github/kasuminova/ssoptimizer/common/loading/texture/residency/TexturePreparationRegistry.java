@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import org.apache.log4j.Logger;
 
@@ -26,36 +27,56 @@ public final class TexturePreparationRegistry {
     public static final class Prepared {
         private final long sourceByteLength;
         private final TextureResourceLoader.LazyTextureMetadata metadata;
+        private final TextureSourceFingerprint sourceFingerprint;
+        private final String sourceHash;
         private final int reservedPixelBytes;
         private final AtomicBoolean pixelBytesReleased = new AtomicBoolean(false);
         private volatile TexturePixelConversionResult readyPixels;
 
         private Prepared(final long sourceByteLength,
                          final TextureResourceLoader.LazyTextureMetadata metadata,
+                         final TextureSourceFingerprint sourceFingerprint,
+                         final String sourceHash,
                          final TexturePixelConversionResult readyPixels,
                          final int reservedPixelBytes) {
             this.sourceByteLength = sourceByteLength;
             this.metadata = metadata;
+            this.sourceFingerprint = sourceFingerprint;
+            this.sourceHash = sourceHash;
             this.readyPixels = readyPixels;
             this.reservedPixelBytes = reservedPixelBytes;
         }
 
         public static Prepared headerOnly(final long sourceByteLength,
                                           final TextureResourceLoader.LazyTextureMetadata headerMetadata) {
-            return new Prepared(sourceByteLength, headerMetadata, null, 0);
+            return headerOnly(sourceByteLength, headerMetadata, null);
+        }
+
+        public static Prepared headerOnly(final long sourceByteLength,
+                                          final TextureResourceLoader.LazyTextureMetadata headerMetadata,
+                                          final TextureSourceFingerprint sourceFingerprint) {
+            return new Prepared(sourceByteLength, headerMetadata, sourceFingerprint, null, null, 0);
         }
 
         public static Prepared converted(final long sourceByteLength,
                                          final TextureResourceLoader.LazyTextureMetadata metadata,
                                          final TexturePixelConversionResult pixels) {
+            return converted(sourceByteLength, metadata, null, null, pixels);
+        }
+
+        public static Prepared converted(final long sourceByteLength,
+                                         final TextureResourceLoader.LazyTextureMetadata metadata,
+                                         final TextureSourceFingerprint sourceFingerprint,
+                                         final String sourceHash,
+                                         final TexturePixelConversionResult pixels) {
             if (pixels == null || pixels.buffer() == null) {
-                return new Prepared(sourceByteLength, metadata, null, 0);
+                return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, 0);
             }
             final int bytes = pixels.buffer().capacity();
             if (bytes > 0 && reserveReadyPixelBytes(bytes)) {
-                return new Prepared(sourceByteLength, metadata, pixels, bytes);
+                return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, pixels, bytes);
             }
-            return new Prepared(sourceByteLength, metadata, null, 0);
+            return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, 0);
         }
 
         public long sourceByteLength() {
@@ -64,6 +85,14 @@ public final class TexturePreparationRegistry {
 
         public TextureResourceLoader.LazyTextureMetadata metadata() {
             return metadata;
+        }
+
+        public TextureSourceFingerprint sourceFingerprint() {
+            return sourceFingerprint;
+        }
+
+        public String sourceHash() {
+            return sourceHash;
         }
 
         public TexturePixelConversionResult consumeReadyPixels() {

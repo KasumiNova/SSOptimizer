@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContai
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionScheduler;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
@@ -234,6 +235,39 @@ public final class TextureUploader {
         TextureCompressionScheduler.submitDeferredPrepass(resourcePath, sourceHash,
                 metadata.textureWidth, metadata.textureHeight, mipmaps, format,
                 TextureCompressionEligibility.usesPunchThroughAlpha(format, metadata.alphaKind));
+    }
+
+    public static void maybeScheduleDeferredPrepass(final String resourcePath,
+                                                    final TextureSourceFingerprint sourceFingerprint,
+                                                    final TextureResourceLoader.LazyTextureMetadata metadata) {
+        if (!TextureCompressionSupport.isEnabled() || metadata == null) {
+            return;
+        }
+        final TextureCompressionSupport.Format preferredFormat = TextureCompressionSupport.preferredFormat();
+        final boolean s3tcAvailable = TextureCompressionSupport.isS3tcAvailable();
+        final boolean bc1ForOpaque = TextureCompressionSupport.isBc1ForOpaqueEnabled();
+        final TextureCompressionSupport.Format estimatedFormat = TextureCompressionEligibility.selectFormat(
+                resourcePath,
+                metadata.textureWidth,
+                metadata.textureHeight,
+                metadata.alphaKind,
+                preferredFormat,
+                s3tcAvailable,
+                bc1ForOpaque);
+        if (estimatedFormat == TextureCompressionSupport.Format.NONE) {
+            return;
+        }
+        final boolean mipmaps = shouldGenerateMipmaps(resourcePath, metadata.imageWidth, metadata.imageHeight);
+        TextureCompressionScheduler.submitDeferredPrepassPath(
+                resourcePath,
+                sourceFingerprint,
+                metadata.textureWidth,
+                metadata.textureHeight,
+                mipmaps,
+                estimatedFormat,
+                preferredFormat,
+                s3tcAvailable,
+                bc1ForOpaque);
     }
 
     public static boolean shouldGenerateMipmaps(final String resourcePath,

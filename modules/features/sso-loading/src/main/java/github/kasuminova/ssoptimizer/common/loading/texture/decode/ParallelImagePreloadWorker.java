@@ -1,11 +1,15 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 
 import java.awt.image.BufferedImage;
@@ -137,7 +141,8 @@ public final class ParallelImagePreloadWorker implements Runnable {
         if (headerResult != null && LazyTextureManager.shouldDeferHeader(path, headerResult)) {
             TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.headerOnly(
                     headerResult.sourceByteLength(),
-                    headerResult.metadata()));
+                    headerResult.metadata(),
+                    probedFingerprint));
             access.imageResults().remove(path);
             return;
         }
@@ -156,9 +161,27 @@ public final class ParallelImagePreloadWorker implements Runnable {
                 image.getHeight(),
                 image.getColorModel().hasAlpha(),
                 result);
+        final String sourceHash = resolvePreloadSourceHash(path, probedFingerprint, convertedMetadata);
         TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.converted(
-                byteLength, convertedMetadata, result));
+                byteLength, convertedMetadata, probedFingerprint, sourceHash, result));
         access.imageResults().remove(path);
+    }
+
+    private static String resolvePreloadSourceHash(final String path,
+                                                   final TextureSourceFingerprint fingerprint,
+                                                   final TextureResourceLoader.LazyTextureMetadata metadata) {
+        if (!TextureCompressionSupport.isEnabled()
+                || !TextureCompressionEligibility.isPotentiallyEligible(
+                        path, metadata.textureWidth, metadata.textureHeight)) {
+            return null;
+        }
+        final CompressedTextureCache.Key indexedKey =
+                CompressedTextureCache.probeKeyByResourcePath(path, fingerprint);
+        if (indexedKey != null) {
+            return indexedKey.sourceHash();
+        }
+        final byte[] sourceBytes = LazyTextureManager.readRebuildSourceBytes(path);
+        return sourceBytes != null ? Digests.sha256Hex(sourceBytes) : null;
     }
 
     private static boolean isFontOverridePath(final String path) {

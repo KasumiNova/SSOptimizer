@@ -55,6 +55,21 @@ public final class NativeTextureCompressor {
                                   final int mipLevels,
                                   final int quality,
                                   final boolean useAlpha) {
+        return compressParallel(format, rgbaPixels, width, height, mipLevels, quality, useAlpha, 1);
+    }
+
+    /**
+     * 对大尺寸纹理（如 4K/8K 图集页）在 native 层按行块并行压缩。
+     * threadCount <= 1 时退化为单线程编码。
+     */
+    public static byte[] compressParallel(final int format,
+                                          final ByteBuffer rgbaPixels,
+                                          final int width,
+                                          final int height,
+                                          final int mipLevels,
+                                          final int quality,
+                                          final boolean useAlpha,
+                                          final int threadCount) {
         if (!isAvailable()) {
             return null;
         }
@@ -63,8 +78,12 @@ public final class NativeTextureCompressor {
             LOGGER.warn("[SSOptimizer] NativeTextureCompressor.compress: 非法像素缓冲 w=" + width + " h=" + height);
             return null;
         }
+        final int safeThreads = Math.max(1, threadCount);
         try {
-            return nativeCompress(format, rgbaPixels, width, height, mipLevels, quality, useAlpha);
+            if (safeThreads <= 1) {
+                return nativeCompress(format, rgbaPixels, width, height, mipLevels, quality, useAlpha);
+            }
+            return nativeCompressParallel(format, rgbaPixels, width, height, mipLevels, quality, useAlpha, safeThreads);
         } catch (UnsatisfiedLinkError e) {
             markUnavailable("compression", e);
             return null;
@@ -85,4 +104,8 @@ public final class NativeTextureCompressor {
     private static native byte[] nativeCompress(int format, ByteBuffer rgbaPixels,
                                                 int width, int height, int mipLevels, int quality,
                                                 boolean useAlpha);
+
+    private static native byte[] nativeCompressParallel(int format, ByteBuffer rgbaPixels,
+                                                        int width, int height, int mipLevels, int quality,
+                                                        boolean useAlpha, int threadCount);
 }

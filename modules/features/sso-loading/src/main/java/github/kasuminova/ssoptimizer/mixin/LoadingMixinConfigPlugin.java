@@ -16,6 +16,10 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
 
     private static final String OGG_DECODER_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.OggDecoderMixin";
     private static final String SCRIPT_STORE_DEFERRED_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.ScriptStoreDeferredLoadingMixin";
+    private static final String BASE_STATE_TEX_COMPRESS_OVERLAY_MIXIN =
+            MIXIN_PACKAGE_PREFIX + "loading.BaseGameStateTexCompressOverlayMixin";
+    private static final String COMBAT_STATE_TEX_COMPRESS_OVERLAY_MIXIN =
+            MIXIN_PACKAGE_PREFIX + "loading.CombatStateTexCompressOverlayMixin";
 
     public LoadingMixinConfigPlugin() {
         super(BRIDGE_ONLY_MIXINS, DIRECT_ONLY_MIXINS);
@@ -31,6 +35,12 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
         if (SCRIPT_STORE_DEFERRED_MIXIN.equals(mixinClassName)
                 && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING)) {
             logger.debug("[SSOptimizer] loading.deferredScriptLoading 已关闭，禁用脚本分级延迟加载 Mixin: " + mixinClassName);
+            return false;
+        }
+        if ((BASE_STATE_TEX_COMPRESS_OVERLAY_MIXIN.equals(mixinClassName)
+                || COMBAT_STATE_TEX_COMPRESS_OVERLAY_MIXIN.equals(mixinClassName))
+                && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_TEX_COMPRESS)) {
+            logger.debug("[SSOptimizer] loading.texCompress 已关闭，禁用纹理压缩进度条 Mixin: " + mixinClassName);
             return false;
         }
         return true;

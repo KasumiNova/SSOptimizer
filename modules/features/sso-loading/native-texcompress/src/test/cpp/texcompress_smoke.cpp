@@ -108,7 +108,7 @@ int main() {
                                         ssotex::QUALITY_FAST, false, out),
               "BC3 mip 链压缩成功");
         const uint16_t mipCount = readU16LE(out.data() + 6);
-        check(mipCount == 9, "BC3 mip 链收敛为 9 级（256→1）");
+        check(mipCount == 9, "BC3 mip 链共生成 9 级（256→1）");
         size_t expectTotal = 16 + static_cast<size_t>(mipCount) * 16;
         bool dimsOk = true, lensOk = true;
         int w = W, h = H;
@@ -195,6 +195,18 @@ int main() {
             const uint32_t sel = readU32LE(blk + 4);
             check(!(c0 == 0 && sel == 0xFFFFFFFFu), "BC1 useAlpha=false 忽略 alpha");
         }
+    }
+
+    {
+        std::vector<uint8_t> singleOut;
+        std::vector<uint8_t> parallelOut;
+        check(ssotex::compressContainer(ssotex::FORMAT_BC7, px.data(), W, H, 99,
+                                        ssotex::QUALITY_FAST, false, singleOut, 1),
+              "BC7 单线程 mip 链压缩成功");
+        check(ssotex::compressContainer(ssotex::FORMAT_BC7, px.data(), W, H, 99,
+                                        ssotex::QUALITY_FAST, false, parallelOut, 4),
+              "BC7 4 线程 mip 链压缩成功");
+        check(singleOut == parallelOut, "BC7 单线程与多线程编码输出逐字节一致");
     }
 
     printf(g_failures == 0 ? "\nSMOKE PASS\n" : "\nSMOKE FAIL (%d)\n", g_failures);

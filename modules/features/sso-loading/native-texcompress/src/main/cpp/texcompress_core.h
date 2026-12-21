@@ -28,7 +28,8 @@ void initEncoders();
  * BC3/BC7 始终编码完整 alpha。参数非法或内存分配失败时返回 false 并输出 stderr 日志。
  */
 bool compressContainer(int format, const uint8_t* rgba, int width, int height,
-                       int mipLevels, int quality, bool useAlpha, std::vector<uint8_t>& out);
+                       int mipLevels, int quality, bool useAlpha, std::vector<uint8_t>& out,
+                       int threadCount = 1);
 
 }
 

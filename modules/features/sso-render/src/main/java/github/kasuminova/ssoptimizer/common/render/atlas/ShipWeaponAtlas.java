@@ -10,11 +10,16 @@ import com.fs.starfarer.loading.specs.MissileSpec;
 import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.util.ResourceLoader;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.bridge.draw.WeaponAtlasTextureUpload;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDriverProfile;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
+import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -24,6 +29,7 @@ import org.lwjgl.opengl.GL11;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -32,7 +38,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ShipWeaponAtlas {
@@ -40,14 +51,19 @@ public final class ShipWeaponAtlas {
 
     private static final int DESIRED_ATLAS_SIZE = 8192;
     private static final int PADDING = 16;
+    private static final int CELL_ALIGNMENT = 4;
     private static final int MAX_PRECOMPOSE_WINDOW = 2;
 
     private static final Object STATE_LOCK = new Object();
     private static volatile Map<String, Region> regions = Map.of();
     private static volatile boolean built = false;
     private static ActivePreparation pendingPreparation;
+    private static final Queue<PendingAtlasUpgrade> PENDING_UPGRADES = new ConcurrentLinkedQueue<>();
 
     public record Region(int textureId, int atlasSize, int x, int y) {
+    }
+
+    private record PendingAtlasUpgrade(int textureId, int pageSize, String pageLabel, CompressedPageData compressed) {
     }
 
     private record DecodeCounters(AtomicInteger missing, AtomicInteger unreadable, AtomicInteger undecodable) {
@@ -80,6 +96,18 @@ public final class ShipWeaponAtlas {
     }
 
     /**
+     * 每帧由主循环调用，最多原地升级一页后台压缩完成的 BC7 图集纹理，避免单帧卡顿。
+     */
+    public static void drainPendingUpgrades() {
+        final PendingAtlasUpgrade upgrade = PENDING_UPGRADES.poll();
+        if (upgrade == null) {
+            return;
+        }
+        new WeaponAtlasTextureUpload().upgradeToCompressedInMainLoop(
+                upgrade.textureId(), upgrade.pageSize(), upgrade.pageLabel(), upgrade.compressed());
+    }
+
+    /**
      * 在主线程（加载线程）快照当前舰船与武器贴图路径并查询最大纹理尺寸，
      * 随后在后台异步执行贴图解码、装箱与首页像素合成（纯 CPU 与内存操作，不触碰 OpenGL）。
      */
@@ -109,8 +137,10 @@ public final class ShipWeaponAtlas {
             return;
         }
 
+        final AtlasTextureCompressionService compressionService = resolveAtlasCompressionService();
         final DecodeCounters counters = new DecodeCounters();
-        final AtlasPrepareSession session = createSession(pathAffinity, excludedPaths, pageSize, decoder, counters);
+        final AtlasPrepareSession session = createSession(
+                pathAffinity, excludedPaths, pageSize, decoder, counters, compressionService);
         synchronized (STATE_LOCK) {
             if (built || pendingPreparation != null) {
                 return;
@@ -156,6 +186,7 @@ public final class ShipWeaponAtlas {
             return;
         }
 
+        final AtlasTextureCompressionService compressionService = resolveAtlasCompressionService();
         final long buildStartNanos = System.nanoTime();
         final ActivePreparation active;
         final boolean usedAsyncPrepare;
@@ -170,7 +201,8 @@ public final class ShipWeaponAtlas {
             final Set<String> excludedPaths = collectSettingsGraphicsPaths();
             final Map<String, String> pathAffinity = collectSpecSpritePaths(excludedPaths);
             final DecodeCounters counters = new DecodeCounters();
-            final AtlasPrepareSession session = createSession(pathAffinity, excludedPaths, pageSize, decoder, counters);
+            final AtlasPrepareSession session = createSession(
+                    pathAffinity, excludedPaths, pageSize, decoder, counters, compressionService);
             session.start();
             active = new ActivePreparation(session, counters);
             usedAsyncPrepare = false;
@@ -189,7 +221,7 @@ public final class ShipWeaponAtlas {
                 final DecodeCounters deltaCounters = new DecodeCounters();
                 final AtlasPrepareSession deltaSession = createSession(
                         deltaPathAffinity, basePrepared.excludedPaths(), basePrepared.pageSize(),
-                        decoder, deltaCounters);
+                        decoder, deltaCounters, compressionService);
                 deltaSession.start();
                 deltaPrepared = deltaSession.awaitPrepared();
                 deltaCounters.logIfAnySkipped();
@@ -212,18 +244,35 @@ public final class ShipWeaponAtlas {
         final Map<String, Region> readyRegions = new HashMap<>(totalDecoded);
         final WeaponAtlasTextureUpload textureUpload = new WeaponAtlasTextureUpload();
         final int[] textureIds = new int[totalPages];
+        final List<PendingCompressionSchedule> pendingCompressions = new ArrayList<>();
         int uploadedCount = 0;
+        int compressedCachedPages = 0;
         int regionCount = 0;
         long contentArea = 0L;
         long cellArea = 0L;
         try {
             for (int i = 0; i < basePages.size(); i++) {
                 final AtlasPacker.Page page = basePages.get(i);
-                final ByteBuffer pixels = basePrepared.takePagePixels(i);
-                final int textureId = textureUpload.upload(pageSize, pixels);
+                final String pageLabel = "atlas-page-" + page.index();
+                final CompressedPageData cachedCompressed = basePrepared.takeCachedCompressedPage(i);
+                final int textureId;
+                if (cachedCompressed != null) {
+                    textureId = textureUpload.uploadCompressed(pageSize, cachedCompressed);
+                    compressedCachedPages++;
+                } else {
+                    final ByteBuffer pixels = basePrepared.takePagePixels(i);
+                    textureId = textureUpload.upload(pageSize, pixels);
+                    final String pageHash = basePrepared.pageHash(i);
+                    if (compressionService != null && pageHash != null) {
+                        pendingCompressions.add(new PendingCompressionSchedule(
+                                pageLabel, pageHash, textureId, pageSize, page));
+                    }
+                }
                 textureIds[uploadedCount++] = textureId;
                 LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas page " + page.index()
-                        + " uploaded: textureId=" + textureId + " regions=" + page.placements().size());
+                        + " uploaded: textureId=" + textureId
+                        + " compressed=" + (cachedCompressed != null)
+                        + " regions=" + page.placements().size());
                 for (AtlasPacker.Placement placement : page.placements()) {
                     readyRegions.put(placement.path(), new Region(
                             textureId, pageSize, placement.x(), pageSize - placement.y() - placement.height()));
@@ -235,11 +284,26 @@ public final class ShipWeaponAtlas {
             if (deltaPrepared != null) {
                 for (int i = 0; i < deltaPages.size(); i++) {
                     final AtlasPacker.Page page = deltaPages.get(i);
-                    final ByteBuffer pixels = deltaPrepared.takePagePixels(i);
-                    final int textureId = textureUpload.upload(pageSize, pixels);
+                    final String pageLabel = "atlas-delta-page-" + page.index();
+                    final CompressedPageData cachedCompressed = deltaPrepared.takeCachedCompressedPage(i);
+                    final int textureId;
+                    if (cachedCompressed != null) {
+                        textureId = textureUpload.uploadCompressed(pageSize, cachedCompressed);
+                        compressedCachedPages++;
+                    } else {
+                        final ByteBuffer pixels = deltaPrepared.takePagePixels(i);
+                        textureId = textureUpload.upload(pageSize, pixels);
+                        final String pageHash = deltaPrepared.pageHash(i);
+                        if (compressionService != null && pageHash != null) {
+                            pendingCompressions.add(new PendingCompressionSchedule(
+                                    pageLabel, pageHash, textureId, pageSize, page));
+                        }
+                    }
                     textureIds[uploadedCount++] = textureId;
                     LOGGER.debug("[SSOptimizer] Ship/weapon texture atlas incremental page " + page.index()
-                            + " uploaded: textureId=" + textureId + " regions=" + page.placements().size());
+                            + " uploaded: textureId=" + textureId
+                            + " compressed=" + (cachedCompressed != null)
+                            + " regions=" + page.placements().size());
                     for (AtlasPacker.Placement placement : page.placements()) {
                         readyRegions.put(placement.path(), new Region(
                                 textureId, pageSize, placement.x(), pageSize - placement.y() - placement.height()));
@@ -281,34 +345,110 @@ public final class ShipWeaponAtlas {
             throw failure;
         }
 
+        if (compressionService != null && !pendingCompressions.isEmpty()) {
+            for (final PendingCompressionSchedule item : pendingCompressions) {
+                compressionService.schedulePageCompression(
+                        item.pageLabel(),
+                        item.pageHash(),
+                        item.pageSize(),
+                        () -> composePageForBackgroundCompression(item.page(), item.pageSize(), decoder),
+                        compressed -> PENDING_UPGRADES.offer(new PendingAtlasUpgrade(
+                                item.textureId(), item.pageSize(), item.pageLabel(), compressed)));
+            }
+        }
+
         final double totalArea = (double) totalPages * pageSize * pageSize;
         final long buildElapsedMs = (System.nanoTime() - buildStartNanos) / 1_000_000L;
         final long prepareElapsedMs = basePrepared.prepareElapsedNanos() / 1_000_000L;
         LOGGER.info(String.format(
-                "[SSOptimizer] Ship/weapon texture atlas built: %d regions in %d page(s) of %d², %d skipped (oversize),"
+                "[SSOptimizer] Ship/weapon texture atlas built: %d regions in %d page(s) of %d²"
+                        + " (bc7Cached=%d, bc7Queued=%d), %d skipped (oversize),"
                         + " fill=%.1f%% (cell), content=%.1f%%, async=%s, prepare=%d ms, build=%d ms",
-                regionCount, totalPages, pageSize, skippedOversize,
+                regionCount, totalPages, pageSize,
+                compressedCachedPages, pendingCompressions.size(), skippedOversize,
                 totalArea > 0.0 ? cellArea / totalArea * 100.0 : 0.0,
                 totalArea > 0.0 ? contentArea / totalArea * 100.0 : 0.0,
                 usedAsyncPrepare, prepareElapsedMs, buildElapsedMs));
+    }
+
+    private record PendingCompressionSchedule(String pageLabel,
+                                              String pageHash,
+                                              int textureId,
+                                              int pageSize,
+                                              AtlasPacker.Page page) {
+    }
+
+    /**
+     * 通过 {@link ServiceRegistry} 获取可选的图集 BC7 压缩服务；未注册或当前环境不支持 BC7 时返回 {@code null}，
+     * 图集按未压缩 RGBA8 上传。
+     */
+    private static AtlasTextureCompressionService resolveAtlasCompressionService() {
+        final AtlasTextureCompressionService service = ServiceRegistry.getOrNull(AtlasTextureCompressionService.class);
+        if (service == null || !service.isAtlasCompressionEnabled()) {
+            return null;
+        }
+        return service;
     }
 
     private static AtlasPrepareSession createSession(final Map<String, String> pathAffinity,
                                                      final Set<String> excludedPaths,
                                                      final int pageSize,
                                                      final RawImageDecoder decoder,
-                                                     final DecodeCounters counters) {
+                                                     final DecodeCounters counters,
+                                                     final AtlasTextureCompressionService compressionService) {
         final int processors = Runtime.getRuntime().availableProcessors();
         final int decodeConcurrency = Math.max(1, Math.min(8, processors));
         final int precomposeWindow = processors > 1 ? MAX_PRECOMPOSE_WINDOW : 1;
+        final Map<String, String> sourceHashes = compressionService != null
+                ? new ConcurrentHashMap<>(pathAffinity.size())
+                : null;
         return new AtlasPrepareSession(
                 pathAffinity,
                 excludedPaths,
                 pageSize,
                 PADDING,
+                CELL_ALIGNMENT,
                 decodeConcurrency,
                 precomposeWindow,
-                path -> decodeFromResource(path, decoder, counters));
+                path -> decodeFromResource(path, decoder, counters, sourceHashes),
+                sourceHashes == null ? null : sourceHashes::get,
+                compressionService == null ? null : compressionService::loadCachedPage);
+    }
+
+    private static ByteBuffer composePageForBackgroundCompression(final AtlasPacker.Page page,
+                                                                  final int pageSize,
+                                                                  final RawImageDecoder decoder) {
+        final List<AtlasPacker.Placement> placements = page.placements();
+        final Map<String, RawRgbaImage> images = new ConcurrentHashMap<>(placements.size() * 2);
+        final int concurrency = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+        final Semaphore gate = new Semaphore(concurrency);
+        final DecodeCounters counters = new DecodeCounters();
+        final List<Future<?>> futures = new ArrayList<>(placements.size());
+        for (final AtlasPacker.Placement placement : placements) {
+            futures.add(VtWorkers.submit(() -> {
+                try {
+                    gate.acquire();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                try {
+                    final RawRgbaImage decoded = decodeFromResource(placement.path(), decoder, counters, null);
+                    if (decoded != null) {
+                        images.put(placement.path(), decoded);
+                    }
+                } finally {
+                    gate.release();
+                }
+            }));
+        }
+        VtWorkers.awaitAll(futures.toArray(new Future[0]));
+        if (images.size() != placements.size()) {
+            LOGGER.warn("[SSOptimizer] 图集页后台重解码缺少精灵（expected=" + placements.size()
+                    + ", actual=" + images.size() + "），放弃本页 BC7 压缩");
+            return null;
+        }
+        return AtlasPagePixels.compose(page, images, pageSize, PADDING);
     }
 
     private static int resolvePageSize() {
@@ -462,7 +602,8 @@ public final class ShipWeaponAtlas {
 
     private static RawRgbaImage decodeFromResource(final String path,
                                                    final RawImageDecoder decoder,
-                                                   final DecodeCounters counters) {
+                                                   final DecodeCounters counters,
+                                                   final Map<String, String> sourceHashes) {
         final byte[] encodedBytes;
         try (InputStream stream = ResourceLoader.getInstance().openStream(path)) {
             if (stream == null) {
@@ -486,6 +627,8 @@ public final class ShipWeaponAtlas {
             if (image == null) {
                 counters.undecodable().incrementAndGet();
                 LOGGER.debug("[SSOptimizer] Atlas: undecodable image skipped: " + path);
+            } else if (sourceHashes != null) {
+                sourceHashes.put(path, Digests.sha256Hex(encodedBytes));
             }
             return image;
         } catch (IOException e) {

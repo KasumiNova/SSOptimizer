@@ -745,7 +745,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (option == SsoConfigSchema.CAMPAIGN_MARKET_ADVANCE_INTERVAL) {
             return value <= 1 ? "每帧" : "每 " + value + " 帧";
         }
-        if (option == SsoConfigSchema.RUNTIME_WORKER_THREADS) {
+        if (option == SsoConfigSchema.RUNTIME_WORKER_THREADS
+                || option == SsoConfigSchema.LOADING_TEX_COMPRESS_THREADS) {
             return value <= 0 ? "自动" : value + " 线程";
         }
         if (option == SsoConfigSchema.SAVE_PROGRESS_FPS) {

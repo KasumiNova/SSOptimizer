@@ -35,6 +35,14 @@ JNIEXPORT jboolean JNICALL Java_github_kasuminova_ssoptimizer_common_loading_tex
 JNIEXPORT jbyteArray JNICALL Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeCompress
   (JNIEnv *, jclass, jint, jobject, jint, jint, jint, jint, jboolean);
 
+/*
+ * Class:     github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor
+ * Method:    nativeCompressParallel
+ * Signature: (ILjava/nio/ByteBuffer;IIIIZI)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeCompressParallel
+  (JNIEnv *, jclass, jint, jobject, jint, jint, jint, jint, jboolean, jint);
+
 #ifdef __cplusplus
 }
 #endif

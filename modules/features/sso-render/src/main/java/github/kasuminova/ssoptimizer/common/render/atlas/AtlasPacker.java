@@ -27,6 +27,14 @@ public final class AtlasPacker {
     }
 
     public static Result pack(final List<Entry> entries, final int atlasSize, final int padding) {
+        return pack(entries, atlasSize, padding, 1);
+    }
+
+    public static Result pack(final List<Entry> entries,
+                              final int atlasSize,
+                              final int padding,
+                              final int cellAlignment) {
+        final int alignment = Math.max(1, cellAlignment);
         final Map<String, Integer> groupMaxHeight = new HashMap<>();
         for (Entry entry : entries) {
             groupMaxHeight.merge(entry.affinity(), entry.height(), Math::max);
@@ -46,8 +54,8 @@ public final class AtlasPacker {
         int shelfHeight = 0;
 
         for (Entry entry : sorted) {
-            final int cellWidth = entry.width() + padding * 2;
-            final int cellHeight = entry.height() + padding * 2;
+            final int cellWidth = alignUp(entry.width() + padding * 2, alignment);
+            final int cellHeight = alignUp(entry.height() + padding * 2, alignment);
             if (cellWidth > atlasSize || cellHeight > atlasSize) {
                 skipped.add(entry);
                 continue;
@@ -74,5 +82,13 @@ public final class AtlasPacker {
             pages.add(new Page(pages.size(), currentPlacements));
         }
         return new Result(pages, skipped);
+    }
+
+    private static int alignUp(final int value, final int alignment) {
+        if (alignment <= 1) {
+            return value;
+        }
+        final int remainder = value % alignment;
+        return remainder == 0 ? value : value + (alignment - remainder);
     }
 }

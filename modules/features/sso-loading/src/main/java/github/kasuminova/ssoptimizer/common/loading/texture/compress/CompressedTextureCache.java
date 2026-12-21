@@ -124,6 +124,7 @@ public final class CompressedTextureCache {
         synchronized (lockFor(keyId)) {
             if (Files.isRegularFile(cacheFile)) {
                 rememberMemory(keyId, container);
+                storeResourceIndex(resourcePath, sourceFingerprint, key, keyId);
                 return;
             }
 
@@ -145,6 +146,50 @@ public final class CompressedTextureCache {
             memoryCacheBytes = 0L;
         }
         RESOURCE_INDEX_CACHE.clear();
+    }
+
+    public static boolean hasCachedEntry(final Key key) {
+        if (!isEnabled() || !isUsableKey(key)) {
+            return false;
+        }
+        final String keyId = keyId(key);
+        if (lookupMemory(keyId) != null) {
+            return true;
+        }
+        return Files.isRegularFile(cacheFile(key, keyId));
+    }
+
+    public static Key probeMatchingCachedKey(final String resourcePath,
+                                             final TextureSourceFingerprint sourceFingerprint,
+                                             final int width,
+                                             final int height,
+                                             final boolean mipmaps,
+                                             final Format expectedFormat,
+                                             final int expectedQuality) {
+        if (!isEnabled() || resourcePath == null || resourcePath.isBlank()
+                || sourceFingerprint == null || expectedFormat == null || expectedFormat == Format.NONE) {
+            return null;
+        }
+
+        final String normalizedPath = normalizeResourcePath(resourcePath);
+        final ResourceIndexEntry indexEntry = loadResourceIndex(expectedFormat, normalizedPath);
+        if (indexEntry == null
+                || !indexEntry.matches(sourceFingerprint)
+                || indexEntry.width() != width
+                || indexEntry.height() != height
+                || indexEntry.mipmaps() != mipmaps
+                || indexEntry.format() != expectedFormat) {
+            return null;
+        }
+        final Key key = new Key(
+                indexEntry.sourceHash(),
+                indexEntry.width(),
+                indexEntry.height(),
+                indexEntry.mipmaps(),
+                indexEntry.format(),
+                expectedQuality
+        );
+        return hasCachedEntry(key) ? key : null;
     }
 
     public static Key probeKeyByResourcePath(final String resourcePath,
@@ -236,6 +281,7 @@ public final class CompressedTextureCache {
         );
 
         final Path indexFile = indexFile(key, normalizedResourcePath);
+        final String cacheKey = resourceIndexCacheKey(key.format(), normalizedResourcePath);
         try {
             final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (DataOutputStream output = new DataOutputStream(new BufferedOutputStream(bytes))) {
@@ -253,57 +299,70 @@ public final class CompressedTextureCache {
                 output.flush();
             }
             AtomicFileWriter.write(indexFile, bytes.toByteArray(), false);
-            RESOURCE_INDEX_CACHE.put(normalizedResourcePath, indexEntry);
+            RESOURCE_INDEX_CACHE.put(cacheKey, indexEntry);
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("[SSOptimizer] 压缩纹理资源索引写入失败（" + resourcePath + "）", e);
             deleteQuietly(indexFile);
-            RESOURCE_INDEX_CACHE.remove(normalizedResourcePath);
+            RESOURCE_INDEX_CACHE.remove(cacheKey);
         }
     }
 
     private static ResourceIndexEntry loadResourceIndex(final String normalizedResourcePath) {
-        final ResourceIndexEntry cached = RESOURCE_INDEX_CACHE.get(normalizedResourcePath);
+        for (final Format format : new Format[]{Format.BC7, Format.BC3, Format.BC1}) {
+            final ResourceIndexEntry entry = loadResourceIndex(format, normalizedResourcePath);
+            if (entry != null) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static ResourceIndexEntry loadResourceIndex(final Format format,
+                                                        final String normalizedResourcePath) {
+        final String cacheKey = resourceIndexCacheKey(format, normalizedResourcePath);
+        final ResourceIndexEntry cached = RESOURCE_INDEX_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
         }
 
-        for (final Format format : new Format[]{Format.BC7, Format.BC3, Format.BC1}) {
-            final Path indexFile = indexFile(format, normalizedResourcePath);
-            if (!Files.isRegularFile(indexFile)) {
-                continue;
-            }
-
-            try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(indexFile)))) {
-                final String magic = input.readUTF();
-                final int version = input.readInt();
-                final ResourceIndexEntry loaded = new ResourceIndexEntry(
-                        input.readUTF(),
-                        input.readUTF(),
-                        input.readLong(),
-                        input.readLong(),
-                        input.readUTF(),
-                        input.readInt(),
-                        input.readInt(),
-                        input.readBoolean(),
-                        formatFromTag(input.readUTF())
-                );
-                if (!INDEX_MAGIC.equals(magic)
-                        || version != INDEX_VERSION
-                        || loaded.format() == null
-                        || !normalizedResourcePath.equals(loaded.normalizedResourcePath())) {
-                    throw new IOException("Compressed texture resource index header mismatch");
-                }
-
-                RESOURCE_INDEX_CACHE.put(normalizedResourcePath, loaded);
-                return loaded;
-            } catch (IOException | RuntimeException e) {
-                LOGGER.warn("[SSOptimizer] 压缩纹理资源索引损坏（" + indexFile + "），删除", e);
-                deleteQuietly(indexFile);
-                RESOURCE_INDEX_CACHE.remove(normalizedResourcePath);
-                return null;
-            }
+        final Path indexFile = indexFile(format, normalizedResourcePath);
+        if (!Files.isRegularFile(indexFile)) {
+            return null;
         }
-        return null;
+
+        try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(indexFile)))) {
+            final String magic = input.readUTF();
+            final int version = input.readInt();
+            final ResourceIndexEntry loaded = new ResourceIndexEntry(
+                    input.readUTF(),
+                    input.readUTF(),
+                    input.readLong(),
+                    input.readLong(),
+                    input.readUTF(),
+                    input.readInt(),
+                    input.readInt(),
+                    input.readBoolean(),
+                    formatFromTag(input.readUTF())
+            );
+            if (!INDEX_MAGIC.equals(magic)
+                    || version != INDEX_VERSION
+                    || loaded.format() != format
+                    || !normalizedResourcePath.equals(loaded.normalizedResourcePath())) {
+                throw new IOException("Compressed texture resource index header mismatch");
+            }
+
+            RESOURCE_INDEX_CACHE.put(cacheKey, loaded);
+            return loaded;
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("[SSOptimizer] 压缩纹理资源索引损坏（" + indexFile + "），删除", e);
+            deleteQuietly(indexFile);
+            RESOURCE_INDEX_CACHE.remove(cacheKey);
+            return null;
+        }
+    }
+
+    private static String resourceIndexCacheKey(final Format format, final String normalizedResourcePath) {
+        return format.tag() + ':' + normalizedResourcePath;
     }
 
     private static Format formatFromTag(final String tag) {

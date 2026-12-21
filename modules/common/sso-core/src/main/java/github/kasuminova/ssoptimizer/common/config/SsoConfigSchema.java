@@ -233,6 +233,18 @@ public final class SsoConfigSchema {
             false
     ).asAdvanced();
 
+    public static final ConfigOption LOADING_TEX_COMPRESS_THREADS = ConfigOption.intOption(
+            "loading.texCompressThreads",
+            ConfigCategory.LOADING,
+            ConfigEffect.RESTART_REQUIRED,
+            "纹理压缩工作线程数",
+            "设置后台 BC 纹理压缩使用的线程数量；0 表示自动使用设备逻辑核心数的一半。",
+            0,
+            0,
+            32,
+            1
+    ).asAdvanced();
+
     public static final ConfigOption LOADING_LAZY_TEXTURE = ConfigOption.boolOption(
             "loading.lazyTexture",
             ConfigCategory.LOADING,
@@ -645,6 +657,7 @@ public final class SsoConfigSchema {
             LOADING_TEX_COMPRESS_FORMAT,
             LOADING_TEX_COMPRESS_QUALITY,
             LOADING_TEX_COMPRESS_BC1_OPAQUE,
+            LOADING_TEX_COMPRESS_THREADS,
             LOADING_LAZY_TEXTURE,
             LOADING_SCRIPT_CACHE,
             LOADING_DEFERRED_SCRIPT_LOADING,

@@ -38,27 +38,9 @@ bool selfTest() {
     return true;
 }
 
-}
-
-extern "C" {
-
-JNIEXPORT jint JNICALL
-Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeTexcompressAbiVersion(
-        JNIEnv*, jclass) {
-    return static_cast<jint>(github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_NATIVE_ABI_VERSION);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeIsSupported(
-        JNIEnv*, jclass) {
-    ssotex::initEncoders();
-    return selfTest() ? JNI_TRUE : JNI_FALSE;
-}
-
-JNIEXPORT jbyteArray JNICALL
-Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeCompress(
-        JNIEnv* env, jclass, jint format, jobject rgbaPixels,
-        jint width, jint height, jint mipLevels, jint quality, jboolean useAlpha) {
+jbyteArray compressInternal(JNIEnv* env, jint format, jobject rgbaPixels,
+                            jint width, jint height, jint mipLevels, jint quality,
+                            jboolean useAlpha, jint threadCount) {
     if (rgbaPixels == nullptr) {
         fprintf(stderr, "[SSOptimizer] texcompress: rgbaPixels 为 null\n");
         return nullptr;
@@ -79,7 +61,7 @@ Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTexture
     std::vector<uint8_t> container;
     try {
         if (!ssotex::compressContainer(format, pixels, width, height, mipLevels, quality,
-                                       useAlpha == JNI_TRUE, container)) {
+                                       useAlpha == JNI_TRUE, container, threadCount)) {
             return nullptr; // core 内已记日志
         }
     } catch (...) {
@@ -102,6 +84,37 @@ Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTexture
     env->SetByteArrayRegion(result, 0, static_cast<jsize>(container.size()),
                             reinterpret_cast<const jbyte*>(container.data()));
     return result;
+}
+
+}
+
+extern "C" {
+
+JNIEXPORT jint JNICALL
+Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeTexcompressAbiVersion(
+        JNIEnv*, jclass) {
+    return static_cast<jint>(github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_NATIVE_ABI_VERSION);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeIsSupported(
+        JNIEnv*, jclass) {
+    ssotex::initEncoders();
+    return selfTest() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeCompress(
+        JNIEnv* env, jclass, jint format, jobject rgbaPixels,
+        jint width, jint height, jint mipLevels, jint quality, jboolean useAlpha) {
+    return compressInternal(env, format, rgbaPixels, width, height, mipLevels, quality, useAlpha, 1);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_github_kasuminova_ssoptimizer_common_loading_texture_compress_NativeTextureCompressor_nativeCompressParallel(
+        JNIEnv* env, jclass, jint format, jobject rgbaPixels,
+        jint width, jint height, jint mipLevels, jint quality, jboolean useAlpha, jint threadCount) {
+    return compressInternal(env, format, rgbaPixels, width, height, mipLevels, quality, useAlpha, threadCount);
 }
 
 }
