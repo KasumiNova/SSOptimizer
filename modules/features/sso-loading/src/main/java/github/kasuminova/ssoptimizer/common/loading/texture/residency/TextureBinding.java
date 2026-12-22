@@ -56,8 +56,13 @@ public final class TextureBinding {
 
     static void bindTexture(final com.fs.graphics.TextureObject texture,
                             final int target) {
+        if (texture == null) {
+            return;
+        }
         BIND_STATS_CALLS.incrementAndGet();
-        final ShipWeaponAtlas.Region atlasRegion = ShipWeaponAtlas.lookup(texture.getTexturePath());
+        final ShipWeaponAtlas.Region atlasRegion = texture.getClass() == com.fs.graphics.TextureObject.class
+                ? ShipWeaponAtlas.lookup(texture.getTexturePath())
+                : null;
         if (atlasRegion != null) {
             bindTextureDeduped(target, atlasRegion.textureId());
             noteCurrentBoundTexture(texture);

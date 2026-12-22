@@ -70,11 +70,21 @@ public abstract class SpriteMixin {
         if (texture == null) {
             return;
         }
-        final int textureId = ((AtlasUvState) this).ssoptimizer$resolveSpriteTextureId();
+        final int textureId;
+        final boolean emitBindTexture;
+        if (texture.getClass() != TextureObject.class) {
+            ((AtlasUvState) this).ssoptimizer$ensureAtlasRemapped("render");
+            texture.bind();
+            textureId = 0;
+            emitBindTexture = false;
+        } else {
+            textureId = ((AtlasUvState) this).ssoptimizer$resolveSpriteTextureId();
+            emitBindTexture = true;
+        }
         final float w = width;
         final float h = height;
         final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
-        ssoptimizer$emit(textureId, true, texClamp,
+        ssoptimizer$emit(textureId, emitBindTexture, texClamp,
                 x + offsetX, y + offsetY, w, h,
                 hasCenter ? centerX : w * 0.5f,
                 hasCenter ? centerY : h * 0.5f,
@@ -106,12 +116,20 @@ public abstract class SpriteMixin {
         final AtlasUvState atlas = (AtlasUvState) this;
         final int textureId;
         final boolean remapped;
-        if (bindTexture) {
+        final boolean emitBindTexture;
+        if (bindTexture && texture.getClass() != TextureObject.class) {
+            remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
+            texture.bind();
+            textureId = 0;
+            emitBindTexture = false;
+        } else if (bindTexture) {
             textureId = atlas.ssoptimizer$resolveSpriteTextureId();
             remapped = atlas.ssoptimizer$isAtlasRemapped();
+            emitBindTexture = true;
         } else {
             remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
             textureId = 0;
+            emitBindTexture = false;
         }
         final float insetU = remapped ? atlas.ssoptimizer$atlasInsetU() : 0.001f;
         final float insetV = remapped ? atlas.ssoptimizer$atlasInsetV() : 0.001f;
@@ -134,7 +152,7 @@ public abstract class SpriteMixin {
         final float subWidth = regionWidth * w;
         final float subHeight = regionHeight * h;
 
-        ssoptimizer$emit(textureId, bindTexture, false,
+        ssoptimizer$emit(textureId, emitBindTexture, false,
                 x + offsetX + (w - subWidth) * 0.5f,
                 y + offsetY + (h - subHeight) * 0.5f,
                 subWidth, subHeight,

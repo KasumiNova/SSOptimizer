@@ -93,6 +93,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             this.ssoptimizer$resetAtlasState();
             return;
         }
+        if (newTexture.getClass() != TextureObject.class) {
+            this.ssoptimizer$resetAtlasState();
+            this.ssoptimizer$checkedTexture = newTexture;
+            return;
+        }
         this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(newTexture);
     }
 
@@ -169,6 +174,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         // 绕过 setTexture 直接替换 texture 字段时，先还原旧图集 UV 状态再按新贴图重判。
         if (this.ssoptimizer$atlasOriginCached) {
             this.ssoptimizer$resetAtlasState();
+        }
+        if (this.texture.getClass() != TextureObject.class) {
+            this.ssoptimizer$checkedTexture = this.texture;
+            this.ssoptimizer$atlasTextureId = 0;
+            return false;
         }
         final String path = this.texture.getTexturePath();
         if (path == null) {
@@ -269,6 +279,12 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     }
 
     private boolean ssoptimizer$remapFromOrigin(final TextureObject source) {
+        if (source.getClass() != TextureObject.class) {
+            this.ssoptimizer$clearAtlasOriginCache();
+            this.ssoptimizer$atlasTextureId = 0;
+            this.ssoptimizer$checkedTexture = source;
+            return false;
+        }
         final ShipWeaponAtlas.Region region = ShipWeaponAtlas.lookup(source.getTexturePath());
         if (region == null) {
             this.ssoptimizer$clearAtlasOriginCache();

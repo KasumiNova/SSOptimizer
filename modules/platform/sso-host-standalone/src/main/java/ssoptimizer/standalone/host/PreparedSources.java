@@ -19,6 +19,7 @@ import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -224,6 +225,7 @@ public final class PreparedSources {
 
         private final SandboxTransformer transformer;
         private final CopyOnWriteArrayList<URL> publicUrls = new CopyOnWriteArrayList<>();
+        private final Set<String> loggedBlockedClasses = ConcurrentHashMap.newKeySet();
 
         SandboxedScriptParent(ClassLoader parent, SandboxTransformer transformer) {
             super("SSOptimizer-ScriptParent", new URL[0], Objects.requireNonNull(parent, "parent"));
@@ -259,11 +261,13 @@ public final class PreparedSources {
                     if (resolve) resolveClass(parentLoaded);
                     return parentLoaded;
                 } catch (SecurityException blocked) {
-                    LogManager.getLogger(PreparedSources.class).error(
-                            "脚本沙盒拦截类加载: {} ({})",
-                            name,
-                            blocked.getMessage()
-                    );
+                    if (loggedBlockedClasses.size() < 256 && loggedBlockedClasses.add(name)) {
+                        LogManager.getLogger(PreparedSources.class).warn(
+                                "脚本沙盒拦截类加载（后续同类拦截不再重复记录）: {} ({})",
+                                name,
+                                blocked.getMessage()
+                        );
+                    }
                     throw blocked;
                 } catch (ClassNotFoundException notInParent) {
                     if (LaunchPlan.isSystem(name)) {

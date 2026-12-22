@@ -20,6 +20,8 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
             MIXIN_PACKAGE_PREFIX + "loading.BaseGameStateTexCompressOverlayMixin";
     private static final String COMBAT_STATE_TEX_COMPRESS_OVERLAY_MIXIN =
             MIXIN_PACKAGE_PREFIX + "loading.CombatStateTexCompressOverlayMixin";
+    private static final String TEXTURE_MANAGER_MIXIN =
+            MIXIN_PACKAGE_PREFIX + "loading.TextureManagerMixin";
 
     public LoadingMixinConfigPlugin() {
         super(BRIDGE_ONLY_MIXINS, DIRECT_ONLY_MIXINS);
@@ -41,6 +43,12 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
                 || COMBAT_STATE_TEX_COMPRESS_OVERLAY_MIXIN.equals(mixinClassName))
                 && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_TEX_COMPRESS)) {
             logger.debug("[SSOptimizer] loading.texCompress 已关闭，禁用纹理压缩进度条 Mixin: " + mixinClassName);
+            return false;
+        }
+        if (TEXTURE_MANAGER_MIXIN.equals(mixinClassName)
+                && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_LAZY_TEXTURE)
+                && !SsoConfig.getBoolean(SsoConfigSchema.LOADING_TEX_COMPRESS)) {
+            logger.debug("[SSOptimizer] loading.lazyTexture 与 loading.texCompress 均已关闭，禁用纹理表包装 Mixin: " + mixinClassName);
             return false;
         }
         return true;

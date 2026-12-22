@@ -25,6 +25,7 @@
     "loading.SpecStoreMixin",
     "loading.WeaponSpecLoaderMixin",
     "loading.TextureLoaderMixin",
+    "loading.TextureManagerMixin",
     "loading.TextureLoaderUploadMixin",
     "loading.TextureLoaderUploadDirectMixin",
     "loading.StarfarerSettingsApiImplMixin",

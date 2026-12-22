@@ -67,6 +67,14 @@ public final class LazyTextureManager {
         TextureResidency.ensureColorsResolved(texture);
     }
 
+    public static void ensureMaterializedForExternalAccess(final com.fs.graphics.TextureObject texture) {
+        TextureResidency.ensureMaterializedForExternalAccess(texture);
+    }
+
+    public static void markExternallyReplaced(final com.fs.graphics.TextureObject texture) {
+        TextureResidency.markExternallyReplaced(texture);
+    }
+
     public static boolean shouldDeferHeader(final String resourcePath,
                                             final TextureResourceLoader.HeaderProbeResult headerResult) {
         if (resourcePath == null || headerResult == null || !isResidencyAvailable()) {
@@ -94,6 +102,12 @@ public final class LazyTextureManager {
     static void trackResidentTextureForTests(final com.fs.graphics.TextureObject texture,
                                              final String resourcePath) {
         TextureResidency.trackResidentTextureForTests(texture, resourcePath);
+    }
+
+    static void trackResidentTextureForTests(final com.fs.graphics.TextureObject texture,
+                                             final String resourcePath,
+                                             final int managedTextureId) {
+        TextureResidency.trackResidentTextureForTests(texture, resourcePath, managedTextureId);
     }
 
     static int managedTextureCountForTests() {

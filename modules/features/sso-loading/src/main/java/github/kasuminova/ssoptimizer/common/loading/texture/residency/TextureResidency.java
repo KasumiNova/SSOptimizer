@@ -81,6 +81,12 @@ public final class TextureResidency {
 
     static void trackResidentTextureForTests(final com.fs.graphics.TextureObject texture,
                                              final String resourcePath) {
+        trackResidentTextureForTests(texture, resourcePath, -1);
+    }
+
+    static void trackResidentTextureForTests(final com.fs.graphics.TextureObject texture,
+                                             final String resourcePath,
+                                             final int managedTextureId) {
         if (texture == null) {
             return;
         }
@@ -101,7 +107,8 @@ public final class TextureResidency {
                 "test-hash",
                 metadata,
                 System.nanoTime(),
-                true));
+                true,
+                managedTextureId));
     }
 
     static int managedTextureCountForTests() {
@@ -127,33 +134,42 @@ public final class TextureResidency {
         nextSweepNanos = now + TextureResidencyPolicy.sweepIntervalMillis() * 1_000_000L;
 
         final int[] evicted = {0};
+        final List<ManagedTextureSnapshot> candidates = new ArrayList<>();
         synchronized (MANAGED_TEXTURES) {
             MANAGED_TEXTURES.forEach((candidate, entry) -> {
-                if (candidate == null || candidate == currentTexture) {
-                    return;
+                if (candidate != null && candidate != currentTexture && entry != null
+                        && !entry.pendingUpload() && entry.evictable) {
+                    candidates.add(new ManagedTextureSnapshot(candidate, entry));
                 }
-                if (entry == null || entry.pendingUpload()) {
-                    return;
-                }
-                if (!entry.evictable) {
-                    return;
+            });
+        }
+        for (final ManagedTextureSnapshot snapshot : candidates) {
+            final com.fs.graphics.TextureObject candidate = snapshot.texture();
+            final ManagedTextureEntry entry = snapshot.entry();
+            synchronized (entry) {
+                if (entry.pendingUpload() || !entry.evictable) {
+                    continue;
                 }
 
                 final int textureId = readTextureId(candidate, -1);
+                if (entry.isExternallyModified(textureId)) {
+                    entry.markExternallyReplaced();
+                    continue;
+                }
                 if (textureId == -1) {
                     entry.markPendingUpload();
-                    return;
+                    continue;
                 }
                 final long candidateIdleNanos = TextureResidencyPolicy.effectiveIdleUnloadMillis(entry.resourcePath) * 1_000_000L;
                 if (now - entry.lastBindNanos() < candidateIdleNanos) {
-                    return;
+                    continue;
                 }
 
                 GL11.glDeleteTextures(textureId);
                 setTextureId(candidate, -1);
                 entry.markPendingUpload();
                 evicted[0]++;
-            });
+            }
         }
 
         if (evicted[0] > 0) {
@@ -254,23 +270,30 @@ public final class TextureResidency {
             return;
         }
         final String normalized = TextureResourceLoader.normalizeResourcePath(resourcePath);
+        final List<ManagedTextureSnapshot> matches = new ArrayList<>();
         synchronized (MANAGED_TEXTURES) {
             MANAGED_TEXTURES.forEach((texture, entry) -> {
-                if (texture == null || entry == null) {
-                    return;
+                if (texture != null && entry != null && entry.resourcePath.equals(normalized)) {
+                    matches.add(new ManagedTextureSnapshot(texture, entry));
                 }
+            });
+        }
+        for (final ManagedTextureSnapshot match : matches) {
+            final com.fs.graphics.TextureObject texture = match.texture();
+            final ManagedTextureEntry entry = match.entry();
+            synchronized (entry) {
                 if (entry.pendingUpload()
+                        || entry.externallyReplaced()
                         || entry.compressionFormat != TextureCompressionSupport.Format.NONE
-                        || !entry.resourcePath.equals(normalized)
                         || !Objects.equals(entry.sourceHash, key.sourceHash())) {
-                    return;
+                    continue;
                 }
                 if (entry.compressedUpgradeKey == null) {
                     entry.compressedUpgradeKey = key;
                     invalidateFastReady(texture);
                     PENDING_COMPRESSION_UPGRADES.add(new PendingCompressionUpgrade(texture, key));
                 }
-            });
+            }
         }
     }
 
@@ -317,12 +340,13 @@ public final class TextureResidency {
                 if (entry.compressedUpgradeKey != upgrade.key()) {
                     continue;
                 }
-                if (entry.pendingUpload()) {
+                if (entry.pendingUpload() || entry.externallyReplaced()) {
                     entry.compressedUpgradeKey = null;
                     continue;
                 }
-                maybeUpgradeToCompressed(upgrade.texture(), TARGET_2D, entry, false);
-                upgradedAny = true;
+                if (maybeUpgradeToCompressed(upgrade.texture(), TARGET_2D, entry, false)) {
+                    upgradedAny = true;
+                }
             }
         }
         if (upgradedAny) {
@@ -379,26 +403,31 @@ public final class TextureResidency {
         }
     }
 
-    private static void maybeUpgradeToCompressed(final com.fs.graphics.TextureObject texture,
-                                                 final int target,
-                                                 final ManagedTextureEntry entry,
-                                                 final boolean restoreBinding) {
+    private static boolean maybeUpgradeToCompressed(final com.fs.graphics.TextureObject texture,
+                                                    final int target,
+                                                    final ManagedTextureEntry entry,
+                                                    final boolean restoreBinding) {
         final CompressedTextureCache.Key key = entry.compressedUpgradeKey;
         if (key == null) {
-            return;
+            return false;
         }
         if (!Objects.equals(entry.sourceHash, key.sourceHash())) {
             entry.compressedUpgradeKey = null;
-            return;
+            return false;
         }
         if (!TextureContextTracker.hasCurrentOpenGlContext()) {
-            return;
+            return false;
         }
         final SsobcContainer container = CompressedTextureCache.load(key);
         final int textureId = readTextureId(texture, -1);
+        if (entry.isExternallyModified(textureId)) {
+            entry.markExternallyReplaced();
+            LOGGER.debug("[SSOptimizer] 跳过纹理压缩热升级：纹理句柄已被外部改写 " + entry.resourcePath);
+            return false;
+        }
         if (container == null || textureId == -1) {
             entry.compressedUpgradeKey = null;
-            return;
+            return false;
         }
 
         final int previousBinding = restoreBinding
@@ -412,6 +441,7 @@ public final class TextureResidency {
             if (reloaded == 1L || reloaded % 64L == 0L) {
                 LOGGER.debug("[SSOptimizer] 纹理热重传进度：已原地升级为压缩形态 " + reloaded + " 张");
             }
+            return true;
         } finally {
             if (restoreBinding) {
                 TextureContextTracker.restoreBoundTexture(target, previousBinding);
@@ -433,9 +463,10 @@ public final class TextureResidency {
             return readTextureId(texture, -1);
         }
 
-        entry.touch(now);
         synchronized (entry) {
-            if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
+            entry.touch(now);
+            if (!entry.externallyReplaced()
+                    && TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
                 TextureContextTracker.reloadTextureForCurrentContext(
                         texture, target, now, restoreBinding, contextGeneration);
                 return readTextureId(texture, -1);
@@ -452,7 +483,7 @@ public final class TextureResidency {
                         ? TextureContextTracker.captureBoundTexture(target) : Integer.MIN_VALUE;
                 try {
                     uploadDeferredTexture(texture, target, entry);
-                    entry.markResident(now);
+                    entry.markResident(now, readTextureId(texture, -1));
                 } catch (IOException e) {
                     LOGGER.error("[SSOptimizer] Deferred texture upload failed for " + entry.resourcePath, e);
                 } finally {
@@ -468,15 +499,63 @@ public final class TextureResidency {
         return readTextureId(texture, -1);
     }
 
+    static void ensureMaterializedForExternalAccess(final com.fs.graphics.TextureObject texture) {
+        if (texture == null
+                || TextureResourceLoader.isOriginalLazyModeEnabled()
+                || TextureContextTracker.isContextReloadInProgress(texture)) {
+            return;
+        }
+        final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
+        final long now = System.nanoTime();
+        if (entry != null) {
+            final boolean needEnsure;
+            synchronized (entry) {
+                if (entry.externallyReplaced()) {
+                    return;
+                }
+                needEnsure = entry.pendingUpload()
+                        || TextureContextTracker.requiresContextReload(
+                                texture, TextureContextTracker.observeCurrentOpenGlContextGeneration());
+            }
+            if (needEnsure) {
+                ensureTextureReady(texture, TARGET_2D, now, true);
+            }
+            synchronized (entry) {
+                if (!entry.pendingUpload() && readTextureId(texture, -1) > 0) {
+                    entry.markNonEvictable();
+                }
+            }
+            return;
+        }
+        final long contextGeneration = TextureContextTracker.observeCurrentOpenGlContextGeneration();
+        if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
+            TextureContextTracker.reloadTextureForCurrentContext(texture, TARGET_2D, now, true, contextGeneration);
+        }
+    }
+
+    static void markExternallyReplaced(final com.fs.graphics.TextureObject texture) {
+        if (texture == null) {
+            return;
+        }
+        final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
+        if (entry == null) {
+            return;
+        }
+        synchronized (entry) {
+            entry.markExternallyReplaced();
+        }
+    }
+
     static void noteTextureIdExternalized(final com.fs.graphics.TextureObject texture,
                                           final long now) {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         if (entry == null) {
             return;
         }
-
-        entry.touch(now);
-        entry.markNonEvictable();
+        synchronized (entry) {
+            entry.touch(now);
+            entry.markNonEvictable();
+        }
     }
 
     static void trackResident(final com.fs.graphics.TextureObject texture,
@@ -486,7 +565,8 @@ public final class TextureResidency {
                               final long now,
                               final boolean evictable) {
         MANAGED_TEXTURES.put(texture,
-                ManagedTextureEntry.resident(resourcePath, sourceHash, metadata, now, evictable));
+                ManagedTextureEntry.resident(resourcePath, sourceHash, metadata, now, evictable,
+                        readTextureId(texture, -1)));
     }
 
     static void trackResident(final com.fs.graphics.TextureObject texture,
@@ -497,7 +577,7 @@ public final class TextureResidency {
                               final boolean evictable,
                               final TextureCompressionSupport.Format compressedFormat) {
         final ManagedTextureEntry entry = ManagedTextureEntry.resident(
-                resourcePath, sourceHash, metadata, now, evictable);
+                resourcePath, sourceHash, metadata, now, evictable, readTextureId(texture, -1));
         entry.applyCompressedFormat(compressedFormat);
         MANAGED_TEXTURES.put(texture, entry);
     }
@@ -516,7 +596,7 @@ public final class TextureResidency {
     static void markResident(final com.fs.graphics.TextureObject texture, final long now) {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         if (entry != null) {
-            entry.markResident(now);
+            entry.markResident(now, readTextureId(texture, -1));
         }
     }
 
@@ -677,6 +757,10 @@ public final class TextureResidency {
                                              CompressedTextureCache.Key key) {
     }
 
+    private record ManagedTextureSnapshot(com.fs.graphics.TextureObject texture,
+                                          ManagedTextureEntry entry) {
+    }
+
     private static final class ManagedTextureEntry {
         private final String resourcePath;
         private volatile String sourceHash;
@@ -688,6 +772,8 @@ public final class TextureResidency {
         private volatile TextureCompressionSupport.Format compressionFormat = TextureCompressionSupport.Format.NONE;
         private volatile CompressedTextureCache.Key compressedUpgradeKey;
         private volatile boolean evictable;
+        private volatile boolean externallyReplaced;
+        private volatile int managedTextureId;
         private volatile boolean pendingUpload;
         private volatile boolean uploadedOnce;
         private volatile boolean colorsResolved;
@@ -701,6 +787,7 @@ public final class TextureResidency {
                                     final boolean pendingUpload,
                                     final boolean uploadedOnce,
                                     final boolean evictable,
+                                    final int managedTextureId,
                                     final long lastBindNanos) {
             this.resourcePath = resourcePath;
             this.sourceHash = sourceHash;
@@ -710,6 +797,7 @@ public final class TextureResidency {
             this.textureHeight = metadata.textureHeight;
             this.estimatedGpuBytes = metadata.estimatedGpuBytes;
             this.evictable = evictable;
+            this.managedTextureId = managedTextureId;
             this.pendingUpload = pendingUpload;
             this.uploadedOnce = uploadedOnce;
             this.colorsResolved = metadata.colorsResolved;
@@ -722,15 +810,17 @@ public final class TextureResidency {
                                            final TextureResourceLoader.LazyTextureMetadata metadata,
                                            final long now,
                                            final boolean evictable) {
-            return new ManagedTextureEntry(resourcePath, sourceHash, metadata, true, false, evictable, now);
+            return new ManagedTextureEntry(resourcePath, sourceHash, metadata, true, false, evictable, -1, now);
         }
 
         static ManagedTextureEntry resident(final String resourcePath,
                                             final String sourceHash,
                                             final TextureResourceLoader.LazyTextureMetadata metadata,
                                             final long now,
-                                            final boolean evictable) {
-            return new ManagedTextureEntry(resourcePath, sourceHash, metadata, false, true, evictable, now);
+                                            final boolean evictable,
+                                            final int managedTextureId) {
+            return new ManagedTextureEntry(resourcePath, sourceHash, metadata, false, true,
+                    evictable, managedTextureId, now);
         }
 
         boolean pendingUpload() {
@@ -754,19 +844,42 @@ public final class TextureResidency {
             return bindCount;
         }
 
-        void markResident(final long now) {
+        void markResident(final long now, final int textureId) {
             pendingUpload = false;
             uploadedOnce = true;
             predecodedForUpload = null;
+            managedTextureId = textureId;
             lastBindNanos = now;
         }
 
         void markPendingUpload() {
             pendingUpload = true;
+            managedTextureId = -1;
         }
 
         void markNonEvictable() {
             evictable = false;
+        }
+
+        boolean externallyReplaced() {
+            return externallyReplaced;
+        }
+
+        boolean isExternallyModified(final int currentTextureId) {
+            if (externallyReplaced) {
+                return true;
+            }
+            final int expected = managedTextureId;
+            if (expected > 0) {
+                return currentTextureId != expected;
+            }
+            return !pendingUpload && currentTextureId > 0;
+        }
+
+        void markExternallyReplaced() {
+            externallyReplaced = true;
+            evictable = false;
+            compressedUpgradeKey = null;
         }
 
         // 仅在持有 entry 锁时调用。

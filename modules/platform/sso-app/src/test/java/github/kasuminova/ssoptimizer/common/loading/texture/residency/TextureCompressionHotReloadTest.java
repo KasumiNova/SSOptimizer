@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureComp
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -79,5 +80,25 @@ class TextureCompressionHotReloadTest {
         LazyTextureManager.noteCompressedTextureAvailable("/graphics/ships/hotreload_e.png", key);
 
         assertEquals(key, LazyTextureManager.compressedUpgradeKeyForTests(texture));
+    }
+
+    @Test
+    void skipsUpgradeAfterExternalReplacement() {
+        final TextureObject texture = new TextureObject(3553, -1, "graphics/portraits/replaced_a.png");
+        LazyTextureManager.trackResidentTextureForTests(texture, "graphics/portraits/replaced_a.png", 42);
+        final CompressedTextureCache.Key key = new CompressedTextureCache.Key(
+                "test-hash", 64, 64, true, TextureCompressionSupport.Format.BC7, NativeTextureCompressor.QUALITY_NORMAL);
+
+        LazyTextureManager.noteCompressedTextureAvailable("graphics/portraits/replaced_a.png", key);
+        assertSame(key, LazyTextureManager.compressedUpgradeKeyForTests(texture));
+
+        LazyTextureManager.markExternallyReplaced(texture);
+        assertNull(LazyTextureManager.compressedUpgradeKeyForTests(texture));
+        assertFalse(LazyTextureManager.isTextureEvictable(texture));
+
+        final int queueBefore = LazyTextureManager.pendingCompressionUpgradeCountForTests();
+        LazyTextureManager.noteCompressedTextureAvailable("graphics/portraits/replaced_a.png", key);
+        assertNull(LazyTextureManager.compressedUpgradeKeyForTests(texture));
+        assertEquals(queueBefore, LazyTextureManager.pendingCompressionUpgradeCountForTests());
     }
 }
