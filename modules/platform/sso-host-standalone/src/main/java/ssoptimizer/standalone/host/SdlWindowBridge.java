@@ -42,6 +42,7 @@ import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -703,6 +704,12 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         }
     }
 
+    private static String resolveImeImplementedUiHint() {
+        // SDL3 Windows 后端仅经 IMM32 获取候选词；声明 candidates 会隐藏 Windows 11 新版微软拼音的原生候选框且无法收到候选词事件。
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        return osName.contains("win") ? "composition" : "composition,candidates";
+    }
+
     private static boolean isRenderThread(Thread thread) {
         return thread != null && RENDER_THREAD_NAME.equals(thread.getName());
     }
@@ -775,7 +782,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                     LOG.warn("设置 SDL_HINT_VIDEO_DRIVER={} 失败: {}", spec.videoDriver(), SDLError.SDL_GetError());
                 }
             }
-            SDLHints.SDL_SetHint(SDLHints.SDL_HINT_IME_IMPLEMENTED_UI, "composition,candidates");
+            String imeUiHint = resolveImeImplementedUiHint();
+            SDLHints.SDL_SetHint(SDLHints.SDL_HINT_IME_IMPLEMENTED_UI, imeUiHint);
             if (!SDLInit.SDL_Init(SDLInit.SDL_INIT_VIDEO | SDLInit.SDL_INIT_EVENTS)) {
                 String error = SDLError.SDL_GetError();
                 LOG.error("SDL_Init 失败: {}", error);
@@ -785,7 +793,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             sdlInitThread = Thread.currentThread();
             String driver = SDLVideo.SDL_GetCurrentVideoDriver();
             waylandDriver = "wayland".equalsIgnoreCase(driver);
-            LOG.info("已初始化 SDL3 视频子系统: driver={}", driver);
+            LOG.info("已初始化 SDL3 视频子系统: driver={}, imeUi={}", driver, imeUiHint);
         }
     }
 
