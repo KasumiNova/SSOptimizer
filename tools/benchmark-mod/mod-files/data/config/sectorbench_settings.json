@@ -1,0 +1,42 @@
+{
+  # 恒定压测模式（原版 / 混战）的默认目标战场规模（总部署点 DP，双方各占一半）
+  "standardBattleSize": 1000,
+  # 恒定压测模式的开局预热时长（秒，不计入最终汇总成绩）
+  "standardWarmupSeconds": 30,
+  # 恒定压测模式的稳态采样时长（秒，默认 270 秒，加预热共 5 分钟）
+  "standardSampleSeconds": 270,
+
+  # 阶梯压测模式（原版 / 混战）参数：初始 400 DP，每 60 秒提升 400 DP，最高 1600 DP，总计 300 秒（5 分钟）
+  "stepInitialDp": 400,
+  "stepIncrementDp": 400,
+  "stepMaxDp": 1600,
+  "stepIntervalSeconds": 60,
+  "stepTotalSeconds": 300,
+  # 阶梯压测开局接敌预热时长（秒，不计入总成绩；各阶梯自身指标仍独立统计）
+  "stepWarmupSeconds": 20,
+
+  # 各舰级在单侧总 DP 中的目标占比权重（自动归一化，防止大船吃光所有 DP 导致小船无法进场）
+  "capitalDpWeight": 20,
+  "cruiserDpWeight": 30,
+  "destroyerDpWeight": 25,
+  "frigateDpWeight": 25,
+
+  # 相机默认覆盖宽度（世界坐标单位，约为 GraphicsLib 基准测试 4500 的两倍以上，便于完整观察大舰队）
+  "cameraViewportWidth": 9600,
+  # 相机视野缩放倍率（大于 1 视野更广，小于 1 更贴近战场）
+  "cameraScale": 1.0,
+  # 战斗地图尺寸（世界坐标单位）
+  "mapWidth": 10000,
+  "mapHeight": 14000,
+
+  # 是否允许在混战模式中纳入带 RESTRICTED 标签的船体（默认 false）
+  "includeRestrictedInModded": false,
+  # 混战模式舰船池洗牌使用的固定随机种子（同模组集下保持一致以复现出场顺序）
+  "rosterSeed": 20260980,
+  # 战场上保留的残骸总 DP 占当前目标战场规模的比例（默认 0.5 即一半，超出时按出现顺序清理最早残骸）
+  "wreckRetentionRatio": 0.5,
+  # 结束后自动导出 JSON 与纯文本报告到 saves/common/
+  "exportReportToCommon": true,
+  # 导出文件名前缀
+  "reportFilePrefix": "sectorbench"
+}

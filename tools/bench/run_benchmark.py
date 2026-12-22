@@ -1257,6 +1257,9 @@ def run_single(
         c_end = int(events["COMBAT_END"]["wallMs"])
         result["combatSys"] = slice_sys_metrics(samples, c_start, c_end, game_pid)
         result["graphicsLibStats"] = parse_graphicslib_stats(game_log_text)
+        sb_data = collect_sectorbench_report(bench_dir, mission, spawn_wall_ms, run_out_dir)
+        if sb_data is not None:
+            result["sectorBench"] = sb_data
 
     (run_out_dir / "run-result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -1428,9 +1431,45 @@ def run_sso_background_bake(
     return result
 
 
+def collect_sectorbench_report(
+    bench_dir: Path,
+    mission: str,
+    spawn_wall_ms: int,
+    run_out_dir: Path,
+) -> dict[str, Any] | None:
+    common_dir = bench_dir / "saves" / "common"
+    if not common_dir.is_dir():
+        return None
+    pattern = f"sectorbench_{mission}_*.json.data"
+    candidates = sorted(common_dir.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+    min_mtime = (spawn_wall_ms / 1000.0) - 5.0
+    for json_file in candidates:
+        try:
+            if json_file.stat().st_mtime < min_mtime:
+                continue
+            shutil.copy2(json_file, run_out_dir / "sectorbench-report.json")
+            txt_file = json_file.with_name(json_file.name.replace(".json.data", ".txt.data"))
+            if txt_file.is_file():
+                shutil.copy2(txt_file, run_out_dir / "sectorbench-report.txt")
+            parsed = json.loads(json_file.read_text(encoding="utf-8"))
+            return {
+                "reportId": parsed.get("reportId"),
+                "missionId": parsed.get("missionId"),
+                "rosterPoolSize": parsed.get("rosterPoolSize"),
+                "overallFrames": parsed.get("overallFrames"),
+                "overallEntities": parsed.get("overallEntities"),
+                "resources": parsed.get("resources"),
+                "validity": parsed.get("validity"),
+            }
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[warn] 读取 SectorBench 报告 {json_file} 失败: {exc}", file=sys.stderr)
+    return None
+
+
 def collect_environment(
     java_bin: Path,
     bench_dir: Path,
+    mission: str,
     resolution: str,
     warmup_sec: int,
     measure_sec: int,
@@ -1504,7 +1543,7 @@ def collect_environment(
         "gcOverrides": gc_overrides,
         "gameVersion": "Starsector 0.98a-RC8",
         "modCount": len(enabled_mods),
-        "mission": "GraphicsLib gl_benchmark (基准测试)",
+        "mission": mission,
         "resolution": f"{resolution}, 窗口化, vsync=false, fps上限=1000, sound=false",
         "combatWindow": f"预热 {warmup_sec}s + 采样 {measure_sec}s",
         "prepMetrics": load_prep_metrics(bench_dir),
@@ -1698,6 +1737,7 @@ def main() -> int:
     parser.add_argument("--only-mods", nargs="+", default=None, help="仅拷贝并启用指定的基础模组 ID 列表")
     parser.add_argument("--battle-size", type=int, default=None, help="覆写隔离目录的 gl_benchmark 初始显示战场规模（如 1000）")
     parser.add_argument("--skip-setup", action="store_true")
+    parser.add_argument("--skip-cold", action="store_true", help="跳过冷启动与后台烘焙阶段，仅采集战斗数据")
     parser.add_argument("--setup-only", action="store_true")
     parser.add_argument("--skip-sso-bake", action="store_true")
     parser.add_argument("--fix-case", action="store_true")
@@ -1744,7 +1784,7 @@ def main() -> int:
     out_root.mkdir(parents=True, exist_ok=True)
 
     duration_sec = args.warmup_sec + args.measure_sec
-    env_info = collect_environment(java_bin, args.bench_dir, args.res, args.warmup_sec, args.measure_sec, gc_overrides)
+    env_info = collect_environment(java_bin, args.bench_dir, args.mission, args.res, args.warmup_sec, args.measure_sec, gc_overrides)
     all_results: dict[str, dict[str, Any]] = {}
     existing_report_path = out_root / "report.json"
     if existing_report_path.exists():
@@ -1770,7 +1810,9 @@ def main() -> int:
         gc_name = gc_overrides.get(target, "zgc")
 
         # Phase 1: Cold startup
-        if args.resume and is_phase_success("cold", target_res.get("cold")):
+        if args.skip_cold:
+            print(f"[skip] target={target} phase=cold skipped (--skip-cold)")
+        elif args.resume and is_phase_success("cold", target_res.get("cold")):
             print(f"[skip] target={target} phase=cold already succeeded")
         else:
             cold_dir = out_root / target / "cold"
@@ -1801,7 +1843,7 @@ def main() -> int:
             time.sleep(2)
 
         # Phase 1.5 (SSO BC7): 等待后台多线程 BC7 压缩与 8K 图集页升级全部完成
-        if target == "sso_bc" and not args.skip_sso_bake:
+        if target == "sso_bc" and not args.skip_sso_bake and not args.skip_cold:
             if args.resume and is_phase_success("bake", target_res.get("bake")):
                 print(f"[skip] target={target} phase=bake already succeeded")
             else:
