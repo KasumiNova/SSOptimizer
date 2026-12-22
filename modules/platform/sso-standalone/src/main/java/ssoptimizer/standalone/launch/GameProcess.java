@@ -131,13 +131,6 @@ final class GameProcess {
         if (!hasSystemProperty(jvmArgs, "ssoptimizer.config.file")) {
             jvmArgs.add("-Dssoptimizer.config.file=" + work.resolve("ssoptimizer.json"));
         }
-        String debug = jvmArgs.stream()
-                .map(String::trim)
-                .filter(arg -> arg.equals("-Dssoptimizer.debug.enabled") || arg.startsWith("-Dssoptimizer.debug.enabled="))
-                .reduce((previous, last) -> last).orElse("");
-        if (debug.equalsIgnoreCase("-Dssoptimizer.debug.enabled=true")) {
-            jvmArgs.add("-Djdk.attach.allowAttachSelf=true");
-        }
         for (String name : List.of("saves", "screenshots", "mods", "logs")) {
             jvmArgs.add("-Dcom.fs.starfarer.settings.paths." + name + "=" + game.root().resolve(name));
         }
@@ -193,6 +186,9 @@ final class GameProcess {
                 "-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader",
                 "-Dlog4j2.configurationFile=classpath:standalone-log4j2.xml",
                 "-Dmixin.env.compatLevel=JAVA_17",
+                // 与原版 Starsector 0.98.5 一致启用动态 agent 自加载能力，避免使用 JDK Attach API 的模组报错。
+                "-Djdk.attach.allowAttachSelf=true",
+                "-XX:+EnableDynamicAgentLoading",
                 // 与原版 Starsector 一致默认关闭字节码校验（位于用户 jvm.args 之前，允许用户通过 -Xverify:all 覆盖）。
                 "-XX:+UnlockDiagnosticVMOptions",
                 "-XX:-BytecodeVerificationLocal",

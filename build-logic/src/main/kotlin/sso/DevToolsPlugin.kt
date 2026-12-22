@@ -127,6 +127,7 @@ class DevToolsPlugin : Plugin<Project> {
                 assembledJvmArgs.addAll(vmArgsFromFile)
 
                 assembledJvmArgs.add("-Djdk.attach.allowAttachSelf=true")
+                assembledJvmArgs.add("-XX:+EnableDynamicAgentLoading")
                 assembledJvmArgs.add("-Dssoptimizer.debug.enabled=true")
                 assembledJvmArgs.add("-Dssoptimizer.dev.hotswapTransform=true")
 
