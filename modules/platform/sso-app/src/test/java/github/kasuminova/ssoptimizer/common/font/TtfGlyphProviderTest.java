@@ -365,7 +365,7 @@ class TtfGlyphProviderTest {
     @Test
     void slotCacheInvalidatesOnAtlasEviction() {
         final FakeBackend backend = new FakeBackend();
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 1);
+        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(16, 1);
         final TtfGlyphProvider provider = new TtfGlyphProvider(
                 fixtureFont(INSIGNIA_PATH),
                 OriginalGameFontOverrides.specForPath(INSIGNIA_PATH),
@@ -379,6 +379,7 @@ class TtfGlyphProviderTest {
         assertSame(first, provider.glyph('A'));
         final int rasterizeBeforeEviction = backend.rasterizeCalls.size();
 
+        // 16x16 单页只能装下一个 8x10(+2px 边界 = 10x12) 字形，再次写入描边字形必然触发整页淘汰
         assertNotNull(provider.strokedGlyph('A', 1.0f));
         final GlyphMetrics third = provider.glyph('A');
         assertNotNull(third);

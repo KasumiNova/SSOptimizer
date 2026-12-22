@@ -115,4 +115,50 @@ public interface VertexSink {
     default void uniform4f(int location, float v0, float v1, float v2, float v3) {
         throw new UnsupportedOperationException("sink 不支持流内 Uniform 指令 uniform4f");
     }
+
+    default void stencilFunc(int func, int ref, int mask) {
+        throw new UnsupportedOperationException("sink 不支持流内状态指令 stencilFunc");
+    }
+
+    default void stencilOp(int fail, int zfail, int zpass) {
+        throw new UnsupportedOperationException("sink 不支持流内状态指令 stencilOp");
+    }
+
+    default void colorMask(int maskBits) {
+        throw new UnsupportedOperationException("sink 不支持流内状态指令 colorMask");
+    }
+
+    default void alphaFunc(int func, float ref) {
+        throw new UnsupportedOperationException("sink 不支持流内状态指令 alphaFunc");
+    }
+
+    default void appendTextQuads(
+            float[] coords8PerQuad, int quadOffset, int quadCount,
+            float offsetX, float offsetY, float scale,
+            int r, int g, int b, int a) {
+        if (quadCount <= 0) {
+            return;
+        }
+        color4ub((byte) r, (byte) g, (byte) b, (byte) a);
+        int idx = quadOffset * 8;
+        for (int q = 0; q < quadCount; q++) {
+            final float xL = offsetX + coords8PerQuad[idx] * scale;
+            final float yT = offsetY + coords8PerQuad[idx + 1] * scale;
+            final float xR = offsetX + coords8PerQuad[idx + 2] * scale;
+            final float yB = offsetY + coords8PerQuad[idx + 3] * scale;
+            final float u0 = coords8PerQuad[idx + 4];
+            final float v0 = coords8PerQuad[idx + 5];
+            final float u1 = coords8PerQuad[idx + 6];
+            final float v1 = coords8PerQuad[idx + 7];
+            texCoord2f(u0, v1);
+            vertex2f(xL, yT);
+            texCoord2f(u0, v0);
+            vertex2f(xL, yB);
+            texCoord2f(u1, v0);
+            vertex2f(xR, yB);
+            texCoord2f(u1, v1);
+            vertex2f(xR, yT);
+            idx += 8;
+        }
+    }
 }

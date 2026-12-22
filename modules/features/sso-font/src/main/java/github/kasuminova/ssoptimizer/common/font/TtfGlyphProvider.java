@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.common.font;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import com.fs.graphics.font.FontGlyph;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.atlas.GlyphSlot;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
@@ -11,6 +10,9 @@ import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextScaleBuckets;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.apache.log4j.Logger;
 
 import java.nio.file.Files;
@@ -30,26 +32,28 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     private static final int WARMUP_BATCH_SIZE = 256;
     private static final int SPACE_CODE_POINT = 32;
+    private static final int ASCII_CACHE_SIZE = 128;
     private static final int SLOT_CACHE_MAX = 4096;
     private static final int KERNING_CACHE_MAX = 4096;
+    private static final int KERNING_MISS_SENTINEL = Integer.MIN_VALUE;
     private static final float MIN_CJK_VISUAL_SCALE = 0.78f;
     private static final float MAX_CJK_VISUAL_SCALE = 1.20f;
     private static final float ROLE_BOLD_EMBOLDEN_LOGICAL_PX = 0.28f;
     private static final float ROLE_DISPLAY_EMBOLDEN_LOGICAL_PX = 0.14f;
-    private static final Integer NO_KERNING_SENTINEL = Integer.MIN_VALUE;
+    private static final LayoutEntry MISSING_LAYOUT = new LayoutEntry(null, 0f, true);
 
-    private final BitmapFont                                  baseFont;
-    private final BitmapFontGlyphProvider                     baseBitmapMetrics;
-    private final OriginalGameFontOverrides.FontOverrideSpec  spec;
-    private final Path                                        fontDir;
-    private final Supplier<DynamicGlyphAtlas>                 atlas;
-    private final TtfRasterBackend                            backend;
-    private final boolean                                     victorFamily;
-    private final boolean                                     orbitronFamily;
-    private final String                                      faceKey;
+    private final BitmapFont baseFont;
+    private final BitmapFontGlyphProvider baseBitmapMetrics;
+    private final OriginalGameFontOverrides.FontOverrideSpec spec;
+    private final Path fontDir;
+    private final Supplier<DynamicGlyphAtlas> atlas;
+    private final TtfRasterBackend backend;
+    private final boolean victorFamily;
+    private final boolean orbitronFamily;
+    private final String faceKey;
 
     private final Object faceLock = new Object();
-    private final Map<Integer, long[]> faces = new HashMap<>();
+    private final Int2ObjectOpenHashMap<long[]> faces = new Int2ObjectOpenHashMap<>();
     private final AtomicBoolean warmupStarted = new AtomicBoolean();
 
     private volatile FontRenderProfile profile;
@@ -57,12 +61,15 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private List<FontFaceRef> fontFaces;
     private boolean explicitCjkOverride;
     private float[] calibrationFactors;
+    private boolean[] faceMayHaveKerning;
+    private volatile boolean anyFaceMayHaveKerning;
 
     private int currentBucketMillis = TextScaleBuckets.bucketScaleMillis(1.0f);
 
-    private final Map<Integer, LayoutEntry> layoutCache = new HashMap<>();
-    private final Map<Long, Integer> kerningCache = new HashMap<>();
-    private final Map<Long, GlyphMetrics> slotCache = new HashMap<>();
+    private final LayoutEntry[] asciiLayoutCache = new LayoutEntry[ASCII_CACHE_SIZE];
+    private final Int2ObjectOpenHashMap<LayoutEntry> layoutCache = new Int2ObjectOpenHashMap<>(256);
+    private final Long2IntOpenHashMap kerningCache = new Long2IntOpenHashMap(256);
+    private final Long2ObjectOpenHashMap<GlyphMetrics> slotCache = new Long2ObjectOpenHashMap<>(512);
     private int cachedRevision = -1;
     private int slotCacheGeneration = -1;
     private FloatingView floatingView;
@@ -105,11 +112,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this.victorFamily = TtfBmFontGenerator.isVictorManagedFontPath(faceKey);
         this.orbitronFamily = faceKey.toLowerCase(Locale.ROOT).startsWith("graphics/fonts/orbitron");
         this.profile = initialProfile;
+        this.kerningCache.defaultReturnValue(KERNING_MISS_SENTINEL);
         final ResolvedFaceChain chain = resolveFontFaces(spec, fontDir, initialProfile, victorFamily, orbitronFamily);
-        this.fontFaces = chain.faces();
-        this.explicitCjkOverride = chain.explicitCjkOverride();
-        this.calibrationFactors = new float[this.fontFaces.size()];
-        Arrays.fill(this.calibrationFactors, -1f);
+        applyFaceChainLocked(chain);
     }
 
     void reload(final FontRenderProfile nextProfile) {
@@ -117,13 +122,26 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             final ResolvedFaceChain nextChain = resolveFontFaces(spec, fontDir, nextProfile, victorFamily, orbitronFamily);
             destroyAllFacesLocked();
             this.profile = nextProfile;
-            this.fontFaces = nextChain.faces();
-            this.explicitCjkOverride = nextChain.explicitCjkOverride();
-            this.calibrationFactors = new float[this.fontFaces.size()];
-            Arrays.fill(this.calibrationFactors, -1f);
+            applyFaceChainLocked(nextChain);
             this.configRevision++;
             this.warmupStarted.set(false);
         }
+    }
+
+    private void applyFaceChainLocked(final ResolvedFaceChain chain) {
+        this.fontFaces = chain.faces();
+        this.explicitCjkOverride = chain.explicitCjkOverride();
+        final int faceCount = this.fontFaces.size();
+        this.calibrationFactors = new float[faceCount];
+        Arrays.fill(this.calibrationFactors, -1f);
+        this.faceMayHaveKerning = new boolean[faceCount];
+        boolean anyKerning = false;
+        for (int i = 0; i < faceCount; i++) {
+            final boolean mayKern = backend.mayHaveKerning(this.fontFaces.get(i));
+            this.faceMayHaveKerning[i] = mayKern;
+            anyKerning |= mayKern;
+        }
+        this.anyFaceMayHaveKerning = anyKerning;
     }
 
     @Override
@@ -140,17 +158,23 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     @Override
     public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
+        return strokedGlyphForBucket(codePoint, strokeWidthLogicalPx, currentBucketMillis);
+    }
+
+    private GlyphMetrics strokedGlyphForBucket(final int codePoint,
+                                               final float strokeWidthLogicalPx,
+                                               final int bucketMillis) {
         final LayoutEntry layout = layoutEntry(codePoint);
         if (layout == null || layout.blank()) {
             return null;
         }
-        final float bucketScale = currentBucketScale();
+        final float bucketScale = bucketMillis / 1000.0f;
         final int strokeBucketMillis = Math.round(
                 TextScaleBuckets.quantizeStrokeDevicePx(strokeWidthLogicalPx, bucketScale) * 1000f);
         if (strokeBucketMillis <= 0) {
             return null;
         }
-        return cachedSlotMetrics(codePoint, layout, strokeBucketMillis);
+        return cachedSlotMetrics(codePoint, layout, strokeBucketMillis, bucketMillis);
     }
 
     public BitmapGlyph layoutGlyph(final int codePoint) {
@@ -159,15 +183,14 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     public FontGlyph layoutKerning(final int prevCodePoint, final int codePoint) {
-        final Integer amount = kerning(prevCodePoint, codePoint);
-        if (amount == null || amount == 0) {
+        final int amount = kerningAmount(prevCodePoint, codePoint);
+        if (amount == 0) {
             return null;
         }
-        final int kerningAmount = amount;
         return new FontGlyph() {
             @Override
             public int getId() {
-                return kerningAmount;
+                return amount;
             }
         };
     }
@@ -178,14 +201,24 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     @Override
     public Integer kerning(final int prevCodePoint, final int codePoint) {
+        final int amount = kerningAmount(prevCodePoint, codePoint);
+        return amount == 0 ? null : amount;
+    }
+
+    @Override
+    public int kerningAmount(final int prevCodePoint, final int codePoint) {
         syncRevisionOnMainThread();
-        if (prevCodePoint <= 0 || codePoint <= 0 || isCjkCodePoint(prevCodePoint) || isCjkCodePoint(codePoint)) {
-            return null;
+        if (!anyFaceMayHaveKerning
+                || prevCodePoint <= 0
+                || codePoint <= 0
+                || isCjkCodePoint(prevCodePoint)
+                || isCjkCodePoint(codePoint)) {
+            return 0;
         }
         final long key = (((long) prevCodePoint) << 32) | (codePoint & 0xFFFFFFFFL);
-        final Integer cached = kerningCache.get(key);
-        if (cached != null) {
-            return cached.equals(NO_KERNING_SENTINEL) ? null : cached;
+        final int cached = kerningCache.get(key);
+        if (cached != KERNING_MISS_SENTINEL) {
+            return cached;
         }
         final int leftCp = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(prevCodePoint) : prevCodePoint;
         final int rightCp = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(codePoint) : codePoint;
@@ -194,7 +227,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             final long[] chain = faceChainForBucketLocked(1000);
             final int leftIdx = faceIndexForGlyphLocked(chain, 1000, leftCp);
             final int rightIdx = faceIndexForGlyphLocked(chain, 1000, rightCp);
-            if (leftIdx >= 0 && leftIdx == rightIdx) {
+            if (leftIdx >= 0 && leftIdx == rightIdx && faceMayHaveKerning[leftIdx]) {
                 amount = backend.getKerning(chain[leftIdx], leftCp, rightCp);
             } else {
                 amount = 0;
@@ -203,8 +236,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (kerningCache.size() >= KERNING_CACHE_MAX) {
             kerningCache.clear();
         }
-        kerningCache.put(key, amount == 0 ? NO_KERNING_SENTINEL : amount);
-        return amount == 0 ? null : amount;
+        kerningCache.put(key, amount);
+        return amount;
     }
 
     @Override
@@ -223,17 +256,23 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         return this;
     }
 
+    @Override
+    public long layoutEpoch(final float scale) {
+        final int bucketMillis = TextScaleBuckets.bucketScaleMillis(scale * EffectiveScreenScale.current());
+        return packLayoutEpoch(configRevision, atlas.get().textureGeneration(), bucketMillis);
+    }
+
+    private static long packLayoutEpoch(final int revision, final int atlasGeneration, final int bucketMillis) {
+        return (((long) (revision & 0xFFFFFF)) << 40)
+                | (((long) (atlasGeneration & 0xFFFFFF)) << 16)
+                | (bucketMillis & 0xFFFFL);
+    }
+
     public GlyphProvider floatingTextGlyphs() {
         if (floatingView == null) {
             floatingView = new FloatingView();
         }
         return floatingView;
-    }
-
-    public static void finishFloatingDraw(final GlyphProvider provider) {
-        if (provider instanceof TtfGlyphProvider.FloatingView view) {
-            view.finishDraw();
-        }
     }
 
     NativeGlyphBitmap floatingBitmap(final int cp, final int bucket, final float logicalStroke) {
@@ -419,6 +458,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private void syncRevisionOnMainThread() {
         final int revision = configRevision;
         if (cachedRevision != revision) {
+            Arrays.fill(asciiLayoutCache, null);
             layoutCache.clear();
             kerningCache.clear();
             slotCache.clear();
@@ -433,14 +473,24 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return null;
         }
         syncRevisionOnMainThread();
-        if (layoutCache.containsKey(codePoint)) {
-            return layoutCache.get(codePoint);
+        if (codePoint < ASCII_CACHE_SIZE) {
+            final LayoutEntry cached = asciiLayoutCache[codePoint];
+            if (cached != null) {
+                return cached == MISSING_LAYOUT ? null : cached;
+            }
+            final LayoutEntry computed = computeLayoutEntry(codePoint);
+            asciiLayoutCache[codePoint] = computed == null ? MISSING_LAYOUT : computed;
+            return computed;
+        }
+        final LayoutEntry cached = layoutCache.get(codePoint);
+        if (cached != null) {
+            return cached == MISSING_LAYOUT ? null : cached;
         }
         final LayoutEntry computed = computeLayoutEntry(codePoint);
         if (layoutCache.size() >= SLOT_CACHE_MAX) {
             layoutCache.clear();
         }
-        layoutCache.put(codePoint, computed);
+        layoutCache.put(codePoint, computed == null ? MISSING_LAYOUT : computed);
         return computed;
     }
 
@@ -502,8 +552,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     private float resolveSpaceAdvance() {
-        final LayoutEntry space = layoutCache.get(SPACE_CODE_POINT);
-        if (space != null) {
+        final LayoutEntry space = asciiLayoutCache[SPACE_CODE_POINT];
+        if (space != null && space != MISSING_LAYOUT) {
             return space.logicalAdvance();
         }
         final NativeGlyphMetrics measured;
@@ -956,62 +1006,49 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         GlyphMetrics blankGlyphMetrics() {
             return new GlyphMetrics(0f, logicalAdvance, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);
         }
-
-        GlyphMetrics asLogicalBaseMetrics() {
-            return new GlyphMetrics(
-                    bitmapGlyph.getXOffset(),
-                    logicalAdvance - bitmapGlyph.getXOffset(),
-                    bitmapGlyph.getBearingY(),
-                    bitmapGlyph.getWidth(),
-                    bitmapGlyph.getHeight(),
-                    0f, 0f, 0f, 0f, 0);
-        }
     }
 
+    /** 飘字视图使用 3 档粗桶与顶点缩放直接复用共享页 DynamicGlyphAtlas，禁用像素网格吸附以保证平滑平移。 */
     private final class FloatingView implements OutlineGlyphProvider {
-        private final FloatingGlyphAtlas cache = FloatingGlyphAtlas.shared();
         private int bucket = 1000;
-        private int warmEpoch = -1;
-        private final Map<Long, Runnable> held = new HashMap<>();
-
-        private void prewarm() {
-            for (final int cp : "0123456789+-.%".codePoints().toArray()) {
-                final LayoutEntry entry = layoutEntry(cp);
-                if (entry != null && !entry.blank()) {
-                    final GlyphMetrics base = entry.asLogicalBaseMetrics();
-                    cache.prewarm(new FloatingGlyphAtlas.Shape(TtfGlyphProvider.this, cp, 0f), 1000, base);
-                    final float stroke = borderStrokeWidthLogicalPx();
-                    if (stroke > 0f) {
-                        cache.prewarm(new FloatingGlyphAtlas.Shape(TtfGlyphProvider.this, cp, stroke), 1000, base);
-                    }
-                }
-            }
-        }
 
         @Override
         public GlyphProvider forScale(final float scale) {
-            bucket = TextScaleBuckets.bucketScaleMillis(scale * EffectiveScreenScale.current());
-            final int epoch = cache.epoch();
-            if (warmEpoch != epoch) {
-                warmEpoch = epoch;
-                prewarm();
-            }
+            bucket = TextScaleBuckets.floatingBucketScaleMillis(scale * EffectiveScreenScale.current());
             return this;
         }
 
         @Override
+        public long layoutEpoch(final float scale) {
+            final int floatingBucket = TextScaleBuckets.floatingBucketScaleMillis(scale * EffectiveScreenScale.current());
+            return packLayoutEpoch(configRevision, atlas.get().textureGeneration(), floatingBucket);
+        }
+
+        @Override
         public GlyphMetrics glyph(final int cp) {
-            return resolve(cp, 0f);
+            final LayoutEntry layout = layoutEntry(cp);
+            if (layout == null) {
+                return null;
+            }
+            if (layout.blank()) {
+                return layout.blankGlyphMetrics();
+            }
+            return cachedSlotMetrics(cp, layout, 0, bucket);
         }
 
         @Override
         public GlyphMetrics strokedGlyph(final int cp, final float stroke) {
-            return resolve(cp, stroke);
+            return strokedGlyphForBucket(cp, stroke, bucket);
         }
 
         @Override
         public Integer kerning(final int prev, final int cp) {
             return TtfGlyphProvider.this.kerning(prev, cp);
+        }
+
+        @Override
+        public int kerningAmount(final int prev, final int cp) {
+            return TtfGlyphProvider.this.kerningAmount(prev, cp);
         }
 
         @Override
@@ -1027,6 +1064,11 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         @Override
         public boolean synthesizesOutline() {
             return true;
+        }
+
+        @Override
+        public boolean snapToDeviceGrid() {
+            return false;
         }
 
         @Override
@@ -1049,49 +1091,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return TtfGlyphProvider.this.borderAlphaScale();
         }
 
-        private GlyphMetrics resolve(final int cp, final float logicalStroke) {
-            final LayoutEntry entry = layoutEntry(cp);
-            if (entry == null) {
-                return null;
-            }
-            if (entry.blank()) {
-                return logicalStroke == 0f ? entry.blankGlyphMetrics() : null;
-            }
-            final GlyphMetrics base = entry.asLogicalBaseMetrics();
-            final var shape = new FloatingGlyphAtlas.Shape(TtfGlyphProvider.this, cp, logicalStroke);
-            final var choice = cache.lookup(shape, bucket, base);
-            if (choice.glyph() != null) {
-                return choice.glyph();
-            }
-            int sourceBucket = choice.original()
-                    ? bucket
-                    : Math.clamp(1000, bucket - bucket / 4, bucket + bucket / 4);
-            sourceBucket = TextScaleBuckets.bucketScaleMillis(sourceBucket / 1000f);
-            final int selected = sourceBucket;
-            final int stroke = Math.round(
-                    TextScaleBuckets.quantizeStrokeDevicePx(logicalStroke, selected / 1000f) * 1000f);
-            final long holdKey = ((long) selected << 32) | (stroke & 0xFFFFFFFFL);
-            held.computeIfAbsent(holdKey, key -> atlas.get().retainForDraw(faceKey, selected, stroke));
-            return cachedSlotMetrics(cp, entry, stroke, selected);
-        }
-
         @Override
         public void flushPendingUploads() {
-            if (!held.isEmpty()) {
-                atlas.get().flushDirty();
-            }
-        }
-
-        private void finishDraw() {
-            if (!held.isEmpty()) {
-                try {
-                    // 其他生产者可淘汰共享页，必须先把主线程尚未提交的顶点写入队列。
-                    GlDispatch.flushRecordedVertices();
-                } finally {
-                    held.values().forEach(Runnable::run);
-                    held.clear();
-                }
-            }
+            atlas.get().flushDirty();
         }
     }
 
@@ -1104,6 +1106,10 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                                 final float gamma,
                                 final float emboldenPx) {
             return createFace(ref.path(), pixelSize);
+        }
+
+        default boolean mayHaveKerning(final FontFaceRef ref) {
+            return true;
         }
 
         boolean hasGlyph(long face, int codePoint);
@@ -1142,6 +1148,11 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                                final float gamma,
                                final float emboldenPx) {
             return NativeFontRasterizer.createFace(ref.path(), ref.faceIndex(), pixelSize, true, gamma, emboldenPx);
+        }
+
+        @Override
+        public boolean mayHaveKerning(final FontFaceRef ref) {
+            return SfntKerningTable.mayHaveKernTable(ref.path(), ref.faceIndex());
         }
 
         @Override

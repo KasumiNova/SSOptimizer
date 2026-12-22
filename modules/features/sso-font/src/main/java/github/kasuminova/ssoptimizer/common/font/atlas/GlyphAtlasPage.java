@@ -1,25 +1,34 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
-import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 import github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class GlyphAtlasPage {
+    private static final int MERGE_WASTE_BUDGET_BYTES = 2048;
+    private static final int MAX_MERGED_RECT_HEIGHT   = 256;
+    private static final Comparator<int[]> RECT_ORDER = Comparator
+            .<int[]>comparingInt(r -> r[1])
+            .thenComparingInt(r -> r[0]);
 
-    private final int        size;
+    private final int size;
     private ByteBuffer staging;
     private AtomicInteger queuedReaders = new AtomicInteger();
     private final List<int[]> dirtyRects = new ArrayList<>();
+    private final List<Shelf> shelves = new ArrayList<>();
 
-    private int shelfY;
-    private int shelfX;
-    private int shelfHeight;
+    private int nextShelfY;
+    private int usedHeight;
+
+    private byte[] rowScratch = new byte[128];
+    private byte[] zeroRow = new byte[128];
 
     private volatile int textureId;
     private final BooleanSupplier directOwner;
@@ -34,12 +43,12 @@ public final class GlyphAtlasPage {
     }
 
     GlyphAtlasPage(final int size, final BooleanSupplier directOwner, final boolean nearestFilter) {
-        this.directOwner = directOwner;
-        this.nearestFilter = nearestFilter;
         if (size <= 0) {
             throw new IllegalArgumentException("图集页尺寸必须为正: " + size);
         }
         this.size = size;
+        this.directOwner = directOwner;
+        this.nearestFilter = nearestFilter;
         this.staging = ByteBuffer.allocateDirect(size * size);
     }
 
@@ -55,6 +64,22 @@ public final class GlyphAtlasPage {
         return textureId;
     }
 
+    public synchronized int usedHeight() {
+        return usedHeight;
+    }
+
+    synchronized boolean hasPendingDirty() {
+        return !dirtyRects.isEmpty();
+    }
+
+    synchronized List<int[]> pendingDirtyRectsSnapshot() {
+        final List<int[]> copy = new ArrayList<>(dirtyRects.size());
+        for (final int[] rect : dirtyRects) {
+            copy.add(rect.clone());
+        }
+        return copy;
+    }
+
     synchronized byte[] stagingSnapshot() {
         final ByteBuffer view = staging.duplicate();
         view.clear();
@@ -63,41 +88,84 @@ public final class GlyphAtlasPage {
         return snapshot;
     }
 
+    /**
+     * 为字形分配带四周 1px 透明边界的单元，返回包络区域左上角（GL 行序左下角）坐标。
+     * 实际字形像素写入 {@code (x + 1, y + 1)}，尺寸为 {@code (width, height)}。
+     */
     public synchronized int[] allocateCell(final int width, final int height) {
-        if (width <= 0 || height <= 0 || width > size || height > size) {
+        if (width <= 0 || height <= 0) {
             return null;
         }
-        if (shelfX + width > size) {
-            shelfY += shelfHeight + 1;
-            shelfX = 0;
-            shelfHeight = 0;
-        }
-        if (shelfY + height > size) {
+        final int allocW = width + 2;
+        final int allocH = height + 2;
+        if (allocW > size || allocH > size) {
             return null;
         }
-        final int[] cell = {shelfX, shelfY};
-        shelfX += width + 1;
-        shelfHeight = Math.max(shelfHeight, height);
-        return cell;
+
+        final int maxShelfH = allocH + Math.max(4, allocH >>> 1);
+        Shelf bestShelf = null;
+        int bestWaste = Integer.MAX_VALUE;
+        for (int i = 0, count = shelves.size(); i < count; i++) {
+            final Shelf shelf = shelves.get(i);
+            if (shelf.height >= allocH && shelf.height <= maxShelfH && shelf.x + allocW <= size) {
+                final int waste = shelf.height - allocH;
+                if (waste < bestWaste) {
+                    bestWaste = waste;
+                    bestShelf = shelf;
+                    if (waste == 0) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (bestShelf != null) {
+            final int cellX = bestShelf.x;
+            final int cellY = bestShelf.y;
+            bestShelf.x += allocW;
+            usedHeight = Math.max(usedHeight, cellY + allocH);
+            return new int[]{cellX, cellY};
+        }
+
+        if (nextShelfY + allocH > size) {
+            return null;
+        }
+        final int bucketH = quantizeShelfHeight(allocH);
+        final int shelfH = nextShelfY + bucketH <= size ? bucketH : allocH;
+        final Shelf created = new Shelf(nextShelfY, shelfH, allocW);
+        shelves.add(created);
+        nextShelfY += shelfH;
+        usedHeight = Math.max(usedHeight, created.y + allocH);
+        return new int[]{0, created.y};
     }
 
-    /** staging 使用 GL 行序，写入时必须垂直翻转以匹配 quad 的 UV 约定。 */
+    /** staging 使用 GL 行序，字形像素写入 (x + 1, y + 1) 且四周 1px 显式填 0。 */
     public synchronized void writeBitmap(final int x, final int y, final NativeGlyphBitmap bitmap) {
+        final int w = bitmap.width();
+        final int h = bitmap.height();
+        final int paddedW = w + 2;
+        final int paddedH = h + 2;
+        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + paddedW > size || y + paddedH > size) {
+            throw new IllegalArgumentException("字形写入越界: pos=" + x + "," + y
+                    + " glyph=" + w + "x" + h + " pageSize=" + size);
+        }
         if (canAllocate()) {
             ensureTexture();
         }
-        final int w = bitmap.width();
-        final int h = bitmap.height();
+        ensureRowBuffers(paddedW);
         final int[] argb = bitmap.argbPixels();
-        final byte[] rowBuffer = new byte[w];
+        staging.put(y * size + x, zeroRow, 0, paddedW);
         for (int row = 0; row < h; row++) {
             final int srcRow = row * w;
+            rowScratch[0] = 0;
             for (int col = 0; col < w; col++) {
-                rowBuffer[col] = (byte) (argb[srcRow + col] >>> 24);
+                rowScratch[col + 1] = (byte) (argb[srcRow + col] >>> 24);
             }
-            staging.put((y + h - 1 - row) * size + x, rowBuffer, 0, w);
+            rowScratch[w + 1] = 0;
+            staging.put((y + h - row) * size + x, rowScratch, 0, paddedW);
         }
-        dirtyRects.add(new int[]{x, y, w, h});
+        staging.put((y + h + 1) * size + x, zeroRow, 0, paddedW);
+        usedHeight = Math.max(usedHeight, y + paddedH);
+        dirtyRects.add(new int[]{x, y, paddedW, paddedH});
     }
 
     boolean canAllocate() {
@@ -114,7 +182,7 @@ public final class GlyphAtlasPage {
         }
 
         final int texture = textureId;
-        final List<int[]> rects = new ArrayList<>(dirtyRects);
+        final List<int[]> rects = mergeDirtyRects(dirtyRects);
         dirtyRects.clear();
         final List<ByteBuffer> payloads = new ArrayList<>(rects.size());
         long bytes = 0;
@@ -132,10 +200,14 @@ public final class GlyphAtlasPage {
             final AtomicInteger readers = queuedReaders;
             readers.incrementAndGet();
             try {
+                // FontAtlasGl.withUnpackState 完整保存并还原纹理绑定与 pixel store 状态。
                 GlDispatch.submit(() -> {
-                    try { FontAtlasGl.uploadAlphaRects(texture, size, rects, payloads); }
-                    finally { readers.decrementAndGet(); }
-                });
+                    try {
+                        FontAtlasGl.uploadAlphaRects(texture, size, rects, payloads);
+                    } finally {
+                        readers.decrementAndGet();
+                    }
+                }, GlDispatch.STATE_IMPACT_NONE);
             } catch (RuntimeException ex) {
                 readers.decrementAndGet();
                 throw ex;
@@ -146,7 +218,9 @@ public final class GlyphAtlasPage {
     public synchronized void onContextRecreated() {
         textureId = 0;
         dirtyRects.clear();
-        dirtyRects.add(new int[]{0, 0, size, size});
+        if (usedHeight > 0) {
+            dirtyRects.add(new int[]{0, 0, size, Math.min(size, usedHeight)});
+        }
     }
 
     public synchronized void release() {
@@ -155,7 +229,9 @@ public final class GlyphAtlasPage {
         dirtyRects.clear();
         if (texture != 0) {
             if (directOwner != null) {
-                if (!canAllocate()) throw new IllegalStateException("字体纹理释放时当前线程没有 GL 上下文");
+                if (!canAllocate()) {
+                    throw new IllegalStateException("字体纹理释放时当前线程没有 GL 上下文");
+                }
                 FontAtlasGl.deleteTexture(texture);
             } else {
                 GlDispatch.submit(() -> FontAtlasGl.deleteTexture(texture));
@@ -170,37 +246,118 @@ public final class GlyphAtlasPage {
         return texture;
     }
 
-    /** 复用前必须清零 staging，避免旧像素经整页回传残留到 cell 间隙并产生采样渗色。 */
+    /** 复用前清零已使用过的 staging 区域，避免旧像素残留到新字形间隙。 */
     synchronized void resetForReuse() {
-        shelfY = 0;
-        shelfX = 0;
-        shelfHeight = 0;
+        final int previousUsedHeight = Math.min(size, usedHeight);
+        shelves.clear();
+        nextShelfY = 0;
+        usedHeight = 0;
         dirtyRects.clear();
         if (queuedReaders.get() != 0) {
             staging = ByteBuffer.allocateDirect(size * size);
             queuedReaders = new AtomicInteger();
             return;
         }
+        if (previousUsedHeight <= 0) {
+            return;
+        }
         final ByteBuffer view = staging.duplicate();
-        view.clear();
+        view.position(0);
+        view.limit(previousUsedHeight * size);
         final byte[] zeros = new byte[8192];
         while (view.hasRemaining()) {
             view.put(zeros, 0, Math.min(zeros.length, view.remaining()));
         }
     }
 
-    /** 仅主录制线程或渲染线程可调用，避免 allocate 切割其他线程正在录制的帧。 */
+    /** 仅主录制线程或渲染线程可调用，只创建空纹理并保留既有增量脏矩形。 */
     public synchronized void ensureTexture() {
         if (textureId != 0) {
             return;
         }
-        if (directOwner != null && !canAllocate()) throw new IllegalStateException("字体纹理创建时当前线程没有 GL 上下文");
+        if (directOwner != null && !canAllocate()) {
+            throw new IllegalStateException("字体纹理创建时当前线程没有 GL 上下文");
+        }
         textureId = directOwner == null ? GlDispatch.allocate(this::createTexture) : createTexture();
-        dirtyRects.clear();
-        dirtyRects.add(new int[]{0, 0, size, size});
+    }
+
+    static List<int[]> mergeDirtyRects(final List<int[]> source) {
+        final int count = source.size();
+        if (count <= 1) {
+            return new ArrayList<>(source);
+        }
+        final List<int[]> sorted = new ArrayList<>(source);
+        sorted.sort(RECT_ORDER);
+        final List<int[]> merged = new ArrayList<>(Math.min(count, 16));
+        for (int i = 0; i < count; i++) {
+            final int[] rect = sorted.get(i);
+            boolean combined = false;
+            for (int j = merged.size() - 1; j >= 0; j--) {
+                final int[] existing = merged.get(j);
+                final int ux = Math.min(existing[0], rect[0]);
+                final int uy = Math.min(existing[1], rect[1]);
+                final int ux2 = Math.max(existing[0] + existing[2], rect[0] + rect[2]);
+                final int uy2 = Math.max(existing[1] + existing[3], rect[1] + rect[3]);
+                final int uw = ux2 - ux;
+                final int uh = uy2 - uy;
+                if (uh > MAX_MERGED_RECT_HEIGHT) {
+                    continue;
+                }
+                final long unionArea = (long) uw * uh;
+                final long sumArea = (long) existing[2] * existing[3] + (long) rect[2] * rect[3];
+                if (unionArea <= sumArea + MERGE_WASTE_BUDGET_BYTES) {
+                    existing[0] = ux;
+                    existing[1] = uy;
+                    existing[2] = uw;
+                    existing[3] = uh;
+                    combined = true;
+                    break;
+                }
+            }
+            if (!combined) {
+                merged.add(new int[]{rect[0], rect[1], rect[2], rect[3]});
+            }
+        }
+        return merged;
+    }
+
+    private static int quantizeShelfHeight(final int allocH) {
+        if (allocH <= 8) {
+            return allocH;
+        }
+        if (allocH <= 24) {
+            return (allocH + 3) & ~3;
+        }
+        if (allocH <= 48) {
+            return (allocH + 7) & ~7;
+        }
+        if (allocH <= 96) {
+            return (allocH + 15) & ~15;
+        }
+        return (allocH + 31) & ~31;
+    }
+
+    private void ensureRowBuffers(final int requiredWidth) {
+        if (rowScratch.length < requiredWidth) {
+            final int next = Math.max(requiredWidth, rowScratch.length << 1);
+            rowScratch = new byte[next];
+            zeroRow = new byte[next];
+        }
     }
 
     private int createTexture() {
         return FontAtlasGl.createAlphaTexture(size, nearestFilter);
+    }
+
+    private static final class Shelf {
+        final int y;
+        final int height;
+        int x;
+
+        Shelf(final int y, final int height, final int x) {
+            this.y = y;
+            this.height = height;
+            this.x = x;
+        }
     }
 }

@@ -45,7 +45,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glEnd() {
-        // 延迟落帧期间，aux 生产者命令可能先于挂起流段入帧；关闭该开关可恢复严格实时序。
+        // 延迟刷出顶点流期间，aux 生产者命令可能先于挂起流段入帧；关闭该开关可恢复严格实时序。
         RecordingContext context = BridgeSupport.recordingContext();
         context.vertexStream.end();
         BridgeSupport.flushVertexStreamOnGlEnd(context);
@@ -424,9 +424,17 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glAlphaFunc(int func, float ref) {
-        BridgeSupport.simulatedState().onAlphaFunc(func, ref);
-        BridgeSupport.enqueueState(StateDedup.TYPE_ALPHA_FUNC, func, Float.floatToRawIntBits(ref), 0, 0,
-                () -> org.lwjgl.opengl.GL11.glAlphaFunc(func, ref));
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onAlphaFunc(func, ref);
+        final int refBits = Float.floatToRawIntBits(ref);
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_ALPHA_FUNC, func, refBits, 0, 0);
+            return;
+        }
+        BridgeSupport.enqueueState(StateDedup.TYPE_ALPHA_FUNC, func, refBits, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glAlphaFunc(func, ref);
+            BridgeSupport.onExecutedAlphaFunc(func, ref);
+        });
     }
 
     public static void glShadeModel(int mode) {
@@ -484,16 +492,35 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glColorMask(boolean red, boolean green, boolean blue, boolean alpha) {
-        BridgeSupport.enqueueState(StateDedup.TYPE_COLOR_MASK, red ? 1 : 0, green ? 1 : 0, blue ? 1 : 0, alpha ? 1 : 0,
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        final int r = red ? 1 : 0;
+        final int g = green ? 1 : 0;
+        final int b = blue ? 1 : 0;
+        final int a = alpha ? 1 : 0;
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_COLOR_MASK, r, g, b, a);
+            return;
+        }
+        BridgeSupport.enqueueState(StateDedup.TYPE_COLOR_MASK, r, g, b, a,
                 () -> org.lwjgl.opengl.GL11.glColorMask(red, green, blue, alpha));
     }
 
     public static void glStencilFunc(int func, int ref, int mask) {
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_STENCIL_FUNC, func, ref, mask, 0);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_FUNC, func, ref, mask, 0,
                 () -> org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask));
     }
 
     public static void glStencilOp(int fail, int zfail, int zpass) {
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_STENCIL_OP, fail, zfail, zpass, 0);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_OP, fail, zfail, zpass, 0,
                 () -> org.lwjgl.opengl.GL11.glStencilOp(fail, zfail, zpass));
     }
@@ -1183,6 +1210,7 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.enqueue(context, () -> org.lwjgl.opengl.GL11.glNewList(list, mode));
             return;
         }
+        context.simulatedState.onNewList(list, mode);
         Object contextToken = BridgeSupport.mainGlContextToken();
         BridgeSupport.enqueue(context, () -> {
             org.lwjgl.opengl.GL11.glNewList(list, mode);
@@ -1199,6 +1227,7 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.enqueue(context, org.lwjgl.opengl.GL11::glEndList);
             return;
         }
+        context.simulatedState.onEndList();
         BridgeSupport.enqueue(context, () -> {
             org.lwjgl.opengl.GL11.glEndList();
             BridgeSupport.onExecutedEndList();
@@ -1208,6 +1237,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glListBase(int base) {
+        BridgeSupport.simulatedState().onListBase(base);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glListBase(base);
             BridgeSupport.onExecutedListBase(base);
@@ -1215,7 +1245,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallList(int list) {
-        BridgeSupport.simulatedState().onCallList();
+        BridgeSupport.simulatedState().onCallList(list);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glCallList(list);
@@ -1224,7 +1254,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(ByteBuffer lists) {
-        BridgeSupport.simulatedState().onCallList();
+        BridgeSupport.simulatedState().onCallLists(lists);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
             org.lwjgl.opengl.GL11.glCallLists(snapshot);
@@ -1233,7 +1263,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(IntBuffer lists) {
-        BridgeSupport.simulatedState().onCallList();
+        BridgeSupport.simulatedState().onCallLists(lists);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
             final IntBuffer intBuf = snapshot.asIntBuffer();
@@ -1243,7 +1273,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(ShortBuffer lists) {
-        BridgeSupport.simulatedState().onCallList();
+        BridgeSupport.simulatedState().onCallLists(lists);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
             final ShortBuffer shortBuf = snapshot.asShortBuffer();
@@ -1253,6 +1283,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDeleteLists(int list, int range) {
+        BridgeSupport.simulatedState().onDeleteLists(list, range);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glDeleteLists(list, range);
             BridgeSupport.onExecutedDeleteLists(list, range);

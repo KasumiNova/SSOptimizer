@@ -1,13 +1,19 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
-import it.unimi.dsi.fastutil.ints.IntArrayList;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 public final class CollisionGridBvhBuild {
     static final int LEAF_CAPACITY = 4;
+    static final int NODE_STRIDE   = 6;
+
+    static final int OFF_MIN_X   = 0;
+    static final int OFF_MIN_Y   = 1;
+    static final int OFF_MAX_X   = 2;
+    static final int OFF_MAX_Y   = 3;
+    static final int OFF_RIGHT   = 4;
+    static final int OFF_COUNT   = 5;
 
     private CollisionGridBvhBuild() {
     }
@@ -112,33 +118,201 @@ public final class CollisionGridBvhBuild {
         }
     }
 
-    /** 使用各数组前 {@code count} 项构建扁平 BVH；无条目时返回 {@code null}。 */
+    /**
+     * 使用各数组前 {@code count} 项构建紧凑扁平 BVH；无条目时返回 {@code null}。
+     * 所有节点按 DFS 先序连续存放在单个 {@code int[]} 中，左子节点恒为 {@code nodeOff + 6}。
+     */
+    public static CompactTree buildCompact(final int[] entryMinX,
+                                           final int[] entryMinY,
+                                           final int[] entryMaxX,
+                                           final int[] entryMaxY,
+                                           final int count) {
+        if (count <= 0) {
+            return null;
+        }
+        final int[] keys = new int[count];
+        final int[] order = new int[count];
+        int orKeys = 0;
+        for (int i = 0; i < count; i++) {
+            final int cx = (entryMinX[i] + entryMaxX[i]) >>> 1;
+            final int cy = (entryMinY[i] + entryMaxY[i]) >>> 1;
+            final int code = morton2D(cx, cy);
+            keys[i] = code;
+            order[i] = i;
+            orKeys |= code;
+        }
+        radixSortByMorton(keys, order, count, orKeys);
+
+        final int[] leafBounds = new int[count << 2];
+        for (int i = 0; i < count; i++) {
+            final int e = order[i];
+            final int b = i << 2;
+            leafBounds[b] = entryMinX[e];
+            leafBounds[b + 1] = entryMinY[e];
+            leafBounds[b + 2] = entryMaxX[e];
+            leafBounds[b + 3] = entryMaxY[e];
+        }
+        return buildCompactFromOrderedBounds(leafBounds, order, count);
+    }
+
+    /**
+     * 按传入 Morton 键对 {@code order} 做稳定基数排序（常规网格 16-bit Morton 码仅需 2 遍 8-bit 桶排序）。
+     */
+    static void radixSortByMorton(final int[] keys, final int[] order, final int count, final int orKeys) {
+        if (count <= 16) {
+            insertionSortUnsigned(keys, order, count);
+            return;
+        }
+        final int passes;
+        if ((orKeys >>> 16) == 0) {
+            passes = 2;
+        } else if ((orKeys >>> 24) == 0) {
+            passes = 3;
+        } else {
+            passes = 4;
+        }
+        final int[] counts = new int[256];
+        int[] srcKeys = keys;
+        int[] srcOrder = order;
+        int[] dstKeys = new int[count];
+        int[] dstOrder = new int[count];
+        for (int pass = 0; pass < passes; pass++) {
+            final int shift = pass << 3;
+            Arrays.fill(counts, 0);
+            for (int i = 0; i < count; i++) {
+                counts[(srcKeys[i] >>> shift) & 0xFF]++;
+            }
+            int sum = 0;
+            for (int b = 0; b < 256; b++) {
+                final int c = counts[b];
+                counts[b] = sum;
+                sum += c;
+            }
+            for (int i = 0; i < count; i++) {
+                final int k = srcKeys[i];
+                final int pos = counts[(k >>> shift) & 0xFF]++;
+                dstKeys[pos] = k;
+                dstOrder[pos] = srcOrder[i];
+            }
+            final int[] tk = srcKeys;
+            srcKeys = dstKeys;
+            dstKeys = tk;
+            final int[] to = srcOrder;
+            srcOrder = dstOrder;
+            dstOrder = to;
+        }
+        if (srcOrder != order) {
+            System.arraycopy(srcOrder, 0, order, 0, count);
+        }
+    }
+
+    private static void insertionSortUnsigned(final int[] keys, final int[] order, final int count) {
+        for (int i = 1; i < count; i++) {
+            final int k = keys[i];
+            final int o = order[i];
+            int j = i - 1;
+            while (j >= 0 && Integer.compareUnsigned(keys[j], k) > 0) {
+                keys[j + 1] = keys[j];
+                order[j + 1] = order[j];
+                j--;
+            }
+            keys[j + 1] = k;
+            order[j + 1] = o;
+        }
+    }
+
+    static CompactTree buildCompactFromOrderedBounds(final int[] leafBounds,
+                                                     final int[] entryOrder,
+                                                     final int count) {
+        if (count <= 0) {
+            return null;
+        }
+        final int[] nodes = new int[count * NODE_STRIDE];
+        final int nextOff = buildCompactNode(nodes, leafBounds, 0, count, 0);
+        return new CompactTree(nextOff / NODE_STRIDE, nodes, leafBounds, entryOrder);
+    }
+
+    private static int buildCompactNode(final int[] nodes,
+                                        final int[] leafBounds,
+                                        final int lo,
+                                        final int hi,
+                                        final int off) {
+        final int len = hi - lo;
+        if (len <= LEAF_CAPACITY) {
+            int minX = Integer.MAX_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            for (int i = lo, b = lo << 2; i < hi; i++, b += 4) {
+                final int x0 = leafBounds[b];
+                final int y0 = leafBounds[b + 1];
+                final int x1 = leafBounds[b + 2];
+                final int y1 = leafBounds[b + 3];
+                if (x0 < minX) minX = x0;
+                if (y0 < minY) minY = y0;
+                if (x1 > maxX) maxX = x1;
+                if (y1 > maxY) maxY = y1;
+            }
+            nodes[off + OFF_MIN_X] = minX;
+            nodes[off + OFF_MIN_Y] = minY;
+            nodes[off + OFF_MAX_X] = maxX;
+            nodes[off + OFF_MAX_Y] = maxY;
+            nodes[off + OFF_RIGHT] = lo;
+            nodes[off + OFF_COUNT] = len;
+            return off + NODE_STRIDE;
+        }
+
+        final int mid = (lo + hi) >>> 1;
+        final int leftOff = off + NODE_STRIDE;
+        final int rightOff = buildCompactNode(nodes, leafBounds, lo, mid, leftOff);
+        final int nextOff = buildCompactNode(nodes, leafBounds, mid, hi, rightOff);
+        nodes[off + OFF_MIN_X] = Math.min(nodes[leftOff + OFF_MIN_X], nodes[rightOff + OFF_MIN_X]);
+        nodes[off + OFF_MIN_Y] = Math.min(nodes[leftOff + OFF_MIN_Y], nodes[rightOff + OFF_MIN_Y]);
+        nodes[off + OFF_MAX_X] = Math.max(nodes[leftOff + OFF_MAX_X], nodes[rightOff + OFF_MAX_X]);
+        nodes[off + OFF_MAX_Y] = Math.max(nodes[leftOff + OFF_MAX_Y], nodes[rightOff + OFF_MAX_Y]);
+        nodes[off + OFF_RIGHT] = rightOff;
+        nodes[off + OFF_COUNT] = 0;
+        return nextOff;
+    }
+
     public static Tree build(final int[] entryMinX,
                              final int[] entryMinY,
                              final int[] entryMaxX,
                              final int[] entryMaxY,
                              final int count) {
-        if (count <= 0) {
+        final CompactTree compact = buildCompact(entryMinX, entryMinY, entryMaxX, entryMaxY, count);
+        if (compact == null) {
             return null;
         }
-
-        // 高 32 位存 Morton 码，低 32 位存条目索引。
-        final long[] sortKeys = new long[count];
-        for (int i = 0; i < count; i++) {
-            final int centerX = (entryMinX[i] + entryMaxX[i]) / 2;
-            final int centerY = (entryMinY[i] + entryMaxY[i]) / 2;
-            sortKeys[i] = ((long) morton2D(centerX, centerY) << 32) | (i & 0xFFFFFFFFL);
+        final int n = compact.nodeCount;
+        final int[] nMinX = new int[n];
+        final int[] nMinY = new int[n];
+        final int[] nMaxX = new int[n];
+        final int[] nMaxY = new int[n];
+        final int[] nLeft = new int[n];
+        final int[] nRight = new int[n];
+        final int[] nEntryStart = new int[n];
+        final int[] nEntryCount = new int[n];
+        final int[] nodes = compact.nodes;
+        for (int i = 0, off = 0; i < n; i++, off += NODE_STRIDE) {
+            nMinX[i] = nodes[off + OFF_MIN_X];
+            nMinY[i] = nodes[off + OFF_MIN_Y];
+            nMaxX[i] = nodes[off + OFF_MAX_X];
+            nMaxY[i] = nodes[off + OFF_MAX_Y];
+            final int leafCount = nodes[off + OFF_COUNT];
+            if (leafCount > 0) {
+                nLeft[i] = -1;
+                nRight[i] = -1;
+                nEntryStart[i] = nodes[off + OFF_RIGHT];
+                nEntryCount[i] = leafCount;
+            } else {
+                nLeft[i] = i + 1;
+                nRight[i] = nodes[off + OFF_RIGHT] / NODE_STRIDE;
+                nEntryStart[i] = 0;
+                nEntryCount[i] = 0;
+            }
         }
-        Arrays.sort(sortKeys);
-
-        final int[] order = new int[count];
-        for (int i = 0; i < count; i++) {
-            order[i] = (int) sortKeys[i];
-        }
-
-        final Builder builder = new Builder(entryMinX, entryMinY, entryMaxX, entryMaxY, order);
-        builder.buildNode(0, count);
-        return builder.toTree();
+        return new Tree(n, nMinX, nMinY, nMaxX, nMaxY, nLeft, nRight, nEntryStart, nEntryCount, compact.entryOrder);
     }
 
     /** 仅支持网格范围限制后的 16 位坐标。 */
@@ -156,9 +330,29 @@ public final class CollisionGridBvhBuild {
     }
 
     /**
-     * SoA 扁平树，根节点下标为 0。
-     * 内部节点通过左右下标寻址；叶子的左下标为 -1，条目范围由起始下标和数量表示。
+     * 单数组紧凑扁平树。每个节点占 6 个 {@code int}：
+     * {@code [minX, minY, maxX, maxY, rightOffOrLeafStart, leafCount]}。
+     * 内部节点 {@code leafCount == 0}，左子节点偏移为 {@code nodeOff + 6}，右子节点偏移为 {@code rightOffOrLeafStart}；
+     * 叶子节点 {@code leafCount > 0}，对应连续叶子数组的 {@code [leafStart, leafStart + leafCount)}。
      */
+    public static final class CompactTree {
+        final int   nodeCount;
+        final int[] nodes;
+        final int[] leafBounds;
+        final int[] entryOrder;
+
+        CompactTree(final int nodeCount, final int[] nodes, final int[] leafBounds, final int[] entryOrder) {
+            this.nodeCount = nodeCount;
+            this.nodes = nodes;
+            this.leafBounds = leafBounds;
+            this.entryOrder = entryOrder;
+        }
+
+        public int nodeCount() {
+            return nodeCount;
+        }
+    }
+
     public static final class Tree {
         final int[] nMinX;
         final int[] nMinY;
@@ -190,94 +384,6 @@ public final class CollisionGridBvhBuild {
 
         public int nodeCount() {
             return nodeCount;
-        }
-    }
-
-    private static final class Builder {
-        private final int[] entryMinX;
-        private final int[] entryMinY;
-        private final int[] entryMaxX;
-        private final int[] entryMaxY;
-        private final int[] order;
-
-        private final IntArrayList nMinX;
-        private final IntArrayList nMinY;
-        private final IntArrayList nMaxX;
-        private final IntArrayList nMaxY;
-        private final IntArrayList nLeft;
-        private final IntArrayList nRight;
-        private final IntArrayList nEntryStart;
-        private final IntArrayList nEntryCount;
-
-        Builder(final int[] entryMinX, final int[] entryMinY,
-                final int[] entryMaxX, final int[] entryMaxY,
-                final int[] order) {
-            this.entryMinX = entryMinX;
-            this.entryMinY = entryMinY;
-            this.entryMaxX = entryMaxX;
-            this.entryMaxY = entryMaxY;
-            this.order = order;
-            final int nodeCapacity = order.length * 2;
-            nMinX = new IntArrayList(nodeCapacity);
-            nMinY = new IntArrayList(nodeCapacity);
-            nMaxX = new IntArrayList(nodeCapacity);
-            nMaxY = new IntArrayList(nodeCapacity);
-            nLeft = new IntArrayList(nodeCapacity);
-            nRight = new IntArrayList(nodeCapacity);
-            nEntryStart = new IntArrayList(nodeCapacity);
-            nEntryCount = new IntArrayList(nodeCapacity);
-        }
-
-        int buildNode(final int lo, final int hi) {
-            final int index = nMinX.size();
-            nMinX.add(0);
-            nMinY.add(0);
-            nMaxX.add(0);
-            nMaxY.add(0);
-            nLeft.add(-1);
-            nRight.add(-1);
-            nEntryStart.add(0);
-            nEntryCount.add(0);
-
-            if (hi - lo <= LEAF_CAPACITY) {
-                nEntryStart.set(index, lo);
-                nEntryCount.set(index, hi - lo);
-                int minX = Integer.MAX_VALUE;
-                int minY = Integer.MAX_VALUE;
-                int maxX = Integer.MIN_VALUE;
-                int maxY = Integer.MIN_VALUE;
-                for (int i = lo; i < hi; i++) {
-                    final int e = order[i];
-                    minX = Math.min(minX, entryMinX[e]);
-                    minY = Math.min(minY, entryMinY[e]);
-                    maxX = Math.max(maxX, entryMaxX[e]);
-                    maxY = Math.max(maxY, entryMaxY[e]);
-                }
-                nMinX.set(index, minX);
-                nMinY.set(index, minY);
-                nMaxX.set(index, maxX);
-                nMaxY.set(index, maxY);
-                return index;
-            }
-
-            final int mid = (lo + hi) >>> 1;
-            final int left = buildNode(lo, mid);
-            final int right = buildNode(mid, hi);
-            nLeft.set(index, left);
-            nRight.set(index, right);
-            nMinX.set(index, Math.min(nMinX.getInt(left), nMinX.getInt(right)));
-            nMinY.set(index, Math.min(nMinY.getInt(left), nMinY.getInt(right)));
-            nMaxX.set(index, Math.max(nMaxX.getInt(left), nMaxX.getInt(right)));
-            nMaxY.set(index, Math.max(nMaxY.getInt(left), nMaxY.getInt(right)));
-            return index;
-        }
-
-        Tree toTree() {
-            return new Tree(nMinX.size(),
-                    nMinX.toIntArray(), nMinY.toIntArray(), nMaxX.toIntArray(), nMaxY.toIntArray(),
-                    nLeft.toIntArray(), nRight.toIntArray(),
-                    nEntryStart.toIntArray(), nEntryCount.toIntArray(),
-                    order);
         }
     }
 }

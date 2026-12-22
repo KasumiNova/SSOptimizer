@@ -1,11 +1,13 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
+import github.kasuminova.ssoptimizer.bridge.batch.VertexSink;
+import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.GlyphVertices;
+import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState;
-import github.kasuminova.ssoptimizer.bridge.batch.VertexSink;
-import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.GlyphVertices;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
@@ -14,56 +16,135 @@ import static org.lwjgl.opengl.GL11.GL_QUADS;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
 
 final class FontTextDraw {
-    private final GlyphVertices[][] passes;
+    private final PackedText packed;
+    private final float offsetX;
+    private final float offsetY;
+    private final int shadowColor;
+    private final int strokeColor;
+    private final int fillColor;
     private final boolean atlas;
     private final int blendSrc;
     private final int blendDst;
 
-    private FontTextDraw(final GlyphVertices[][] passes, final boolean atlas,
-                         final int blendSrc, final int blendDst) {
-        this.passes = passes;
+    private FontTextDraw(final PackedText packed,
+                         final float offsetX,
+                         final float offsetY,
+                         final int shadowColor,
+                         final int strokeColor,
+                         final int fillColor,
+                         final boolean atlas,
+                         final int blendSrc,
+                         final int blendDst) {
+        this.packed = packed;
+        this.offsetX = offsetX;
+        this.offsetY = offsetY;
+        this.shadowColor = shadowColor;
+        this.strokeColor = strokeColor;
+        this.fillColor = fillColor;
         this.atlas = atlas;
         this.blendSrc = blendSrc;
         this.blendDst = blendDst;
     }
 
+    static FontTextDraw fromPacked(final PackedText packed,
+                                   final float offsetX,
+                                   final float offsetY,
+                                   final int shadowColor,
+                                   final int strokeColor,
+                                   final int fillColor,
+                                   final boolean atlas,
+                                   final int blendSrc,
+                                   final int blendDst) {
+        return new FontTextDraw(packed, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, blendSrc, blendDst);
+    }
+
     static <P> FontTextDraw capture(final List<P> passes,
                                     final Function<? super P, ? extends List<? extends GlyphVertices>> glyphs,
-                                    final boolean atlas, final int blendSrc, final int blendDst) {
-        GlyphVertices[][] snapshot = null;
-        int index = 0;
+                                    final boolean atlas,
+                                    final int blendSrc,
+                                    final int blendDst) {
+        int totalQuads = 0;
+        for (final P pass : passes) {
+            totalQuads += glyphs.apply(pass).size();
+        }
+        if (totalQuads == 0) {
+            return null;
+        }
+
+        final float[] geometry = new float[totalQuads * PackedText.SHEARED_STRIDE];
+        final int[] colors = new int[totalQuads];
+        int[] runTextures = new int[4];
+        int[] runEnds = new int[4];
+        int runCount = 0;
+        int currentTex = 0;
+        boolean hasRun = false;
+        int quadIndex = 0;
+
         for (final P pass : passes) {
             final List<? extends GlyphVertices> quads = glyphs.apply(pass);
-            if (!quads.isEmpty()) {
-                if (snapshot == null) {
-                    snapshot = new GlyphVertices[passes.size()][];
+            for (int i = 0, size = quads.size(); i < size; i++) {
+                final GlyphVertices q = quads.get(i);
+                final int tex = atlas ? q.textureId() : 0;
+                if (!hasRun || currentTex != tex) {
+                    if (runCount == runTextures.length) {
+                        final int nextLen = runTextures.length << 1;
+                        runTextures = Arrays.copyOf(runTextures, nextLen);
+                        runEnds = Arrays.copyOf(runEnds, nextLen);
+                    }
+                    runTextures[runCount] = tex;
+                    runCount++;
+                    currentTex = tex;
+                    hasRun = true;
                 }
-                snapshot[index++] = quads.toArray(new GlyphVertices[quads.size()]);
+                final int base = quadIndex * PackedText.SHEARED_STRIDE;
+                geometry[base] = q.x1();
+                geometry[base + 1] = q.y1();
+                geometry[base + 2] = q.u1();
+                geometry[base + 3] = q.v1();
+                geometry[base + 4] = q.x2();
+                geometry[base + 5] = q.y2();
+                geometry[base + 6] = q.u2();
+                geometry[base + 7] = q.v2();
+                geometry[base + 8] = q.x3();
+                geometry[base + 9] = q.y3();
+                geometry[base + 10] = q.u3();
+                geometry[base + 11] = q.v3();
+                geometry[base + 12] = q.x4();
+                geometry[base + 13] = q.y4();
+                geometry[base + 14] = q.u4();
+                geometry[base + 15] = q.v4();
+                colors[quadIndex] = q.color();
+                quadIndex++;
+                runEnds[runCount - 1] = quadIndex;
             }
         }
-        return snapshot == null ? null : new FontTextDraw(snapshot, atlas, blendSrc, blendDst);
+
+        final byte[] roles = new byte[runCount];
+        Arrays.fill(roles, PackedText.COLOR_ROLE_PER_QUAD);
+        final PackedText packed = new PackedText(
+                geometry, false, quadIndex,
+                Arrays.copyOf(runTextures, runCount),
+                Arrays.copyOf(runEnds, runCount),
+                roles, colors);
+        return new FontTextDraw(packed, 0f, 0f, 0, 0, 0, atlas, blendSrc, blendDst);
     }
 
     void updateRecordingState(final RecordingContext ctx) {
         final SimulatedGlState state = ctx.simulatedState;
-        boolean hasTexture = false;
-        int lastTexture = 0;
+        final boolean hasTexture = atlas && !packed.isEmpty();
+        final int lastTexture = hasTexture ? packed.lastTextureId : 0;
         if (atlas) {
             state.onEnable(GL_TEXTURE_2D);
-            for (final GlyphVertices[] quads : passes) {
-                if (quads == null) {
-                    break;
-                }
-                int texture = quads[0].textureId();
-                state.onBindTexture(GL_TEXTURE_2D, texture);
-                hasTexture = true;
-                lastTexture = texture;
-                for (int i = 1; i < quads.length; i++) {
-                    final int next = quads[i].textureId();
-                    if (texture != next) {
-                        state.onBindTexture(GL_TEXTURE_2D, next);
-                        texture = next;
-                        lastTexture = next;
+            final int runCount = packed.runTextureIds.length;
+            if (runCount == 1) {
+                state.onBindTexture(GL_TEXTURE_2D, lastTexture);
+            } else if (runCount > 1) {
+                int bound = Integer.MIN_VALUE;
+                for (int i = 0; i < runCount; i++) {
+                    final int tex = packed.runTextureIds[i];
+                    if (tex != bound) {
+                        state.onBindTexture(GL_TEXTURE_2D, tex);
+                        bound = tex;
                     }
                 }
             }
@@ -78,45 +159,159 @@ final class FontTextDraw {
     }
 
     void replay(final VertexSink sink) {
+        final int runCount = packed.runEndQuads.length;
+        if (runCount == 0 || packed.quadCount == 0) {
+            return;
+        }
         if (atlas) {
             sink.enable(GL_TEXTURE_2D);
         }
         sink.enable(GL_BLEND);
         sink.blendFunc(blendSrc, blendDst);
+
+        final float[] geometry = packed.geometry;
+        final boolean axisAligned = packed.axisAligned;
+        final int[] perQuadColors = packed.perQuadColors;
+        int boundTexture = Integer.MIN_VALUE;
+        boolean batchOpen = false;
+        int currentColor = 0;
         boolean hasColor = false;
-        int color = 0;
-        for (final GlyphVertices[] quads : passes) {
-            if (quads == null) {
-                break;
+        int startQuad = 0;
+
+        for (int r = 0; r < runCount; r++) {
+            final int endQuad = packed.runEndQuads[r];
+            if (endQuad <= startQuad) {
+                continue;
             }
-            int texture = quads[0].textureId();
             if (atlas) {
-                sink.bindTexture(texture);
-            }
-            sink.begin(GL_QUADS);
-            for (final GlyphVertices q : quads) {
-                if (atlas && texture != q.textureId()) {
-                    sink.end();
-                    texture = q.textureId();
+                final int texture = packed.runTextureIds[r];
+                if (!batchOpen || boundTexture != texture) {
+                    if (batchOpen) {
+                        sink.end();
+                    }
                     sink.bindTexture(texture);
                     sink.begin(GL_QUADS);
+                    boundTexture = texture;
+                    batchOpen = true;
                 }
-                if (!hasColor || color != q.color()) {
-                    color = q.color();
-                    sink.color4ub((byte) (color >>> 16), (byte) (color >>> 8), (byte) color, (byte) (color >>> 24));
-                    hasColor = true;
-                }
-                sink.texCoord2f(q.u1(), q.v1());
-                sink.vertex2f(q.x1(), q.y1());
-                sink.texCoord2f(q.u2(), q.v2());
-                sink.vertex2f(q.x2(), q.y2());
-                sink.texCoord2f(q.u3(), q.v3());
-                sink.vertex2f(q.x3(), q.y3());
-                sink.texCoord2f(q.u4(), q.v4());
-                sink.vertex2f(q.x4(), q.y4());
+            } else if (!batchOpen) {
+                sink.begin(GL_QUADS);
+                batchOpen = true;
             }
+
+            final byte role = packed.runColorRoles[r];
+            if (role != PackedText.COLOR_ROLE_PER_QUAD) {
+                final int argb = resolveRoleColor(role);
+                if (axisAligned) {
+                    sink.appendTextQuads(
+                            geometry,
+                            startQuad,
+                            endQuad - startQuad,
+                            offsetX,
+                            offsetY,
+                            1.0f,
+                            (argb >>> 16) & 0xFF,
+                            (argb >>> 8) & 0xFF,
+                            argb & 0xFF,
+                            (argb >>> 24) & 0xFF
+                    );
+                    currentColor = argb;
+                    hasColor = true;
+                } else {
+                    if (!hasColor || currentColor != argb) {
+                        emitColor(sink, argb);
+                        currentColor = argb;
+                        hasColor = true;
+                    }
+                    emitShearedUniformRun(sink, geometry, startQuad, endQuad, offsetX, offsetY);
+                }
+            } else if (axisAligned) {
+                for (int q = startQuad; q < endQuad; q++) {
+                    final int argb = perQuadColors[q];
+                    if (!hasColor || currentColor != argb) {
+                        emitColor(sink, argb);
+                        currentColor = argb;
+                        hasColor = true;
+                    }
+                    emitAxisAlignedQuad(sink, geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY);
+                }
+            } else {
+                for (int q = startQuad; q < endQuad; q++) {
+                    final int argb = perQuadColors[q];
+                    if (!hasColor || currentColor != argb) {
+                        emitColor(sink, argb);
+                        currentColor = argb;
+                        hasColor = true;
+                    }
+                    emitShearedQuad(sink, geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
+                }
+            }
+            startQuad = endQuad;
+        }
+        if (batchOpen) {
             sink.end();
         }
         sink.disable(GL_BLEND);
+    }
+
+    private int resolveRoleColor(final byte role) {
+        return switch (role) {
+            case PackedText.COLOR_ROLE_SHADOW -> shadowColor;
+            case PackedText.COLOR_ROLE_STROKE -> strokeColor;
+            default -> fillColor;
+        };
+    }
+
+    private static void emitColor(final VertexSink sink, final int argb) {
+        sink.color4ub((byte) (argb >>> 16), (byte) (argb >>> 8), (byte) argb, (byte) (argb >>> 24));
+    }
+
+    private static void emitAxisAlignedQuad(final VertexSink sink,
+                                            final float[] geometry,
+                                            final int base,
+                                            final float offsetX,
+                                            final float offsetY) {
+        final float x0 = geometry[base] + offsetX;
+        final float yTop = geometry[base + 1] + offsetY;
+        final float x1 = geometry[base + 2] + offsetX;
+        final float yBottom = geometry[base + 3] + offsetY;
+        final float u0 = geometry[base + 4];
+        final float v0 = geometry[base + 5];
+        final float u1 = geometry[base + 6];
+        final float v1 = geometry[base + 7];
+        sink.texCoord2f(u0, v1);
+        sink.vertex2f(x0, yTop);
+        sink.texCoord2f(u0, v0);
+        sink.vertex2f(x0, yBottom);
+        sink.texCoord2f(u1, v0);
+        sink.vertex2f(x1, yBottom);
+        sink.texCoord2f(u1, v1);
+        sink.vertex2f(x1, yTop);
+    }
+
+    private static void emitShearedUniformRun(final VertexSink sink,
+                                              final float[] geometry,
+                                              final int startQuad,
+                                              final int endQuad,
+                                              final float offsetX,
+                                              final float offsetY) {
+        for (int q = startQuad; q < endQuad; q++) {
+            emitShearedQuad(sink, geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
+        }
+    }
+
+    private static void emitShearedQuad(final VertexSink sink,
+                                        final float[] geometry,
+                                        final int base,
+                                        final float offsetX,
+                                        final float offsetY) {
+        sink.texCoord2f(geometry[base + 2], geometry[base + 3]);
+        sink.vertex2f(geometry[base] + offsetX, geometry[base + 1] + offsetY);
+        sink.texCoord2f(geometry[base + 6], geometry[base + 7]);
+        sink.vertex2f(geometry[base + 4] + offsetX, geometry[base + 5] + offsetY);
+        sink.texCoord2f(geometry[base + 10], geometry[base + 11]);
+        sink.vertex2f(geometry[base + 8] + offsetX, geometry[base + 9] + offsetY);
+        sink.texCoord2f(geometry[base + 14], geometry[base + 15]);
+        sink.vertex2f(geometry[base + 12] + offsetX, geometry[base + 13] + offsetY);
     }
 }

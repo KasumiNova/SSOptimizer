@@ -6,14 +6,6 @@ public record NativeGlyphBitmap(int width,
                                 int xOffset,
                                 int yOffset,
                                 int xAdvance) {
-    public NativeGlyphBitmap {
-        argbPixels = argbPixels == null ? null : argbPixels.clone();
-    }
-
-    @Override
-    public int[] argbPixels() {
-        return argbPixels == null ? null : argbPixels.clone();
-    }
 
     public boolean hasImage() {
         return width > 0

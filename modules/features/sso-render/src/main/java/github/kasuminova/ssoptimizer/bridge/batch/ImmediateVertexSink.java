@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.bridge.batch;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import org.lwjgl.opengl.GL12;
 
-/** 仅在渲染线程回放跨批次未收口、显示列表编译或 aux 原生线程的 immediate 图元段。 */
+/** 仅在渲染线程回放跨批次未闭合、显示列表编译或 aux 原生线程的 immediate 图元段。 */
 public enum ImmediateVertexSink implements VertexSink {
     INSTANCE;
 
@@ -167,6 +167,31 @@ public enum ImmediateVertexSink implements VertexSink {
     @Override
     public void uniform4f(int location, float v0, float v1, float v2, float v3) {
         org.lwjgl.opengl.GL20.glUniform4f(location, v0, v1, v2, v3);
+    }
+
+    @Override
+    public void stencilFunc(int func, int ref, int mask) {
+        org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask);
+    }
+
+    @Override
+    public void stencilOp(int fail, int zfail, int zpass) {
+        org.lwjgl.opengl.GL11.glStencilOp(fail, zfail, zpass);
+    }
+
+    @Override
+    public void colorMask(int maskBits) {
+        org.lwjgl.opengl.GL11.glColorMask(
+                (maskBits & 1) != 0,
+                (maskBits & 2) != 0,
+                (maskBits & 4) != 0,
+                (maskBits & 8) != 0);
+    }
+
+    @Override
+    public void alphaFunc(int func, float ref) {
+        org.lwjgl.opengl.GL11.glAlphaFunc(func, ref);
+        BridgeSupport.onExecutedAlphaFunc(func, ref);
     }
 
     @Override

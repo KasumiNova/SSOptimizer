@@ -70,6 +70,17 @@ public final class StateDedup {
 
     private boolean colorMaskKnown;
     private int colorMaskBits;
+    private boolean stencilFuncKnown;
+    private int stencilFunc;
+    private int stencilRef;
+    private int stencilMask;
+    private boolean stencilOpKnown;
+    private int stencilOpFail;
+    private int stencilOpZfail;
+    private int stencilOpZpass;
+    private boolean alphaFuncKnown;
+    private int alphaFunc;
+    private int alphaRefBits;
     private boolean depthMaskKnown;
     private boolean depthMaskValue;
     private boolean matrixModeKnown;
@@ -129,6 +140,23 @@ public final class StateDedup {
                 case TYPE_COLOR_MASK -> {
                     int bits = packColorMask(a, b, c, d);
                     return colorMaskKnown && colorMaskBits == bits;
+                }
+                case TYPE_STENCIL_FUNC -> {
+                    return stencilFuncKnown
+                            && stencilFunc == a
+                            && stencilRef == b
+                            && stencilMask == c;
+                }
+                case TYPE_STENCIL_OP -> {
+                    return stencilOpKnown
+                            && stencilOpFail == a
+                            && stencilOpZfail == b
+                            && stencilOpZpass == c;
+                }
+                case TYPE_ALPHA_FUNC -> {
+                    return alphaFuncKnown
+                            && alphaFunc == a
+                            && alphaRefBits == b;
                 }
                 case TYPE_DEPTH_MASK -> {
                     return depthMaskKnown && depthMaskValue == (a != 0);
@@ -207,6 +235,23 @@ public final class StateDedup {
             case TYPE_COLOR_MASK -> {
                 colorMaskKnown = true;
                 colorMaskBits = packColorMask(a, b, c, d);
+            }
+            case TYPE_STENCIL_FUNC -> {
+                stencilFuncKnown = true;
+                stencilFunc = a;
+                stencilRef = b;
+                stencilMask = c;
+            }
+            case TYPE_STENCIL_OP -> {
+                stencilOpKnown = true;
+                stencilOpFail = a;
+                stencilOpZfail = b;
+                stencilOpZpass = c;
+            }
+            case TYPE_ALPHA_FUNC -> {
+                alphaFuncKnown = true;
+                alphaFunc = a;
+                alphaRefBits = b;
             }
             case TYPE_DEPTH_MASK -> {
                 depthMaskKnown = true;
@@ -408,6 +453,39 @@ public final class StateDedup {
         lastType = UNKNOWN;
     }
 
+    public void recordStreamStencilFunc(RenderFrame frame, int func, int ref, int mask) {
+        ensureSyncedToFrame(frame);
+        stencilFuncKnown = true;
+        stencilFunc = func;
+        stencilRef = ref;
+        stencilMask = mask;
+        lastType = UNKNOWN;
+    }
+
+    public void recordStreamStencilOp(RenderFrame frame, int fail, int zfail, int zpass) {
+        ensureSyncedToFrame(frame);
+        stencilOpKnown = true;
+        stencilOpFail = fail;
+        stencilOpZfail = zfail;
+        stencilOpZpass = zpass;
+        lastType = UNKNOWN;
+    }
+
+    public void recordStreamColorMask(RenderFrame frame, int maskBits) {
+        ensureSyncedToFrame(frame);
+        colorMaskKnown = true;
+        colorMaskBits = maskBits & 0xF;
+        lastType = UNKNOWN;
+    }
+
+    public void recordStreamAlphaFunc(RenderFrame frame, int func, int refBits) {
+        ensureSyncedToFrame(frame);
+        alphaFuncKnown = true;
+        alphaFunc = func;
+        alphaRefBits = refBits;
+        lastType = UNKNOWN;
+    }
+
     public void recordFontTextState(RenderFrame frame, boolean atlas, boolean hasTexture, int lastTextureId,
                              int blendSrc, int blendDest) {
         ensureSyncedToFrame(frame);
@@ -479,6 +557,9 @@ public final class StateDedup {
         tex2dKnownMask = 0;
         unknownUnitTex2dKnown = false;
         colorMaskKnown = false;
+        stencilFuncKnown = false;
+        stencilOpKnown = false;
+        alphaFuncKnown = false;
         depthMaskKnown = false;
         matrixModeKnown = false;
     }

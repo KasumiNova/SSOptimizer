@@ -41,8 +41,7 @@ class TextStreamEmitterAtlasTest {
                 .filter(call -> call.startsWith("bind:") || call.startsWith("begin:") || call.equals("end"))
                 .toList();
         final String begin = "begin:" + GL_QUADS;
-        assertEquals(List.of("bind:5", begin, "end", "bind:7", begin, "end", "bind:5", begin, "end",
-                "bind:5", begin, "end"), structure);
+        assertEquals(List.of("bind:5", begin, "end", "bind:7", begin, "end", "bind:5", begin, "end"), structure);
     }
 
     @Test

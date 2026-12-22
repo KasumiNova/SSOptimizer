@@ -45,48 +45,48 @@ class DynamicGlyphAtlasTest {
     }
 
     @Test
-    void shelfAllocationAdvancesWithOnePixelPadding() {
+    void shelfAllocationAdvancesWithOnePixelBorderPadding() {
         final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 16);
         final GlyphSlot first = atlas.request(FACE, 1000, 0, 0x4E00, 13, solid4x4());
         final GlyphSlot second = atlas.request(FACE, 1000, 0, 0x4E01, 13, solid4x4());
 
-        assertEquals(0, first.x());
-        assertEquals(0, first.y());
-        assertEquals(5, second.x(), "第二个 cell 紧跟首个 + 1px padding");
-        assertEquals(0, second.y());
-        assertEquals(5f / 64f, second.texX(), 1e-6f);
+        assertEquals(1, first.x());
+        assertEquals(1, first.y());
+        assertEquals(7, second.x(), "每个 4x4 字形带四周 1px 透明边界共占 6x6");
+        assertEquals(1, second.y());
+        assertEquals(7f / 64f, second.texX(), 1e-6f);
         assertEquals(4f / 64f, second.texWidth(), 1e-6f);
         assertSame(first.page(), second.page());
     }
 
     @Test
     void rowFullStartsNewShelf() {
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(16, 16);
+        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(18, 16);
         final GlyphSlot[] slots = new GlyphSlot[4];
         for (int i = 0; i < 4; i++) {
             slots[i] = atlas.request(FACE, 1000, 0, 0x4E00 + i, 13, solid4x4());
         }
-        assertEquals(10, slots[2].x());
-        assertEquals(0, slots[2].y());
-        assertEquals(0, slots[3].x());
-        assertEquals(5, slots[3].y(), "行满换 shelf，shelf 间同样 1px padding");
+        assertEquals(13, slots[2].x());
+        assertEquals(1, slots[2].y());
+        assertEquals(1, slots[3].x());
+        assertEquals(7, slots[3].y(), "行满换 shelf，shelf 间带 1px 透明边界");
         assertEquals(1, atlas.pageCount());
     }
 
     @Test
     void pageFullOpensNewPage() {
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(9, 16);
+        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(12, 16);
         final GlyphSlot first = atlas.request(FACE, 1000, 0, 0x4E00, 13, solid4x4());
         for (int i = 1; i < 4; i++) {
             assertSame(first.page(), atlas.request(FACE, 1000, 0, 0x4E00 + i, 13, solid4x4()).page(),
-                    "前 4 个字形同页");
+                    "前 4 个 6x6 槽位同页");
         }
         final GlyphSlot fifth = atlas.request(FACE, 1000, 0, 0x4E04, 13, solid4x4());
 
         assertEquals(2, atlas.pageCount(), "页满开新页");
         assertNotSame(first.page(), fifth.page());
-        assertEquals(0, fifth.x());
-        assertEquals(0, fifth.y(), "新页从 (0,0) 开始分配");
+        assertEquals(1, fifth.x());
+        assertEquals(1, fifth.y(), "新页从 (1,1) 内部像素开始分配");
     }
 
     @Test
@@ -127,53 +127,50 @@ class DynamicGlyphAtlasTest {
     }
 
     @Test
-    void lruEvictsLeastRecentlyUsedGroupAndReleasesTextures() {
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(9, 2);
-        for (int i = 0; i < 5; i++) {
+    void lruEvictsLeastRecentlyUsedPageAndReleasesTexture() {
+        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(12, 2);
+        for (int i = 0; i < 8; i++) {
             atlas.request(FACE, 1000, 0, 0x4E00 + i, 13, solid4x4());
         }
         assertEquals(2, atlas.pageCount());
         final int commandsBeforeEvict = queue.submitted.size();
 
-        atlas.request(FACE, 1125, 0, 0x4E00, 13, solid4x4());
+        atlas.request(FACE, 1250, 0, 0x4E00, 13, solid4x4());
 
-        assertEquals(0, atlas.slotCount(FACE, 1000, 0), "组 A 槽位整体清除");
-        assertEquals(1, atlas.groupCount());
-        assertEquals(1, atlas.pageCount());
-        assertEquals(2, queue.submitted.size() - commandsBeforeEvict,
-                "组 A 两页各提交一条纹理删除命令");
+        assertEquals(4, atlas.slotCount(FACE, 1000, 0), "较早写满的第 1 页被整页淘汰，第 2 页 4 个槽位保留");
+        assertEquals(2, atlas.groupCount());
+        assertEquals(2, atlas.pageCount());
+        assertEquals(1, queue.submitted.size() - commandsBeforeEvict,
+                "被淘汰页提交一条纹理删除命令");
     }
 
     @Test
-    void recentlyTouchedGroupSurvivesEviction() {
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(8, 2);
+    void recentlyTouchedPageSurvivesEviction() {
+        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(6, 2);
         atlas.request(FACE, 1000, 0, 0x4E00, 13, solid4x4());
-        atlas.request(FACE, 1125, 0, 0x4E00, 13, solid4x4());
+        atlas.request(FACE, 1250, 0, 0x4E00, 13, solid4x4());
         atlas.request(FACE, 1000, 0, 0x4E00, 13, solid4x4());
 
         atlas.request("graphics/fonts/orbitron20aa.fnt", 1000, 0, 0x4E00, 13, solid4x4());
 
-        assertEquals(1, atlas.slotCount(FACE, 1000, 0), "最近命中的组 A 保留");
-        assertEquals(0, atlas.slotCount(FACE, 1125, 0), "最久未用的组 B 被淘汰");
+        assertEquals(1, atlas.slotCount(FACE, 1000, 0), "最近命中的页保留");
+        assertEquals(0, atlas.slotCount(FACE, 1250, 0), "最久未用的页被淘汰");
         assertEquals(2, atlas.groupCount());
     }
 
     @Test
-    void evictedPagesAreRecycledForNewGroups() {
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(9, 2);
-        for (int i = 0; i < 5; i++) {
+    void evictedPagesAreRecycledForNewAllocations() {
+        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(12, 2);
+        for (int i = 0; i < 8; i++) {
             atlas.request(FACE, 1000, 0, 0x4E00 + i, 13, solid4x4());
         }
         assertEquals(2, atlas.pageCount());
-        final List<GlyphAtlasPage> groupAPages = new ArrayList<>(atlas.pagesOfGroup(FACE, 1000, 0));
-
-        atlas.request(FACE, 1125, 0, 0x4E00, 13, solid4x4());
-        assertEquals(0, atlas.slotCount(FACE, 1000, 0));
+        final List<GlyphAtlasPage> initialPages = new ArrayList<>(atlas.pagesOfGroup(FACE, 1000, 0));
 
         final GlyphSlot slot = atlas.request("graphics/fonts/orbitron20aa.fnt", 1000, 0, 0x4E00, 13, solid4x4());
-        assertTrue(groupAPages.contains(slot.page()), "新组的页来自淘汰回收池（direct staging 复用）");
-        assertEquals(0, slot.x());
-        assertEquals(0, slot.y(), "复用页的 shelf 分配游标已重置");
+        assertTrue(initialPages.contains(slot.page()), "新分配复用被淘汰的页对象与 direct staging");
+        assertEquals(1, slot.x());
+        assertEquals(1, slot.y(), "复用页的 shelf 分配游标已重置");
     }
 
     @Test

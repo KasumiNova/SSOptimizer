@@ -29,6 +29,7 @@ public final class RenderExecutionState {
     public static final int SIDE_MATRIX_MODE = 1 << 6;
     public static final int SIDE_ACTIVE_TEX_UNIT = 1 << 7;
     public static final int SIDE_UNKNOWN = 1 << 8;
+    public static final int SIDE_ALPHA_FUNC = 1 << 9;
 
     private int activeProgram;
     private boolean programUnknown;
@@ -42,6 +43,9 @@ public final class RenderExecutionState {
     private int textureMatrixDepth;
     private int maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
     private boolean alphaTestEnabled;
+    private int alphaFunc = GL11.GL_ALWAYS;
+    private float alphaRef;
+    private boolean alphaFuncUnknown;
     private boolean fogEnabled;
     private boolean texEnvDefault = true;
     private int boundVao;
@@ -54,6 +58,9 @@ public final class RenderExecutionState {
 
     private final int[] attribMasks = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribAlphaTest = new boolean[MAX_ATTRIB_STACK];
+    private final int[] attribAlphaFunc = new int[MAX_ATTRIB_STACK];
+    private final float[] attribAlphaRef = new float[MAX_ATTRIB_STACK];
+    private final boolean[] attribAlphaFuncUnknown = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribFog = new boolean[MAX_ATTRIB_STACK];
     private final int[] attribMatrixMode = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribMatrixModeUnknown = new boolean[MAX_ATTRIB_STACK];
@@ -97,9 +104,28 @@ public final class RenderExecutionState {
                 && !activeTextureUnitUnknown
                 && activeTextureUnit == GL13.GL_TEXTURE0
                 && textureMatrixIdentity
-                && !alphaTestEnabled
+                && (!alphaTestEnabled || isAlphaTestNotEqualZero())
                 && !fogEnabled
                 && texEnvDefault;
+    }
+
+    public boolean isAlphaTestNotEqualZero() {
+        return alphaTestEnabled
+                && !alphaFuncUnknown
+                && alphaFunc == GL11.GL_NOTEQUAL
+                && alphaRef == 0.0f;
+    }
+
+    public boolean isAlphaTestBlockingInstanced() {
+        return alphaTestEnabled && !isAlphaTestNotEqualZero();
+    }
+
+    public int alphaFunc() {
+        return alphaFunc;
+    }
+
+    public float alphaRef() {
+        return alphaRef;
     }
 
     /**
@@ -371,6 +397,9 @@ public final class RenderExecutionState {
         if ((childEffects & SIDE_ALPHA_TEST) != 0) {
             recordCompileSideEffect(SIDE_ALPHA_TEST, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
         }
+        if ((childEffects & SIDE_ALPHA_FUNC) != 0) {
+            recordCompileSideEffect(SIDE_ALPHA_FUNC, GL11.GL_COLOR_BUFFER_BIT);
+        }
         if ((childEffects & SIDE_FOG) != 0) {
             recordCompileSideEffect(SIDE_FOG, GL11.GL_ENABLE_BIT | GL11.GL_FOG_BIT);
         }
@@ -403,6 +432,9 @@ public final class RenderExecutionState {
         }
         if ((effects & SIDE_ALPHA_TEST) != 0) {
             alphaTestEnabled = true;
+        }
+        if ((effects & SIDE_ALPHA_FUNC) != 0) {
+            alphaFuncUnknown = true;
         }
         if ((effects & SIDE_FOG) != 0) {
             fogEnabled = true;
@@ -597,6 +629,18 @@ public final class RenderExecutionState {
         }
     }
 
+    public void onAlphaFunc(final int func, final float ref) {
+        if (compilingListId != 0) {
+            recordCompileSideEffect(SIDE_ALPHA_FUNC, GL11.GL_COLOR_BUFFER_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
+        alphaFunc = func;
+        alphaRef = ref;
+        alphaFuncUnknown = false;
+    }
+
     public void onTexEnv(final int target, final int pname, final int param) {
         if (compilingListId != 0) {
             if (target == GL11.GL_TEXTURE_ENV) {
@@ -779,6 +823,9 @@ public final class RenderExecutionState {
         }
         attribMasks[attribDepth] = mask;
         attribAlphaTest[attribDepth] = alphaTestEnabled;
+        attribAlphaFunc[attribDepth] = alphaFunc;
+        attribAlphaRef[attribDepth] = alphaRef;
+        attribAlphaFuncUnknown[attribDepth] = alphaFuncUnknown;
         attribFog[attribDepth] = fogEnabled;
         attribMatrixMode[attribDepth] = matrixMode;
         attribMatrixModeUnknown[attribDepth] = matrixModeUnknown;
@@ -818,6 +865,11 @@ public final class RenderExecutionState {
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT)) != 0) {
             alphaTestEnabled = attribAlphaTest[idx];
         }
+        if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
+            alphaFunc = attribAlphaFunc[idx];
+            alphaRef = attribAlphaRef[idx];
+            alphaFuncUnknown = attribAlphaFuncUnknown[idx];
+        }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_FOG_BIT)) != 0) {
             fogEnabled = attribFog[idx];
         }
@@ -841,6 +893,7 @@ public final class RenderExecutionState {
         programUnknown = true;
         activeTextureUnitUnknown = true;
         matrixModeUnknown = true;
+        alphaFuncUnknown = true;
         texEnvDefault = false;
         textureMatrixIdentity = false;
         boundTex2dKnownMask &= 1;
@@ -859,6 +912,9 @@ public final class RenderExecutionState {
         textureMatrixDepth = 0;
         maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
         alphaTestEnabled = false;
+        alphaFunc = GL11.GL_ALWAYS;
+        alphaRef = 0.0f;
+        alphaFuncUnknown = false;
         fogEnabled = false;
         texEnvDefault = true;
         boundVao = 0;

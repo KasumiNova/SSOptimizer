@@ -177,7 +177,11 @@ class GL11BridgeTest {
         GL11.glPopAttrib();
         GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_ALL_ATTRIB_BITS);
         GL11.glPopClientAttrib();
-        assertEquals(21, queue.recorded.size());
+        // 8 次顶点/颜色 + glAlphaFunc 合并为 1 条流批次，glColorMask + glStencilFunc + glStencilOp 合并为 1 条流批次，
+        // 其余 16 条非流式状态命令各自入队，共 18 条。
+        assertEquals(18, queue.recorded.size());
+        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(0));
+        assertInstanceOf(VertexBatchCommand.class, queue.recorded.get(10));
     }
 
     @Test

@@ -10,6 +10,7 @@ val gameWorkspace = rootProject.extensions.getByType<GameWorkspaceExtension>()
 dependencies {
     implementation(project(":modules:common:sso-core"))
     implementation(project(":modules:features:sso-render"))
+    implementation(libs.fastutil)
     implementation(libs.zstd.jni)
 
     testImplementation(platform(libs.junit.bom))
@@ -17,6 +18,7 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.asm.tree)
     testImplementation(gameWorkspace.namedCoreJar("fs.common_obf"))
+    testRuntimeOnly(libs.log4j12)
 }
 
 tasks.named<JavaCompile>("compileJava") {

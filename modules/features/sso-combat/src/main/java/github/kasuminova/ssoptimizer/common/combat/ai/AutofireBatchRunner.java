@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.common.combat.ai;
 import com.fs.starfarer.api.combat.AutofireAIPlugin;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
-import com.fs.starfarer.api.combat.WeaponGroupAPI;
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.systems.Weapon;
@@ -15,7 +14,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 按舰船聚合并行推进自动开火 AI 插件，同舰插件在单任务内按原顺序串行执行，
- * 按 LPT 降序派发给共享并行执行器，并以每帧 epoch 复用槽位消除临时对象分配。
+ * 按 LPT 降序经动态批次执行器派发，并通过直挂武器字段的槽位与武器组 epoch 标记消除并发哈希表开销。
  */
 public final class AutofireBatchRunner {
     private static final String VANILLA_PACKAGE_PREFIX = "com.fs.starfarer.";
@@ -39,8 +37,12 @@ public final class AutofireBatchRunner {
 
     private static volatile Mode mode = resolveModeFromConfig(SsoConfig.current());
 
-    /** 跨帧按武器复用的决策槽位；切换战斗引擎实例时清空防止旧武器滞留。 */
-    private static final ConcurrentHashMap<Weapon, DecisionSlot> SLOTS = new ConcurrentHashMap<>();
+    private static final ClassValue<Boolean> IS_VANILLA_PLUGIN = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(final Class<?> type) {
+            return type.getName().startsWith(VANILLA_PACKAGE_PREFIX);
+        }
+    };
 
     /** 并行阶段抛出异常的插件类自动降级为主线程串行执行。 */
     private static final Set<Class<?>> SERIAL_FALLBACK_CLASSES = ConcurrentHashMap.newKeySet();
@@ -49,7 +51,6 @@ public final class AutofireBatchRunner {
     private static final ArrayList<ShipAutofireBatch> SHIP_BATCH_POOL = new ArrayList<>();
     private static final ArrayList<ShipAutofireBatch> DISPATCH_ORDER = new ArrayList<>();
 
-    private static WeakReference<CombatEngine> lastEngineRef = new WeakReference<>(null);
     private static long currentEpoch;
 
     static {
@@ -60,7 +61,7 @@ public final class AutofireBatchRunner {
     private AutofireBatchRunner() {
     }
 
-    /** 跨帧复用的单武器决策槽位；工作线程经 awaitAll 屏障发布，主线程随后单次消费作废。 */
+    /** 跨帧复用的单武器决策槽位；经并行屏障发布后，主线程单次消费作废。 */
     public static final class DecisionSlot {
         private boolean fire;
         private boolean hasAim;
@@ -143,9 +144,13 @@ public final class AutofireBatchRunner {
         }
     }
 
+    /** 作废上一轮缓存的自动开火批次编号，防止串行 fast-time 切片误命中首轮残留决策。 */
+    public static void invalidateCurrentEpoch() {
+        currentEpoch++;
+    }
+
     /**
      * 由主线程在舰船 AI 屏障后调用，返回前等待本帧全部舰船自动开火任务完成。
-     * AI 并行或批处理关闭时不收集决策。
      */
     public static void collectAndCompute(final CombatEngine engine, final float amount) {
         final Mode currentMode = mode;
@@ -153,20 +158,15 @@ public final class AutofireBatchRunner {
         if (currentMode == Mode.OFF || executor == null) {
             return;
         }
-        if (lastEngineRef.get() != engine) {
-            SLOTS.clear();
-            lastEngineRef = new WeakReference<>(engine);
-        }
         final long epoch = ++currentEpoch;
-
         final Ship playerShip = engine.getPlayerShip();
         int activeBatches = 0;
-        boolean submitted = false;
-        boolean awaited = false;
         DISPATCH_ORDER.clear();
 
         try {
-            for (final ShipAPI shipApi : engine.getShips()) {
+            final List<ShipAPI> ships = engine.getShips();
+            for (int s = 0, sn = ships.size(); s < sn; s++) {
+                final ShipAPI shipApi = ships.get(s);
                 if (!(shipApi instanceof Ship ship) || ship.isHulk()) {
                     continue;
                 }
@@ -175,81 +175,149 @@ public final class AutofireBatchRunner {
                 if (shipAmount <= 0.0f) {
                     continue;
                 }
-                final boolean playerControlled = ship == playerShip && ship.getAI() == null;
-                final ShipAutofireBatch batch = borrowShipBatch(activeBatches);
-                batch.setAmount(shipAmount);
-                for (final WeaponGroupAPI groupApi : ship.getWeaponGroupsCopy()) {
-                    if (!(groupApi instanceof WeaponGroup group) || !group.isAutofiring()) {
-                        continue;
-                    }
-                    if (playerControlled && ship.getSelectedGroup() == group) {
-                        continue;
-                    }
-                    final List<AutofireAIPlugin> plugins = group.getAIPlugins();
-                    for (int i = 0, n = plugins.size(); i < n; i++) {
-                        final AutofireAIPlugin plugin = plugins.get(i);
-                        if (plugin != null && isEligibleClass(currentMode, plugin.getClass(), SERIAL_FALLBACK_CLASSES)) {
-                            batch.add(plugin);
-                        }
-                    }
-                }
-                if (batch.size() > 0) {
-                    DISPATCH_ORDER.add(batch);
+                if (collectShipGroups(ship, shipAmount, playerShip, currentMode, epoch, activeBatches)) {
                     activeBatches++;
                 }
             }
-
-            final int batchCount = DISPATCH_ORDER.size();
-            if (batchCount == 0) {
-                awaited = true;
-                return;
-            }
-            sortByLoadDescending(DISPATCH_ORDER);
-            submitted = true;
-            for (int i = 0; i < batchCount; i++) {
-                final ShipAutofireBatch task = DISPATCH_ORDER.get(i);
-                executor.submit(() -> runShipBatch(task, epoch), null);
-            }
-            executor.awaitAll();
-            awaited = true;
+            runCollectedBatches(executor, epoch);
         } finally {
-            if (awaited || !submitted) {
-                for (int i = 0; i < activeBatches; i++) {
-                    SHIP_BATCH_POOL.get(i).clear();
-                }
-            } else {
-                // 提交后未安全汇合时丢弃本次池对象，避免与仍在运行的工作线程并发修改插件列表。
-                SHIP_BATCH_POOL.clear();
+            for (int i = 0; i < activeBatches; i++) {
+                SHIP_BATCH_POOL.get(i).clear();
             }
             DISPATCH_ORDER.clear();
         }
     }
 
-    /** 战斗结束或需要释放旧引用时可由主线程主动清空槽位。 */
+    /**
+     * 专供 fast-time 切片调用，仅对本切片活跃的舰船子集按各自缩放步长预计算自动开火决策。
+     */
+    public static void collectAndComputeSubset(final CombatEngine engine,
+                                               final Ship[] ships,
+                                               final float[] amounts,
+                                               final int count) {
+        final Mode currentMode = mode;
+        final FrameParallelExecutor executor = ParallelAiDispatcher.executor();
+        if (currentMode == Mode.OFF || executor == null || count <= 0) {
+            return;
+        }
+        final long epoch = ++currentEpoch;
+        final Ship playerShip = engine.getPlayerShip();
+        int activeBatches = 0;
+        DISPATCH_ORDER.clear();
+
+        try {
+            for (int i = 0; i < count; i++) {
+                final Ship ship = ships[i];
+                final float shipAmount = amounts[i];
+                if (ship == null || ship.isHulk() || !Float.isFinite(shipAmount) || shipAmount <= 0.0f) {
+                    continue;
+                }
+                if (collectShipGroups(ship, shipAmount, playerShip, currentMode, epoch, activeBatches)) {
+                    activeBatches++;
+                }
+            }
+            runCollectedBatches(executor, epoch);
+        } finally {
+            for (int i = 0; i < activeBatches; i++) {
+                SHIP_BATCH_POOL.get(i).clear();
+            }
+            DISPATCH_ORDER.clear();
+        }
+    }
+
+    private static boolean collectShipGroups(final Ship ship,
+                                             final float shipAmount,
+                                             final Ship playerShip,
+                                             final Mode currentMode,
+                                             final long epoch,
+                                             final int batchSlotIndex) {
+        final List<WeaponGroup> groups = ship.getGroups();
+        final int groupCount = groups.size();
+        if (groupCount == 0) {
+            return false;
+        }
+        final boolean playerControlled = ship == playerShip && ship.getAI() == null;
+        final WeaponGroup selectedGroup = playerControlled ? ship.getSelectedGroup() : null;
+        final ShipAutofireBatch batch = borrowShipBatch(batchSlotIndex);
+        batch.setAmount(shipAmount);
+
+        for (int g = 0; g < groupCount; g++) {
+            final WeaponGroup group = groups.get(g);
+            if (group == null || !group.isAutofiring() || group == selectedGroup) {
+                continue;
+            }
+            final List<AutofireAIPlugin> plugins = group.getAIPlugins();
+            boolean groupHasEligible = false;
+            for (int i = 0, n = plugins.size(); i < n; i++) {
+                final AutofireAIPlugin plugin = plugins.get(i);
+                if (plugin != null && isEligibleClass(currentMode, plugin.getClass(), SERIAL_FALLBACK_CLASSES)) {
+                    batch.add(plugin);
+                    groupHasEligible = true;
+                }
+            }
+            if (groupHasEligible && group instanceof WeaponGroupBatchMarker marker) {
+                marker.ssoptimizer$setBatchedEpoch(epoch);
+            }
+        }
+        if (batch.size() > 0) {
+            DISPATCH_ORDER.add(batch);
+            return true;
+        }
+        return false;
+    }
+
+    private static void runCollectedBatches(final FrameParallelExecutor executor, final long epoch) {
+        final int batchCount = DISPATCH_ORDER.size();
+        if (batchCount == 0) {
+            return;
+        }
+        if (batchCount > 1) {
+            sortByLoadDescending(DISPATCH_ORDER);
+        }
+        AiPhaseCacheEpoch.beginReadOnlyWindow();
+        try {
+            executor.executeIndexed(batchCount, idx -> runShipBatch(DISPATCH_ORDER.get(idx), epoch));
+        } finally {
+            AiPhaseCacheEpoch.endReadOnlyWindow();
+        }
+    }
+
+    /** 战斗结束时递增 epoch，使历史槽位标记自然失效。 */
     public static void clearForCombatEnd() {
-        SLOTS.clear();
-        lastEngineRef = new WeakReference<>(null);
+        currentEpoch++;
+    }
+
+    public static long currentEpoch() {
+        return currentEpoch;
     }
 
     /** 仅供主线程只读探查该武器本帧是否存在待消费的预计算决策或已推进标记。 */
     public static boolean hasPendingSlot(final Weapon weapon) {
-        if (weapon == null) {
+        if (!(weapon instanceof AutofireSlotHolder holder)) {
             return false;
         }
-        final DecisionSlot slot = SLOTS.get(weapon);
+        final DecisionSlot slot = holder.ssoptimizer$getAutofireSlot();
         return slot != null && slot.isPendingForEpoch(currentEpoch);
     }
 
     /**
      * 仅供主线程单次消费；消费后立即作废本帧 epoch 标记，
-     * 保证同帧快进阶段（timeMult > 1 的后续切片）自然回退原版推进而不复用首轮决策。
+     * 保证同帧快进阶段不会复用上一轮决策。
      */
     public static DecisionSlot consumeSlot(final Weapon weapon) {
-        if (weapon == null) {
+        if (!(weapon instanceof AutofireSlotHolder holder)) {
             return null;
         }
-        final DecisionSlot slot = SLOTS.get(weapon);
+        final DecisionSlot slot = holder.ssoptimizer$getAutofireSlot();
         return slot != null && slot.consumeForEpoch(currentEpoch) ? slot : null;
+    }
+
+    public static DecisionSlot consumeSlotForEpoch(final Weapon weapon, final long epoch) {
+        if (!(weapon instanceof AutofireSlotHolder holder)) {
+            return null;
+        }
+        final DecisionSlot slot = holder.ssoptimizer$getAutofireSlot();
+        return slot != null && slot.consumeForEpoch(epoch) ? slot : null;
     }
 
     static float computeFirstPassAmount(final float frameAmount, final float rawTimeMult) {
@@ -301,7 +369,7 @@ public final class AutofireBatchRunner {
             return false;
         }
         if (mode == Mode.VANILLA) {
-            return pluginClass.getName().startsWith(VANILLA_PACKAGE_PREFIX);
+            return IS_VANILLA_PLUGIN.get(pluginClass);
         }
         return true;
     }
@@ -348,7 +416,7 @@ public final class AutofireBatchRunner {
                     final ShipAPI targetApi = plugin.getTargetShip();
                     slot.markReady(fire, aim, targetApi instanceof Ship targetShip ? targetShip : null, epoch);
                 }
-            } catch (Throwable t) {
+            } catch (final Throwable t) {
                 if (advanced && slot != null) {
                     slot.markAdvancedOnly(epoch);
                 }
@@ -362,8 +430,8 @@ public final class AutofireBatchRunner {
 
     private static DecisionSlot resolveWeaponSlot(final AutofireAIPlugin plugin) {
         final WeaponAPI weaponApi = plugin.getWeapon();
-        if (weaponApi instanceof Weapon weapon) {
-            return SLOTS.computeIfAbsent(weapon, ignored -> new DecisionSlot());
+        if (weaponApi instanceof AutofireSlotHolder holder) {
+            return holder.ssoptimizer$getOrCreateAutofireSlot();
         }
         return null;
     }

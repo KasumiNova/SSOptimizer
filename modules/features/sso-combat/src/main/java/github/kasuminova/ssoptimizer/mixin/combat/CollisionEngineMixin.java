@@ -1,0 +1,873 @@
+package github.kasuminova.ssoptimizer.mixin.combat;
+
+import com.fs.profiler.Profiler;
+import com.fs.starfarer.api.combat.CollisionClass;
+import com.fs.starfarer.api.combat.DamagingProjectileAPI;
+import com.fs.starfarer.combat.Bounds;
+import com.fs.starfarer.combat.CollisionEntity;
+import com.fs.starfarer.combat.CollisionGridQuery;
+import com.fs.starfarer.combat.CollisionHandler;
+import com.fs.starfarer.combat.CollisionType;
+import com.fs.starfarer.combat.CombatEngine;
+import com.fs.starfarer.combat.CombatMap;
+import com.fs.starfarer.combat.ai.AIUtils;
+import com.fs.starfarer.combat.entities.BeamEntity;
+import com.fs.starfarer.combat.entities.DamagingExplosion;
+import com.fs.starfarer.combat.entities.Ship;
+import com.fs.starfarer.combat.entities.terrain.Planet;
+import com.fs.starfarer.combat.systems.Shield;
+import com.fs.starfarer.loading.specs.WeaponSlot;
+import com.fs.starfarer.prototype.Utils;
+import com.fs.util.container.repo.ObjectRepository;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
+import github.kasuminova.ssoptimizer.common.combat.collision.BoundsFastAccess;
+import github.kasuminova.ssoptimizer.common.combat.collision.CollisionGeometry;
+import github.kasuminova.ssoptimizer.common.combat.collision.CollisionHandlerTable;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.lwjgl.util.vector.Vector2f;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Mixin(targets = "com.fs.starfarer.combat.CollisionEngine", remap = false)
+public abstract class CollisionEngineMixin {
+
+    @Unique
+    private static final float SSOPTIMIZER_MAP_MARGIN = 1000.0f;
+
+    @Unique
+    private static final float SSOPTIMIZER_GRID_CELL_SIZE = 300.0f;
+
+    @Unique
+    private static final float SSOPTIMIZER_BEAM_NEAR_DISTANCE = 50.0f;
+
+    @Shadow
+    private Map<CollisionType, CollisionHandler> collisionHandlerMap;
+
+    @Shadow
+    private Set<CollisionEntity> handledEntities;
+
+    @Shadow
+    private CollisionGridQuery collisionGrid;
+
+    @Shadow
+    private boolean isSameEntity(final CollisionEntity entity, final Object other) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private Vector2f getShieldCollisionPoint(final CollisionEntity a, final Shield shieldA,
+                                             final CollisionEntity b, final Shield shieldB) {
+        throw new AssertionError();
+    }
+
+    @Unique
+    private final CollisionHandlerTable ssoptimizer$handlerTable = new CollisionHandlerTable();
+
+    @Unique
+    private final ObjectArrayList<CollisionEntity> ssoptimizer$shieldShips = new ObjectArrayList<>(64);
+
+    @Unique
+    private final ObjectArrayList<CollisionEntity> ssoptimizer$otherEntities = new ObjectArrayList<>(128);
+
+    @Unique
+    private final ObjectArrayList<CollisionEntity> ssoptimizer$projectiles = new ObjectArrayList<>(256);
+
+    @Unique
+    private CollisionEntity[] ssoptimizer$orderedEntities = new CollisionEntity[256];
+
+    @Unique
+    private int ssoptimizer$orderedCount;
+
+    @Unique
+    private final ObjectArrayList<Object> ssoptimizer$beamCandidates = new ObjectArrayList<>(64);
+
+    @Unique
+    private final IntArrayList ssoptimizer$candidateIndices = new IntArrayList(64);
+
+    @Unique
+    private final Vector2f ssoptimizer$nearPoint = new Vector2f();
+
+    @Unique
+    private final Vector2f ssoptimizer$hitProbe = new Vector2f();
+
+    @Inject(method = "registerHandler", at = @At("RETURN"))
+    private void ssoptimizer$onRegisterHandler(final CollisionHandler handler,
+                                               final CollisionType type,
+                                               final CallbackInfo ci) {
+        this.ssoptimizer$handlerTable.register(handler, type);
+    }
+
+    @Overwrite
+    @SuppressWarnings("unchecked")
+    public void processCollisions(final ObjectRepository repo, final float dt) {
+        final List<BeamEntity> beams = (List<BeamEntity>) (List<?>) repo.getList(BeamEntity.class);
+        final List<CollisionEntity> entities = (List<CollisionEntity>) (List<?>) repo.getList(CollisionEntity.class);
+
+        this.ssoptimizer$handlerTable.syncIfNeeded(this.collisionHandlerMap);
+        final CollisionHandler[] uniqueHandlers = this.ssoptimizer$handlerTable.uniqueHandlers();
+        for (int i = 0; i < uniqueHandlers.length; i++) {
+            uniqueHandlers[i].advance(dt);
+        }
+
+        this.handledEntities.clear();
+        final CombatMap map = CombatEngine.getInstance().getCombatMap();
+        this.collisionGrid = new CollisionGridQuery(
+                map.getMinX() - SSOPTIMIZER_MAP_MARGIN,
+                map.getMaxX() + SSOPTIMIZER_MAP_MARGIN,
+                map.getMinY() - SSOPTIMIZER_MAP_MARGIN,
+                map.getMaxY() + SSOPTIMIZER_MAP_MARGIN,
+                SSOPTIMIZER_GRID_CELL_SIZE);
+
+        final CollisionGridBvh bvh = ((CollisionGridBvhAccess) this.collisionGrid).ssoptimizer$getBvhOrNull();
+        try {
+            final int orderedCount = ssoptimizer$partitionActiveEntities(entities);
+            final CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+            if (bvh != null) {
+                for (int i = 0; i < orderedCount; i++) {
+                    final CollisionEntity entity = ordered[i];
+                    final Vector2f loc = entity.getLocation();
+                    final float diam = entity.getCollisionRadius() * 2.0f;
+                    bvh.addIndexedObject(entity, i, loc.x, loc.y, diam, diam);
+                }
+                bvh.ensureBuilt();
+            } else {
+                for (int i = 0; i < orderedCount; i++) {
+                    final CollisionEntity entity = ordered[i];
+                    final float diam = entity.getCollisionRadius() * 2.0f;
+                    this.collisionGrid.addObject(entity, entity.getLocation(), diam, diam);
+                }
+            }
+
+            checkBeamCollisions(beams, entities, dt);
+            ssoptimizer$checkCollisionsOrdered(orderedCount, dt);
+        } finally {
+            if (this.ssoptimizer$orderedCount > 0) {
+                Arrays.fill(this.ssoptimizer$orderedEntities, 0, this.ssoptimizer$orderedCount, null);
+                this.ssoptimizer$orderedCount = 0;
+            }
+            this.ssoptimizer$shieldShips.clear();
+            this.ssoptimizer$otherEntities.clear();
+            this.ssoptimizer$projectiles.clear();
+            this.ssoptimizer$beamCandidates.clear();
+            this.ssoptimizer$candidateIndices.clear();
+        }
+    }
+
+    @Unique
+    private int ssoptimizer$partitionActiveEntities(final List<CollisionEntity> entities) {
+        final ObjectArrayList<CollisionEntity> shieldShips = this.ssoptimizer$shieldShips;
+        final ObjectArrayList<CollisionEntity> others = this.ssoptimizer$otherEntities;
+        final ObjectArrayList<CollisionEntity> projectiles = this.ssoptimizer$projectiles;
+        shieldShips.clear();
+        others.clear();
+        projectiles.clear();
+
+        final int total = entities.size();
+        for (int i = 0; i < total; i++) {
+            final CollisionEntity entity = entities.get(i);
+            if (entity.getCollisionClass() == CollisionClass.NONE || entity.isExpired() || entity.isGhost()) {
+                continue;
+            }
+            if (entity instanceof DamagingProjectileAPI) {
+                projectiles.add(entity);
+            } else if (entity instanceof Ship) {
+                if (((Ship) entity).getShield() != null) {
+                    shieldShips.add(entity);
+                } else {
+                    others.add(entity);
+                }
+            } else {
+                others.add(entity);
+            }
+        }
+
+        final int sCount = shieldShips.size();
+        final int oCount = others.size();
+        final int pCount = projectiles.size();
+        final int count = sCount + oCount + pCount;
+        CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+        if (ordered.length < count) {
+            ordered = new CollisionEntity[Math.max(count, ordered.length << 1)];
+            this.ssoptimizer$orderedEntities = ordered;
+        }
+        int pos = 0;
+        if (sCount > 0) {
+            System.arraycopy(shieldShips.elements(), 0, ordered, pos, sCount);
+            pos += sCount;
+        }
+        if (oCount > 0) {
+            System.arraycopy(others.elements(), 0, ordered, pos, oCount);
+            pos += oCount;
+        }
+        if (pCount > 0) {
+            System.arraycopy(projectiles.elements(), 0, ordered, pos, pCount);
+        }
+        this.ssoptimizer$orderedCount = count;
+        return count;
+    }
+
+    @Overwrite
+    private void checkBeamCollisions(final List<BeamEntity> beams,
+                                     final List<CollisionEntity> entities,
+                                     final float dt) {
+        final int beamCount = beams.size();
+        if (beamCount == 0) {
+            return;
+        }
+        final CombatEngine engine = CombatEngine.getInstance();
+        final CollisionHandlerTable handlerTable = this.ssoptimizer$handlerTable;
+        final CollisionGridBvh bvh = ((CollisionGridBvhAccess) this.collisionGrid).ssoptimizer$getBvhOrNull();
+        final ObjectArrayList<Object> candidates = this.ssoptimizer$beamCandidates;
+        final Vector2f nearPoint = this.ssoptimizer$nearPoint;
+        final Vector2f hitProbe = this.ssoptimizer$hitProbe;
+
+        for (int bi = 0; bi < beamCount; bi++) {
+            final BeamEntity beam = beams.get(bi);
+            if (beam.isGhost()) {
+                continue;
+            }
+            final Vector2f from = beam.getFrom();
+            final Vector2f to = beam.getTo();
+            final float origToX = to.x;
+            final float origToY = to.y;
+            final CollisionClass beamClass = beam.getCollisionClass();
+            final int beamClassOrd = beamClass == null ? -1 : beamClass.ordinal();
+            final Object beamSource = beam.getSource();
+            final boolean beamCanInside = beam.canCauseInsideBoundsCollision();
+
+            CollisionEntity closestEntity = null;
+            Vector2f closestHit = null;
+            CollisionHandler closestHandler = null;
+            boolean closestShieldHit = false;
+
+            final float midX = (from.x + to.x) * 0.5f;
+            final float midY = (from.y + to.y) * 0.5f;
+            final float width = Math.abs(from.x - to.x);
+            final float height = Math.abs(from.y - to.y);
+
+            candidates.clear();
+            if (bvh != null) {
+                bvh.queryInto(midX, midY, width, height, candidates);
+            } else {
+                final Iterator<Object> it = this.collisionGrid.getCheckIterator(new Vector2f(midX, midY), width, height);
+                while (it.hasNext()) {
+                    candidates.add(it.next());
+                }
+            }
+            final int candCount = candidates.size();
+            if (candCount == 0) {
+                continue;
+            }
+
+            ssoptimizer$computeBeamNearPoint(from, to, nearPoint);
+            final Object[] candElements = candidates.elements();
+            for (int ci = 0; ci < candCount; ci++) {
+                final CollisionEntity entity = (CollisionEntity) candElements[ci];
+                if (entity.isGhost() || entity == beamSource || entity.isExpired()) {
+                    continue;
+                }
+                final CollisionEntity entitySource = entity.getSource();
+                if (entitySource != null && beamSource == entitySource) {
+                    continue;
+                }
+                if (entity instanceof Planet) {
+                    continue;
+                }
+                final CollisionClass entityClass = entity.getCollisionClass();
+                if (beamClassOrd < 0 || entityClass == null) {
+                    continue;
+                }
+                final boolean friendly = engine.areFriendly(beam, entity);
+                final CollisionHandler handler = handlerTable.lookup(beamClassOrd, entityClass.ordinal(), friendly);
+                if (handler == null) {
+                    continue;
+                }
+                if (isSameEntity(entity, beamSource)) {
+                    continue;
+                }
+
+                final Shield shield = entity.getShield();
+                final boolean shieldOn = shield != null && shield.isOn();
+                boolean blockedByShieldInside = false;
+                Vector2f hit = null;
+
+                if (shieldOn) {
+                    final Vector2f sLoc = shield.getLocation();
+                    final float sRad = shield.getRadius();
+                    if (CollisionGeometry.segmentCircleIntersection(
+                            from.x, from.y, to.x, to.y, sLoc.x, sLoc.y, sRad, hitProbe)) {
+                        if (shield.isWithinArc(hitProbe)) {
+                            boolean keep = true;
+                            if (!beamCanInside) {
+                                final float hdx = hitProbe.x - sLoc.x;
+                                final float hdy = hitProbe.y - sLoc.y;
+                                final float dist = (float) Math.sqrt(hdx * hdx + hdy * hdy) + 2.0f;
+                                if (dist < sRad) {
+                                    keep = false;
+                                }
+                                blockedByShieldInside = true;
+                            }
+                            if (keep) {
+                                hit = new Vector2f(hitProbe.x, hitProbe.y);
+                            }
+                        }
+                    }
+
+                    final float fdx = sLoc.x - from.x;
+                    final float fdy = sLoc.y - from.y;
+                    final float sRadPlus50 = sRad + SSOPTIMIZER_BEAM_NEAR_DISTANCE;
+                    if (sRadPlus50 > 0.0f && fdx * fdx + fdy * fdy < sRadPlus50 * sRadPlus50) {
+                        final float ndx = sLoc.x - nearPoint.x;
+                        final float ndy = sLoc.y - nearPoint.y;
+                        if (sRad > 0.0f && ndx * ndx + ndy * ndy < sRad * sRad) {
+                            if (shield.isWithinArc(nearPoint) && beamCanInside) {
+                                hit = new Vector2f(nearPoint.x, nearPoint.y);
+                            } else {
+                                hit = null;
+                            }
+                        }
+                    }
+                }
+
+                if (hit != null) {
+                    if (beam.pierces(entity)) {
+                        Profiler.begin("Handling ray response");
+                        handler.handleCollision(beam, entity, hit, false, true, dt);
+                        Profiler.end();
+                    } else {
+                        closestHandler = handler;
+                        closestHit = hit;
+                        closestShieldHit = true;
+                        closestEntity = entity;
+                        to.set(hit);
+                        ssoptimizer$computeBeamNearPoint(from, to, nearPoint);
+                    }
+                    continue;
+                }
+
+                if (!blockedByShieldInside) {
+                    final Bounds exactBounds = entity.getExactBounds();
+                    final Vector2f loc = entity.getLocation();
+                    final float radius = entity.getCollisionRadius();
+                    if (exactBounds == null) {
+                        if (CollisionGeometry.segmentCircleIntersection(
+                                from.x, from.y, to.x, to.y, loc.x, loc.y, radius, hitProbe)) {
+                            hit = new Vector2f(hitProbe.x, hitProbe.y);
+                        }
+                    } else if (CollisionGeometry.segmentCircleIntersection(
+                            from.x, from.y, to.x, to.y, loc.x, loc.y, radius, null)) {
+                        exactBounds.rotateAndTranslate(entity.getFacing(), loc);
+                        hit = getLineBoundsCollisionPoint(from, to, exactBounds);
+                        if (hit == null && beamCanInside && isPointInsideBounds(to, exactBounds)) {
+                            hit = new Vector2f(to);
+                        }
+                        if (beamCanInside && isPointInsideBounds(nearPoint, exactBounds)) {
+                            hit = new Vector2f(nearPoint.x, nearPoint.y);
+                        }
+                    }
+                }
+
+                if (hit == null) {
+                    continue;
+                }
+                if (beam.pierces(entity)) {
+                    Profiler.begin("Handling ray response");
+                    handler.handleCollision(beam, entity, hit, false, false, dt);
+                    Profiler.end();
+                } else {
+                    closestHandler = handler;
+                    closestHit = hit;
+                    closestShieldHit = false;
+                    closestEntity = entity;
+                    to.set(hit);
+                    ssoptimizer$computeBeamNearPoint(from, to, nearPoint);
+                }
+            }
+
+            if (closestEntity != null) {
+                beam.wasShortened(new Vector2f(origToX, origToY), closestHit, closestEntity);
+                Profiler.begin("Handling ray response");
+                closestHandler.handleCollision(beam, closestEntity, closestHit, false, closestShieldHit, dt);
+                Profiler.end();
+            }
+        }
+    }
+
+    @Unique
+    private static Vector2f ssoptimizer$getShieldSegmentCollisionPoint(final Shield shield,
+                                                                       final Vector2f loc,
+                                                                       final float radius,
+                                                                       final boolean isExplosion) {
+        final Vector2f shieldLoc = shield.getLocation();
+        final float shieldRadius = shield.getRadius();
+        final float dx = shieldLoc.x - loc.x;
+        final float dy = shieldLoc.y - loc.y;
+        final float sumR = shieldRadius + radius;
+        final float distSq = dx * dx + dy * dy;
+        if (distSq > sumR * sumR) {
+            return null;
+        }
+        final Vector2f hit;
+        if (isExplosion) {
+            final float dist = (float) Math.sqrt(distSq);
+            final float t = Math.max(dist - shieldRadius, 0.0f) / Math.max(1.0f, dist);
+            hit = new Vector2f(loc.x + dx * t, loc.y + dy * t);
+        } else {
+            hit = new Vector2f(loc.x + dx * radius / sumR, loc.y + dy * radius / sumR);
+        }
+        return shield.isWithinArc(hit) ? hit : null;
+    }
+
+    @Unique
+    private static void ssoptimizer$computeBeamNearPoint(final Vector2f from,
+                                                         final Vector2f to,
+                                                         final Vector2f out) {
+        final float dx = to.x - from.x;
+        final float dy = to.y - from.y;
+        final float lenSq = dx * dx + dy * dy;
+        if (lenSq > Float.MIN_VALUE) {
+            final float invLen = SSOPTIMIZER_BEAM_NEAR_DISTANCE / (float) Math.sqrt(lenSq);
+            out.x = from.x + dx * invLen;
+            out.y = from.y + dy * invLen;
+        } else {
+            out.x = from.x + dx * SSOPTIMIZER_BEAM_NEAR_DISTANCE;
+            out.y = from.y + dy * SSOPTIMIZER_BEAM_NEAR_DISTANCE;
+        }
+    }
+
+    @Overwrite
+    private void checkCollisions(final List<CollisionEntity> entities, final float dt) {
+        try {
+            final int orderedCount = ssoptimizer$partitionActiveEntities(entities);
+            ssoptimizer$checkCollisionsOrdered(orderedCount, dt);
+        } finally {
+            if (this.ssoptimizer$orderedCount > 0) {
+                Arrays.fill(this.ssoptimizer$orderedEntities, 0, this.ssoptimizer$orderedCount, null);
+                this.ssoptimizer$orderedCount = 0;
+            }
+            this.ssoptimizer$shieldShips.clear();
+            this.ssoptimizer$otherEntities.clear();
+            this.ssoptimizer$projectiles.clear();
+            this.ssoptimizer$candidateIndices.clear();
+        }
+    }
+
+    @Unique
+    private void ssoptimizer$checkCollisionsOrdered(final int orderedCount, final float dt) {
+        if (orderedCount <= 1) {
+            return;
+        }
+
+        final CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+        final CombatEngine engine = CombatEngine.getInstance();
+        final CollisionHandlerTable handlerTable = this.ssoptimizer$handlerTable;
+        final CollisionGridBvh bvh = ((CollisionGridBvhAccess) this.collisionGrid).ssoptimizer$getBvhOrNull();
+        final IntArrayList candidateIndices = this.ssoptimizer$candidateIndices;
+
+        for (int i = 0; i < orderedCount; i++) {
+            final CollisionEntity entityA = ordered[i];
+            if (entityA.isExpired() || entityA.isGhost()) {
+                continue;
+            }
+
+            Vector2f locA = entityA.getLocation();
+            float radiusA = entityA.getCollisionRadius();
+            final float diamA = radiusA * 2.0f;
+
+            if (bvh != null) {
+                bvh.queryIndicesAfter(i, locA.x, locA.y, diamA, diamA, candidateIndices);
+                final int candCount = candidateIndices.size();
+                if (candCount == 0) {
+                    continue;
+                }
+                final int[] indices = candidateIndices.elements();
+                ssoptimizer$processEntityCandidates(
+                        entityA, locA, radiusA, ordered, indices, candCount, null, engine, handlerTable, dt);
+            } else {
+                this.collisionGrid.removeObject(entityA, locA, diamA, diamA);
+                final Iterator<Object> it = this.collisionGrid.getCheckIterator(locA, diamA, diamA);
+                if (!it.hasNext()) {
+                    continue;
+                }
+                ssoptimizer$processEntityCandidates(
+                        entityA, locA, radiusA, ordered, null, 0, it, engine, handlerTable, dt);
+            }
+        }
+    }
+
+    @Unique
+    private void ssoptimizer$processEntityCandidates(final CollisionEntity entityA,
+                                                     Vector2f locA,
+                                                     float radiusA,
+                                                     final CollisionEntity[] ordered,
+                                                     final int[] indices,
+                                                     final int indexCount,
+                                                     final Iterator<Object> fallbackIter,
+                                                     final CombatEngine engine,
+                                                     final CollisionHandlerTable handlerTable,
+                                                     final float dt) {
+        CollisionClass classA = entityA.getCollisionClass();
+        int ordA = classA == null ? -1 : classA.ordinal();
+        final boolean isShipA = entityA instanceof Ship;
+        final Ship shipA = isShipA ? (Ship) entityA : null;
+        final boolean isExplosionA = entityA instanceof DamagingExplosion;
+        final CollisionEntity sourceA = entityA.getSource();
+        final boolean canInsideA = entityA.canCauseInsideBoundsCollision();
+
+        Shield shieldA = entityA.getShield();
+        boolean shieldOnA = shieldA != null && shieldA.isOn();
+        Vector2f circleLocA = shieldOnA ? shieldA.getLocation() : locA;
+        float circleRadA = shieldOnA ? shieldA.getRadius() : radiusA;
+        Bounds boundsA = entityA.getExactBounds();
+
+        int cursor = 0;
+        while (true) {
+            final CollisionEntity entityB;
+            if (indices != null) {
+                if (cursor >= indexCount) {
+                    break;
+                }
+                entityB = ordered[indices[cursor++]];
+            } else {
+                if (!fallbackIter.hasNext()) {
+                    break;
+                }
+                entityB = (CollisionEntity) fallbackIter.next();
+            }
+
+            if (entityA == entityB || entityB.isExpired() || entityB.isGhost()) {
+                continue;
+            }
+            if (ordA < 0) {
+                continue;
+            }
+            final CollisionClass classB = entityB.getCollisionClass();
+            if (classB == null) {
+                continue;
+            }
+            final boolean friendly = engine.areFriendly(entityA, entityB);
+            final CollisionHandler handler = handlerTable.lookup(ordA, classB.ordinal(), friendly);
+            if (handler == null) {
+                continue;
+            }
+
+            final boolean isExplosionB = entityB instanceof DamagingExplosion;
+            if (!isExplosionA && !isExplosionB) {
+                if (isSameEntity(sourceA, entityB) || isSameEntity(entityB.getSource(), entityA)) {
+                    continue;
+                }
+            }
+
+            if (isShipA && entityB instanceof Ship) {
+                final Ship shipB = (Ship) entityB;
+                final Ship parentA = shipA.getParentStation();
+                final WeaponSlot slotA = shipA.getStationSlot();
+                final Ship parentB = shipB.getParentStation();
+                final WeaponSlot slotB = shipB.getStationSlot();
+                if ((parentA == shipB && slotA != null)
+                        || (parentB == shipA && slotB != null)
+                        || (parentA != null && parentA == parentB && slotA != null && slotB != null)) {
+                    continue;
+                }
+                if (shipA.isDrone() && shipA.getDroneSource() != null
+                        && isSameEntity((CollisionEntity) shipA.getDroneSource(), shipB)) {
+                    continue;
+                }
+                if (shipB.isDrone() && shipB.getDroneSource() != null
+                        && isSameEntity((CollisionEntity) shipB.getDroneSource(), shipA)) {
+                    continue;
+                }
+            }
+
+            final Shield shieldB = entityB.getShield();
+            final boolean shieldOnB = shieldB != null && shieldB.isOn();
+            final Vector2f locB = entityB.getLocation();
+            final float radiusB = entityB.getCollisionRadius();
+            final Vector2f circleLocB = shieldOnB ? shieldB.getLocation() : locB;
+            final float circleRadB = shieldOnB ? shieldB.getRadius() : radiusB;
+
+            // 纯标量圆距离初筛，消除无碰撞候选对上的 Vector2f 分配与除法。
+            final float dx = circleLocA.x - circleLocB.x;
+            final float dy = circleLocA.y - circleLocB.y;
+            final float rSum = circleRadA + circleRadB;
+            if (dx * dx + dy * dy > rSum * rSum) {
+                continue;
+            }
+
+            final Bounds boundsB = entityB.getExactBounds();
+            if (boundsA != null) {
+                boundsA.rotateAndTranslate(entityA.getFacing(), locA);
+            }
+            if (boundsB != null) {
+                boundsB.rotateAndTranslate(entityB.getFacing(), locB);
+            }
+
+            Vector2f hit = null;
+            boolean shieldHitA = false;
+            boolean shieldHitB = false;
+
+            if (shieldOnA && shieldOnB) {
+                hit = getShieldCollisionPoint(entityA, shieldA, entityB, shieldB);
+                if (hit != null) {
+                    shieldHitA = true;
+                    shieldHitB = true;
+                }
+            }
+            if (shieldOnA && hit == null) {
+                if (boundsB == null) {
+                    hit = ssoptimizer$getShieldSegmentCollisionPoint(shieldA, locB, radiusB, isExplosionB);
+                } else {
+                    hit = getShieldBoundsCollisionPoint(entityA, shieldA, boundsB);
+                }
+                if (hit != null) {
+                    shieldHitA = true;
+                }
+            }
+            if (shieldOnB && hit == null) {
+                if (boundsA == null) {
+                    hit = ssoptimizer$getShieldSegmentCollisionPoint(shieldB, locA, radiusA, isExplosionA);
+                } else {
+                    hit = getShieldBoundsCollisionPoint(entityB, shieldB, boundsA);
+                }
+                if (hit != null) {
+                    shieldHitB = true;
+                }
+            }
+
+            final boolean singleShieldHit = !(shieldHitA && shieldHitB);
+            if (hit != null && singleShieldHit
+                    && ((shieldOnA && !entityB.canCauseInsideBoundsCollision())
+                    || (shieldOnB && !canInsideA))) {
+                final Shield hitShield = shieldOnA ? shieldA : shieldB;
+                final float sRad = hitShield.getRadius();
+                final float closing = AIUtils.getClosingSpeed(entityA, entityB);
+                final float dist = Utils.getDistance(hit, hitShield.getLocation()) + 2.0f + dt * closing;
+                if (dist < sRad) {
+                    continue;
+                }
+            }
+
+            if (hit != null) {
+                Profiler.begin("Handling collidable response");
+                handler.handleCollision(entityA, entityB, hit, shieldHitA, shieldHitB, dt);
+                Profiler.end();
+            } else {
+                if (boundsA != null && boundsB != null) {
+                    hit = getBoundsIntersectionPoint(boundsA, boundsB);
+                    if (hit == null) {
+                        if (radiusA < radiusB && canInsideA && isPointInsideBounds(circleLocA, boundsB)) {
+                            hit = new Vector2f(circleLocA);
+                        } else if (radiusA > radiusB && entityB.canCauseInsideBoundsCollision()
+                                && isPointInsideBounds(circleLocB, boundsA)) {
+                            hit = new Vector2f(circleLocB);
+                        }
+                    }
+                } else if (boundsA != null) {
+                    hit = getClosestPointOnBounds(locB, radiusB, boundsA);
+                    if (hit == null && radiusA > radiusB && entityB.canCauseInsideBoundsCollision()
+                            && isPointInsideBounds(circleLocB, boundsA)) {
+                        hit = new Vector2f(circleLocB);
+                    }
+                } else if (boundsB != null) {
+                    hit = getClosestPointOnBounds(locA, radiusA, boundsB);
+                    if (hit == null && radiusA < radiusB && canInsideA
+                            && isPointInsideBounds(circleLocA, boundsB)) {
+                        hit = new Vector2f(circleLocA);
+                    }
+                } else {
+                    hit = CollisionGeometry.circleContactPoint(locA.x, locA.y, radiusA, locB.x, locB.y, radiusB);
+                }
+
+                if (hit == null) {
+                    continue;
+                }
+                Profiler.begin("Handling collidable response");
+                handler.handleCollision(entityA, entityB, hit, false, false, dt);
+                Profiler.end();
+            }
+
+            // 碰撞响应可能使外层实体过期、熄盾或变更碰撞分类，命中后刷新局部变量。
+            if (entityA.isExpired() || entityA.isGhost()) {
+                break;
+            }
+            locA = entityA.getLocation();
+            radiusA = entityA.getCollisionRadius();
+            classA = entityA.getCollisionClass();
+            ordA = classA == null ? -1 : classA.ordinal();
+            shieldA = entityA.getShield();
+            shieldOnA = shieldA != null && shieldA.isOn();
+            circleLocA = shieldOnA ? shieldA.getLocation() : locA;
+            circleRadA = shieldOnA ? shieldA.getRadius() : radiusA;
+            boundsA = entityA.getExactBounds();
+        }
+    }
+
+    @Overwrite
+    public static Vector2f getBoundsIntersectionPoint(final Bounds b1, final Bounds b2) {
+        if (b1 == null || b2 == null) {
+            return null;
+        }
+        final BoundsFastAccess fa1 = (BoundsFastAccess) (Object) b1;
+        final BoundsFastAccess fa2 = (BoundsFastAccess) (Object) b2;
+        if (!fa1.ssoptimizer$ensureWorldSegsReady() || !fa2.ssoptimizer$ensureWorldSegsReady()) {
+            return null;
+        }
+        return CollisionGeometry.getBoundsIntersectionPoint(
+                fa1.ssoptimizer$getWorldSegs(), fa1.ssoptimizer$getWorldSegCount(),
+                fa1.ssoptimizer$getWorldMinX(), fa1.ssoptimizer$getWorldMinY(),
+                fa1.ssoptimizer$getWorldMaxX(), fa1.ssoptimizer$getWorldMaxY(),
+                fa2.ssoptimizer$getWorldSegs(), fa2.ssoptimizer$getWorldSegCount(),
+                fa2.ssoptimizer$getWorldMinX(), fa2.ssoptimizer$getWorldMinY(),
+                fa2.ssoptimizer$getWorldMaxX(), fa2.ssoptimizer$getWorldMaxY());
+    }
+
+    @Overwrite
+    public static Vector2f getLineBoundsCollisionPoint(final Vector2f from,
+                                                       final Vector2f to,
+                                                       final Bounds bounds) {
+        if (bounds == null) {
+            return null;
+        }
+        final BoundsFastAccess fa = (BoundsFastAccess) (Object) bounds;
+        if (!fa.ssoptimizer$ensureWorldSegsReady()) {
+            return null;
+        }
+        return CollisionGeometry.getLineBoundsCollisionPoint(
+                from.x, from.y, to.x, to.y,
+                fa.ssoptimizer$getWorldSegs(), fa.ssoptimizer$getWorldSegCount(),
+                fa.ssoptimizer$getWorldMinX(), fa.ssoptimizer$getWorldMinY(),
+                fa.ssoptimizer$getWorldMaxX(), fa.ssoptimizer$getWorldMaxY());
+    }
+
+    @Overwrite
+    private Vector2f getClosestPointOnBounds(final Vector2f point,
+                                             final float maxDist,
+                                             final Bounds bounds) {
+        if (bounds == null) {
+            return null;
+        }
+        final BoundsFastAccess fa = (BoundsFastAccess) (Object) bounds;
+        if (!fa.ssoptimizer$ensureWorldSegsReady()) {
+            return null;
+        }
+        return CollisionGeometry.getClosestPointOnBounds(
+                point.x, point.y, maxDist,
+                fa.ssoptimizer$getWorldSegs(), fa.ssoptimizer$getWorldSegCount(),
+                fa.ssoptimizer$getWorldMinX(), fa.ssoptimizer$getWorldMinY(),
+                fa.ssoptimizer$getWorldMaxX(), fa.ssoptimizer$getWorldMaxY());
+    }
+
+    @Overwrite
+    private Vector2f getShieldBoundsCollisionPoint(final CollisionEntity entity,
+                                                   final Shield shield,
+                                                   final Bounds bounds) {
+        if (bounds == null) {
+            return null;
+        }
+        final BoundsFastAccess fa = (BoundsFastAccess) (Object) bounds;
+        if (!fa.ssoptimizer$ensureWorldSegsReady()) {
+            return null;
+        }
+        final float radius = shield.getRadius();
+        if (!(radius > 0.0f)) {
+            return null;
+        }
+        final Vector2f loc = shield.getLocation();
+        final float px = loc.x;
+        final float py = loc.y;
+        if (px + radius < fa.ssoptimizer$getWorldMinX() || px - radius > fa.ssoptimizer$getWorldMaxX()
+                || py + radius < fa.ssoptimizer$getWorldMinY() || py - radius > fa.ssoptimizer$getWorldMaxY()) {
+            return null;
+        }
+
+        final float[] segs = fa.ssoptimizer$getWorldSegs();
+        final int end = fa.ssoptimizer$getWorldSegCount() << 2;
+        final Vector2f probe = this.ssoptimizer$hitProbe;
+        boolean found = false;
+        float bestDistSq = radius * radius;
+        float bestX = 0.0f;
+        float bestY = 0.0f;
+
+        for (int i = 0; i < end; i += 4) {
+            final float x1 = segs[i];
+            final float x2 = segs[i + 2];
+            if (x1 < x2) {
+                if (px + radius < x1 || px - radius > x2) {
+                    continue;
+                }
+            } else {
+                if (px + radius < x2 || px - radius > x1) {
+                    continue;
+                }
+            }
+            final float y1 = segs[i + 1];
+            final float y2 = segs[i + 3];
+            if (y1 < y2) {
+                if (py + radius < y1 || py - radius > y2) {
+                    continue;
+                }
+            } else {
+                if (py + radius < y2 || py - radius > y1) {
+                    continue;
+                }
+            }
+
+            final float dx = x2 - x1;
+            final float dy = y2 - y1;
+            final float lenSq = dx * dx + dy * dy;
+            if (lenSq == 0.0f) {
+                continue;
+            }
+            float u = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+            if (u < 0.0f) {
+                u = 0.0f;
+            } else if (u > 1.0f) {
+                u = 1.0f;
+            }
+            final float cx = x1 + u * dx;
+            final float cy = y1 + u * dy;
+            final float ddx = cx - px;
+            final float ddy = cy - py;
+            final float distSq = ddx * ddx + ddy * ddy;
+            if (distSq < bestDistSq) {
+                probe.set(cx, cy);
+                if (shield.isWithinArc(probe)) {
+                    bestDistSq = distSq;
+                    bestX = cx;
+                    bestY = cy;
+                    found = true;
+                }
+            }
+        }
+        return found ? new Vector2f(bestX, bestY) : null;
+    }
+
+    @Overwrite
+    public static boolean isPointInsideBounds(final Vector2f point, final Bounds bounds) {
+        if (bounds == null) {
+            return false;
+        }
+        final BoundsFastAccess fa = (BoundsFastAccess) (Object) bounds;
+        if (!fa.ssoptimizer$ensureWorldSegsReady()) {
+            return false;
+        }
+        return CollisionGeometry.isPointInsideBounds(
+                point.x, point.y,
+                fa.ssoptimizer$getWorldSegs(), fa.ssoptimizer$getWorldSegCount(),
+                fa.ssoptimizer$getWorldMinX(), fa.ssoptimizer$getWorldMinY(),
+                fa.ssoptimizer$getWorldMaxX(), fa.ssoptimizer$getWorldMaxY());
+    }
+}

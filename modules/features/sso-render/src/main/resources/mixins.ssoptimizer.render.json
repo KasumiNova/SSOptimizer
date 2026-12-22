@@ -4,6 +4,7 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.RenderMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "render.accessor.BatchQuadAccessor",
     "render.accessor.ContrailGroupAccessor",
     "render.accessor.ContrailSegmentAccessor",
     "render.accessor.EngineGlowSlotAccessor",
@@ -41,7 +42,15 @@
     "render.TexturedStripRendererMixin",
     "warroom.TaskIconManagerMixin",
     "render.CombatStateTraversalMixin",
-    "render.CombatStateTraversalDirectMixin"
+    "render.CombatStateTraversalDirectMixin",
+    "render.BatchQuadMixin",
+    "render.DamageRegionMixin",
+    "render.ShipDamageDecalMixin",
+    "render.DamageDecalMixin",
+    "render.WeaponDamageEffectMixin",
+    "render.DecalRendererCommonMixin",
+    "render.DecalRendererMixin",
+    "render.DecalRendererDirectMixin"
   ],
   "client": [],
   "injectors": {

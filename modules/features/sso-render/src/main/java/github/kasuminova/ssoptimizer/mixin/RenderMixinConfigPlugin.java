@@ -7,11 +7,13 @@ import java.util.Set;
 public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
     private static final Set<String> BRIDGE_ONLY_MIXINS = Set.of(
             "render.SpriteMixin",
-            "render.CombatStateTraversalMixin"
+            "render.CombatStateTraversalMixin",
+            "render.DecalRendererMixin"
     );
 
     private static final Set<String> DIRECT_ONLY_MIXINS = Set.of(
-            "render.CombatStateTraversalDirectMixin"
+            "render.CombatStateTraversalDirectMixin",
+            "render.DecalRendererDirectMixin"
     );
 
     public RenderMixinConfigPlugin() {

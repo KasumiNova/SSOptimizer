@@ -47,6 +47,10 @@ public final class VertexArrayBatch implements VertexSink {
     static final int OP_UNIFORM_2F    = 15; // a=location, b/c=v0/v1 的 float 位模式
     static final int OP_UNIFORM_3F    = 16; // a=location, b/c/d=v0/v1/v2 的 float 位模式
     static final int OP_UNIFORM_4F    = 17; // a=location, b/c/d/e=v0/v1/v2/v3 的 float 位模式
+    public static final int OP_STENCIL_FUNC = 18; // a=func, b=ref, c=mask
+    public static final int OP_STENCIL_OP   = 19; // a=fail, b=zfail, c=zpass
+    public static final int OP_COLOR_MASK   = 20; // a=maskBits
+    public static final int OP_ALPHA_FUNC   = 21; // a=func, b=ref 的 float 位模式
     static final int OP_NOOP         = -1;
 
     private static final int SEG_STRIDE = 4; // mode, first, count, flags
@@ -95,6 +99,27 @@ public final class VertexArrayBatch implements VertexSink {
     private int     lastBind;
     private int     lastBindOp;
     private int     lastBindDrawStamp;
+    private boolean stencilFuncKnown;
+    private int     lastStencilFunc;
+    private int     lastStencilRef;
+    private int     lastStencilMask;
+    private int     lastStencilFuncOp;
+    private int     lastStencilFuncDrawStamp;
+    private boolean stencilOpKnown;
+    private int     lastStencilOpFail;
+    private int     lastStencilOpZfail;
+    private int     lastStencilOpZpass;
+    private int     lastStencilOpOp;
+    private int     lastStencilOpDrawStamp;
+    private boolean colorMaskKnown;
+    private int     lastColorMaskBits;
+    private int     lastColorMaskOp;
+    private int     lastColorMaskDrawStamp;
+    private boolean alphaFuncKnown;
+    private int     lastAlphaFunc;
+    private int     lastAlphaRefBits;
+    private int     lastAlphaFuncOp;
+    private int     lastAlphaFuncDrawStamp;
 
     private float curS;
     private float curT;
@@ -165,6 +190,10 @@ public final class VertexArrayBatch implements VertexSink {
         capEntryCount = 0;
         blendKnown = false;
         bindKnown = false;
+        stencilFuncKnown = false;
+        stencilOpKnown = false;
+        colorMaskKnown = false;
+        alphaFuncKnown = false;
     }
 
     /** 回放结束：排出残余图元段（由 {@link VertexStream#replay} 回调）。 */
@@ -442,6 +471,200 @@ public final class VertexArrayBatch implements VertexSink {
     }
 
     @Override
+    public void stencilFunc(final int func, final int ref, final int mask) {
+        flushSegmentsToOps();
+        if (stencilFuncKnown) {
+            if (lastStencilFunc == func && lastStencilRef == ref && lastStencilMask == mask) {
+                return;
+            }
+            if (lastStencilFuncDrawStamp == drawStamp) {
+                final int base = lastStencilFuncOp * OP_STRIDE;
+                ops[base + 1] = func;
+                ops[base + 2] = ref;
+                ops[base + 3] = mask;
+                lastStencilFunc = func;
+                lastStencilRef = ref;
+                lastStencilMask = mask;
+                return;
+            }
+        }
+        addOp(OP_STENCIL_FUNC, func, ref, mask, 0, 0);
+        stencilFuncKnown = true;
+        lastStencilFunc = func;
+        lastStencilRef = ref;
+        lastStencilMask = mask;
+        lastStencilFuncOp = opCount - 1;
+        lastStencilFuncDrawStamp = drawStamp;
+    }
+
+    @Override
+    public void stencilOp(final int fail, final int zfail, final int zpass) {
+        flushSegmentsToOps();
+        if (stencilOpKnown) {
+            if (lastStencilOpFail == fail && lastStencilOpZfail == zfail && lastStencilOpZpass == zpass) {
+                return;
+            }
+            if (lastStencilOpDrawStamp == drawStamp) {
+                final int base = lastStencilOpOp * OP_STRIDE;
+                ops[base + 1] = fail;
+                ops[base + 2] = zfail;
+                ops[base + 3] = zpass;
+                lastStencilOpFail = fail;
+                lastStencilOpZfail = zfail;
+                lastStencilOpZpass = zpass;
+                return;
+            }
+        }
+        addOp(OP_STENCIL_OP, fail, zfail, zpass, 0, 0);
+        stencilOpKnown = true;
+        lastStencilOpFail = fail;
+        lastStencilOpZfail = zfail;
+        lastStencilOpZpass = zpass;
+        lastStencilOpOp = opCount - 1;
+        lastStencilOpDrawStamp = drawStamp;
+    }
+
+    @Override
+    public void colorMask(final int maskBits) {
+        flushSegmentsToOps();
+        final int bits = maskBits & 0xF;
+        if (colorMaskKnown) {
+            if (lastColorMaskBits == bits) {
+                return;
+            }
+            if (lastColorMaskDrawStamp == drawStamp) {
+                ops[lastColorMaskOp * OP_STRIDE + 1] = bits;
+                lastColorMaskBits = bits;
+                return;
+            }
+        }
+        addOp(OP_COLOR_MASK, bits, 0, 0, 0, 0);
+        colorMaskKnown = true;
+        lastColorMaskBits = bits;
+        lastColorMaskOp = opCount - 1;
+        lastColorMaskDrawStamp = drawStamp;
+    }
+
+    @Override
+    public void alphaFunc(final int func, final float ref) {
+        flushSegmentsToOps();
+        final int refBits = Float.floatToRawIntBits(ref);
+        if (alphaFuncKnown) {
+            if (lastAlphaFunc == func && lastAlphaRefBits == refBits) {
+                return;
+            }
+            if (lastAlphaFuncDrawStamp == drawStamp) {
+                final int base = lastAlphaFuncOp * OP_STRIDE;
+                ops[base + 1] = func;
+                ops[base + 2] = refBits;
+                lastAlphaFunc = func;
+                lastAlphaRefBits = refBits;
+                return;
+            }
+        }
+        addOp(OP_ALPHA_FUNC, func, refBits, 0, 0, 0);
+        alphaFuncKnown = true;
+        lastAlphaFunc = func;
+        lastAlphaRefBits = refBits;
+        lastAlphaFuncOp = opCount - 1;
+        lastAlphaFuncDrawStamp = drawStamp;
+    }
+
+    @Override
+    public void appendTextQuads(
+            final float[] coords8PerQuad, final int quadOffset, final int quadCount,
+            final float offsetX, final float offsetY, final float scale,
+            final int r, final int g, final int b, final int a) {
+        if (quadCount <= 0) {
+            return;
+        }
+        activateAttribute(FLAG_TEX);
+        activateAttribute(FLAG_COLOR);
+        final byte rb = (byte) r;
+        final byte gb = (byte) g;
+        final byte bb = (byte) b;
+        final byte ab = (byte) a;
+        curR = rb;
+        curG = gb;
+        curB = bb;
+        curA = ab;
+        ensureVertexCapacity(vertexCount + quadCount * 4);
+        final FloatBuffer pb = posBuf;
+        final FloatBuffer tb = texBuf;
+        final ByteBuffer cb = colorBuf;
+        final boolean writeNorm = (definedFlags & FLAG_NORM) != 0;
+        final FloatBuffer nb = writeNorm ? normBuf : null;
+        final float nx = curNx;
+        final float ny = curNy;
+        final float nz = curNz;
+        int vi = vertexCount;
+        int idx = quadOffset * 8;
+        float lastS = curS;
+        float lastT = curT;
+        for (int q = 0; q < quadCount; q++) {
+            final float xL = offsetX + coords8PerQuad[idx] * scale;
+            final float yT = offsetY + coords8PerQuad[idx + 1] * scale;
+            final float xR = offsetX + coords8PerQuad[idx + 2] * scale;
+            final float yB = offsetY + coords8PerQuad[idx + 3] * scale;
+            final float u0 = coords8PerQuad[idx + 4];
+            final float v0 = coords8PerQuad[idx + 5];
+            final float u1 = coords8PerQuad[idx + 6];
+            final float v1 = coords8PerQuad[idx + 7];
+
+            final int p0 = vi * 3;
+            pb.put(p0, xL);
+            pb.put(p0 + 1, yT);
+            pb.put(p0 + 2, 0.0f);
+            pb.put(p0 + 3, xL);
+            pb.put(p0 + 4, yB);
+            pb.put(p0 + 5, 0.0f);
+            pb.put(p0 + 6, xR);
+            pb.put(p0 + 7, yB);
+            pb.put(p0 + 8, 0.0f);
+            pb.put(p0 + 9, xR);
+            pb.put(p0 + 10, yT);
+            pb.put(p0 + 11, 0.0f);
+
+            final int t0 = vi * 2;
+            tb.put(t0, u0);
+            tb.put(t0 + 1, v1);
+            tb.put(t0 + 2, u0);
+            tb.put(t0 + 3, v0);
+            tb.put(t0 + 4, u1);
+            tb.put(t0 + 5, v0);
+            tb.put(t0 + 6, u1);
+            tb.put(t0 + 7, v1);
+
+            int c0 = vi * 4;
+            for (int k = 0; k < 4; k++) {
+                cb.put(c0, rb);
+                cb.put(c0 + 1, gb);
+                cb.put(c0 + 2, bb);
+                cb.put(c0 + 3, ab);
+                c0 += 4;
+            }
+
+            if (writeNorm) {
+                int n0 = p0;
+                for (int k = 0; k < 4; k++) {
+                    nb.put(n0, nx);
+                    nb.put(n0 + 1, ny);
+                    nb.put(n0 + 2, nz);
+                    n0 += 3;
+                }
+            }
+
+            vi += 4;
+            idx += 8;
+            lastS = u1;
+            lastT = v1;
+        }
+        curS = lastS;
+        curT = lastT;
+        vertexCount = vi;
+    }
+
+    @Override
     public void sprite(
             final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
             final float x, final float y, final float width, final float height,
@@ -533,18 +756,23 @@ public final class VertexArrayBatch implements VertexSink {
     private void appendVertex(final float x, final float y, final float z) {
         ensureVertexCapacity(vertexCount + 1);
         final int vi = vertexCount;
-        posBuf.put(vi * 3, x);
-        posBuf.put(vi * 3 + 1, y);
-        posBuf.put(vi * 3 + 2, z);
-        texBuf.put(vi * 2, curS);
-        texBuf.put(vi * 2 + 1, curT);
-        colorBuf.put(vi * 4, curR);
-        colorBuf.put(vi * 4 + 1, curG);
-        colorBuf.put(vi * 4 + 2, curB);
-        colorBuf.put(vi * 4 + 3, curA);
-        normBuf.put(vi * 3, curNx);
-        normBuf.put(vi * 3 + 1, curNy);
-        normBuf.put(vi * 3 + 2, curNz);
+        final int p3 = vi * 3;
+        posBuf.put(p3, x);
+        posBuf.put(p3 + 1, y);
+        posBuf.put(p3 + 2, z);
+        final int p2 = vi * 2;
+        texBuf.put(p2, curS);
+        texBuf.put(p2 + 1, curT);
+        final int p4 = vi * 4;
+        colorBuf.put(p4, curR);
+        colorBuf.put(p4 + 1, curG);
+        colorBuf.put(p4 + 2, curB);
+        colorBuf.put(p4 + 3, curA);
+        if ((definedFlags & FLAG_NORM) != 0) {
+            normBuf.put(p3, curNx);
+            normBuf.put(p3 + 1, curNy);
+            normBuf.put(p3 + 2, curNz);
+        }
         vertexCount = vi + 1;
     }
 
@@ -942,6 +1170,30 @@ public final class VertexArrayBatch implements VertexSink {
                                 Float.intBitsToFloat(ops[base + 4]),
                                 Float.intBitsToFloat(ops[base + 5]));
                     }
+                    case OP_STENCIL_FUNC -> {
+                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        GL11.glStencilFunc(ops[base + 1], ops[base + 2], ops[base + 3]);
+                    }
+                    case OP_STENCIL_OP -> {
+                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        GL11.glStencilOp(ops[base + 1], ops[base + 2], ops[base + 3]);
+                    }
+                    case OP_COLOR_MASK -> {
+                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        final int bits = ops[base + 1];
+                        GL11.glColorMask(
+                                (bits & 1) != 0,
+                                (bits & 2) != 0,
+                                (bits & 4) != 0,
+                                (bits & 8) != 0);
+                    }
+                    case OP_ALPHA_FUNC -> {
+                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        final int func = ops[base + 1];
+                        final float ref = Float.intBitsToFloat(ops[base + 2]);
+                        GL11.glAlphaFunc(func, ref);
+                        execState.onAlphaFunc(func, ref);
+                    }
                     case OP_NOOP -> {
                     }
                     default -> throw new IllegalStateException("[SSOptimizer] 顶点数组批次损坏：未知操作种类 " + ops[base]);
@@ -1058,6 +1310,10 @@ public final class VertexArrayBatch implements VertexSink {
         capEntryCount = 0;
         blendKnown = false;
         bindKnown = false;
+        stencilFuncKnown = false;
+        stencilOpKnown = false;
+        colorMaskKnown = false;
+        alphaFuncKnown = false;
         definedFlags = 0;
     }
 

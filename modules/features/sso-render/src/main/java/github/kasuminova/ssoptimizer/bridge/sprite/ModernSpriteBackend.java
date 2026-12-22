@@ -134,6 +134,7 @@ public final class ModernSpriteBackend {
     private int maxTextureSlots = 1;
 
     private int spriteProgram;
+    private int alphaTestSpriteProgram;
     private int spriteVao;
     private int instanceVbo;
     private ByteBuffer instanceMapped;
@@ -154,6 +155,7 @@ public final class ModernSpriteBackend {
     private byte lastA;
 
     private SessionMode sessionMode = SessionMode.NONE;
+    private int sessionProgram;
     private int savedPrevVao;
     private int savedPrevArrayBuffer;
     private int savedPrevVao0ElementBuffer;
@@ -283,7 +285,10 @@ public final class ModernSpriteBackend {
                       final float u, final float v, final float texWidth, final float texHeight) {
         ensureInitialized();
 
-        final SpriteBatchPlanner.Mode requestedMode = (instancedAvailable && state.canUseInstancedShader())
+        final boolean canUseInstanced = instancedAvailable
+                && state.canUseInstancedShader()
+                && (!state.isAlphaTestEnabled() || alphaTestSpriteProgram != 0);
+        final SpriteBatchPlanner.Mode requestedMode = canUseInstanced
                 ? SpriteBatchPlanner.Mode.INSTANCED
                 : SpriteBatchPlanner.Mode.VBO;
         if (requestedMode == SpriteBatchPlanner.Mode.INSTANCED
@@ -524,6 +529,7 @@ public final class ModernSpriteBackend {
                 GL11.glColor4ub(lastR, lastG, lastB, lastA);
             }
         } finally {
+            sessionProgram = 0;
             sessionTouchedArrayBuffer = false;
             sessionBlendKnown = false;
             sessionTex0Known = false;
@@ -533,8 +539,12 @@ public final class ModernSpriteBackend {
         }
     }
 
-    private void beginInstancedSession(final RenderExecutionState state) {
+    private void beginInstancedSession(final RenderExecutionState state, final int targetProgram) {
         if (sessionMode == SessionMode.INSTANCED) {
+            if (sessionProgram != targetProgram) {
+                GL20.glUseProgram(targetProgram);
+                sessionProgram = targetProgram;
+            }
             return;
         }
         if (sessionMode != SessionMode.NONE) {
@@ -552,7 +562,8 @@ public final class ModernSpriteBackend {
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
         bindVertexArray(spriteVao);
-        GL20.glUseProgram(spriteProgram);
+        GL20.glUseProgram(targetProgram);
+        sessionProgram = targetProgram;
         sessionMode = SessionMode.INSTANCED;
     }
 
@@ -612,7 +623,8 @@ public final class ModernSpriteBackend {
                     + ", instances=" + count + "）");
         }
 
-        beginInstancedSession(state);
+        final int targetProgram = state.isAlphaTestEnabled() ? alphaTestSpriteProgram : spriteProgram;
+        beginInstancedSession(state, targetProgram);
 
         final int blendSrc = planner.activeBlendSrc();
         final int blendDest = planner.activeBlendDest();
@@ -863,6 +875,7 @@ public final class ModernSpriteBackend {
 
     private void resetHandles() {
         spriteProgram = 0;
+        alphaTestSpriteProgram = 0;
         spriteVao = 0;
         instanceVbo = 0;
         instanceMapped = null;
@@ -879,6 +892,7 @@ public final class ModernSpriteBackend {
         planner.resetBatch();
         batchCount = 0;
         sessionMode = SessionMode.NONE;
+        sessionProgram = 0;
         sessionTouchedArrayBuffer = false;
         sessionBlendKnown = false;
         sessionTex0Known = false;
@@ -1004,12 +1018,16 @@ public final class ModernSpriteBackend {
 
     private void initInstancedResources(final boolean persistentSupported,
                                         final int prevVao, final int prevArrayBuffer) {
-        final int program = compileSpriteShader(maxTextureSlots);
+        final int program = compileSpriteShader(maxTextureSlots, false);
         if (program == 0) {
             LOGGER.error("[SSOptimizer] Sprite Instanced Shader 初始化失败，自动回退通用 VBO 后端");
             return;
         }
         spriteProgram = program;
+        alphaTestSpriteProgram = compileSpriteShader(maxTextureSlots, true);
+        if (alphaTestSpriteProgram == 0) {
+            LOGGER.warn("[SSOptimizer] Sprite AlphaTest Instanced Shader 初始化失败，AlphaTest 路径将回退 VBO 后端");
+        }
         spriteVao = genVertexArray();
         instanceVbo = genBuffer();
 
@@ -1067,8 +1085,8 @@ public final class ModernSpriteBackend {
         return mapped.order(ByteOrder.nativeOrder());
     }
 
-    private int compileSpriteShader(final int slotCount) {
-        final String fragmentSource = buildFragmentShaderSource(slotCount);
+    private int compileSpriteShader(final int slotCount, final boolean discardZeroAlpha) {
+        final String fragmentSource = buildFragmentShaderSource(slotCount, discardZeroAlpha);
         final int vs = compileShaderStage(GL20.GL_VERTEX_SHADER, VERTEX_SHADER_SOURCE);
         if (vs == 0) {
             return 0;
@@ -1119,6 +1137,10 @@ public final class ModernSpriteBackend {
     }
 
     public static String buildFragmentShaderSource(final int slotCount) {
+        return buildFragmentShaderSource(slotCount, false);
+    }
+
+    public static String buildFragmentShaderSource(final int slotCount, final boolean discardZeroAlpha) {
         final StringBuilder sb = new StringBuilder(512);
         sb.append("#version 330 compatibility\n");
         sb.append("uniform sampler2D uTextures[").append(slotCount).append("];\n");
@@ -1134,7 +1156,13 @@ public final class ModernSpriteBackend {
         }
         sb.append("        default: texel = texture(uTextures[0], vUv); break;\n");
         sb.append("    }\n");
-        sb.append("    fragColor = texel * vColor;\n");
+        if (discardZeroAlpha) {
+            sb.append("    vec4 outColor = texel * vColor;\n");
+            sb.append("    if (outColor.a == 0.0) discard;\n");
+            sb.append("    fragColor = outColor;\n");
+        } else {
+            sb.append("    fragColor = texel * vColor;\n");
+        }
         sb.append("}\n");
         return sb.toString();
     }
@@ -1310,7 +1338,8 @@ public final class ModernSpriteBackend {
         if (!state.isTextureMatrixIdentity()) {
             statVboReasonTexMat++;
         }
-        if (state.isAlphaTestEnabled()) {
+        if (state.isAlphaTestBlockingInstanced()
+                || (state.isAlphaTestEnabled() && alphaTestSpriteProgram == 0)) {
             statVboReasonAlpha++;
         }
         if (state.isFogEnabled()) {

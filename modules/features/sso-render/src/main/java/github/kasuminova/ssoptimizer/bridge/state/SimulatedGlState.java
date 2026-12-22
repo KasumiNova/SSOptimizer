@@ -7,9 +7,11 @@ import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 
+import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
 
 /** 主录制线程本地簿记 GL 状态；aux 提交后必须通过屏障再同步，实例非线程安全。 */
 public final class SimulatedGlState {
@@ -91,6 +93,37 @@ public final class SimulatedGlState {
     private final int[]     clientArrayBufSnaps  = new int[MAX_ATTRIB_STACK];
     private final boolean[] clientArraySnapValid = new boolean[MAX_ATTRIB_STACK];
     private int     clientDepth;
+
+    private static final int LIST_SIDE_ACTIVE_TEXTURE  = 1 << 0;
+    private static final int LIST_SIDE_TEX2D_BINDING   = 1 << 1;
+    private static final int LIST_SIDE_DRAW_BUFFER     = 1 << 2;
+    private static final int LIST_SIDE_VIEWPORT        = 1 << 3;
+    private static final int LIST_SIDE_MATRIX_MODE     = 1 << 4;
+    private static final int LIST_SIDE_MATRICES        = 1 << 5;
+    private static final int LIST_SIDE_CAPS            = 1 << 6;
+    private static final int LIST_SIDE_BLEND_EQ        = 1 << 7;
+    private static final int LIST_SIDE_ALPHA_FUNC      = 1 << 8;
+    private static final int LIST_SIDE_TEX_PARAMS      = 1 << 9;
+    private static final int LIST_SIDE_ATTRIB_UNPAIRED = 1 << 10;
+    /** 未知显示列表按保守范围使可变状态失效，不清除既有纹理对象尺寸缓存（除非列表内显式编译了 glTexImage2D）。 */
+    private static final int LIST_SIDE_ALL             = LIST_SIDE_ACTIVE_TEXTURE
+            | LIST_SIDE_TEX2D_BINDING
+            | LIST_SIDE_DRAW_BUFFER
+            | LIST_SIDE_VIEWPORT
+            | LIST_SIDE_MATRIX_MODE
+            | LIST_SIDE_MATRICES
+            | LIST_SIDE_CAPS
+            | LIST_SIDE_BLEND_EQ
+            | LIST_SIDE_ALPHA_FUNC;
+
+    private final java.util.Map<Integer, Integer> displayListSideEffects = new java.util.HashMap<>();
+    private int listBase;
+    private int compilingListId;
+    private int compilingListMode;
+    private int compilingListSideEffects;
+    private int compilingListTentativeSideEffects;
+    private final int[] compilingListAttribMasks = new int[MAX_ATTRIB_STACK];
+    private int compilingListAttribDepth;
 
     public SimulatedGlState() {
         for (int mode = 0; mode < MODE_COUNT; mode++) {
@@ -179,11 +212,23 @@ public final class SimulatedGlState {
     }
 
     public void onActiveTexture(final int texture) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_ACTIVE_TEXTURE, GL11.GL_TEXTURE_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         activeTexture = texture;
         activeTextureValid = true;
     }
 
     public void onDrawBuffer(final int mode) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         drawBuffer = mode;
         drawBufferValid = true;
     }
@@ -193,11 +238,23 @@ public final class SimulatedGlState {
      * 记录 buffers 首元素（与模组保存/恢复惯用法逐指令一致）。
      */
     public void onDrawBuffers(final int firstBuffer) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         drawBuffer = firstBuffer;
         drawBufferValid = true;
     }
 
     public void onViewport(final int x, final int y, final int width, final int height) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_VIEWPORT, GL11.GL_VIEWPORT_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         viewport[0] = x;
         viewport[1] = y;
         viewport[2] = width;
@@ -206,6 +263,14 @@ public final class SimulatedGlState {
     }
 
     public void onBindTexture(final int target, final int texture) {
+        if (compilingListId != 0) {
+            if (target == GL11.GL_TEXTURE_2D) {
+                recordListSideEffect(LIST_SIDE_TEX2D_BINDING, GL11.GL_TEXTURE_BIT);
+            }
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         // glIsTexture 簿记：名字被 bind 即创建纹理对象（GL1.x 语义），与 target 无关；
         // 名字 0 是「无纹理」占位而非纹理对象，不入册
         if (texture != 0) {
@@ -241,6 +306,14 @@ public final class SimulatedGlState {
      */
     public void onTexImage2D(final int target, final int level, final int internalformat,
                       final int width, final int height) {
+        if (compilingListId != 0) {
+            if (target == GL11.GL_TEXTURE_2D && level == 0) {
+                recordListSideEffect(LIST_SIDE_TEX_PARAMS, 0);
+            }
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         if (target != GL11.GL_TEXTURE_2D || level != 0 || !activeTextureValid) {
             return;
         }
@@ -329,6 +402,12 @@ public final class SimulatedGlState {
     }
 
     public void onMatrixMode(final int mode) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_MATRIX_MODE, GL11.GL_TRANSFORM_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         matrixMode = mode;
         matrixModeValid = true;
     }
@@ -336,6 +415,14 @@ public final class SimulatedGlState {
     /** glEnable/流内 streamEnable 簿记；未跟踪的能力忽略（getter 回退阻塞通道）。 */
     public void onEnable(final int cap) {
         final int slot = capSlot(cap);
+        if (compilingListId != 0) {
+            if (slot >= 0) {
+                recordListSideEffect(LIST_SIDE_CAPS, CAP_PUSH_MASKS[slot]);
+            }
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         if (slot >= 0) {
             capEnabled[slot] = true;
             capValid[slot] = true;
@@ -345,6 +432,14 @@ public final class SimulatedGlState {
     /** glDisable/流内 streamDisable 簿记，语义同 {@link #onEnable(int)}。 */
     public void onDisable(final int cap) {
         final int slot = capSlot(cap);
+        if (compilingListId != 0) {
+            if (slot >= 0) {
+                recordListSideEffect(LIST_SIDE_CAPS, CAP_PUSH_MASKS[slot]);
+            }
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         if (slot >= 0) {
             capEnabled[slot] = false;
             capValid[slot] = true;
@@ -352,11 +447,23 @@ public final class SimulatedGlState {
     }
 
     public void onBlendEquation(final int mode) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_BLEND_EQ, GL11.GL_COLOR_BUFFER_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         blendEquation = mode;
         blendEquationValid = true;
     }
 
     public void onAlphaFunc(final int func, final float ref) {
+        if (compilingListId != 0) {
+            recordListSideEffect(LIST_SIDE_ALPHA_FUNC, GL11.GL_COLOR_BUFFER_BIT);
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         alphaFunc = func;
         alphaRef = ref;
         alphaFuncValid = true;
@@ -375,6 +482,9 @@ public final class SimulatedGlState {
 
 
     public void onLoadIdentity() {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -385,6 +495,9 @@ public final class SimulatedGlState {
     }
 
     public void onLoadMatrix(final FloatBuffer matrix) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -403,6 +516,9 @@ public final class SimulatedGlState {
     }
 
     public void onMultMatrix(final FloatBuffer matrix) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -421,6 +537,9 @@ public final class SimulatedGlState {
     }
 
     public void onLoadMatrix(final DoubleBuffer matrix) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -439,6 +558,9 @@ public final class SimulatedGlState {
     }
 
     public void onMultMatrix(final DoubleBuffer matrix) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -457,6 +579,9 @@ public final class SimulatedGlState {
     }
 
     public void onTranslate(final double x, final double y, final double z) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -474,6 +599,9 @@ public final class SimulatedGlState {
     }
 
     public void onScale(final double x, final double y, final double z) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -489,6 +617,9 @@ public final class SimulatedGlState {
     }
 
     public void onRotate(final double angleDegrees, final double x, final double y, final double z) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -523,6 +654,9 @@ public final class SimulatedGlState {
 
     public void onOrtho(final double left, final double right, final double bottom, final double top,
                  final double zNear, final double zFar) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -542,6 +676,9 @@ public final class SimulatedGlState {
 
     public void onFrustum(final double left, final double right, final double bottom, final double top,
                           final double zNear, final double zFar) {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -562,25 +699,180 @@ public final class SimulatedGlState {
         multiplyInPlace(stack, topOffset(mode), frustum);
     }
 
-    /** 显示列表内部可能修改任意矩阵、视口、纹理绑定或服务端状态，调用后使可变跟踪项失效以回退权威回读。 */
+    public void onNewList(final int list, final int mode) {
+        if (list == 0) {
+            return;
+        }
+        compilingListId = list;
+        compilingListMode = mode;
+        compilingListSideEffects = 0;
+        compilingListTentativeSideEffects = 0;
+        compilingListAttribDepth = 0;
+    }
+
+    public void onEndList() {
+        if (compilingListId == 0) {
+            return;
+        }
+        int effects = compilingListSideEffects;
+        if (compilingListAttribDepth != 0) {
+            effects |= compilingListTentativeSideEffects | LIST_SIDE_ATTRIB_UNPAIRED;
+        }
+        displayListSideEffects.put(compilingListId, effects);
+        compilingListId = 0;
+        compilingListMode = 0;
+        compilingListSideEffects = 0;
+        compilingListTentativeSideEffects = 0;
+        compilingListAttribDepth = 0;
+    }
+
+    public void onDeleteLists(final int list, final int range) {
+        if (range <= 0 || displayListSideEffects.isEmpty()) {
+            return;
+        }
+        if (range <= displayListSideEffects.size()) {
+            for (int i = 0; i < range; i++) {
+                displayListSideEffects.remove(list + i);
+            }
+        } else {
+            final long endExclusive = (long) list + range;
+            displayListSideEffects.keySet().removeIf(id -> id >= list && id < endExclusive);
+        }
+    }
+
+    public void onListBase(final int base) {
+        if (compilingListId != 0 && compilingListMode == GL11.GL_COMPILE) {
+            return;
+        }
+        listBase = base;
+    }
+
+    /** 未知显示列表的保守全失效入口。 */
     public void onCallList() {
-        activeTextureValid = false;
-        texture2dBindingValidMask = 0;
-        drawBufferValid = false;
-        viewportValid = false;
-        matrixModeValid = false;
-        for (int mode = 0; mode < MODE_COUNT; mode++) {
-            matrixValidMask[mode] = 0L;
+        if (compilingListId != 0) {
+            compilingListSideEffects |= LIST_SIDE_ALL;
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
         }
-        for (int slot = 0; slot < CAP_COUNT; slot++) {
-            capValid[slot] = false;
+        invalidateByListSideEffects(LIST_SIDE_ALL);
+    }
+
+    /** 按编译期记录的副作用掩码精确失效；未记录的列表保守执行全失效。 */
+    public void onCallList(final int list) {
+        if (list == 0) {
+            return;
         }
-        blendEquationValid = false;
-        alphaFuncValid = false;
-        alphaRefValid = false;
+        final Integer recorded = displayListSideEffects.get(list);
+        final int effects = recorded != null ? recorded : LIST_SIDE_ALL;
+        if (compilingListId != 0) {
+            compilingListSideEffects |= effects;
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
+        invalidateByListSideEffects(effects);
+    }
+
+    public void onCallLists(final ByteBuffer lists) {
+        if (lists == null) {
+            return;
+        }
+        for (int i = lists.position(); i < lists.limit(); i++) {
+            onCallList(listBase + (lists.get(i) & 0xFF));
+        }
+    }
+
+    public void onCallLists(final ShortBuffer lists) {
+        if (lists == null) {
+            return;
+        }
+        for (int i = lists.position(); i < lists.limit(); i++) {
+            onCallList(listBase + (lists.get(i) & 0xFFFF));
+        }
+    }
+
+    public void onCallLists(final IntBuffer lists) {
+        if (lists == null) {
+            return;
+        }
+        for (int i = lists.position(); i < lists.limit(); i++) {
+            onCallList(listBase + lists.get(i));
+        }
+    }
+
+    private boolean recordMatrixMutationAndCheckCompileOnly() {
+        if (compilingListId == 0) {
+            return false;
+        }
+        compilingListSideEffects |= LIST_SIDE_MATRICES;
+        return compilingListMode == GL11.GL_COMPILE;
+    }
+
+    private void recordListSideEffect(final int sideEffectBit, final int coveringAttribMask) {
+        if (coveringAttribMask != 0 && isCoveredByListAttrib(coveringAttribMask)) {
+            compilingListTentativeSideEffects |= sideEffectBit;
+        } else {
+            compilingListSideEffects |= sideEffectBit;
+        }
+    }
+
+    private boolean isCoveredByListAttrib(final int coveringAttribMask) {
+        final int limit = Math.min(compilingListAttribDepth, MAX_ATTRIB_STACK);
+        for (int i = 0; i < limit; i++) {
+            if ((compilingListAttribMasks[i] & coveringAttribMask) != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void invalidateByListSideEffects(final int effects) {
+        if (effects == 0) {
+            return;
+        }
+        final int mask = (effects & LIST_SIDE_ATTRIB_UNPAIRED) != 0 ? LIST_SIDE_ALL : effects;
+        if ((mask & LIST_SIDE_ACTIVE_TEXTURE) != 0) {
+            activeTextureValid = false;
+        }
+        if ((mask & LIST_SIDE_TEX2D_BINDING) != 0) {
+            texture2dBindingValidMask = 0;
+        }
+        if ((mask & LIST_SIDE_DRAW_BUFFER) != 0) {
+            drawBufferValid = false;
+        }
+        if ((mask & LIST_SIDE_VIEWPORT) != 0) {
+            viewportValid = false;
+        }
+        if ((mask & LIST_SIDE_MATRIX_MODE) != 0) {
+            matrixModeValid = false;
+        }
+        if ((mask & LIST_SIDE_MATRICES) != 0) {
+            for (int mode = 0; mode < MODE_COUNT; mode++) {
+                matrixValidMask[mode] = 0L;
+            }
+        }
+        if ((mask & LIST_SIDE_CAPS) != 0) {
+            for (int slot = 0; slot < CAP_COUNT; slot++) {
+                capValid[slot] = false;
+            }
+        }
+        if ((mask & LIST_SIDE_BLEND_EQ) != 0) {
+            blendEquationValid = false;
+        }
+        if ((mask & LIST_SIDE_ALPHA_FUNC) != 0) {
+            alphaFuncValid = false;
+            alphaRefValid = false;
+        }
+        if ((mask & LIST_SIDE_TEX_PARAMS) != 0) {
+            texLevel0Params.clear();
+        }
     }
 
     public void onPushMatrix() {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -599,6 +891,9 @@ public final class SimulatedGlState {
     }
 
     public void onPopMatrix() {
+        if (recordMatrixMutationAndCheckCompileOnly()) {
+            return;
+        }
         final int mode = currentMatrixMode();
         if (mode < 0) {
             invalidateAllMatricesIfModeUnknown();
@@ -633,6 +928,16 @@ public final class SimulatedGlState {
 
 
     public void onPushAttrib(final int mask) {
+        if (compilingListId != 0) {
+            if (compilingListAttribDepth < MAX_ATTRIB_STACK) {
+                compilingListAttribMasks[compilingListAttribDepth++] = mask;
+            } else {
+                compilingListSideEffects |= LIST_SIDE_ATTRIB_UNPAIRED;
+            }
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         if (attribDepth >= MAX_ATTRIB_STACK) {
             // 真实 GL 报 GL_STACK_OVERFLOW 且栈不变；簿记保持一致（空操作）
             return;
@@ -677,6 +982,16 @@ public final class SimulatedGlState {
     }
 
     public void onPopAttrib() {
+        if (compilingListId != 0) {
+            if (compilingListAttribDepth > 0) {
+                compilingListAttribDepth--;
+            } else {
+                compilingListSideEffects |= LIST_SIDE_ATTRIB_UNPAIRED;
+            }
+            if (compilingListMode == GL11.GL_COMPILE) {
+                return;
+            }
+        }
         if (attribDepth == 0) {
             // GL 栈下溢是不改变状态的空操作，簿记同样保持不变。
             warnUnpairedPopOnce();
@@ -800,6 +1115,13 @@ public final class SimulatedGlState {
         clearTextureNames();
         texLevel0Params.clear();
         capsCache.clear();
+        displayListSideEffects.clear();
+        listBase = 0;
+        compilingListId = 0;
+        compilingListMode = 0;
+        compilingListSideEffects = 0;
+        compilingListTentativeSideEffects = 0;
+        compilingListAttribDepth = 0;
     }
 
 

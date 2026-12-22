@@ -685,4 +685,50 @@ class SimulatedGlStateTest {
         assertEquals(9, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
         assertEquals(128, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
     }
+
+    @Test
+    void compiledDisplayListInvalidatesOnlyTouchedSideEffects() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onViewport(0, 0, 1280, 720);
+        state.onActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 42);
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        state.onEnable(GL11.GL_BLEND);
+
+        // 纯几何显示列表不包含状态修改，调用后所有已跟踪状态保持有效
+        state.onNewList(10, GL11.GL_COMPILE);
+        state.onEndList();
+        state.onCallList(10);
+        assertEquals(org.lwjgl.opengl.GL13.GL_TEXTURE0, state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
+        assertEquals(42, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_BLEND));
+        assertTrue(state.getFloat(GL11.GL_MODELVIEW_MATRIX, directFloatBuffer(16)));
+
+        // 仅含矩阵修改的列表：GL_COMPILE 期间不污染当前状态，调用后仅使矩阵失效而不影响纹理绑定
+        state.onNewList(11, GL11.GL_COMPILE);
+        state.onTranslate(5.0, 0.0, 0.0);
+        state.onEndList();
+        assertTrue(state.getFloat(GL11.GL_MODELVIEW_MATRIX, directFloatBuffer(16)));
+        state.onCallList(11);
+        assertFalse(state.getFloat(GL11.GL_MODELVIEW_MATRIX, directFloatBuffer(16)));
+        assertEquals(org.lwjgl.opengl.GL13.GL_TEXTURE0, state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
+        assertEquals(42, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 列表内用配对 pushAttrib(GL_TEXTURE_BIT)/popAttrib 保护纹理绑定时，调用不污染外部纹理状态
+        state.onNewList(12, GL11.GL_COMPILE);
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE1);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 99);
+        state.onPopAttrib();
+        state.onEndList();
+        state.onCallList(12);
+        assertEquals(org.lwjgl.opengl.GL13.GL_TEXTURE0, state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
+        assertEquals(42, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 删除或未记录的列表保守执行全失效
+        state.onDeleteLists(10, 1);
+        state.onCallList(10);
+        assertNull(state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+    }
 }

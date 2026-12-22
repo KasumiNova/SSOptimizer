@@ -6,14 +6,15 @@ import github.kasuminova.ssoptimizer.common.font.AnimatedFontSize;
 import github.kasuminova.ssoptimizer.common.font.FloatingTextFont;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.TtfGlyphProvider;
-import github.kasuminova.ssoptimizer.common.font.emit.TextStreamEmitter;
 import github.kasuminova.ssoptimizer.common.font.emit.DirectTextEmitter;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.font.emit.TextStreamEmitter;
+import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
-import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
-import github.kasuminova.ssoptimizer.common.font.layout.TextPass;
-import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
+import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutDiagnostics;
+import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
+import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,7 +26,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 import java.nio.FloatBuffer;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mixin(targets = GameClassNames.BITMAP_FONT_RENDERER_DOTTED)
@@ -35,6 +35,23 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     @Unique private AnimatedFontSize ssoptimizer$scaleHistory;
     @Unique private TtfGlyphProvider ssoptimizer$observedFont;
     @Unique private float ssoptimizer$initialSize;
+
+    @Unique private BitmapFont ssoptimizer$boundFont;
+    @Unique private GlyphProvider ssoptimizer$boundProvider;
+    @Unique private boolean ssoptimizer$boundFloating;
+    @Unique private int ssoptimizer$boundSourceRevision = -1;
+
+    @Unique private CachedTextLayout ssoptimizer$cachedLayout;
+    @Unique private GlyphProvider ssoptimizer$layoutProvider;
+    @Unique private long ssoptimizer$layoutEpoch;
+    @Unique private String ssoptimizer$layoutText;
+    @Unique private int ssoptimizer$layoutFontSizeBits;
+    @Unique private int ssoptimizer$layoutFlags;
+    @Unique private int ssoptimizer$layoutShadowOffsetXBits;
+    @Unique private int ssoptimizer$layoutShadowOffsetYBits;
+    @Unique private int ssoptimizer$layoutShadowCopies;
+    @Unique private int ssoptimizer$layoutShadowScaleBits;
+    @Unique private int ssoptimizer$layoutShearBits;
 
     @Override
     public void ssoptimizer$useFloatingGlyphs() {
@@ -91,59 +108,183 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         if (font == null || renderText == null) {
             return;
         }
-        GlyphProvider selected = FontGlyphSources.resolve(font, ssoptimizer$floatingGlyphs);
-        if (!ssoptimizer$floatingGlyphs && !direct && selected instanceof TtfGlyphProvider ttf
-                && GlDispatch.isMainRecordingThread() && ssoptimizer$isAnimated(ttf)) {
-            selected = ttf.floatingTextGlyphs();
-        }
-        final GlyphProvider provider = selected;
+        final GlyphProvider provider = ssoptimizer$resolveProvider(direct);
         if (direct && !provider.usesAtlasTexture()) {
             return;
         }
         ci.cancel();
-        updateCompactFontFlag();
+        if (renderText.isEmpty()) {
+            return;
+        }
 
-        final TextRenderState state = TextRenderState.builder(renderText)
-                .draw(drawX, drawY)
-                .fontSize(requestedFontSize)
-                .textColor(textColor.getRGB() & 0xFFFFFF, textAlpha)
-                .outlineColor(outlineColor.getRGB() & 0xFFFFFF)
-                .borderAlpha(borderAlpha)
-                .shadowAlpha(shadowAlpha)
-                .highlightColor(highlightColor.getRGB() & 0xFFFFFF, highlightAlpha)
-                .wordColors(ssoptimizer$wordColorRgbs(), colorAlphas)
-                .selection(selectionStart, selectionEnd)
-                .charSelection(charSelectionFlags, charWordIndexes)
-                .underlineEnabled(underlineEnabled)
-                .shadowEnabled(shadowEnabled)
-                .borderEnabled(borderEnabled)
-                .shadowOffset(shadowOffsetX, shadowOffsetY)
-                .outline(shadowCopies, shadowScale)
-                .compactFont(isCompactFont)
-                .shear(shearMatrix != null ? shearMatrix.get(4) : 0f)
-                .visible(visible)
-                .build();
-        final List<TextPass> passes;
-        try {
-            passes = TextLayoutEngine.layout(state, provider);
-            provider.flushPendingUploads();
-            if (direct) {
-                DirectTextEmitter.emit(passes, blendSrcFactor, blendDstFactor);
-            } else if (provider.usesAtlasTexture()) {
-                TextStreamEmitter.emit(passes, blendSrcFactor, blendDstFactor);
+        final OutlineGlyphProvider outline = provider instanceof OutlineGlyphProvider candidate
+                && candidate.synthesizesOutline()
+                ? candidate : null;
+        final float shear = shearMatrix != null ? shearMatrix.get(4) : 0f;
+        final boolean simpleColoring = selectionStart < 0
+                && selectionEnd < 0
+                && charSelectionFlags == null
+                && wordColors == null;
+
+        final CachedTextLayout layout;
+        if (simpleColoring) {
+            final boolean compactFlag;
+            if (outline == null) {
+                updateCompactFontFlag();
+                compactFlag = isCompactFont;
             } else {
-                TextStreamEmitter.emit(passes, font.getTexture(), blendSrcFactor, blendDstFactor);
+                compactFlag = false;
             }
-        } finally {
-            TtfGlyphProvider.finishFloatingDraw(provider);
+            final float scale = requestedFontSize / provider.nominalFontSize();
+            final long epoch = provider.layoutEpoch(scale);
+            final int fontSizeBits = Float.floatToRawIntBits(requestedFontSize);
+            final int flags = (borderEnabled ? 1 : 0)
+                    | (shadowEnabled ? 2 : 0)
+                    | (underlineEnabled ? 4 : 0)
+                    | (visible ? 8 : 0)
+                    | (compactFlag ? 16 : 0);
+            final int shadowOffXBits = Float.floatToRawIntBits(shadowOffsetX);
+            final int shadowOffYBits = Float.floatToRawIntBits(shadowOffsetY);
+            final int shadowScaleBits = Float.floatToRawIntBits(shadowScale);
+            final int shearBits = Float.floatToRawIntBits(shear);
+
+            if (ssoptimizer$matchesCachedLayout(provider, epoch, fontSizeBits, flags,
+                    shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits)) {
+                layout = ssoptimizer$cachedLayout;
+            } else {
+                layout = TextLayoutEngine.layoutSimple(
+                        renderText, requestedFontSize, borderEnabled, shadowEnabled,
+                        shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
+                        compactFlag, shear, provider);
+                if (layout.cacheable()) {
+                    ssoptimizer$cachedLayout = layout;
+                    ssoptimizer$layoutProvider = provider;
+                    ssoptimizer$layoutEpoch = epoch;
+                    ssoptimizer$layoutText = renderText;
+                    ssoptimizer$layoutFontSizeBits = fontSizeBits;
+                    ssoptimizer$layoutFlags = flags;
+                    ssoptimizer$layoutShadowOffsetXBits = shadowOffXBits;
+                    ssoptimizer$layoutShadowOffsetYBits = shadowOffYBits;
+                    ssoptimizer$layoutShadowCopies = shadowCopies;
+                    ssoptimizer$layoutShadowScaleBits = shadowScaleBits;
+                    ssoptimizer$layoutShearBits = shearBits;
+                } else {
+                    ssoptimizer$cachedLayout = null;
+                }
+            }
+        } else {
+            if (outline == null) {
+                updateCompactFontFlag();
+            }
+            final TextRenderState state = TextRenderState.builder(renderText)
+                    .draw(0f, 0f)
+                    .fontSize(requestedFontSize)
+                    .textColor(textColor.getRGB() & 0xFFFFFF, textAlpha)
+                    .outlineColor(outlineColor.getRGB() & 0xFFFFFF)
+                    .borderAlpha(borderAlpha)
+                    .shadowAlpha(shadowAlpha)
+                    .highlightColor(highlightColor.getRGB() & 0xFFFFFF, highlightAlpha)
+                    .wordColors(ssoptimizer$wordColorRgbs(), colorAlphas)
+                    .selection(selectionStart, selectionEnd)
+                    .charSelection(charSelectionFlags, charWordIndexes)
+                    .underlineEnabled(underlineEnabled)
+                    .shadowEnabled(shadowEnabled)
+                    .borderEnabled(borderEnabled)
+                    .shadowOffset(shadowOffsetX, shadowOffsetY)
+                    .outline(shadowCopies, shadowScale)
+                    .compactFont(isCompactFont)
+                    .shear(shear)
+                    .visible(visible)
+                    .build();
+            layout = TextLayoutEngine.layoutCompact(state, provider);
         }
+
+        final int textRgb = textColor.getRGB() & 0xFFFFFF;
+        final int outlineRgb = outlineColor.getRGB() & 0xFFFFFF;
+        final int shadowColor = TextLayoutEngine.resolveShadowOrBorderColor(
+                outline, borderEnabled, shadowEnabled, outlineRgb, borderAlpha, shadowAlpha, shadowCopies);
+        final int strokeColor = TextLayoutEngine.resolveStrokeColor(
+                outline, borderEnabled, outlineRgb, borderAlpha, shadowCopies);
+        final int fillColor = TextLayoutEngine.resolveFillColor(outline, textRgb, textAlpha, shadowCopies);
+        final float offsetX = layout.resolveOffsetX(drawX);
+        final float offsetY = layout.resolveOffsetY(drawY);
+
+        provider.flushPendingUploads();
+        if (direct) {
+            DirectTextEmitter.emit(layout, offsetX, offsetY, shadowColor, strokeColor, fillColor,
+                    blendSrcFactor, blendDstFactor);
+        } else if (provider.usesAtlasTexture()) {
+            TextStreamEmitter.emit(layout, offsetX, offsetY, shadowColor, strokeColor, fillColor,
+                    blendSrcFactor, blendDstFactor);
+        } else {
+            TextStreamEmitter.emit(layout, offsetX, offsetY, shadowColor, strokeColor, fillColor,
+                    font.getTexture(), blendSrcFactor, blendDstFactor);
+        }
+
         if (TextLayoutDiagnostics.isEnabled()) {
-            int quadCount = 0;
-            for (final TextPass pass : passes) {
-                quadCount += pass.quads().size();
-            }
-            TextLayoutDiagnostics.recordV2Render(passes.size(), quadCount, requestedFontSize);
+            TextLayoutDiagnostics.recordV2Render(layout.passCount(), layout.quadCount(), requestedFontSize);
         }
+    }
+
+    @Unique
+    private GlyphProvider ssoptimizer$resolveProvider(final boolean direct) {
+        final int sourceRev = FontGlyphSources.sourceRevision();
+        GlyphProvider base;
+        if (ssoptimizer$boundProvider != null
+                && ssoptimizer$boundFont == font
+                && ssoptimizer$boundFloating == ssoptimizer$floatingGlyphs
+                && ssoptimizer$boundSourceRevision == sourceRev
+                && !GlDispatch.isRenderThread()) {
+            base = ssoptimizer$boundProvider;
+            if (direct) {
+                FontGlyphSources.prepareDirectDraw(base);
+            }
+        } else {
+            base = FontGlyphSources.resolve(font, ssoptimizer$floatingGlyphs);
+            if (!GlDispatch.isRenderThread()) {
+                ssoptimizer$boundFont = font;
+                ssoptimizer$boundProvider = base;
+                ssoptimizer$boundFloating = ssoptimizer$floatingGlyphs;
+                ssoptimizer$boundSourceRevision = sourceRev;
+            }
+        }
+        if (!ssoptimizer$floatingGlyphs && !direct && base instanceof TtfGlyphProvider ttf
+                && GlDispatch.isMainRecordingThread() && ssoptimizer$isAnimated(ttf)) {
+            return ttf.floatingTextGlyphs();
+        }
+        return base;
+    }
+
+    @Unique
+    private boolean ssoptimizer$matchesCachedLayout(final GlyphProvider provider,
+                                                    final long epoch,
+                                                    final int fontSizeBits,
+                                                    final int flags,
+                                                    final int shadowOffXBits,
+                                                    final int shadowOffYBits,
+                                                    final int copies,
+                                                    final int shadowScaleBits,
+                                                    final int shearBits) {
+        if (ssoptimizer$cachedLayout == null
+                || ssoptimizer$layoutProvider != provider
+                || ssoptimizer$layoutEpoch != epoch
+                || ssoptimizer$layoutFontSizeBits != fontSizeBits
+                || ssoptimizer$layoutFlags != flags
+                || ssoptimizer$layoutShadowOffsetXBits != shadowOffXBits
+                || ssoptimizer$layoutShadowOffsetYBits != shadowOffYBits
+                || ssoptimizer$layoutShadowCopies != copies
+                || ssoptimizer$layoutShadowScaleBits != shadowScaleBits
+                || ssoptimizer$layoutShearBits != shearBits) {
+            return false;
+        }
+        if (ssoptimizer$layoutText == renderText) {
+            return true;
+        }
+        if (ssoptimizer$layoutText != null && ssoptimizer$layoutText.equals(renderText)) {
+            ssoptimizer$layoutText = renderText;
+            return true;
+        }
+        return false;
     }
 
     @Unique
@@ -154,7 +295,9 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             ssoptimizer$scaleHistory = null;
             return false;
         }
-        if (ssoptimizer$scaleHistory == null && ssoptimizer$initialSize == requestedFontSize) return false;
+        if (ssoptimizer$scaleHistory == null && ssoptimizer$initialSize == requestedFontSize) {
+            return false;
+        }
         final long now = System.nanoTime();
         final float inverse = 1f / ttf.nominalFontSize();
         if (ssoptimizer$scaleHistory == null) {

@@ -250,8 +250,8 @@ class TextLayoutEngineOutlineTest {
                 quads.stream().map(GlyphQuad::textureId).toList(),
                 "剪影组（描边纹理 99/100）集中在 pass 头部，填充组（7/8）排在后面，"
                         + "避免按 textureId 切段时逐字形交错");
-        assertEquals(List.of(65, 66), glyphQueries, "逐码点缓存：同码点同 render 只穿透查询一次");
-        assertEquals(List.of(65, 66), strokedQueries, "描边查询同样按码点去重");
+        assertEquals(List.of(65, 66, 65), glyphQueries, "逐字直接命中提供方缓存，不在每次布局分配临时 HashMap");
+        assertEquals(List.of(65, 66, 65), strokedQueries, "描边查询直接命中提供方缓存");
     }
 
     @Test

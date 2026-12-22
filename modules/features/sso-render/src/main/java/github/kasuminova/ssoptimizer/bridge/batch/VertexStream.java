@@ -37,6 +37,10 @@ public final class VertexStream {
     private static final byte OP_UNIFORM_2F = 30;
     private static final byte OP_UNIFORM_3F = 31;
     private static final byte OP_UNIFORM_4F = 32;
+    private static final byte OP_STENCIL_FUNC = 33;
+    private static final byte OP_STENCIL_OP = 34;
+    private static final byte OP_COLOR_MASK = 35;
+    private static final byte OP_ALPHA_FUNC = 36;
 
     public static final int SPRITE_FLAG_BIND_TEXTURE = 1;
     public static final int SPRITE_FLAG_CLAMP = 2;
@@ -74,7 +78,7 @@ public final class VertexStream {
         return pos == 0;
     }
 
-    /** 开放段跨落帧时必须逐指令回放，不能使用顶点数组。 */
+    /** 开放段跨越帧边界时必须逐指令回放，不能使用顶点数组。 */
     public boolean hasOpenSegment() {
         return beginDepth > 0;
     }
@@ -210,6 +214,51 @@ public final class VertexStream {
     public void bindTexture(int texture) {
         putOp(OP_BIND_TEXTURE);
         putInt(texture);
+        pendingMatrixOps = true;
+    }
+
+    public void stencilFunc(int func, int ref, int mask) {
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_STENCIL_FUNC;
+        writeIntUnchecked(buf, p + 1, func);
+        writeIntUnchecked(buf, p + 5, ref);
+        writeIntUnchecked(buf, p + 9, mask);
+        pos = p + 13;
+        pendingMatrixOps = true;
+    }
+
+    public void stencilOp(int fail, int zfail, int zpass) {
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_STENCIL_OP;
+        writeIntUnchecked(buf, p + 1, fail);
+        writeIntUnchecked(buf, p + 5, zfail);
+        writeIntUnchecked(buf, p + 9, zpass);
+        pos = p + 13;
+        pendingMatrixOps = true;
+    }
+
+    public void colorMask(int maskBits) {
+        ensure(2);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_COLOR_MASK;
+        buf[p + 1] = (byte) (maskBits & 0xF);
+        pos = p + 2;
+        pendingMatrixOps = true;
+    }
+
+    public void alphaFunc(int func, float ref) {
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_ALPHA_FUNC;
+        writeIntUnchecked(buf, p + 1, func);
+        writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(ref));
+        pos = p + 9;
         pendingMatrixOps = true;
     }
 
@@ -573,6 +622,22 @@ public final class VertexStream {
                     sink.uniform4f(readInt(data, p), readFloat(data, p + 4),
                             readFloat(data, p + 8), readFloat(data, p + 12), readFloat(data, p + 16));
                     p += 20;
+                }
+                case OP_STENCIL_FUNC -> {
+                    sink.stencilFunc(readInt(data, p), readInt(data, p + 4), readInt(data, p + 8));
+                    p += 12;
+                }
+                case OP_STENCIL_OP -> {
+                    sink.stencilOp(readInt(data, p), readInt(data, p + 4), readInt(data, p + 8));
+                    p += 12;
+                }
+                case OP_COLOR_MASK -> {
+                    sink.colorMask(data[p] & 0xF);
+                    p += 1;
+                }
+                case OP_ALPHA_FUNC -> {
+                    sink.alphaFunc(readInt(data, p), readFloat(data, p + 4));
+                    p += 8;
                 }
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
             }

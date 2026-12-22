@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.combat;
 
 import com.fs.starfarer.api.combat.MutableStat;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
+import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -46,6 +47,7 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
         needsRecompute = value;
         if (value) {
             ssoptimizer$mutationGeneration++;
+            AiPhaseCacheEpoch.onStatMutated();
             ssoptimizer$onMutated();
         }
     }
@@ -62,6 +64,7 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
     @Override
     public void ssoptimizer$markMutatedFromExternal() {
         ssoptimizer$mutationGeneration++;
+        AiPhaseCacheEpoch.onStatMutated();
         ssoptimizer$onMutated();
     }
 }

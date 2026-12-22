@@ -1,10 +1,10 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
+import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.PackedText;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 public final class TextLayoutEngine {
 
@@ -21,28 +21,415 @@ public final class TextLayoutEngine {
         final OutlineGlyphProvider outline = sized instanceof OutlineGlyphProvider candidate
                 && candidate.synthesizesOutline()
                 ? candidate : null;
-        // 缓存仅在单次布局内存活，避免图集淘汰或上下文重建后的失效处理。
-        final GlyphSourceCache cache = new GlyphSourceCache(sized, outline);
 
         final List<TextPass> passes = new ArrayList<>();
         if (outline != null) {
             // 动态 TTF 已按物理缩放倍率栅格化，无需原版位图的 isCompactFont 三遍叠画补偿。
-            layoutWithStrokeSynthesis(passes, s, cache, cache, scale);
+            layoutWithStrokeSynthesis(passes, s, sized, outline, scale);
             return passes;
         }
         if (s.borderEnabled()) {
             final int borderColor = packColor(s.outlineColorRgb(), s.borderAlpha());
-            buildPass(passes, s, cache, scale, 1f, 0f, borderColor, false, iterations, null, 0f, null, false);
-            buildPass(passes, s, cache, scale, -1f, 0f, borderColor, false, iterations, null, 0f, null, false);
-            buildPass(passes, s, cache, scale, 0f, 1f, borderColor, false, iterations, null, 0f, null, false);
-            buildPass(passes, s, cache, scale, 0f, -1f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, sized, scale, 1f, 0f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, sized, scale, -1f, 0f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, sized, scale, 0f, 1f, borderColor, false, iterations, null, 0f, null, false);
+            buildPass(passes, s, sized, scale, 0f, -1f, borderColor, false, iterations, null, 0f, null, false);
         } else if (s.shadowEnabled()) {
-            buildPass(passes, s, cache, scale, s.shadowOffsetX(), s.shadowOffsetY(),
+            buildPass(passes, s, sized, scale, s.shadowOffsetX(), s.shadowOffsetY(),
                     packColor(s.outlineColorRgb(), s.shadowAlpha()), false, iterations, null, 0f, null, false);
         }
-        buildPass(passes, s, cache, scale, 0f, 0f,
+        buildPass(passes, s, sized, scale, 0f, 0f,
                 packColor(s.textColorRgb(), s.textAlpha()), true, iterations, null, 0f, null, false);
         return passes;
+    }
+
+    /**
+     * 为无选区、无逐词变色的文本生成相对坐标紧凑布局，供渲染器跨帧缓存。
+     * 运行时颜色通过 {@link #resolveShadowOrBorderColor}、{@link #resolveStrokeColor}、
+     * {@link #resolveFillColor} 与绘制偏移一并传入提交接口。
+     */
+    public static CachedTextLayout layoutSimple(
+            final String text,
+            final float fontSize,
+            final boolean borderEnabled,
+            final boolean shadowEnabled,
+            final float shadowOffsetX,
+            final float shadowOffsetY,
+            final int shadowCopies,
+            final float shadowScale,
+            final boolean compactFont,
+            final float shear,
+            final GlyphProvider glyphs) {
+        if (text == null || text.isEmpty()) {
+            return CachedTextLayout.EMPTY;
+        }
+        final GlyphProvider sized = glyphs.forScale(fontSize / glyphs.nominalFontSize());
+        final float scale = fontSize / sized.nominalFontSize();
+        final OutlineGlyphProvider outline = sized instanceof OutlineGlyphProvider candidate
+                && candidate.synthesizesOutline()
+                ? candidate : null;
+        final boolean axisAligned = shear == 0f;
+        final float snapGrid = outline != null && outline.snapToDeviceGrid() && axisAligned
+                ? Math.max(0.5f, outline.currentBucketScale())
+                : 0f;
+        final boolean atlas = sized.usesAtlasTexture();
+        final CompactQuadBuffer out = new CompactQuadBuffer(
+                axisAligned, false, atlas, Math.max(16, text.length() * (borderEnabled || shadowEnabled ? 2 : 1)));
+
+        int passCount = 0;
+        if (outline != null) {
+            final float bucketScale = Math.max(0.5f, outline.currentBucketScale());
+            final float alphaScale = clampUnit(outline.borderAlphaScale());
+            final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
+            if (!borderEnabled && shadowEnabled) {
+                final float snapX = Math.round(shadowOffsetX * bucketScale) / bucketScale;
+                final float snapY = Math.round(shadowOffsetY * bucketScale) / bucketScale;
+                buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                        sized, outline, scale, snapX, snapY, snapGrid,
+                        PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                passCount++;
+            }
+            final float strokeWidth = borderEnabled && configuredStrokeWidth > 0f && alphaScale > 0f
+                    ? configuredStrokeWidth : 0f;
+            buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                    sized, outline, scale, 0f, 0f, snapGrid,
+                    PackedText.COLOR_ROLE_FILL, 0, false, false, strokeWidth, true);
+            passCount++;
+        } else {
+            final int iterations = compactFont ? 3 : 1;
+            if (borderEnabled) {
+                for (int iter = 0; iter < iterations; iter++) {
+                    buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, null, scale, 1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                    buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, null, scale, -1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                    buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, null, scale, 0f, 1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                    buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, null, scale, 0f, -1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                    passCount += 4;
+                }
+            } else if (shadowEnabled) {
+                for (int iter = 0; iter < iterations; iter++) {
+                    buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, null, scale, shadowOffsetX, shadowOffsetY, 0f,
+                            PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                    passCount++;
+                }
+            }
+            for (int iter = 0; iter < iterations; iter++) {
+                buildCompactPass(out, null, text, fontSize, shadowCopies, shadowScale, shear,
+                        sized, null, scale, 0f, 0f, 0f, PackedText.COLOR_ROLE_FILL, 0, false, false, 0f, false);
+                passCount++;
+            }
+        }
+        return out.finish(snapGrid, passCount);
+    }
+
+    /** 为包含选区高亮、下划线或多色词的文本生成相对坐标紧凑布局。 */
+    public static CachedTextLayout layoutCompact(final TextRenderState s, final GlyphProvider glyphs) {
+        final String text = s.text();
+        if (text == null || text.isEmpty()) {
+            return CachedTextLayout.EMPTY;
+        }
+        final boolean hasSelectionOrWordColors = s.selectionStart() >= 0
+                || s.selectionEnd() >= 0
+                || s.charSelectionFlags() != null
+                || s.wordColorsRgb() != null;
+        if (!hasSelectionOrWordColors) {
+            return layoutSimple(text, s.fontSize(), s.borderEnabled(), s.shadowEnabled(),
+                    s.shadowOffsetX(), s.shadowOffsetY(), s.shadowCopies(), s.shadowScale(),
+                    s.compactFont(), s.shear(), glyphs);
+        }
+
+        final GlyphProvider sized = glyphs.forScale(s.fontSize() / glyphs.nominalFontSize());
+        final float scale = s.fontSize() / sized.nominalFontSize();
+        final OutlineGlyphProvider outline = sized instanceof OutlineGlyphProvider candidate
+                && candidate.synthesizesOutline()
+                ? candidate : null;
+        final boolean axisAligned = s.shear() == 0f;
+        final float snapGrid = outline != null && outline.snapToDeviceGrid() && axisAligned
+                ? Math.max(0.5f, outline.currentBucketScale())
+                : 0f;
+        final boolean atlas = sized.usesAtlasTexture();
+        final int rawTextColor = packColor(s.textColorRgb(), s.textAlpha());
+        final CompactQuadBuffer out = new CompactQuadBuffer(
+                axisAligned, true, atlas, Math.max(16, text.length() * (s.borderEnabled() || s.shadowEnabled() ? 2 : 1)));
+
+        int passCount = 0;
+        if (outline != null) {
+            final float bucketScale = Math.max(0.5f, outline.currentBucketScale());
+            final float alphaScale = clampUnit(outline.borderAlphaScale());
+            final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
+            if (!s.borderEnabled() && s.shadowEnabled()) {
+                final float snapX = Math.round(s.shadowOffsetX() * bucketScale) / bucketScale;
+                final float snapY = Math.round(s.shadowOffsetY() * bucketScale) / bucketScale;
+                buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                        sized, outline, scale, snapX, snapY, snapGrid,
+                        PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                passCount++;
+            }
+            final float strokeWidth = s.borderEnabled() && configuredStrokeWidth > 0f && alphaScale > 0f
+                    ? configuredStrokeWidth : 0f;
+            buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                    sized, outline, scale, 0f, 0f, snapGrid,
+                    PackedText.COLOR_ROLE_PER_QUAD, rawTextColor, !s.visible(), s.underlineEnabled(), strokeWidth, true);
+            passCount++;
+        } else {
+            final int iterations = s.compactFont() ? 3 : 1;
+            if (s.borderEnabled()) {
+                for (int iter = 0; iter < iterations; iter++) {
+                    buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                            sized, null, scale, 1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, s.underlineEnabled(), 0f, false);
+                    buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                            sized, null, scale, -1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, s.underlineEnabled(), 0f, false);
+                    buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                            sized, null, scale, 0f, 1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, s.underlineEnabled(), 0f, false);
+                    buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                            sized, null, scale, 0f, -1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, s.underlineEnabled(), 0f, false);
+                    passCount += 4;
+                }
+            } else if (s.shadowEnabled()) {
+                for (int iter = 0; iter < iterations; iter++) {
+                    buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                            sized, null, scale, s.shadowOffsetX(), s.shadowOffsetY(), 0f,
+                            PackedText.COLOR_ROLE_SHADOW, 0, false, s.underlineEnabled(), 0f, false);
+                    passCount++;
+                }
+            }
+            for (int iter = 0; iter < iterations; iter++) {
+                buildCompactPass(out, s, text, s.fontSize(), s.shadowCopies(), s.shadowScale(), s.shear(),
+                        sized, null, scale, 0f, 0f, 0f,
+                        PackedText.COLOR_ROLE_PER_QUAD, rawTextColor, !s.visible(), s.underlineEnabled(), 0f, false);
+                passCount++;
+            }
+        }
+        return out.finish(snapGrid, passCount);
+    }
+
+    public static int resolveShadowOrBorderColor(final OutlineGlyphProvider outline,
+                                                 final boolean borderEnabled,
+                                                 final boolean shadowEnabled,
+                                                 final int outlineColorRgb,
+                                                 final float borderAlpha,
+                                                 final float shadowAlpha,
+                                                 final int shadowCopies) {
+        if (outline != null) {
+            if (!borderEnabled && shadowEnabled) {
+                return packColor(outlineColorRgb, clampUnit(recombineLayers(shadowAlpha, shadowCopies + 1)));
+            }
+            return 0;
+        }
+        if (borderEnabled) {
+            return packColor(outlineColorRgb, borderAlpha);
+        }
+        if (shadowEnabled) {
+            return packColor(outlineColorRgb, shadowAlpha);
+        }
+        return 0;
+    }
+
+    public static int resolveStrokeColor(final OutlineGlyphProvider outline,
+                                         final boolean borderEnabled,
+                                         final int outlineColorRgb,
+                                         final float borderAlpha,
+                                         final int shadowCopies) {
+        if (outline == null || !borderEnabled) {
+            return 0;
+        }
+        final float alphaScale = clampUnit(outline.borderAlphaScale());
+        if (alphaScale <= 0f || outline.borderStrokeWidthLogicalPx() <= 0f) {
+            return 0;
+        }
+        return packColor(outlineColorRgb,
+                clampUnit(recombineLayers(borderAlpha, 4 * (shadowCopies + 1)) * alphaScale));
+    }
+
+    public static int resolveFillColor(final OutlineGlyphProvider outline,
+                                       final int textColorRgb,
+                                       final float textAlpha,
+                                       final int shadowCopies) {
+        final int raw = packColor(textColorRgb, textAlpha);
+        if (outline != null && shadowCopies > 0) {
+            return recombineSplitAlpha(raw, shadowCopies + 1);
+        }
+        return raw;
+    }
+
+    private static void buildCompactPass(
+            final CompactQuadBuffer out,
+            final TextRenderState selectionState,
+            final String text,
+            final float fontSize,
+            final int shadowCopies,
+            final float shadowScale,
+            final float shear,
+            final GlyphProvider g,
+            final OutlineGlyphProvider outline,
+            final float scale,
+            final float offX,
+            final float offY,
+            final float snapGrid,
+            final byte fillRole,
+            final int baseRawColor,
+            final boolean coloring,
+            final boolean underlineEnabled,
+            final float strokeWidth,
+            final boolean recombineFillAlpha) {
+        final boolean hasStroke = outline != null && strokeWidth > 0f;
+        final CompactQuadBuffer fillTarget = hasStroke
+                ? new CompactQuadBuffer(out.axisAligned, fillRole == PackedText.COLOR_ROLE_PER_QUAD,
+                        out.usesAtlas, Math.max(16, text.length()))
+                : out;
+
+        float penX = 0f;
+        float lineY = 0f;
+        int prev = -1;
+        int currentColor = baseRawColor;
+
+        for (int next = 0, len = text.length(); next < len; ) {
+            final int i = next;
+            final int c = text.codePointAt(i);
+            next += Character.charCount(c);
+            if (c == '\n') {
+                if (penX == 0f && (fontSize == 18f || fontSize == 15f) && prev == 10) {
+                    lineY -= 10f;
+                } else {
+                    lineY -= scale * g.lineHeight();
+                }
+                penX = 0f;
+                if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                    currentColor = baseRawColor;
+                }
+                prev = 10;
+                continue;
+            }
+
+            GlyphMetrics gm = g.glyph(c);
+            if (gm == null) {
+                gm = g.glyph(FALLBACK_GLYPH);
+                if (gm == null) {
+                    if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                        currentColor = baseRawColor;
+                    }
+                    continue;
+                }
+            }
+
+            penX += scale * gm.xOffset();
+            if (prev != -1) {
+                final int kern = g.kerningAmount(prev, c);
+                if (kern != 0) {
+                    penX += scale * kern;
+                }
+            }
+
+            if (coloring && isSelectionStart(selectionState, i)) {
+                currentColor = resolveHighlight(selectionState, i);
+            }
+
+            if (gm.width() != 0f || gm.height() != 0f) {
+                final float baseX = offX;
+                final float baseY = offY + lineY;
+
+                if (hasStroke) {
+                    final GlyphMetrics sm = outline.strokedGlyph(c, strokeWidth);
+                    if (sm != null) {
+                        final float sx = penX + scale * (sm.xOffset() - gm.xOffset());
+                        final float ssb = scale * sm.bearingY();
+                        final float ssh = scale * sm.height();
+                        final float ssw = scale * sm.width();
+                        float sxL = sx;
+                        float syT = -ssb;
+                        if (snapGrid > 0f) {
+                            sxL = Math.round((sxL + baseX) * snapGrid) / snapGrid - baseX;
+                            syT = Math.round((syT + baseY) * snapGrid) / snapGrid - baseY;
+                        }
+                        out.appendRect(
+                                baseX, baseY, shear,
+                                sxL, syT, sxL + ssw, syT - ssh,
+                                sm.texX(), sm.texY(), sm.texX() + sm.texWidth(), sm.texY() + sm.texHeight(),
+                                sm.textureId(), PackedText.COLOR_ROLE_STROKE, 0);
+                    }
+                }
+
+                final float sb = scale * gm.bearingY();
+                final float sh = scale * gm.height();
+                final float sw = scale * gm.width();
+                final float u0 = gm.texX();
+                final float v0 = gm.texY();
+                final float u1 = u0 + gm.texWidth();
+                final float v1 = v0 + gm.texHeight();
+
+                if (shadowCopies > 0 && outline == null) {
+                    final float w = gm.width();
+                    final float h = gm.height();
+                    for (int k = 1; k <= shadowCopies; k++) {
+                        final float expand = k * shadowScale;
+                        float ex = expand;
+                        float ey = expand;
+                        if (w > h) {
+                            ey *= h / w;
+                        }
+                        if (h > w) {
+                            ex *= w / h;
+                        }
+                        fillTarget.appendRect(
+                                baseX, baseY, shear,
+                                penX - ex, -sb - ey, penX + sw + ex * 2f, -sh - sb + ey * 2f,
+                                u0, v0, u1, v1,
+                                gm.textureId(), fillRole, currentColor);
+                    }
+                }
+
+                float fxL = penX;
+                float fyT = -sb;
+                if (snapGrid > 0f) {
+                    fxL = Math.round((fxL + baseX) * snapGrid) / snapGrid - baseX;
+                    fyT = Math.round((fyT + baseY) * snapGrid) / snapGrid - baseY;
+                }
+                final int fillColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
+                        ? (recombineFillAlpha && shadowCopies > 0
+                                ? recombineSplitAlpha(currentColor, shadowCopies + 1)
+                                : currentColor)
+                        : 0;
+                fillTarget.appendRect(
+                        baseX, baseY, shear,
+                        fxL, fyT, fxL + sw, fyT - sh,
+                        u0, v0, u1, v1,
+                        gm.textureId(), fillRole, fillColor);
+            }
+
+            if (underlineEnabled && selectionState != null && isSelectionStart(selectionState, i)) {
+                final GlyphMetrics um = g.glyph(UNDERLINE_GLYPH);
+                if (um == null) {
+                    throw new IllegalStateException("下划线启用但字体缺失 '_'（码点 95）字形，原版在此会 NPE");
+                }
+                final float sb = scale * um.bearingY();
+                final float sh = scale * um.height();
+                final float sw = scale * gm.width();
+                final int underlineColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
+                        ? (recombineFillAlpha && shadowCopies > 0
+                                ? recombineSplitAlpha(currentColor, shadowCopies + 1)
+                                : currentColor)
+                        : 0;
+                fillTarget.appendRect(
+                        offX, offY + lineY, shear,
+                        penX, -2f - sb, penX + sw, -2f - sh - sb,
+                        um.texX(), um.texY(), um.texX() + um.texWidth(), um.texY() + um.texHeight(),
+                        um.textureId(), fillRole, underlineColor);
+            }
+
+            penX += scale * gm.xAdvance();
+            prev = c;
+            if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                currentColor = baseRawColor;
+            }
+        }
+
+        if (hasStroke) {
+            out.appendAll(fillTarget);
+        }
     }
 
     private static void layoutWithStrokeSynthesis(
@@ -68,8 +455,6 @@ public final class TextLayoutEngine {
         final boolean emitBorderStroke = border
                 && configuredStrokeWidth > 0f
                 && alphaScale > 0f;
-        // 原版 BitmapFontRenderer 为 orbitron20aa/insignia21LTaa 等旧位图设置的 shadowCopies 仅用于位图加粗，
-        // 动态 TTF 不合成同色外扩描边，只重聚合 setAlpha 预拆后的透明度，避免部分字体发糊膨胀。
         final float strokeWidth = emitBorderStroke ? configuredStrokeWidth : 0f;
         final Integer strokeColor = emitBorderStroke
                 ? packColor(s.outlineColorRgb(),
@@ -155,7 +540,6 @@ public final class TextLayoutEngine {
                 if (gm == null) {
                     gm = g.glyph(FALLBACK_GLYPH);
                     if (gm == null) {
-                        // 原版行为：连 '?' 都没有时跳过该字符，不推进 penX、不更新前驱
                         if (coloring && isSelectionEnd(s, next - 1)) {
                             currentColor = textColor;
                         }
@@ -165,8 +549,8 @@ public final class TextLayoutEngine {
 
                 penX += scale * gm.xOffset();
                 if (prev != -1) {
-                    final Integer kern = g.kerning(prev, c);
-                    if (kern != null) {
+                    final int kern = g.kerningAmount(prev, c);
+                    if (kern != 0) {
                         penX += scale * kern;
                     }
                 }
@@ -224,8 +608,7 @@ public final class TextLayoutEngine {
         final float sh = scale * gm.height();
         final float sw = scale * gm.width();
 
-        // 仅在无剪切时吸附设备像素网格，避免剪切坐标与逐字采样相位破坏网格对齐。
-        final float devGrid = outline != null && s.shear() == 0f
+        final float devGrid = outline != null && outline.snapToDeviceGrid() && s.shear() == 0f
                 ? outline.currentBucketScale()
                 : 0f;
         final float baseX = s.drawX() + offX;
@@ -240,7 +623,7 @@ public final class TextLayoutEngine {
                 final float su1 = sm.texX() + sm.texWidth();
                 final float sv1 = sm.texY() + sm.texHeight();
                 final int silhouetteColor = strokeColor != null ? strokeColor : color;
-                float sx = penX + scale * (sm.xOffset() - gm.xOffset());
+                final float sx = penX + scale * (sm.xOffset() - gm.xOffset());
                 final float ssb = scale * sm.bearingY();
                 final float ssh = scale * sm.height();
                 final float ssw = scale * sm.width();
@@ -329,7 +712,6 @@ public final class TextLayoutEngine {
         final float v0 = um.texY();
         final float u1 = um.texX() + um.texWidth();
         final float v1 = um.texY() + um.texHeight();
-        // 下划线的 y-2 属于局部坐标，必须参与剪切而不是叠加到行偏移。
         quads.add(quad(s, offX, offY, lineY, color, um.textureId(),
                 penX, -2f - sb, u0, v1,
                 penX, -2f - sh - sb, u0, v0,
@@ -406,86 +788,148 @@ public final class TextLayoutEngine {
         return (a << 24) | (rgb & 0xFFFFFF);
     }
 
-    private static final class GlyphSourceCache implements OutlineGlyphProvider {
-        private final GlyphProvider        glyphs;
-        private final OutlineGlyphProvider outline;
-        private final Map<Integer, GlyphMetrics> glyphCache   = new HashMap<>();
-        private final Map<Long, GlyphMetrics>    strokedCache = new HashMap<>();
+    private static final class CompactQuadBuffer {
+        final boolean axisAligned;
+        final boolean usesAtlas;
+        private final int stride;
+        private float[] geometry;
+        private int[] perQuadColors;
+        private int quadCount;
+        private int[] runTextures = new int[4];
+        private int[] runEnds = new int[4];
+        private byte[] runRoles = new byte[4];
+        private int runCount;
+        private boolean sawZeroAtlasTexture;
 
-        GlyphSourceCache(final GlyphProvider glyphs, final OutlineGlyphProvider outline) {
-            this.glyphs = glyphs;
-            this.outline = outline;
+        CompactQuadBuffer(final boolean axisAligned,
+                          final boolean trackPerQuadColors,
+                          final boolean usesAtlas,
+                          final int initialQuads) {
+            this.axisAligned = axisAligned;
+            this.usesAtlas = usesAtlas;
+            this.stride = axisAligned ? PackedText.AXIS_ALIGNED_STRIDE : PackedText.SHEARED_STRIDE;
+            final int cap = Math.max(4, initialQuads);
+            this.geometry = new float[cap * stride];
+            this.perQuadColors = trackPerQuadColors ? new int[cap] : null;
         }
 
-        @Override
-        public GlyphMetrics glyph(final int codePoint) {
-            if (glyphCache.containsKey(codePoint)) {
-                return glyphCache.get(codePoint);
+        void appendRect(final float baseX,
+                        final float baseY,
+                        final float shear,
+                        final float xL,
+                        final float yTop,
+                        final float xR,
+                        final float yBottom,
+                        final float u0,
+                        final float v0,
+                        final float u1,
+                        final float v1,
+                        final int textureId,
+                        final byte colorRole,
+                        final int argbColor) {
+            if (usesAtlas && textureId == 0) {
+                sawZeroAtlasTexture = true;
             }
-            final GlyphMetrics gm = glyphs.glyph(codePoint);
-            glyphCache.put(codePoint, gm);
-            return gm;
-        }
-
-        @Override
-        public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
-            final long key = ((long) Float.floatToRawIntBits(strokeWidthLogicalPx) << 32) | codePoint;
-            if (strokedCache.containsKey(key)) {
-                return strokedCache.get(key);
+            ensureQuadCapacity(quadCount + 1);
+            final int base = quadCount * stride;
+            if (axisAligned) {
+                geometry[base] = baseX + xL;
+                geometry[base + 1] = baseY + yTop;
+                geometry[base + 2] = baseX + xR;
+                geometry[base + 3] = baseY + yBottom;
+                geometry[base + 4] = u0;
+                geometry[base + 5] = v0;
+                geometry[base + 6] = u1;
+                geometry[base + 7] = v1;
+            } else {
+                geometry[base] = baseX + xL + shear * yTop;
+                geometry[base + 1] = baseY + yTop;
+                geometry[base + 2] = u0;
+                geometry[base + 3] = v1;
+                geometry[base + 4] = baseX + xL + shear * yBottom;
+                geometry[base + 5] = baseY + yBottom;
+                geometry[base + 6] = u0;
+                geometry[base + 7] = v0;
+                geometry[base + 8] = baseX + xR + shear * yBottom;
+                geometry[base + 9] = baseY + yBottom;
+                geometry[base + 10] = u1;
+                geometry[base + 11] = v0;
+                geometry[base + 12] = baseX + xR + shear * yTop;
+                geometry[base + 13] = baseY + yTop;
+                geometry[base + 14] = u1;
+                geometry[base + 15] = v1;
             }
-            final GlyphMetrics gm = outline.strokedGlyph(codePoint, strokeWidthLogicalPx);
-            strokedCache.put(key, gm);
-            return gm;
+            if (perQuadColors != null) {
+                perQuadColors[quadCount] = argbColor;
+            }
+            quadCount++;
+            recordRun(usesAtlas ? textureId : 0, colorRole, quadCount);
         }
 
-        @Override
-        public boolean synthesizesOutline() {
-            return outline != null && outline.synthesizesOutline();
+        void appendAll(final CompactQuadBuffer other) {
+            if (other.quadCount == 0) {
+                return;
+            }
+            sawZeroAtlasTexture |= other.sawZeroAtlasTexture;
+            final int prevQuads = quadCount;
+            ensureQuadCapacity(prevQuads + other.quadCount);
+            System.arraycopy(other.geometry, 0, geometry, prevQuads * stride, other.quadCount * stride);
+            if (perQuadColors != null && other.perQuadColors != null) {
+                System.arraycopy(other.perQuadColors, 0, perQuadColors, prevQuads, other.quadCount);
+            }
+            quadCount = prevQuads + other.quadCount;
+            for (int r = 0; r < other.runCount; r++) {
+                recordRun(other.runTextures[r], other.runRoles[r], prevQuads + other.runEnds[r]);
+            }
         }
 
-        @Override
-        public float currentBucketScale() {
-            return outline.currentBucketScale();
+        CachedTextLayout finish(final float snapGrid, final int passCount) {
+            if (quadCount == 0 || runCount == 0) {
+                return CachedTextLayout.EMPTY;
+            }
+            final PackedText packed = new PackedText(
+                    Arrays.copyOf(geometry, quadCount * stride),
+                    axisAligned,
+                    quadCount,
+                    Arrays.copyOf(runTextures, runCount),
+                    Arrays.copyOf(runEnds, runCount),
+                    Arrays.copyOf(runRoles, runCount),
+                    perQuadColors == null ? null : Arrays.copyOf(perQuadColors, quadCount));
+            return new CachedTextLayout(packed, snapGrid, passCount, !sawZeroAtlasTexture);
         }
 
-        @Override
-        public float borderStrokeWidthLogicalPx() {
-            return outline.borderStrokeWidthLogicalPx();
+        private void recordRun(final int textureId, final byte colorRole, final int endQuad) {
+            if (runCount > 0
+                    && runTextures[runCount - 1] == textureId
+                    && runRoles[runCount - 1] == colorRole) {
+                runEnds[runCount - 1] = endQuad;
+                return;
+            }
+            if (runCount == runTextures.length) {
+                final int nextLen = runTextures.length << 1;
+                runTextures = Arrays.copyOf(runTextures, nextLen);
+                runEnds = Arrays.copyOf(runEnds, nextLen);
+                runRoles = Arrays.copyOf(runRoles, nextLen);
+            }
+            runTextures[runCount] = textureId;
+            runRoles[runCount] = colorRole;
+            runEnds[runCount] = endQuad;
+            runCount++;
         }
 
-        @Override
-        public float borderAlphaScale() {
-            return outline.borderAlphaScale();
-        }
-
-        @Override
-        public Integer kerning(final int prevCodePoint, final int codePoint) {
-            return glyphs.kerning(prevCodePoint, codePoint);
-        }
-
-        @Override
-        public int nominalFontSize() {
-            return glyphs.nominalFontSize();
-        }
-
-        @Override
-        public int lineHeight() {
-            return glyphs.lineHeight();
-        }
-
-        @Override
-        public GlyphProvider forScale(final float scale) {
-            return glyphs.forScale(scale);
-        }
-
-        @Override
-        public void flushPendingUploads() {
-            glyphs.flushPendingUploads();
-        }
-
-        @Override
-        public boolean usesAtlasTexture() {
-            return glyphs.usesAtlasTexture();
+        private void ensureQuadCapacity(final int needed) {
+            final int currentQuads = geometry.length / stride;
+            if (needed <= currentQuads) {
+                return;
+            }
+            int nextQuads = currentQuads;
+            while (nextQuads < needed) {
+                nextQuads <<= 1;
+            }
+            geometry = Arrays.copyOf(geometry, nextQuads * stride);
+            if (perQuadColors != null) {
+                perQuadColors = Arrays.copyOf(perQuadColors, nextQuads);
+            }
         }
     }
 }

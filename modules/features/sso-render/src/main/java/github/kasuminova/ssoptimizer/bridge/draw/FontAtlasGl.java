@@ -6,19 +6,34 @@ import java.util.List;
 /** 仅在持有 GL 上下文的线程调用。此包排除 GL 字节码改写。 */
 public final class FontAtlasGl {
 
+    private static volatile org.lwjgl.opengl.ContextCapabilities cachedCaps;
+    private static volatile boolean cachedSupportsPbo;
+    private static volatile boolean cachedSupportsGl15;
+
     private FontAtlasGl() {
+    }
+
+    private static void refreshCapabilities(final org.lwjgl.opengl.ContextCapabilities caps) {
+        if (cachedCaps != caps) {
+            cachedSupportsPbo = caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object || caps.GL_EXT_pixel_buffer_object;
+            cachedSupportsGl15 = caps.OpenGL15;
+            cachedCaps = caps;
+        }
     }
 
     private static int unbindUnpackBuffer() {
         final var caps = org.lwjgl.opengl.GLContext.getCapabilities();
-        if (!caps.OpenGL21 && !caps.GL_ARB_pixel_buffer_object && !caps.GL_EXT_pixel_buffer_object) return 0;
+        refreshCapabilities(caps);
+        if (!cachedSupportsPbo) return 0;
         final int buffer = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
         if (buffer != 0) bindUnpackBuffer(0);
         return buffer;
     }
 
     private static void bindUnpackBuffer(final int buffer) {
-        if (org.lwjgl.opengl.GLContext.getCapabilities().OpenGL15) {
+        final var caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        refreshCapabilities(caps);
+        if (cachedSupportsGl15) {
             org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, buffer);
         } else {
             org.lwjgl.opengl.ARBBufferObject.glBindBufferARB(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, buffer);

@@ -1,23 +1,28 @@
 package github.kasuminova.ssoptimizer.mixin.combat;
 
+import com.fs.starfarer.combat.CollisionGridQuery;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridQueryHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.util.vector.Vector2f;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.util.Iterator;
 import java.util.List;
 
 /**
- * 默认使用 {@link CollisionGridBvh} 处理碰撞网格写入和查询。
- * {@code ssoptimizer.collisionGridBvh=false} 时保留均匀网格写入，并使用 fastutil 收集查询结果。
+ * 默认使用 {@link CollisionGridBvh} 处理碰撞网格写入与查询，并在构造期跳过废弃的 {@code List[][]} 分配。
+ * {@code combat.collisionBvh=false} 时保留均匀网格写入，并使用 fastutil 收集查询结果。
  */
 @Mixin(targets = GameClassNames.COLLISION_GRID_QUERY_DOTTED)
-public abstract class CollisionGridQueryMixin {
+public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess {
 
     @Shadow(remap = false, aliases = "cells")
     private List<Object>[][] ssoptimizer$cells;
@@ -40,6 +45,32 @@ public abstract class CollisionGridQueryMixin {
     @Unique
     private CollisionGridBvh ssoptimizer$bvh;
 
+    @Redirect(
+            method = "<init>(FFFFF)V",
+            remap = false,
+            at = @At(
+                    value = "FIELD",
+                    target = "Lcom/fs/starfarer/combat/CollisionGridQuery;gridWidth:I",
+                    opcode = Opcodes.GETFIELD
+            )
+    )
+    private int ssoptimizer$skipCellsAllocWidth(final CollisionGridQuery self) {
+        return CollisionGridBvh.isEnabled() ? 0 : this.ssoptimizer$gridWidth;
+    }
+
+    @Redirect(
+            method = "<init>(FFFFF)V",
+            remap = false,
+            at = @At(
+                    value = "FIELD",
+                    target = "Lcom/fs/starfarer/combat/CollisionGridQuery;gridHeight:I",
+                    opcode = Opcodes.GETFIELD
+            )
+    )
+    private int ssoptimizer$skipCellsAllocHeight(final CollisionGridQuery self) {
+        return CollisionGridBvh.isEnabled() ? 0 : this.ssoptimizer$gridHeight;
+    }
+
     @Unique
     private CollisionGridBvh ssoptimizer$bvh() {
         if (ssoptimizer$bvh == null) {
@@ -49,6 +80,20 @@ public abstract class CollisionGridQueryMixin {
                     ssoptimizer$cellSize);
         }
         return ssoptimizer$bvh;
+    }
+
+    @Override
+    @Unique
+    public CollisionGridBvh ssoptimizer$getBvhOrNull() {
+        return CollisionGridBvh.isEnabled() ? ssoptimizer$bvh() : null;
+    }
+
+    @Override
+    @Unique
+    public void ssoptimizer$ensureBuilt() {
+        if (CollisionGridBvh.isEnabled()) {
+            ssoptimizer$bvh().ensureBuilt();
+        }
     }
 
     @Overwrite(remap = false)

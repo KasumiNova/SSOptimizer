@@ -187,7 +187,7 @@ public final class BridgeSupport {
         return q;
     }
 
-    /** 提交前必须落帧挂起顶点流，避免本帧内容越过帧边界。 */
+    /** 提交前必须先刷出挂起的顶点流，避免本帧内容越过帧边界。 */
     public static void swapFrames() {
         flushVertexStream();
         queue().swapFrames();
@@ -495,6 +495,10 @@ public final class BridgeSupport {
 
     /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */
     public static void streamStateOp(RecordingContext ctx, int type, int a, int b) {
+        streamStateOp(ctx, type, a, b, 0, 0);
+    }
+
+    public static void streamStateOp(RecordingContext ctx, int type, int a, int b, int c, int d) {
         final RenderFrame frame = currentDedupFrame(ctx);
         final StateDedup dedup = ctx.stateDedup;
         if (ctx.vertexStream.hasPendingUntrackedStateOps()) {
@@ -506,15 +510,20 @@ public final class BridgeSupport {
                 dedup.invalidate();
             }
         }
-        if (dedup.shouldSkip(frame, type, a, b, 0, 0, shadowStateDedupEnabled)) {
+        if (dedup.shouldSkip(frame, type, a, b, c, d, shadowStateDedupEnabled)) {
             return;
         }
+        final int colorMaskBits = (a != 0 ? 1 : 0) | (b != 0 ? 2 : 0) | (c != 0 ? 4 : 0) | (d != 0 ? 8 : 0);
         if (shadowStateDedupEnabled) {
             switch (type) {
                 case StateDedup.TYPE_ENABLE -> dedup.recordStreamEnable(frame, a);
                 case StateDedup.TYPE_DISABLE -> dedup.recordStreamDisable(frame, a);
                 case StateDedup.TYPE_BLEND_FUNC -> dedup.recordStreamBlendFunc(frame, a, b);
                 case StateDedup.TYPE_BIND_TEXTURE -> dedup.recordStreamBindTexture(frame, b);
+                case StateDedup.TYPE_STENCIL_FUNC -> dedup.recordStreamStencilFunc(frame, a, b, c);
+                case StateDedup.TYPE_STENCIL_OP -> dedup.recordStreamStencilOp(frame, a, b, c);
+                case StateDedup.TYPE_COLOR_MASK -> dedup.recordStreamColorMask(frame, colorMaskBits);
+                case StateDedup.TYPE_ALPHA_FUNC -> dedup.recordStreamAlphaFunc(frame, a, b);
                 default -> dedup.invalidate();
             }
         } else {
@@ -525,6 +534,10 @@ public final class BridgeSupport {
             case StateDedup.TYPE_DISABLE -> ctx.vertexStream.disable(a);
             case StateDedup.TYPE_BLEND_FUNC -> ctx.vertexStream.blendFunc(a, b);
             case StateDedup.TYPE_BIND_TEXTURE -> ctx.vertexStream.bindTexture(b);
+            case StateDedup.TYPE_STENCIL_FUNC -> ctx.vertexStream.stencilFunc(a, b, c);
+            case StateDedup.TYPE_STENCIL_OP -> ctx.vertexStream.stencilOp(a, b, c);
+            case StateDedup.TYPE_COLOR_MASK -> ctx.vertexStream.colorMask(colorMaskBits);
+            case StateDedup.TYPE_ALPHA_FUNC -> ctx.vertexStream.alphaFunc(a, Float.intBitsToFloat(b));
             default -> throw new IllegalArgumentException("不支持流式编码的状态类型: " + type);
         }
         if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
@@ -560,7 +573,7 @@ public final class BridgeSupport {
         ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
     }
 
-    /** 非渲染线程先落帧并提交当前帧，保证 getter 读取此前全部命令执行后的状态。 */
+    /** 非渲染线程先刷出顶点流并提交当前帧，保证 getter 读取此前全部命令执行后的状态。 */
     public static <T> T blockingGet(Callable<T> getter) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
@@ -1144,6 +1157,12 @@ public final class BridgeSupport {
     public static void onExecutedDisable(final int cap) {
         if (isBookkeepingThread()) {
             EXECUTION_STATE.onDisable(cap);
+        }
+    }
+
+    public static void onExecutedAlphaFunc(final int func, final float ref) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onAlphaFunc(func, ref);
         }
     }
 

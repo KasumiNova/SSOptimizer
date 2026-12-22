@@ -34,6 +34,12 @@ public final class BitmapFontGlyphProvider implements GlyphProvider {
     }
 
     @Override
+    public int kerningAmount(final int prevCodePoint, final int codePoint) {
+        final FontGlyph kerning = font.getKerning(prevCodePoint, codePoint);
+        return kerning == null ? 0 : kerning.getId();
+    }
+
+    @Override
     public int nominalFontSize() {
         return font.getNominalFontSize();
     }

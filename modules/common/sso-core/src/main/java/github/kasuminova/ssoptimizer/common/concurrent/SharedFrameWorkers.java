@@ -39,8 +39,16 @@ public final class SharedFrameWorkers {
         return local != null && local.isWorkerThread();
     }
 
+    private static final int MAX_DEFAULT_THREADS = 12;
+
     static int resolveThreadCount(final int configured) {
-        final int defaultCount = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
-        return configured > 0 ? configured : defaultCount;
+        return resolveThreadCount(configured, Runtime.getRuntime().availableProcessors());
+    }
+
+    static int resolveThreadCount(final int configured, final int availableProcessors) {
+        if (configured > 0) {
+            return configured;
+        }
+        return Math.min(MAX_DEFAULT_THREADS, Math.max(1, availableProcessors - 2));
     }
 }

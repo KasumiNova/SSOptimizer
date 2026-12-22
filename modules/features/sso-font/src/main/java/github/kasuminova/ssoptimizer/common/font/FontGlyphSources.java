@@ -26,6 +26,7 @@ public final class FontGlyphSources {
 
     private static volatile DynamicGlyphAtlas sharedAtlas;
     private static volatile FontRenderProfile activeProfile = FontRenderProfile.current();
+    private static volatile int sourceRevision;
 
     private FontGlyphSources() {
     }
@@ -63,13 +64,23 @@ public final class FontGlyphSources {
             atlas.setNearestFilter(next.useNearestFilter());
             atlas.clearAll();
         }
-        FloatingGlyphAtlas.shared().resetForConfigChange();
+        sourceRevision++;
         LOGGER.info("[SSOptimizer] 字体渲染配置已热更新，重建 " + reloaded + " 个字体实例"
                 + " (cjk=" + next.cjkFontId()
                 + ", ui=" + next.uiFontId()
                 + ", outlineWidth=" + next.outlineWidthPx()
                 + ", gamma=" + next.gamma()
                 + ", weight=" + next.weightPx() + ")");
+    }
+
+    public static int sourceRevision() {
+        return sourceRevision;
+    }
+
+    public static void prepareDirectDraw(final GlyphProvider provider) {
+        if (!RenderThreadMode.isEnabled() && provider instanceof TtfGlyphProvider) {
+            sharedAtlas().beginDirectDraw();
+        }
     }
 
     public static GlyphProvider resolve(final BitmapFont font) {
@@ -187,5 +198,6 @@ public final class FontGlyphSources {
         synchronized (ATLAS_LOCK) {
             sharedAtlas = null;
         }
+        sourceRevision++;
     }
 }
