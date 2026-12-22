@@ -391,6 +391,15 @@ public final class ClassDefinitionRedirector {
         RESOLVING_BRIDGES.set(Boolean.TRUE);
         try {
             byte[] current = bytes;
+            final UrlClassDefinition.DynamicReflectionRewriter reflection = UrlClassDefinition.dynamicReflectionRewriter();
+            if (reflection != null) {
+                final String expected = name == null ? null : name.replace('.', '/');
+                final byte[] reflectionRewritten = reflection.rewriter().apply(expected, current);
+                if (reflectionRewritten != current
+                        && dependenciesAccessible(loader, reflectionRewritten, reflection.bridgePrefix())) {
+                    current = reflectionRewritten;
+                }
+            }
             final byte[] glRewritten = RenderThreadRedirector.redirect(name, current);
             if (glRewritten != current && dependenciesAccessible(loader, glRewritten, BRIDGE_PREFIX)) {
                 current = glRewritten;

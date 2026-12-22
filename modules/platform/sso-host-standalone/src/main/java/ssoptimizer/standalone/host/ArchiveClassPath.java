@@ -58,13 +58,26 @@ final class ArchiveClassPath extends URLStreamHandler {
 
     static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer) throws IOException {
-        mount(loader.getSources()::add, loader::addSilentURL, archives, game, originals, mod, normalizer);
+        mount(loader, archives, game, originals, mod, normalizer, normalizer);
+    }
+
+    static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
+                      BiFunction<String, byte[], byte[]> normalizer,
+                      BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
+        mount(loader.getSources()::add, loader::addSilentURL, archives, game, originals, mod, normalizer, signedNormalizer);
     }
 
     static void mount(Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game,
                       Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer) throws IOException {
-        var roots = new Roots(addArchiveUrl, game, originals, mod, normalizer);
+        mount(addPublicSource, addArchiveUrl, archives, game, originals, mod, normalizer, normalizer);
+    }
+
+    static void mount(Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game,
+                      Map<Path, Path> originals, Predicate<URL> mod,
+                      BiFunction<String, byte[], byte[]> normalizer,
+                      BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
+        var roots = new Roots(addArchiveUrl, game, originals, mod, normalizer, signedNormalizer);
         for (Path path : archives) {
             URL url = path.toUri().toURL();
             roots.pending.addLast(url);
@@ -80,10 +93,13 @@ final class ArchiveClassPath extends URLStreamHandler {
         final Map<Path, URL> converted = new HashMap<>();
         final Predicate<URL> mod;
         final BiFunction<String, byte[], byte[]> normalizer;
+        final BiFunction<String, byte[], byte[]> signedNormalizer;
         final ArrayDeque<URL> pending = new ArrayDeque<>();
         final Set<URL> mounted = new HashSet<>();
 
-        Roots(Consumer<URL> addArchiveUrl, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod, BiFunction<String, byte[], byte[]> normalizer) throws IOException {
+        Roots(Consumer<URL> addArchiveUrl, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
+              BiFunction<String, byte[], byte[]> normalizer,
+              BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
             this.addArchiveUrl = addArchiveUrl;
             this.game = game;
             this.originals = originals;
@@ -92,6 +108,7 @@ final class ArchiveClassPath extends URLStreamHandler {
             }
             this.mod = mod;
             this.normalizer = normalizer;
+            this.signedNormalizer = signedNormalizer;
         }
 
         synchronized void prependPending(ArrayDeque<URL> dependencies) {
@@ -325,7 +342,12 @@ final class ArchiveClassPath extends URLStreamHandler {
             catch (ZipException | java.io.EOFException corrupt) { return reject(name, source, corrupt); }
             byte[] bytes;
             try {
-                bytes = mod || game ? roots.normalizer.apply(name.substring(0, name.length() - 6), raw) : raw;
+                if (mod || game) {
+                    var active = entry.getCodeSigners() != null ? roots.signedNormalizer : roots.normalizer;
+                    bytes = active.apply(name.substring(0, name.length() - 6), raw);
+                } else {
+                    bytes = raw;
+                }
             } catch (IllegalArgumentException invalid) {
                 return reject(name, source, invalid);
             }

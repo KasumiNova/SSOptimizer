@@ -9,6 +9,8 @@ import java.util.jar.JarFile;
 import org.objectweb.asm.*;
 
 final class GameMembers {
+    enum Match { PRESENT, ABSENT_IN_KNOWN_OWNER, UNKNOWN_OWNER }
+
     private record Definition(String parent, List<String> interfaces, Set<String> members, Set<String> publicMembers) {}
     private static final Definition ABSENT = new Definition(null, List.of(), Set.of(), Set.of());
     private final Map<String, Definition> definitions = new ConcurrentHashMap<>();
@@ -59,7 +61,9 @@ final class GameMembers {
         return new Definition(reader.getSuperName(), List.of(reader.getInterfaces()), Set.copyOf(members), Set.copyOf(publicMembers));
     }
 
-    boolean has(String owner, String raw, boolean method, boolean declared, boolean publicOnly) {
+    Match match(String owner, String raw, boolean method, boolean declared, boolean publicOnly) {
+        Definition root = definitions.computeIfAbsent(owner, this::lookup);
+        if (root == ABSENT) return Match.UNKNOWN_OWNER;
         String key = (method ? "M" : "F") + raw;
         var pending = new ArrayDeque<String>();
         var visited = new HashSet<String>();
@@ -67,12 +71,16 @@ final class GameMembers {
         while (!pending.isEmpty()) {
             String current = pending.remove();
             if (!visited.add(current)) continue;
-            var definition = definitions.computeIfAbsent(current, this::lookup);
-            if ((publicOnly ? definition.publicMembers : definition.members).contains(key)) return true;
+            var definition = current.equals(owner) ? root : definitions.computeIfAbsent(current, this::lookup);
+            if ((publicOnly ? definition.publicMembers : definition.members).contains(key)) return Match.PRESENT;
             if (declared) continue;
             if (definition.parent != null) pending.add(definition.parent);
             pending.addAll(definition.interfaces);
         }
-        return false;
+        return Match.ABSENT_IN_KNOWN_OWNER;
+    }
+
+    boolean has(String owner, String raw, boolean method, boolean declared, boolean publicOnly) {
+        return match(owner, raw, method, declared, publicOnly) == Match.PRESENT;
     }
 }

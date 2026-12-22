@@ -56,6 +56,7 @@ public final class UrlClassDefinition {
 
     private static volatile BiFunction<URL, byte[], byte[]> classNormalizer;
     private static volatile ScopedNormalizer scopedNormalizer;
+    private static volatile DynamicReflectionRewriter reflectionRewriter;
 
     private UrlClassDefinition() { }
 
@@ -66,8 +67,25 @@ public final class UrlClassDefinition {
 
     public static synchronized void installClassNormalizer(final Predicate<URL> allowedSource,
                                                            final BiFunction<String, byte[], byte[]> normalizer) {
+        installClassNormalizer(allowedSource, normalizer, normalizer, null, null);
+    }
+
+    public static synchronized void installClassNormalizer(final Predicate<URL> allowedSource,
+                                                           final BiFunction<String, byte[], byte[]> normalizer,
+                                                           final BiFunction<String, byte[], byte[]> signedNormalizer,
+                                                           final BiFunction<String, byte[], byte[]> dynamicReflection,
+                                                           final String reflectionBridgePrefix) {
         checkNormalizerRegistration();
-        scopedNormalizer = new ScopedNormalizer(Objects.requireNonNull(allowedSource), Objects.requireNonNull(normalizer));
+        final ScopedNormalizer nextScoped = new ScopedNormalizer(
+                Objects.requireNonNull(allowedSource),
+                Objects.requireNonNull(normalizer),
+                Objects.requireNonNull(signedNormalizer)
+        );
+        final DynamicReflectionRewriter nextReflection = dynamicReflection != null
+                ? new DynamicReflectionRewriter(dynamicReflection, Objects.requireNonNull(reflectionBridgePrefix))
+                : null;
+        scopedNormalizer = nextScoped;
+        reflectionRewriter = nextReflection;
     }
 
     private static void checkNormalizerRegistration() {
@@ -88,8 +106,10 @@ public final class UrlClassDefinition {
         final ScopedNormalizer scoped = scopedNormalizer;
         if (scoped != null) {
             if (!scoped.allowedSource().test(location)) return bytes;
-            final byte[] result = scoped.normalizer().apply(name.replace('.', '/'), bytes);
-            if (result != bytes && (source.getCodeSigners() != null || source.getCertificates() != null)) {
+            final boolean signed = source.getCodeSigners() != null || source.getCertificates() != null;
+            final var active = signed ? scoped.signedNormalizer() : scoped.normalizer();
+            final byte[] result = active.apply(name.replace('.', '/'), bytes);
+            if (result != bytes && signed) {
                 throw new SecurityException("已签名类需要改写 " + location + "!/" + name);
             }
             return result;
@@ -97,6 +117,10 @@ public final class UrlClassDefinition {
         final BiFunction<URL, byte[], byte[]> normalizer = classNormalizer;
         if (normalizer == null || source.getCodeSigners() != null || source.getCertificates() != null) return bytes;
         return normalizer.apply(location, bytes);
+    }
+
+    static DynamicReflectionRewriter dynamicReflectionRewriter() {
+        return reflectionRewriter;
     }
 
     /** 返回 null 时，由生成的调用点执行原 findClass。 */
@@ -201,8 +225,9 @@ public final class UrlClassDefinition {
 
     private static byte[] repair(final ScopedNormalizer scoped, final String name, final JarClass candidate, final URL resource) {
         final byte[] normalized;
+        final var active = candidate.signers() != null ? scoped.signedNormalizer() : scoped.normalizer();
         try {
-            normalized = Objects.requireNonNull(scoped.normalizer().apply(name, candidate.bytes()));
+            normalized = Objects.requireNonNull(active.apply(name, candidate.bytes()));
         } catch (IllegalArgumentException invalid) {
             if (candidate.signers() == null) throw invalid;
             throw new SecurityException("已签名类的格式无效 " + resource, invalid);
@@ -306,5 +331,9 @@ public final class UrlClassDefinition {
 
     private record JarClass(URL location, Manifest manifest, byte[] bytes, CodeSigner[] signers) { }
 
-    private record ScopedNormalizer(Predicate<URL> allowedSource, BiFunction<String, byte[], byte[]> normalizer) { }
+    private record ScopedNormalizer(Predicate<URL> allowedSource,
+                                    BiFunction<String, byte[], byte[]> normalizer,
+                                    BiFunction<String, byte[], byte[]> signedNormalizer) { }
+
+    record DynamicReflectionRewriter(BiFunction<String, byte[], byte[]> rewriter, String bridgePrefix) { }
 }

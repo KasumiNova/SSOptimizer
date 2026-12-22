@@ -21,6 +21,7 @@ import java.util.function.Predicate;
 final class FlavorHost {
     static final String NAMESPACE = "obf";
     static final String SYSTEM_PACKAGE = "github.kasuminova.ssoptimizer.standalone.obf.";
+    private static final String SYSTEM_INTERNAL_PREFIX = "github/kasuminova/ssoptimizer/standalone/obf/";
     private static volatile ObfClasses.EntryNormalizer activeNormalizer;
     private static volatile Predicate<URL> activeIsMod;
 
@@ -44,13 +45,17 @@ final class FlavorHost {
         });
         activeIsMod = isMod;
         List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
-        ArchiveClassPath.mount(loader, initialArchives, Set.copyOf(plan.game), Map.of(), isMod, normalizer::apply);
+        ArchiveClassPath.mount(loader, initialArchives, Set.copyOf(plan.game), Map.of(), isMod,
+                normalizer::apply, ObfClasses::normalizeMembersOnly);
         if (plan.payload == null) return;
         BiFunction<String, byte[], byte[]> normalizeMod = normalizer::apply;
+        BiFunction<String, byte[], byte[]> normalizeSigned = ObfClasses::normalizeMembersOnly;
+        BiFunction<String, byte[], byte[]> rewriteReflection = ObfClasses::rewriteReflection;
         try {
             Class<?> entry = Class.forName(LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap", false, loader);
-            MethodHandles.publicLookup().findStatic(entry, "installClassNormalizer", MethodType.methodType(void.class, Predicate.class, BiFunction.class))
-                    .invokeExact(isMod, normalizeMod);
+            MethodHandles.publicLookup().findStatic(entry, "installClassNormalizer",
+                            MethodType.methodType(void.class, Predicate.class, BiFunction.class, BiFunction.class, BiFunction.class, String.class))
+                    .invokeExact(isMod, normalizeMod, normalizeSigned, rewriteReflection, SYSTEM_INTERNAL_PREFIX);
         } catch (RuntimeException | Error failure) {
             throw failure;
         } catch (Throwable failure) {
@@ -60,20 +65,23 @@ final class FlavorHost {
 
     static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
         if (plan.mods.isEmpty()) return;
-        ArchiveClassPath.mount(loader, plan.mods, Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+        ArchiveClassPath.mount(loader, plan.mods, Set.of(), Map.of(), activeIsMod,
+                activeNormalizer::apply, ObfClasses::normalizeMembersOnly);
     }
 
     static void mountSandboxMods(LaunchPlan plan, List<Path> resolved,
                                  Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl) throws IOException {
         if (resolved.isEmpty()) return;
-        ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+        ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), Map.of(), activeIsMod,
+                activeNormalizer::apply, ObfClasses::normalizeMembersOnly);
     }
 
     static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader, boolean mountOnLaunch) throws IOException {
         Path real = source.toRealPath();
         plan.registerDynamicMod(real, real);
         if (mountOnLaunch) {
-            ArchiveClassPath.mount(loader, List.of(real), Set.of(), Map.of(), activeIsMod, activeNormalizer::apply);
+            ArchiveClassPath.mount(loader, List.of(real), Set.of(), Map.of(), activeIsMod,
+                    activeNormalizer::apply, ObfClasses::normalizeMembersOnly);
         }
         return real;
     }

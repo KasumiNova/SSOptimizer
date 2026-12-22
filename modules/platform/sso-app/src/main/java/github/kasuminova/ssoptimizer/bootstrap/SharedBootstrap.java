@@ -57,6 +57,15 @@ public final class SharedBootstrap {
         UrlClassDefinition.installClassNormalizer(allowedSource, normalizer);
     }
 
+    public static void installClassNormalizer(final Predicate<URL> allowedSource,
+                                              final BiFunction<String, byte[], byte[]> normalizer,
+                                              final BiFunction<String, byte[], byte[]> signedNormalizer,
+                                              final BiFunction<String, byte[], byte[]> dynamicReflection,
+                                              final String reflectionBridgePrefix) {
+        UrlClassDefinition.installClassNormalizer(allowedSource, normalizer, signedNormalizer,
+                dynamicReflection, reflectionBridgePrefix);
+    }
+
     public static boolean isScriptSandboxEnabled() {
         return SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_SANDBOX);
     }
