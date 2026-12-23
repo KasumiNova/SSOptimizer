@@ -41,6 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCH_TOOLS_DIR = Path(__file__).resolve().parent
 AGENT_JAR = BENCH_TOOLS_DIR / "build" / "bench-agent.jar"
 SSO_STAGED_DIR = REPO_ROOT / "build" / "standalone" / "linux" / "obf" / "ssoptimizer"
+SSO_MODS_STAGED_DIR = REPO_ROOT / "build" / "distributions" / "sso-mods"
 DEFAULT_DEV_DIR = REPO_ROOT / ".dev"
 
 ENV_BENCH_DIR = "SSO_BENCH_DIR"
@@ -480,6 +481,7 @@ def setup_bench_env(
     java_bin: Path,
     only_mods: list[str] | None = None,
     battle_size: int | None = None,
+    sso_mods_staged: Path | None = None,
 ) -> None:
     print(f"[setup] preparing isolated benchmark dir: {bench_dir}")
     core_dir = bench_dir / "starsector-core"
@@ -625,9 +627,26 @@ def setup_bench_env(
     sso_dst = bench_dir / "ssoptimizer"
     sso_dst.mkdir(exist_ok=True)
     subprocess.check_call([
-        "rsync", "-a", "--delete", "--exclude=work/",
+        "rsync", "-a", "--delete", "--exclude=work/", "--exclude=mods/",
         f"{sso_staged}/", f"{sso_dst}/",
     ])
+    sso_mods_dst = sso_dst / "mods"
+    if sso_mods_dst.exists():
+        shutil.rmtree(sso_mods_dst)
+    sso_mods_dst.mkdir(parents=True, exist_ok=True)
+    mods_sources: list[Path] = []
+    if sso_mods_staged is not None and sso_mods_staged.is_dir():
+        mods_sources.append(sso_mods_staged)
+    source_sso_mods = source_game / "ssoptimizer" / "mods"
+    if not mods_sources and source_sso_mods.is_dir():
+        mods_sources.append(source_sso_mods)
+    copied_sso_mods: list[str] = []
+    for src_dir in mods_sources:
+        for jar in sorted(src_dir.glob("*.jar")):
+            shutil.copy2(jar, sso_mods_dst / jar.name)
+            copied_sso_mods.append(jar.name)
+    if copied_sso_mods:
+        print(f"[setup] staged SSOMods into {sso_mods_dst}: {copied_sso_mods}")
 
     # 5. Extract & prepare competitors (VramOptimizer, Hypernova, StarCore)
     install_competitor_packages(bench_dir, dev_dir, java_bin)
@@ -957,6 +976,9 @@ def clear_target_cache(target: str, bench_dir: Path) -> None:
         cache_dir = bench_dir / "ssoptimizer" / "work" / "cache"
         if cache_dir.exists():
             shutil.rmtree(cache_dir)
+        glib_idx = bench_dir / "ssoptimizer" / "work" / "mods" / "sso-graphicslib" / "normal-cache-index.tsv"
+        if glib_idx.exists():
+            glib_idx.unlink()
     if target in ("fr_vopt_hn", "starcore_full"):
         hn_save_cache = bench_dir / "saves" / "hypernova"
         if hn_save_cache.exists():
@@ -1540,6 +1562,16 @@ def collect_environment(
         base_mods_path = bench_dir / "mods" / "enabled_mods.json"
     enabled_mods = json.loads(base_mods_path.read_text(encoding="utf-8"))["enabledMods"]
 
+    glib_version = "unknown"
+    glib_info = bench_dir / "mods" / "GraphicsLib" / "mod_info.json"
+    if glib_info.is_file():
+        m_gl = re.search(r'"version"\s*:\s*"([^"]+)"', glib_info.read_text(encoding="utf-8", errors="ignore"))
+        if m_gl:
+            glib_version = m_gl.group(1)
+
+    sso_mods_dir = bench_dir / "ssoptimizer" / "mods"
+    sso_mods = sorted(p.name for p in sso_mods_dir.glob("*.jar")) if sso_mods_dir.is_dir() else []
+
     return {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "cpu": f"{cpu_model} ({cpu_cores} logical threads)",
@@ -1554,6 +1586,8 @@ def collect_environment(
         "gcOverrides": gc_overrides,
         "gameVersion": "Starsector 0.98a-RC8",
         "modCount": len(enabled_mods),
+        "graphicsLibVersion": glib_version,
+        "ssoMods": sso_mods,
         "mission": mission,
         "resolution": f"{resolution}, 窗口化, vsync=false, fps上限=1000, sound=false",
         "combatWindow": f"预热 {warmup_sec}s + 采样 {measure_sec}s",
@@ -1582,7 +1616,7 @@ def format_markdown_report(
         f"- **显卡 / 驱动**：{env['gpu']}（{env['opengl']}）",
         f"- **操作系统**：{env['os']}（{env['displaySession']}）",
         f"- **Java 运行时**：{env['jre']}（统一 `{env['jvmHeapGc']}`）",
-        f"- **游戏与模组**：{env['gameVersion']}，基础启用 **{env['modCount']}** 个模组（含 GraphicsLib 1.10.1）",
+        f"- **游戏与模组**：{env['gameVersion']}，基础启用 **{env['modCount']}** 个模组（含 GraphicsLib {env.get('graphicsLibVersion', 'unknown')}）",
         f"- **场景与画面**：{env['mission']}，{env['resolution']}，{env['combatWindow']}",
         "",
         "## 核心指标对比",
@@ -1735,6 +1769,7 @@ def main() -> int:
     parser.add_argument("--fr-bench", type=Path, default=env_path(ENV_FR_BENCH))
     parser.add_argument("--dev-dir", type=Path, default=DEFAULT_DEV_DIR)
     parser.add_argument("--sso-staged", type=Path, default=SSO_STAGED_DIR)
+    parser.add_argument("--sso-mods-staged", type=Path, default=SSO_MODS_STAGED_DIR)
     parser.add_argument("--java-bin", type=Path, default=env_path(ENV_JAVA_BIN))
     parser.add_argument("--targets", nargs="+", default=ALL_TARGETS, choices=ALL_TARGETS)
     parser.add_argument("--gc-override", action="append", default=[], help="单独覆盖某组 GC，如 starcore_full=shenandoah")
@@ -1783,6 +1818,7 @@ def main() -> int:
             java_bin,
             only_mods=args.only_mods,
             battle_size=args.battle_size,
+            sso_mods_staged=args.sso_mods_staged,
         )
     elif args.fix_case:
         alias_count = fix_linux_case_aliases(args.bench_dir)

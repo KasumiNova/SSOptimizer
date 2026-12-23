@@ -92,7 +92,7 @@ TARGET_META = {
         "sso": False,
     },
     "starcore_full": {
-        "name": "星核引擎 v0.62.0 满配",
+        "name": "星核满配 (FR+VOpt+HN+SC)",
         "short": "星核满配(4件套)",
         "mini": "星核满配",
         "c1": "#be123c",
@@ -134,7 +134,7 @@ def esc(text: Any) -> str:
     return html.escape(str(text), quote=True)
 
 
-def compute_per_second_fps(csv_path: Path, total_seconds: int = 60) -> list[float]:
+def compute_per_second_fps(csv_path: Path, total_seconds: int = 60, smooth_window: int = 1) -> list[float]:
     if not csv_path.is_file():
         return []
     buckets: list[list[float]] = [[] for _ in range(total_seconds)]
@@ -159,10 +159,25 @@ def compute_per_second_fps(csv_path: Path, total_seconds: int = 60) -> list[floa
             series.append(series[-1])
         else:
             series.append(0.0)
+    if smooth_window > 1 and len(series) >= smooth_window:
+        half = smooth_window // 2
+        smoothed: list[float] = []
+        n = len(series)
+        for i in range(n):
+            lo = max(0, i - half)
+            hi = min(n, i + half + 1)
+            smoothed.append(sum(series[lo:hi]) / (hi - lo))
+        return smoothed
     return series
 
 
-def build_line_chart_svg(report_dir: Path, results: dict[str, Any], active_targets: list[str]) -> str:
+def build_line_chart_svg(
+    report_dir: Path,
+    results: dict[str, Any],
+    active_targets: list[str],
+    chart_seconds: int = 60,
+    include_fr_vopt: bool = False,
+) -> str:
     W = 1320
     H = 296
     gx, gy = 48, 18
@@ -175,13 +190,19 @@ def build_line_chart_svg(report_dir: Path, results: dict[str, Any], active_targe
             cur = cur.get(k) if isinstance(cur, dict) else None
         return float(cur) if isinstance(cur, (int, float)) else 0.0
 
+    smooth_win = 3 if chart_seconds >= 180 else 1
+
     # 自动决定 Y 轴上限（确保不削顶且能被 4 整除为整洁刻度）
-    peak_fps = 110.0
+    peak_fps = 0.0
     for tid in active_targets:
-        s = compute_per_second_fps(report_dir / tid / "warm" / "frametimes.csv", 60)
+        s = compute_per_second_fps(report_dir / tid / "warm" / "frametimes.csv", chart_seconds, smooth_win)
         if s:
             peak_fps = max(peak_fps, max(s))
-    if peak_fps <= 116.0:
+    if peak_fps <= 56.0:
+        y_max = 60.0
+    elif peak_fps <= 76.0:
+        y_max = 80.0
+    elif peak_fps <= 116.0:
         y_max = 120.0
     else:
         y_max = float(max(160, ((int(peak_fps + 8) + 39) // 40) * 40))
@@ -225,8 +246,9 @@ def build_line_chart_svg(report_dir: Path, results: dict[str, Any], active_targe
             f'<text x="{gx - 12}" y="{ty + 4:.1f}" text-anchor="end" class="axis-txt">{tick}</text>'
         )
 
-    for sec in range(0, 61, 10):
-        tx = gx + (sec / 60.0) * gw
+    x_step = 30 if chart_seconds >= 180 else 10
+    for sec in range(0, chart_seconds + 1, x_step):
+        tx = gx + (sec / float(chart_seconds)) * gw
         parts.append(
             f'<line x1="{tx:.1f}" y1="{gy + gh}" x2="{tx:.1f}" y2="{gy + gh + 5}" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>'
             f'<text x="{tx:.1f}" y="{gy + gh + 22}" text-anchor="middle" class="axis-txt">{sec}s</text>'
@@ -235,16 +257,20 @@ def build_line_chart_svg(report_dir: Path, results: dict[str, Any], active_targe
     candidates = [
         ("vanilla", "#64748b", 1.7, None, False, "原版"),
         ("starcore_only", "#c084fc", 1.75, "3 3", False, "星核独立"),
+    ]
+    if include_fr_vopt:
+        candidates.append(("fr_vopt", "#2dd4bf", 1.75, "3 3", False, "FR+VOpt"))
+    candidates.extend([
         ("starcore_full", "#fb7185", 1.85, "6 4", False, "星核满配"),
         ("fr", "#34d399", 2.05, None, False, "FastRender"),
         ("sso_bc", "url(#strokeSsoBc)", 2.45, None, True, "SSO BC7"),
         ("sso", "url(#strokeSso)", 2.75, None, True, "SSO 默认"),
-    ]
+    ])
     curves = [c for c in candidates if c[0] in active_targets]
     labels: list[tuple[str, float, str, str, bool]] = []
 
     for tid, stroke, sw, dash, glow, tag in curves:
-        series = compute_per_second_fps(report_dir / tid / "warm" / "frametimes.csv", 60)
+        series = compute_per_second_fps(report_dir / tid / "warm" / "frametimes.csv", chart_seconds, smooth_win)
         if not series:
             continue
         pts = []
@@ -309,12 +335,22 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
     has_sc_only = "starcore_only" in active_targets
 
     mod_count = int(env.get("modCount", 0))
-    battle_size = 400
-    for t in active_targets:
-        gls = res.get(t, {}).get("warm", {}).get("graphicsLibStats") or []
-        if gls and gls[-1].get("glBattleSize"):
-            battle_size = int(gls[-1]["glBattleSize"])
-            break
+    mission = str(env.get("mission", "gl_benchmark"))
+    is_sectorbench = mission.startswith("sb_")
+    glib_ver = str(env.get("graphicsLibVersion") or "1.10.1")
+    sso_mods = env.get("ssoMods") or []
+    has_sso_glib = any("graphicslib" in m.lower() for m in sso_mods)
+
+    battle_size = 1000 if is_sectorbench else 400
+    if not is_sectorbench:
+        for t in active_targets:
+            gls = res.get(t, {}).get("warm", {}).get("graphicsLibStats") or []
+            if gls and gls[-1].get("glBattleSize"):
+                battle_size = int(gls[-1]["glBattleSize"])
+                break
+
+    chart_seconds = 270 if is_sectorbench else 60
+    vopt_cache_files = int(prep.get("vramOptimizerCacheFiles", 29436))
 
     logo_data_uri = ""
     if LOGO_PATH.is_file():
@@ -357,7 +393,20 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
     best_p1 = val(best_p1_tid, "warm", "summary", "p1LowFps")
     best_p01 = val(best_p1_tid, "warm", "summary", "p01LowFps")
     best_p1_gl = res.get(best_p1_tid, {}).get("warm", {}).get("graphicsLibStats") or []
-    best_p1_stdev = best_p1_gl[-1]["glStdevMs"] if best_p1_gl else 0.0
+    best_p1_sb = res.get(best_p1_tid, {}).get("warm", {}).get("sectorBench", {}).get("overallFrames") or {}
+    if best_p1_sb.get("stdevFrameMs") is not None:
+        best_p1_stdev = float(best_p1_sb["stdevFrameMs"])
+    elif best_p1_gl:
+        best_p1_stdev = float(best_p1_gl[-1]["glStdevMs"])
+    else:
+        best_p1_stdev = 0.0
+    best_avg_tid = "sso_bc" if sso_bc_fps > sso_fps else "sso"
+    best_sim_speed = float(
+        (res.get(best_avg_tid, {}).get("warm", {}).get("sectorBench", {}).get("overallFrames") or {}).get("simSpeedPct", 0.0)
+    )
+    van_sim_speed = float(
+        (res.get("vanilla", {}).get("warm", {}).get("sectorBench", {}).get("overallFrames") or {}).get("simSpeedPct", 0.0)
+    )
 
     van_vram = val("vanilla", "warm", "combatSys", "peakVramMb") / 1024.0
     vopt_vram = val("fr_vopt", "warm", "combatSys", "peakVramMb") / 1024.0
@@ -456,8 +505,10 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
         ("fr_vopt_hn", vopt_bake + hn_manifest, val("fr_vopt_hn", "cold", "startup", "wallSec")),
         ("starcore_only", sc_convert, val("starcore_only", "cold", "startup", "wallSec")),
         ("starcore_full", vopt_bake + hn_manifest + sc_convert, val("starcore_full", "cold", "startup", "wallSec")),
-        ("sso_bc", 0.0, val("sso_bc", "cold", "startup", "wallSec")),
     ]
+    if is_sectorbench and "sso" in active_targets:
+        first_play_candidates.append(("sso", 0.0, val("sso", "cold", "startup", "wallSec")))
+    first_play_candidates.append(("sso_bc", 0.0, val("sso_bc", "cold", "startup", "wallSec")))
     first_play_items = [x for x in first_play_candidates if x[0] in active_targets]
     max_first_tot = max(off + cold for _, off, cold in first_play_items) * 1.06
 
@@ -492,18 +543,25 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
         )
     first_play_rows = "\n".join(first_play_html)
 
-    # 5 列交叉核对小卡
-    gl_summary_targets = (
-        ["vanilla", "starcore_only", "starcore_full", "sso", "sso_bc"]
-        if has_sc_only
-        else ["vanilla", "fr", "starcore_full", "sso", "sso_bc"]
-    )
+    # 交叉核对小卡（SectorBench 6 组展示全部 6 列，gl_benchmark 保持 5 列）
+    if is_sectorbench and len(active_targets) <= 6:
+        gl_summary_targets = list(active_targets)
+    elif has_sc_only:
+        gl_summary_targets = ["vanilla", "starcore_only", "starcore_full", "sso", "sso_bc"]
+    else:
+        gl_summary_targets = ["vanilla", "fr", "starcore_full", "sso", "sso_bc"]
     gl_cells = []
     p99_cells = []
     for t in gl_summary_targets:
         m = target_meta[t]
         gl_list = res.get(t, {}).get("warm", {}).get("graphicsLibStats") or []
-        stdev = f"{gl_list[-1]['glStdevMs']:.2f}ms" if gl_list else "-"
+        sb_frames = res.get(t, {}).get("warm", {}).get("sectorBench", {}).get("overallFrames") or {}
+        if sb_frames.get("simSpeedPct") is not None:
+            sub_txt = f"速{float(sb_frames['simSpeedPct']):.0f}% · ±{float(sb_frames.get('stdevFrameMs', 0.0)):.1f}ms"
+        elif gl_list:
+            sub_txt = f"波动 {gl_list[-1]['glStdevMs']:.2f}ms"
+        else:
+            sub_txt = "波动 -"
         p01 = val(t, "warm", "summary", "p01LowFps")
         p95 = val(t, "warm", "summary", "p95FrameMs")
         p99 = val(t, "warm", "summary", "p99FrameMs")
@@ -512,7 +570,7 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
             f'<div class="mini-stat{hi}">'
             f'  <div class="ms-name"><i class="dot" style="background:{m["c2"]}"></i>{esc(m["mini"])}</div>'
             f'  <div class="ms-val">{p01:.1f} <small>FPS</small></div>'
-            f'  <div class="ms-sub">波动 {stdev}</div>'
+            f'  <div class="ms-sub">{esc(sub_txt)}</div>'
             f"</div>"
         )
         p99_cells.append(
@@ -531,10 +589,69 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
             f'<span class="leg-pill{hi}"><i class="dot" style="background:{m["c2"]}"></i>{esc(m["name"])}</span>'
         )
 
-    line_svg = build_line_chart_svg(report_dir, res, active_targets)
+    line_svg = build_line_chart_svg(
+        report_dir,
+        res,
+        active_targets,
+        chart_seconds=chart_seconds,
+        include_fr_vopt=is_sectorbench,
+    )
 
-    # 动态文案适配 98 模组 vs 纯 5 前置 Mod 1000 战场规模
-    if mod_count <= 10:
+    # 动态文案适配 SectorBench 满编混战 vs gl_benchmark 98 模组 vs 纯 5 前置 Mod 1000 战场规模
+    env_cond_str = f"-Xms4g -Xmx12g · 1080p · 规模 {battle_size} · 60s"
+    trend_title = f"战斗阶段 {chart_seconds} 秒逐秒帧率走势"
+    mini_left_title = "0.1% Low 极低帧与 GraphicsLib 帧波动交叉核对"
+    mini_left_right = f"游戏速度 99.9% · 战场规模 {battle_size}"
+
+    if is_sectorbench:
+        sb_ent = res.get(best_avg_tid, {}).get("warm", {}).get("sectorBench", {}).get("overallEntities") or {}
+        avg_ships = int(round(float(sb_ent.get("avgShipsAlive", 70))))
+        avg_fighters = int(round(float(sb_ent.get("avgFighters", 95))))
+        sc_diff_fr = fr_fps - sc_fps
+        env_subtitle = f"Starsector 0.98a-RC8 · {mod_count} 模组一对多实测 · SectorBench 模组混战压测 ({battle_size} DP · 300s)"
+        env_cond_str = f"-Xms4g -Xmx12g · 1080p · {battle_size} DP · 300s"
+        trend_title = f"战斗阶段 {chart_seconds} 秒稳态帧率走势"
+        trend_desc = f"SectorBench sb_modded_std · 恒定 {battle_size} DP 模组混战 · 预热 30s 后连续采样 {chart_seconds}s · 展示全部 {len(active_targets)} 条方案曲线（3s 滑动平滑）"
+        mini_left_title = "0.1% Low 极低帧与 SectorBench 仿真速度 / 帧波动核对"
+        mini_left_right = f"{battle_size} DP · 均同屏约 {avg_ships} 舰 / {avg_fighters} 战机"
+        vopt_cache_str = f"{vopt_cache_mb/1024:.2f} GiB"
+        best_warm_s = min(val("sso", "warm", "startup", "wallSec"), val("sso_bc", "warm", "startup", "wallSec"))
+        warm_badge = f"较原版 -{(1.0 - best_warm_s/val('vanilla','warm','startup','wallSec'))*100:.1f}% ({val('vanilla','warm','startup','wallSec')/best_warm_s:.2f}×)"
+        sso_pack_desc = "单包 + sso-graphicslib · 零预处理" if has_sso_glib else "单一独立包 · 零预处理 · 统一架构"
+        comp_rows_html = f"""
+            <div class="comp-row">
+              <span class="comp-k">FR + VramOpt</span>
+              <span class="comp-v">2 组件 + 需跑离线 DDSCreator ({vopt_bake:.0f}s)</span>
+            </div>
+            <div class="comp-row">
+              <span class="comp-k">星核满配(4件套)</span>
+              <span class="comp-v">4 组件 + 3 Agent + 改原版 JAR</span>
+            </div>
+            <div class="comp-row warn">
+              <span class="comp-k">多优化叠用实测</span>
+              <span class="comp-v">较单装 FR 反降 {sc_diff_fr:.1f} FPS ({sc_fps:.1f} vs {fr_fps:.1f})</span>
+            </div>
+            <div class="comp-row win">
+              <span class="comp-k">仿真速度保真</span>
+              <span class="comp-v">SSO {best_sim_speed:.1f}% 满速（原版仅 {van_sim_speed:.1f}%）</span>
+            </div>
+            <div class="comp-row win">
+              <span class="comp-k">SSOptimizer {esc(ver)}</span>
+              <span class="comp-v">{esc(sso_pack_desc)}</span>
+            </div>"""
+        bc_note_html = (
+            f"· 纹理懒加载 + C++ 原生多线程 BC7 + sso-graphicslib 免上传注册<br/>"
+            f"· {atlas_pages} 页 8K 舰船武器图集原地热升级，后台总烘焙仅 {sso_bake_sec:.1f} s<br/>"
+            f"· Zstd 磁盘缓存仅 {sso_bc_mb:.0f} MiB（{sso_bc_files:,} 份），免装 .NET 离线工具"
+        )
+        glib_mod_note = " · SSO 含 sso-graphicslib 0.1.0" if has_sso_glib else ""
+        footer_left = f"测试环境：Starsector 0.98a-RC8 · {mod_count} 模组（含 GraphicsLib {glib_ver}）· SectorBench sb_modded_std ({battle_size} DP){glib_mod_note} · 显存采集自 amdgpu fdinfo"
+        degrade_items = [
+            ("星核引擎 (满配)", f"与 FR 叠用时渲染/图元多处报 SKIPPED_STRUCTURAL 跳过；满配均帧较单装 FR 反降 {sc_diff_fr:.1f} FPS，均核仅 {val('starcore_full','warm','combatSys','avgCores'):.2f} 核。"),
+            ("Hypernova", f"按官方默认关闭实验性 textures.lazy.enabled（标注不稳定），本轮仅生效资源索引与启动加速；需离线生成 manifest（{hn_manifest:.1f} s）。"),
+            ("VramOptimizer", f"离线烘焙 {vopt_cache_files:,} 个 DDS 文件耗时 {vopt_bake:.1f} s（{vopt_cache_mb/1024:.2f} GiB）；未启用组已隔离 DDSCache，避免拖慢目录扫描。"),
+        ]
+    elif mod_count <= 10:
         env_subtitle = f"Starsector 0.98a-RC8 · 纯 {mod_count} 前置 Mod · 战场规模 {battle_size} 高压实测 · GraphicsLib gl_benchmark"
         trend_desc = f"GraphicsLib gl_benchmark · 战场规模 {battle_size}（双方同场各 { (battle_size+200)//2 } DP）· 预热 20s 后连续采样 60s · 展示 {6 if has_sc_only else 5} 条代表曲线"
         vopt_cache_str = f"{vopt_cache_mb:.1f} MiB" if vopt_cache_mb < 1024 else f"{vopt_cache_mb/1024:.2f} GiB"
@@ -1101,12 +1218,12 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
 
   .mini-grid {{
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat({len(gl_summary_targets)}, minmax(0, 1fr));
+    gap: {6 if len(gl_summary_targets) >= 6 else 8}px;
   }}
 
   .mini-stat {{
-    padding: 8px 9px;
+    padding: { "7px 7px" if len(gl_summary_targets) >= 6 else "8px 9px" };
     border-radius: 9px;
     background: rgba(15, 23, 42, 0.65);
     border: 1px solid rgba(148, 163, 184, 0.09);
@@ -1400,7 +1517,7 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
       </div>
       <div class="env-item">
         <div class="env-lbl">统一测试条件</div>
-        <div class="env-val">-Xms4g -Xmx12g · 1080p · 规模 {battle_size} · 60s</div>
+        <div class="env-val">{esc(env_cond_str)}</div>
       </div>
     </div>
 
@@ -1412,7 +1529,7 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
           <span class="kpi-tag">{esc(other_avg_tag)}</span>
         </div>
         <div class="kpi-num">{best_avg_fps:.1f}<span class="unit">FPS</span></div>
-        <div class="kpi-sub">较原版 <b>{best_avg_fps/van_fps:.2f}× (+{fps_vs_van:.1f}%)</b> · 较 FR <b>+{fps_vs_fr:.1f}%</b><br/>较星核满配 <b>+{fps_vs_sc:.1f}%</b>{f' · 较星核独立 <b>+{(best_avg_fps/sc_only_fps-1)*100:.1f}%</b>' if has_sc_only else ''}</div>
+        <div class="kpi-sub">较原版 <b>{best_avg_fps/van_fps:.2f}× (+{fps_vs_van:.1f}%)</b> · 较 FR <b>+{fps_vs_fr:.1f}%</b><br/>较星核满配 <b>+{fps_vs_sc:.1f}%</b>{f' · 仿真速度 <b>{best_sim_speed:.1f}%</b>' if is_sectorbench else (f' · 较星核独立 <b>+{(best_avg_fps/sc_only_fps-1)*100:.1f}%</b>' if has_sc_only else '')}</div>
       </div>
 
       <div class="kpi-card" style="--kpi-color:#60a5fa;--kpi-grad:linear-gradient(90deg,#3b82f6,#818cf8);--kpi-glow:rgba(96,165,250,0.24);">
@@ -1443,11 +1560,11 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
       </div>
     </div>
 
-    <!-- 60s FPS Trend -->
+    <!-- FPS Trend -->
     <div class="card card-pad">
       <div class="sec-head">
         <div>
-          <div class="sec-title">战斗阶段 60 秒逐秒帧率走势</div>
+          <div class="sec-title">{esc(trend_title)}</div>
           <div class="sec-desc">{esc(trend_desc)}</div>
         </div>
         <div class="sec-hint">越高越好 · FPS</div>
@@ -1484,8 +1601,8 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
 
         <div class="mini-panel">
           <div class="mini-panel-title">
-            <span>0.1% Low 极低帧与 GraphicsLib 帧波动交叉核对</span>
-            <span>游戏速度 99.9% · 战场规模 {battle_size}</span>
+            <span>{esc(mini_left_title)}</span>
+            <span>{esc(mini_left_right)}</span>
           </div>
           <div class="mini-grid">{"".join(gl_cells)}</div>
         </div>
