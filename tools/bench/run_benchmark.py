@@ -54,7 +54,7 @@ def detect_sso_version() -> str:
         m = re.search(r'^\s*version\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1)
-    return "0.3.6"
+    return "0.4.0"
 
 
 SSO_VERSION = detect_sso_version()
