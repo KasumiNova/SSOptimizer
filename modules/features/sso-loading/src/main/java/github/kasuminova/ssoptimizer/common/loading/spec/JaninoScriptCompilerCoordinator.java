@@ -70,6 +70,7 @@ public final class JaninoScriptCompilerCoordinator {
             inMemoryCacheReleased = true;
             IN_MEMORY_CACHE.clear();
         }
+        Lwjgl2ClassArchive.defaultInstance().releaseCache();
     }
 
     public static Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,

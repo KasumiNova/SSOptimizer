@@ -6,6 +6,7 @@
   "mixins": [
     "loading.BaseGameStateTexCompressOverlayMixin",
     "loading.CombatStateTexCompressOverlayMixin",
+    "loading.JaninoClassLoaderIClassLoaderMixin",
     "loading.JaninoJavaSourceClassLoaderMixin",
     "loading.LoadingUtilsMixin",
     "loading.MusicManagerShutdownMixin",
