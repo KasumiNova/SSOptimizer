@@ -170,6 +170,10 @@ val utilJar = provider {
     val archive = project(":modules:common:sso-util").tasks.getByName("jar") as AbstractArchiveTask
     archive.archiveFile.get().asFile
 }
+val graphicsLibModJar = provider {
+    val archive = project(":mods:sso-graphicslib").tasks.getByName("jar") as AbstractArchiveTask
+    archive.archiveFile.get().asFile
+}
 
 val targetKeySummary = targets.joinToString(",") { "${it["abi"]}:${it["version"]}" }
 
@@ -192,7 +196,13 @@ for (flavor in flavors) {
         tasks.register<Sync>("stageStandalone${platform.replaceFirstChar(Char::uppercase)}$suffix") {
             group = "distribution"
             description = "准备 Standalone $platform ($flavor) 多版本运行目录"
-            dependsOn(patchRfb, ":modules:common:sso-util:jar", ":modules:platform:sso-standalone:$agentTask", ":modules:platform:$symbols:jar")
+            dependsOn(
+                patchRfb,
+                ":modules:common:sso-util:jar",
+                ":modules:platform:sso-standalone:$agentTask",
+                ":modules:platform:$symbols:jar",
+                ":mods:sso-graphicslib:jar"
+            )
             if (obf) dependsOn(":reobfRelease")
             else dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
             inputs.files(lockFile, helper)
@@ -272,6 +282,7 @@ for (flavor in flavors) {
             from(agent) { into("ssoptimizer"); rename { "agent.jar" } }
             from(utilJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
+            from(graphicsLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-GraphicsLib.jar" } }
             from(rootProject.file("game-fonts/ttf")) { into("ssoptimizer/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }
 
             for ((domain, config) in locked) {

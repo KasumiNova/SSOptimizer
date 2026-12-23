@@ -30,7 +30,7 @@ class SsoModManifestAndResolverTest {
                   "version": "0.1.0",
                   "apiVersion": 1,
                   "ssoVersion": ">=0.3.6",
-                  "gameVersions": ["0.98a", "0.985a"],
+                  "gameVersions": ["0.98a", "0.98.5a"],
                   "targetNamespace": "any",
                   "requiresGameMods": [
                     "lw_lazylib",
@@ -159,10 +159,41 @@ class SsoModManifestAndResolverTest {
     }
 
     @Test
+    void prefersHigherVersionWhenDuplicateIdsExist(@TempDir Path tempDir) {
+        var older = discoveredAt(tempDir.resolve("SSOptimizer-GraphicsLib-0.1.0.jar"), "sso-graphicslib", "0.1.0");
+        var newer = discoveredAt(tempDir.resolve("SSOptimizer-GraphicsLib.jar"), "sso-graphicslib", "0.2.0");
+        var sameAsNewer = discoveredAt(tempDir.resolve("SSOptimizer-GraphicsLib-copy.jar"), "sso-graphicslib", "0.2.0");
+        var env = new SsoModResolver.Environment("0.4.0", 1, "0.98a-RC8", "obf", Map.of(), Set.of());
+
+        var resolution = SsoModResolver.resolve(List.of(older, newer, sameAsNewer), env);
+        assertEquals(1, resolution.activeInOrder().size());
+        assertEquals("0.2.0", resolution.activeInOrder().getFirst().version());
+        assertEquals(newer.sourcePath(), resolution.activeInOrder().getFirst().sourcePath());
+
+        var env0985 = new SsoModResolver.Environment("0.4.0", 1, "0.98.5a-RC10", "obf", Map.of(), Set.of());
+        var res0985 = SsoModResolver.resolve(List.of(newer), env0985);
+        assertEquals(1, res0985.activeInOrder().size());
+
+        var rejected = resolution.allRecords().stream().filter(r -> !r.isActive()).toList();
+        assertEquals(2, rejected.size());
+        assertTrue(rejected.stream().allMatch(r -> SsoModResolver.STATE_INACTIVE_CONFLICT.equals(r.state())));
+        assertTrue(rejected.stream().anyMatch(r -> r.sourcePath().equals(older.sourcePath())));
+        assertTrue(rejected.stream().anyMatch(r -> r.sourcePath().equals(sameAsNewer.sourcePath())));
+    }
+
+    @Test
     void extractsBothStringAndObjectGameModVersions() {
         assertEquals("1.12.2", ModCatalog.extractVersion(JsonParser.parseString("\"1.12.2\"")));
         assertEquals("2.5.1b", ModCatalog.extractVersion(JsonParser.parseString("{\"major\":2,\"minor\":5,\"patch\":\"1b\"}")));
         assertEquals("", ModCatalog.extractVersion(JsonParser.parseString("null")));
+    }
+
+    private static SsoModCatalog.DiscoveredMod discoveredAt(Path jar, String id, String version) {
+        var manifest = new SsoModManifest(
+                1, id, id, version, "", List.of(), 1, ">=0.4.0", List.of("0.98a", "0.98.5a"), "any",
+                List.of(), List.of(), List.of(), "", List.of(), List.of(), List.of(), List.of()
+        );
+        return new SsoModCatalog.DiscoveredMod(jar, manifest, List.of(jar), null);
     }
 
     private static SsoModCatalog.DiscoveredMod discovered(Path tempDir, String id, String version, String namespace,

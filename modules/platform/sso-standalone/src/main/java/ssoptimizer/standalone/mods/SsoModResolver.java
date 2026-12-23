@@ -101,10 +101,18 @@ public final class SsoModResolver {
                 continue;
             }
             final SsoModManifest manifest = item.manifest();
-            final SsoModCatalog.DiscoveredMod existing = uniqueById.putIfAbsent(manifest.id(), item);
-            if (existing != null) {
+            final SsoModCatalog.DiscoveredMod existing = uniqueById.get(manifest.id());
+            if (existing == null) {
+                uniqueById.put(manifest.id(), item);
+            } else if (compareModVersion(item, existing) > 0) {
+                uniqueById.put(manifest.id(), item);
+                rejected.add(toRecord(existing, STATE_INACTIVE_CONFLICT,
+                        "与已发现的同 ID 更高版本模组重复，保留: " + item.sourcePath().getFileName()
+                                + " (" + manifest.version() + ")"));
+            } else {
                 rejected.add(toRecord(item, STATE_INACTIVE_CONFLICT,
-                        "与已发现的同 ID 模组重复，保留: " + existing.sourcePath().getFileName()));
+                        "与已发现的同 ID 模组重复，保留: " + existing.sourcePath().getFileName()
+                                + " (" + existing.manifest().version() + ")"));
             }
         }
 
@@ -333,6 +341,22 @@ public final class SsoModResolver {
             }
         }
         return null;
+    }
+
+    private static int compareModVersion(final SsoModCatalog.DiscoveredMod left,
+                                         final SsoModCatalog.DiscoveredMod right) {
+        final ModVersion leftVersion = ModVersion.parseOrNull(left.manifest().version());
+        final ModVersion rightVersion = ModVersion.parseOrNull(right.manifest().version());
+        if (leftVersion != null && rightVersion != null) {
+            return leftVersion.compareTo(rightVersion);
+        }
+        if (leftVersion != null) {
+            return 1;
+        }
+        if (rightVersion != null) {
+            return -1;
+        }
+        return 0;
     }
 
     private static ResolvedMod toRecord(final SsoModCatalog.DiscoveredMod item, final String state, final String detail) {
