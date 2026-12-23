@@ -21,14 +21,14 @@ description: SSOptimizer 专属扩展模组（SSOMod）开发规范。编写、�
 | 字段 | 必填 | 类型与约束 | 说明 |
 | --- | :---: | --- | --- |
 | `schemaVersion` | 否 | 整数，固定 `1` | 清单格式版本 |
-| `id` | 是 | 允许大小写字母、数字、`.`、`-`、`_`，长度 `1..96` | 模组唯一标识；同 ID 重复模组保留先发现项，其余标记为 `INACTIVE_CONFLICT` |
+| `id` | 是 | 允许大小写字母、数字、`.`、`-`、`_`，长度 `1..96` | 模组唯一标识；同 ID 重复模组优先保留版本号更高者（同版本保留先发现项），其余标记为 `INACTIVE_CONFLICT` |
 | `version` | 是 | 非空版本串（如 `0.1.0`） | 由 `ModVersion` 解析比较 |
 | `name` | 否 | 字符串，缺省为 `id` | 展示名称（显示在游戏内设置面板） |
 | `description` | 否 | 字符串 | 简短功能说明 |
 | `authors` | 否 | 字符串数组 | 作者列表 |
 | `apiVersion` | 否 | 正整数，当前为 `1` | 所需 `sso-api` 版本 |
 | `ssoVersion` | 否 | 版本范围表达式（如 `>=0.4.0`） | 所需 SSOptimizer 本体版本范围 |
-| `gameVersions` | 否 | 字符串数组（如 `["0.98a", "0.985a"]`） | 支持精确匹配、连字符前缀匹配（如 `0.98a-RC8`）及 `ModVersion` 范围表达式 |
+| `gameVersions` | 否 | 字符串数组（如 `["0.98a", "0.98.5a"]`） | 支持精确匹配、连字符前缀匹配（如 `0.98a-RC8`、`0.98.5a-RC10`）及 `ModVersion` 范围表达式 |
 | `targetNamespace` | 否 | `any` / `obf` / `named`，缺省 `any` | 宿主命名空间限制 |
 | `requiresGameMods` | 否 | **数组**（字符串或 `{"id","version"}` 对象） | 目标普通游戏模组依赖与版本范围 |
 | `requiresSsoMods` | 否 | **数组**（字符串或 `{"id","version"}` 对象） | 上游 SSOMod 依赖（触发拓扑排序） |
@@ -51,7 +51,7 @@ description: SSOptimizer 专属扩展模组（SSOMod）开发规范。编写、�
   "version": "0.1.0",
   "apiVersion": 1,
   "ssoVersion": ">=0.4.0",
-  "gameVersions": ["0.98a", "0.985a"],
+  "gameVersions": ["0.98a", "0.98.5a"],
   "targetNamespace": "any",
   "requiresGameMods": [
     { "id": "shaderLib", "version": ">=1.11.0 <2.0.0" }
@@ -68,6 +68,9 @@ Standalone 运行期存在两个关键类加载域：`LaunchClassLoader`（加�
 
 - 必须按职责拆分子包，至少分离 `init`（启动入口）、`mixin`（Mixin 定义）、`pipeline`（纯算法与数据结构）与 `render`（GL 渲染辅助），禁止将入口类、Mixin 类与 GL 渲染类混放在同一个包内。
 - 位于 `LaunchClassLoader` 的非 Mixin 类（`init`、`pipeline`、`render`）禁止直接 `import` 或在方法签名中引用第三方沙盒模组的类（如 `org.dark.shaders.*`）；否则 `LaunchClassLoader` 加载该类时会因无法看见子加载器中的模组类而抛出 `NoClassDefFoundError`。
+- 位于 `modMixins` 的 Mixin 织入目标运行在 `SandboxedScriptParent` 沙盒中，必须同时遵守两条反方向约束：
+  - 禁止在 `modMixins` 方法体内直接引用 `java.io.File`、`java.nio.file.*`、`java.lang.reflect.*` 等被 `ScriptClassLoader` 拦截的沙盒受限类；文件与路径操作必须封装到位于 `LaunchClassLoader` 的 `pipeline` / `render` 辅助类中，在边界处仅传递 `String` 等基础类型。
+  - 禁止在 `modMixins` 中对第三方沙盒模组的枚举使用 `switch`；javac 会生成留在 `LaunchClassLoader` 的合成内部类（`XxxMixin$1`），其静态初始化引用子加载器枚举时会抛出 `NoClassDefFoundError`，必须改用 `if / else if` 判断。
 - 跨 Mixin 共享目标模组私有静态状态时，必须在 `render` 或 `pipeline` 包定义仅使用 JDK 或公开 API 函数式接口的无反射桥接类（如 `BooleanSupplier`、`IntSupplier` 回调），由目标类的 Mixin 在初始化时注册 lambda，禁止使用反射读写目标类私有字段。
 - 访问目标模组的包私有内部类（如 `LightShader$LocalData`）时，禁止使用反射或在扩展代码中声明与目标类相同的包名来直接访问包私有成员；必须通过 `@Redirect` / `@Inject` 在目标方法已取出公开类型（如 `List<LightAPI>`）的调用点捕获引用。
 - `transformerExclusions` 仅允许排除不含 GL 调用的启动初始化包（如 `xxx.init.`），严格遵守两条禁令：
