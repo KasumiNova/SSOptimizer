@@ -33,10 +33,27 @@ final class SandboxMixinSupport {
         if (plan == null || plan.mods.isEmpty()) {
             return;
         }
-        List<URL> archiveUrls = new ArrayList<>(plan.mods.size());
-        FlavorHost.mountSandboxMods(plan, plan.mods, url -> {}, archiveUrls::add);
-        if (!archiveUrls.isEmpty()) {
-            bootstrapResourceLoader = new URLClassLoader("SSOptimizer-MixinModMetadata", archiveUrls.toArray(URL[]::new), null);
+        MetadataResourceLoader loader = new MetadataResourceLoader();
+        try {
+            FlavorHost.mountSandboxMods(plan, plan.mods, url -> {}, loader::addArchiveUrl);
+            bootstrapResourceLoader = loader;
+        } catch (IOException | RuntimeException e) {
+            try {
+                loader.close();
+            } catch (IOException closeErr) {
+                e.addSuppressed(closeErr);
+            }
+            throw e;
+        }
+    }
+
+    private static final class MetadataResourceLoader extends URLClassLoader {
+        MetadataResourceLoader() {
+            super("SSOptimizer-MixinModMetadata", new URL[0], null);
+        }
+
+        void addArchiveUrl(URL url) {
+            super.addURL(url);
         }
     }
 
@@ -73,10 +90,12 @@ final class SandboxMixinSupport {
                 return openStreamQuietly(resource, resourceName);
             }
         }
-        URLClassLoader bootstrap = bootstrapResourceLoader;
-        if (bootstrap != null) {
-            URL resource = bootstrap.findResource(resourceName);
-            return openStreamQuietly(resource, resourceName);
+        synchronized (SandboxMixinSupport.class) {
+            URLClassLoader bootstrap = bootstrapResourceLoader;
+            if (bootstrap != null) {
+                URL resource = bootstrap.findResource(resourceName);
+                return openStreamQuietly(resource, resourceName);
+            }
         }
         return null;
     }

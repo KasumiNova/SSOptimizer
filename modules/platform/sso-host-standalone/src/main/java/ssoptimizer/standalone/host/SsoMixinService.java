@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.service.mojang.MixinServiceLaunchWrapper;
 
 import java.io.IOException;
@@ -9,6 +10,11 @@ public final class SsoMixinService extends MixinServiceLaunchWrapper {
     @Override
     public String getName() {
         return "SSOptimizer-LaunchWrapper";
+    }
+
+    @Override
+    public MixinEnvironment.CompatibilityLevel getMaxCompatibilityLevel() {
+        return MixinEnvironment.CompatibilityLevel.JAVA_21;
     }
 
     @Override
