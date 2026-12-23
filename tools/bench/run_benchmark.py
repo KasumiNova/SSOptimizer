@@ -48,6 +48,17 @@ ENV_SOURCE_GAME = "SSO_BENCH_SOURCE_GAME"
 ENV_FR_BENCH = "SSO_BENCH_FR_DIR"
 ENV_JAVA_BIN = "SSO_BENCH_JAVA"
 
+def detect_sso_version() -> str:
+    gradle_file = REPO_ROOT / "build.gradle.kts"
+    if gradle_file.is_file():
+        m = re.search(r'^\s*version\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"), re.M)
+        if m:
+            return m.group(1)
+    return "0.3.6"
+
+
+SSO_VERSION = detect_sso_version()
+
 ALL_TARGETS = ["vanilla", "fr", "fr_vopt", "fr_vopt_hn", "starcore_only", "starcore_full", "sso", "sso_bc"]
 
 TARGET_LABELS = {
@@ -57,8 +68,8 @@ TARGET_LABELS = {
     "fr_vopt_hn": "FR + VramOpt + Hypernova",
     "starcore_only": "星核引擎 v0.62.0 (独立)",
     "starcore_full": "星核引擎 v0.62.0 满配",
-    "sso": "SSOptimizer 0.3.3 (默认)",
-    "sso_bc": "SSOptimizer 0.3.3 (BC7)",
+    "sso": f"SSOptimizer {SSO_VERSION} (默认)",
+    "sso_bc": f"SSOptimizer {SSO_VERSION} (BC7)",
 }
 
 TARGET_EXTRA_MODS = {
@@ -1561,7 +1572,7 @@ def format_markdown_report(
     sep_cols = " | ".join("---:" for _ in active_targets)
 
     lines = [
-        "# Starsector 0.98a-RC8 综合性能基准测试报告（SSOptimizer 0.3.3 对比社区主流方案）",
+        f"# Starsector 0.98a-RC8 综合性能基准测试报告（SSOptimizer {SSO_VERSION} 对比社区主流方案）",
         "",
         "## 测试环境",
         "",
@@ -1654,7 +1665,7 @@ def format_markdown_report(
             lines.append(f"- **StarCore 离线改写 starfarer_obf.jar**：{prep['starcoreJarConvertSec']:.2f} s")
         if isinstance(sso_bake, dict) and sso_bake.get("bakeWallSec") is not None:
             lines.append(
-                f"- **SSOptimizer 0.3.3 游戏内后台自动烘焙**：{sso_bake['bakeWallSec']:.2f} s"
+                f"- **SSOptimizer {SSO_VERSION} 游戏内后台自动烘焙**：{sso_bake['bakeWallSec']:.2f} s"
                 f"（不阻塞启动；生成 {sso_bake.get('bcFileCount', 0)} 份缓存，{sso_bake.get('bcTotalMb', 0)} MiB，"
                 f"图集页原地升级 {sso_bake.get('atlasPagesUpgraded', 0)}/{sso_bake.get('atlasPagesQueued', 0)}）"
             )

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 根据 run_benchmark.py 产出的 report.json 与各组 frametimes.csv，
-生成基于现代 Web (HTML + CSS Grid + SVG) 的 SSOptimizer 0.3.3 性能基准对比页，
+生成基于现代 Web (HTML + CSS Grid + SVG) 的 SSOptimizer 性能基准对比页，
 并通过本机 Headless Google Chrome 按精确页面高度导出 2x 超清 PNG。
 自动适配 7 组 / 8 组（含 starcore_only）及不同模组规模与战场规模（400 / 1000）。
 """
@@ -13,6 +13,7 @@ import base64
 import csv
 import html
 import json
+import re
 import socket
 import subprocess
 import tempfile
@@ -23,6 +24,15 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOGO_PATH = REPO_ROOT / "docs" / "assets" / "logo.png"
+
+
+def detect_sso_version() -> str:
+    gradle_file = REPO_ROOT / "build.gradle.kts"
+    if gradle_file.is_file():
+        m = re.search(r'^\s*version\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"), re.M)
+        if m:
+            return m.group(1)
+    return "0.3.6"
 
 ALL_TARGET_ORDER = [
     "vanilla",
@@ -111,6 +121,15 @@ TARGET_META = {
 }
 
 
+def build_target_meta(sso_version: str) -> dict[str, dict[str, Any]]:
+    meta = {k: dict(v) for k, v in TARGET_META.items()}
+    meta["sso"]["name"] = f"SSOptimizer {sso_version} (默认)"
+    meta["sso"]["short"] = f"SSO {sso_version} 默认"
+    meta["sso_bc"]["name"] = f"SSOptimizer {sso_version} (BC7)"
+    meta["sso_bc"]["short"] = f"SSO {sso_version} BC7"
+    return meta
+
+
 def esc(text: Any) -> str:
     return html.escape(str(text), quote=True)
 
@@ -156,13 +175,16 @@ def build_line_chart_svg(report_dir: Path, results: dict[str, Any], active_targe
             cur = cur.get(k) if isinstance(cur, dict) else None
         return float(cur) if isinstance(cur, (int, float)) else 0.0
 
-    # 自动决定 Y 轴上限（向上取 30 的倍数）
+    # 自动决定 Y 轴上限（确保不削顶且能被 4 整除为整洁刻度）
     peak_fps = 110.0
     for tid in active_targets:
         s = compute_per_second_fps(report_dir / tid / "warm" / "frametimes.csv", 60)
         if s:
             peak_fps = max(peak_fps, max(s))
-    y_max = float(max(120, int(((peak_fps + 15) // 30) * 30)))
+    if peak_fps <= 116.0:
+        y_max = 120.0
+    else:
+        y_max = float(max(160, ((int(peak_fps + 8) + 39) // 40) * 40))
 
     parts = [
         f'<svg class="line-svg" viewBox="0 0 {W} {H}" xmlns="http://www.w3.org/2000/svg">',
@@ -276,7 +298,9 @@ def build_line_chart_svg(report_dir: Path, results: dict[str, Any], active_targe
     return "\n".join(parts)
 
 
-def build_html(report_dir: Path, title_suffix: str = "") -> str:
+def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None = None) -> str:
+    ver = sso_version or detect_sso_version()
+    target_meta = build_target_meta(ver)
     report = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
     env = report["environment"]
     res = report["results"]
@@ -318,6 +342,14 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     sc_fps = val("starcore_full", "warm", "summary", "avgFps")
     sso_fps = val("sso", "warm", "summary", "avgFps")
     sso_bc_fps = val("sso_bc", "warm", "summary", "avgFps")
+    if sso_bc_fps > sso_fps:
+        best_avg_fps = sso_bc_fps
+        best_avg_label = "SSO BC7"
+        other_avg_tag = f"默认 {sso_fps:.1f} FPS"
+    else:
+        best_avg_fps = sso_fps
+        best_avg_label = "SSO 默认"
+        other_avg_tag = f"BC7 {sso_bc_fps:.1f} FPS"
 
     van_p1 = val("vanilla", "warm", "summary", "p1LowFps")
     fr_p1 = val("fr", "warm", "summary", "p1LowFps")
@@ -333,11 +365,13 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     sso_bc_vram = val("sso_bc", "warm", "combatSys", "peakVramMb") / 1024.0
 
     sso_cores = val("sso", "warm", "combatSys", "avgCores")
+    sso_bc_cores = val("sso_bc", "warm", "combatSys", "avgCores")
+    best_cores = max(sso_cores, sso_bc_cores)
     van_cores = val("vanilla", "warm", "combatSys", "avgCores")
 
-    fps_vs_van = (sso_fps / van_fps - 1.0) * 100.0
-    fps_vs_fr = (sso_fps / fr_fps - 1.0) * 100.0
-    fps_vs_sc = (sso_fps / sc_fps - 1.0) * 100.0
+    fps_vs_van = (best_avg_fps / van_fps - 1.0) * 100.0
+    fps_vs_fr = (best_avg_fps / fr_fps - 1.0) * 100.0
+    fps_vs_sc = (best_avg_fps / sc_fps - 1.0) * 100.0
     p1_vs_van = (best_p1 / van_p1 - 1.0) * 100.0
     p1_vs_fr = (best_p1 / fr_p1 - 1.0) * 100.0
     vram_save_van = van_vram - sso_bc_vram
@@ -346,7 +380,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     bake_speedup = (vopt_bake / sso_bake_sec) if sso_bake_sec > 0 else 0.0
     disk_save_pct = (1.0 - sso_bc_mb / vopt_cache_mb) * 100.0 if vopt_cache_mb > 0 else 0.0
     ft_van = val("vanilla", "warm", "summary", "avgFrameMs")
-    ft_sso = val("sso", "warm", "summary", "avgFrameMs")
+    ft_sso = min(val("sso", "warm", "summary", "avgFrameMs"), val("sso_bc", "warm", "summary", "avgFrameMs"))
     ft_cut_pct = (1.0 - ft_sso / ft_van) * 100.0 if ft_van > 0 else 0.0
 
     def render_bar_rows(
@@ -357,7 +391,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     ) -> str:
         rows_html: list[str] = []
         for tid, v, text in items:
-            m = TARGET_META[tid]
+            m = target_meta[tid]
             pct = min(100.0, max(2.2, (v / max_val) * 100.0)) if max_val > 0 else 2.2
             cls = "bar-row is-sso" if m["sso"] else "bar-row"
             if compact:
@@ -429,7 +463,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
 
     first_play_html = []
     for tid, off_s, cold_s in first_play_items:
-        m = TARGET_META[tid]
+        m = target_meta[tid]
         tot = off_s + cold_s
         p_tot = min(100.0, max(3.5, (tot / max_first_tot) * 100.0))
         cls = "bar-row compact is-sso" if m["sso"] else "bar-row compact"
@@ -467,7 +501,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     gl_cells = []
     p99_cells = []
     for t in gl_summary_targets:
-        m = TARGET_META[t]
+        m = target_meta[t]
         gl_list = res.get(t, {}).get("warm", {}).get("graphicsLibStats") or []
         stdev = f"{gl_list[-1]['glStdevMs']:.2f}ms" if gl_list else "-"
         p01 = val(t, "warm", "summary", "p01LowFps")
@@ -491,7 +525,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
 
     legend_pills = []
     for tid in active_targets:
-        m = TARGET_META[tid]
+        m = target_meta[tid]
         hi = " is-sso" if m["sso"] else ""
         legend_pills.append(
             f'<span class="leg-pill{hi}"><i class="dot" style="background:{m["c2"]}"></i>{esc(m["name"])}</span>'
@@ -524,8 +558,8 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
               <span class="comp-v">{sc_fps:.1f} FPS，仍低于 FR+VOpt+HN ({val('fr_vopt_hn','warm','summary','avgFps'):.1f})</span>
             </div>
             <div class="comp-row win">
-              <span class="comp-k">SSOptimizer 0.3.3</span>
-              <span class="comp-v">单包即用 · 真多核 {sso_cores:.2f} 核 · {sso_fps:.1f} FPS</span>
+              <span class="comp-k">SSOptimizer {esc(ver)}</span>
+              <span class="comp-v">单包即用 · 真多核 {best_cores:.2f} 核 · {best_avg_fps:.1f} FPS</span>
             </div>"""
         else:
             comp_rows_html = ""
@@ -538,14 +572,15 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
         degrade_items = [
             ("星核引擎 (独立)", "Wave 4 并行 AI 零降级运行，但仅覆盖 ~2.8 ms/帧（worker 利用率 12%–18%），渲染与主循环仍受单核限制。"),
             ("星核引擎 (满配)", "与 FR 叠用时多处渲染补丁报 SKIPPED_STRUCTURAL 跳过；默认探针与 GenirBatch 插桩反向拖慢帧率。"),
-            ("其他观测说明", "Hypernova 按默认禁用不稳定纹理懒加载；SSO BC7 组本轮随机刷船 99 艘全场最高（其余组 87–97 艘）。"),
+            ("其他观测说明", "Hypernova 按默认禁用不稳定纹理懒加载；gl_benchmark 采用随机舰船池，单轮下限会随出场舰船略有波动。"),
         ]
     else:
         env_subtitle = f"Starsector 0.98a-RC8 · {mod_count} 模组同环境一对多实测 · GraphicsLib gl_benchmark"
         trend_desc = f"GraphicsLib gl_benchmark · 战场规模 {battle_size} · 预热 20s 后连续采样 60s · 展示 5 条核心曲线（FR+VramOpt 与 FR+VramOpt+HN 与 FastRender 基本重合）"
         vopt_cache_str = f"{vopt_cache_mb/1024:.2f} GiB"
-        warm_badge = f"较原版 -{(1.0 - val('sso_bc','warm','startup','wallSec')/val('vanilla','warm','startup','wallSec'))*100:.1f}% ({val('vanilla','warm','startup','wallSec')/val('sso_bc','warm','startup','wallSec'):.2f}×)"
-        comp_rows_html = """
+        best_warm_s = min(val("sso", "warm", "startup", "wallSec"), val("sso_bc", "warm", "startup", "wallSec"))
+        warm_badge = f"较原版 -{(1.0 - best_warm_s/val('vanilla','warm','startup','wallSec'))*100:.1f}% ({val('vanilla','warm','startup','wallSec')/best_warm_s:.2f}×)"
+        comp_rows_html = f"""
             <div class="comp-row">
               <span class="comp-k">FR + VramOpt</span>
               <span class="comp-v">2 组件 + 需跑离线 DDSCreator</span>
@@ -563,12 +598,12 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
               <span class="comp-v">与 FR 字节码冲突，反降 4.4 FPS</span>
             </div>
             <div class="comp-row win">
-              <span class="comp-k">SSOptimizer 0.3.3</span>
+              <span class="comp-k">SSOptimizer {esc(ver)}</span>
               <span class="comp-v">单一独立包 · 零预处理 · 统一架构</span>
             </div>"""
         bc_note_html = (
             f"· 纹理懒加载 + C++ 原生多线程 BC7 编码（默认半数核心并行）<br/>"
-            f"· {atlas_pages} 页 8K 舰船武器图集仅 1.7s/页 完成压缩并原地热升级<br/>"
+            f"· {atlas_pages} 页 8K 舰船武器图集原地热升级，后台总烘焙仅 {sso_bake_sec:.1f} s<br/>"
             f"· Zstd 磁盘缓存仅 {sso_bc_mb:.0f} MiB（{sso_bc_files:,} 份），免装 .NET 离线工具"
         )
         footer_left = f"测试环境：Starsector 0.98a-RC8 · {mod_count} 模组（含 GraphicsLib 1.10.1）· 独立隔离目录零侵入实测 · 进程显存采集自 Linux amdgpu fdinfo"
@@ -584,14 +619,14 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     )
 
     group_cnt = len(active_targets)
-    title_text = f'SSOptimizer <span class="ver">0.3.3</span> {esc(title_suffix) if title_suffix else "性能基准对比"}'
+    title_text = f'SSOptimizer <span class="ver">{esc(ver)}</span> {esc(title_suffix) if title_suffix else "性能基准对比"}'
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>SSOptimizer 0.3.3 性能基准对比</title>
+<title>SSOptimizer {esc(ver)} 性能基准对比</title>
 <style>
   :root {{
     --bg-base: #090d16;
@@ -1374,10 +1409,10 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
       <div class="kpi-card" style="--kpi-color:#38bdf8;--kpi-grad:linear-gradient(90deg,#0ea5e9,#38bdf8);--kpi-glow:rgba(56,189,248,0.22);">
         <div class="kpi-top">
           <span class="kpi-title">战斗平均帧率 (Avg)</span>
-          <span class="kpi-tag">BC7 {sso_bc_fps:.1f} FPS</span>
+          <span class="kpi-tag">{esc(other_avg_tag)}</span>
         </div>
-        <div class="kpi-num">{sso_fps:.1f}<span class="unit">FPS</span></div>
-        <div class="kpi-sub">较原版 <b>{sso_fps/van_fps:.2f}× (+{fps_vs_van:.1f}%)</b> · 较 FR <b>+{fps_vs_fr:.1f}%</b><br/>较星核满配 <b>+{fps_vs_sc:.1f}%</b>{f' · 较星核独立 <b>+{(sso_fps/sc_only_fps-1)*100:.1f}%</b>' if has_sc_only else ''}</div>
+        <div class="kpi-num">{best_avg_fps:.1f}<span class="unit">FPS</span></div>
+        <div class="kpi-sub">较原版 <b>{best_avg_fps/van_fps:.2f}× (+{fps_vs_van:.1f}%)</b> · 较 FR <b>+{fps_vs_fr:.1f}%</b><br/>较星核满配 <b>+{fps_vs_sc:.1f}%</b>{f' · 较星核独立 <b>+{(best_avg_fps/sc_only_fps-1)*100:.1f}%</b>' if has_sc_only else ''}</div>
       </div>
 
       <div class="kpi-card" style="--kpi-color:#60a5fa;--kpi-grad:linear-gradient(90deg,#3b82f6,#818cf8);--kpi-glow:rgba(96,165,250,0.24);">
@@ -1403,8 +1438,8 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
           <span class="kpi-title">战斗期真实多核并行</span>
           <span class="kpi-tag">后台烘焙 {sso_bake_sec:.1f} s</span>
         </div>
-        <div class="kpi-num">{sso_cores:.2f}<span class="unit">核</span></div>
-        <div class="kpi-sub">较原版 ({van_cores:.2f} 核) 释放 <b>{sso_cores/van_cores:.2f}×</b> 多核算力<br/>{f'星核独立仅 <b>{val("starcore_only","warm","combatSys","avgCores"):.2f} 核</b> · ' if has_sc_only else ''}星核满配仅 <b>{val("starcore_full","warm","combatSys","avgCores"):.2f} 核</b></div>
+        <div class="kpi-num">{best_cores:.2f}<span class="unit">核</span></div>
+        <div class="kpi-sub">较原版 ({van_cores:.2f} 核) 释放 <b>{best_cores/van_cores:.2f}×</b> 多核算力<br/>{f'星核独立仅 <b>{val("starcore_only","warm","combatSys","avgCores"):.2f} 核</b> · ' if has_sc_only else ''}星核满配仅 <b>{val("starcore_full","warm","combatSys","avgCores"):.2f} 核</b></div>
       </div>
     </div>
 
@@ -1434,7 +1469,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
         <div class="sub-block">
           <div class="sub-head">
             <span class="sub-title">平均帧率 (Avg FPS)</span>
-            <span class="sub-badge">SSO 默认 +{fps_vs_van:.1f}% vs 原版 · +{fps_vs_sc:.1f}% vs 星核满配</span>
+            <span class="sub-badge">{esc(best_avg_label)} +{fps_vs_van:.1f}% vs 原版 · +{fps_vs_sc:.1f}% vs 星核满配</span>
           </div>
           <div class="bars">{avg_rows}</div>
         </div>
@@ -1526,7 +1561,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
         <div class="sec-head">
           <div>
             <div class="sec-title">BC7 显存压缩方案正面对比</div>
-            <div class="sec-desc">VramOptimizer 离线工具 vs SSO 0.3.3 原生后台</div>
+            <div class="sec-desc">VramOptimizer 离线工具 vs SSO {esc(ver)} 原生后台</div>
           </div>
         </div>
 
@@ -1542,7 +1577,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
               <span class="duel-val">{vopt_bake:.1f} s</span>
             </div>
             <div class="duel-row is-sso">
-              <span class="duel-lbl">SSO 0.3.3 BC7</span>
+              <span class="duel-lbl">SSO {esc(ver)} BC7</span>
               <div class="bar-track"><div class="bar-fill" style="width:{max(4.0, sso_bake_sec/vopt_bake*96):.1f}%;background:linear-gradient(90deg,#2563eb,#818cf8);box-shadow:0 0 10px #60a5fa66"></div></div>
               <span class="duel-val">{sso_bake_sec:.2f} s</span>
             </div>
@@ -1559,7 +1594,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
               <span class="duel-val">{vopt_cache_str}</span>
             </div>
             <div class="duel-row is-sso">
-              <span class="duel-lbl">SSO 0.3.3 BC7</span>
+              <span class="duel-lbl">SSO {esc(ver)} BC7</span>
               <div class="bar-track"><div class="bar-fill" style="width:{max(5.0, sso_bc_mb/vopt_cache_mb*95):.1f}%;background:linear-gradient(90deg,#2563eb,#818cf8);box-shadow:0 0 10px #60a5fa66"></div></div>
               <span class="duel-val">{sso_bc_mb:.1f} MiB</span>
             </div>
@@ -1576,7 +1611,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
               <span class="duel-val">{vopt_vram:.2f} GiB</span>
             </div>
             <div class="duel-row is-sso">
-              <span class="duel-lbl">SSO 0.3.3 BC7</span>
+              <span class="duel-lbl">SSO {esc(ver)} BC7</span>
               <div class="bar-track"><div class="bar-fill" style="width:{sso_bc_vram/vopt_vram*86:.1f}%;background:linear-gradient(90deg,#2563eb,#818cf8);box-shadow:0 0 10px #60a5fa66"></div></div>
               <span class="duel-val">{sso_bc_vram:.2f} GiB</span>
             </div>
@@ -1584,7 +1619,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
         </div>
 
         <div class="note-box">
-          <div class="nb-title">为什么 SSO 0.3.3 显存更低、耗时更短？</div>
+          <div class="nb-title">为什么 SSO {esc(ver)} 显存更低、耗时更短？</div>
           {bc_note_html}
         </div>
       </div>
@@ -1600,7 +1635,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
         <div class="sub-block">
           <div class="sub-head">
             <span class="sub-title">战斗期真实 CPU 并行（均核）</span>
-            <span class="sub-badge">多核并行 {sso_cores/van_cores:.2f}×</span>
+            <span class="sub-badge">多核并行 {best_cores/van_cores:.2f}×</span>
           </div>
           <div class="bars">{cpu_rows}</div>
         </div>
@@ -1624,7 +1659,7 @@ def build_html(report_dir: Path, title_suffix: str = "") -> str:
     <!-- Footer -->
     <div class="footer">
       <span>{esc(footer_left)}</span>
-      <span>SSOptimizer 0.3.3 · {env["timestamp"][:10]}</span>
+      <span>SSOptimizer {esc(ver)} · {env["timestamp"][:10]}</span>
     </div>
 
   </div>
@@ -1773,18 +1808,20 @@ ws.addEventListener('error', (err) => {
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Render SSOptimizer 0.3.3 Web benchmark infographic")
+    parser = argparse.ArgumentParser(description="Render SSOptimizer Web benchmark infographic")
     parser.add_argument("--report-dir", type=Path, required=True)
     parser.add_argument("--out-png", type=Path, default=None)
     parser.add_argument("--title-suffix", default="")
+    parser.add_argument("--sso-version", default=None)
     parser.add_argument("--width", type=int, default=1440)
     parser.add_argument("--scale", type=float, default=2.0)
     args = parser.parse_args()
 
-    out_png = args.out_png or (args.report_dir / "benchmark-0.3.3.png")
+    ver = args.sso_version or detect_sso_version()
+    out_png = args.out_png or (args.report_dir / f"benchmark-{ver}.png")
     out_html = out_png.with_suffix(".html")
 
-    html_text = build_html(args.report_dir, title_suffix=args.title_suffix)
+    html_text = build_html(args.report_dir, title_suffix=args.title_suffix, sso_version=ver)
     out_html.write_text(html_text, encoding="utf-8")
     render_html_to_png(out_html, out_png, width=args.width, scale=args.scale)
     print(f"[chart] saved {out_png} ({out_png.stat().st_size / 1024:.1f} KiB)")
