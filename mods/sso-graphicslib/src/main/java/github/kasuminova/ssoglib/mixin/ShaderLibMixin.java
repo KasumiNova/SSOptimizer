@@ -43,6 +43,9 @@ public abstract class ShaderLibMixin {
     private static float squareTrans;
 
     @Shadow
+    private static boolean enabled;
+
+    @Shadow
     private static boolean isForegroundRendered;
 
     @Shadow
@@ -72,6 +75,7 @@ public abstract class ShaderLibMixin {
     )
     private static void ssoGlib$applyNpotSizingAndBindBridge(CallbackInfo ci) {
         GlibRuntimeBridge.bindShaderLibState(
+                () -> enabled,
                 () -> isForegroundRendered,
                 value -> isForegroundRendered = value,
                 value -> isForegroundEmpty = value,

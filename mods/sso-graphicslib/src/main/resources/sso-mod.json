@@ -11,7 +11,7 @@
   "ssoVersion": ">=0.4.0",
   "gameVersions": [
     "0.98a",
-    "0.985a"
+    "0.98.5a"
   ],
   "targetNamespace": "any",
   "requiresGameMods": [

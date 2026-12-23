@@ -131,6 +131,7 @@ dependencies {
     testImplementation(project(":modules:api:sso-api"))
     testImplementation(vanillaApiJar)
     testImplementation(vanillaLwjglUtilJar)
+    testRuntimeOnly(vanillaLog4jJar)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

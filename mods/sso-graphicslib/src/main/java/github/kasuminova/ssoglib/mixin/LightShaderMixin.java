@@ -353,9 +353,6 @@ public abstract class LightShaderMixin {
         int physW = (int) (Global.getSettings().getScreenWidthPixels() * scaleFactor);
         int physH = (int) (Global.getSettings().getScreenHeightPixels() * scaleFactor);
 
-        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        int prevBoundTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         ssoGlib$mrtFbo.bindAllAttachments();
         GL11.glViewport(0, 0, physW, physH);
@@ -665,9 +662,6 @@ public abstract class LightShaderMixin {
         ssoGlib$mrtFbo.unbind();
         GL11.glPopAttrib();
 
-        GL13.glActiveTexture(prevActiveTex);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevBoundTex);
-
         return objectCount;
     }
 
@@ -909,9 +903,6 @@ public abstract class LightShaderMixin {
             }
         }
 
-        int activeTexBefore = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        int boundTexBefore = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-
         int screenTex = ShaderLib.getScreenTexture();
         int fgTex = ShaderLib.getForegroundTexture(viewport);
         int auxTex = ShaderLib.getAuxiliaryBufferTexture();
@@ -922,10 +913,10 @@ public abstract class LightShaderMixin {
         int physW = (int) (displayW * scaleFactor);
         int physH = (int) (displayH * scaleFactor);
 
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         // 先将当前 FBO 0 屏幕拷贝至 screenTex
         ShaderLib.copyScreen(screenTex, GL13.GL_TEXTURE0);
 
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glViewport(0, 0, physW, physH);
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
@@ -1022,9 +1013,6 @@ public abstract class LightShaderMixin {
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPopMatrix();
         GL11.glPopAttrib();
-
-        GL13.glActiveTexture(activeTexBefore);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, boundTexBefore);
     }
 
     @Unique

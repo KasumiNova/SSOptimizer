@@ -26,6 +26,7 @@ public final class GlibRuntimeBridge {
     private record TrackedRenderbuffer(int rbId, int mode) {
     }
 
+    private static volatile BooleanSupplier shadersEnabledGetter;
     private static volatile BooleanSupplier foregroundRenderedGetter;
     private static volatile BooleanConsumer foregroundRenderedSetter;
     private static volatile BooleanConsumer foregroundEmptySetter;
@@ -37,16 +38,23 @@ public final class GlibRuntimeBridge {
     private GlibRuntimeBridge() {
     }
 
-    public static void bindShaderLibState(BooleanSupplier renderedGetter,
+    public static void bindShaderLibState(BooleanSupplier shadersEnabled,
+                                          BooleanSupplier renderedGetter,
                                           BooleanConsumer renderedSetter,
                                           BooleanConsumer emptySetter,
                                           IntSupplier foregroundTexGetter,
                                           IntSupplier auxiliaryTexGetter) {
+        shadersEnabledGetter = shadersEnabled;
         foregroundRenderedGetter = renderedGetter;
         foregroundRenderedSetter = renderedSetter;
         foregroundEmptySetter = emptySetter;
         foregroundTextureGetter = foregroundTexGetter;
         auxiliaryTextureGetter = auxiliaryTexGetter;
+    }
+
+    public static boolean isShadersEnabled() {
+        BooleanSupplier getter = shadersEnabledGetter;
+        return getter != null && getter.getAsBoolean();
     }
 
     public static boolean isBridgeReady() {
