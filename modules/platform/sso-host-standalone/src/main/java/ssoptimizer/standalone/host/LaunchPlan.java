@@ -8,7 +8,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +26,33 @@ final class LaunchPlan {
             "com.google.gson.", "it.unimi.dsi.fastutil.", "org.jctools.", "com.github.luben.zstd.", "one.profiler.",
             "ssoptimizer.standalone.host.", UTIL_PACKAGE, FlavorHost.SYSTEM_PACKAGE);
 
+    record SsoModEntry(
+            String id,
+            String name,
+            String version,
+            String description,
+            List<String> authors,
+            int apiVersion,
+            String state,
+            String detail,
+            Path sourcePath,
+            List<Path> jars,
+            String targetNamespace,
+            String entrypoint,
+            List<String> mixins,
+            List<String> modMixins,
+            List<String> transformerExclusions
+    ) {
+        boolean isActive() {
+            return "ACTIVE".equals(state);
+        }
+    }
+
+    final Properties rawProperties;
     final String profile;
+    final String ssoVersion;
+    final Path ssoModsDir;
+    final Path ssoModsDisabledFile;
     final List<Path> game;
     final List<Path> gameSources;
     final List<Path> libraries;
@@ -35,21 +61,35 @@ final class LaunchPlan {
     final List<Path> mods;
     final List<Path> modSources;
     final Set<Path> modRoots;
+    final List<SsoModEntry> ssoMods;
+    final List<Path> activeSsoModJars;
     final Path payload;
     final Path mapping;
     final Path cacheDir;
     final Map<Path, Path> origins;
     final List<String> plugins;
     final Set<String> enabledModIds;
+    final Map<String, String> enabledGameModVersions;
     private final Map<Path, Path> prepared;
     private final Map<Path, Path> declaredSources;
 
     LaunchPlan(Properties p) throws IOException {
+        rawProperties = new Properties();
+        rawProperties.putAll(p);
         var order = new LinkedHashSet<Path>();
         profile = p.getProperty("profile", "unknown");
+        ssoVersion = p.getProperty("sso.version", "0.0.0-dev");
+        ssoModsDir = optionalPath(p, "sso.mods.dir");
+        ssoModsDisabledFile = optionalPath(p, "sso.mods.disabled.file");
         game = paths(p, "game");
         plugins = strings(p, "plugin");
-        enabledModIds = Set.copyOf(strings(p, "enabled.mods"));
+        List<String> enabledModList = strings(p, "enabled.mods");
+        enabledModIds = Set.copyOf(enabledModList);
+        var modVersions = new LinkedHashMap<String, String>(enabledModList.size());
+        for (int i = 0; i < enabledModList.size(); i++) {
+            modVersions.put(enabledModList.get(i), p.getProperty("enabled.mods.version." + i, ""));
+        }
+        enabledGameModVersions = Map.copyOf(modVersions);
         libraries = paths(p, "library");
         mods = paths(p, "mod");
         String cache = p.getProperty("cache.dir");
@@ -76,6 +116,21 @@ final class LaunchPlan {
             replacements.put(payload, payload);
             order.add(payload);
         }
+
+        ssoMods = readSsoMods(p);
+        var ssoJars = new ArrayList<Path>();
+        for (SsoModEntry ssoMod : ssoMods) {
+            if (!ssoMod.isActive()) {
+                continue;
+            }
+            for (Path jar : ssoMod.jars()) {
+                replacements.put(jar, jar);
+                sources.put(jar, jar);
+                ssoJars.add(jar);
+                order.add(jar);
+            }
+        }
+        activeSsoModJars = List.copyOf(ssoJars);
 
         var roots = ConcurrentHashMap.<Path>newKeySet();
         var modOriginList = new ArrayList<Path>(mods.size());
@@ -105,6 +160,40 @@ final class LaunchPlan {
     }
 
     static boolean isSystem(String name) { return SYSTEM.stream().anyMatch(name::startsWith); }
+
+    private static List<SsoModEntry> readSsoMods(Properties p) throws IOException {
+        int count = Integer.parseInt(p.getProperty("sso.mod.count", "0"));
+        if (count <= 0) {
+            return List.of();
+        }
+        var entries = new ArrayList<SsoModEntry>(count);
+        for (int i = 0; i < count; i++) {
+            String prefix = "sso.mod." + i + ".";
+            String id = p.getProperty(prefix + "id", "");
+            if (id.isBlank()) {
+                continue;
+            }
+            String name = p.getProperty(prefix + "name", id);
+            String version = p.getProperty(prefix + "version", "");
+            String description = p.getProperty(prefix + "description", "");
+            List<String> authors = strings(p, prefix + "author");
+            int apiVersion = Integer.parseInt(p.getProperty(prefix + "apiVersion", "0"));
+            String state = p.getProperty(prefix + "state", "INVALID_MANIFEST");
+            String detail = p.getProperty(prefix + "detail", "");
+            Path sourcePath = optionalPath(p, prefix + "source");
+            String targetNamespace = p.getProperty(prefix + "targetNamespace", "any");
+            String entrypoint = p.getProperty(prefix + "entrypoint", "");
+            List<String> mixins = strings(p, prefix + "mixin");
+            List<String> modMixins = strings(p, prefix + "modMixin");
+            List<String> exclusions = strings(p, prefix + "exclusion");
+            List<Path> jars = "ACTIVE".equals(state) ? paths(p, prefix + "jar") : List.of();
+            entries.add(new SsoModEntry(
+                    id, name, version, description, authors, apiVersion, state, detail,
+                    sourcePath, jars, targetNamespace, entrypoint, mixins, modMixins, exclusions
+            ));
+        }
+        return List.copyOf(entries);
+    }
 
     private static void declared(Properties p, String key, Path source, Map<Path, Path> aliases) {
         String value = p.getProperty(key);
@@ -146,13 +235,13 @@ final class LaunchPlan {
     private static List<String> strings(Properties p, String key) {
         int count = Integer.parseInt(p.getProperty(key + ".count", "0"));
         var result = new ArrayList<String>(count);
-        for (int i = 0; i < count; i++) result.add(p.getProperty(key + "." + i));
+        for (int i = 0; i < count; i++) result.add(p.getProperty(key + "." + i, ""));
         return List.copyOf(result);
     }
 
     private static List<Path> paths(Properties properties, String key) throws IOException {
-        int count = Integer.parseInt(properties.getProperty(key + ".count"));
-        var result = new ArrayList<Path>();
+        int count = Integer.parseInt(properties.getProperty(key + ".count", "0"));
+        var result = new ArrayList<Path>(count);
         for (int i = 0; i < count; i++) result.add(path(properties, key + "." + i));
         return List.copyOf(result);
     }
@@ -161,6 +250,11 @@ final class LaunchPlan {
         String declared = p.getProperty(key + "." + i);
         String original = p.getProperty(key + ".source." + i, declared);
         return original.equals(declared) ? mounted : Path.of(original).toRealPath();
+    }
+
+    private static Path optionalPath(Properties p, String key) {
+        String value = p.getProperty(key);
+        return value == null || value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
     }
 
     private static Path path(Properties p, String key) throws IOException {

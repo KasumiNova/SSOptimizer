@@ -17,6 +17,9 @@ import com.fs.starfarer.ui.ScrollPanelImpl;
 import com.fs.starfarer.ui.ToggleButton;
 import com.fs.starfarer.ui.UIComponent;
 import com.fs.starfarer.ui.UIElementFactory;
+import github.kasuminova.ssoptimizer.api.mod.SsoModCatalogQuery;
+import github.kasuminova.ssoptimizer.api.mod.SsoModRecord;
+import github.kasuminova.ssoptimizer.api.mod.SsoModState;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.config.ConfigCategory;
 import github.kasuminova.ssoptimizer.common.config.ConfigEffect;
@@ -27,16 +30,20 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerRecorder;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
+import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -84,6 +91,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private final List<OptionControl> controls = new ArrayList<>();
     private final Map<Button, OptionControl> buttonToControl = new IdentityHashMap<>();
     private final List<OptionControl> sliderControls = new ArrayList<>();
+    private final Map<Button, String> ssoModToggleButtons = new IdentityHashMap<>();
 
     private ScrollPanelImpl scrollPanel;
     private LabelImpl profilerStatusLabel;
@@ -101,11 +109,15 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private float contentHeight;
     private SsoConfigData baseline;
     private SsoConfigData draft;
+    private Set<String> disabledSsoModsBaseline;
+    private Set<String> disabledSsoModsDraft;
 
     public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog) {
         this.settingsDialog = settingsDialog;
         this.baseline = SsoConfig.current();
         this.draft = this.baseline;
+        this.disabledSsoModsBaseline = readDisabledSsoMods();
+        this.disabledSsoModsDraft = new LinkedHashSet<>(this.disabledSsoModsBaseline);
         buildLayout();
     }
 
@@ -116,6 +128,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         controls.clear();
         buttonToControl.clear();
         sliderControls.clear();
+        ssoModToggleButtons.clear();
         profilerStatusLabel = null;
         profilerDetailLabel = null;
         profilerActionButton = null;
@@ -166,6 +179,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 previous = row;
             }
         }
+
+        previous = appendSsoModsSection(previous);
 
         if (SsoConfigSchema.advancedOptionCount() > 0) {
             final OptionRow advancedToggleRow = createAdvancedToggleRow();
@@ -572,6 +587,17 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             refreshProfilerControlRow();
             return;
         }
+        final String toggledModId = ssoModToggleButtons.get(button);
+        if (toggledModId != null) {
+            final boolean enabled = button.isChecked();
+            if (enabled) {
+                disabledSsoModsDraft.remove(toggledModId);
+            } else {
+                disabledSsoModsDraft.add(toggledModId);
+            }
+            updateToggleButtonText(button, booleanLabel(enabled));
+            return;
+        }
         final OptionControl control = buttonToControl.get(button);
         if (control == null) {
             return;
@@ -606,7 +632,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
     @Override
     public boolean changesPending() {
-        return !draft.equals(baseline);
+        return !draft.equals(baseline) || !disabledSsoModsDraft.equals(disabledSsoModsBaseline);
     }
 
     @Override
@@ -614,22 +640,49 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (!changesPending()) {
             return;
         }
-        final SsoConfig.SaveResult result = SsoConfig.saveAndApply(draft);
-        if (!result.success()) {
-            LOGGER.warn("[SSOptimizer] 保存配置失败: " + result.errorMessage());
-            showMessage("SSOptimizer 设置保存失败: " + result.errorMessage());
-            return;
+        final boolean configChanged = !draft.equals(baseline);
+        final boolean ssoModsChanged = !disabledSsoModsDraft.equals(disabledSsoModsBaseline);
+        boolean restartRequired = ssoModsChanged;
+        boolean fontChanged = false;
+        boolean anyApplied = false;
+
+        if (configChanged) {
+            final SsoConfig.SaveResult result = SsoConfig.saveAndApply(draft);
+            if (!result.success()) {
+                LOGGER.warn("[SSOptimizer] 保存配置失败: " + result.errorMessage());
+                showMessage("SSOptimizer 设置保存失败: " + result.errorMessage());
+                return;
+            }
+            baseline = SsoConfig.current();
+            draft = baseline;
+            restartRequired = restartRequired || result.restartRequired();
+            fontChanged = hasFontOptionChange(result.changedOptions());
+            anyApplied = !result.changedOptions().isEmpty();
         }
-        baseline = SsoConfig.current();
-        draft = baseline;
-        if (hasFontOptionChange(result.changedOptions())) {
+
+        if (ssoModsChanged) {
+            final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
+            if (query != null) {
+                try {
+                    SsoModDisabledStore.write(query.disabledModsFile(), disabledSsoModsDraft);
+                    disabledSsoModsBaseline = Set.copyOf(disabledSsoModsDraft);
+                    anyApplied = true;
+                } catch (final IOException e) {
+                    LOGGER.error("[SSOptimizer] 保存 SSO 扩展模组开关失败: " + query.disabledModsFile(), e);
+                    showMessage("SSO 扩展模组开关保存失败: " + e.getMessage());
+                    return;
+                }
+            }
+        }
+
+        if (fontChanged) {
             buildLayout();
         } else {
             syncControlsFromDraft();
         }
-        if (result.restartRequired()) {
+        if (restartRequired) {
             showMessage("SSOptimizer 设置已保存，部分选项将在重启游戏后生效");
-        } else if (!result.changedOptions().isEmpty()) {
+        } else if (anyApplied) {
             showMessage("SSOptimizer 设置已保存并即时生效");
         }
     }
@@ -637,12 +690,14 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     @Override
     public void rollbackChanges() {
         draft = baseline;
+        disabledSsoModsDraft = new LinkedHashSet<>(disabledSsoModsBaseline);
         syncControlsFromDraft();
     }
 
     /** 将所有选项草稿重置为默认值并刷新界面控件。 */
     public void resetDefaultsToDraft() {
         draft = SsoConfig.defaults();
+        disabledSsoModsDraft.clear();
         syncControlsFromDraft();
     }
 
@@ -657,12 +712,26 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         }
         baseline = SsoConfig.current();
         draft = baseline;
+        final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
+        final boolean ssoModsChanged = !disabledSsoModsBaseline.isEmpty();
+        if (query != null && ssoModsChanged) {
+            try {
+                SsoModDisabledStore.write(query.disabledModsFile(), Set.of());
+                disabledSsoModsBaseline = Set.of();
+                disabledSsoModsDraft = new LinkedHashSet<>();
+            } catch (final IOException e) {
+                LOGGER.error("[SSOptimizer] 重置 SSO 扩展模组开关失败: " + query.disabledModsFile(), e);
+                syncControlsFromDraft();
+                showMessage("主配置已重置，但 SSO 扩展模组开关重置失败: " + e.getMessage());
+                return;
+            }
+        }
         if (hasFontOptionChange(result.changedOptions())) {
             buildLayout();
         } else {
             syncControlsFromDraft();
         }
-        if (result.restartRequired()) {
+        if (result.restartRequired() || ssoModsChanged) {
             showMessage("SSOptimizer 设置已重置为默认值，部分选项将在重启游戏后生效");
         } else {
             showMessage("SSOptimizer 设置已重置为默认值");
@@ -688,7 +757,153 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 }
             }
         }
+        for (final Map.Entry<Button, String> entry : ssoModToggleButtons.entrySet()) {
+            final boolean enabled = !disabledSsoModsDraft.contains(entry.getValue());
+            entry.getKey().setChecked(enabled);
+            updateToggleButtonText(entry.getKey(), booleanLabel(enabled));
+        }
         refreshAdvancedSummary();
+    }
+
+    private UIComponent appendSsoModsSection(final UIComponent anchor) {
+        final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
+        if (query == null) {
+            return anchor;
+        }
+        UIComponent previous = anchor;
+        final LabelImpl categoryLabel = createCategoryLabel("SSO 扩展模组");
+        scrollPanel.add(categoryLabel).belowLeft(previous, CATEGORY_TOP_GAP);
+        contentHeight += categoryLabel.getHeight() + CATEGORY_TOP_GAP;
+        previous = categoryLabel;
+
+        final List<SsoModRecord> records = query.records();
+        if (records.isEmpty()) {
+            final OptionRow emptyRow = createSsoModEmptyRow(query.modsDirectory());
+            scrollPanel.add(emptyRow).belowLeft(previous, ROW_GAP);
+            contentHeight += emptyRow.getHeight() + ROW_GAP;
+            return emptyRow;
+        }
+
+        boolean shaded = false;
+        final Set<String> seenToggleIds = new LinkedHashSet<>();
+        for (final SsoModRecord record : records) {
+            shaded = !shaded;
+            final boolean toggleable = record.state() != SsoModState.INVALID_MANIFEST
+                    && seenToggleIds.add(record.metadata().id());
+            final OptionRow row = createSsoModRow(record, shaded, toggleable);
+            scrollPanel.add(row).belowLeft(previous, ROW_GAP);
+            contentHeight += row.getHeight() + ROW_GAP;
+            previous = row;
+        }
+        return previous;
+    }
+
+    private OptionRow createSsoModEmptyRow(final Path modsDirectory) {
+        final float textWidth = ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN;
+        final LabelImpl titleLabel = new LabelImpl("未检测到 SSO 扩展模组", Fonts.DEFAULT_SMALL);
+        titleLabel.setColor(UISettingsColors.standardTextColor);
+        titleLabel.setAlignment(Alignment.TL);
+        titleLabel.getRenderer().setBorderEnabled(true);
+        final float titleHeight = Math.max(20.0f, (float) Math.ceil(titleLabel.getLineHeight()) + 2.0f);
+        titleLabel.setSize(textWidth, titleHeight);
+
+        final LabelImpl descLabel = new LabelImpl(
+                "存放目录: " + modsDirectory + "  |  将 SSO 模组 JAR 放入该目录后重启游戏即可自动解析",
+                Fonts.DEFAULT_SMALL
+        );
+        descLabel.setColor(UISettingsColors.textGrayColor);
+        descLabel.setAlignment(Alignment.TL);
+        descLabel.getRenderer().setBorderEnabled(true);
+        final float descHeight = measureWrappedLabelHeight(descLabel, textWidth, 16.0f);
+        descLabel.setSize(textWidth, descHeight);
+
+        final float textBlockHeight = titleHeight + TITLE_DESC_GAP + descHeight;
+        final float rowHeight = Math.max(MIN_ROW_HEIGHT, ROW_TOP_PADDING + textBlockHeight + ROW_BOTTOM_PADDING);
+        final float titleY = Math.max(ROW_TOP_PADDING, (float) Math.floor((rowHeight - textBlockHeight) * 0.5f));
+        final OptionRow row = new OptionRow(ROW_WIDTH, rowHeight, true);
+        row.add(titleLabel).inTL(LEFT_MARGIN, titleY);
+        row.add(descLabel).inTL(LEFT_MARGIN, titleY + titleHeight + TITLE_DESC_GAP);
+        return row;
+    }
+
+    private OptionRow createSsoModRow(final SsoModRecord record, final boolean showBg, final boolean toggleable) {
+        final float textWidth = toggleable
+                ? ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN - TOGGLE_WIDTH - TEXT_CONTROL_GAP
+                : ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN;
+
+        final String versionPart = record.metadata().version().isBlank() ? "" : " v" + record.metadata().version();
+        final String heading = record.metadata().name() + versionPart + "  [" + formatSsoModState(record.state()) + "]  [需重启]";
+        final LabelImpl titleLabel = new LabelImpl(heading, Fonts.DEFAULT_SMALL);
+        titleLabel.setColor(record.isActive() ? UISettingsColors.standardTextColor : UISettingsColors.yellowTextColor);
+        titleLabel.setAlignment(Alignment.TL);
+        titleLabel.getRenderer().setBorderEnabled(true);
+        final float titleHeight = measureWrappedLabelHeight(titleLabel, textWidth, 20.0f);
+        titleLabel.setSize(textWidth, titleHeight);
+
+        final StringBuilder detail = new StringBuilder();
+        if (!record.metadata().description().isBlank()) {
+            detail.append(record.metadata().description());
+        }
+        if (!record.detail().isBlank() && !record.isActive()) {
+            if (detail.length() > 0) {
+                detail.append("  |  ");
+            }
+            detail.append(record.detail());
+        }
+        if (detail.length() == 0) {
+            detail.append("ID: ").append(record.metadata().id());
+        }
+        final LabelImpl descLabel = new LabelImpl(detail.toString(), Fonts.DEFAULT_SMALL);
+        descLabel.setColor(UISettingsColors.textGrayColor);
+        descLabel.setAlignment(Alignment.TL);
+        descLabel.getRenderer().setBorderEnabled(true);
+        final float descHeight = measureWrappedLabelHeight(descLabel, textWidth, 16.0f);
+        descLabel.setSize(textWidth, descHeight);
+
+        final float textBlockHeight = titleHeight + TITLE_DESC_GAP + descHeight;
+        final float rowHeight = Math.max(MIN_ROW_HEIGHT, ROW_TOP_PADDING + textBlockHeight + ROW_BOTTOM_PADDING);
+        final float titleY = Math.max(ROW_TOP_PADDING, (float) Math.floor((rowHeight - textBlockHeight) * 0.5f));
+
+        final OptionRow row = new OptionRow(ROW_WIDTH, rowHeight, showBg);
+        row.add(titleLabel).inTL(LEFT_MARGIN, titleY);
+        row.add(descLabel).inTL(LEFT_MARGIN, titleY + titleHeight + TITLE_DESC_GAP);
+
+        if (toggleable) {
+            final boolean enabled = !disabledSsoModsDraft.contains(record.metadata().id());
+            final Button toggle = UIElementFactory.createToggleButton(
+                    booleanLabel(enabled), BUTTON_FONT, ToggleButton.Size.SMALL, this);
+            toggle.setChecked(enabled);
+            row.add(toggle).setSize(TOGGLE_WIDTH, CONTROL_HEIGHT).inRMid(RIGHT_MARGIN);
+            ssoModToggleButtons.put(toggle, record.metadata().id());
+        }
+        return row;
+    }
+
+    private static Set<String> readDisabledSsoMods() {
+        final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
+        if (query == null) {
+            return Set.of();
+        }
+        try {
+            return SsoModDisabledStore.read(query.disabledModsFile());
+        } catch (final IOException e) {
+            LOGGER.warn("[SSOptimizer] 读取 SSO 扩展模组禁用列表失败: " + query.disabledModsFile(), e);
+            return Set.of();
+        }
+    }
+
+    private static String formatSsoModState(final SsoModState state) {
+        return switch (state) {
+            case ACTIVE -> "已激活";
+            case DISABLED_BY_USER -> "已禁用";
+            case INACTIVE_MISSING_GAME_MOD -> "未启用前置模组";
+            case INACTIVE_VERSION_MISMATCH -> "版本不匹配";
+            case INACTIVE_MISSING_SSO_MOD -> "缺少依赖";
+            case INACTIVE_CONFLICT -> "冲突";
+            case INACTIVE_NAMESPACE_MISMATCH -> "模式不匹配";
+            case INVALID_MANIFEST -> "清单无效";
+            case FAILED_INIT -> "初始化失败";
+        };
     }
 
     private void showMessage(final String message) {

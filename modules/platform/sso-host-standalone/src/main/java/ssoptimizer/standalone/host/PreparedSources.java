@@ -31,6 +31,8 @@ import java.util.jar.Manifest;
 
 public final class PreparedSources {
     private static final String MIXIN_PROXY_TRANSFORMER = "org.spongepowered.asm.mixin.transformer.Proxy";
+    private static final String RENDER_REDIRECT_TRANSFORMER =
+            LaunchPlan.PAYLOAD_PACKAGE + "common.render.asm.RenderThreadRedirectTransformer";
 
     private static volatile PreparedSources active;
     private final LaunchPlan plan;
@@ -111,6 +113,9 @@ public final class PreparedSources {
                 )
         );
         FlavorHost.mountSandboxMods(plan, resolved, loader::recordPublicUrl, loader::addArchiveUrl);
+        if (SandboxMixinSupport.hasModMixins()) {
+            SandboxMixinSupport.attachSandboxLoader(loader);
+        }
         return loader;
     }
 
@@ -151,13 +156,37 @@ public final class PreparedSources {
         try {
             List<IClassTransformer> transformers = launch.getTransformers();
             if (transformers != null) {
+                IClassTransformer mixinProxy = null;
+                IClassTransformer renderRedirect = null;
                 for (IClassTransformer transformer : transformers) {
-                    if (transformer == null || MIXIN_PROXY_TRANSFORMER.equals(transformer.getClass().getName())) {
+                    if (transformer == null) {
                         continue;
+                    }
+                    String transformerClass = transformer.getClass().getName();
+                    if (MIXIN_PROXY_TRANSFORMER.equals(transformerClass)) {
+                        mixinProxy = transformer;
+                        continue;
+                    }
+                    if (RENDER_REDIRECT_TRANSFORMER.equals(transformerClass)) {
+                        renderRedirect = transformer;
                     }
                     byte[] next = transformer.transform(name, name, current);
                     if (next != null) {
                         current = next;
+                    }
+                }
+                if (mixinProxy != null && SandboxMixinSupport.hasModMixins()) {
+                    byte[] beforeMixin = current;
+                    byte[] afterMixin = mixinProxy.transform(name, name, beforeMixin);
+                    if (afterMixin != null) {
+                        current = afterMixin;
+                    }
+                    // Mixin 织入体中可能新增原始 LWJGL 调用，此处对织入结果再执行一次幂等渲染线程重定向。
+                    if (current != beforeMixin && renderRedirect != null) {
+                        byte[] redirected = renderRedirect.transform(name, name, current);
+                        if (redirected != null) {
+                            current = redirected;
+                        }
                     }
                 }
             }

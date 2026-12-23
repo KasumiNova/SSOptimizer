@@ -26,9 +26,14 @@ public final class ModCatalog {
         Archive(String modId, Path path, boolean named) { this(modId, path, named, path, path.getParent()); }
     }
 
-    public record Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds) {}
+    public record Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds,
+                            Map<String, String> enabledVersions) {
+        public Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds) {
+            this(archives, plugins, enabledIds, Map.of());
+        }
+    }
 
-    private record Mod(String id, String name, String sortKey, Path dir, JsonObject info) {}
+    private record Mod(String id, String name, String version, String sortKey, Path dir, JsonObject info) {}
 
     private static final System.Logger LOG = System.getLogger(ModCatalog.class.getName());
 
@@ -50,8 +55,9 @@ public final class ModCatalog {
                 if (id == null || id.isBlank() || !enabled.contains(id)) continue;
                 String name = stringOrNull(info.get("name"));
                 if (name == null) name = id;
+                String version = extractVersion(info.get("version"));
                 String sort = stringOrNull(info.get("sortString"));
-                Mod mod = new Mod(id, name, (sort == null || sort.isEmpty()) ? name : sort, dir, info);
+                Mod mod = new Mod(id, name, version, (sort == null || sort.isEmpty()) ? name : sort, dir, info);
                 Mod existing = selected.putIfAbsent(id, mod);
                 if (existing != null) {
                     LOG.log(System.Logger.Level.WARNING, "重复的模组 id {0}，保留 {1}，跳过 {2}", id, existing.dir, dir);
@@ -95,7 +101,14 @@ public final class ModCatalog {
                 }
             }
         }
-        return new Selection(List.copyOf(archives), List.copyOf(plugins), List.copyOf(enabled));
+        var enabledVersions = new LinkedHashMap<String, String>();
+        for (String id : enabled) {
+            Mod mod = selected.get(id);
+            if (mod != null) {
+                enabledVersions.put(id, mod.version);
+            }
+        }
+        return new Selection(List.copyOf(archives), List.copyOf(plugins), List.copyOf(enabled), Map.copyOf(enabledVersions));
     }
 
     public static List<String> enabledIds(Path modsDir) throws IOException {
@@ -160,6 +173,31 @@ public final class ModCatalog {
             last = i;
         }
         return new String(chars);
+    }
+
+    static String extractVersion(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return "";
+        }
+        if (element.isJsonPrimitive()) {
+            return element.getAsString().trim();
+        }
+        if (element.isJsonObject()) {
+            JsonObject obj = element.getAsJsonObject();
+            String major = primitiveString(obj.get("major"));
+            String minor = primitiveString(obj.get("minor"));
+            String patch = primitiveString(obj.get("patch"));
+            var parts = new ArrayList<String>(3);
+            if (!major.isEmpty()) parts.add(major);
+            if (!minor.isEmpty()) parts.add(minor);
+            if (!patch.isEmpty()) parts.add(patch);
+            return String.join(".", parts);
+        }
+        return "";
+    }
+
+    private static String primitiveString(JsonElement element) {
+        return element != null && element.isJsonPrimitive() ? element.getAsString().trim() : "";
     }
 
     private static String stringOrNull(JsonElement element) {

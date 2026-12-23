@@ -26,6 +26,7 @@ import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.FontLibraryImpl;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
+import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
@@ -37,6 +38,7 @@ import org.apache.log4j.Logger;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.List;
+import java.util.Properties;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
@@ -80,6 +82,14 @@ public final class SharedBootstrap {
 
     public static void exitDefiningLoader(final ClassLoader previous) {
         RenderThreadRedirectTransformer.exitDefiningLoader(previous);
+    }
+
+    public static void initializeSsoMods(final Properties planProperties,
+                                         final String ssoHomeDir,
+                                         final String gameRootDir,
+                                         final String targetNamespace,
+                                         final boolean scriptSandboxEnabled) {
+        SsoModBootstrap.initialize(planProperties, ssoHomeDir, gameRootDir, targetNamespace, scriptSandboxEnabled);
     }
 
     public static synchronized void install(final BiConsumer<String, UnaryOperator<byte[]>> systemTransforms) {

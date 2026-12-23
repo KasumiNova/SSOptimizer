@@ -21,6 +21,7 @@ import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -73,8 +74,27 @@ public final class StandaloneTweaker implements ITweaker {
             PreparedSources.install(plan, loader);
             FlavorHost.initialize(plan, loader, false);
             if (optimizerEnabled) {
+                for (LaunchPlan.SsoModEntry ssoMod : plan.ssoMods) {
+                    if (!ssoMod.isActive()) {
+                        continue;
+                    }
+                    for (String exclusion : ssoMod.transformerExclusions()) {
+                        if (!exclusion.isBlank()) {
+                            loader.addTransformerExclusion(exclusion);
+                        }
+                    }
+                    if (!ssoMod.modMixins().isEmpty()) {
+                        SandboxMixinSupport.markModMixinsRegistered();
+                    }
+                }
+                if (SandboxMixinSupport.hasModMixins()) {
+                    SandboxMixinSupport.installBootstrapModSources(plan);
+                }
                 loader.registerTransformer(HYBRID);
                 loader.registerTransformer(GL);
+            }
+            if (optimizerEnabled && SandboxMixinSupport.hasModMixins() && System.getProperty("mixin.service") == null) {
+                System.setProperty("mixin.service", SsoMixinService.class.getName());
             }
             MixinBootstrap.init();
             MixinExtrasBootstrap.init();
@@ -87,11 +107,27 @@ public final class StandaloneTweaker implements ITweaker {
                 for (String config : readMixinConfigs(loader)) {
                     Mixins.addConfiguration(config);
                 }
+                for (LaunchPlan.SsoModEntry ssoMod : plan.ssoMods) {
+                    if (!ssoMod.isActive()) {
+                        continue;
+                    }
+                    for (String mixinConfig : ssoMod.mixins()) {
+                        if (!mixinConfig.isBlank()) {
+                            Mixins.addConfiguration(mixinConfig);
+                        }
+                    }
+                    for (String modMixinConfig : ssoMod.modMixins()) {
+                        if (!modMixinConfig.isBlank()) {
+                            Mixins.addConfiguration(modMixinConfig);
+                        }
+                    }
+                }
                 Class<?> sharedBootstrap = startPayload(loader);
                 StandaloneStage.setRenderThreadEnabled(queryRenderThreadEnabled(sharedBootstrap));
                 scriptSandbox = queryScriptSandbox(sharedBootstrap);
                 enterDefiningLoader = bindEnterDefiningLoader(sharedBootstrap);
                 exitDefiningLoader = bindExitDefiningLoader(sharedBootstrap);
+                initializeSsoMods(sharedBootstrap, plan, scriptSandbox);
             } else {
                 StandaloneStage.setRenderThreadEnabled(false);
             }
@@ -100,10 +136,14 @@ public final class StandaloneTweaker implements ITweaker {
                     if (!LaunchPlan.isSystem(plugin)) system.childDelegations.add(plugin);
                 }
                 FlavorHost.mountModsOnLaunch(plan, loader);
+                SandboxMixinSupport.releaseBootstrapModSources();
             }
             PreparedSources.configureSandbox(scriptSandbox, enterDefiningLoader, exitDefiningLoader);
-            LogManager.getLogger(StandaloneTweaker.class).info("Standalone mounted {} archives, {} mod jars, payload={}, scriptSandbox={}, stage={}",
-                    plan.archives.size(), plan.mods.size(), plan.payload, scriptSandbox, StandaloneStage.currentStage());
+            long activeSsoMods = plan.ssoMods.stream().filter(LaunchPlan.SsoModEntry::isActive).count();
+            LogManager.getLogger(StandaloneTweaker.class).info(
+                    "Standalone mounted {} archives, {} mod jars, {} active SSO mods (total {}), payload={}, scriptSandbox={}, stage={}",
+                    plan.archives.size(), plan.mods.size(), activeSsoMods, plan.ssoMods.size(),
+                    plan.payload, scriptSandbox, StandaloneStage.currentStage());
         } catch (IOException e) {
             throw new IllegalStateException("Cannot mount prepared Standalone archives", e);
         }
@@ -141,6 +181,21 @@ public final class StandaloneTweaker implements ITweaker {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("Cannot invoke shared Standalone bootstrap: " + SHARED, e);
+        }
+    }
+
+    private static void initializeSsoMods(Class<?> sharedBootstrap, LaunchPlan plan, boolean scriptSandbox) {
+        try {
+            String homeDir = System.getProperty("ssoptimizer.standalone.home", "");
+            String gameDir = System.getProperty("ssoptimizer.standalone.game", "");
+            MethodHandles.publicLookup()
+                    .findStatic(sharedBootstrap, "initializeSsoMods",
+                            MethodType.methodType(void.class, Properties.class, String.class, String.class, String.class, boolean.class))
+                    .invokeExact(plan.rawProperties, homeDir, gameDir, FlavorHost.NAMESPACE, scriptSandbox);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException("Cannot initialize SSO mods on " + SHARED, e);
         }
     }
 

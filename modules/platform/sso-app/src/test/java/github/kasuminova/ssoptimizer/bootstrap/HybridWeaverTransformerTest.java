@@ -75,9 +75,18 @@ class HybridWeaverTransformerTest {
     }
 
     @Test
+    void chainsMultipleProcessorsForSameClassInRegistrationOrder() {
+        var transformer = new HybridWeaverTransformer();
+        HybridWeaverTransformer.registerProcessor("com.example.Target", bytes -> new byte[]{(byte) (bytes[0] + 1)});
+        HybridWeaverTransformer.registerProcessor("com/example/Target", bytes -> new byte[]{(byte) (bytes[0] * 10)});
+
+        byte[] result = transformer.transform("com.example.Target", "com.example.Target", new byte[]{2});
+        assertArrayEquals(new byte[]{30}, result);
+    }
+
+    @Test
     void reentrantTransformPassesThroughOriginalBytes() {
         var transformer = new HybridWeaverTransformer();
-        // 重入调用必须透传原字节，外层调用仍返回处理结果。
         byte[] original = {1};
         byte[] processed = {2};
         byte[][] reentrantResult = new byte[1][];
@@ -87,7 +96,7 @@ class HybridWeaverTransformerTest {
         });
 
         byte[] result = transformer.transform("com.example.Target", "com.example.Target", original);
-        assertArrayEquals(original, reentrantResult[0], "重入调用应透传原字节");
+        assertArrayEquals(original, reentrantResult[0], "重入调用应直接返回原字节");
         assertArrayEquals(processed, result, "外层调用应返回处理结果");
 
         assertArrayEquals(processed, transformer.transform("com.example.Target", "com.example.Target", original));

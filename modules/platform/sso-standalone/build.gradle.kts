@@ -37,12 +37,20 @@ tasks.test { useJUnitPlatform() }
 
 tasks.jar {
     archiveBaseName.set("ssoptimizer-standalone")
-    manifest.attributes("Main-Class" to "ssoptimizer.standalone.launch.Main", "SSOptimizer-Namespace" to "named")
+    manifest.attributes(
+        "Main-Class" to "ssoptimizer.standalone.launch.Main",
+        "SSOptimizer-Namespace" to "named",
+        "Implementation-Version" to project.version.toString(),
+    )
 }
 
 tasks.register<Jar>("obfJar") {
     archiveBaseName.set("ssoptimizer-standalone")
     archiveClassifier.set("obf")
     from(obf.output)
-    manifest.attributes("Main-Class" to "ssoptimizer.standalone.launch.Main", "SSOptimizer-Namespace" to "obf")
+    manifest.attributes(
+        "Main-Class" to "ssoptimizer.standalone.launch.Main",
+        "SSOptimizer-Namespace" to "obf",
+        "Implementation-Version" to project.version.toString(),
+    )
 }
