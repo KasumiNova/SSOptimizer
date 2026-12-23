@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "github.kasuminova.ssoglib.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ShaderLibMixin",
+    "LightShaderMixin",
+    "PostProcessShaderMixin",
+    "DistortionShaderMixin"
+  ]
+}

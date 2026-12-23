@@ -35,6 +35,7 @@ include(":modules:platform:sso-standalone")
 include(":tools:reobf")
 include(":tools:mapping-subset")
 include(":tools:benchmark-mod")
+include(":mods:sso-graphicslib")
 
 // native 子模块必须显式改名，避免多个项目使用相同的 Gradle 项目名。
 include(":modules:features:sso-render:native")

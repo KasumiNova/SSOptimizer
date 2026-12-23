@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "sso-graphicslib",
+  "name": "SSOptimizer - GraphicsLib Accelerator",
+  "version": "${version}",
+  "description": "针对 GraphicsLib 1.11+ 的独立渲染与光照管线加速扩展：MRT 单 Pass 合批、精确视口 FBO、UBO 光源管线、附着灯索引与恒等后处理短路。",
+  "authors": [
+    "SSOptimizer Team"
+  ],
+  "apiVersion": 1,
+  "ssoVersion": ">=0.4.0",
+  "gameVersions": [
+    "0.98a",
+    "0.985a"
+  ],
+  "targetNamespace": "any",
+  "requiresGameMods": [
+    {
+      "id": "shaderLib",
+      "version": ">=1.11.0 <2.0.0"
+    }
+  ],
+  "entrypoint": "github.kasuminova.ssoglib.init.GlibModInitializer",
+  "modMixins": [
+    "mixins.sso-graphicslib.mod.json"
+  ],
+  "transformerExclusions": [
+    "github.kasuminova.ssoglib.init."
+  ]
+}
