@@ -32,12 +32,6 @@ public final class LaunchFiles {
         return writePlan(game, home, work, enableOptimizer, selection, "launch.properties", manifest);
     }
 
-    static Path prepareLauncher(GameInstall game, Path home, Path work, boolean enableOptimizer,
-                                RuntimeLibraryManifest manifest) throws IOException {
-        var emptySelection = new ModCatalog.Selection(List.of(), List.of(), List.of(), Map.of());
-        return writePlan(game, home, work, enableOptimizer, emptySelection, "launch-launcher.properties", manifest);
-    }
-
     private static Path writePlan(GameInstall game, Path home, Path work, boolean enableOptimizer,
                                   ModCatalog.Selection selection, String fileName,
                                   RuntimeLibraryManifest manifest) throws IOException {

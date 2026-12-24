@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -142,7 +141,13 @@ public final class SsoModCatalog {
                             LOG.log(System.Logger.Level.WARNING, "SSO 模组 {0} {1}", manifest.id(), reason);
                             yield new DiscoveredMod(modDir, null, List.of(), reason);
                         }
-                        final Path resolved = resolveCaseInsensitiveFile(modDir, candidate);
+                        final Path resolved;
+                        try {
+                            resolved = ModPaths.resolveCaseInsensitiveFile(modDir, candidate);
+                        } catch (final IOException e) {
+                            LOG.log(System.Logger.Level.WARNING, "查找 SSO 模组路径失败: " + candidate, e);
+                            yield new DiscoveredMod(modDir, null, List.of(), "查找声明的 jar 路径失败: " + rel);
+                        }
                         if (resolved == null) {
                             final String reason = "声明的 jar 文件不存在: " + rel;
                             LOG.log(System.Logger.Level.WARNING, "SSO 模组 {0} {1}", manifest.id(), reason);
@@ -175,38 +180,5 @@ public final class SsoModCatalog {
             LOG.log(System.Logger.Level.WARNING, "无法解析 SSO 模组文件真实路径: " + file, e);
             return false;
         }
-    }
-
-    private static Path resolveCaseInsensitiveFile(final Path root, final Path target) {
-        if (Files.isRegularFile(target)) {
-            return target;
-        }
-        Path current = root;
-        for (final Path part : root.relativize(target)) {
-            final String name = part.toString();
-            final Path exact = current.resolve(name);
-            if (Files.exists(exact, LinkOption.NOFOLLOW_LINKS)) {
-                current = exact;
-                continue;
-            }
-            if (!Files.isDirectory(current)) {
-                return null;
-            }
-            final String folded = name.toLowerCase(Locale.ROOT);
-            try (var entries = Files.list(current)) {
-                final List<Path> matches = entries
-                        .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).equals(folded))
-                        .sorted()
-                        .toList();
-                if (matches.isEmpty()) {
-                    return null;
-                }
-                current = matches.getFirst();
-            } catch (final IOException e) {
-                LOG.log(System.Logger.Level.WARNING, "查找 SSO 模组路径失败: " + current, e);
-                return null;
-            }
-        }
-        return Files.isRegularFile(current) ? current : null;
     }
 }

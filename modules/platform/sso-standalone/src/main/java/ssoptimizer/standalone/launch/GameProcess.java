@@ -15,7 +15,6 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 final class GameProcess {
-    private static final List<String> LAUNCHER_JVM_MEMORY_ARGS = List.of("-Xms128m", "-Xmx512m", "-Xss2048k");
     private static final List<String> DIRECT_LAUNCH_PROPERTIES = List.of("launchDirect", "startRes", "startFS", "startSound");
     private static final List<String> ADD_OPENS_PACKAGES = List.of(
             "java.base/java.lang", "java.base/java.lang.invoke", "java.base/java.lang.reflect",
@@ -29,20 +28,6 @@ final class GameProcess {
     );
 
     private GameProcess() {}
-
-    static int launchLauncher(GameInstall game, Path home, Path work, Path launcherPlan, Path handoffFile,
-                              List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
-        Objects.requireNonNull(handoffFile, "handoffFile");
-        try (var log = GameProcessLog.open(game.root())) {
-            try {
-                return launch(game, home, work, launcherPlan, handoffFile, null, LaunchHandoff.STAGE_LAUNCHER,
-                        "launch-launcher.argfile", gameArguments, manifest, log);
-            } catch (Exception failure) {
-                log.failure(failure);
-                throw failure;
-            }
-        }
-    }
 
     static int launchUnified(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
                              List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
@@ -102,35 +87,19 @@ final class GameProcess {
 
         Path java = Path.of(System.getProperty("java.home"), "bin", platform.id().equals("windows") ? "java.exe" : "java");
         Path cache = work.resolve("cache");
-        boolean launcherStage = LaunchHandoff.STAGE_LAUNCHER.equals(stage);
         boolean unifiedStage = LaunchHandoff.STAGE_UNIFIED.equals(stage);
 
         var jvmArgs = baseJvmArgs(home, cache);
-        if (launcherStage) {
-            jvmArgs.addAll(LAUNCHER_JVM_MEMORY_ARGS);
-            for (String arg : settings.vm()) {
-                if (isLauncherSafeVmArg(arg)) {
-                    jvmArgs.add(arg);
-                }
+        jvmArgs.addAll(settings.vm());
+        for (String key : System.getProperties().stringPropertyNames().stream().sorted().toList()) {
+            if (JvmSettings.gameOption(key)) {
+                jvmArgs.add("-D" + key + "=" + System.getProperty(key));
             }
-            for (String key : System.getProperties().stringPropertyNames().stream().sorted().toList()) {
-                if (JvmSettings.gameOption(key) && isLauncherSafeSystemProperty(key)) {
-                    jvmArgs.add("-D" + key + "=" + System.getProperty(key));
-                }
-            }
-            jvmArgs.add("-Dssoptimizer.window.undecorated=true");
-        } else {
-            jvmArgs.addAll(settings.vm());
-            for (String key : System.getProperties().stringPropertyNames().stream().sorted().toList()) {
-                if (JvmSettings.gameOption(key)) {
-                    jvmArgs.add("-D" + key + "=" + System.getProperty(key));
-                }
-            }
-            if (handoff != null && handoff.action() == LaunchHandoff.Action.LAUNCH) {
-                applyHandoffProperties(jvmArgs, handoff);
-            } else if (!unifiedStage) {
-                appendInheritedDirectLaunchProperties(jvmArgs);
-            }
+        }
+        if (handoff != null && handoff.action() == LaunchHandoff.Action.LAUNCH) {
+            applyHandoffProperties(jvmArgs, handoff);
+        } else if (!unifiedStage) {
+            appendInheritedDirectLaunchProperties(jvmArgs);
         }
 
         if (!hasSystemProperty(jvmArgs, "ssoptimizer.config.file")) {
@@ -235,25 +204,6 @@ final class GameProcess {
         return jvmArgs;
     }
 
-    static boolean isLauncherSafeVmArg(String rawArg) {
-        String arg = rawArg.trim();
-        if (!arg.startsWith("-D") || arg.length() <= 2) {
-            return false;
-        }
-        int eq = arg.indexOf('=');
-        String key = eq >= 0 ? arg.substring(2, eq) : arg.substring(2);
-        return isLauncherSafeSystemProperty(key);
-    }
-
-    private static boolean isLauncherSafeSystemProperty(String key) {
-        return !key.isEmpty()
-                && !key.startsWith("ssoptimizer.standalone.")
-                && !key.startsWith("ssoptimizer.window.")
-                && !key.startsWith("ssoptimizer.debug.")
-                && !key.startsWith("ssoptimizer.launcher.autostart")
-                && !DIRECT_LAUNCH_PROPERTIES.contains(key);
-    }
-
     private static void appendInheritedDirectLaunchProperties(List<String> jvmArgs) {
         for (String key : DIRECT_LAUNCH_PROPERTIES) {
             String value = System.getProperty(key);
@@ -292,13 +242,8 @@ final class GameProcess {
     }
 
     private static void replaceSystemProperty(List<String> jvmArgs, String key, String value) {
-        String exact = "-D" + key;
-        String prefix = exact + "=";
-        jvmArgs.removeIf(arg -> {
-            String trimmed = arg.trim();
-            return trimmed.equals(exact) || trimmed.startsWith(prefix);
-        });
-        jvmArgs.add(prefix + value);
+        removeSystemProperty(jvmArgs, key);
+        jvmArgs.add("-D" + key + "=" + value);
     }
 
     private static boolean hasSystemProperty(List<String> jvmArgs, String key) {

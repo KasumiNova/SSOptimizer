@@ -54,28 +54,17 @@ public final class UrlClassDefinition {
         }
     };
 
-    private static volatile BiFunction<URL, byte[], byte[]> classNormalizer;
     private static volatile ScopedNormalizer scopedNormalizer;
     private static volatile DynamicReflectionRewriter reflectionRewriter;
 
     private UrlClassDefinition() { }
-
-    public static synchronized void installClassNormalizer(final BiFunction<URL, byte[], byte[]> normalizer) {
-        checkNormalizerRegistration();
-        classNormalizer = Objects.requireNonNull(normalizer);
-    }
-
-    public static synchronized void installClassNormalizer(final Predicate<URL> allowedSource,
-                                                           final BiFunction<String, byte[], byte[]> normalizer) {
-        installClassNormalizer(allowedSource, normalizer, normalizer, null, null);
-    }
 
     public static synchronized void installClassNormalizer(final Predicate<URL> allowedSource,
                                                            final BiFunction<String, byte[], byte[]> normalizer,
                                                            final BiFunction<String, byte[], byte[]> signedNormalizer,
                                                            final BiFunction<String, byte[], byte[]> dynamicReflection,
                                                            final String reflectionBridgePrefix) {
-        checkNormalizerRegistration();
+        if (hasClassNormalizer()) throw new IllegalStateException("类净化器已注册");
         final ScopedNormalizer nextScoped = new ScopedNormalizer(
                 Objects.requireNonNull(allowedSource),
                 Objects.requireNonNull(normalizer),
@@ -88,12 +77,8 @@ public final class UrlClassDefinition {
         reflectionRewriter = nextReflection;
     }
 
-    private static void checkNormalizerRegistration() {
-        if (hasClassNormalizer()) throw new IllegalStateException("类净化器已注册");
-    }
-
     public static boolean hasClassNormalizer() {
-        return classNormalizer != null || hasScopedNormalizer();
+        return scopedNormalizer != null;
     }
 
     static boolean hasScopedNormalizer() {
@@ -102,21 +87,17 @@ public final class UrlClassDefinition {
 
     static byte[] normalizeFromArchive(final CodeSource source, final String name, final byte[] bytes) {
         if (source == null || !validBinaryName(name) || !localFile(source.getLocation())) return bytes;
-        final URL location = source.getLocation();
         final ScopedNormalizer scoped = scopedNormalizer;
-        if (scoped != null) {
-            if (!scoped.allowedSource().test(location)) return bytes;
-            final boolean signed = source.getCodeSigners() != null || source.getCertificates() != null;
-            final var active = signed ? scoped.signedNormalizer() : scoped.normalizer();
-            final byte[] result = active.apply(name.replace('.', '/'), bytes);
-            if (result != bytes && signed) {
-                throw new SecurityException("已签名类需要改写 " + location + "!/" + name);
-            }
-            return result;
+        if (scoped == null) return bytes;
+        final URL location = source.getLocation();
+        if (!scoped.allowedSource().test(location)) return bytes;
+        final boolean signed = source.getCodeSigners() != null || source.getCertificates() != null;
+        final var active = signed ? scoped.signedNormalizer() : scoped.normalizer();
+        final byte[] result = active.apply(name.replace('.', '/'), bytes);
+        if (result != bytes && signed) {
+            throw new SecurityException("已签名类需要改写 " + location + "!/" + name);
         }
-        final BiFunction<URL, byte[], byte[]> normalizer = classNormalizer;
-        if (normalizer == null || source.getCodeSigners() != null || source.getCertificates() != null) return bytes;
-        return normalizer.apply(location, bytes);
+        return result;
     }
 
     static DynamicReflectionRewriter dynamicReflectionRewriter() {
@@ -134,10 +115,7 @@ public final class UrlClassDefinition {
         if (scoped != null) return findManagedClass(loader, name, caller, owner, policy.standardEnumeration(), scoped);
         final JarClass candidate = readClass(loader, name);
         if (candidate == null) return null;
-        final BiFunction<URL, byte[], byte[]> normalizer = classNormalizer;
-        final byte[] normalized = normalizer == null ? candidate.bytes()
-                : Objects.requireNonNull(normalizer.apply(candidate.location(), candidate.bytes()));
-        final byte[] bytes = ClassDefinitionRedirector.redirect(loader, name, normalized);
+        final byte[] bytes = ClassDefinitionRedirector.redirect(loader, name, candidate.bytes());
         if (bytes == candidate.bytes()) return null;
         return define(loader, name, candidate, bytes, caller, owner);
     }

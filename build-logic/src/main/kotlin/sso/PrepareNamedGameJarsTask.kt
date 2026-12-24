@@ -1,7 +1,5 @@
 package sso
 
-import net.fabricmc.mappingio.MappingReader
-import net.fabricmc.mappingio.tree.MemoryMappingTree
 import net.fabricmc.tinyremapper.InputTag
 import net.fabricmc.tinyremapper.TinyRemapper
 import net.fabricmc.tinyremapper.TinyUtils
@@ -19,10 +17,8 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
-import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -33,7 +29,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.jar.Attributes
 import java.util.jar.Manifest
 import java.util.zip.CRC32
-import java.util.zip.GZIPInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -94,7 +89,7 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
         val orderedCoreJars = GameWorkspaceLayout.CORE_JAR_NAMES.map { obfByName.getValue(it) }
         val libraries = libraryJars.files.filter { it.isFile }.sortedBy { it.name }
 
-        val tree = readTinyMapping(mapping.toPath())
+        val tree = MappingPlugin.readObfToNamedTiny(mapping.toPath())
         val namedNs = tree.getNamespaceId("named")
         val classMap = HashMap<String, String>(tree.classes.size * 2)
         for (entry in tree.classes) {
@@ -178,33 +173,12 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
         }
     }
 
-    private fun readTinyMapping(path: Path): MemoryMappingTree {
-        val tree = MemoryMappingTree()
-        BufferedInputStream(Files.newInputStream(path)).use { raw ->
-            raw.mark(2)
-            val gzipped = raw.read() == 0x1f && raw.read() == 0x8b
-            raw.reset()
-            val stream = if (gzipped) GZIPInputStream(raw) else raw
-            InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
-                MappingReader.read(reader, tree)
-            }
-        }
-        if (tree.srcNamespace != "obf" || !tree.dstNamespaces.contains("named")) {
-            throw GradleException("映射文件命名空间不符合预期（需要 obf -> named）：$path")
-        }
-        return tree
-    }
-
     private fun indexArchiveHierarchy(jar: File, hierarchy: SimpleClassHierarchy) {
         ZipFile(jar).use { zip ->
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
-                val name = entry.name
-                if (entry.isDirectory || !name.endsWith(".class") || isModuleDescriptor(name)) {
-                    continue
-                }
-                if (name.startsWith("META-INF/versions/")) {
+                if (!isBaseClassEntry(entry)) {
                     continue
                 }
                 zip.getInputStream(entry).use { stream ->
@@ -227,13 +201,10 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
+                    if (!isBaseClassEntry(entry)) {
+                        continue
+                    }
                     val name = entry.name
-                    if (entry.isDirectory || !name.endsWith(".class") || isModuleDescriptor(name)) {
-                        continue
-                    }
-                    if (name.startsWith("META-INF/versions/")) {
-                        continue
-                    }
                     val internalName = name.removeSuffix(".class")
                     val targetName = classMap[internalName] ?: internalName
                     val owner = owners.putIfAbsent(targetName, sourceJar)
@@ -337,14 +308,7 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
         while (slash >= 0) {
             val dir = name.substring(0, slash + 1)
             if (written.add(dir)) {
-                val dirEntry = ZipEntry(dir)
-                dirEntry.time = 0L
-                dirEntry.method = ZipEntry.STORED
-                dirEntry.size = 0L
-                dirEntry.compressedSize = 0L
-                dirEntry.crc = 0L
-                out.putNextEntry(dirEntry)
-                out.closeEntry()
+                putStored(out, crc, dir, EMPTY_BYTES)
             }
             slash = name.indexOf('/', slash + 1)
         }
@@ -360,16 +324,27 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
         entry.method = ZipEntry.STORED
         entry.size = bytes.size.toLong()
         entry.compressedSize = bytes.size.toLong()
-        crc.reset()
-        crc.update(bytes)
-        entry.crc = crc.value
+        if (bytes.isEmpty()) {
+            entry.crc = 0L
+        } else {
+            crc.reset()
+            crc.update(bytes)
+            entry.crc = crc.value
+        }
         out.putNextEntry(entry)
-        out.write(bytes)
+        if (bytes.isNotEmpty()) {
+            out.write(bytes)
+        }
         out.closeEntry()
     }
 
-    private fun isModuleDescriptor(name: String): Boolean {
-        return name == "module-info.class" || name.endsWith("/module-info.class")
+    private fun isBaseClassEntry(entry: ZipEntry): Boolean {
+        val name = entry.name
+        return !entry.isDirectory
+            && name.endsWith(".class")
+            && name != "module-info.class"
+            && !name.endsWith("/module-info.class")
+            && !name.startsWith("META-INF/versions/")
     }
 
     private fun isSignatureFile(name: String): Boolean {
@@ -387,5 +362,9 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
             val upper = key.toString().uppercase(Locale.ROOT)
             upper == "SIGNATURE-VERSION" || upper.endsWith("-DIGEST") || upper.contains("-DIGEST-")
         }
+    }
+
+    companion object {
+        private val EMPTY_BYTES = ByteArray(0)
     }
 }

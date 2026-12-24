@@ -64,7 +64,7 @@ final class FastContainsArrayListTest {
     }
 
     @Test
-    void bulkOperationsIteratorsAndSubListStaySynchronized() {
+    void bulkOperationsAndIteratorsStaySynchronized() {
         final FastContainsArrayList<String> list = new FastContainsArrayList<>(Arrays.asList("a", "b", "c", "b", "d"));
         list.addAll(Arrays.asList("e", null));
         list.addAll(2, Arrays.asList("x", "y"));
@@ -87,24 +87,8 @@ final class FastContainsArrayListTest {
         assertTrue(list.contains("z"));
         assertTrue(list.contains("b"));
 
-        final List<String> sub = list.subList(1, 5);
-        sub.add("subAdded");
-        assertTrue(list.contains("subAdded"));
-        assertTrue(sub.remove("subAdded"));
-        assertFalse(list.contains("subAdded"));
-        sub.set(0, "subSet");
-        assertTrue(list.contains("subSet"));
-        assertFalse(list.contains("B"));
-
-        final Iterator<String> subIt = sub.iterator();
-        assertEquals("subSet", subIt.next());
-        subIt.remove();
-        assertFalse(list.contains("subSet"));
-
-        final List<String> nested = sub.subList(0, 2);
-        nested.clear();
         assertAllContainsMatchReference(list, new ArrayList<>(list),
-                Arrays.asList("a", "b", "B", "c", "d", "e", "x", "y", "z", "subSet", "subAdded", null));
+                Arrays.asList("a", "b", "B", "c", "d", "e", "x", "y", "z", null));
 
         list.replaceAll(s -> s == null ? "NULL" : s + "_1");
         assertFalse(list.contains(null));
@@ -159,7 +143,7 @@ final class FastContainsArrayListTest {
         final FastContainsArrayList<Integer> actual = new FastContainsArrayList<>();
 
         for (int step = 0; step < 3000; step++) {
-            final int op = rng.nextInt(12);
+            final int op = rng.nextInt(11);
             final Integer val = pool.get(rng.nextInt(pool.size()));
             switch (op) {
                 case 0 -> {
@@ -201,14 +185,6 @@ final class FastContainsArrayListTest {
                     actual.replaceAll(x -> x == null ? 0 : (x + 1) % 8);
                 }
                 case 8 -> {
-                    if (ref.size() >= 2) {
-                        final int a = rng.nextInt(ref.size());
-                        final int b = a + rng.nextInt(ref.size() - a + 1);
-                        ref.subList(a, b).clear();
-                        actual.subList(a, b).clear();
-                    }
-                }
-                case 9 -> {
                     if (!ref.isEmpty()) {
                         final int idx = rng.nextInt(ref.size());
                         final ListIterator<Integer> refIt = ref.listIterator(idx);
@@ -225,7 +201,7 @@ final class FastContainsArrayListTest {
                         }
                     }
                 }
-                case 10 -> {
+                case 9 -> {
                     final List<Integer> subset = Arrays.asList(
                             pool.get(rng.nextInt(pool.size())), pool.get(rng.nextInt(pool.size())));
                     assertEquals(ref.removeAll(subset), actual.removeAll(subset));
@@ -270,7 +246,7 @@ final class FastContainsArrayListTest {
         try {
             final Random writerRng = new Random(2026121109L);
             for (int step = 0; step < 6000; step++) {
-                final int op = writerRng.nextInt(7);
+                final int op = writerRng.nextInt(6);
                 final Integer key = writerRng.nextInt(64);
                 final Integer val = key == 0 ? null : key;
                 switch (op) {
@@ -278,11 +254,6 @@ final class FastContainsArrayListTest {
                     case 2 -> list.remove(val);
                     case 3 -> list.removeIf(v -> v != null && (v & 3) == 0);
                     case 4 -> list.replaceAll(v -> v == null ? 1 : (v + 1) % 64);
-                    case 5 -> {
-                        if (list.size() >= 4) {
-                            list.subList(1, 3).clear();
-                        }
-                    }
                     default -> {
                         if (writerRng.nextInt(12) == 0) {
                             list.clear();

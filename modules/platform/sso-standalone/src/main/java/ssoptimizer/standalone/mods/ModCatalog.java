@@ -1,23 +1,21 @@
 package ssoptimizer.standalone.mods;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
+import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -88,7 +86,7 @@ public final class ModCatalog {
                 String jarEntry = stringOrNull(item);
                 if (jarEntry == null || jarEntry.isBlank()) continue;
                 Path declared = mod.dir.resolve(jarEntry).normalize();
-                Path resolved = resolveJarPath(mod.dir, declared);
+                Path resolved = ModPaths.resolveCaseInsensitiveFile(mod.dir, declared);
                 if (resolved == null) {
                     LOG.log(System.Logger.Level.WARNING, "模组 {0} 声明的 jar 不存在，已跳过：{1}", mod.id, declared);
                     continue;
@@ -128,7 +126,7 @@ public final class ModCatalog {
 
     private static JsonObject readJsonObject(Path path) {
         try {
-            String text = stripTrailingCommas(Files.readString(path));
+            String text = JsonCommentStripper.stripCommentsAndTrailingCommas(Files.readString(path));
             try (JsonReader reader = new JsonReader(new StringReader(text))) {
                 reader.setStrictness(Strictness.LENIENT);
                 JsonElement element = JsonParser.parseReader(reader);
@@ -138,41 +136,6 @@ public final class ModCatalog {
             LOG.log(System.Logger.Level.WARNING, "无法解析 JSON 文件，已跳过：" + path, e);
             return null;
         }
-    }
-
-    // Gson 宽松模式会把数组尾逗号解析成 null，先清除紧邻右括号前的逗号并跳过字符串和注释。
-    private static String stripTrailingCommas(String text) {
-        char[] chars = text.toCharArray();
-        char quote = 0;
-        int last = -1;
-        for (int i = 0; i < chars.length; i++) {
-            char c = chars[i];
-            if (quote != 0) {
-                if (c == '\\') i++;
-                else if (c == quote) { quote = 0; last = i; }
-                continue;
-            }
-            if (c == '\'' || c == '"') { quote = c; continue; }
-            if (Character.isWhitespace(c)) continue;
-            char next = i + 1 < chars.length ? chars[i + 1] : 0;
-            if (c == '#' || (c == '/' && next == '/')) {
-                while (i < chars.length && chars[i] != '\n' && chars[i] != '\r') chars[i++] = ' ';
-                i--;
-                continue;
-            }
-            if (c == '/' && next == '*') {
-                int end = text.indexOf("*/", i + 2);
-                int limit = end < 0 ? chars.length - 1 : end + 1;
-                for (; i <= limit; i++) {
-                    if (chars[i] != '\r' && chars[i] != '\n') chars[i] = ' ';
-                }
-                i--;
-                continue;
-            }
-            if ((c == ']' || c == '}') && last >= 0 && chars[last] == ',') chars[last] = ' ';
-            last = i;
-        }
-        return new String(chars);
     }
 
     static String extractVersion(JsonElement element) {
@@ -203,28 +166,5 @@ public final class ModCatalog {
     private static String stringOrNull(JsonElement element) {
         return element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()
                 ? element.getAsString() : null;
-    }
-
-    private static Path resolveJarPath(Path modDir, Path declared) throws IOException {
-        if (Files.isRegularFile(declared)) return declared;
-        if (!declared.startsWith(modDir)) return null;
-        Path current = modDir;
-        for (Path component : modDir.relativize(declared)) {
-            String name = component.toString();
-            Path exact = current.resolve(name);
-            if (Files.exists(exact, LinkOption.NOFOLLOW_LINKS)) {
-                current = exact;
-                continue;
-            }
-            if (!Files.isDirectory(current)) return null;
-            String folded = name.toLowerCase(Locale.ROOT);
-            try (var entries = Files.list(current)) {
-                var matches = entries.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).equals(folded))
-                        .sorted().toList();
-                if (matches.isEmpty()) return null;
-                current = matches.getFirst();
-            }
-        }
-        return Files.isRegularFile(current) ? current : null;
     }
 }

@@ -4,8 +4,6 @@ import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.channels.FileChannel;
@@ -14,7 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -196,10 +193,10 @@ public final class ArchivePreparation {
                     previousFiles.put(original, recordedFile);
                 }
             }
-            final String contentHash = fileContentHash(original);
+            final String contentHash = Digests.sha256Hex(original);
             final String keyHash16 = shadow.isEmpty()
                     ? contentHash.substring(0, 16)
-                    : hashText(contentHash + "|" + shadow).substring(0, 16);
+                    : Digests.sha256Hex(contentHash + "|" + shadow).substring(0, 16);
             final String fileName = safeFilePrefix(original) + "-" + keyHash16 + ".jar";
             final Path cached = modRoot.resolve(fileName);
             newStats.put(original, stat + "|" + fileName);
@@ -354,28 +351,9 @@ public final class ArchivePreparation {
         return attrs.size() + ":" + attrs.lastModifiedTime().toMillis();
     }
 
-    private static String fileContentHash(final Path path) throws IOException {
-        final MessageDigest digest = Digests.sha256();
-        try (InputStream input = Files.newInputStream(path);
-             var out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
-            input.transferTo(out);
-        }
-        return Digests.hex(digest.digest());
-    }
-
-    private static String hashText(final String value) {
-        final MessageDigest digest = Digests.sha256();
-        Digests.updateUtf8(digest, value);
-        return Digests.hex(digest.digest());
-    }
-
     private static void fingerprint(final MessageDigest key, final Path path) throws IOException {
         Digests.updateUtf8(key, path.toString());
-        try (InputStream input = Files.newInputStream(path);
-             var content = new DigestOutputStream(OutputStream.nullOutputStream(), Digests.sha256())) {
-            input.transferTo(content);
-            key.update(content.getMessageDigest().digest());
-        }
+        Digests.updateUtf8(key, Digests.sha256Hex(path));
     }
 
     private static boolean isNamedArchive(final Path path, final Set<Path> namedMods) throws IOException {

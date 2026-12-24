@@ -19,6 +19,7 @@ import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import org.apache.log4j.Logger;
 
+import java.awt.Color;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -28,9 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/**
- * 基于原版 {@link ButtonDialog}（{@code HoloPanel} 全息边框）与 {@link TitledPanel} 构建的游戏内字体选择弹窗。
- */
+/** 基于原版 {@link ButtonDialog} 与 {@link TitledPanel} 构建的游戏内字体选择弹窗。 */
 final class FontPickerDialog extends ButtonDialog {
     private static final Logger LOGGER = Logger.getLogger(FontPickerDialog.class);
 
@@ -113,23 +112,12 @@ final class FontPickerDialog extends ButtonDialog {
 
     private void buildChrome(final String title) {
         final Panel inner = getInnerPanel();
-        final float width = inner.getWidth();
-        final float height = inner.getHeight();
-        final float contentWidth = width - PADDING * 2.0f;
+        final float contentWidth = inner.getWidth() - PADDING * 2.0f;
 
-        final LabelImpl titleLabel = new LabelImpl(title, Fonts.ORBITRON_20AA);
-        titleLabel.setColor(UISettingsColors.buttonText);
-        titleLabel.setAlignment(Alignment.LMID);
-        titleLabel.setSize(contentWidth, 24.0f);
-        titleLabel.getRenderer().setBorderEnabled(true);
-        inner.add(titleLabel).inTL(PADDING, 8.0f);
-
-        final LabelImpl dirLabel = new LabelImpl(formatPrimaryDirectoryHint(), Fonts.DEFAULT_SMALL);
-        dirLabel.setColor(UISettingsColors.textGrayColor);
-        dirLabel.setAlignment(Alignment.LMID);
-        dirLabel.setSize(contentWidth, 18.0f);
-        dirLabel.getRenderer().setBorderEnabled(true);
-        inner.add(dirLabel).inTL(PADDING, 34.0f);
+        inner.add(createLabel(title, Fonts.ORBITRON_20AA, UISettingsColors.buttonText,
+                Alignment.LMID, contentWidth, 24.0f, true)).inTL(PADDING, 8.0f);
+        inner.add(createLabel(formatPrimaryDirectoryHint(), Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor,
+                Alignment.LMID, contentWidth, 18.0f, true)).inTL(PADDING, 34.0f);
 
         final float filterY = 58.0f;
         final float filterH = 26.0f;
@@ -157,8 +145,7 @@ final class FontPickerDialog extends ButtonDialog {
         inner.add(refreshButton).setSize(refreshW, filterH).inTR(PADDING, filterY);
 
         final float listTop = filterY + filterH + 10.0f;
-        final float footerArea = 48.0f;
-        final float listPanelHeight = Math.max(180.0f, height - listTop - footerArea);
+        final float listPanelHeight = Math.max(180.0f, inner.getHeight() - listTop - 48.0f);
         listContainer = new TitledPanel("可用字体（选用后可在设置页点击「应用」实时预览，或点击「保存」生效）", Fonts.DEFAULT_SMALL);
         listContainer.setTitleHeight(22.0f);
         listContainer.setWithBorder(true);
@@ -169,20 +156,32 @@ final class FontPickerDialog extends ButtonDialog {
         listInnerWidth = contentWidth - 10.0f;
         listInnerHeight = listPanelHeight - listContainer.getTitleHeight() - 8.0f;
 
-        footerStatusLabel = new LabelImpl("", Fonts.DEFAULT_SMALL);
-        footerStatusLabel.setColor(UISettingsColors.textGrayColor);
-        footerStatusLabel.setAlignment(Alignment.LMID);
-        footerStatusLabel.setSize(contentWidth - 260.0f, 26.0f);
-        footerStatusLabel.getRenderer().setBorderEnabled(true);
+        footerStatusLabel = createLabel("", Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor,
+                Alignment.LMID, contentWidth - 260.0f, 26.0f, true);
         inner.add(footerStatusLabel).inBL(PADDING, 10.0f);
 
-        cancelButton = UIElementFactory.createCutStyleButton(
-                "取消", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
+        cancelButton = UIElementFactory.createCutStyleButton("取消", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
         inner.add(cancelButton).setSize(112.0f, 28.0f).inBR(PADDING, 10.0f);
 
-        defaultButton = UIElementFactory.createCutStyleButton(
-                "恢复默认", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
+        defaultButton = UIElementFactory.createCutStyleButton("恢复默认", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
         inner.add(defaultButton).setSize(124.0f, 28.0f).inBR(PADDING + 122.0f, 10.0f);
+    }
+
+    private static LabelImpl createLabel(final String text,
+                                         final String font,
+                                         final Color color,
+                                         final Alignment alignment,
+                                         final float width,
+                                         final float height,
+                                         final boolean borderEnabled) {
+        final LabelImpl label = new LabelImpl(text, font);
+        label.setColor(color);
+        label.setAlignment(alignment);
+        label.setSize(width, height);
+        if (borderEnabled) {
+            label.getRenderer().setBorderEnabled(true);
+        }
+        return label;
     }
 
     private String formatPrimaryDirectoryHint() {
@@ -249,87 +248,50 @@ final class FontPickerDialog extends ButtonDialog {
             } else if (choice.source() == FontChoice.Source.SYSTEM) {
                 systemCount++;
             }
-            if (sourceFilter == SourceFilter.FONT_DIR && choice.source() != FontChoice.Source.FONT_DIR) {
-                continue;
-            }
-            if (sourceFilter == SourceFilter.SYSTEM && choice.source() != FontChoice.Source.SYSTEM) {
-                continue;
-            }
-            if (cjkOnly && !choice.supportsCjk()) {
-                continue;
-            }
-            if (!choice.matchesQuery(query)) {
+            if ((sourceFilter == SourceFilter.FONT_DIR && choice.source() != FontChoice.Source.FONT_DIR)
+                    || (sourceFilter == SourceFilter.SYSTEM && choice.source() != FontChoice.Source.SYSTEM)
+                    || (cjkOnly && !choice.supportsCjk())
+                    || !choice.matchesQuery(query)) {
                 continue;
             }
             filtered.add(choice);
         }
 
         final float rowWidth = listInnerWidth - 14.0f;
-        float contentHeight = 4.0f;
-        UIComponent previous;
-
-        final boolean defaultSelected = FontChoice.DEFAULT_ID.equalsIgnoreCase(currentFontId);
         final FontRow defaultRow = createFontRow(
-                rowWidth,
-                defaultLabel,
-                "[默认] 使用 SSOptimizer 内置字体配置",
-                FontChoice.DEFAULT_ID,
-                defaultSelected,
-                true
-        );
+                rowWidth, defaultLabel, "[默认] 使用 SSOptimizer 内置字体配置",
+                FontChoice.DEFAULT_ID, FontChoice.DEFAULT_ID.equalsIgnoreCase(currentFontId), true);
         listScroll.add(defaultRow).inTL(2.0f, 4.0f);
-        previous = defaultRow;
-        contentHeight += ROW_HEIGHT + ROW_GAP;
+        UIComponent previous = defaultRow;
+        float contentHeight = 4.0f + ROW_HEIGHT + ROW_GAP;
 
         final int visibleCount = Math.min(filtered.size(), MAX_VISIBLE_ROWS);
         for (int i = 0; i < visibleCount; i++) {
             final FontChoice choice = filtered.get(i);
-            final boolean selected = choice.id().equals(currentFontId);
             final String sourceTag = choice.source() == FontChoice.Source.FONT_DIR ? "[fonts]" : "[系统]";
             final String cjkTag = choice.supportsCjk() ? "  [中文]" : "";
             final String faceTag = choice.faceIndex() > 0 ? " #" + choice.faceIndex() : "";
-            final String detail = sourceTag + cjkTag + "  " + choice.fileName() + faceTag;
             final FontRow row = createFontRow(
-                    rowWidth,
-                    choice.displayName(),
-                    detail,
-                    choice.id(),
-                    selected,
-                    (i & 1) == 0
-            );
+                    rowWidth, choice.displayName(),
+                    sourceTag + cjkTag + "  " + choice.fileName() + faceTag,
+                    choice.id(), choice.id().equals(currentFontId), (i & 1) == 0);
             listScroll.add(row).belowLeft(previous, ROW_GAP);
             previous = row;
             contentHeight += ROW_HEIGHT + ROW_GAP;
         }
 
         if (filtered.size() > MAX_VISIBLE_ROWS) {
-            final LabelImpl overflow = new LabelImpl(
-                    "仅展示前 " + MAX_VISIBLE_ROWS + " 项（共匹配 " + filtered.size()
-                            + " 项），请输入关键词进一步筛选",
-                    Fonts.DEFAULT_SMALL);
-            overflow.setColor(UISettingsColors.yellowTextColor);
-            overflow.setAlignment(Alignment.MID);
-            overflow.setSize(rowWidth, 24.0f);
-            listScroll.add(overflow).belowLeft(previous, ROW_GAP);
-            contentHeight += 28.0f;
+            contentHeight += appendNoticeRow(
+                    "仅展示前 " + MAX_VISIBLE_ROWS + " 项（共匹配 " + filtered.size() + " 项），请输入关键词进一步筛选",
+                    UISettingsColors.yellowTextColor, rowWidth, 24.0f, previous);
         } else if (scanning && filtered.isEmpty()) {
-            final LabelImpl loading = new LabelImpl(
+            contentHeight += appendNoticeRow(
                     "正在扫描 fonts 目录与操作系统字体，请稍候...",
-                    Fonts.DEFAULT_SMALL);
-            loading.setColor(UISettingsColors.yellowTextColor);
-            loading.setAlignment(Alignment.MID);
-            loading.setSize(rowWidth, 28.0f);
-            listScroll.add(loading).belowLeft(previous, ROW_GAP);
-            contentHeight += 32.0f;
+                    UISettingsColors.yellowTextColor, rowWidth, 28.0f, previous);
         } else if (filtered.isEmpty()) {
-            final LabelImpl empty = new LabelImpl(
+            contentHeight += appendNoticeRow(
                     "未找到匹配的字体，可尝试清空关键词或关闭「仅含中文」筛选",
-                    Fonts.DEFAULT_SMALL);
-            empty.setColor(UISettingsColors.textGrayColor);
-            empty.setAlignment(Alignment.MID);
-            empty.setSize(rowWidth, 28.0f);
-            listScroll.add(empty).belowLeft(previous, ROW_GAP);
-            contentHeight += 32.0f;
+                    UISettingsColors.textGrayColor, rowWidth, 28.0f, previous);
         }
 
         contentHeight += 6.0f;
@@ -345,6 +307,16 @@ final class FontPickerDialog extends ButtonDialog {
                 + " 个字体（fonts: " + fontDirCount + "，系统: " + systemCount + "）");
     }
 
+    private float appendNoticeRow(final String text,
+                                  final Color color,
+                                  final float rowWidth,
+                                  final float height,
+                                  final UIComponent previous) {
+        final LabelImpl label = createLabel(text, Fonts.DEFAULT_SMALL, color, Alignment.MID, rowWidth, height, false);
+        listScroll.add(label).belowLeft(previous, ROW_GAP);
+        return height + ROW_GAP;
+    }
+
     private FontRow createFontRow(final float rowWidth,
                                   final String title,
                                   final String detail,
@@ -352,23 +324,14 @@ final class FontPickerDialog extends ButtonDialog {
                                   final boolean selected,
                                   final boolean shaded) {
         final FontRow row = new FontRow(rowWidth, ROW_HEIGHT, shaded, selected);
+        final float labelWidth = rowWidth - 118.0f;
+        row.add(createLabel(truncate(title, 54), Fonts.DEFAULT_SMALL,
+                selected ? UISettingsColors.yellowTextColor : UISettingsColors.standardTextColor,
+                Alignment.LMID, labelWidth, 20.0f, true)).inTL(10.0f, 4.0f);
+        row.add(createLabel(truncate(detail, 72), Fonts.DEFAULT_SMALL,
+                UISettingsColors.textGrayColor, Alignment.LMID, labelWidth, 16.0f, true)).inTL(10.0f, 24.0f);
 
-        final LabelImpl nameLabel = new LabelImpl(truncate(title, 54), Fonts.DEFAULT_SMALL);
-        nameLabel.setColor(selected ? UISettingsColors.yellowTextColor : UISettingsColors.standardTextColor);
-        nameLabel.setAlignment(Alignment.LMID);
-        nameLabel.setSize(rowWidth - 118.0f, 20.0f);
-        nameLabel.getRenderer().setBorderEnabled(true);
-        row.add(nameLabel).inTL(10.0f, 4.0f);
-
-        final LabelImpl detailLabel = new LabelImpl(truncate(detail, 72), Fonts.DEFAULT_SMALL);
-        detailLabel.setColor(UISettingsColors.textGrayColor);
-        detailLabel.setAlignment(Alignment.LMID);
-        detailLabel.setSize(rowWidth - 118.0f, 16.0f);
-        detailLabel.getRenderer().setBorderEnabled(true);
-        row.add(detailLabel).inTL(10.0f, 24.0f);
-
-        final Button pick = UIElementFactory.createTextButton(
-                selected ? "当前" : "选用", Fonts.ORBITRON_12, this);
+        final Button pick = UIElementFactory.createTextButton(selected ? "当前" : "选用", Fonts.ORBITRON_12, this);
         row.add(pick).setSize(82.0f, 24.0f).inRMid(10.0f);
         selectButtons.put(pick, fontId);
         return row;
@@ -432,10 +395,9 @@ final class FontPickerDialog extends ButtonDialog {
     }
 
     private String currentQueryLower() {
-        if (searchField == null || searchField.getText() == null) {
-            return "";
-        }
-        return searchField.getText().trim().toLowerCase(Locale.ROOT);
+        return searchField == null || searchField.getText() == null
+                ? ""
+                : searchField.getText().trim().toLowerCase(Locale.ROOT);
     }
 
     private String cjkToggleLabel() {

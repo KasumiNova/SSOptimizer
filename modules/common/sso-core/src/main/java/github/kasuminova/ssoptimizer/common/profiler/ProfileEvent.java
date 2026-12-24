@@ -2,9 +2,7 @@ package github.kasuminova.ssoptimizer.common.profiler;
 
 import java.util.Locale;
 
-/**
- * Async Profiler 采样事件类型。
- */
+/** 性能分析采样事件类型。 */
 public enum ProfileEvent {
     CPU("cpu"),
     WALL("wall"),

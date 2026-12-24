@@ -1,8 +1,29 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+
 /** 计算 ASM 帧的公共父类；变换期无法加载的游戏类型按 {@code java/lang/Object} 处理。 */
 public final class AsmCommonSuperClassResolver {
     private AsmCommonSuperClassResolver() {
+    }
+
+    public static ClassWriter newClassWriter(final ClassReader reader, final int flags) {
+        return new ClassWriter(reader, flags) {
+            @Override
+            protected String getCommonSuperClass(final String type1, final String type2) {
+                return resolve(type1, type2);
+            }
+        };
+    }
+
+    public static ClassWriter newClassWriter(final int flags) {
+        return new ClassWriter(flags) {
+            @Override
+            protected String getCommonSuperClass(final String type1, final String type2) {
+                return resolve(type1, type2);
+            }
+        };
     }
 
     public static String resolve(final String type1, final String type2) {

@@ -4,10 +4,6 @@ import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
-import org.gradle.api.attributes.Bundling
-import org.gradle.api.attributes.Category
-import org.gradle.api.attributes.LibraryElements
-import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.JavaExec
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -242,16 +238,7 @@ class DevToolsPlugin : Plugin<Project> {
     }
 
     private fun registerDecompileDependencies(project: Project, workspace: GameWorkspaceExtension) {
-        val vineflowerConfig = project.configurations.create("ssoDecompiler") {
-            isCanBeConsumed = false
-            isCanBeResolved = true
-            attributes {
-                attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
-                attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
-                attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
-                attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
-            }
-        }
+        val vineflowerConfig = MappingPlugin.createRuntimeJarConfiguration(project, "ssoDecompiler", transitive = true)
         val libs = project.extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
         project.dependencies.add(vineflowerConfig.name, libs.findLibrary("vineflower").get())
 

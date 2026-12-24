@@ -18,22 +18,17 @@ record SdlWindowSpec(
     static final String PROP_UNDECORATED = "ssoptimizer.window.undecorated";
     static final String PROP_VIDEO_DRIVER = "ssoptimizer.sdl.videoDriver";
 
-    private static final int LAUNCHER_DEFAULT_WIDTH = 800;
-    private static final int LAUNCHER_DEFAULT_HEIGHT = 600;
     private static final int GAME_DEFAULT_WIDTH = 1280;
     private static final int GAME_DEFAULT_HEIGHT = 720;
 
     private static final Logger LOG = LogManager.getLogger(SdlWindowSpec.class);
 
     static SdlWindowSpec fromSystemProperties() {
-        boolean launcher = StandaloneStage.isLauncherStage();
-        int defaultWidth = launcher ? LAUNCHER_DEFAULT_WIDTH : GAME_DEFAULT_WIDTH;
-        int defaultHeight = launcher ? LAUNCHER_DEFAULT_HEIGHT : GAME_DEFAULT_HEIGHT;
-        int width = readPositiveInt(PROP_WIDTH, defaultWidth);
-        int height = readPositiveInt(PROP_HEIGHT, defaultHeight);
+        int width = readPositiveInt(PROP_WIDTH, GAME_DEFAULT_WIDTH);
+        int height = readPositiveInt(PROP_HEIGHT, GAME_DEFAULT_HEIGHT);
         boolean fullscreen = readBoolean(PROP_FULLSCREEN, false);
         int aaSamples = readNonNegativeInt(PROP_AA_SAMPLES, 0);
-        boolean undecorated = readBoolean(PROP_UNDECORATED, launcher);
+        boolean undecorated = readBoolean(PROP_UNDECORATED, false);
         String videoDriver = readVideoDriver(PROP_VIDEO_DRIVER);
         return new SdlWindowSpec(width, height, fullscreen, aaSamples, undecorated, videoDriver);
     }

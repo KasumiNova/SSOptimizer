@@ -163,15 +163,21 @@ public final class ReobfMain {
         target.closeEntry();
     }
 
-    private static boolean projectClass(String entry) {
-        if (!entry.endsWith(".class")) return false;
+    private static String extractClassName(String entry) {
+        if (!entry.endsWith(".class")) return null;
         if (entry.startsWith("META-INF/versions/")) {
             int nameStart = entry.indexOf('/', "META-INF/versions/".length());
-            if (nameStart < 0) return false;
+            if (nameStart < 0) return null;
             entry = entry.substring(nameStart + 1);
         }
-        return !compileTimeConstants(entry.substring(0, entry.length() - ".class".length()))
-                && (entry.startsWith("github/kasuminova/ssoptimizer/") || entry.startsWith("ssoptimizer/standalone/"));
+        return entry.substring(0, entry.length() - ".class".length());
+    }
+
+    private static boolean projectClass(String entry) {
+        String className = extractClassName(entry);
+        return className != null
+                && !compileTimeConstants(className)
+                && (className.startsWith("github/kasuminova/ssoptimizer/") || className.startsWith("ssoptimizer/standalone/"));
     }
 
     private static boolean compileTimeConstants(String className) {
@@ -186,13 +192,8 @@ public final class ReobfMain {
     }
 
     private static boolean removedClass(String entry) {
-        if (!entry.endsWith(".class")) return false;
-        if (entry.startsWith("META-INF/versions/")) {
-            int nameStart = entry.indexOf('/', "META-INF/versions/".length());
-            if (nameStart < 0) return false;
-            entry = entry.substring(nameStart + 1);
-        }
-        return compileTimeConstants(entry.substring(0, entry.length() - ".class".length()));
+        String className = extractClassName(entry);
+        return className != null && compileTimeConstants(className);
     }
 
     private static void removeDigests(Attributes attributes) {

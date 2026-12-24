@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.tool.mapping;
 
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import net.fabricmc.mappingio.MappingReader;
 import net.fabricmc.mappingio.MappingWriter;
 import net.fabricmc.mappingio.format.MappingFormat;
@@ -343,7 +344,7 @@ public final class MappingSubsetProjector {
                     final boolean keep = mode == ProjectionMode.CLOSURE_MEMBERS
                             || scanRefs.fieldNames.contains(fieldName)
                             || retainedFieldSrcSigs.contains(sig)
-                            || isInvalidJvmName(field.getSrcName(), false);
+                            || JvmMemberNames.isInvalid(field.getSrcName(), false);
                     if (keep) {
                         classFields.add(sig);
                         retainedFieldSrcSigs.add(new MemberSignature(field.getSrcName(), fieldDesc));
@@ -377,7 +378,7 @@ public final class MappingSubsetProjector {
                     final boolean keep = mode == ProjectionMode.CLOSURE_MEMBERS
                             || scanRefs.methodNames.contains(methodName)
                             || retainedMethodSrcSigs.contains(sig)
-                            || isInvalidJvmName(method.getSrcName(), true)
+                            || JvmMemberNames.isInvalid(method.getSrcName(), true)
                             || (seedHierarchyClasses.contains(className) && isInterfaceOrAbstractMethod(gameInfo, methodName, methodDesc));
                     if (keep) {
                         classMethods.add(sig);
@@ -1452,22 +1453,6 @@ public final class MappingSubsetProjector {
     private static String resolvedName(final MappingTreeView.ElementMappingView element, final int namedIndex) {
         final String dst = element.getDstName(namedIndex);
         return dst != null ? dst : element.getSrcName();
-    }
-
-    private static boolean isInvalidJvmName(final String name, final boolean method) {
-        if (name == null || name.isEmpty()) {
-            return true;
-        }
-        if (method && ("<init>".equals(name) || "<clinit>".equals(name))) {
-            return false;
-        }
-        for (int i = 0; i < name.length(); i++) {
-            final char c = name.charAt(i);
-            if (c == '.' || c == ';' || c == '[' || c == '/' || (method && (c == '<' || c == '>'))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     @FunctionalInterface

@@ -2,6 +2,9 @@ package ssoptimizer.standalone.host;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -16,6 +19,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.UnaryOperator;
 
 final class LaunchPlan {
     static final String PAYLOAD_PACKAGE = "github.kasuminova.ssoptimizer.";
@@ -160,6 +164,22 @@ final class LaunchPlan {
     }
 
     static boolean isSystem(String name) { return SYSTEM.stream().anyMatch(name::startsWith); }
+
+    static Class<?> loadSharedBootstrap(ClassLoader loader) throws ClassNotFoundException {
+        return Class.forName(PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap", false, loader);
+    }
+
+    static void installSymbolTranslator(Class<?> bootstrapEntry, String namespace,
+                                        UnaryOperator<String> classTranslator,
+                                        UnaryOperator<String> descriptorTranslator,
+                                        Class<?> memberTranslatorOwner) throws Throwable {
+        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+        MethodHandle memberTranslator = lookup.findStatic(memberTranslatorOwner, "memberName",
+                MethodType.methodType(String.class, Class.class, String.class, String.class, boolean.class));
+        lookup.findStatic(bootstrapEntry, "installSymbolTranslator",
+                        MethodType.methodType(void.class, String.class, UnaryOperator.class, UnaryOperator.class, MethodHandle.class))
+                .invokeExact(namespace, classTranslator, descriptorTranslator, memberTranslator);
+    }
 
     private static List<SsoModEntry> readSsoMods(Properties p) throws IOException {
         int count = Integer.parseInt(p.getProperty("sso.mod.count", "0"));

@@ -1,8 +1,11 @@
 package sso
 
+import net.fabricmc.mappingio.MappingReader
+import net.fabricmc.mappingio.tree.MemoryMappingTree
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Bundling
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.LibraryElements
@@ -11,8 +14,12 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.bundling.Jar
 import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.zip.GZIPInputStream
 
 /**
@@ -52,16 +59,7 @@ class MappingPlugin : Plugin<Project> {
     }
 
     private fun registerSubsetTasks(project: Project, ext: MappingExtension) {
-        val subsetToolClasspath = project.configurations.create("mappingSubsetTool") {
-            isCanBeConsumed = false
-            isCanBeResolved = true
-            attributes {
-                attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
-                attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
-                attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
-                attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
-            }
-        }
+        val subsetToolClasspath = createRuntimeJarConfiguration(project, "mappingSubsetTool", transitive = true)
         project.dependencies.add(subsetToolClasspath.name, project.project(":tools:mapping-subset"))
 
         project.tasks.register("updateSubsetMapping", JavaExec::class.java) {
@@ -193,52 +191,35 @@ class MappingPlugin : Plugin<Project> {
                 ).absolutePath
 
                 fun runReobf(mappingFile: File, inputJar: File, outputJar: File) {
-                    val command = mutableListOf(
-                        javaBin,
-                        "-Xmx3g",
-                        "-cp", reobfClasspath.joinToString(File.pathSeparator) { it.absolutePath },
-                        "github.kasuminova.ssoptimizer.reobf.ReobfMain",
-                        "--mapping", mappingFile.absolutePath,
-                        "--input", inputJar.absolutePath,
-                        "--output", outputJar.absolutePath
+                    val args = buildList {
+                        add("--mapping"); add(mappingFile.absolutePath)
+                        add("--input"); add(inputJar.absolutePath)
+                        add("--output"); add(outputJar.absolutePath)
+                        for (jar in namedJars) { add("--named"); add(jar.absolutePath) }
+                        for (jar in gameJars) { add("--game"); add(jar.absolutePath) }
+                        for (jar in libraries) { add("--classpath"); add(jar.absolutePath) }
+                    }
+                    runJavaTool(
+                        javaBin = javaBin,
+                        jvmArgs = listOf("-Xmx3g"),
+                        classpath = reobfClasspath,
+                        mainClass = "github.kasuminova.ssoptimizer.reobf.ReobfMain",
+                        args = args,
+                        errorPrefix = "ReobfMain 执行失败 (mapping=${mappingFile.name}, input=${inputJar.name})"
                     )
-                    for (jar in namedJars) {
-                        command.add("--named")
-                        command.add(jar.absolutePath)
-                    }
-                    for (jar in gameJars) {
-                        command.add("--game")
-                        command.add(jar.absolutePath)
-                    }
-                    for (jar in libraries) {
-                        command.add("--classpath")
-                        command.add(jar.absolutePath)
-                    }
-                    val process = ProcessBuilder(command).redirectErrorStream(true).start()
-                    val outputText = process.inputStream.bufferedReader().use { it.readText() }
-                    val exitCode = process.waitFor()
-                    if (exitCode != 0) {
-                        throw GradleException("ReobfMain 执行失败 (exit=$exitCode, mapping=${mappingFile.name}, input=${inputJar.name})：\n$outputText")
-                    }
                 }
 
                 fun runVerify(label: String, fullOut: File, subsetOut: File) {
-                    val command = listOf(
-                        javaBin,
-                        "-cp", subsetToolFiles.joinToString(File.pathSeparator) { it.absolutePath },
-                        "github.kasuminova.ssoptimizer.tool.mapping.MappingSubsetMain",
-                        "verify-reobf",
-                        "--full-jar", fullOut.absolutePath,
-                        "--subset-jar", subsetOut.absolutePath
+                    val outputText = runJavaTool(
+                        javaBin = javaBin,
+                        jvmArgs = emptyList(),
+                        classpath = subsetToolFiles,
+                        mainClass = "github.kasuminova.ssoptimizer.tool.mapping.MappingSubsetMain",
+                        args = listOf("verify-reobf", "--full-jar", fullOut.absolutePath, "--subset-jar", subsetOut.absolutePath),
+                        errorPrefix = "verifySubsetReobf 失败 ($label)"
                     )
-                    val process = ProcessBuilder(command).redirectErrorStream(true).start()
-                    val outputText = process.inputStream.bufferedReader().use { it.readText() }
-                    val exitCode = process.waitFor()
                     if (outputText.isNotBlank()) {
                         project.logger.lifecycle("[$label] ${outputText.trim()}")
-                    }
-                    if (exitCode != 0) {
-                        throw GradleException("verifySubsetReobf 失败 ($label, exit=$exitCode)：\n$outputText")
                     }
                 }
 
@@ -398,6 +379,66 @@ class MappingPlugin : Plugin<Project> {
             return result
         }
 
+        internal fun createRuntimeJarConfiguration(project: Project, name: String, transitive: Boolean): Configuration {
+            return project.configurations.create(name) {
+                isCanBeConsumed = false
+                isCanBeResolved = true
+                isTransitive = transitive
+                attributes {
+                    attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
+                    attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
+                    attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
+                    attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
+                }
+            }
+        }
+
+        private fun runJavaTool(
+            javaBin: String,
+            jvmArgs: List<String>,
+            classpath: Collection<File>,
+            mainClass: String,
+            args: List<String>,
+            errorPrefix: String
+        ): String {
+            val command = buildList {
+                add(javaBin)
+                addAll(jvmArgs)
+                add("-cp")
+                add(classpath.joinToString(File.pathSeparator) { it.absolutePath })
+                add(mainClass)
+                addAll(args)
+            }
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            val outputText = process.inputStream.bufferedReader().use { it.readText() }
+            val exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw GradleException("$errorPrefix (exit=$exitCode)：\n$outputText")
+            }
+            return outputText
+        }
+
+        internal fun openMaybeGzipped(path: Path): InputStream {
+            val raw = BufferedInputStream(Files.newInputStream(path))
+            raw.mark(2)
+            val gzipped = raw.read() == 0x1f && raw.read() == 0x8b
+            raw.reset()
+            return if (gzipped) GZIPInputStream(raw) else raw
+        }
+
+        internal fun readObfToNamedTiny(path: Path): MemoryMappingTree {
+            val tree = MemoryMappingTree()
+            openMaybeGzipped(path).use { stream ->
+                InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
+                    MappingReader.read(reader, tree)
+                }
+            }
+            if (tree.srcNamespace != "obf" || !tree.dstNamespaces.contains("named")) {
+                throw GradleException("映射文件命名空间不符合预期（需要 obf -> named）：$path")
+            }
+            return tree
+        }
+
         /**
          * 若映射文件为 gzip 压缩格式则解压到目标临时文件，否则直接返回原文件。
          */
@@ -406,21 +447,17 @@ class MappingPlugin : Plugin<Project> {
                 return source
             }
             targetFile.parentFile?.mkdirs()
-            BufferedInputStream(FileInputStream(source)).use { raw ->
-                GZIPInputStream(raw).use { gzip ->
-                    FileOutputStream(targetFile).use { out ->
-                        gzip.copyTo(out)
-                    }
+            openMaybeGzipped(source.toPath()).use { input ->
+                FileOutputStream(targetFile).use { out ->
+                    input.copyTo(out)
                 }
             }
             return targetFile
         }
 
         fun isGzipped(file: File): Boolean {
-            FileInputStream(file).use { stream ->
-                val b0 = stream.read()
-                val b1 = stream.read()
-                return b0 == 0x1f && b1 == 0x8b
+            Files.newInputStream(file.toPath()).use { stream ->
+                return stream.read() == 0x1f && stream.read() == 0x8b
             }
         }
     }

@@ -6,7 +6,6 @@ import net.minecraft.launchwrapper.LaunchClassLoader;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.net.URISyntaxException;
@@ -55,17 +54,12 @@ final class FlavorHost {
         BiFunction<String, byte[], byte[]> normalizeSigned = ObfClasses::normalizeMembersOnly;
         BiFunction<String, byte[], byte[]> rewriteReflection = ObfClasses::rewriteReflection;
         try {
-            Class<?> entry = Class.forName(LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap", false, loader);
-            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-            lookup.findStatic(entry, "installClassNormalizer",
+            Class<?> entry = LaunchPlan.loadSharedBootstrap(loader);
+            MethodHandles.publicLookup().findStatic(entry, "installClassNormalizer",
                             MethodType.methodType(void.class, Predicate.class, BiFunction.class, BiFunction.class, BiFunction.class, String.class))
                     .invokeExact(isMod, normalizeMod, normalizeSigned, rewriteReflection, SYSTEM_INTERNAL_PREFIX);
-            MethodHandle memberTranslator = lookup.findStatic(ObfReflectionNames.class, "memberName",
-                    MethodType.methodType(String.class, Class.class, String.class, String.class, boolean.class));
             UnaryOperator<String> identity = UnaryOperator.identity();
-            lookup.findStatic(entry, "installSymbolTranslator",
-                            MethodType.methodType(void.class, String.class, UnaryOperator.class, UnaryOperator.class, MethodHandle.class))
-                    .invokeExact(NAMESPACE, identity, identity, memberTranslator);
+            LaunchPlan.installSymbolTranslator(entry, NAMESPACE, identity, identity, ObfReflectionNames.class);
         } catch (RuntimeException | Error failure) {
             throw failure;
         } catch (Throwable failure) {

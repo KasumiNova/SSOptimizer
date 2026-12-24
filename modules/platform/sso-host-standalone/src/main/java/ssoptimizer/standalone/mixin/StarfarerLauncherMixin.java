@@ -19,11 +19,6 @@ public abstract class StarfarerLauncherMixin {
     @Inject(method = "launchGame(ZZLjava/lang/String;Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true)
     private static void ssoptimizer$handoffLaunch(boolean fullscreen, boolean sound, String width, String height,
                                                   CallbackInfo ci) {
-        if (StandaloneStage.isLauncherStage()) {
-            StandaloneStage.handoffLaunch(fullscreen, sound, width, height);
-            ci.cancel();
-            return;
-        }
         if (StandaloneStage.isUnifiedStage()) {
             if (StandaloneStage.shouldRestartForModChange()) {
                 StandaloneStage.handoffLaunch(fullscreen, sound, width, height);
@@ -31,20 +26,6 @@ public abstract class StarfarerLauncherMixin {
             } else {
                 StandaloneStage.enterInProcessGame();
             }
-        }
-    }
-
-    @Inject(
-            method = "<init>(Z)V",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Ljava/lang/System;setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-                    ordinal = 0
-            )
-    )
-    private void ssoptimizer$handoffRestart(boolean recreate, CallbackInfo ci) {
-        if (recreate && StandaloneStage.isLauncherStage()) {
-            StandaloneStage.handoffRestart();
         }
     }
 

@@ -1,7 +1,7 @@
 package ssoptimizer.standalone.launch;
 
-import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
+import github.kasuminova.ssoptimizer.util.jvm.GameVersionReader;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,8 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 public record GameInstall(Path root, Path core, String profile, List<Path> gameJars) {
     private static final List<String> GAME = List.of("starfarer_obf.jar", "starfarer.api.jar", "fs.common_obf.jar", "fs.sound_obf.jar");
@@ -34,66 +32,11 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
     }
 
     static String detectGameVersion(Path starfarerObfJar) {
-        if (!Files.isRegularFile(starfarerObfJar)) {
-            System.getLogger(GameInstall.class.getName())
-                    .log(System.Logger.Level.WARNING, "未找到核心归档，无法识别游戏版本：{0}", starfarerObfJar);
-            return "unknown";
-        }
-        try (ZipFile zip = new ZipFile(starfarerObfJar.toFile())) {
-            ZipEntry entry = zip.getEntry("com/fs/starfarer/Version.class");
-            if (entry == null) {
-                System.getLogger(GameInstall.class.getName())
-                        .log(System.Logger.Level.WARNING, "核心归档缺少 Version.class，无法识别游戏版本：{0}", starfarerObfJar);
-                return "unknown";
-            }
-            try (var stream = zip.getInputStream(entry)) {
-                return parseVersionFromClassBytes(stream.readAllBytes());
-            }
-        } catch (IOException e) {
-            System.getLogger(GameInstall.class.getName())
-                    .log(System.Logger.Level.WARNING, "无法从 {0} 读取游戏版本信息：{1}", starfarerObfJar, e.getMessage());
-            return "unknown";
-        }
+        return GameVersionReader.readFromJar(starfarerObfJar);
     }
 
     static String parseVersionFromClassBytes(byte[] classBytes) throws IOException {
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(classBytes))) {
-            if (in.readInt() != 0xCAFEBABE) {
-                System.getLogger(GameInstall.class.getName())
-                        .log(System.Logger.Level.WARNING, "Version.class 魔数无效，无法识别游戏版本");
-                return "unknown";
-            }
-            in.readUnsignedShort(); // minor
-            in.readUnsignedShort(); // major
-            int cpCount = in.readUnsignedShort();
-            String fallback = null;
-            for (int i = 1; i < cpCount; i++) {
-                int tag = in.readUnsignedByte();
-                switch (tag) {
-                    case 1 -> {
-                        String utf = in.readUTF();
-                        if (utf.startsWith("Starsector ") && !utf.endsWith("p")) {
-                            String version = utf.substring("Starsector ".length()).trim();
-                            if (!version.isEmpty() && Character.isDigit(version.charAt(0))) {
-                                return version;
-                            }
-                        }
-                        if (fallback == null && utf.startsWith("0.9") && utf.contains("RC")) {
-                            fallback = utf.trim();
-                        }
-                    }
-                    case 3, 4, 9, 10, 11, 12, 17, 18 -> in.skipBytes(4);
-                    case 5, 6 -> {
-                        in.skipBytes(8);
-                        i++;
-                    }
-                    case 7, 8, 16, 19, 20 -> in.skipBytes(2);
-                    case 15 -> in.skipBytes(3);
-                    default -> throw new IOException("无法识别的常量池标记：" + tag);
-                }
-            }
-            return fallback != null ? fallback : "unknown";
-        }
+        return GameVersionReader.readFromClassBytes(classBytes);
     }
 
     List<Path> libraries(Path home) throws IOException {

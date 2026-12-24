@@ -1,8 +1,7 @@
 package github.kasuminova.ssoptimizer.standalone.remap.reflect;
 
-import github.kasuminova.ssoptimizer.util.digest.Digests;
-import net.fabricmc.mappingio.MappingReader;
-import net.fabricmc.mappingio.format.MappingFormat;
+import github.kasuminova.ssoptimizer.standalone.remap.TinyMappings;
+import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import net.fabricmc.mappingio.tree.MappingTreeView;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
 import org.objectweb.asm.ClassReader;
@@ -11,13 +10,10 @@ import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.InputStream;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -29,7 +25,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarFile;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipFile;
 
 final class ReflectionIndex {
@@ -123,17 +118,7 @@ final class ReflectionIndex {
     }
 
     static ReflectionIndex read(Path tiny, List<Path> jars, ClassLoader loader, Map<Path, Path> origins) throws IOException {
-        var tree = new MemoryMappingTree();
-        try (var raw = new BufferedInputStream(Files.newInputStream(tiny))) {
-            raw.mark(2);
-            boolean gzip = raw.read() == 0x1f && raw.read() == 0x8b;
-            raw.reset();
-            try (var text = new InputStreamReader(gzip ? new GZIPInputStream(raw) : raw, StandardCharsets.UTF_8)) {
-                MappingReader.read(text, MappingFormat.TINY_2_FILE, tree);
-            }
-        }
-        if (!"obf".equals(tree.getSrcNamespace()) || !tree.getDstNamespaces().contains("named"))
-            throw new IOException("反射名称需要 Tiny obf -> named 映射：" + tiny);
+        MemoryMappingTree tree = TinyMappings.readObfToNamed(tiny);
         int ns = tree.getNamespaceId("named");
         var index = new ReflectionIndex(loader, jars, origins, ns);
         for (var cls : tree.getClasses()) {
@@ -321,8 +306,6 @@ final class ReflectionIndex {
     }
 
     static String validName(String name, boolean method) {
-        if (method && (name.equals("<init>") || name.equals("<clinit>"))) return name;
-        if (!name.isEmpty() && name.chars().noneMatch(c -> ".;[/".indexOf(c) >= 0 || method && (c == '<' || c == '>'))) return name;
-        return "$sso$" + Digests.sha256Hex(name);
+        return JvmMemberNames.sanitize(name, method);
     }
 }

@@ -5,18 +5,14 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 import java.util.Objects;
 
-/**
- * 性能分析相关的不可变配置视图。
- */
+/** 性能分析相关的不可变配置视图。 */
 public record ProfilerSettings(boolean autoStartup,
                                boolean autoGameplay,
                                boolean autoSaveLoad,
                                ProfileEvent event,
-                               int intervalMs,
-                               ProfileFormat format) {
+                               int intervalMs) {
     public ProfilerSettings {
         Objects.requireNonNull(event, "event");
-        Objects.requireNonNull(format, "format");
         if (intervalMs <= 0) {
             throw new IllegalArgumentException("采样间隔必须大于 0 ms，实际: " + intervalMs);
         }
@@ -29,8 +25,7 @@ public record ProfilerSettings(boolean autoStartup,
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_GAMEPLAY),
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_SAVE_LOAD),
                 ProfileEvent.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_EVENT)),
-                data.getInt(SsoConfigSchema.PROFILER_INTERVAL_MS),
-                ProfileFormat.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_FORMAT))
+                data.getInt(SsoConfigSchema.PROFILER_INTERVAL_MS)
         );
     }
 }

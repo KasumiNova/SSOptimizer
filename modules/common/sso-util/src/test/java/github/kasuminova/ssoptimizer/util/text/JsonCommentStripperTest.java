@@ -39,4 +39,25 @@ final class JsonCommentStripperTest {
         assertEquals("a\\\\b\\\"c\\n\\r\\t\\b\\f\\u0000\\u001f中文",
                 JsonCommentStripper.escapeJsonString("a\\b\"c\n\r\t\b\f\u0000\u001f中文"));
     }
+
+    @Test
+    void stripsLenientCommentsAndTrailingCommasPreservingQuotedStrings() {
+        final String input = "{\n"
+                + "  # hash comment\n"
+                + "  // slash comment\n"
+                + "  \"a\": \"keep # // /* */ ,]\",\n"
+                + "  'b': 'quote\\'#', /* block\n"
+                + "  comment */\n"
+                + "  \"arr\": [1, 2, /* tail */ ],\n"
+                + "}";
+        final String expected = "{\n"
+                + "                \n"
+                + "                  \n"
+                + "  \"a\": \"keep # // /* */ ,]\",\n"
+                + "  'b': 'quote\\'#',         \n"
+                + "            \n"
+                + "  \"arr\": [1, 2             ] \n"
+                + "}";
+        assertEquals(expected, JsonCommentStripper.stripCommentsAndTrailingCommas(input));
+    }
 }

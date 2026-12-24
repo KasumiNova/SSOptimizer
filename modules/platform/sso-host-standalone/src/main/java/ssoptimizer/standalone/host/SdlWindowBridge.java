@@ -46,6 +46,7 @@ import java.util.Locale;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * 基于 LWJGL 3 SDL3 的宿主窗口桥接实现，同时向 LWJGLY 与功能模块提供窗口、OpenGL 上下文与输入法能力。
@@ -495,20 +496,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             return List.of();
         }
         var modes = new LinkedHashSet<VideoMode>();
-        PointerBuffer nativeModes = SDLVideo.SDL_GetFullscreenDisplayModes(displayId);
-        if (nativeModes != null) {
-            try {
-                for (int i = 0; i < nativeModes.remaining(); i++) {
-                    long address = nativeModes.get(i);
-                    if (address == 0L) {
-                        continue;
-                    }
-                    modes.add(toVideoMode(SDL_DisplayMode.create(address)));
-                }
-            } finally {
-                SDLStdinc.SDL_free(nativeModes);
-            }
-        }
+        forEachFullscreenMode(displayId, mode -> modes.add(toVideoMode(mode)));
         if (modes.isEmpty()) {
             SDL_DisplayMode desktop = SDLVideo.SDL_GetDesktopDisplayMode(displayId);
             if (desktop != null) {
@@ -907,7 +895,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (!fullscreen && !resizable) {
                 syncFixedLogicalSize(win);
             }
-            if (inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
+            if (isLocalTextInputActive()) {
                 applyTextInputEnabledNow(win, true);
             } else {
                 ensureTextInputDisabledNow(win, IS_WINDOWS);
@@ -1063,35 +1051,28 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             SDLVideo.SDL_SetWindowFullscreenMode(win, null);
             return;
         }
-        PointerBuffer nativeModes = SDLVideo.SDL_GetFullscreenDisplayModes(displayId);
-        if (nativeModes != null) {
-            try {
-                SDL_DisplayMode best = null;
-                long bestScore = Long.MAX_VALUE;
-                for (int i = 0; i < nativeModes.remaining(); i++) {
-                    long address = nativeModes.get(i);
-                    if (address == 0L) {
-                        continue;
-                    }
-                    SDL_DisplayMode candidate = SDL_DisplayMode.create(address);
-                    VideoMode physical = toVideoMode(candidate);
-                    long sizeDiff = Math.abs((long) physical.width() - requested.width())
-                            + Math.abs((long) physical.height() - requested.height());
-                    long hzDiff = requested.refreshRate() > 0
-                            ? Math.abs((long) physical.refreshRate() - requested.refreshRate())
-                            : 0L;
-                    long score = sizeDiff * 1000L + hzDiff;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = candidate;
-                    }
-                }
-                if (best != null && SDLVideo.SDL_SetWindowFullscreenMode(win, best)) {
-                    return;
-                }
-            } finally {
-                SDLStdinc.SDL_free(nativeModes);
+        boolean[] applied = {false};
+        SDL_DisplayMode[] best = {null};
+        long[] bestScore = {Long.MAX_VALUE};
+        forEachFullscreenMode(displayId, candidate -> {
+            VideoMode physical = toVideoMode(candidate);
+            long sizeDiff = Math.abs((long) physical.width() - requested.width())
+                    + Math.abs((long) physical.height() - requested.height());
+            long hzDiff = requested.refreshRate() > 0
+                    ? Math.abs((long) physical.refreshRate() - requested.refreshRate())
+                    : 0L;
+            long score = sizeDiff * 1000L + hzDiff;
+            if (score < bestScore[0]) {
+                bestScore[0] = score;
+                best[0] = candidate;
             }
+        }, () -> {
+            if (best[0] != null && SDLVideo.SDL_SetWindowFullscreenMode(win, best[0])) {
+                applied[0] = true;
+            }
+        });
+        if (applied[0]) {
+            return;
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             SDL_DisplayMode closest = SDL_DisplayMode.calloc(stack);
@@ -1232,14 +1213,11 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         float density = pixelDensity;
         int targetLogicalW = SdlInputState.toLogicalSize(pendingWidth, density);
         int targetLogicalH = SdlInputState.toLogicalSize(pendingHeight, density);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer curW = stack.mallocInt(1);
-            IntBuffer curH = stack.mallocInt(1);
-            if (SDLVideo.SDL_GetWindowSize(win, curW, curH)
-                    && curW.get(0) == targetLogicalW
-                    && curH.get(0) == targetLogicalH) {
-                return;
-            }
+        boolean[] alreadyMatches = {false};
+        queryIntPair((w, h) -> SDLVideo.SDL_GetWindowSize(win, w, h),
+                (curW, curH) -> alreadyMatches[0] = (curW == targetLogicalW && curH == targetLogicalH));
+        if (alreadyMatches[0]) {
+            return;
         }
         if (!SDLVideo.SDL_SetWindowSize(win, targetLogicalW, targetLogicalH)) {
             LOG.warn("按当前像素密度 {} 同步固定窗口逻辑尺寸 {}x{} 失败: {}",
@@ -1254,18 +1232,12 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         if (win == 0L) {
             return;
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer w = stack.mallocInt(1);
-            IntBuffer h = stack.mallocInt(1);
-            if (SDLVideo.SDL_GetWindowSizeInPixels(win, w, h)) {
-                int pw = w.get(0);
-                int ph = h.get(0);
-                if (pw > 0 && ph > 0) {
-                    pixelWidth = pw;
-                    pixelHeight = ph;
-                }
+        queryIntPair((w, h) -> SDLVideo.SDL_GetWindowSizeInPixels(win, w, h), (pw, ph) -> {
+            if (pw > 0 && ph > 0) {
+                pixelWidth = pw;
+                pixelHeight = ph;
             }
-        }
+        });
         pixelDensity = SdlInputState.sanitizePixelDensity(SDLVideo.SDL_GetWindowPixelDensity(win));
         refreshDesktopAspectRatio(win);
         refreshWindowPosition();
@@ -1290,220 +1262,242 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         if (win == 0L) {
             return;
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer xBuf = stack.mallocInt(1);
-            IntBuffer yBuf = stack.mallocInt(1);
-            if (SDLVideo.SDL_GetWindowPosition(win, xBuf, yBuf)) {
-                windowX = xBuf.get(0);
-                windowY = yBuf.get(0);
-            }
+        queryIntPair((x, y) -> SDLVideo.SDL_GetWindowPosition(win, x, y), (x, y) -> {
+            windowX = x;
+            windowY = y;
+        });
+    }
+
+    private void onWindowMetricsChanged(boolean markResized, boolean syncFixedSize) {
+        refreshWindowMetrics();
+        if (syncFixedSize && !actualFullscreen && !fullscreen && !resizable) {
+            syncFixedLogicalSize(windowHandle);
+        }
+        reapplyTextInputAreaIfActive(windowHandle);
+        if (markResized) {
+            resized.set(true);
         }
     }
 
     private void dispatchEvent(SDL_Event event) {
         int type = event.type();
+        if (type == SDLEvents.SDL_EVENT_QUIT) {
+            closeRequested = true;
+            return;
+        }
+        if (type >= SDLEvents.SDL_EVENT_WINDOW_FIRST && type <= SDLEvents.SDL_EVENT_WINDOW_LAST) {
+            dispatchWindowEvent(type, event.window());
+            return;
+        }
         switch (type) {
-            case SDLEvents.SDL_EVENT_QUIT -> closeRequested = true;
-            case SDLEvents.SDL_EVENT_WINDOW_CLOSE_REQUESTED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    closeRequested = true;
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_FOCUS_GAINED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    focused = true;
-                    inputState.onFocusChanged(true);
-                    if (!inputState.isTextInputEnabled() || inputState.isExternalImeActive()) {
-                        ensureTextInputDisabledNow(windowHandle, IS_WINDOWS);
-                    }
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_FOCUS_LOST -> {
-                if (matchesWindow(event.window().windowID())) {
-                    focused = false;
-                    inputState.onFocusChanged(false);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_MINIMIZED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    minimized = true;
-                    visible = false;
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_RESTORED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    minimized = false;
-                    visible = true;
-                    refreshWindowMetrics();
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_SHOWN -> {
-                if (matchesWindow(event.window().windowID())) {
-                    visible = true;
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_HIDDEN -> {
-                if (matchesWindow(event.window().windowID())) {
-                    visible = false;
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_EXPOSED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    visible = true;
-                    exposed.set(true);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_MOVED -> {
-                SDL_WindowEvent windowEvent = event.window();
-                if (matchesWindow(windowEvent.windowID())) {
-                    windowX = windowEvent.data1();
-                    windowY = windowEvent.data2();
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_RESIZED,
-                 SDLEvents.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    refreshWindowMetrics();
-                    reapplyTextInputAreaIfActive(windowHandle);
-                    resized.set(true);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> {
-                if (matchesWindow(event.window().windowID())) {
-                    refreshWindowMetrics();
-                    if (!actualFullscreen && !fullscreen && !resizable) {
-                        syncFixedLogicalSize(windowHandle);
-                    }
-                    reapplyTextInputAreaIfActive(windowHandle);
-                    resized.set(true);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_ENTER_FULLSCREEN -> {
-                if (matchesWindow(event.window().windowID())) {
-                    actualFullscreen = true;
-                    refreshWindowMetrics();
-                    reapplyTextInputAreaIfActive(windowHandle);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN -> {
-                if (matchesWindow(event.window().windowID())) {
-                    actualFullscreen = false;
-                    refreshWindowMetrics();
-                    reapplyTextInputAreaIfActive(windowHandle);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_MOUSE_ENTER -> {
-                if (matchesWindow(event.window().windowID())) {
-                    inputState.setMouseInside(true);
-                }
-            }
-            case SDLEvents.SDL_EVENT_WINDOW_MOUSE_LEAVE -> {
-                if (matchesWindow(event.window().windowID())) {
-                    inputState.setMouseInside(false);
-                }
-            }
             case SDLEvents.SDL_EVENT_MOUSE_MOTION -> {
                 SDL_MouseMotionEvent motion = event.motion();
-                if (matchesWindow(motion.windowID())) {
-                    float density = pixelDensity;
-                    inputState.onMouseMotion(
-                            SdlInputState.toPhysical(motion.x(), density),
-                            SdlInputState.toPhysical(motion.y(), density),
-                            SdlInputState.toPhysical(motion.xrel(), density),
-                            SdlInputState.toPhysical(motion.yrel(), density),
-                            motion.timestamp()
-                    );
+                if (!matchesWindow(motion.windowID())) {
+                    return;
                 }
+                float density = pixelDensity;
+                inputState.onMouseMotion(
+                        SdlInputState.toPhysical(motion.x(), density),
+                        SdlInputState.toPhysical(motion.y(), density),
+                        SdlInputState.toPhysical(motion.xrel(), density),
+                        SdlInputState.toPhysical(motion.yrel(), density),
+                        motion.timestamp()
+                );
             }
             case SDLEvents.SDL_EVENT_MOUSE_BUTTON_DOWN,
                  SDLEvents.SDL_EVENT_MOUSE_BUTTON_UP -> {
                 SDL_MouseButtonEvent button = event.button();
-                if (matchesWindow(button.windowID())) {
-                    float density = pixelDensity;
-                    inputState.onMouseButton(
-                            Byte.toUnsignedInt(button.button()),
-                            button.down(),
-                            SdlInputState.toPhysical(button.x(), density),
-                            SdlInputState.toPhysical(button.y(), density),
-                            button.timestamp()
-                    );
+                if (!matchesWindow(button.windowID())) {
+                    return;
                 }
+                float density = pixelDensity;
+                inputState.onMouseButton(
+                        Byte.toUnsignedInt(button.button()),
+                        button.down(),
+                        SdlInputState.toPhysical(button.x(), density),
+                        SdlInputState.toPhysical(button.y(), density),
+                        button.timestamp()
+                );
             }
             case SDLEvents.SDL_EVENT_MOUSE_WHEEL -> {
                 SDL_MouseWheelEvent wheel = event.wheel();
-                if (matchesWindow(wheel.windowID())) {
-                    float density = pixelDensity;
-                    float wheelY = wheel.direction() == SDLMouse.SDL_MOUSEWHEEL_FLIPPED ? -wheel.y() : wheel.y();
-                    inputState.onMouseWheel(
-                            wheelY,
-                            SdlInputState.toPhysical(wheel.mouse_x(), density),
-                            SdlInputState.toPhysical(wheel.mouse_y(), density),
-                            wheel.timestamp()
-                    );
+                if (!matchesWindow(wheel.windowID())) {
+                    return;
                 }
+                float density = pixelDensity;
+                float wheelY = wheel.direction() == SDLMouse.SDL_MOUSEWHEEL_FLIPPED ? -wheel.y() : wheel.y();
+                inputState.onMouseWheel(
+                        wheelY,
+                        SdlInputState.toPhysical(wheel.mouse_x(), density),
+                        SdlInputState.toPhysical(wheel.mouse_y(), density),
+                        wheel.timestamp()
+                );
             }
             case SDLEvents.SDL_EVENT_TEXT_EDITING -> {
                 SDL_TextEditingEvent edit = event.edit();
-                if (matchesWindow(edit.windowID()) && inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
+                if (matchesWindow(edit.windowID()) && isLocalTextInputActive()) {
                     inputState.onTextEditing(edit.textString(), edit.start());
                 }
             }
             case SDLEvents.SDL_EVENT_TEXT_EDITING_CANDIDATES -> {
                 SDL_TextEditingCandidatesEvent candEvent = event.edit_candidates();
-                if (matchesWindow(candEvent.windowID()) && inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
-                    int count = candEvent.num_candidates();
-                    PointerBuffer ptrs = candEvent.candidates();
-                    List<String> list = List.of();
-                    if (count > 0 && ptrs != null) {
-                        int limit = Math.min(count, ptrs.remaining());
-                        list = new ArrayList<>(limit);
-                        for (int i = 0; i < limit; i++) {
-                            long addr = ptrs.get(i);
-                            list.add(addr != 0L ? MemoryUtil.memUTF8(addr) : "");
-                        }
-                    }
-                    inputState.onTextEditingCandidates(list, candEvent.selected_candidate(), candEvent.horizontal());
+                if (!matchesWindow(candEvent.windowID()) || !isLocalTextInputActive()) {
+                    return;
                 }
+                int count = candEvent.num_candidates();
+                PointerBuffer ptrs = candEvent.candidates();
+                List<String> list = List.of();
+                if (count > 0 && ptrs != null) {
+                    int limit = Math.min(count, ptrs.remaining());
+                    list = new ArrayList<>(limit);
+                    for (int i = 0; i < limit; i++) {
+                        long addr = ptrs.get(i);
+                        list.add(addr != 0L ? MemoryUtil.memUTF8(addr) : "");
+                    }
+                }
+                inputState.onTextEditingCandidates(list, candEvent.selected_candidate(), candEvent.horizontal());
             }
             case SDLEvents.SDL_EVENT_TEXT_INPUT -> {
-                if (matchesWindow(event.text().windowID()) && inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
+                if (matchesWindow(event.text().windowID()) && isLocalTextInputActive()) {
                     inputState.onTextInput(event.text().textString());
                 }
             }
             case SDLEvents.SDL_EVENT_KEY_DOWN,
                  SDLEvents.SDL_EVENT_KEY_UP -> {
                 SDL_KeyboardEvent keyEvent = event.key();
-                if (matchesWindow(keyEvent.windowID())) {
-                    int scancode = keyEvent.scancode();
-                    int keycode = keyEvent.key();
-                    short rawMod = keyEvent.mod();
-                    int unsignedMods = Short.toUnsignedInt(rawMod);
-                    boolean down = keyEvent.down();
-                    boolean repeat = keyEvent.repeat();
-                    WindowKeyEventFilter filter = keyEventFilter;
-                    if (filter != null && inputState.isExternalImeActive() && inputState.isTextInputEnabled()) {
-                        long timestampMs = Long.divideUnsigned(keyEvent.timestamp(), 1_000_000L);
-                        if (filter.onKeyEvent(scancode, keycode, unsignedMods, down, repeat, timestampMs)) {
-                            inputState.onKeyConsumedByExternalIme(scancode, keycode, unsignedMods, down, keyEvent.timestamp());
-                            break;
-                        }
-                    }
-                    int translatedKey = down
-                            ? SDLKeyboard.SDL_GetKeyFromScancode(scancode, rawMod, false)
-                            : keycode;
-                    inputState.onKeyEvent(
-                            scancode,
-                            keycode,
-                            translatedKey,
-                            unsignedMods,
-                            down,
-                            repeat,
-                            keyEvent.timestamp()
-                    );
+                if (!matchesWindow(keyEvent.windowID())) {
+                    return;
                 }
+                int scancode = keyEvent.scancode();
+                int keycode = keyEvent.key();
+                short rawMod = keyEvent.mod();
+                int unsignedMods = Short.toUnsignedInt(rawMod);
+                boolean down = keyEvent.down();
+                boolean repeat = keyEvent.repeat();
+                WindowKeyEventFilter filter = keyEventFilter;
+                if (filter != null && inputState.isExternalImeActive() && inputState.isTextInputEnabled()) {
+                    long timestampMs = Long.divideUnsigned(keyEvent.timestamp(), 1_000_000L);
+                    if (filter.onKeyEvent(scancode, keycode, unsignedMods, down, repeat, timestampMs)) {
+                        inputState.onKeyConsumedByExternalIme(scancode, keycode, unsignedMods, down, keyEvent.timestamp());
+                        return;
+                    }
+                }
+                int translatedKey = down
+                        ? SDLKeyboard.SDL_GetKeyFromScancode(scancode, rawMod, false)
+                        : keycode;
+                inputState.onKeyEvent(
+                        scancode,
+                        keycode,
+                        translatedKey,
+                        unsignedMods,
+                        down,
+                        repeat,
+                        keyEvent.timestamp()
+                );
             }
             default -> {}
         }
+    }
+
+    private void dispatchWindowEvent(int type, SDL_WindowEvent windowEvent) {
+        if (!matchesWindow(windowEvent.windowID())) {
+            return;
+        }
+        switch (type) {
+            case SDLEvents.SDL_EVENT_WINDOW_CLOSE_REQUESTED -> closeRequested = true;
+            case SDLEvents.SDL_EVENT_WINDOW_FOCUS_GAINED -> {
+                focused = true;
+                inputState.onFocusChanged(true);
+                if (!isLocalTextInputActive()) {
+                    ensureTextInputDisabledNow(windowHandle, IS_WINDOWS);
+                }
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_FOCUS_LOST -> {
+                focused = false;
+                inputState.onFocusChanged(false);
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_MINIMIZED -> {
+                minimized = true;
+                visible = false;
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_RESTORED -> {
+                minimized = false;
+                visible = true;
+                refreshWindowMetrics();
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_SHOWN -> visible = true;
+            case SDLEvents.SDL_EVENT_WINDOW_HIDDEN -> visible = false;
+            case SDLEvents.SDL_EVENT_WINDOW_EXPOSED -> {
+                visible = true;
+                exposed.set(true);
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_MOVED -> {
+                windowX = windowEvent.data1();
+                windowY = windowEvent.data2();
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_RESIZED,
+                 SDLEvents.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED -> onWindowMetricsChanged(true, false);
+            case SDLEvents.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> onWindowMetricsChanged(true, true);
+            case SDLEvents.SDL_EVENT_WINDOW_ENTER_FULLSCREEN -> {
+                actualFullscreen = true;
+                onWindowMetricsChanged(false, false);
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN -> {
+                actualFullscreen = false;
+                onWindowMetricsChanged(false, false);
+            }
+            case SDLEvents.SDL_EVENT_WINDOW_MOUSE_ENTER -> inputState.setMouseInside(true);
+            case SDLEvents.SDL_EVENT_WINDOW_MOUSE_LEAVE -> inputState.setMouseInside(false);
+            default -> {}
+        }
+    }
+
+    private boolean isLocalTextInputActive() {
+        return inputState.isTextInputEnabled() && !inputState.isExternalImeActive();
+    }
+
+    private static void forEachFullscreenMode(int displayId, Consumer<SDL_DisplayMode> consumer) {
+        forEachFullscreenMode(displayId, consumer, null);
+    }
+
+    private static void forEachFullscreenMode(int displayId, Consumer<SDL_DisplayMode> consumer, Runnable beforeFree) {
+        PointerBuffer nativeModes = SDLVideo.SDL_GetFullscreenDisplayModes(displayId);
+        if (nativeModes == null) {
+            return;
+        }
+        try {
+            for (int i = 0; i < nativeModes.remaining(); i++) {
+                long address = nativeModes.get(i);
+                if (address != 0L) {
+                    consumer.accept(SDL_DisplayMode.create(address));
+                }
+            }
+            if (beforeFree != null) {
+                beforeFree.run();
+            }
+        } finally {
+            SDLStdinc.SDL_free(nativeModes);
+        }
+    }
+
+    private static void queryIntPair(IntPairQuery query, IntPairConsumer consumer) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer first = stack.mallocInt(1);
+            IntBuffer second = stack.mallocInt(1);
+            if (query.query(first, second)) {
+                consumer.accept(first.get(0), second.get(0));
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface IntPairQuery {
+        boolean query(IntBuffer first, IntBuffer second);
+    }
+
+    @FunctionalInterface
+    private interface IntPairConsumer {
+        void accept(int first, int second);
     }
 
     private boolean matchesWindow(int eventWindowId) {

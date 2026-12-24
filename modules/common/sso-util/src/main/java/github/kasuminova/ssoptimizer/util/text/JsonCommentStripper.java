@@ -44,6 +44,60 @@ public final class JsonCommentStripper {
     }
 
     /**
+     * 清除文本中的 {@code #}、{@code //} 行注释，{@code /* ... *\/} 块注释，以及紧邻 {@code ]} 或 {@code }} 前的尾逗号。
+     * 保留原有行数结构与单/双引号字符串内的转义内容，供宽松 JSON 解析器复用。
+     */
+    public static String stripCommentsAndTrailingCommas(final String text) {
+        Objects.requireNonNull(text, "text");
+        final char[] chars = text.toCharArray();
+        char quote = 0;
+        int last = -1;
+        for (int i = 0; i < chars.length; i++) {
+            final char c = chars[i];
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                    last = i;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+                continue;
+            }
+            if (Character.isWhitespace(c)) {
+                continue;
+            }
+            final char next = i + 1 < chars.length ? chars[i + 1] : 0;
+            if (c == '#' || (c == '/' && next == '/')) {
+                while (i < chars.length && chars[i] != '\n' && chars[i] != '\r') {
+                    chars[i++] = ' ';
+                }
+                i--;
+                continue;
+            }
+            if (c == '/' && next == '*') {
+                final int end = text.indexOf("*/", i + 2);
+                final int limit = end < 0 ? chars.length - 1 : end + 1;
+                for (; i <= limit; i++) {
+                    if (chars[i] != '\r' && chars[i] != '\n') {
+                        chars[i] = ' ';
+                    }
+                }
+                i--;
+                continue;
+            }
+            if ((c == ']' || c == '}') && last >= 0 && chars[last] == ',') {
+                chars[last] = ' ';
+            }
+            last = i;
+        }
+        return new String(chars);
+    }
+
+    /**
      * 对 JSON 字符串字面量内容进行转义（不含外侧双引号）；{@code null} 返回空字符串。
      */
     public static String escapeJsonString(final String value) {

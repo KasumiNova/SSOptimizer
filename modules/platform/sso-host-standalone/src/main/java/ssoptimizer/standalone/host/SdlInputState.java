@@ -10,6 +10,8 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 final class SdlInputState {
     static final int MAX_KEY_EVENTS = 4096;
@@ -36,24 +38,15 @@ final class SdlInputState {
     private final AtomicIntegerArray keyDown = new AtomicIntegerArray(SDLScancode.SDL_SCANCODE_COUNT);
     private final AtomicInteger mouseButtonMask = new AtomicInteger();
 
-    private final Object keyEventsLock = new Object();
-    private final ArrayDeque<WindowBridge.KeyEvent> keyEvents = new ArrayDeque<>(128);
+    private final BoundedQueue<WindowBridge.KeyEvent> keyEvents = new BoundedQueue<>(128, MAX_KEY_EVENTS);
+    private final BoundedQueue<WindowBridge.MouseEvent> mouseEvents = new BoundedQueue<>(256, MAX_MOUSE_EVENTS);
+    private final BoundedQueue<String> committedTexts = new BoundedQueue<>(32, MAX_COMMITTED_TEXTS);
+    private final BoundedQueue<Boolean> focusChanges = new BoundedQueue<>(8, MAX_FOCUS_CHANGES);
 
-    private final Object mouseEventsLock = new Object();
-    private final ArrayDeque<WindowBridge.MouseEvent> mouseEvents = new ArrayDeque<>(256);
-
-    private final Object mouseAccumLock = new Object();
+    private final Object stateLock = new Object();
     private float mouseDeltaX;
     private float mouseDeltaY;
     private float mouseWheel;
-
-    private final Object committedTextsLock = new Object();
-    private final ArrayDeque<String> committedTexts = new ArrayDeque<>(32);
-
-    private final Object focusChangesLock = new Object();
-    private final ArrayDeque<Boolean> focusChanges = new ArrayDeque<>(8);
-
-    private final Object imeStateLock = new Object();
 
     private volatile float mouseX;
     private volatile float mouseY;
@@ -148,7 +141,7 @@ final class SdlInputState {
     }
 
     void setTextInputEnabled(boolean enabled) {
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
             textInputEnabled = enabled;
             if (!enabled) {
                 clearCompositionLocked();
@@ -161,7 +154,7 @@ final class SdlInputState {
     }
 
     void setExternalImeActive(boolean active) {
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
             externalImeActive = active;
             if (active) {
                 clearCompositionLocked();
@@ -174,7 +167,7 @@ final class SdlInputState {
     }
 
     void clearComposition() {
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
             clearCompositionLocked();
         }
     }
@@ -201,7 +194,7 @@ final class SdlInputState {
     }
 
     void onTextEditing(String text, int cursor) {
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
             if (!textInputEnabled || externalImeActive) {
                 clearCompositionLocked();
                 return;
@@ -235,7 +228,7 @@ final class SdlInputState {
     }
 
     void onTextEditingCandidates(List<String> candidates, int selectedIndex, boolean horizontal) {
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
             if (!textInputEnabled || externalImeActive || candidates == null || candidates.isEmpty()) {
                 candidateState = ImeCandidateState.EMPTY;
                 return;
@@ -257,18 +250,12 @@ final class SdlInputState {
 
     void onTextInput(String text) {
         boolean accept;
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
             clearCompositionLocked();
             accept = textInputEnabled && !externalImeActive && text != null && !text.isEmpty();
         }
-        if (!accept) {
-            return;
-        }
-        synchronized (committedTextsLock) {
-            if (committedTexts.size() >= MAX_COMMITTED_TEXTS) {
-                committedTexts.pollFirst();
-            }
-            committedTexts.addLast(text);
+        if (accept) {
+            committedTexts.offer(text);
         }
     }
 
@@ -278,7 +265,7 @@ final class SdlInputState {
         }
         boolean wasPressed = keyDown.getAndSet(scancode, 0) != 0;
         if (wasPressed && isModifierScancode(scancode)) {
-            enqueueKeyEvent(new WindowBridge.KeyEvent(
+            keyEvents.offer(new WindowBridge.KeyEvent(
                     scancode,
                     keycode,
                     false,
@@ -301,7 +288,7 @@ final class SdlInputState {
         }
         boolean suppressSdlChar = textInputEnabled && !externalImeActive;
         char character = resolveKeyCharacter(keycode, translatedKeycode, sdlMods, pressed, suppressSdlChar);
-        enqueueKeyEvent(new WindowBridge.KeyEvent(
+        keyEvents.offer(new WindowBridge.KeyEvent(
                 scancode,
                 keycode,
                 pressed,
@@ -336,7 +323,7 @@ final class SdlInputState {
             if (osPressed && localComposing) {
                 continue;
             }
-            enqueueKeyEvent(new WindowBridge.KeyEvent(
+            keyEvents.offer(new WindowBridge.KeyEvent(
                     scancode,
                     RECONCILED_MODIFIER_KEYCODES[i],
                     osPressed,
@@ -348,53 +335,21 @@ final class SdlInputState {
         }
     }
 
-    private void enqueueKeyEvent(WindowBridge.KeyEvent event) {
-        synchronized (keyEventsLock) {
-            if (keyEvents.size() >= MAX_KEY_EVENTS) {
-                keyEvents.pollFirst();
-            }
-            keyEvents.addLast(event);
-        }
-    }
-
     void onMouseMotion(float physX, float physY, float physDx, float physDy, long timestampNs) {
         mouseX = physX;
         mouseY = physY;
         mouseInside = true;
-        synchronized (mouseAccumLock) {
+        synchronized (stateLock) {
             mouseDeltaX += physDx;
             mouseDeltaY += physDy;
         }
-        synchronized (mouseEventsLock) {
-            WindowBridge.MouseEvent tail = mouseEvents.peekLast();
-            if (tail != null && tail.button() == 0 && tail.wheel() == 0.0f) {
-                mouseEvents.pollLast();
-                mouseEvents.addLast(new WindowBridge.MouseEvent(
-                        0,
-                        false,
-                        physX,
-                        physY,
-                        tail.dx() + physDx,
-                        tail.dy() + physDy,
-                        0.0f,
-                        timestampNs
-                ));
-                return;
-            }
-            if (mouseEvents.size() >= MAX_MOUSE_EVENTS) {
-                mouseEvents.pollFirst();
-            }
-            mouseEvents.addLast(new WindowBridge.MouseEvent(
-                    0,
-                    false,
-                    physX,
-                    physY,
-                    physDx,
-                    physDy,
-                    0.0f,
-                    timestampNs
-            ));
-        }
+        mouseEvents.offerOrCoalesceLast(
+                tail -> tail.button() == 0 && tail.wheel() == 0.0f,
+                tail -> new WindowBridge.MouseEvent(
+                        0, false, physX, physY, tail.dx() + physDx, tail.dy() + physDy, 0.0f, timestampNs),
+                new WindowBridge.MouseEvent(
+                        0, false, physX, physY, physDx, physDy, 0.0f, timestampNs)
+        );
     }
 
     void onMouseButton(int sdlButton, boolean pressed, float physX, float physY, long timestampNs) {
@@ -409,44 +364,20 @@ final class SdlInputState {
                 mouseButtonMask.getAndUpdate(mask -> mask & ~bit);
             }
         }
-        synchronized (mouseEventsLock) {
-            if (mouseEvents.size() >= MAX_MOUSE_EVENTS) {
-                mouseEvents.pollFirst();
-            }
-            mouseEvents.addLast(new WindowBridge.MouseEvent(
-                    sdlButton,
-                    pressed,
-                    physX,
-                    physY,
-                    0.0f,
-                    0.0f,
-                    0.0f,
-                    timestampNs
-            ));
-        }
+        mouseEvents.offer(new WindowBridge.MouseEvent(
+                sdlButton, pressed, physX, physY, 0.0f, 0.0f, 0.0f, timestampNs
+        ));
     }
 
     void onMouseWheel(float wheel, float physX, float physY, long timestampNs) {
         mouseX = physX;
         mouseY = physY;
-        synchronized (mouseAccumLock) {
+        synchronized (stateLock) {
             mouseWheel += wheel;
         }
-        synchronized (mouseEventsLock) {
-            if (mouseEvents.size() >= MAX_MOUSE_EVENTS) {
-                mouseEvents.pollFirst();
-            }
-            mouseEvents.addLast(new WindowBridge.MouseEvent(
-                    0,
-                    false,
-                    physX,
-                    physY,
-                    0.0f,
-                    0.0f,
-                    wheel,
-                    timestampNs
-            ));
-        }
+        mouseEvents.offer(new WindowBridge.MouseEvent(
+                0, false, physX, physY, 0.0f, 0.0f, wheel, timestampNs
+        ));
     }
 
     void onFocusChanged(boolean focused) {
@@ -454,12 +385,7 @@ final class SdlInputState {
             clearComposition();
             clearPressedStates();
         }
-        synchronized (focusChangesLock) {
-            if (focusChanges.size() >= MAX_FOCUS_CHANGES) {
-                focusChanges.pollFirst();
-            }
-            focusChanges.addLast(Boolean.valueOf(focused));
-        }
+        focusChanges.offer(Boolean.valueOf(focused));
     }
 
     void setMousePosition(float physX, float physY) {
@@ -484,7 +410,7 @@ final class SdlInputState {
     }
 
     float takeMouseDeltaX() {
-        synchronized (mouseAccumLock) {
+        synchronized (stateLock) {
             float dx = mouseDeltaX;
             mouseDeltaX = 0.0f;
             return dx;
@@ -492,7 +418,7 @@ final class SdlInputState {
     }
 
     float takeMouseDeltaY() {
-        synchronized (mouseAccumLock) {
+        synchronized (stateLock) {
             float dy = mouseDeltaY;
             mouseDeltaY = 0.0f;
             return dy;
@@ -500,7 +426,7 @@ final class SdlInputState {
     }
 
     float takeMouseWheel() {
-        synchronized (mouseAccumLock) {
+        synchronized (stateLock) {
             float wheel = mouseWheel;
             mouseWheel = 0.0f;
             return wheel;
@@ -508,15 +434,11 @@ final class SdlInputState {
     }
 
     WindowBridge.KeyEvent nextKeyEvent() {
-        synchronized (keyEventsLock) {
-            return keyEvents.pollFirst();
-        }
+        return keyEvents.poll();
     }
 
     int queuedKeyEvents() {
-        synchronized (keyEventsLock) {
-            return keyEvents.size();
-        }
+        return keyEvents.size();
     }
 
     boolean isKeyDown(int scancode) {
@@ -524,15 +446,11 @@ final class SdlInputState {
     }
 
     WindowBridge.MouseEvent nextMouseEvent() {
-        synchronized (mouseEventsLock) {
-            return mouseEvents.pollFirst();
-        }
+        return mouseEvents.poll();
     }
 
     int queuedMouseEvents() {
-        synchronized (mouseEventsLock) {
-            return mouseEvents.size();
-        }
+        return mouseEvents.size();
     }
 
     boolean isMouseButtonDown(int sdlButton) {
@@ -543,9 +461,7 @@ final class SdlInputState {
     }
 
     String pollCommittedText() {
-        synchronized (committedTextsLock) {
-            return committedTexts.pollFirst();
-        }
+        return committedTexts.poll();
     }
 
     String currentPreeditText() {
@@ -561,35 +477,23 @@ final class SdlInputState {
     }
 
     Boolean pollWindowFocusChange() {
-        synchronized (focusChangesLock) {
-            return focusChanges.pollFirst();
-        }
+        return focusChanges.poll();
     }
 
     /** 保留 externalImeActive，由外部输入法后端自行管理其生命周期。 */
     void resetForNewWindow() {
         clearPressedStates();
-        synchronized (keyEventsLock) {
-            keyEvents.clear();
-        }
-        synchronized (mouseEventsLock) {
-            mouseEvents.clear();
-        }
-        synchronized (mouseAccumLock) {
-            mouseDeltaX = 0.0f;
-            mouseDeltaY = 0.0f;
-            mouseWheel = 0.0f;
-        }
-        synchronized (committedTextsLock) {
-            committedTexts.clear();
-        }
-        synchronized (focusChangesLock) {
-            focusChanges.clear();
-        }
+        keyEvents.clear();
+        mouseEvents.clear();
+        committedTexts.clear();
+        focusChanges.clear();
         mouseX = 0.0f;
         mouseY = 0.0f;
         mouseInside = false;
-        synchronized (imeStateLock) {
+        synchronized (stateLock) {
+            mouseDeltaX = 0.0f;
+            mouseDeltaY = 0.0f;
+            mouseWheel = 0.0f;
             textInputEnabled = false;
             clearCompositionLocked();
         }
@@ -600,5 +504,47 @@ final class SdlInputState {
             keyDown.set(i, 0);
         }
         mouseButtonMask.set(0);
+    }
+
+    private static final class BoundedQueue<T> {
+        private final ArrayDeque<T> deque;
+        private final int maxSize;
+
+        BoundedQueue(int initialCapacity, int maxSize) {
+            this.deque = new ArrayDeque<>(initialCapacity);
+            this.maxSize = maxSize;
+        }
+
+        synchronized void offer(T item) {
+            if (deque.size() >= maxSize) {
+                deque.pollFirst();
+            }
+            deque.addLast(item);
+        }
+
+        synchronized void offerOrCoalesceLast(Predicate<T> canCoalesce, UnaryOperator<T> merged, T item) {
+            T tail = deque.peekLast();
+            if (tail != null && canCoalesce.test(tail)) {
+                deque.pollLast();
+                deque.addLast(merged.apply(tail));
+                return;
+            }
+            if (deque.size() >= maxSize) {
+                deque.pollFirst();
+            }
+            deque.addLast(item);
+        }
+
+        synchronized T poll() {
+            return deque.pollFirst();
+        }
+
+        synchronized int size() {
+            return deque.size();
+        }
+
+        synchronized void clear() {
+            deque.clear();
+        }
     }
 }

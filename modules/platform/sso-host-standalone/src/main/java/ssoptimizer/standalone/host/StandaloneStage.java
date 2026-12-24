@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.logging.log4j.LogManager;
@@ -9,10 +10,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,7 +27,6 @@ import java.util.function.DoubleSupplier;
 public final class StandaloneStage {
     static final String STAGE_PROPERTY = "ssoptimizer.standalone.stage";
     static final String HANDOFF_PROPERTY = "ssoptimizer.standalone.handoff";
-    static final String STAGE_LAUNCHER = "launcher";
     static final String STAGE_GAME = "game";
     static final String STAGE_UNIFIED = "unified";
 
@@ -55,10 +53,6 @@ public final class StandaloneStage {
 
     private StandaloneStage() {}
 
-    public static boolean isLauncherStage() {
-        return STAGE_LAUNCHER.equalsIgnoreCase(currentStage());
-    }
-
     public static boolean isGameStage() {
         return STAGE_GAME.equalsIgnoreCase(currentStage());
     }
@@ -68,10 +62,10 @@ public final class StandaloneStage {
     }
 
     /**
-     * 当前是否处于启动器界面活动期（独立启动器进程，或统一进程中尚未切换到游戏本体前）。
+     * 当前是否处于统一进程中尚未切换到游戏本体前的启动器界面活动期。
      */
     public static boolean isLauncherActive() {
-        return isLauncherStage() || (isUnifiedStage() && !inProcessGameStarted);
+        return isUnifiedStage() && !inProcessGameStarted;
     }
 
     static void setRenderThreadEnabled(boolean enabled) {
@@ -287,14 +281,6 @@ public final class StandaloneStage {
         System.exit(0);
     }
 
-    public static void handoffRestart() {
-        Properties properties = buildActionProperties("restart");
-        Path target = requireHandoffPath();
-        writeHandoffOrThrow(target, properties);
-        LOG.info("启动器请求重启，已写入交接文件: {}", target);
-        System.exit(0);
-    }
-
     public static void handoffUnactivated() {
         Properties properties = buildActionProperties("unactivated");
         Path target = requireHandoffPath();
@@ -383,34 +369,11 @@ public final class StandaloneStage {
     }
 
     static void writeHandoffFile(Path target, Properties properties) throws IOException {
-        Path normalized = target.toAbsolutePath().normalize();
-        Path parent = normalized.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Path tempDir = parent != null ? parent : Path.of(".").toAbsolutePath().normalize();
-        Path tempFile = Files.createTempFile(tempDir, normalized.getFileName().toString() + ".", ".tmp");
-        boolean moved = false;
-        try {
+        AtomicFileWriter.write(target, false, tempFile -> {
             try (Writer writer = Files.newBufferedWriter(tempFile, StandardCharsets.UTF_8)) {
                 properties.store(writer, null);
             }
-            try {
-                Files.move(tempFile, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException unsupported) {
-                LOG.warn("文件系统不支持原子移动，回退普通替换写入交接文件: {}", normalized, unsupported);
-                Files.move(tempFile, normalized, StandardCopyOption.REPLACE_EXISTING);
-            }
-            moved = true;
-        } finally {
-            if (!moved) {
-                try {
-                    Files.deleteIfExists(tempFile);
-                } catch (IOException cleanupFailure) {
-                    LOG.warn("清理交接临时文件失败: {}", tempFile, cleanupFailure);
-                }
-            }
-        }
+        });
     }
 
     private static Path requireHandoffPath() {

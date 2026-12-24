@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
 import java.util.*;
+import java.util.function.BiPredicate;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
@@ -205,43 +206,16 @@ final class ObfMemberNameComparisons {
     }
 
     private static Set<String> handles(ClassNode owner, Map<MethodNode, Flow> flows) {
-        Set<String> memberClassFields = memberClassFields(owner, flows);
-        Set<String> candidates = new HashSet<>();
-        for (FieldNode field : owner.fields) {
-            if (field.desc.equals("Ljava/lang/invoke/MethodHandle;")
-                    && (field.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) {
-                candidates.add(field.name);
-            }
-        }
-        Set<String> valid = new HashSet<>();
-        Set<String> invalid = new HashSet<>();
-        for (MethodNode method : owner.methods) {
-            Flow flow = flows.get(method);
-            for (AbstractInsnNode instruction : method.instructions) {
-                if (!(instruction instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.PUTSTATIC
-                        || !field.owner.equals(owner.name) || !candidates.contains(field.name)) continue;
-                SourceValue value = flow == null ? null : flow.top(field, 0);
-                boolean found = false;
-                boolean good = method.name.equals("<clinit>") && value != null && !value.insns.isEmpty();
-                if (value != null) {
-                    for (AbstractInsnNode source : value.insns) {
-                        if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
-                        if (source instanceof MethodInsnNode call && getNameHandle(owner.name, call, flow, memberClassFields)) found = true;
-                        else good = false;
-                    }
-                }
-                if (good && found) valid.add(field.name);
-                else invalid.add(field.name);
-            }
-        }
-        valid.removeAll(invalid);
-        return valid;
+        Set<String> memberClassFields = staticFinalFields(owner, flows, "Ljava/lang/Class;", ObfMemberNameComparisons::isMemberClassSource);
+        return staticFinalFields(owner, flows, "Ljava/lang/invoke/MethodHandle;",
+                (source, flow) -> source instanceof MethodInsnNode call && getNameHandle(owner.name, call, flow, memberClassFields));
     }
 
-    private static Set<String> memberClassFields(ClassNode owner, Map<MethodNode, Flow> flows) {
+    private static Set<String> staticFinalFields(ClassNode owner, Map<MethodNode, Flow> flows,
+                                                 String descriptor, BiPredicate<AbstractInsnNode, Flow> sourceMatcher) {
         Set<String> candidates = new HashSet<>();
         for (FieldNode field : owner.fields) {
-            if (field.desc.equals("Ljava/lang/Class;")
+            if (field.desc.equals(descriptor)
                     && (field.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) {
                 candidates.add(field.name);
             }
@@ -260,7 +234,7 @@ final class ObfMemberNameComparisons {
                 if (value != null) {
                     for (AbstractInsnNode source : value.insns) {
                         if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
-                        if (isMemberClassSource(source, flow)) found = true;
+                        if (sourceMatcher.test(source, flow)) found = true;
                         else good = false;
                     }
                 }

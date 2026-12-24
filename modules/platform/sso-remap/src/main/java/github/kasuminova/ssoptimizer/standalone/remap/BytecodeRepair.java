@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
-import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -35,26 +35,7 @@ final class BytecodeRepair {
     }
 
     static String memberName(final String name, final boolean method) {
-        if (isInvalidName(name, method)) {
-            return "$sso$" + Digests.sha256Hex(name);
-        }
-        return name;
-    }
-
-    private static boolean isInvalidName(final String name, final boolean method) {
-        if (method && (name.equals("<init>") || name.equals("<clinit>"))) {
-            return false;
-        }
-        if (name.isEmpty()) {
-            return true;
-        }
-        for (int i = 0; i < name.length(); i++) {
-            final char c = name.charAt(i);
-            if (c == '.' || c == ';' || c == '[' || c == '/' || (method && (c == '<' || c == '>'))) {
-                return true;
-            }
-        }
-        return false;
+        return JvmMemberNames.sanitize(name, method);
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release) {
@@ -161,7 +142,7 @@ final class BytecodeRepair {
             if (tag == 12) {
                 final String name = reader.readUTF8(offset, buffer);
                 final String desc = reader.readUTF8(offset + 2, buffer);
-                if (isInvalidName(name, desc.startsWith("("))) {
+                if (JvmMemberNames.isInvalid(name, desc.startsWith("("))) {
                     return true;
                 }
             } else if (hasMapping && tag == 7) {
@@ -192,7 +173,7 @@ final class BytecodeRepair {
             @Override
             public FieldVisitor visitField(final int access, final String name, final String descriptor,
                                            final String signature, final Object value) {
-                if (isInvalidName(name, false)) {
+                if (JvmMemberNames.isInvalid(name, false)) {
                     needsFix[0] = true;
                 }
                 return null;
@@ -201,7 +182,7 @@ final class BytecodeRepair {
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
                                              final String signature, final String[] exceptions) {
-                if (isInvalidName(name, true)) {
+                if (JvmMemberNames.isInvalid(name, true)) {
                     needsFix[0] = true;
                 }
                 return null;

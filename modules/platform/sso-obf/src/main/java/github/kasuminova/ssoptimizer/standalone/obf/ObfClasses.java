@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
-import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import java.util.Set;
 import org.objectweb.asm.*;
 import org.objectweb.asm.commons.*;
@@ -23,18 +23,11 @@ public final class ObfClasses {
 
     /** 返回 JVM 可表达的字段或方法名。合法名原样返回，两个初始化方法名只在方法位置保留。 */
     public static String memberName(String name, boolean method) {
-        if (!invalid(name, method)) return name;
-        return "$sso$" + Digests.sha256Hex(name);
+        return JvmMemberNames.sanitize(name, method);
     }
 
     static boolean invalid(String name, boolean method) {
-        if (method && (name.equals("<init>") || name.equals("<clinit>"))) return false;
-        if (name.isEmpty()) return true;
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c == '.' || c == ';' || c == '[' || c == '/' || method && (c == '<' || c == '>')) return true;
-        }
-        return false;
+        return JvmMemberNames.isInvalid(name, method);
     }
 
     /** 规范化类内成员、对外成员引用、调试名及运行期反射调用。无改动时返回原数组引用。 */
@@ -83,11 +76,6 @@ public final class ObfClasses {
     public interface EntryNormalizer {
         /** 按请求的 JVM 内部类名规范化字节码。无改动时返回原数组，损坏时抛出格式异常。 */
         byte[] apply(String internalName, byte[] bytes);
-    }
-
-    public static java.util.function.UnaryOperator<byte[]> forGameJars(java.util.List<java.nio.file.Path> originalGameJars) throws java.io.IOException {
-        var entries = entriesFor(originalGameJars);
-        return bytes -> entries.apply(null, bytes);
     }
 
     static byte[] normalize(byte[] input, String expected, GameMembers members) {

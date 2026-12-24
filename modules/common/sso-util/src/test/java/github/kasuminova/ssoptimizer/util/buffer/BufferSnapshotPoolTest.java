@@ -72,7 +72,9 @@ final class BufferSnapshotPoolTest {
         assertEquals(0, emptySnap.remaining());
         pool.release(emptySnap);
 
-        final FloatBuffer floats = DirectBuffers.allocateNativeFloats(4);
+        final FloatBuffer floats = ByteBuffer.allocateDirect(4 * Float.BYTES)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer();
         floats.put(1.5f).put(2.5f).put(3.5f).put(4.5f);
         floats.position(1).limit(3);
         final ByteBuffer snap = pool.snapshot(floats);

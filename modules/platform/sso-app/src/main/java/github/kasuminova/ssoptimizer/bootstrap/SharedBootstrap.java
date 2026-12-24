@@ -58,15 +58,6 @@ public final class SharedBootstrap {
 
     private SharedBootstrap() { }
 
-    public static void installClassNormalizer(final BiFunction<URL, byte[], byte[]> normalizer) {
-        UrlClassDefinition.installClassNormalizer(normalizer);
-    }
-
-    public static void installClassNormalizer(final Predicate<URL> allowedSource,
-                                              final BiFunction<String, byte[], byte[]> normalizer) {
-        UrlClassDefinition.installClassNormalizer(allowedSource, normalizer);
-    }
-
     public static void installClassNormalizer(final Predicate<URL> allowedSource,
                                               final BiFunction<String, byte[], byte[]> normalizer,
                                               final BiFunction<String, byte[], byte[]> signedNormalizer,

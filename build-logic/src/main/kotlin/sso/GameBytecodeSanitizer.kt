@@ -75,18 +75,8 @@ internal object GameBytecodeSanitizer {
             }
         }
 
-        val fields = HashSet<String>(node.fields.size * 2)
-        for (field in node.fields) {
-            if (!fields.add("${field.name}:${field.desc}")) {
-                throw IllegalArgumentException("清洗后字段冲突：${node.name}.${field.name}${field.desc}")
-            }
-        }
-        val methods = HashSet<String>(node.methods.size * 2)
-        for (method in node.methods) {
-            if (!methods.add("${method.name}:${method.desc}")) {
-                throw IllegalArgumentException("清洗后方法冲突：${node.name}.${method.name}${method.desc}")
-            }
-        }
+        checkUniqueMembers(node.name, "字段", node.fields) { "${it.name}:${it.desc}" to "${it.name}${it.desc}" }
+        checkUniqueMembers(node.name, "方法", node.methods) { "${it.name}:${it.desc}" to "${it.name}${it.desc}" }
 
         for (inner in node.innerClasses) {
             if (inner.innerName == null) {
@@ -144,6 +134,21 @@ internal object GameBytecodeSanitizer {
             node.accept(writer)
         }
         return writer.toByteArray()
+    }
+
+    private inline fun <T> checkUniqueMembers(
+        ownerName: String,
+        kind: String,
+        members: List<T>,
+        keyAndLabel: (T) -> Pair<String, String>
+    ) {
+        val seen = HashSet<String>(members.size * 2)
+        for (member in members) {
+            val (key, label) = keyAndLabel(member)
+            if (!seen.add(key)) {
+                throw IllegalArgumentException("清洗后${kind}冲突：$ownerName.$label")
+            }
+        }
     }
 
     private class SanitizeRemapper : Remapper(Opcodes.ASM9) {

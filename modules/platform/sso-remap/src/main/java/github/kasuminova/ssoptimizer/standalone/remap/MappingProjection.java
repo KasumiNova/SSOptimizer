@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
-import net.fabricmc.mappingio.MappingReader;
 import net.fabricmc.mappingio.adapter.ForwardingMappingVisitor;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
 import net.fabricmc.tinyremapper.IMappingProvider;
@@ -26,20 +25,8 @@ final class MappingProjection {
     }
 
     static MappingProjection read(final Path mapping) throws IOException {
-        final MemoryMappingTree tree = new MemoryMappingTree();
-        try (var raw = new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(mapping))) {
-            raw.mark(2);
-            final boolean compressed = raw.read() == 0x1f && raw.read() == 0x8b;
-            raw.reset();
-            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
-                    compressed ? new java.util.zip.GZIPInputStream(raw) : raw, java.nio.charset.StandardCharsets.UTF_8))) {
-                reader.mark(65536);
-                final String header = reader.readLine();
-                if (header == null || !header.startsWith("tiny\t2\t0\t")) {
-                    throw new PreparationException.Input("Expected Tiny v2 header: " + mapping);
-                }
-                reader.reset();
-                MappingReader.read(reader, new ForwardingMappingVisitor(tree) {
+        final MemoryMappingTree tree = TinyMappings.readObfToNamed(mapping, true,
+                target -> new ForwardingMappingVisitor(target) {
                     private final Set<String> seenClasses = new HashSet<>();
                     private final Set<MemberKey> seenMembers = new HashSet<>();
                     private String owner;
@@ -71,12 +58,8 @@ final class MappingProjection {
                                     + ": " + owner + "." + name + descriptor);
                         }
                     }
-                });
-            }
-        }
-        if (!"obf".equals(tree.getSrcNamespace()) || !tree.getDstNamespaces().contains("named")) {
-            throw new PreparationException.Input("Expected Tiny obf -> named projection: " + mapping);
-        }
+                },
+                PreparationException.Input::new);
         final int named = tree.getNamespaceId("named");
         final Map<String, String> classes = new HashMap<>();
         final Map<String, String> destinations = new HashMap<>();
