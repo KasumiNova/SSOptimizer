@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.combat;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -16,9 +17,9 @@ import java.util.Map;
 
 /**
  * 将 {@code MutableStat} 与 {@code StatBonus} 内部的 {@code LinkedHashMap} 字段替换为紧凑有序映射
- * （{@code CompactStatModMap} / {@code SyncCompactStatModMap}），消除空表提前分配并在重算路径直接聚合，
- * 同时为 {@code MutableStatWithTempMods} 取消构造期空 {@code tempMods} 预分配。
- * 由于需要修改原版私有字段描述符并统一改写所有内部方法与桥接接口，Mixin 无法表达，故使用 ASM 处理器。
+ * （{@code CompactStatModMap} / {@code SyncCompactStatModMap}），并织入 {@code CompactStatMapOwner}
+ * 桥方法与静态委托桩，同时取消 {@code MutableStatWithTempMods} 构造期空 {@code tempMods} 预分配。
+ * 由于需要修改原版私有字段描述符并统一替换其内部方法实现，Mixin 无法表达，故使用 ASM 处理器。
  */
 public final class CompactStatMapProcessor implements AsmClassProcessor {
     public static final String MUTABLE_STAT = "com/fs/starfarer/api/combat/MutableStat";
@@ -27,23 +28,18 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
 
     private static final Logger LOGGER = Logger.getLogger(CompactStatMapProcessor.class);
 
-    private static final String STAT_MOD = "com/fs/starfarer/api/combat/MutableStat$StatMod";
-    private static final String STAT_MOD_DESC = "L" + STAT_MOD + ";";
-    private static final String STAT_MOD_TYPE = "com/fs/starfarer/api/combat/MutableStat$StatModType";
-    private static final String STAT_MOD_TYPE_DESC = "L" + STAT_MOD_TYPE + ";";
+    private static final String STAT_MOD_DESC = "Lcom/fs/starfarer/api/combat/MutableStat$StatMod;";
     private static final String TEMP_STAT_MOD = "com/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod";
-
+    private static final String LINKED_HASH_MAP = "java/util/LinkedHashMap";
     private static final String OWNER_IFACE = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatMapOwner";
     private static final String OWNER_DESC = "L" + OWNER_IFACE + ";";
-    private static final String MUTATION_BRIDGE_IFACE = "github/kasuminova/ssoptimizer/common/combat/StatMutationBridge";
     private static final String COMPACT_MAP = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatModMap";
     private static final String COMPACT_MAP_DESC = "L" + COMPACT_MAP + ";";
     private static final String SYNC_MAP = "github/kasuminova/ssoptimizer/common/combat/stat/SyncCompactStatModMap";
     private static final String SYNC_MAP_DESC = "L" + SYNC_MAP + ";";
-    private static final String VIEW_MAP = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatModHashMapView";
+    private static final String OPS = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatOps";
 
-    private static final String LINKED_HASH_MAP = "java/util/LinkedHashMap";
-    private static final String LINKED_HASH_MAP_DESC = "L" + LINKED_HASH_MAP + ";";
+    private static final String LINKED_HASH_MAP_DESC = "Ljava/util/LinkedHashMap;";
     private static final String HASH_MAP_DESC = "Ljava/util/HashMap;";
     private static final String STRING_DESC = "Ljava/lang/String;";
     private static final String OBJECT_DESC = "Ljava/lang/Object;";
@@ -73,19 +69,7 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
             return null;
         }
 
-        final ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-            @Override
-            protected String getCommonSuperClass(final String type1, final String type2) {
-                if (type1.equals(type2)) {
-                    return type1;
-                }
-                if ((COMPACT_MAP.equals(type1) && SYNC_MAP.equals(type2))
-                        || (SYNC_MAP.equals(type1) && COMPACT_MAP.equals(type2))) {
-                    return COMPACT_MAP;
-                }
-                return "java/lang/Object";
-            }
-        };
+        final ClassWriter writer = AsmCommonSuperClassResolver.newClassWriter(ClassWriter.COMPUTE_FRAMES);
         classNode.accept(writer);
         return writer.toByteArray();
     }
@@ -99,56 +83,30 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
             return false;
         }
 
-        if (!cn.interfaces.contains(OWNER_IFACE)) {
-            cn.interfaces.add(OWNER_IFACE);
-        }
+        ensureOwnerInterface(cn);
         rewriteFieldType(fields.get("flatMods"), COMPACT_MAP_DESC, false);
         rewriteFieldType(fields.get("percentMods"), COMPACT_MAP_DESC, false);
         rewriteFieldType(fields.get("multMods"), COMPACT_MAP_DESC, false);
 
         final Map<String, MethodNode> methods = indexMethods(cn);
-        replaceMethod(methods, "readResolve", "()Ljava/lang/Object;", CompactStatMapProcessor::emitMutableStatReadResolve);
-        replaceMethod(methods, "createCopy", "()L" + MUTABLE_STAT + ";", CompactStatMapProcessor::emitMutableStatCreateCopy);
-        replaceMethod(methods, "applyMods", "(L" + MUTABLE_STAT + ";)V", CompactStatMapProcessor::emitMutableStatApplyMutableStat);
-        replaceMethod(methods, "applyMods", "(L" + STAT_BONUS + ";)V", CompactStatMapProcessor::emitMutableStatApplyStatBonus);
-        replaceMethod(methods, "isUnmodified", "()Z", mv -> emitIsUnmodified(mv, MUTABLE_STAT, "flatMods", "multMods", "percentMods", COMPACT_MAP_DESC));
-        replaceMethod(methods, "getFlatMods", "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 0));
-        replaceMethod(methods, "getPercentMods", "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 1));
-        replaceMethod(methods, "getMultMods", "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 2));
-        replaceMethod(methods, "getFlatStatMod", "(" + STRING_DESC + ")" + STAT_MOD_DESC,
-                mv -> emitGetStatMod(mv, MUTABLE_STAT, "flatMods", COMPACT_MAP_DESC));
-        replaceMethod(methods, "getPercentStatMod", "(" + STRING_DESC + ")" + STAT_MOD_DESC,
-                mv -> emitGetStatMod(mv, MUTABLE_STAT, "percentMods", COMPACT_MAP_DESC));
-        replaceMethod(methods, "getMultStatMod", "(" + STRING_DESC + ")" + STAT_MOD_DESC,
-                mv -> emitGetStatMod(mv, MUTABLE_STAT, "multMods", COMPACT_MAP_DESC));
-        replaceMethod(methods, "modifyFlat", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitMutableStatModify(mv, "flatMods", "FLAT", 0.0F));
-        replaceMethod(methods, "modifyPercent", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitMutableStatModify(mv, "percentMods", "PERCENT", 0.0F));
-        replaceMethod(methods, "modifyMult", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitMutableStatModify(mv, "multMods", "MULT", 1.0F));
-        replaceMethod(methods, "modifyFlatAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitMutableStatModifyAlways(mv, "flatMods", "FLAT"));
-        replaceMethod(methods, "modifyPercentAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitMutableStatModifyAlways(mv, "percentMods", "PERCENT"));
-        replaceMethod(methods, "modifyMultAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitMutableStatModifyAlways(mv, "multMods", "MULT"));
-        replaceMethod(methods, "unmodify", "()V", CompactStatMapProcessor::emitMutableStatUnmodifyAll);
-        replaceMethod(methods, "unmodify", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifyBySourceAll(mv, MUTABLE_STAT, "flatMods", "percentMods", "multMods", COMPACT_MAP_DESC));
-        replaceMethod(methods, "unmodifyFlat", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifySingle(mv, MUTABLE_STAT, "flatMods", COMPACT_MAP_DESC, 0.0F));
-        replaceMethod(methods, "unmodifyPercent", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifySingle(mv, MUTABLE_STAT, "percentMods", COMPACT_MAP_DESC, 0.0F));
-        replaceMethod(methods, "unmodifyMult", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifySingle(mv, MUTABLE_STAT, "multMods", COMPACT_MAP_DESC, 1.0F));
-        replaceMethod(methods, "recompute", "()V", CompactStatMapProcessor::emitMutableStatRecompute);
-        replaceMethod(methods, "computeMultMod", "()F", CompactStatMapProcessor::emitMutableStatComputeMultMod);
+        replaceMethod(methods, "readResolve", "()" + OBJECT_DESC, CompactStatMapProcessor::emitMutableStatReadResolve);
+        replaceMethod(methods, "createCopy", "()L" + MUTABLE_STAT + ";",
+                mv -> emitUnaryReturn(mv, "createMutableStatCopy", "(L" + MUTABLE_STAT + ";)L" + MUTABLE_STAT + ";", Opcodes.ARETURN));
+        replaceCommonStatMethods(methods, MUTABLE_STAT, "getFlatMods", "getPercentMods", "getMultMods",
+                "getFlatStatMod", "getPercentStatMod", "getMultStatMod");
+        replaceMethod(methods, "computeMultMod", "()F",
+                mv -> emitUnaryReturn(mv, "computeMultMod", "(" + OWNER_DESC + ")F", Opcodes.FRETURN));
 
         addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$getMapSlot", "(IZ)" + COMPACT_MAP_DESC,
-                CompactStatMapProcessor::emitMutableStatGetMapSlot);
+                mv -> emitMutableStatGetMapSlot(mv, "flatMods", "percentMods", "multMods"));
         addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$markDirtyFromMapView", "()V",
                 CompactStatMapProcessor::emitMutableStatMarkDirty);
+        addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$needsRecompute", "()Z",
+                mv -> emitNeedsRecomputeGetter(mv, MUTABLE_STAT));
+        addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$clearMapSlots", "()V",
+                CompactStatMapProcessor::emitMutableStatClearSlots);
+        addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$applyRecomputed", "(FFF)V",
+                CompactStatMapProcessor::emitMutableStatApplyRecomputed);
         return true;
     }
 
@@ -161,60 +119,65 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
             return false;
         }
 
-        if (!cn.interfaces.contains(OWNER_IFACE)) {
-            cn.interfaces.add(OWNER_IFACE);
-        }
+        ensureOwnerInterface(cn);
         rewriteFieldType(fields.get("flatBonuses"), SYNC_MAP_DESC, true);
         rewriteFieldType(fields.get("percentBonuses"), SYNC_MAP_DESC, true);
         rewriteFieldType(fields.get("multBonuses"), SYNC_MAP_DESC, true);
 
         final Map<String, MethodNode> methods = indexMethods(cn);
-        replaceMethod(methods, "readResolve", "()Ljava/lang/Object;", CompactStatMapProcessor::emitStatBonusReadResolve);
+        replaceMethod(methods, "readResolve", "()" + OBJECT_DESC, CompactStatMapProcessor::emitReturnThis);
         replaceMethod(methods, "equals", "(" + OBJECT_DESC + ")Z", CompactStatMapProcessor::emitStatBonusEquals);
-        replaceMethod(methods, "createCopy", "()L" + STAT_BONUS + ";", CompactStatMapProcessor::emitStatBonusCreateCopy);
-        replaceMethod(methods, "isUnmodified", "()Z",
-                mv -> emitIsUnmodified(mv, STAT_BONUS, "flatBonuses", "multBonuses", "percentBonuses", SYNC_MAP_DESC));
-        replaceMethod(methods, "getFlatBonuses", "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 0));
-        replaceMethod(methods, "getPercentBonuses", "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 1));
-        replaceMethod(methods, "getMultBonuses", "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 2));
-        replaceMethod(methods, "getFlatBonus", "(" + STRING_DESC + ")" + STAT_MOD_DESC,
-                mv -> emitGetStatMod(mv, STAT_BONUS, "flatBonuses", SYNC_MAP_DESC));
-        replaceMethod(methods, "getPercentBonus", "(" + STRING_DESC + ")" + STAT_MOD_DESC,
-                mv -> emitGetStatMod(mv, STAT_BONUS, "percentBonuses", SYNC_MAP_DESC));
-        replaceMethod(methods, "getMultBonus", "(" + STRING_DESC + ")" + STAT_MOD_DESC,
-                mv -> emitGetStatMod(mv, STAT_BONUS, "multBonuses", SYNC_MAP_DESC));
-        replaceMethod(methods, "modifyFlat", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitStatBonusModify(mv, "flatBonuses", 0, "FLAT", 0.0F));
-        replaceMethod(methods, "modifyPercent", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitStatBonusModify(mv, "percentBonuses", 1, "PERCENT", 0.0F));
-        replaceMethod(methods, "modifyMult", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitStatBonusModify(mv, "multBonuses", 2, "MULT", 1.0F));
-        replaceMethod(methods, "modifyFlatAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitStatBonusModifyAlways(mv, 0, "FLAT"));
-        replaceMethod(methods, "modifyPercentAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitStatBonusModifyAlways(mv, 1, "PERCENT"));
-        replaceMethod(methods, "modifyMultAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V",
-                mv -> emitStatBonusModifyAlways(mv, 2, "MULT"));
-        replaceMethod(methods, "unmodify", "()V", CompactStatMapProcessor::emitStatBonusUnmodifyAll);
-        replaceMethod(methods, "unmodify", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifyBySourceAll(mv, STAT_BONUS, "flatBonuses", "percentBonuses", "multBonuses", SYNC_MAP_DESC));
-        replaceMethod(methods, "unmodifyFlat", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifySingle(mv, STAT_BONUS, "flatBonuses", SYNC_MAP_DESC, 0.0F));
-        replaceMethod(methods, "unmodifyPercent", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifySingle(mv, STAT_BONUS, "percentBonuses", SYNC_MAP_DESC, 0.0F));
-        replaceMethod(methods, "unmodifyMult", "(" + STRING_DESC + ")V",
-                mv -> emitUnmodifySingle(mv, STAT_BONUS, "multBonuses", SYNC_MAP_DESC, 1.0F));
-        replaceMethod(methods, "recompute", "()V", CompactStatMapProcessor::emitStatBonusRecompute);
-        replaceMethod(methods, "applyMods", "(L" + MUTABLE_STAT + ";)V", CompactStatMapProcessor::emitStatBonusApplyOwner);
-        replaceMethod(methods, "applyMods", "(L" + STAT_BONUS + ";)V", CompactStatMapProcessor::emitStatBonusApplyOwner);
+        replaceMethod(methods, "createCopy", "()L" + STAT_BONUS + ";",
+                mv -> emitUnaryReturn(mv, "createStatBonusCopy", "(L" + STAT_BONUS + ";)L" + STAT_BONUS + ";", Opcodes.ARETURN));
+        replaceCommonStatMethods(methods, STAT_BONUS, "getFlatBonuses", "getPercentBonuses", "getMultBonuses",
+                "getFlatBonus", "getPercentBonus", "getMultBonus");
 
         addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$getMapSlot", "(IZ)" + COMPACT_MAP_DESC,
                 CompactStatMapProcessor::emitStatBonusGetMapSlot);
         addMethod(cn, Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNCHRONIZED, "ssoptimizer$createSyncSlot", "(I)" + SYNC_MAP_DESC,
                 CompactStatMapProcessor::emitStatBonusCreateSyncSlot);
         addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$markDirtyFromMapView", "()V",
-                mv -> emitMarkDirty(mv, STAT_BONUS));
+                mv -> emitMarkDirtyVoid(mv, STAT_BONUS));
+        addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$needsRecompute", "()Z",
+                mv -> emitNeedsRecomputeGetter(mv, STAT_BONUS));
+        addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$clearMapSlots", "()V",
+                mv -> emitUnaryVoid(mv, "clearExistingSlots", "(" + OWNER_DESC + ")V"));
+        addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$applyRecomputed", "(FFF)V",
+                CompactStatMapProcessor::emitStatBonusApplyRecomputed);
         return true;
+    }
+
+    private static void replaceCommonStatMethods(final Map<String, MethodNode> methods,
+                                                 final String owner,
+                                                 final String flatMapGetter,
+                                                 final String pctMapGetter,
+                                                 final String multMapGetter,
+                                                 final String flatModGetter,
+                                                 final String pctModGetter,
+                                                 final String multModGetter) {
+        // 必须在改写方法体内保留 PUTFIELD needsRecompute，供后执行的 MutableStatMutationMixin 精确拦截。
+        replaceMethod(methods, "applyMods", "(L" + MUTABLE_STAT + ";)V", mv -> emitApplyMods(mv, owner));
+        replaceMethod(methods, "applyMods", "(L" + STAT_BONUS + ";)V", mv -> emitApplyMods(mv, owner));
+        replaceMethod(methods, "isUnmodified", "()Z",
+                mv -> emitUnaryReturn(mv, "isUnmodified", "(" + OWNER_DESC + ")Z", Opcodes.IRETURN));
+        replaceMethod(methods, flatMapGetter, "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 0));
+        replaceMethod(methods, pctMapGetter, "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 1));
+        replaceMethod(methods, multMapGetter, "()" + HASH_MAP_DESC, mv -> emitGetMapView(mv, 2));
+        replaceMethod(methods, flatModGetter, "(" + STRING_DESC + ")" + STAT_MOD_DESC, mv -> emitGetStatMod(mv, 0));
+        replaceMethod(methods, pctModGetter, "(" + STRING_DESC + ")" + STAT_MOD_DESC, mv -> emitGetStatMod(mv, 1));
+        replaceMethod(methods, multModGetter, "(" + STRING_DESC + ")" + STAT_MOD_DESC, mv -> emitGetStatMod(mv, 2));
+        replaceMethod(methods, "modifyFlat", "(" + STRING_DESC + "F" + STRING_DESC + ")V", mv -> emitModify(mv, owner, 0));
+        replaceMethod(methods, "modifyPercent", "(" + STRING_DESC + "F" + STRING_DESC + ")V", mv -> emitModify(mv, owner, 1));
+        replaceMethod(methods, "modifyMult", "(" + STRING_DESC + "F" + STRING_DESC + ")V", mv -> emitModify(mv, owner, 2));
+        replaceMethod(methods, "modifyFlatAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V", mv -> emitModifyAlways(mv, owner, 0));
+        replaceMethod(methods, "modifyPercentAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V", mv -> emitModifyAlways(mv, owner, 1));
+        replaceMethod(methods, "modifyMultAlways", "(" + STRING_DESC + "F" + STRING_DESC + ")V", mv -> emitModifyAlways(mv, owner, 2));
+        replaceMethod(methods, "unmodify", "()V", mv -> emitUnmodifyAll(mv, owner));
+        replaceMethod(methods, "unmodify", "(" + STRING_DESC + ")V", mv -> emitUnmodifyBySource(mv, owner));
+        replaceMethod(methods, "unmodifyFlat", "(" + STRING_DESC + ")V", mv -> emitUnmodifySlot(mv, owner, 0));
+        replaceMethod(methods, "unmodifyPercent", "(" + STRING_DESC + ")V", mv -> emitUnmodifySlot(mv, owner, 1));
+        replaceMethod(methods, "unmodifyMult", "(" + STRING_DESC + ")V", mv -> emitUnmodifySlot(mv, owner, 2));
+        replaceMethod(methods, "recompute", "()V", mv -> emitUnaryVoid(mv, "recompute", "(" + OWNER_DESC + ")V"));
     }
 
     private static boolean transformMutableStatWithTempMods(final ClassNode cn) {
@@ -245,376 +208,203 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitEnd();
     }
 
-    private static void emitMutableStatCreateCopy(final MethodVisitor mv) {
+    private static void emitReturnThis(final MethodVisitor mv) {
         mv.visitCode();
-        mv.visitTypeInsn(Opcodes.NEW, MUTABLE_STAT);
-        mv.visitInsn(Opcodes.DUP);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, MUTABLE_STAT, "getBaseValue", "()F", false);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, MUTABLE_STAT, "<init>", "(F)V", false);
-        mv.visitVarInsn(Opcodes.ASTORE, 1);
-        final Label done = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, MUTABLE_STAT, "isUnmodified", "()Z", false);
-        mv.visitJumpInsn(Opcodes.IFNE, done);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, MUTABLE_STAT, "applyMods", "(L" + MUTABLE_STAT + ";)V", false);
-        mv.visitLabel(done);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
         mv.visitInsn(Opcodes.ARETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
     }
 
-    private static void emitMutableStatApplyMutableStat(final MethodVisitor mv) {
+    private static void emitUnaryReturn(final MethodVisitor mv, final String opsMethod,
+                                        final String desc, final int returnOpcode) {
         mv.visitCode();
-        emitCopyNullableSlot(mv, "flatMods");
-        emitCopyNullableSlot(mv, "percentMods");
-        emitCopyNullableSlot(mv, "multMods");
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, opsMethod, desc, false);
+        mv.visitInsn(returnOpcode);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitUnaryVoid(final MethodVisitor mv, final String opsMethod, final String desc) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, opsMethod, desc, false);
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
     }
 
-    private static void emitCopyNullableSlot(final MethodVisitor mv, final String fieldName) {
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, COMPACT_MAP, "copyIntoNullable",
-                "(" + COMPACT_MAP_DESC + COMPACT_MAP_DESC + ")" + COMPACT_MAP_DESC, false);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-    }
-
-    private static void emitMutableStatApplyStatBonus(final MethodVisitor mv) {
+    private static void emitApplyMods(final MethodVisitor mv, final String owner) {
         mv.visitCode();
-        emitCopyFromOwnerSlot(mv, "flatMods", 0);
-        emitCopyFromOwnerSlot(mv, "percentMods", 1);
-        emitCopyFromOwnerSlot(mv, "multMods", 2);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "applyMods", "(" + OWNER_DESC + OBJECT_DESC + ")V", false);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
+        mv.visitFieldInsn(Opcodes.PUTFIELD, owner, "needsRecompute", "Z");
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
-    }
-
-    private static void emitCopyFromOwnerSlot(final MethodVisitor mv, final String fieldName, final int slot) {
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitTypeInsn(Opcodes.CHECKCAST, OWNER_IFACE);
-        mv.visitIntInsn(Opcodes.BIPUSH, slot);
-        mv.visitInsn(Opcodes.ICONST_0);
-        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, OWNER_IFACE, "ssoptimizer$getMapSlot",
-                "(IZ)" + COMPACT_MAP_DESC, true);
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, COMPACT_MAP, "copyIntoNullable",
-                "(" + COMPACT_MAP_DESC + COMPACT_MAP_DESC + ")" + COMPACT_MAP_DESC, false);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-    }
-
-    private static void emitIsUnmodified(final MethodVisitor mv, final String owner,
-                                         final String f1, final String f2, final String f3,
-                                         final String fieldDesc) {
-        mv.visitCode();
-        final Label modified = new Label();
-        emitJumpIfNonEmpty(mv, owner, f1, fieldDesc, modified);
-        emitJumpIfNonEmpty(mv, owner, f2, fieldDesc, modified);
-        emitJumpIfNonEmpty(mv, owner, f3, fieldDesc, modified);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitInsn(Opcodes.IRETURN);
-        mv.visitLabel(modified);
-        mv.visitInsn(Opcodes.ICONST_0);
-        mv.visitInsn(Opcodes.IRETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitJumpIfNonEmpty(final MethodVisitor mv, final String owner,
-                                           final String fieldName, final String fieldDesc,
-                                           final Label nonEmptyLabel) {
-        final Label next = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, owner, fieldName, fieldDesc);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitJumpInsn(Opcodes.IFNULL, next);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "isEmpty", "()Z", false);
-        mv.visitJumpInsn(Opcodes.IFEQ, nonEmptyLabel);
-        final Label after = new Label();
-        mv.visitJumpInsn(Opcodes.GOTO, after);
-        mv.visitLabel(next);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitLabel(after);
     }
 
     private static void emitGetMapView(final MethodVisitor mv, final int slot) {
         mv.visitCode();
-        mv.visitTypeInsn(Opcodes.NEW, VIEW_MAP);
-        mv.visitInsn(Opcodes.DUP);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitIntInsn(Opcodes.BIPUSH, slot);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, VIEW_MAP, "<init>", "(" + OWNER_DESC + "I)V", false);
+        mv.visitInsn(Opcodes.ICONST_0 + slot);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "getMapView", "(" + OWNER_DESC + "I)" + HASH_MAP_DESC, false);
         mv.visitInsn(Opcodes.ARETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
     }
 
-    private static void emitGetStatMod(final MethodVisitor mv, final String owner,
-                                       final String fieldName, final String fieldDesc) {
+    private static void emitGetStatMod(final MethodVisitor mv, final int slot) {
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, owner, fieldName, fieldDesc);
-        mv.visitVarInsn(Opcodes.ASTORE, 2);
-        final Label nonNull = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, nonNull);
-        mv.visitInsn(Opcodes.ACONST_NULL);
-        mv.visitInsn(Opcodes.ARETURN);
-        mv.visitLabel(nonNull);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
+        mv.visitInsn(Opcodes.ICONST_0 + slot);
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "get", "(" + OBJECT_DESC + ")" + STAT_MOD_DESC, false);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "getStatMod",
+                "(" + OWNER_DESC + "I" + STRING_DESC + ")" + STAT_MOD_DESC, false);
         mv.visitInsn(Opcodes.ARETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
     }
 
-    private static void emitMutableStatModify(final MethodVisitor mv, final String fieldName,
-                                              final String modTypeName, final float neutral) {
-        // params: 0=this, 1=source, 2=value, 3=desc; locals: 4=map, 5=existing/created
+    private static void emitModify(final MethodVisitor mv, final String owner, final int slot) {
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ASTORE, 4);
-
-        final Label hasMap = new Label();
-        final Label afterLookup = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, hasMap);
-        mv.visitInsn(Opcodes.ACONST_NULL);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-        mv.visitJumpInsn(Opcodes.GOTO, afterLookup);
-
-        mv.visitLabel(hasMap);
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
+        mv.visitInsn(Opcodes.ICONST_0 + slot);
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "get", "(" + OBJECT_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-
-        mv.visitLabel(afterLookup);
-        final Label checkExisting = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, checkExisting);
-        mv.visitVarInsn(Opcodes.FLOAD, 2);
-        mv.visitInsn(neutral == 0.0F ? Opcodes.FCONST_0 : Opcodes.FCONST_1);
-        mv.visitInsn(Opcodes.FCMPL);
-        mv.visitJumpInsn(Opcodes.IFNE, checkExisting);
-        mv.visitInsn(Opcodes.RETURN);
-
-        mv.visitLabel(checkExisting);
-        final Label createNew = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitJumpInsn(Opcodes.IFNULL, createNew);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_MOD, "value", "F");
-        mv.visitVarInsn(Opcodes.FLOAD, 2);
-        mv.visitInsn(Opcodes.FCMPL);
-        mv.visitJumpInsn(Opcodes.IFNE, createNew);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_MOD, "desc", STRING_DESC);
-        mv.visitInsn(Opcodes.RETURN);
-
-        mv.visitLabel(createNew);
-        mv.visitTypeInsn(Opcodes.NEW, STAT_MOD);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitFieldInsn(Opcodes.GETSTATIC, STAT_MOD_TYPE, modTypeName, STAT_MOD_TYPE_DESC);
         mv.visitVarInsn(Opcodes.FLOAD, 2);
         mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, STAT_MOD, "<init>",
-                "(" + STRING_DESC + STAT_MOD_TYPE_DESC + "F" + STRING_DESC + ")V", false);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-
-        final Label mapReady = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, mapReady);
-        mv.visitTypeInsn(Opcodes.NEW, COMPACT_MAP);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, COMPACT_MAP, "<init>", "()V", false);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ASTORE, 4);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.SWAP);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-
-        mv.visitLabel(mapReady);
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "put",
-                "(" + STRING_DESC + STAT_MOD_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "modify",
+                "(" + OWNER_DESC + "I" + STRING_DESC + "F" + STRING_DESC + ")Z", false);
+        emitMarkDirtyIfTrue(mv, owner);
     }
 
-    private static void emitMutableStatModifyAlways(final MethodVisitor mv, final String fieldName,
-                                                    final String modTypeName) {
+    private static void emitModifyAlways(final MethodVisitor mv, final String owner, final int slot) {
         mv.visitCode();
-        mv.visitTypeInsn(Opcodes.NEW, STAT_MOD);
-        mv.visitInsn(Opcodes.DUP);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ICONST_0 + slot);
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitFieldInsn(Opcodes.GETSTATIC, STAT_MOD_TYPE, modTypeName, STAT_MOD_TYPE_DESC);
         mv.visitVarInsn(Opcodes.FLOAD, 2);
         mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, STAT_MOD, "<init>",
-                "(" + STRING_DESC + STAT_MOD_TYPE_DESC + "F" + STRING_DESC + ")V", false);
-        mv.visitVarInsn(Opcodes.ASTORE, 4);
-
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-        final Label mapReady = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, mapReady);
-        mv.visitTypeInsn(Opcodes.NEW, COMPACT_MAP);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, COMPACT_MAP, "<init>", "()V", false);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.SWAP);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-
-        mv.visitLabel(mapReady);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "put",
-                "(" + STRING_DESC + STAT_MOD_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitMutableStatUnmodifyAll(final MethodVisitor mv) {
-        mv.visitCode();
-        final Label proceed = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "needsRecompute", "Z");
-        mv.visitJumpInsn(Opcodes.IFNE, proceed);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, MUTABLE_STAT, "isUnmodified", "()Z", false);
-        mv.visitJumpInsn(Opcodes.IFEQ, proceed);
-        mv.visitInsn(Opcodes.RETURN);
-
-        mv.visitLabel(proceed);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ACONST_NULL);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "flatMods", COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ACONST_NULL);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "percentMods", COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ACONST_NULL);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "multMods", COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitUnmodifyBySourceAll(final MethodVisitor mv, final String owner,
-                                                final String flatField, final String pctField, final String multField,
-                                                final String fieldDesc) {
-        mv.visitCode();
-        emitRemoveAndMarkDirty(mv, owner, flatField, fieldDesc, 0.0F);
-        emitRemoveAndMarkDirty(mv, owner, pctField, fieldDesc, 0.0F);
-        emitRemoveAndMarkDirty(mv, owner, multField, fieldDesc, 1.0F);
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitUnmodifySingle(final MethodVisitor mv, final String owner,
-                                           final String fieldName, final String fieldDesc,
-                                           final float neutral) {
-        mv.visitCode();
-        emitRemoveAndMarkDirty(mv, owner, fieldName, fieldDesc, neutral);
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitRemoveAndMarkDirty(final MethodVisitor mv, final String owner,
-                                               final String fieldName, final String fieldDesc,
-                                               final float neutral) {
-        final Label skip = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, owner, fieldName, fieldDesc);
-        mv.visitVarInsn(Opcodes.ASTORE, 2);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitJumpInsn(Opcodes.IFNULL, skip);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "isEmpty", "()Z", false);
-        mv.visitJumpInsn(Opcodes.IFNE, skip);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "remove", "(" + OBJECT_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitVarInsn(Opcodes.ASTORE, 3);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitJumpInsn(Opcodes.IFNULL, skip);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_MOD, "value", "F");
-        mv.visitInsn(neutral == 0.0F ? Opcodes.FCONST_0 : Opcodes.FCONST_1);
-        mv.visitInsn(Opcodes.FCMPL);
-        mv.visitJumpInsn(Opcodes.IFEQ, skip);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "modifyAlways",
+                "(" + OWNER_DESC + "I" + STRING_DESC + "F" + STRING_DESC + ")V", false);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitInsn(Opcodes.ICONST_1);
         mv.visitFieldInsn(Opcodes.PUTFIELD, owner, "needsRecompute", "Z");
-        mv.visitLabel(skip);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
     }
 
-    private static void emitMutableStatRecompute(final MethodVisitor mv) {
+    private static void emitUnmodifyAll(final MethodVisitor mv, final String owner) {
         mv.visitCode();
-        emitAggregateToField(mv, MUTABLE_STAT, "percentMods", COMPACT_MAP_DESC, "percentMod", "sumValues", 0.0F);
-        emitAggregateToField(mv, MUTABLE_STAT, "flatMods", COMPACT_MAP_DESC, "flatMod", "sumValues", 0.0F);
-        emitAggregateToField(mv, MUTABLE_STAT, "multMods", COMPACT_MAP_DESC, "mult", "multiplyValues", 1.0F);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "unmodifyAll", "(" + OWNER_DESC + ")Z", false);
+        emitMarkDirtyIfTrue(mv, owner);
+    }
 
-        // modified = (base + base * percentMod / 100.0f + flatMod) * mult
+    private static void emitUnmodifyBySource(final MethodVisitor mv, final String owner) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "unmodifyBySource",
+                "(" + OWNER_DESC + STRING_DESC + ")Z", false);
+        emitMarkDirtyIfTrue(mv, owner);
+    }
+
+    private static void emitUnmodifySlot(final MethodVisitor mv, final String owner, final int slot) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ICONST_0 + slot);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "unmodifySlot",
+                "(" + OWNER_DESC + "I" + STRING_DESC + ")Z", false);
+        emitMarkDirtyIfTrue(mv, owner);
+    }
+
+    private static void emitMarkDirtyIfTrue(final MethodVisitor mv, final String owner) {
+        final Label done = new Label();
+        mv.visitJumpInsn(Opcodes.IFEQ, done);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, owner, "needsRecompute", "Z");
+        mv.visitLabel(done);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitMarkDirtyVoid(final MethodVisitor mv, final String owner) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, owner, "needsRecompute", "Z");
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitMutableStatMarkDirty(final MethodVisitor mv) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "notifyExternalMutation", "(" + OBJECT_DESC + ")V", false);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitNeedsRecomputeGetter(final MethodVisitor mv, final String owner) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, owner, "needsRecompute", "Z");
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitMutableStatClearSlots(final MethodVisitor mv) {
+        mv.visitCode();
+        for (final String field : new String[]{"flatMods", "percentMods", "multMods"}) {
+            mv.visitVarInsn(Opcodes.ALOAD, 0);
+            mv.visitInsn(Opcodes.ACONST_NULL);
+            mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, field, COMPACT_MAP_DESC);
+        }
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    private static void emitMutableStatApplyRecomputed(final MethodVisitor mv) {
+        // params: 0=this, 1=flat, 2=percent, 3=mult
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.FLOAD, 1);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "flatMod", "F");
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.FLOAD, 2);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "percentMod", "F");
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.FLOAD, 3);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "mult", "F");
+
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "base", "F");
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "base", "F");
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "percentMod", "F");
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitVarInsn(Opcodes.FLOAD, 2);
         mv.visitInsn(Opcodes.FMUL);
         mv.visitLdcInsn(100.0F);
         mv.visitInsn(Opcodes.FDIV);
         mv.visitInsn(Opcodes.FADD);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "flatMod", "F");
+        mv.visitVarInsn(Opcodes.FLOAD, 1);
         mv.visitInsn(Opcodes.FADD);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "mult", "F");
+        mv.visitVarInsn(Opcodes.FLOAD, 3);
         mv.visitInsn(Opcodes.FMUL);
         mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "modified", "F");
 
@@ -626,114 +416,22 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitEnd();
     }
 
-    private static void emitAggregateToField(final MethodVisitor mv, final String owner,
-                                             final String mapField, final String mapDesc,
-                                             final String floatField, final String aggMethod,
-                                             final float emptyValue) {
-        final Label nonNull = new Label();
-        final Label store = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, owner, mapField, mapDesc);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, nonNull);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitInsn(emptyValue == 0.0F ? Opcodes.FCONST_0 : Opcodes.FCONST_1);
-        mv.visitJumpInsn(Opcodes.GOTO, store);
-        mv.visitLabel(nonNull);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, aggMethod, "()F", false);
-        mv.visitLabel(store);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, owner, floatField, "F");
-    }
-
-    private static void emitMutableStatComputeMultMod(final MethodVisitor mv) {
-        mv.visitCode();
-        final Label nonNull = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, "multMods", COMPACT_MAP_DESC);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, nonNull);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitInsn(Opcodes.FCONST_1);
-        mv.visitInsn(Opcodes.FRETURN);
-        mv.visitLabel(nonNull);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "multiplyValues", "()F", false);
-        mv.visitInsn(Opcodes.FRETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitMutableStatGetMapSlot(final MethodVisitor mv) {
-        // params: 0=this, 1=slot, 2=create
-        mv.visitCode();
-        final Label l0 = new Label();
-        final Label l1 = new Label();
-        final Label l2 = new Label();
-        final Label lDef = new Label();
-        mv.visitVarInsn(Opcodes.ILOAD, 1);
-        mv.visitTableSwitchInsn(0, 2, lDef, l0, l1, l2);
-
-        emitMutableStatSlotCase(mv, l0, "flatMods");
-        emitMutableStatSlotCase(mv, l1, "percentMods");
-        emitMutableStatSlotCase(mv, l2, "multMods");
-
-        mv.visitLabel(lDef);
-        mv.visitTypeInsn(Opcodes.NEW, "java/lang/IllegalArgumentException");
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitLdcInsn("Invalid stat map slot");
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/IllegalArgumentException", "<init>", "(" + STRING_DESC + ")V", false);
-        mv.visitInsn(Opcodes.ATHROW);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitMutableStatSlotCase(final MethodVisitor mv, final Label label, final String fieldName) {
-        mv.visitLabel(label);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ASTORE, 3);
-        final Label ret = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, ret);
-        mv.visitVarInsn(Opcodes.ILOAD, 2);
-        mv.visitJumpInsn(Opcodes.IFEQ, ret);
-        mv.visitTypeInsn(Opcodes.NEW, COMPACT_MAP);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, COMPACT_MAP, "<init>", "()V", false);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ASTORE, 3);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.SWAP);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, fieldName, COMPACT_MAP_DESC);
-        mv.visitLabel(ret);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitInsn(Opcodes.ARETURN);
-    }
-
-    private static void emitStatBonusReadResolve(final MethodVisitor mv) {
+    private static void emitStatBonusApplyRecomputed(final MethodVisitor mv) {
+        // params: 0=this, 1=flat, 2=percent, 3=mult
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitStatBonusCreateCopy(final MethodVisitor mv) {
-        mv.visitCode();
-        mv.visitTypeInsn(Opcodes.NEW, STAT_BONUS);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, STAT_BONUS, "<init>", "()V", false);
-        mv.visitVarInsn(Opcodes.ASTORE, 1);
-        final Label done = new Label();
+        mv.visitVarInsn(Opcodes.FLOAD, 1);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "flatBonus", "F");
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, STAT_BONUS, "isUnmodified", "()Z", false);
-        mv.visitJumpInsn(Opcodes.IFNE, done);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitVarInsn(Opcodes.FLOAD, 2);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "percentMod", "F");
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, STAT_BONUS, "applyMods", "(L" + STAT_BONUS + ";)V", false);
-        mv.visitLabel(done);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitVarInsn(Opcodes.FLOAD, 3);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "mult", "F");
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ICONST_0);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "needsRecompute", "Z");
+        mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
     }
@@ -761,20 +459,14 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitTypeInsn(Opcodes.CHECKCAST, STAT_BONUS);
         mv.visitVarInsn(Opcodes.ASTORE, 2);
 
-        emitCompareFloatField(mv, "flatBonus", notEqual);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, "needsRecompute", "Z");
         mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitJumpInsn(Opcodes.IF_ICMPNE, notEqual);
-        emitCompareFloatField(mv, "percentMod", notEqual);
-        emitCompareFloatField(mv, "mult", notEqual);
-
-        emitCompareMapField(mv, "flatBonuses", notEqual);
-        emitCompareMapField(mv, "multBonuses", notEqual);
-        emitCompareMapField(mv, "percentBonuses", notEqual);
-
-        mv.visitInsn(Opcodes.ICONST_1);
+        emitFieldPair(mv, "flatBonus", "F");
+        emitFieldPair(mv, "needsRecompute", "Z");
+        emitFieldPair(mv, "percentMod", "F");
+        emitFieldPair(mv, "mult", "F");
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "statBonusEquals",
+                "(" + OWNER_DESC + OWNER_DESC + "FFZZFFFF)Z", false);
         mv.visitInsn(Opcodes.IRETURN);
 
         mv.visitLabel(notEqual);
@@ -784,211 +476,15 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitEnd();
     }
 
-    private static void emitCompareFloatField(final MethodVisitor mv, final String fieldName, final Label notEqual) {
+    private static void emitFieldPair(final MethodVisitor mv, final String fieldName, final String desc) {
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, "F");
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Float", "floatToIntBits", "(F)I", false);
+        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, desc);
         mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, "F");
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Float", "floatToIntBits", "(F)I", false);
-        mv.visitJumpInsn(Opcodes.IF_ICMPNE, notEqual);
+        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, desc);
     }
 
-    private static void emitCompareMapField(final MethodVisitor mv, final String fieldName, final Label notEqual) {
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
-        mv.visitMethodInsn(Opcodes.INVOKESTATIC, COMPACT_MAP, "statModsEqual",
-                "(" + COMPACT_MAP_DESC + COMPACT_MAP_DESC + ")Z", false);
-        mv.visitJumpInsn(Opcodes.IFEQ, notEqual);
-    }
-
-    private static void emitStatBonusModify(final MethodVisitor mv, final String fieldName,
-                                            final int slot, final String modTypeName, final float neutral) {
-        // params: 0=this, 1=source, 2=value, 3=desc; locals: 4=map, 5=existing/created
-        mv.visitCode();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ASTORE, 4);
-
-        final Label hasMap = new Label();
-        final Label afterLookup = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, hasMap);
-        mv.visitInsn(Opcodes.ACONST_NULL);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-        mv.visitJumpInsn(Opcodes.GOTO, afterLookup);
-
-        mv.visitLabel(hasMap);
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, SYNC_MAP, "get", "(" + OBJECT_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-
-        mv.visitLabel(afterLookup);
-        final Label checkExisting = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, checkExisting);
-        mv.visitVarInsn(Opcodes.FLOAD, 2);
-        mv.visitInsn(neutral == 0.0F ? Opcodes.FCONST_0 : Opcodes.FCONST_1);
-        mv.visitInsn(Opcodes.FCMPL);
-        mv.visitJumpInsn(Opcodes.IFNE, checkExisting);
-        mv.visitInsn(Opcodes.RETURN);
-
-        mv.visitLabel(checkExisting);
-        final Label createNew = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitJumpInsn(Opcodes.IFNULL, createNew);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_MOD, "value", "F");
-        mv.visitVarInsn(Opcodes.FLOAD, 2);
-        mv.visitInsn(Opcodes.FCMPL);
-        mv.visitJumpInsn(Opcodes.IFNE, createNew);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_MOD, "desc", STRING_DESC);
-        mv.visitInsn(Opcodes.RETURN);
-
-        mv.visitLabel(createNew);
-        mv.visitTypeInsn(Opcodes.NEW, STAT_MOD);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitFieldInsn(Opcodes.GETSTATIC, STAT_MOD_TYPE, modTypeName, STAT_MOD_TYPE_DESC);
-        mv.visitVarInsn(Opcodes.FLOAD, 2);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, STAT_MOD, "<init>",
-                "(" + STRING_DESC + STAT_MOD_TYPE_DESC + "F" + STRING_DESC + ")V", false);
-        mv.visitVarInsn(Opcodes.ASTORE, 5);
-
-        final Label mapReady = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, mapReady);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitIntInsn(Opcodes.BIPUSH, slot);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, STAT_BONUS, "ssoptimizer$createSyncSlot", "(I)" + SYNC_MAP_DESC, false);
-        mv.visitVarInsn(Opcodes.ASTORE, 4);
-
-        mv.visitLabel(mapReady);
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitVarInsn(Opcodes.ALOAD, 5);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, SYNC_MAP, "put",
-                "(" + STRING_DESC + STAT_MOD_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitStatBonusModifyAlways(final MethodVisitor mv, final int slot, final String modTypeName) {
-        mv.visitCode();
-        mv.visitTypeInsn(Opcodes.NEW, STAT_MOD);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitFieldInsn(Opcodes.GETSTATIC, STAT_MOD_TYPE, modTypeName, STAT_MOD_TYPE_DESC);
-        mv.visitVarInsn(Opcodes.FLOAD, 2);
-        mv.visitVarInsn(Opcodes.ALOAD, 3);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, STAT_MOD, "<init>",
-                "(" + STRING_DESC + STAT_MOD_TYPE_DESC + "F" + STRING_DESC + ")V", false);
-        mv.visitVarInsn(Opcodes.ASTORE, 4);
-
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitIntInsn(Opcodes.BIPUSH, slot);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, STAT_BONUS, "ssoptimizer$getMapSlot",
-                "(IZ)" + COMPACT_MAP_DESC, false);
-        mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitVarInsn(Opcodes.ALOAD, 4);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, COMPACT_MAP, "put",
-                "(" + STRING_DESC + STAT_MOD_DESC + ")" + STAT_MOD_DESC, false);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitStatBonusUnmodifyAll(final MethodVisitor mv) {
-        mv.visitCode();
-        final Label proceed = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitJumpInsn(Opcodes.IFNE, proceed);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, STAT_BONUS, "isUnmodified", "()Z", false);
-        mv.visitJumpInsn(Opcodes.IFEQ, proceed);
-        mv.visitInsn(Opcodes.RETURN);
-
-        mv.visitLabel(proceed);
-        emitClearIfNonNull(mv, "flatBonuses");
-        emitClearIfNonNull(mv, "percentBonuses");
-        emitClearIfNonNull(mv, "multBonuses");
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitClearIfNonNull(final MethodVisitor mv, final String fieldName) {
-        final Label skip = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitJumpInsn(Opcodes.IFNULL, skip);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, SYNC_MAP, "clear", "()V", false);
-        final Label after = new Label();
-        mv.visitJumpInsn(Opcodes.GOTO, after);
-        mv.visitLabel(skip);
-        mv.visitInsn(Opcodes.POP);
-        mv.visitLabel(after);
-    }
-
-    private static void emitStatBonusRecompute(final MethodVisitor mv) {
-        mv.visitCode();
-        emitAggregateToField(mv, STAT_BONUS, "percentBonuses", SYNC_MAP_DESC, "percentMod", "sumValues", 0.0F);
-        emitAggregateToField(mv, STAT_BONUS, "flatBonuses", SYNC_MAP_DESC, "flatBonus", "sumValues", 0.0F);
-        emitAggregateToField(mv, STAT_BONUS, "multBonuses", SYNC_MAP_DESC, "mult", "multiplyValues", 1.0F);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_0);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitStatBonusApplyOwner(final MethodVisitor mv) {
-        mv.visitCode();
-        for (int slot = 0; slot < 3; slot++) {
-            mv.visitVarInsn(Opcodes.ALOAD, 0);
-            mv.visitIntInsn(Opcodes.BIPUSH, slot);
-            mv.visitVarInsn(Opcodes.ALOAD, 1);
-            mv.visitTypeInsn(Opcodes.CHECKCAST, OWNER_IFACE);
-            mv.visitIntInsn(Opcodes.BIPUSH, slot);
-            mv.visitInsn(Opcodes.ICONST_0);
-            mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, OWNER_IFACE, "ssoptimizer$getMapSlot",
-                    "(IZ)" + COMPACT_MAP_DESC, true);
-            mv.visitMethodInsn(Opcodes.INVOKESTATIC, SYNC_MAP, "copyIntoSync",
-                    "(" + OWNER_DESC + "I" + COMPACT_MAP_DESC + ")" + SYNC_MAP_DESC, false);
-            mv.visitInsn(Opcodes.POP);
-        }
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitStatBonusGetMapSlot(final MethodVisitor mv) {
-        // params: 0=this, 1=slot, 2=create
+    private static void emitMutableStatGetMapSlot(final MethodVisitor mv,
+                                                  final String f0, final String f1, final String f2) {
         mv.visitCode();
         final Label l0 = new Label();
         final Label l1 = new Label();
@@ -997,22 +493,75 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitVarInsn(Opcodes.ILOAD, 1);
         mv.visitTableSwitchInsn(0, 2, lDef, l0, l1, l2);
 
-        emitStatBonusSlotCase(mv, l0, "flatBonuses", 0);
-        emitStatBonusSlotCase(mv, l1, "percentBonuses", 1);
-        emitStatBonusSlotCase(mv, l2, "multBonuses", 2);
+        emitDirectSlotCase(mv, l0, MUTABLE_STAT, f0, COMPACT_MAP, COMPACT_MAP_DESC, 2, 3);
+        emitDirectSlotCase(mv, l1, MUTABLE_STAT, f1, COMPACT_MAP, COMPACT_MAP_DESC, 2, 3);
+        emitDirectSlotCase(mv, l2, MUTABLE_STAT, f2, COMPACT_MAP, COMPACT_MAP_DESC, 2, 3);
 
-        mv.visitLabel(lDef);
-        mv.visitTypeInsn(Opcodes.NEW, "java/lang/IllegalArgumentException");
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitLdcInsn("Invalid stat bonus slot");
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/IllegalArgumentException", "<init>", "(" + STRING_DESC + ")V", false);
-        mv.visitInsn(Opcodes.ATHROW);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+        emitThrowInvalidSlot(mv, lDef, "Invalid stat map slot");
     }
 
-    private static void emitStatBonusSlotCase(final MethodVisitor mv, final Label label,
-                                              final String fieldName, final int slot) {
+    private static void emitStatBonusGetMapSlot(final MethodVisitor mv) {
+        mv.visitCode();
+        final Label l0 = new Label();
+        final Label l1 = new Label();
+        final Label l2 = new Label();
+        final Label lDef = new Label();
+        mv.visitVarInsn(Opcodes.ILOAD, 1);
+        mv.visitTableSwitchInsn(0, 2, lDef, l0, l1, l2);
+
+        emitSyncSlotLookupCase(mv, l0, "flatBonuses", 0);
+        emitSyncSlotLookupCase(mv, l1, "percentBonuses", 1);
+        emitSyncSlotLookupCase(mv, l2, "multBonuses", 2);
+
+        emitThrowInvalidSlot(mv, lDef, "Invalid stat bonus slot");
+    }
+
+    private static void emitStatBonusCreateSyncSlot(final MethodVisitor mv) {
+        mv.visitCode();
+        final Label l0 = new Label();
+        final Label l1 = new Label();
+        final Label l2 = new Label();
+        final Label lDef = new Label();
+        mv.visitVarInsn(Opcodes.ILOAD, 1);
+        mv.visitTableSwitchInsn(0, 2, lDef, l0, l1, l2);
+
+        emitDirectSlotCase(mv, l0, STAT_BONUS, "flatBonuses", SYNC_MAP, SYNC_MAP_DESC, -1, 2);
+        emitDirectSlotCase(mv, l1, STAT_BONUS, "percentBonuses", SYNC_MAP, SYNC_MAP_DESC, -1, 2);
+        emitDirectSlotCase(mv, l2, STAT_BONUS, "multBonuses", SYNC_MAP, SYNC_MAP_DESC, -1, 2);
+
+        emitThrowInvalidSlot(mv, lDef, "Invalid stat bonus slot");
+    }
+
+    private static void emitDirectSlotCase(final MethodVisitor mv, final Label label,
+                                           final String owner, final String fieldName,
+                                           final String mapType, final String mapDesc,
+                                           final int createParamVar, final int localVar) {
+        mv.visitLabel(label);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, owner, fieldName, mapDesc);
+        mv.visitVarInsn(Opcodes.ASTORE, localVar);
+        final Label ret = new Label();
+        mv.visitVarInsn(Opcodes.ALOAD, localVar);
+        mv.visitJumpInsn(Opcodes.IFNONNULL, ret);
+        if (createParamVar >= 0) {
+            mv.visitVarInsn(Opcodes.ILOAD, createParamVar);
+            mv.visitJumpInsn(Opcodes.IFEQ, ret);
+        }
+        mv.visitTypeInsn(Opcodes.NEW, mapType);
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, mapType, "<init>", "()V", false);
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitVarInsn(Opcodes.ASTORE, localVar);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.SWAP);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, owner, fieldName, mapDesc);
+        mv.visitLabel(ret);
+        mv.visitVarInsn(Opcodes.ALOAD, localVar);
+        mv.visitInsn(Opcodes.ARETURN);
+    }
+
+    private static void emitSyncSlotLookupCase(final MethodVisitor mv, final Label label,
+                                               final String fieldName, final int slot) {
         mv.visitLabel(label);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
@@ -1023,7 +572,7 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitVarInsn(Opcodes.ILOAD, 2);
         mv.visitJumpInsn(Opcodes.IFEQ, ret);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitIntInsn(Opcodes.BIPUSH, slot);
+        mv.visitInsn(Opcodes.ICONST_0 + slot);
         mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, STAT_BONUS, "ssoptimizer$createSyncSlot", "(I)" + SYNC_MAP_DESC, false);
         mv.visitInsn(Opcodes.ARETURN);
         mv.visitLabel(ret);
@@ -1031,76 +580,13 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitInsn(Opcodes.ARETURN);
     }
 
-    private static void emitStatBonusCreateSyncSlot(final MethodVisitor mv) {
-        // synchronized private SyncCompactStatModMap ssoptimizer$createSyncSlot(int slot)
-        mv.visitCode();
-        final Label l0 = new Label();
-        final Label l1 = new Label();
-        final Label l2 = new Label();
-        final Label lDef = new Label();
-        mv.visitVarInsn(Opcodes.ILOAD, 1);
-        mv.visitTableSwitchInsn(0, 2, lDef, l0, l1, l2);
-
-        emitCreateSyncCase(mv, l0, "flatBonuses");
-        emitCreateSyncCase(mv, l1, "percentBonuses");
-        emitCreateSyncCase(mv, l2, "multBonuses");
-
-        mv.visitLabel(lDef);
+    private static void emitThrowInvalidSlot(final MethodVisitor mv, final Label label, final String message) {
+        mv.visitLabel(label);
         mv.visitTypeInsn(Opcodes.NEW, "java/lang/IllegalArgumentException");
         mv.visitInsn(Opcodes.DUP);
-        mv.visitLdcInsn("Invalid stat bonus slot");
+        mv.visitLdcInsn(message);
         mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/IllegalArgumentException", "<init>", "(" + STRING_DESC + ")V", false);
         mv.visitInsn(Opcodes.ATHROW);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitCreateSyncCase(final MethodVisitor mv, final Label label, final String fieldName) {
-        mv.visitLabel(label);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ASTORE, 2);
-        final Label ret = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, ret);
-        mv.visitTypeInsn(Opcodes.NEW, SYNC_MAP);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, SYNC_MAP, "<init>", "()V", false);
-        mv.visitInsn(Opcodes.DUP);
-        mv.visitVarInsn(Opcodes.ASTORE, 2);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.SWAP);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, STAT_BONUS, fieldName, SYNC_MAP_DESC);
-        mv.visitLabel(ret);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitInsn(Opcodes.ARETURN);
-    }
-
-    private static void emitMutableStatMarkDirty(final MethodVisitor mv) {
-        mv.visitCode();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, "needsRecompute", "Z");
-        final Label done = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitTypeInsn(Opcodes.INSTANCEOF, MUTATION_BRIDGE_IFACE);
-        mv.visitJumpInsn(Opcodes.IFEQ, done);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitTypeInsn(Opcodes.CHECKCAST, MUTATION_BRIDGE_IFACE);
-        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, MUTATION_BRIDGE_IFACE,
-                "ssoptimizer$markMutatedFromExternal", "()V", true);
-        mv.visitLabel(done);
-        mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    private static void emitMarkDirty(final MethodVisitor mv, final String owner) {
-        mv.visitCode();
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitInsn(Opcodes.ICONST_1);
-        mv.visitFieldInsn(Opcodes.PUTFIELD, owner, "needsRecompute", "Z");
-        mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
     }
@@ -1119,16 +605,9 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitFieldInsn(Opcodes.GETFIELD, MUTABLE_STAT_WITH_TEMP_MODS, "tempMods", LINKED_HASH_MAP_DESC);
-        mv.visitVarInsn(Opcodes.ASTORE, 2);
-        final Label nonNull = new Label();
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
-        mv.visitJumpInsn(Opcodes.IFNONNULL, nonNull);
-        mv.visitInsn(Opcodes.ICONST_0);
-        mv.visitInsn(Opcodes.IRETURN);
-        mv.visitLabel(nonNull);
-        mv.visitVarInsn(Opcodes.ALOAD, 2);
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, LINKED_HASH_MAP, "containsKey", "(" + OBJECT_DESC + ")Z", false);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "tempModsHasMod",
+                "(" + LINKED_HASH_MAP_DESC + STRING_DESC + ")Z", false);
         mv.visitInsn(Opcodes.IRETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
@@ -1161,6 +640,12 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
+    }
+
+    private static void ensureOwnerInterface(final ClassNode cn) {
+        if (!cn.interfaces.contains(OWNER_IFACE)) {
+            cn.interfaces.add(OWNER_IFACE);
+        }
     }
 
     private static Map<String, FieldNode> indexFields(final ClassNode cn) {

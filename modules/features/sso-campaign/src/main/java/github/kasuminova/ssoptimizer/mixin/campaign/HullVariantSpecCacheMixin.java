@@ -2,9 +2,12 @@ package github.kasuminova.ssoptimizer.mixin.campaign;
 
 import com.fs.starfarer.loading.SpecStore;
 import com.fs.starfarer.loading.specs.BaseWeaponSpec;
+import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.starfarer.loading.specs.WeaponSlot;
+import github.kasuminova.ssoptimizer.common.campaign.CampaignHookClassifier;
+import github.kasuminova.ssoptimizer.common.campaign.HullVariantCampaignModsBridge;
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantWeaponRenderBridge;
 import github.kasuminova.ssoptimizer.common.campaign.ResolvedCampaignWeaponSlot;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -17,15 +20,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
 @Mixin(targets = GameClassNames.HULL_VARIANT_SPEC_DOTTED, remap = false)
-public abstract class HullVariantSpecWeaponRenderCacheMixin implements HullVariantWeaponRenderBridge {
+public abstract class HullVariantSpecCacheMixin
+        implements HullVariantCampaignModsBridge, HullVariantWeaponRenderBridge {
+    @Shadow
+    private LinkedHashSet<String> hullMods;
     @Shadow
     private transient ShipHullSpec hullSpec;
     @Shadow
     private Map<String, String> weapons;
+
+    @Unique
+    private transient List<HullModSpec> ssoptimizer$campaignAdvanceMods;
+    @Unique
+    private transient int ssoptimizer$cachedHullModSize = -1;
+    @Unique
+    private transient boolean ssoptimizer$campaignAdvanceDirty = true;
+    @Unique
+    private transient int ssoptimizer$cachedDModCount = -1;
+    @Unique
+    private transient int ssoptimizer$cachedDModHullModSize = -1;
 
     @Unique
     private transient ResolvedCampaignWeaponSlot[] ssoptimizer$allWeaponRenderSlots;
@@ -37,6 +56,74 @@ public abstract class HullVariantSpecWeaponRenderCacheMixin implements HullVaria
     private transient ShipHullSpec ssoptimizer$cachedWeaponHullSpec;
     @Unique
     private transient int ssoptimizer$cachedWeaponCount = -1;
+
+    @Override
+    public List<HullModSpec> ssoptimizer$getCampaignAdvanceMods() {
+        final LinkedHashSet<String> mods = this.hullMods;
+        if (mods == null || mods.isEmpty()) {
+            this.ssoptimizer$campaignAdvanceMods = Collections.emptyList();
+            this.ssoptimizer$cachedHullModSize = 0;
+            this.ssoptimizer$campaignAdvanceDirty = false;
+            return Collections.emptyList();
+        }
+        final int currentSize = mods.size();
+        if (!this.ssoptimizer$campaignAdvanceDirty
+                && this.ssoptimizer$campaignAdvanceMods != null
+                && this.ssoptimizer$cachedHullModSize == currentSize) {
+            return this.ssoptimizer$campaignAdvanceMods;
+        }
+
+        List<HullModSpec> active = null;
+        for (final String modId : mods) {
+            final HullModSpec spec = SpecStore.getSpec(HullModSpec.class, modId);
+            if (spec != null && CampaignHookClassifier.hasShipCampaignAdvance(spec.getEffect())) {
+                if (active == null) {
+                    active = new ArrayList<>(2);
+                }
+                active.add(spec);
+            }
+        }
+        final List<HullModSpec> result = active == null ? Collections.emptyList() : active;
+        this.ssoptimizer$campaignAdvanceMods = result;
+        this.ssoptimizer$cachedHullModSize = currentSize;
+        this.ssoptimizer$campaignAdvanceDirty = false;
+        return result;
+    }
+
+    @Override
+    public int ssoptimizer$getDModCount() {
+        final LinkedHashSet<String> mods = this.hullMods;
+        if (mods == null || mods.isEmpty()) {
+            this.ssoptimizer$cachedDModCount = 0;
+            this.ssoptimizer$cachedDModHullModSize = 0;
+            return 0;
+        }
+        final int currentSize = mods.size();
+        if (this.ssoptimizer$cachedDModCount >= 0
+                && this.ssoptimizer$cachedDModHullModSize == currentSize) {
+            return this.ssoptimizer$cachedDModCount;
+        }
+
+        int count = 0;
+        for (final String modId : mods) {
+            final HullModSpec spec = SpecStore.getSpec(HullModSpec.class, modId);
+            if (spec != null && spec.hasTag("dmod")) {
+                count++;
+            }
+        }
+        this.ssoptimizer$cachedDModCount = count;
+        this.ssoptimizer$cachedDModHullModSize = currentSize;
+        return count;
+    }
+
+    @Override
+    public void ssoptimizer$invalidateCampaignAdvanceMods() {
+        this.ssoptimizer$campaignAdvanceMods = null;
+        this.ssoptimizer$cachedHullModSize = -1;
+        this.ssoptimizer$campaignAdvanceDirty = true;
+        this.ssoptimizer$cachedDModCount = -1;
+        this.ssoptimizer$cachedDModHullModSize = -1;
+    }
 
     @Override
     public ResolvedCampaignWeaponSlot[] ssoptimizer$getResolvedCampaignWeaponSlots(final boolean renderAll,
@@ -117,26 +204,47 @@ public abstract class HullVariantSpecWeaponRenderCacheMixin implements HullVaria
     }
 
     @Inject(method = {
+            "addMod(Ljava/lang/String;)V",
+            "removeMod(Ljava/lang/String;)V",
+            "clearHullMods()V",
+            "addPermaMod(Ljava/lang/String;)V",
+            "addPermaMod(Ljava/lang/String;Z)V",
+            "removePermaMod(Ljava/lang/String;)V",
+            "clearPermaMods()V"
+    }, at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onHullModsMutated(final CallbackInfo ci) {
+        ssoptimizer$invalidateCampaignAdvanceMods();
+    }
+
+    @Inject(method = {
             "addWeapon(Ljava/lang/String;Lcom/fs/starfarer/loading/specs/BaseWeaponSpec;Z)V",
             "clearSlot(Ljava/lang/String;)V",
-            "clear(Z)V",
-            "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V"
+            "clear(Z)V"
     }, at = @At("RETURN"), remap = false)
     private void ssoptimizer$onWeaponsMutated(final CallbackInfo ci) {
         ssoptimizer$invalidateWeaponRenderCache();
     }
 
-    @Inject(method = "readResolve()Ljava/lang/Object;", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$onReadResolve(final CallbackInfoReturnable<Object> cir) {
+    @Inject(method = "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onHullSpecChanged(final CallbackInfo ci) {
+        ssoptimizer$invalidateCampaignAdvanceMods();
         ssoptimizer$invalidateWeaponRenderCache();
     }
 
-    @Inject(method = "clone()Lcom/fs/starfarer/loading/specs/HullVariantSpec;",
-            at = @At("RETURN"), remap = false)
+    @Inject(method = "readResolve()Ljava/lang/Object;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$onReadResolve(final CallbackInfoReturnable<Object> cir) {
+        ssoptimizer$invalidateCampaignAdvanceMods();
+        ssoptimizer$invalidateWeaponRenderCache();
+    }
+
+    @Inject(method = "clone()Lcom/fs/starfarer/loading/specs/HullVariantSpec;", at = @At("RETURN"), remap = false)
     private void ssoptimizer$onClone(final CallbackInfoReturnable<HullVariantSpec> cir) {
         final HullVariantSpec cloned = cir.getReturnValue();
-        if (cloned instanceof HullVariantWeaponRenderBridge bridge) {
-            bridge.ssoptimizer$invalidateWeaponRenderCache();
+        if (cloned instanceof HullVariantCampaignModsBridge modsBridge) {
+            modsBridge.ssoptimizer$invalidateCampaignAdvanceMods();
+        }
+        if (cloned instanceof HullVariantWeaponRenderBridge weaponBridge) {
+            weaponBridge.ssoptimizer$invalidateWeaponRenderCache();
         }
     }
 }

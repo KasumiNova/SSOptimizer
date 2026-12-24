@@ -116,22 +116,15 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                 if (spec.path == null) {
                     return null;
                 }
-                if (ResourceIndex.isEnabled()) {
-                    try {
-                        return ResourceIndex.openDirectory(spec.path, path);
-                    } catch (final FileNotFoundException e) {
-                        throw e;
-                    } catch (final IOException e) {
-                        final FileNotFoundException fnfe = new FileNotFoundException(e.getMessage());
-                        fnfe.initCause(e);
-                        throw fnfe;
-                    }
+                try {
+                    return ResourceIndex.openDirectory(spec.path, path);
+                } catch (final FileNotFoundException e) {
+                    throw e;
+                } catch (final IOException e) {
+                    final FileNotFoundException fnfe = new FileNotFoundException(e.getMessage());
+                    fnfe.initCause(e);
+                    throw fnfe;
                 }
-                final File file = new File(spec.path + "/" + path);
-                if (file.exists()) {
-                    return new BufferedInputStream(new FileInputStream(file));
-                }
-                return null;
             }
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
@@ -167,16 +160,8 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
 
     public static long findLastModifiedSpec(final String path, final ResourceLoader.ResourceSpec spec) {
         switch (spec.type) {
-            case DIRECTORY: {
-                if (spec.path == null) {
-                    return 0L;
-                }
-                if (ResourceIndex.isEnabled()) {
-                    return ResourceIndex.lastModifiedDirectory(spec.path, path);
-                }
-                final File file = new File(spec.path + "/" + path);
-                return file.exists() ? file.lastModified() : 0L;
-            }
+            case DIRECTORY:
+                return spec.path == null ? 0L : ResourceIndex.lastModifiedDirectory(spec.path, path);
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
                 if (indexedCwd != null) {
@@ -192,15 +177,8 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
 
     public static boolean existsSpec(final String path, final ResourceLoader.ResourceSpec spec) {
         switch (spec.type) {
-            case DIRECTORY: {
-                if (spec.path == null) {
-                    return false;
-                }
-                if (ResourceIndex.isEnabled()) {
-                    return ResourceIndex.existsDirectory(spec.path, path);
-                }
-                return new File(spec.path + "/" + path).exists();
-            }
+            case DIRECTORY:
+                return spec.path != null && ResourceIndex.existsDirectory(spec.path, path);
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
                 if (indexedCwd != null) {
@@ -223,16 +201,8 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
 
     public static File findFileSpec(final String path, final ResourceLoader.ResourceSpec spec) {
         switch (spec.type) {
-            case DIRECTORY: {
-                if (spec.path == null) {
-                    return null;
-                }
-                if (ResourceIndex.isEnabled()) {
-                    return ResourceIndex.fileDirectory(spec.path, path);
-                }
-                final File file = new File(spec.path + "/" + path);
-                return file.exists() ? file : null;
-            }
+            case DIRECTORY:
+                return spec.path == null ? null : ResourceIndex.fileDirectory(spec.path, path);
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
                 if (indexedCwd != null) {
@@ -249,7 +219,7 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     private static String indexableCwdForRelative(final String path) {
-        if (!ResourceIndex.isEnabled() || !ResourceIndex.isCwdPathIndexable(path)) {
+        if (!ResourceIndex.isCwdPathIndexable(path)) {
             return null;
         }
         final String cwd = System.getProperty("user.dir");

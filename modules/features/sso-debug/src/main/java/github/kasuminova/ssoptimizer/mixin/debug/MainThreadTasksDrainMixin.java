@@ -7,8 +7,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** SoundManager.advance 覆盖空转分支，InputState.getEvents 覆盖正常渲染分支，两者均不受 RenderThreadRedirect 的 LWJGL 调用改写影响。 */
-@Mixin(targets = GameClassNames.BASE_GAME_STATE_DOTTED)
+/** SoundManager.advance 覆盖空转分支，InputState.getEvents 覆盖正常渲染分支，两者均不受 LWJGL 调用改写影响。 */
+@Mixin(targets = {GameClassNames.BASE_GAME_STATE_DOTTED, GameClassNames.COMBAT_STATE_DOTTED})
 public abstract class MainThreadTasksDrainMixin {
     @Inject(method = "traverse", remap = false,
             at = @At(value = "INVOKE",

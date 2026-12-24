@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
 
 import java.io.FileInputStream;
@@ -330,11 +331,6 @@ public final class CaseInsensitiveResourceFallback {
         if (resourcePath == null || resourcePath.isBlank()) {
             return "";
         }
-
-        String normalized = resourcePath.replace('\\', '/');
-        while (normalized.startsWith("/")) {
-            normalized = normalized.substring(1);
-        }
-        return normalized;
+        return ResourcePaths.normalize(resourcePath);
     }
 }

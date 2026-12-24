@@ -42,7 +42,6 @@ import net.minecraft.launchwrapper.IClassTransformer;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.log4j.Logger;
 
-import java.io.InputStream;
 import java.lang.invoke.MethodHandle;
 import java.net.URL;
 import java.util.List;
@@ -149,11 +148,6 @@ public final class SharedBootstrap {
             @Override
             public boolean isOverriddenPath(final String normalizedPath) {
                 return OriginalGameFontOverrides.isOverriddenPath(normalizedPath);
-            }
-
-            @Override
-            public InputStream openStream(final String resourcePath) {
-                return OriginalGameFontOverrides.openStream(resourcePath);
             }
         });
     }

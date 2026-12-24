@@ -36,9 +36,7 @@ public final class CombatNaNGuard {
     static volatile long SUMMARY_INTERVAL_MS = 60_000L;
 
     private static final Logger LOGGER = Logger.getLogger(CombatNaNGuard.class);
-
     private static final Map<String, SiteStats> SITES = new ConcurrentHashMap<>();
-
     private static long lastSummaryMillis = System.currentTimeMillis();
 
     private CombatNaNGuard() {
@@ -65,7 +63,7 @@ public final class CombatNaNGuard {
 
     /** 必须在原版运动积分前调用，避免 Inf 速度经限速计算转化为 NaN。 */
     public static void checkAllMotion(final ObjectRepository repo) {
-        for (Object obj : repo.getList(CollisionEntity.class)) {
+        for (final Object obj : repo.getList(CollisionEntity.class)) {
             checkMotion((CollisionEntity) obj);
         }
     }
@@ -84,9 +82,7 @@ public final class CombatNaNGuard {
                 + " velocity=" + velocity + " angularVelocity=" + entity.getAngularVelocity()
                 + " facing=" + entity.getFacing() + " location=" + location
                 + (locationBad ? "（位置无安全恢复值，仅记录）" : "");
-        report(hit(SITE_MOTION, entity, sample),
-                "[SSOptimizer] NaN/Inf 运动状态已自愈: " + sample,
-                "[SSOptimizer] 运动守卫签名后续命中已抑制，仅保留周期汇总");
+        reportHit(SITE_MOTION, entity, sample, "NaN/Inf 运动状态已自愈", "运动守卫");
         if (velocityBad) {
             velocity.set(0.0F, 0.0F);
         }
@@ -102,34 +98,28 @@ public final class CombatNaNGuard {
                                               final Object source, final Object ship) {
         final float dealt = damage.computeDamageDealt(damageMult);
         final float fluxDealt = damage.computeFluxDealt(damageMult);
-        if (!anyBad(dealt, fluxDealt)) {
+        if (!isBad(dealt) && !isBad(fluxDealt)) {
             return false;
         }
-        final Object key = source != null ? source : ship;
         final String sample = "dealt=" + dealt + " fluxDealt=" + fluxDealt
                 + " damageType=" + damage.getType() + " source=" + describe(source)
                 + " target=" + describe(ship);
-        report(hit(SITE_DAMAGE, key, sample),
-                "[SSOptimizer] NaN/Inf 伤害事件已丢弃: " + sample,
-                "[SSOptimizer] 伤害入口守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
+        return rejectWithLog(SITE_DAMAGE, source != null ? source : ship, sample,
+                "NaN/Inf 伤害事件已丢弃", "伤害入口守卫");
     }
 
     /** 在护盾结算首次副作用前调用，返回 true 时取消整个伤害事件。 */
     public static boolean shouldDiscardShieldDamage(final float fluxEquivalent, final float emp,
                                                     final Damage damage, final float damageMult,
                                                     final Object source, final Object ship) {
-        if (!anyBad(fluxEquivalent, emp)) {
+        if (!isBad(fluxEquivalent) && !isBad(emp)) {
             return false;
         }
-        final Object key = source != null ? source : ship;
         final String sample = "shieldFlux=" + fluxEquivalent + " emp=" + emp
                 + " damageType=" + damage.getType() + " damageMult=" + damageMult
                 + " source=" + describe(source) + " target=" + describe(ship);
-        report(hit(SITE_DAMAGE_INNER, key, sample),
-                "[SSOptimizer] NaN/Inf 护盾伤害事件已整单丢弃: " + sample,
-                "[SSOptimizer] 护盾伤害守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
+        return rejectWithLog(SITE_DAMAGE_INNER, source != null ? source : ship, sample,
+                "NaN/Inf 护盾伤害事件已整单丢弃", "护盾伤害守卫");
     }
 
     /** 在装甲与结构结算首次副作用前调用，返回 true 时取消整个伤害事件。 */
@@ -137,50 +127,56 @@ public final class CombatNaNGuard {
                                                    final float emp,
                                                    final Damage damage, final float damageMult,
                                                    final Object source, final Object ship) {
-        if (!anyBad(dealt, armorDealt, emp)) {
+        if (!isBad(dealt) && !isBad(armorDealt) && !isBad(emp)) {
             return false;
         }
-        final Object key = source != null ? source : ship;
         final String sample = "dealt=" + dealt + " armorDealt=" + armorDealt + " emp=" + emp
                 + " damageType=" + damage.getType() + " damageMult=" + damageMult
                 + " source=" + describe(source) + " target=" + describe(ship);
-        report(hit(SITE_DAMAGE_INNER, key, sample),
-                "[SSOptimizer] NaN/Inf 装甲/结构伤害事件已整单丢弃: " + sample,
-                "[SSOptimizer] 装甲伤害守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
+        return rejectWithLog(SITE_DAMAGE_INNER, source != null ? source : ship, sample,
+                "NaN/Inf 装甲/结构伤害事件已整单丢弃", "装甲伤害守卫");
     }
 
     public static boolean shouldRejectHitpoints(final float value, final Object entity) {
         if (!isBad(value)) {
             return false;
         }
-        final String sample = describe(entity) + " value=" + value;
-        report(hit(SITE_HITPOINTS, entity, sample),
-                "[SSOptimizer] NaN/Inf 结构值写入已拒绝: " + sample,
-                "[SSOptimizer] 结构守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
+        return rejectWithLog(SITE_HITPOINTS, entity, describe(entity) + " value=" + value,
+                "NaN/Inf 结构值写入已拒绝", "结构守卫");
     }
 
     public static boolean shouldRejectFacing(final float value, final Object entity) {
         if (!isBad(value)) {
             return false;
         }
-        final String sample = describe(entity) + " facing=" + value;
-        report(hit(SITE_FACING, entity, sample),
-                "[SSOptimizer] NaN/Inf 朝向写入已拒绝: " + sample,
-                "[SSOptimizer] 朝向守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
+        return rejectWithLog(SITE_FACING, entity, describe(entity) + " facing=" + value,
+                "NaN/Inf 朝向写入已拒绝", "朝向守卫");
     }
 
     public static boolean shouldRejectAngularVelocity(final float value, final Object entity) {
         if (!isBad(value)) {
             return false;
         }
-        final String sample = describe(entity) + " angularVelocity=" + value;
-        report(hit(SITE_ANGULAR_VELOCITY, entity, sample),
-                "[SSOptimizer] NaN/Inf 角速度写入已拒绝: " + sample,
-                "[SSOptimizer] 角速度守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
+        return rejectWithLog(SITE_ANGULAR_VELOCITY, entity, describe(entity) + " angularVelocity=" + value,
+                "NaN/Inf 角速度写入已拒绝", "角速度守卫");
+    }
+
+    public static boolean shouldRejectFlux(final float amount, final Object tracker, final Object owner) {
+        if (!isBad(amount)) {
+            return false;
+        }
+        return rejectWithLog(SITE_FLUX, tracker, "amount=" + amount + " owner=" + describe(owner),
+                "NaN/Inf 辐能写入已拒绝", "辐能守卫");
+    }
+
+    /** 在冲量写入双方运动状态前调用，返回 true 时按零冲量处理。 */
+    public static boolean shouldClampImpulse(final float impulse, final CollisionEntity a,
+                                             final CollisionEntity b) {
+        if (!isBad(impulse)) {
+            return false;
+        }
+        return rejectWithLog(SITE_COLLISION, a, "impulse=" + impulse + " a=" + describe(a) + " b=" + describe(b),
+                "NaN/Inf 碰撞冲量已钳为无冲量", "碰撞冲量钳制");
     }
 
     public static float normalizeFacing(final float value) {
@@ -200,10 +196,8 @@ public final class CombatNaNGuard {
     public static float normalizeFacing(final float value, final Object entity) {
         final float normalized = normalizeFacing(value);
         if (!isBad(value) && Math.abs(value) >= EXTREME_FACING_THRESHOLD) {
-            final String sample = describe(entity) + " facing=" + value + " -> " + normalized;
-            report(hit(SITE_FACING, entity, sample),
-                    "[SSOptimizer] 异常大朝向已 O(1) 归一化: " + sample,
-                    "[SSOptimizer] 朝向守卫签名后续命中已抑制，仅保留周期汇总");
+            reportHit(SITE_FACING, entity, describe(entity) + " facing=" + value + " -> " + normalized,
+                    "异常大朝向已 O(1) 归一化", "朝向守卫");
         }
         return normalized;
     }
@@ -214,31 +208,18 @@ public final class CombatNaNGuard {
             return;
         }
         if (isBad(facing)) {
-            final String sample = describe(ship) + " facing=" + facing + " -> 0.0";
-            report(hit(SITE_FACING, ship, sample),
-                    "[SSOptimizer] AI 角度循环前发现 NaN/Inf 朝向并已归零: " + sample,
-                    "[SSOptimizer] 朝向守卫签名后续命中已抑制，仅保留周期汇总");
+            reportHit(SITE_FACING, ship, describe(ship) + " facing=" + facing + " -> 0.0",
+                    "AI 角度循环前发现 NaN/Inf 朝向并已归零", "朝向守卫");
             ship.setFacing(0.0F);
             return;
         }
         ship.setFacing(normalizeFacing(facing, ship));
     }
 
-    public static boolean shouldRejectFlux(final float amount, final Object tracker, final Object owner) {
-        if (!isBad(amount)) {
-            return false;
-        }
-        final String sample = "amount=" + amount + " owner=" + describe(owner);
-        report(hit(SITE_FLUX, tracker, sample),
-                "[SSOptimizer] NaN/Inf 辐能写入已拒绝: " + sample,
-                "[SSOptimizer] 辐能守卫签名后续命中已抑制，仅保留周期汇总");
-        return true;
-    }
-
     public static void traceCollisionImpulse(final CollisionEntity a, final CollisionEntity b,
                                              final Vector2f point) {
-        final boolean pointBad = isBad(point.x) || isBad(point.y);
-        if (!pointBad && !isBad(a.getVelocity().x) && !isBad(a.getVelocity().y)
+        if (!isBad(point.x) && !isBad(point.y)
+                && !isBad(a.getVelocity().x) && !isBad(a.getVelocity().y)
                 && !isBad(b.getVelocity().x) && !isBad(b.getVelocity().y)) {
             return;
         }
@@ -250,17 +231,17 @@ public final class CombatNaNGuard {
                 "[SSOptimizer] 碰撞追踪签名后续命中已抑制，仅保留周期汇总");
     }
 
-    /** 在冲量写入双方运动状态前调用，返回 true 时按零冲量处理。 */
-    public static boolean shouldClampImpulse(final float impulse, final CollisionEntity a,
-                                             final CollisionEntity b) {
-        if (!isBad(impulse)) {
-            return false;
-        }
-        final String sample = "impulse=" + impulse + " a=" + describe(a) + " b=" + describe(b);
-        report(hit(SITE_COLLISION, a, sample),
-                "[SSOptimizer] NaN/Inf 碰撞冲量已钳为无冲量: " + sample,
-                "[SSOptimizer] 碰撞冲量钳制签名后续命中已抑制，仅保留周期汇总");
+    private static boolean rejectWithLog(final int siteBit, final Object key, final String sample,
+                                         final String action, final String guardName) {
+        reportHit(siteBit, key, sample, action, guardName);
         return true;
+    }
+
+    private static void reportHit(final int siteBit, final Object key, final String sample,
+                                  final String action, final String guardName) {
+        report(hit(siteBit, key, sample),
+                "[SSOptimizer] " + action + ": " + sample,
+                "[SSOptimizer] " + guardName + "签名后续命中已抑制，仅保留周期汇总");
     }
 
     static ReportLevel hit(final int siteBit, final Object key, final String sample) {
@@ -276,7 +257,6 @@ public final class CombatNaNGuard {
             stats.lastMillis = now;
             emitSummaryLocked(now);
             if (!stats.entities.add(key)) {
-                // 同一实体的重复命中：样本已取证过，只计数
                 stats.suppressed++;
                 return ReportLevel.SUPPRESS;
             }
@@ -319,15 +299,10 @@ public final class CombatNaNGuard {
 
     private static void report(final ReportLevel level, final String fullMessage, final String noticeMessage) {
         switch (level) {
-            case FULL:
-                LOGGER.error(fullMessage, new Throwable("[SSOptimizer] NaN 哨兵栈（非异常，仅用于调用链追溯）"));
-                break;
-            case NOTICE:
-                LOGGER.warn(noticeMessage);
-                break;
-            case SUPPRESS:
-            default:
-                break;
+            case FULL -> LOGGER.error(fullMessage, new Throwable("[SSOptimizer] NaN 哨兵栈（非异常，仅用于调用链追溯）"));
+            case NOTICE -> LOGGER.warn(noticeMessage);
+            case SUPPRESS -> {
+            }
         }
     }
 
@@ -398,8 +373,7 @@ public final class CombatNaNGuard {
         if (obj == null) {
             return "null";
         }
-        if (obj instanceof ShipAPI) {
-            final ShipAPI ship = (ShipAPI) obj;
+        if (obj instanceof ShipAPI ship) {
             return obj.getClass().getSimpleName() + "[" + ship.getName()
                     + " / " + (ship.getHullSpec() == null ? "?" : ship.getHullSpec().getHullId()) + "]";
         }

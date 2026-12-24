@@ -32,6 +32,7 @@ import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -75,15 +76,15 @@ public abstract class BaseLocationCombatPairingMixin {
     @SuppressWarnings("unchecked")
     public void advance(final float amount, final InputEventList input) {
         final BaseLocation self = (BaseLocation) (Object) this;
+        final CampaignEngine engine = CampaignEngine.getInstance();
 
-        if (!CampaignEngine.getInstance().isPaused()) {
+        if (!engine.isPaused()) {
             if (this.memory != null) {
                 this.memory.advance(amount);
             }
 
             this.idToEntity = null;
-            final float days = CampaignEngine.getInstance().getClock().convertToDays(amount);
-            this.lightHeight.advance(days);
+            this.lightHeight.advance(engine.getClock().convertToDays(amount));
             if (this.background != null && this.isCurrentLocation()) {
                 this.background.advance(amount);
             }
@@ -99,53 +100,12 @@ public abstract class BaseLocationCombatPairingMixin {
                     this.removeObject(entity);
                 } else {
                     entity.setContainingLocation(self);
-                    Color entityLightColor = this.lightColor;
-                    final MemoryAPI entityMemory = entity.getMemoryWithoutUpdate();
-                    final SectorEntityToken lightSourceOverride;
-                    final Color lightColorOverride;
-                    if (entityMemory != null && !entityMemory.isEmpty()) {
-                        lightSourceOverride = (SectorEntityToken) entityMemory.get("$lightSourceOverride");
-                        lightColorOverride = (Color) entityMemory.get("$lightColorOverride");
-                    } else {
-                        lightSourceOverride = null;
-                        lightColorOverride = null;
-                    }
-                    if (lightSourceOverride != null && lightColorOverride != null) {
-                        entity.setLightSource(lightSourceOverride, lightColorOverride);
-                    } else if (self instanceof StarSystem) {
-                        final StarSystem starSystem = (StarSystem) self;
-                        Object lightSource = starSystem.getCenter();
-                        if (entity.getOrbitFocus() instanceof PlanetAPI) {
-                            PlanetAPI planet = (PlanetAPI) entity.getOrbitFocus();
-                            if (planet.isStar()) {
-                                lightSource = planet;
-                            } else if (planet.getOrbitFocus() instanceof PlanetAPI) {
-                                planet = (PlanetAPI) planet.getOrbitFocus();
-                                if (planet.isStar()) {
-                                    lightSource = planet;
-                                }
-                            }
-                        }
-
-                        if (lightSource instanceof PlanetAPI
-                                && ((PlanetAPI) lightSource).getLightColorOverrideIfStar() != null) {
-                            entityLightColor = ((PlanetAPI) lightSource).getLightColorOverrideIfStar();
-                        }
-
-                        entity.setLightSource((SectorEntityToken) lightSource, entityLightColor);
-                    } else {
-                        entity.setLightSource(null, this.lightColor);
-                    }
-
+                    ssoptimizer$updateEntityLightSource(self, entity);
                     entity.advance(amount);
                     if (entity.getOrbit() != null) {
                         entity.getOrbit().advance(amount);
                     }
-
-                    final Vector2f velocity = entity.getVelocity();
-                    final Vector2f location = entity.getLocation();
-                    location.x = location.x + velocity.x * amount;
-                    location.y = location.y + velocity.y * amount;
+                    ssoptimizer$integratePosition(entity.getLocation(), entity.getVelocity(), amount);
                     if (entity.getIndicator() != null) {
                         entity.getIndicator().advance(amount);
                     }
@@ -161,11 +121,7 @@ public abstract class BaseLocationCombatPairingMixin {
                 if (token.getOrbit() != null) {
                     token.getOrbit().advance(amount);
                 }
-
-                final Vector2f velocity = token.getVelocity();
-                final Vector2f location = token.getLocation();
-                location.x = location.x + velocity.x * amount;
-                location.y = location.y + velocity.y * amount;
+                ssoptimizer$integratePosition(token.getLocation(), token.getVelocity(), amount);
             }
 
             Profiler.end();
@@ -178,109 +134,199 @@ public abstract class BaseLocationCombatPairingMixin {
             }
 
             Profiler.begin("Checking combat initiation");
-            final boolean[] encounterStarted = { false };
+            final boolean[] encounterStarted = {false};
             final List<CampaignFleet> fleets = this.objects.getList(CampaignFleet.class);
-            final int fleetCount = fleets.size();
-
-            if (CombatPairingGridHelper.isEnabled() && fleetCount >= 2) {
-                final float[] xs = new float[fleetCount];
-                final float[] ys = new float[fleetCount];
-                final boolean[] inBattle = new boolean[fleetCount];
-                float maxSelectionSize = 0.0F;
-                for (int i = 0; i < fleetCount; i++) {
-                    final CampaignFleet fleet = fleets.get(i);
-                    xs[i] = fleet.getLocation().x;
-                    ys[i] = fleet.getLocation().y;
-                    inBattle[i] = fleet.getBattle() != null;
-                    maxSelectionSize = Math.max(maxSelectionSize, fleet.getSelectionSize());
-                }
-
-                CombatPairingGridHelper.forEachCandidatePair(
-                        xs, ys, inBattle, 2.0F * maxSelectionSize + 1000.0F,
-                        index -> fleets.get(index).getBattle() != null,
-                        new CombatPairingGridHelper.PairExaminer() {
-                            @Override
-                            public boolean canLead(final int index) {
-                                return fleets.get(index).canBeEngaged();
-                            }
-
-                            @Override
-                            public void examine(final int first, final int second) {
-                                ssoptimizer$checkCombatPair(fleets.get(first), fleets.get(second),
-                                        encounterStarted);
-                            }
-                        });
-            } else {
-                for (int i = 0; i < fleetCount; i++) {
-                    final CampaignFleet fleetA = fleets.get(i);
-                    if (!fleetA.canBeEngaged()) {
-                        continue;
-                    }
-                    for (int j = i + 1; j < fleetCount; j++) {
-                        ssoptimizer$checkCombatPair(fleetA, fleets.get(j), encounterStarted);
-                    }
-                }
-            }
+            ssoptimizer$checkFleetCombatPairs(fleets, encounterStarted);
 
             Profiler.end();
             Profiler.begin("Checking station interaction");
-            final List<CampaignOrbitalStation> stations = this.objects.getList(CampaignOrbitalStation.class);
-
-            for (int i = 0; i < fleets.size(); i++) {
-                final CampaignFleet fleet = fleets.get(i);
-                if (fleet.canBeEngaged()) {
-                    for (int s = 0; s < stations.size(); s++) {
-                        final CampaignOrbitalStation station = stations.get(s);
-                        final float dist = Utils.getDistance(fleet.getLocation(), station.getLocation());
-                        final float maxDist = fleet.getSelectionSize() + station.getSelectionSize();
-                        if (fleet.getInteractionTarget() == station && dist < maxDist) {
-                            final CampaignListener listener = CampaignEngine.getInstance().getListener();
-                            final CampaignFleet playerFleet = CampaignEngine.getInstance().getPlayerFleet();
-                            if (fleet.isPlayerFleet() && listener != null) {
-                                listener.startEncounterInvolvingPlayerFleet(playerFleet, station);
-                            }
-                        }
-                    }
-                }
-            }
+            ssoptimizer$checkStationInteractions(engine, fleets);
 
             Profiler.end();
             Profiler.begin("Player combat initiation");
-            final CampaignFleet playerFleet = CampaignEngine.getInstance().getPlayerFleet();
-            if (!encounterStarted[0] && playerFleet.getInteractionTarget() != null
-                    && playerFleet.canBeEngaged()) {
-                final List<BaseCampaignEntity> entities = this.objects.getList(BaseCampaignEntity.class);
-
-                for (final BaseCampaignEntity entity : new ArrayList<>(entities)) {
-                    if (!(entity instanceof CampaignFleet) || ((CampaignFleet) entity).canBeEngaged()) {
-                        final float dist = Utils.getDistance(playerFleet.getLocation(), entity.getLocation());
-                        final float maxDist = playerFleet.getSelectionSize() + entity.getRadius();
-                        if (playerFleet.getInteractionTarget() == entity && dist < maxDist) {
-                            final CampaignListener listener = CampaignEngine.getInstance().getListener();
-                            if (listener != null && !encounterStarted[0]) {
-                                listener.startEncounterInvolvingPlayerFleet(playerFleet, entity);
-                                encounterStarted[0] = true;
-                            }
-                        }
-                    }
-                }
-            }
+            ssoptimizer$checkPlayerEntityInteraction(engine, encounterStarted);
 
             Profiler.end();
             Profiler.begin("Spawn points (obsolete)");
-
             for (final SpawnPointPlugin spawnPoint : this.spawnPoints) {
-                spawnPoint.advance(CampaignEngine.getInstance(), self);
+                spawnPoint.advance(engine, self);
             }
-
             Profiler.end();
         }
 
-        if ((Object) this == CampaignEngine.getInstance().getCurrentLocation()) {
-            this.lastPlayerVisitTimestamp = CampaignEngine.getInstance().getClock().getTimestamp();
+        if ((Object) this == engine.getCurrentLocation()) {
+            this.lastPlayerVisitTimestamp = engine.getClock().getTimestamp();
         }
     }
 
+    @Unique
+    private void ssoptimizer$updateEntityLightSource(final BaseLocation self, final CampaignEntity entity) {
+        final MemoryAPI entityMemory = entity.getMemoryWithoutUpdate();
+        if (entityMemory != null && !entityMemory.isEmpty()) {
+            final SectorEntityToken lightSourceOverride = (SectorEntityToken) entityMemory.get("$lightSourceOverride");
+            final Color lightColorOverride = (Color) entityMemory.get("$lightColorOverride");
+            if (lightSourceOverride != null && lightColorOverride != null) {
+                entity.setLightSource(lightSourceOverride, lightColorOverride);
+                return;
+            }
+        }
+        if (self instanceof StarSystem starSystem) {
+            Object lightSource = starSystem.getCenter();
+            if (entity.getOrbitFocus() instanceof PlanetAPI planet) {
+                if (planet.isStar()) {
+                    lightSource = planet;
+                } else if (planet.getOrbitFocus() instanceof PlanetAPI parent && parent.isStar()) {
+                    lightSource = parent;
+                }
+            }
+            Color entityLightColor = this.lightColor;
+            if (lightSource instanceof PlanetAPI star && star.getLightColorOverrideIfStar() != null) {
+                entityLightColor = star.getLightColorOverrideIfStar();
+            }
+            entity.setLightSource((SectorEntityToken) lightSource, entityLightColor);
+            return;
+        }
+        entity.setLightSource(null, this.lightColor);
+    }
+
+    @Unique
+    private static void ssoptimizer$integratePosition(final Vector2f location,
+                                                      final Vector2f velocity,
+                                                      final float amount) {
+        location.x += velocity.x * amount;
+        location.y += velocity.y * amount;
+    }
+
+    @Unique
+    private void ssoptimizer$checkFleetCombatPairs(final List<CampaignFleet> fleets,
+                                                   final boolean[] encounterStarted) {
+        final int fleetCount = fleets.size();
+        if (CombatPairingGridHelper.isEnabled() && fleetCount >= 2) {
+            final float[] xs = new float[fleetCount];
+            final float[] ys = new float[fleetCount];
+            final boolean[] inBattle = new boolean[fleetCount];
+            float maxSelectionSize = 0.0F;
+            for (int i = 0; i < fleetCount; i++) {
+                final CampaignFleet fleet = fleets.get(i);
+                xs[i] = fleet.getLocation().x;
+                ys[i] = fleet.getLocation().y;
+                inBattle[i] = fleet.getBattle() != null;
+                maxSelectionSize = Math.max(maxSelectionSize, fleet.getSelectionSize());
+            }
+            CombatPairingGridHelper.forEachCandidatePair(
+                    xs, ys, inBattle, 2.0F * maxSelectionSize + 1000.0F,
+                    index -> fleets.get(index).getBattle() != null,
+                    new CombatPairingGridHelper.PairExaminer() {
+                        @Override
+                        public boolean canLead(final int index) {
+                            return fleets.get(index).canBeEngaged();
+                        }
+
+                        @Override
+                        public void examine(final int first, final int second) {
+                            ssoptimizer$checkCombatPair(fleets.get(first), fleets.get(second), encounterStarted);
+                        }
+                    });
+            return;
+        }
+        for (int i = 0; i < fleetCount; i++) {
+            final CampaignFleet fleetA = fleets.get(i);
+            if (!fleetA.canBeEngaged()) {
+                continue;
+            }
+            for (int j = i + 1; j < fleetCount; j++) {
+                ssoptimizer$checkCombatPair(fleetA, fleets.get(j), encounterStarted);
+            }
+        }
+    }
+
+    @Unique
+    @SuppressWarnings("unchecked")
+    private void ssoptimizer$checkStationInteractions(final CampaignEngine engine,
+                                                      final List<CampaignFleet> fleets) {
+        final List<CampaignOrbitalStation> stations = this.objects.getList(CampaignOrbitalStation.class);
+        for (int i = 0; i < fleets.size(); i++) {
+            final CampaignFleet fleet = fleets.get(i);
+            if (!fleet.canBeEngaged()) {
+                continue;
+            }
+            for (int s = 0; s < stations.size(); s++) {
+                final CampaignOrbitalStation station = stations.get(s);
+                final float dist = Utils.getDistance(fleet.getLocation(), station.getLocation());
+                final float maxDist = fleet.getSelectionSize() + station.getSelectionSize();
+                if (fleet.getInteractionTarget() == station && dist < maxDist) {
+                    final CampaignListener listener = engine.getListener();
+                    final CampaignFleet playerFleet = engine.getPlayerFleet();
+                    if (fleet.isPlayerFleet() && listener != null) {
+                        listener.startEncounterInvolvingPlayerFleet(playerFleet, station);
+                    }
+                }
+            }
+        }
+    }
+
+    @Unique
+    @SuppressWarnings("unchecked")
+    private void ssoptimizer$checkPlayerEntityInteraction(final CampaignEngine engine,
+                                                          final boolean[] encounterStarted) {
+        final CampaignFleet playerFleet = engine.getPlayerFleet();
+        if (encounterStarted[0] || playerFleet.getInteractionTarget() == null || !playerFleet.canBeEngaged()) {
+            return;
+        }
+        final List<BaseCampaignEntity> entities = this.objects.getList(BaseCampaignEntity.class);
+        for (final BaseCampaignEntity entity : new ArrayList<>(entities)) {
+            if (entity instanceof CampaignFleet fleet && !fleet.canBeEngaged()) {
+                continue;
+            }
+            final float dist = Utils.getDistance(playerFleet.getLocation(), entity.getLocation());
+            final float maxDist = playerFleet.getSelectionSize() + entity.getRadius();
+            if (playerFleet.getInteractionTarget() == entity && dist < maxDist) {
+                final CampaignListener listener = engine.getListener();
+                if (listener != null && !encounterStarted[0]) {
+                    listener.startEncounterInvolvingPlayerFleet(playerFleet, entity);
+                    encounterStarted[0] = true;
+                }
+            }
+        }
+    }
+
+    @Unique
+    private static boolean ssoptimizer$tryJoinExistingBattle(final CampaignFleet fleetA,
+                                                             final CampaignFleet fleetB,
+                                                             final boolean allowNonStation,
+                                                             final boolean playerInvolved) {
+        if ((fleetA.getBattle() != null) == (fleetB.getBattle() != null)) {
+            return false;
+        }
+        final BattleAPI battle = fleetA.getBattle() != null ? fleetA.getBattle() : fleetB.getBattle();
+        final CampaignFleet candidate = fleetA.getBattle() != null ? fleetB : fleetA;
+        final CampaignFleetAPI closestInvolved = battle.getClosestInvolvedFleetTo(candidate);
+        if (closestInvolved == null) {
+            return false;
+        }
+        if (candidate.isStationMode()) {
+            if (Misc.isStationInSupportRange(closestInvolved, candidate) && battle.canJoin(candidate)) {
+                battle.join(candidate);
+                return true;
+            }
+            return false;
+        }
+        if (!allowNonStation) {
+            return false;
+        }
+        final float distToClosest = Utils.getDistance(closestInvolved.getLocation(), candidate.getLocation());
+        if (distToClosest < closestInvolved.getRadius() + candidate.getRadius()
+                && !playerInvolved
+                && candidate.getAI() != null
+                && candidate.getAI().wantsToJoin(battle, false)
+                && battle.canJoin(candidate)) {
+            battle.join(candidate);
+            return true;
+        }
+        return false;
+    }
+
+    @Unique
     private void ssoptimizer$checkCombatPair(final CampaignFleet fleetA, final CampaignFleet fleetB,
                                              final boolean[] encounterFired) {
         if (!fleetB.canBeEngaged()) {
@@ -293,92 +339,45 @@ public abstract class BaseLocationCombatPairingMixin {
             maxDist += 1000.0F;
         }
 
-        if (fleetA.getBattle() != null ^ fleetB.getBattle() != null) {
-            BattleAPI battle = fleetA.getBattle();
-            CampaignFleet stationCandidate = fleetB;
-            if (battle == null) {
-                battle = fleetB.getBattle();
-                stationCandidate = fleetA;
-            }
-
-            final CampaignFleetAPI closestInvolved = battle.getClosestInvolvedFleetTo(stationCandidate);
-            if (closestInvolved != null && stationCandidate.isStationMode()) {
-                final boolean inSupportRange = Misc.isStationInSupportRange(closestInvolved, stationCandidate);
-                if (inSupportRange && battle.canJoin(stationCandidate)) {
-                    battle.join(stationCandidate);
-                    return;
-                }
-            }
+        if (ssoptimizer$tryJoinExistingBattle(fleetA, fleetB, false, false)) {
+            return;
         }
 
-        if (fleetA.getInteractionTarget() == fleetB || fleetB.getInteractionTarget() == fleetA) {
-            final boolean playerInvolved = fleetA.isPlayerFleet() || fleetB.isPlayerFleet();
-            // 原版未使用计算结果，但调用本身可能有副作用。
-            final float unusedDistToPlayer = Utils.getDistance(
-                    Global.getSector().getPlayerFleet().getLocation(), fleetA.getLocation());
-            if (fleetA.getBattle() != null ^ fleetB.getBattle() != null) {
-                BattleAPI battle = fleetA.getBattle();
-                CampaignFleet joinCandidate = fleetB;
-                if (battle == null) {
-                    battle = fleetB.getBattle();
-                    joinCandidate = fleetA;
-                }
+        if (fleetA.getInteractionTarget() != fleetB && fleetB.getInteractionTarget() != fleetA) {
+            return;
+        }
+        final boolean playerInvolved = fleetA.isPlayerFleet() || fleetB.isPlayerFleet();
+        // 保留原版调用以维持潜在副作用一致。
+        Utils.getDistance(Global.getSector().getPlayerFleet().getLocation(), fleetA.getLocation());
+        if (ssoptimizer$tryJoinExistingBattle(fleetA, fleetB, true, playerInvolved)) {
+            return;
+        }
 
-                final CampaignFleetAPI closestInvolved = battle.getClosestInvolvedFleetTo(joinCandidate);
-                if (closestInvolved != null) {
-                    if (joinCandidate.isStationMode()) {
-                        final boolean inSupportRange = Misc.isStationInSupportRange(closestInvolved, joinCandidate);
-                        if (inSupportRange && battle.canJoin(joinCandidate)) {
-                            battle.join(joinCandidate);
-                            return;
-                        }
-                    } else {
-                        final float distToClosest = Utils.getDistance(
-                                closestInvolved.getLocation(), joinCandidate.getLocation());
-                        if (distToClosest < closestInvolved.getRadius() + joinCandidate.getRadius()
-                                && !playerInvolved
-                                && joinCandidate.getAI() != null
-                                && joinCandidate.getAI().wantsToJoin(battle, false)
-                                && battle.canJoin(joinCandidate)) {
-                            battle.join(joinCandidate);
-                            return;
-                        }
-                    }
-                }
+        if (dist >= maxDist || fleetA.getFaction() == fleetB.getFaction()) {
+            return;
+        }
+        final CampaignListener listener = CampaignEngine.getInstance().getListener();
+        final CampaignFleet playerFleet = CampaignEngine.getInstance().getPlayerFleet();
+        boolean hostile = fleetA.getAI() != null && fleetA.getAI().isHostileTo(fleetB);
+        hostile |= fleetB.getAI() != null && fleetB.getAI().isHostileTo(fleetA);
+        if (playerInvolved && listener != null && !encounterFired[0]) {
+            final CampaignFleet otherFleet = fleetA.isPlayerFleet() ? fleetB : fleetA;
+            if (otherFleet.getAI() != null) {
+                otherFleet.getAI().notifyInteractedWith(playerFleet);
             }
-
-            if (dist < maxDist && fleetA.getFaction() != fleetB.getFaction()) {
-                final CampaignListener listener = CampaignEngine.getInstance().getListener();
-                final CampaignFleet playerFleet = CampaignEngine.getInstance().getPlayerFleet();
-                boolean hostile = fleetA.getAI() != null && fleetA.getAI().isHostileTo(fleetB);
-                hostile |= fleetB.getAI() != null && fleetB.getAI().isHostileTo(fleetA);
-                if (playerInvolved && listener != null && !encounterFired[0]) {
-                    CampaignFleet otherFleet = fleetA;
-                    if (fleetA.isPlayerFleet()) {
-                        otherFleet = fleetB;
-                    }
-
-                    if (otherFleet.getAI() != null) {
-                        otherFleet.getAI().notifyInteractedWith(playerFleet);
-                    }
-
-                    listener.startEncounterInvolvingPlayerFleet(playerFleet, otherFleet);
-                    encounterFired[0] = true;
-                } else if (!playerInvolved
-                        && (fleetA.getFaction().isAtBest(fleetB.getFaction(), RepLevel.HOSTILE) || hostile)
-                        && (!fleetA.isStationMode() || !fleetB.isStationMode())) {
-                    if (fleetA.getAI() != null) {
-                        fleetA.getAI().notifyInteractedWith(fleetB);
-                    }
-
-                    if (fleetB.getAI() != null) {
-                        fleetB.getAI().notifyInteractedWith(fleetA);
-                    }
-
-                    if (fleetA.getBattle() == null && fleetB.getBattle() == null) {
-                        new Battle(fleetA, fleetB);
-                    }
-                }
+            listener.startEncounterInvolvingPlayerFleet(playerFleet, otherFleet);
+            encounterFired[0] = true;
+        } else if (!playerInvolved
+                && (fleetA.getFaction().isAtBest(fleetB.getFaction(), RepLevel.HOSTILE) || hostile)
+                && (!fleetA.isStationMode() || !fleetB.isStationMode())) {
+            if (fleetA.getAI() != null) {
+                fleetA.getAI().notifyInteractedWith(fleetB);
+            }
+            if (fleetB.getAI() != null) {
+                fleetB.getAI().notifyInteractedWith(fleetA);
+            }
+            if (fleetA.getBattle() == null && fleetB.getBattle() == null) {
+                new Battle(fleetA, fleetB);
             }
         }
     }

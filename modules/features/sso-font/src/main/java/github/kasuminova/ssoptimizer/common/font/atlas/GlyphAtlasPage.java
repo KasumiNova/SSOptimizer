@@ -38,7 +38,7 @@ public final class GlyphAtlasPage {
         this(size, null, false);
     }
 
-    GlyphAtlasPage(final int size, final BooleanSupplier directOwner) {
+    public GlyphAtlasPage(final int size, final BooleanSupplier directOwner) {
         this(size, directOwner, false);
     }
 

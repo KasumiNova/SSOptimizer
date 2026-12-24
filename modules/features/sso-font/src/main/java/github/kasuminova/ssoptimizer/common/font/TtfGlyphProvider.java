@@ -109,7 +109,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this.atlas = atlas;
         this.backend = backend;
         this.faceKey = spec.normalizedOriginalFontPath();
-        this.victorFamily = TtfBmFontGenerator.isVictorManagedFontPath(faceKey);
+        this.victorFamily = OriginalGameFontOverrides.isVictorManagedFontPath(faceKey);
         this.orbitronFamily = faceKey.toLowerCase(Locale.ROOT).startsWith("graphics/fonts/orbitron");
         this.profile = initialProfile;
         this.kerningCache.defaultReturnValue(KERNING_MISS_SENTINEL);
@@ -220,8 +220,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (cached != KERNING_MISS_SENTINEL) {
             return cached;
         }
-        final int leftCp = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(prevCodePoint) : prevCodePoint;
-        final int rightCp = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(codePoint) : codePoint;
+        final int leftCp = victorFamily ? OriginalGameFontOverrides.substituteVictorLowercaseCodePoint(prevCodePoint) : prevCodePoint;
+        final int rightCp = victorFamily ? OriginalGameFontOverrides.substituteVictorLowercaseCodePoint(codePoint) : codePoint;
         final int amount;
         synchronized (faceLock) {
             final long[] chain = faceChainForBucketLocked(1000);
@@ -278,7 +278,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     NativeGlyphBitmap floatingBitmap(final int cp, final int bucket, final float logicalStroke) {
         final float scale = bucket / 1000f;
         final float stroke = TextScaleBuckets.quantizeStrokeDevicePx(logicalStroke, scale);
-        final int rasterCp = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(cp) : cp;
+        final int rasterCp = victorFamily ? OriginalGameFontOverrides.substituteVictorLowercaseCodePoint(cp) : cp;
         synchronized (faceLock) {
             final long[] chain = faceChainForBucketLocked(bucket);
             final int faceIdx = faceIndexForGlyphLocked(chain, bucket, rasterCp);
@@ -390,7 +390,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     private static boolean isWarmupCodePoint(final int codePoint) {
-        return (codePoint >= 33 && codePoint <= 126 && !TtfBmFontGenerator.shouldTreatAsSpaceGlyph(codePoint))
+        return (codePoint >= 33 && codePoint <= 126 && !OriginalGameFontOverrides.shouldTreatAsSpaceGlyph(codePoint))
                 || (codePoint >= 0x2E80 && codePoint <= 0x9FFF)
                 || (codePoint >= 0x3000 && codePoint <= 0x303F)
                 || (codePoint >= 0xFF00 && codePoint <= 0xFFEF);
@@ -400,7 +400,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         final int[] rasterCodePoints = new int[batch.size()];
         for (int i = 0; i < batch.size(); i++) {
             final int cp = batch.get(i);
-            rasterCodePoints[i] = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(cp) : cp;
+            rasterCodePoints[i] = victorFamily ? OriginalGameFontOverrides.substituteVictorLowercaseCodePoint(cp) : cp;
         }
         final int baseline = baselineForBucket(bucketMillis);
         final NativeGlyphBitmap[] bitmaps = new NativeGlyphBitmap[batch.size()];
@@ -495,13 +495,13 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     private LayoutEntry computeLayoutEntry(final int codePoint) {
-        if (TtfBmFontGenerator.shouldTreatAsSpaceGlyph(codePoint)) {
+        if (OriginalGameFontOverrides.shouldTreatAsSpaceGlyph(codePoint)) {
             final float spaceAdvance = resolveSpaceAdvance();
             final BitmapGlyph glyph = createLayoutBitmapGlyph(codePoint, 0, 0, 0, 0, Math.round(spaceAdvance));
             return LayoutEntry.blank(glyph, spaceAdvance);
         }
         final BitmapGlyph original = baseFont.getGlyph(codePoint);
-        if (TtfBmFontGenerator.shouldPreserveControlGlyph(codePoint)) {
+        if (OriginalGameFontOverrides.shouldPreserveControlGlyph(codePoint)) {
             if (original == null) {
                 return null;
             }
@@ -511,12 +511,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (original != null
                 && !Character.isIdeographic(codePoint)
                 && codePoint != SPACE_CODE_POINT
-                && TtfBmFontGenerator.shouldPreserveSourceSpecialGlyph(original.getWidth(), original.getHeight())) {
+                && OriginalGameFontOverrides.shouldPreserveSourceSpecialGlyph(original.getWidth(), original.getHeight())) {
             final float advance = original.getXOffset() + original.getXAdvance();
             return LayoutEntry.blank(original, advance);
         }
 
-        final int rasterCp = victorFamily ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(codePoint) : codePoint;
+        final int rasterCp = victorFamily ? OriginalGameFontOverrides.substituteVictorLowercaseCodePoint(codePoint) : codePoint;
         final NativeGlyphMetrics measured;
         final FontRenderProfile activeProfile;
         synchronized (faceLock) {
@@ -632,7 +632,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return atlas.get().request(faceKey, bucket, strokeBucketMillis, rasterCodePoint, baseline,
                     (cp, bl, stroke) -> {
                         final int rasterCp = victorFamily
-                                ? TtfBmFontGenerator.substituteVictorLowercaseCodePoint(cp)
+                                ? OriginalGameFontOverrides.substituteVictorLowercaseCodePoint(cp)
                                 : cp;
                         final int faceIdx = faceIndexForGlyphLocked(chain, bucket, rasterCp);
                         if (faceIdx < 0) {
@@ -731,8 +731,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     private float primaryCalibrationFactorLocked(final long probe) {
-        final float fntAvg = averageFntAdvance(TtfBmFontGenerator.PRIMARY_ADVANCE_SAMPLE);
-        final float nativeAvg = averageProbeAdvance(probe, TtfBmFontGenerator.PRIMARY_ADVANCE_SAMPLE);
+        final float fntAvg = averageFntAdvance(OriginalGameFontOverrides.PRIMARY_ADVANCE_SAMPLE);
+        final float nativeAvg = averageProbeAdvance(probe, OriginalGameFontOverrides.PRIMARY_ADVANCE_SAMPLE);
         if (fntAvg <= 0f || nativeAvg <= 0f) {
             return 1f;
         }
@@ -740,13 +740,13 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (Math.abs(raw - 1.0f) < 0.02f) {
             return 1f;
         }
-        return Math.max(TtfBmFontGenerator.MIN_PRIMARY_ADVANCE_SCALE,
-                Math.min(TtfBmFontGenerator.MAX_PRIMARY_ADVANCE_SCALE, raw));
+        return Math.max(OriginalGameFontOverrides.MIN_PRIMARY_ADVANCE_SCALE,
+                Math.min(OriginalGameFontOverrides.MAX_PRIMARY_ADVANCE_SCALE, raw));
     }
 
     private float cjkCalibrationFactorLocked(final long probe) {
-        final float fntHeight = averageFntHeight(TtfBmFontGenerator.FALLBACK_VISUAL_SAMPLE);
-        final float nativeHeight = averageProbeHeight(probe, TtfBmFontGenerator.FALLBACK_VISUAL_SAMPLE);
+        final float fntHeight = averageFntHeight(OriginalGameFontOverrides.FALLBACK_VISUAL_SAMPLE);
+        final float nativeHeight = averageProbeHeight(probe, OriginalGameFontOverrides.FALLBACK_VISUAL_SAMPLE);
         if (fntHeight > 0f && nativeHeight > 0f) {
             final float raw = fntHeight / nativeHeight;
             final float lineHeightCap = lineHeight() > 0 && nominalFontSize() > 0
@@ -756,8 +756,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             final float clamped = Math.max(MIN_CJK_VISUAL_SCALE, Math.min(upper, raw));
             return Math.abs(clamped - 1.0f) < 0.02f ? 1f : clamped;
         }
-        final float fntFallbackAvg = averageFntAdvance(TtfBmFontGenerator.FALLBACK_VISUAL_SAMPLE);
-        final float nativeFallbackAvg = averageProbeAdvance(probe, TtfBmFontGenerator.FALLBACK_VISUAL_SAMPLE);
+        final float fntFallbackAvg = averageFntAdvance(OriginalGameFontOverrides.FALLBACK_VISUAL_SAMPLE);
+        final float nativeFallbackAvg = averageProbeAdvance(probe, OriginalGameFontOverrides.FALLBACK_VISUAL_SAMPLE);
         if (fntFallbackAvg <= 0f || nativeFallbackAvg <= 0f) {
             return 1f;
         }

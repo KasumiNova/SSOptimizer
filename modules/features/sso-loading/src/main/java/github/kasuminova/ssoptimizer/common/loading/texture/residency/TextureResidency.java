@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionScheduler;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.DecodedTextureData;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
@@ -50,10 +51,14 @@ public final class TextureResidency {
     private static volatile long nextManagementLogNanos = 0L;
     private static volatile long nextHotReloadDrainNanos = 0L;
 
+    static {
+        TextureCompressionScheduler.setCompletionListener(TextureResidency::noteCompressedTextureAvailable);
+    }
+
     private TextureResidency() {
     }
 
-    static void installCompositionReportHookIfConfigured() {
+    public static void installCompositionReportHookIfConfigured() {
         final String configured = TextureResidencyPolicy.configuredCompositionReportPath();
         if (configured == null || configured.isBlank()) {
             return;
@@ -191,7 +196,7 @@ public final class TextureResidency {
     private static void uploadDeferredTexture(final com.fs.graphics.TextureObject texture,
                                               final int target,
                                               final ManagedTextureEntry entry) throws IOException {
-        LazyTextureManager.ResolvedDeferredTexture resolved = entry.consumePredecodedForUpload();
+        TextureResourceLoader.ResolvedDeferredTexture resolved = entry.consumePredecodedForUpload();
         if (resolved == null) {
             resolved = TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
         }
@@ -220,7 +225,7 @@ public final class TextureResidency {
         entry.applyCompressedFormat(usedFormat);
     }
 
-    static void ensureColorsResolved(final com.fs.graphics.TextureObject texture) {
+    public static void ensureColorsResolved(final com.fs.graphics.TextureObject texture) {
         if (texture == null) {
             return;
         }
@@ -232,7 +237,7 @@ public final class TextureResidency {
             if (entry.colorsResolved()) {
                 return;
             }
-            final LazyTextureManager.ResolvedDeferredTexture resolved =
+            final TextureResourceLoader.ResolvedDeferredTexture resolved =
                     TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
             if (resolved == null) {
                 texture.setAverageColor(Color.WHITE);
@@ -531,7 +536,7 @@ public final class TextureResidency {
         return readTextureId(texture, -1);
     }
 
-    static void ensureMaterializedForExternalAccess(final com.fs.graphics.TextureObject texture) {
+    public static void ensureMaterializedForExternalAccess(final com.fs.graphics.TextureObject texture) {
         if (texture == null
                 || TextureResourceLoader.isOriginalLazyModeEnabled()
                 || TextureContextTracker.isContextReloadInProgress(texture)) {
@@ -565,7 +570,7 @@ public final class TextureResidency {
         }
     }
 
-    static void markExternallyReplaced(final com.fs.graphics.TextureObject texture) {
+    public static void markExternallyReplaced(final com.fs.graphics.TextureObject texture) {
         if (texture == null) {
             return;
         }
@@ -742,10 +747,16 @@ public final class TextureResidency {
         return snapshots;
     }
 
-    // 访问器直接读写字段，避免 getTextureId 重入懒加载管线；测试夹具未经 Mixin 变换，经 TextureIdAccess 替换实现。
-    private static volatile LazyTextureManager.TextureIdAccess textureIdAccess = new MixinTextureIdAccess();
+    interface TextureIdAccess {
+        int read(com.fs.graphics.TextureObject texture);
 
-    private static final class MixinTextureIdAccess implements LazyTextureManager.TextureIdAccess {
+        void write(com.fs.graphics.TextureObject texture, int textureId);
+    }
+
+    // 访问器直接读写字段，避免 getTextureId 重入懒加载管线；测试夹具未经 Mixin 变换，经 TextureIdAccess 替换实现。
+    private static volatile TextureIdAccess textureIdAccess = new MixinTextureIdAccess();
+
+    private static final class MixinTextureIdAccess implements TextureIdAccess {
         @Override
         public int read(final com.fs.graphics.TextureObject texture) {
             return ((TextureObjectAccessor) texture).ssoptimizer$readTextureId();
@@ -757,7 +768,7 @@ public final class TextureResidency {
         }
     }
 
-    static void installTextureIdAccessForTests(final LazyTextureManager.TextureIdAccess access) {
+    static void installTextureIdAccessForTests(final TextureIdAccess access) {
         if (access == null) {
             throw new IllegalArgumentException("access must not be null");
         }
@@ -809,7 +820,7 @@ public final class TextureResidency {
         private volatile boolean pendingUpload;
         private volatile boolean uploadedOnce;
         private volatile boolean colorsResolved;
-        private volatile LazyTextureManager.ResolvedDeferredTexture predecodedForUpload;
+        private volatile TextureResourceLoader.ResolvedDeferredTexture predecodedForUpload;
         private volatile long bindCount;
         private volatile long lastBindNanos;
 
@@ -927,12 +938,12 @@ public final class TextureResidency {
             this.colorsResolved = true;
         }
 
-        void setPredecodedForUpload(final LazyTextureManager.ResolvedDeferredTexture resolved) {
+        void setPredecodedForUpload(final TextureResourceLoader.ResolvedDeferredTexture resolved) {
             this.predecodedForUpload = resolved;
         }
 
-        LazyTextureManager.ResolvedDeferredTexture consumePredecodedForUpload() {
-            final LazyTextureManager.ResolvedDeferredTexture cached = this.predecodedForUpload;
+        TextureResourceLoader.ResolvedDeferredTexture consumePredecodedForUpload() {
+            final TextureResourceLoader.ResolvedDeferredTexture cached = this.predecodedForUpload;
             this.predecodedForUpload = null;
             return cached;
         }

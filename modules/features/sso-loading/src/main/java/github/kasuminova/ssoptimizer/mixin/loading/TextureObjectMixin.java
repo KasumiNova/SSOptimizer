@@ -1,7 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureFastState;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -59,39 +60,39 @@ public abstract class TextureObjectMixin implements TextureFastState {
 
     @Overwrite(remap = false)
     public void bind() {
-        LazyTextureManager.bindTexture((com.fs.graphics.TextureObject) (Object) this, bindTarget);
+        TextureBinding.bindTexture((com.fs.graphics.TextureObject) (Object) this, bindTarget);
     }
 
     @Overwrite(remap = false)
     public int getTextureId() {
         final int id = textureId;
         if (id > 0
-                && ssoptimizer$fastReadyContextGen == LazyTextureManager.fastReadyContextGeneration()
-                && LazyTextureManager.canUseGetTextureIdFastPath()) {
+                && ssoptimizer$fastReadyContextGen == TextureBinding.fastReadyGeneration()
+                && TextureBinding.canUseGetTextureIdFastPath()) {
             return id;
         }
-        return LazyTextureManager.getTextureId(
+        return TextureBinding.getTextureId(
                 (com.fs.graphics.TextureObject) (Object) this, bindTarget, id);
     }
 
     @Inject(method = "getAverageColor", at = @At("HEAD"), remap = false)
     private void ssoptimizer$ensureAverageColor(final CallbackInfoReturnable<Color> cir) {
         if (this.averageColor == null) {
-            LazyTextureManager.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
+            TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }
 
     @Inject(method = "getUpperHalfColor", at = @At("HEAD"), remap = false)
     private void ssoptimizer$ensureUpperHalfColor(final CallbackInfoReturnable<Color> cir) {
         if (this.upperHalfColor == null) {
-            LazyTextureManager.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
+            TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }
 
     @Inject(method = "getLowerHalfColor", at = @At("HEAD"), remap = false)
     private void ssoptimizer$ensureLowerHalfColor(final CallbackInfoReturnable<Color> cir) {
         if (this.lowerHalfColor == null) {
-            LazyTextureManager.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
+            TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }
 }

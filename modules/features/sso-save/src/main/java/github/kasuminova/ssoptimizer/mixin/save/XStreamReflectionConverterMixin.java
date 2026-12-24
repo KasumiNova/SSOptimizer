@@ -13,8 +13,6 @@ import com.thoughtworks.xstream.core.ReferencingMarshallingContext;
 import com.thoughtworks.xstream.core.util.ArrayIterator;
 import com.thoughtworks.xstream.core.util.Fields;
 import com.thoughtworks.xstream.core.util.HierarchicalStreams;
-import com.thoughtworks.xstream.core.util.MemberDictionary;
-import com.thoughtworks.xstream.core.util.Primitives;
 import com.thoughtworks.xstream.io.ExtendedHierarchicalStreamWriterHelper;
 import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
@@ -24,6 +22,7 @@ import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlReader;
 import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
 import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceMarshallerAccess;
 import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceUnmarshallerAccess;
+import github.kasuminova.ssoptimizer.common.save.xstream.PrimitiveFieldCodec;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamClassUnmarshalPlan;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamImplicitState;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamMarshalPlan;
@@ -111,24 +110,15 @@ public abstract class XStreamReflectionConverterMixin {
             }
             final String rawAttrVal = reader.getAttribute(i);
             final int slot = attrPlan.fieldSlot;
-            if (attrPlan.standardFastAttr && attrPlan.valueKind != XStreamMarshalPlan.KIND_STRING
-                    && ssoptimizer$isSimpleDecimalOrBool(attrPlan.valueKind, rawAttrVal)) {
+            if (attrPlan.standardFastAttr && attrPlan.valueKind != PrimitiveFieldCodec.KIND_STRING
+                    && PrimitiveFieldCodec.isSimpleDecimalOrBool(attrPlan.valueKind, rawAttrVal)) {
                 if (slot < 64) {
-                    final long bit = 1L << slot;
-                    if ((seenMask & bit) != 0L) {
-                        throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
-                    }
-                    seenMask |= bit;
+                    seenMask = ssoptimizer$markMaskSlot(seenMask, slot, attrPlan.attrName);
                 } else {
-                    if (extraSeen == null) {
-                        extraSeen = new BitSet(slot + 16);
-                    }
-                    if (extraSeen.get(slot)) {
-                        throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
-                    }
-                    extraSeen.set(slot);
+                    extraSeen = ssoptimizer$markExtraSlot(extraSeen, slot, attrPlan.attrName);
                 }
-                ssoptimizer$writeFastPrimitiveAttr(attrPlan, result, rawAttrVal);
+                PrimitiveFieldCodec.writeAttributeFromString(
+                        attrPlan.valueKind, attrPlan.writableVarHandle, result, rawAttrVal);
                 continue;
             }
             final Object value = attrPlan.converter.fromString(rawAttrVal);
@@ -139,19 +129,9 @@ public abstract class XStreamReflectionConverterMixin {
                 throw exception;
             }
             if (slot < 64) {
-                final long bit = 1L << slot;
-                if ((seenMask & bit) != 0L) {
-                    throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
-                }
-                seenMask |= bit;
+                seenMask = ssoptimizer$markMaskSlot(seenMask, slot, attrPlan.attrName);
             } else {
-                if (extraSeen == null) {
-                    extraSeen = new BitSet(slot + 16);
-                }
-                if (extraSeen.get(slot)) {
-                    throw new AbstractReflectionConverter.DuplicateFieldException(attrPlan.attrName);
-                }
-                extraSeen.set(slot);
+                extraSeen = ssoptimizer$markExtraSlot(extraSeen, slot, attrPlan.attrName);
             }
             if (attrPlan.writableVarHandle != null) {
                 attrPlan.writableVarHandle.set(result, value);
@@ -196,22 +176,12 @@ public abstract class XStreamReflectionConverterMixin {
                         final String classAttribute = HierarchicalStreams.readClassAttribute(reader, mapper);
                         if (classAttribute == null && fastReader != null && fastCtx != null
                                 && plan.isEligibleForFastLeaf()
-                                && plan.valueKind != XStreamMarshalPlan.KIND_STRING
+                                && plan.valueKind != PrimitiveFieldCodec.KIND_STRING
                                 && ssoptimizer$tryReadFastPrimitiveLeaf(plan, result, fastReader, fastCtx, converterVersion)) {
                             if (fieldSlot < 64) {
-                                final long bit = 1L << fieldSlot;
-                                if ((seenMask & bit) != 0L) {
-                                    throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
-                                }
-                                seenMask |= bit;
+                                seenMask = ssoptimizer$markMaskSlot(seenMask, fieldSlot, fieldName);
                             } else {
-                                if (extraSeen == null) {
-                                    extraSeen = new BitSet(fieldSlot + 16);
-                                }
-                                if (extraSeen.get(fieldSlot)) {
-                                    throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
-                                }
-                                extraSeen.set(fieldSlot);
+                                extraSeen = ssoptimizer$markExtraSlot(extraSeen, fieldSlot, fieldName);
                             }
                             reader.moveUp();
                             continue;
@@ -255,15 +225,7 @@ public abstract class XStreamReflectionConverterMixin {
                         if (type == null) {
                             value = null;
                         } else if (Map.Entry.class.equals(type)) {
-                            reader.moveDown();
-                            final Object key =
-                                    context.convertAnother(result, HierarchicalStreams.readClassType(reader, mapper));
-                            reader.moveUp();
-                            reader.moveDown();
-                            final Object v =
-                                    context.convertAnother(result, HierarchicalStreams.readClassType(reader, mapper));
-                            reader.moveUp();
-                            value = Collections.singletonMap(key, v).entrySet().iterator().next();
+                            value = ssoptimizer$readMapEntry(result, reader, context);
                         } else {
                             value = context.convertAnother(result, type);
                         }
@@ -299,6 +261,7 @@ public abstract class XStreamReflectionConverterMixin {
                                 implicitFieldName = mapper.getFieldNameForItemTypeAndName(
                                         fieldDeclaringClass, type, originalNodeName);
                             } catch (final CannotResolveClassException ignored) {
+                                type = null;
                             }
                             if (type == null || implicitFieldName == null) {
                                 handleUnknownField(explicitDeclaringClass, fieldName,
@@ -309,15 +272,7 @@ public abstract class XStreamReflectionConverterMixin {
                         if (type == null) {
                             value = null;
                         } else if (Map.Entry.class.equals(type)) {
-                            reader.moveDown();
-                            final Object key =
-                                    context.convertAnother(result, HierarchicalStreams.readClassType(reader, mapper));
-                            reader.moveUp();
-                            reader.moveDown();
-                            final Object v =
-                                    context.convertAnother(result, HierarchicalStreams.readClassType(reader, mapper));
-                            reader.moveUp();
-                            value = Collections.singletonMap(key, v).entrySet().iterator().next();
+                            value = ssoptimizer$readMapEntry(result, reader, context);
                         } else {
                             value = context.convertAnother(result, type);
                         }
@@ -362,19 +317,9 @@ public abstract class XStreamReflectionConverterMixin {
                     reflectionProvider.writeField(result, fieldName, value, field.getDeclaringClass());
                 }
                 if (fieldSlot < 64) {
-                    final long bit = 1L << fieldSlot;
-                    if ((seenMask & bit) != 0L) {
-                        throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
-                    }
-                    seenMask |= bit;
+                    seenMask = ssoptimizer$markMaskSlot(seenMask, fieldSlot, fieldName);
                 } else {
-                    if (extraSeen == null) {
-                        extraSeen = new BitSet(fieldSlot + 16);
-                    }
-                    if (extraSeen.get(fieldSlot)) {
-                        throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
-                    }
-                    extraSeen.set(fieldSlot);
+                    extraSeen = ssoptimizer$markExtraSlot(extraSeen, fieldSlot, fieldName);
                 }
             } else if (type != null) {
                 if (implicitFieldName == null) {
@@ -408,39 +353,37 @@ public abstract class XStreamReflectionConverterMixin {
     }
 
     @Unique
-    private static boolean ssoptimizer$isSimpleDecimalOrBool(final byte valueKind, final String s) {
-        if (s == null || s.isEmpty()) {
-            return false;
+    private static long ssoptimizer$markMaskSlot(final long seenMask, final int slot, final String fieldName) {
+        final long bit = 1L << slot;
+        if ((seenMask & bit) != 0L) {
+            throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
         }
-        if (valueKind == XStreamMarshalPlan.KIND_FLOAT || valueKind == XStreamMarshalPlan.KIND_DOUBLE
-                || valueKind == XStreamMarshalPlan.KIND_BOOLEAN) {
-            return true;
-        }
-        final int start = (s.charAt(0) == '-' || s.charAt(0) == '+') ? 1 : 0;
-        if (start >= s.length()) {
-            return false;
-        }
-        final char first = s.charAt(start);
-        if (first == '#' || (first == '0' && start + 1 < s.length())) {
-            return false;
-        }
-        return first >= '0' && first <= '9';
+        return seenMask | bit;
     }
 
     @Unique
-    private static void ssoptimizer$writeFastPrimitiveAttr(final XStreamClassUnmarshalPlan.AttrPlan attrPlan,
-                                                           final Object result,
-                                                           final String rawVal) {
-        switch (attrPlan.valueKind) {
-            case XStreamMarshalPlan.KIND_INT -> attrPlan.writableVarHandle.set(result, Integer.parseInt(rawVal));
-            case XStreamMarshalPlan.KIND_FLOAT -> attrPlan.writableVarHandle.set(result, Float.parseFloat(rawVal));
-            case XStreamMarshalPlan.KIND_BOOLEAN -> attrPlan.writableVarHandle.set(result, "true".equalsIgnoreCase(rawVal));
-            case XStreamMarshalPlan.KIND_LONG -> attrPlan.writableVarHandle.set(result, Long.parseLong(rawVal));
-            case XStreamMarshalPlan.KIND_DOUBLE -> attrPlan.writableVarHandle.set(result, Double.parseDouble(rawVal));
-            case XStreamMarshalPlan.KIND_SHORT -> attrPlan.writableVarHandle.set(result, Short.parseShort(rawVal));
-            case XStreamMarshalPlan.KIND_BYTE -> attrPlan.writableVarHandle.set(result, Byte.parseByte(rawVal));
-            default -> throw new IllegalStateException("Unexpected primitive kind: " + attrPlan.valueKind);
+    private static BitSet ssoptimizer$markExtraSlot(BitSet extraSeen, final int slot, final String fieldName) {
+        if (extraSeen == null) {
+            extraSeen = new BitSet(slot + 16);
         }
+        if (extraSeen.get(slot)) {
+            throw new AbstractReflectionConverter.DuplicateFieldException(fieldName);
+        }
+        extraSeen.set(slot);
+        return extraSeen;
+    }
+
+    @Unique
+    private Object ssoptimizer$readMapEntry(final Object result,
+                                            final HierarchicalStreamReader reader,
+                                            final UnmarshallingContext context) {
+        reader.moveDown();
+        final Object key = context.convertAnother(result, HierarchicalStreams.readClassType(reader, mapper));
+        reader.moveUp();
+        reader.moveDown();
+        final Object v = context.convertAnother(result, HierarchicalStreams.readClassType(reader, mapper));
+        reader.moveUp();
+        return Collections.singletonMap(key, v).entrySet().iterator().next();
     }
 
     @Unique
@@ -451,64 +394,24 @@ public abstract class XStreamReflectionConverterMixin {
                                                                 final int converterVersion) {
         final int cachedVersion = plan.cachedConverterVersion;
         byte state = plan.leafFastState;
-        if (cachedVersion != converterVersion || state == XStreamMarshalPlan.LEAF_UNRESOLVED) {
+        if (cachedVersion != converterVersion || state == PrimitiveFieldCodec.LEAF_UNRESOLVED) {
             final Converter conv = fastCtx.ssoptimizer$converterLookup().lookupConverterForType(plan.boxedType);
             plan.cachedDefaultConverter = conv;
             state = !fastCtx.ssoptimizer$isReferenceable(plan.boxedType)
-                    && XStreamMarshalPlan.isStandardSingleValueConverter(plan.valueKind, conv)
-                    ? XStreamMarshalPlan.LEAF_FAST_STANDARD
-                    : XStreamMarshalPlan.LEAF_GENERAL;
+                    && PrimitiveFieldCodec.isStandardSingleValueConverter(plan.valueKind, conv)
+                    ? PrimitiveFieldCodec.LEAF_FAST_STANDARD
+                    : PrimitiveFieldCodec.LEAF_GENERAL;
             plan.leafFastState = state;
             plan.cachedConverterVersion = converterVersion;
         }
-        if (state != XStreamMarshalPlan.LEAF_FAST_STANDARD) {
+        if (state != PrimitiveFieldCodec.LEAF_FAST_STANDARD) {
             return false;
         }
         final String refAlias = fastCtx.ssoptimizer$refAttrAlias();
         if (refAlias != null && fastReader.getAttribute(refAlias) != null) {
             return false;
         }
-        switch (plan.valueKind) {
-            case XStreamMarshalPlan.KIND_INT -> {
-                plan.writableVarHandle.set(result, fastReader.getValueAsInt());
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_FLOAT -> {
-                plan.writableVarHandle.set(result, fastReader.getValueAsFloat());
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_BOOLEAN -> {
-                plan.writableVarHandle.set(result, fastReader.getValueAsBoolean());
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_LONG -> {
-                plan.writableVarHandle.set(result, fastReader.getValueAsLong());
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_DOUBLE -> {
-                plan.writableVarHandle.set(result, fastReader.getValueAsDouble());
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_SHORT -> {
-                final int v = fastReader.getValueAsInt();
-                if (v < Short.MIN_VALUE || v > Short.MAX_VALUE) {
-                    throw new NumberFormatException("Value out of range for short: " + v);
-                }
-                plan.writableVarHandle.set(result, (short) v);
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_BYTE -> {
-                final int v = fastReader.getValueAsInt();
-                if (v < Byte.MIN_VALUE || v > Byte.MAX_VALUE) {
-                    throw new NumberFormatException("Value out of range for byte: " + v);
-                }
-                plan.writableVarHandle.set(result, (byte) v);
-                return true;
-            }
-            default -> {
-                return false;
-            }
-        }
+        return PrimitiveFieldCodec.readLeafIntoField(plan.valueKind, plan.writableVarHandle, result, fastReader);
     }
 
     @Inject(method = "flushCache", at = @At("HEAD"), remap = false)
@@ -608,46 +511,9 @@ public abstract class XStreamReflectionConverterMixin {
     private static void ssoptimizer$writeFastAttr(final XStreamMarshalPlan.AttrEntry entry,
                                                   final Object source,
                                                   final FastUtf8XmlWriter fastWriter) {
-        if (entry.standardFastAttr) {
-            switch (entry.valueKind) {
-                case XStreamMarshalPlan.KIND_INT -> {
-                    fastWriter.addEncodedIntAttribute(entry.encodedAttrPrefix, (int) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_FLOAT -> {
-                    fastWriter.addEncodedFloatAttribute(entry.encodedAttrPrefix, (float) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_BOOLEAN -> {
-                    fastWriter.addEncodedBooleanAttribute(entry.encodedAttrPrefix, (boolean) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_LONG -> {
-                    fastWriter.addEncodedLongAttribute(entry.encodedAttrPrefix, (long) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_DOUBLE -> {
-                    fastWriter.addEncodedDoubleAttribute(entry.encodedAttrPrefix, (double) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_SHORT -> {
-                    fastWriter.addEncodedIntAttribute(entry.encodedAttrPrefix, (short) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_BYTE -> {
-                    fastWriter.addEncodedIntAttribute(entry.encodedAttrPrefix, (byte) entry.varHandle.get(source));
-                    return;
-                }
-                case XStreamMarshalPlan.KIND_STRING -> {
-                    final String str = (String) entry.varHandle.get(source);
-                    if (str != null) {
-                        fastWriter.addEncodedAttribute(entry.encodedAttrPrefix, str);
-                    }
-                    return;
-                }
-                default -> {
-                }
-            }
+        if (entry.standardFastAttr && PrimitiveFieldCodec.writeAttribute(
+                entry.valueKind, entry.varHandle, source, entry.encodedAttrPrefix, fastWriter)) {
+            return;
         }
         final Object value = ssoptimizer$readFieldValue(entry.field, entry.varHandle, entry.isStatic, source);
         if (value != null) {
@@ -666,59 +532,21 @@ public abstract class XStreamReflectionConverterMixin {
                                                         final int converterVersion) {
         final int cachedVersion = entry.cachedConverterVersion;
         byte state = entry.leafFastState;
-        if (cachedVersion != converterVersion || state == XStreamMarshalPlan.LEAF_UNRESOLVED) {
+        if (cachedVersion != converterVersion || state == PrimitiveFieldCodec.LEAF_UNRESOLVED) {
             final Converter conv = fastCtx.ssoptimizer$converterLookup().lookupConverterForType(entry.boxedType);
             entry.cachedDefaultConverter = conv;
             state = fastCtx.ssoptimizer$isImmutableValueType(entry.boxedType)
-                    && XStreamMarshalPlan.isStandardSingleValueConverter(entry.valueKind, conv)
-                    ? XStreamMarshalPlan.LEAF_FAST_STANDARD
-                    : XStreamMarshalPlan.LEAF_GENERAL;
+                    && PrimitiveFieldCodec.isStandardSingleValueConverter(entry.valueKind, conv)
+                    ? PrimitiveFieldCodec.LEAF_FAST_STANDARD
+                    : PrimitiveFieldCodec.LEAF_GENERAL;
             entry.leafFastState = state;
             entry.cachedConverterVersion = converterVersion;
         }
-        if (state != XStreamMarshalPlan.LEAF_FAST_STANDARD) {
+        if (state != PrimitiveFieldCodec.LEAF_FAST_STANDARD) {
             return false;
         }
-        switch (entry.valueKind) {
-            case XStreamMarshalPlan.KIND_INT -> {
-                fastWriter.writeEncodedLeafInt(entry.encodedName, (int) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_FLOAT -> {
-                fastWriter.writeEncodedLeafFloat(entry.encodedName, (float) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_BOOLEAN -> {
-                fastWriter.writeEncodedLeafBoolean(entry.encodedName, (boolean) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_LONG -> {
-                fastWriter.writeEncodedLeafLong(entry.encodedName, (long) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_DOUBLE -> {
-                fastWriter.writeEncodedLeafDouble(entry.encodedName, (double) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_SHORT -> {
-                fastWriter.writeEncodedLeafInt(entry.encodedName, (short) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_BYTE -> {
-                fastWriter.writeEncodedLeafInt(entry.encodedName, (byte) entry.varHandle.get(source));
-                return true;
-            }
-            case XStreamMarshalPlan.KIND_STRING -> {
-                final String str = (String) entry.varHandle.get(source);
-                if (str != null) {
-                    fastWriter.writeEncodedLeafString(entry.encodedName, str);
-                }
-                return true;
-            }
-            default -> {
-                return false;
-            }
-        }
+        return PrimitiveFieldCodec.writeLeaf(
+                entry.valueKind, entry.varHandle, source, entry.encodedName, fastWriter);
     }
 
     @Unique
@@ -1006,6 +834,7 @@ public abstract class XStreamReflectionConverterMixin {
                 nodeImplicitFieldName =
                         mapper.getFieldNameForItemTypeAndName(resultType, nodeClass, nodeName);
             } catch (final CannotResolveClassException ignored) {
+                nodeClass = null;
             }
             return XStreamUnmarshalPlan.unknown(fieldName, nodeClass, nodeImplicitFieldName);
         }

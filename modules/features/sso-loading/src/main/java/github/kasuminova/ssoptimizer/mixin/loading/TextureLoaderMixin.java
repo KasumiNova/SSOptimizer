@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 import com.fs.graphics.TextureLoader;
 import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
@@ -64,7 +64,7 @@ public abstract class TextureLoaderMixin {
 
     @Overwrite(remap = false)
     public TextureObject loadTexture(final String path) throws IOException {
-        return LazyTextureManager.loadTexture((TextureLoader) (Object) this, this.textureCache, path);
+        return TextureResourceLoader.loadTexture((TextureLoader) (Object) this, this.textureCache, path);
     }
 
     @Redirect(method = "readImage", remap = false,

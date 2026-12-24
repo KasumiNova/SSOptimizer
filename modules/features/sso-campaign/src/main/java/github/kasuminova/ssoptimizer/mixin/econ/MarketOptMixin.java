@@ -1,6 +1,9 @@
 package github.kasuminova.ssoptimizer.mixin.econ;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
+import com.fs.starfarer.api.campaign.econ.EconomyAPI;
 import com.fs.starfarer.api.campaign.econ.Industry;
 import com.fs.starfarer.api.campaign.econ.MarketConditionAPI;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
@@ -15,8 +18,9 @@ import com.fs.starfarer.rpg.Person;
 import github.kasuminova.ssoptimizer.common.campaign.CampaignHookClassifier;
 import github.kasuminova.ssoptimizer.common.campaign.econ.CommodityEventModRefreshBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.CommodityEventModRefreshHelper;
+import github.kasuminova.ssoptimizer.common.campaign.econ.EconomyLocationBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketActiveCommodityTracker;
-import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceCacheBridge;
+import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,6 +28,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -32,7 +37,7 @@ import java.util.List;
 import java.util.Set;
 
 @Mixin(targets = GameMixinSignatures.Market.TARGET_CLASS, remap = false)
-public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge {
+public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     @Unique
     private static final MarketConditionAPI[] EMPTY_CONDITIONS = new MarketConditionAPI[0];
     @Unique
@@ -72,6 +77,10 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
     public abstract void updatePrices();
 
     @Unique
+    private transient double ssoptimizer$pendingAdvanceSeconds;
+    @Unique
+    private transient int ssoptimizer$advanceCallCount;
+    @Unique
     private transient MarketActiveCommodityTracker<CommodityOnMarket> ssoptimizer$commodityTracker;
     @Unique
     private transient MarketConditionAPI[] ssoptimizer$activeConditionsSnapshot;
@@ -93,9 +102,7 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
         final float days = Global.getSector().getClock().convertToDays(amount);
         this.daysInExistence += days;
 
-        if (this.power != null && ssoptimizer$hasTempMods(this.power)) {
-            this.power.advance(days);
-        }
+        ssoptimizer$advanceIfHasTempMods(this.power, days);
 
         final float stability = this.getStabilityValue();
         if (stability != this.prevStability) {
@@ -149,6 +156,29 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
         ci.cancel();
     }
 
+    @Redirect(
+            method = GameMixinSignatures.Market.ADVANCE,
+            at = @At(value = "INVOKE", target = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD_TARGET),
+            remap = false)
+    private void ssoptimizer$markCommodityEventModDirty(final CommodityOnMarket commodity) {
+        ssoptimizer$refreshCommodityEventModSignature(
+                commodity,
+                commodity.getAvailableStat(),
+                commodity.getTradeMod(),
+                commodity.getTradeModPlus(),
+                commodity.getTradeModMinus());
+    }
+
+    @Inject(method = "setPrimaryEntity(Lcom/fs/starfarer/api/campaign/SectorEntityToken;)V",
+            at = @At("RETURN"), remap = false)
+    private void ssoptimizer$markEconomyLocationDirty(final SectorEntityToken entity, final CallbackInfo ci) {
+        final SectorAPI sector = Global.getSector();
+        final EconomyAPI economy = sector != null ? sector.getEconomy() : null;
+        if (economy instanceof EconomyLocationBridge bridge) {
+            bridge.ssoptimizer$markLocationMapDirty();
+        }
+    }
+
     @Unique
     private void ssoptimizer$advanceCommodities(final float days) {
         final List<CommodityOnMarket> list = this.commodities;
@@ -165,11 +195,11 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
             tracker.initialize(
                     list,
                     commodity -> ssoptimizer$bindCommodityListeners(commodity, boundTracker),
-                    MarketAdvanceOptMixin::ssoptimizer$needsCommodityAdvance);
+                    MarketOptMixin::ssoptimizer$needsCommodityAdvance);
         }
         tracker.advanceActive(
                 commodity -> ssoptimizer$advanceSingleCommodity(commodity, days),
-                MarketAdvanceOptMixin::ssoptimizer$hasAnyTempMod);
+                MarketOptMixin::ssoptimizer$hasAnyTempMod);
     }
 
     @Unique
@@ -177,14 +207,14 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
             final CommodityOnMarket commodity,
             final MarketActiveCommodityTracker<CommodityOnMarket> tracker) {
         final Runnable onMutate = () -> tracker.markActive(commodity);
-        ssoptimizer$attachListeners(commodity.getAvailableStat(), onMutate);
-        ssoptimizer$attachListeners(commodity.getTradeMod(), onMutate);
-        ssoptimizer$attachListeners(commodity.getTradeModPlus(), onMutate);
-        ssoptimizer$attachListeners(commodity.getTradeModMinus(), onMutate);
+        ssoptimizer$attachListener(commodity.getAvailableStat(), onMutate);
+        ssoptimizer$attachListener(commodity.getTradeMod(), onMutate);
+        ssoptimizer$attachListener(commodity.getTradeModPlus(), onMutate);
+        ssoptimizer$attachListener(commodity.getTradeModMinus(), onMutate);
     }
 
     @Unique
-    private static void ssoptimizer$attachListeners(final MutableStatWithTempMods stat, final Runnable listener) {
+    private static void ssoptimizer$attachListener(final MutableStatWithTempMods stat, final Runnable listener) {
         if (stat instanceof TempModsProbeBridge probeBridge) {
             probeBridge.ssoptimizer$setTempModAddedListener(listener);
         }
@@ -197,19 +227,20 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
         final MutableStatWithTempMods tradeModPlus = commodity.getTradeModPlus();
         final MutableStatWithTempMods tradeModMinus = commodity.getTradeModMinus();
 
-        if (ssoptimizer$hasTempMods(available)) {
-            available.advance(days);
-        }
-        if (ssoptimizer$hasTempMods(tradeMod)) {
-            tradeMod.advance(days);
-        }
-        if (ssoptimizer$hasTempMods(tradeModPlus)) {
-            tradeModPlus.advance(days);
-        }
-        if (ssoptimizer$hasTempMods(tradeModMinus)) {
-            tradeModMinus.advance(days);
-        }
+        ssoptimizer$advanceIfHasTempMods(available, days);
+        ssoptimizer$advanceIfHasTempMods(tradeMod, days);
+        ssoptimizer$advanceIfHasTempMods(tradeModPlus, days);
+        ssoptimizer$advanceIfHasTempMods(tradeModMinus, days);
 
+        ssoptimizer$refreshCommodityEventModSignature(commodity, available, tradeMod, tradeModPlus, tradeModMinus);
+    }
+
+    @Unique
+    private static void ssoptimizer$refreshCommodityEventModSignature(final CommodityOnMarket commodity,
+                                                                      final MutableStatWithTempMods available,
+                                                                      final MutableStatWithTempMods tradeMod,
+                                                                      final MutableStatWithTempMods tradeModPlus,
+                                                                      final MutableStatWithTempMods tradeModMinus) {
         if (commodity instanceof CommodityEventModRefreshBridge bridge) {
             CommodityEventModRefreshHelper.markDirtyIfSignatureChanged(
                     bridge,
@@ -219,6 +250,13 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
                     CommodityEventModRefreshHelper.mutationGenerationOf(tradeModMinus));
         } else {
             commodity.reapplyEventMod();
+        }
+    }
+
+    @Unique
+    private static void ssoptimizer$advanceIfHasTempMods(final MutableStatWithTempMods stat, final float days) {
+        if (stat != null && ssoptimizer$hasTempMods(stat)) {
+            stat.advance(days);
         }
     }
 
@@ -345,9 +383,34 @@ public abstract class MarketAdvanceOptMixin implements MarketAdvanceCacheBridge 
     @Inject(method = "clone()Lcom/fs/starfarer/campaign/econ/Market;", at = @At("RETURN"), remap = false)
     private void ssoptimizer$resetCachesOnClone(final CallbackInfoReturnable<Market> cir) {
         final Market cloned = cir.getReturnValue();
-        if (cloned != null && (Object) cloned != this && cloned instanceof MarketAdvanceCacheBridge bridge) {
+        if (cloned != null && (Object) cloned != this && cloned instanceof MarketAdvanceThrottleBridge bridge) {
             bridge.ssoptimizer$resetAdvanceCaches();
         }
+    }
+
+    @Override
+    public double ssoptimizer$getPendingAdvanceSeconds() {
+        return ssoptimizer$pendingAdvanceSeconds;
+    }
+
+    @Override
+    public void ssoptimizer$setPendingAdvanceSeconds(final double seconds) {
+        ssoptimizer$pendingAdvanceSeconds = seconds;
+    }
+
+    @Override
+    public int ssoptimizer$getAdvanceCallCount() {
+        return ssoptimizer$advanceCallCount;
+    }
+
+    @Override
+    public void ssoptimizer$setAdvanceCallCount(final int count) {
+        ssoptimizer$advanceCallCount = count;
+    }
+
+    @Override
+    public void ssoptimizer$advanceNow(final float amount) {
+        ((Market) (Object) this).advance(amount);
     }
 
     @Override

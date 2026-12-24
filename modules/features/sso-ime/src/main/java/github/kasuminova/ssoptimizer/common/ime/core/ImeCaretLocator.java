@@ -38,19 +38,9 @@ final class ImeCaretLocator {
             return null;
         }
 
-        String text = focused.getText();
-        if (text == null) {
-            text = "";
-        }
-
-        float textWidth = 0.0f;
+        final String text = focused.getText() != null ? focused.getText() : "";
         final LabelAPI label = focused.getTextLabelAPI();
-        if (label != null) {
-            final float measured = label.computeTextWidth(text);
-            if (Float.isFinite(measured) && measured > 0.0f) {
-                textWidth = measured;
-            }
-        }
+        final float textWidth = ImeTextRenderSupport.measureCommittedWidth(focused, label);
 
         final PositionAPI caretPosition = caretPosition(fieldPosition, label);
         final float caretHeight = caretHeight(fieldPosition, label, text);

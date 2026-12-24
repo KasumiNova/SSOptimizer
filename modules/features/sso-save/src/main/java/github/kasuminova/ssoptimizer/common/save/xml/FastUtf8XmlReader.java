@@ -52,6 +52,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
     private String[] peekedAttrValues = new String[INITIAL_ATTRS];
     private int peekedAttrCount;
     private boolean peekedEmpty;
+    private long parsedInlineLong;
 
     public FastUtf8XmlReader(final InputStream input) {
         this(input, DEFAULT_BUFFER_SIZE);
@@ -89,6 +90,10 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
             nodeNameStack = Arrays.copyOf(nodeNameStack, nodeNameStack.length * 2);
         }
         nodeNameStack[depth++] = peekedNodeName;
+        promotePeekedToCurrent();
+    }
+
+    private void promotePeekedToCurrent() {
         curNodeName = peekedNodeName;
         final String[] tmpNames = curAttrNames;
         curAttrNames = peekedAttrNames;
@@ -140,95 +145,65 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
         return readElementText();
     }
 
-    /** 尝试直接从当前 UTF-8 缓冲解析简单十进制 int 叶子节点，避免分配中间 String。 */
     public int getValueAsInt() {
-        if (childState == STATE_UNKNOWN && !curEmpty) {
-            int p = pos;
-            final int lim = limit;
-            if (p < lim) {
-                boolean neg = false;
-                byte b = buf[p];
-                if (b == '-') {
-                    neg = true;
-                    p++;
-                } else if (b == '+') {
-                    p++;
-                }
-                final int digitStart = p;
-                if (p < lim && !(buf[p] == '0' && p + 1 < lim && buf[p + 1] != '<')) {
-                    long acc = 0L;
-                    while (p < lim) {
-                        b = buf[p];
-                        final int d = b - '0';
-                        if (d < 0 || d > 9) {
-                            break;
-                        }
-                        acc = acc * 10L + d;
-                        if (acc > 2_147_483_648L) {
-                            break;
-                        }
-                        p++;
-                    }
-                    if (p > digitStart && p + 2 < lim && buf[p] == '<' && buf[p + 1] == '/') {
-                        final int val = neg ? (int) -acc : (int) acc;
-                        if (neg || acc <= Integer.MAX_VALUE) {
-                            if (tryConsumeInlineEndTag(p + 2)) {
-                                return val;
-                            }
-                        }
-                    }
-                }
-            }
+        if (tryReadInlineDecimal(Integer.MIN_VALUE, Integer.MAX_VALUE)) {
+            return (int) parsedInlineLong;
         }
         return Long.decode(getValue()).intValue();
     }
 
-    /** 尝试直接从当前 UTF-8 缓冲解析简单十进制 long 叶子节点，避免分配中间 String。 */
     public long getValueAsLong() {
-        if (childState == STATE_UNKNOWN && !curEmpty) {
-            int p = pos;
-            final int lim = limit;
-            if (p < lim) {
-                boolean neg = false;
-                byte b = buf[p];
-                if (b == '-') {
-                    neg = true;
-                    p++;
-                } else if (b == '+') {
-                    p++;
-                }
-                final int digitStart = p;
-                if (p < lim && !(buf[p] == '0' && p + 1 < lim && buf[p + 1] != '<')) {
-                    long acc = 0L;
-                    boolean overflow = false;
-                    while (p < lim) {
-                        b = buf[p];
-                        final int d = b - '0';
-                        if (d < 0 || d > 9) {
-                            break;
-                        }
-                        if (acc > 922_337_203_685_477_580L) {
-                            overflow = true;
-                            break;
-                        }
-                        acc = acc * 10L + d;
-                        if (acc < 0L) {
-                            if (!(neg && acc == Long.MIN_VALUE)) {
-                                overflow = true;
-                                break;
-                            }
-                        }
-                        p++;
-                    }
-                    if (!overflow && p > digitStart && p + 2 < lim && buf[p] == '<' && buf[p + 1] == '/') {
-                        if (tryConsumeInlineEndTag(p + 2)) {
-                            return neg ? -acc : acc;
-                        }
-                    }
-                }
-            }
+        if (tryReadInlineDecimal(Long.MIN_VALUE, Long.MAX_VALUE)) {
+            return parsedInlineLong;
         }
         return Long.decode(getValue());
+    }
+
+    private boolean tryReadInlineDecimal(final long minVal, final long maxVal) {
+        if (childState != STATE_UNKNOWN || curEmpty) {
+            return false;
+        }
+        int p = pos;
+        final int lim = limit;
+        if (p >= lim) {
+            return false;
+        }
+        boolean neg = false;
+        byte b = buf[p];
+        if (b == '-') {
+            neg = true;
+            p++;
+        } else if (b == '+') {
+            p++;
+        }
+        final int digitStart = p;
+        if (p >= lim || (buf[p] == '0' && p + 1 < lim && buf[p + 1] != '<')) {
+            return false;
+        }
+        final long bound = neg ? minVal : -maxVal;
+        final long multMin = bound / 10L;
+        long acc = 0L;
+        while (p < lim) {
+            final int d = buf[p] - '0';
+            if (d < 0 || d > 9) {
+                break;
+            }
+            if (acc < multMin) {
+                return false;
+            }
+            acc *= 10L;
+            if (acc < bound + d) {
+                return false;
+            }
+            acc -= d;
+            p++;
+        }
+        if (p > digitStart && p + 2 < lim && buf[p] == '<' && buf[p + 1] == '/'
+                && tryConsumeInlineEndTag(p + 2)) {
+            parsedInlineLong = neg ? acc : -acc;
+            return true;
+        }
+        return false;
     }
 
     /** 尝试直接从当前 UTF-8 缓冲解析 true/false 叶子节点，避免分配中间 String。 */
@@ -371,7 +346,8 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
                 pos++;
                 skipBangConstruct();
             } else {
-                parseStartTagIntoCurrent();
+                parseStartTagIntoPeeked();
+                promotePeekedToCurrent();
                 nodeNameStack[0] = curNodeName;
                 depth = 1;
                 return;
@@ -431,7 +407,6 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
 
         int charLen = 0;
         while (true) {
-            // 优先扫描纯 ASCII 文本
             while (pos < limit) {
                 final byte b = buf[pos];
                 if (b == '<') {
@@ -513,43 +488,6 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
                     openDepth++;
                 }
             }
-        }
-    }
-
-    private void parseStartTagIntoCurrent() {
-        curNodeName = readXmlName();
-        curAttrCount = 0;
-        while (true) {
-            skipWhitespace();
-            final int b = readByteOrEof();
-            if (b == -1) {
-                throw new StreamException("起始标签未闭合: " + curNodeName);
-            }
-            if (b == '>') {
-                curEmpty = false;
-                childState = STATE_UNKNOWN;
-                return;
-            }
-            if (b == '/') {
-                expectByte('>');
-                curEmpty = true;
-                childState = STATE_END_CONSUMED;
-                return;
-            }
-            pos--;
-            final String attrName = readXmlName();
-            skipWhitespace();
-            expectByte('=');
-            skipWhitespace();
-            final String attrVal = readAttributeValue();
-            if (curAttrCount == curAttrNames.length) {
-                final int nextLen = curAttrNames.length * 2;
-                curAttrNames = Arrays.copyOf(curAttrNames, nextLen);
-                curAttrValues = Arrays.copyOf(curAttrValues, nextLen);
-            }
-            curAttrNames[curAttrCount] = attrName;
-            curAttrValues[curAttrCount] = attrVal;
-            curAttrCount++;
         }
     }
 
@@ -709,90 +647,90 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
         }
     }
 
-    private int decodeEntityIntoTextBuf(int charLen) {
+    private int decodeEntityIntoTextBuf(final int charLen) {
         final int first = readByteOrEof();
         if (first == -1) {
             throw new StreamException("XML 实体引用提前结束");
         }
         if (first == '#') {
-            int cp = 0;
-            final int next = readByteOrEof();
-            if (next == 'x' || next == 'X') {
-                int digits = 0;
-                while (true) {
-                    final int b = readByteOrEof();
-                    if (b == ';') {
-                        break;
-                    }
-                    final int d;
-                    if (b >= '0' && b <= '9') {
-                        d = b - '0';
-                    } else if (b >= 'a' && b <= 'f') {
-                        d = b - 'a' + 10;
-                    } else if (b >= 'A' && b <= 'F') {
-                        d = b - 'A' + 10;
-                    } else {
-                        throw new StreamException("非法十六进制字符引用");
-                    }
-                    cp = (cp << 4) | d;
-                    digits++;
-                    if (cp > 0x10FFFF) {
-                        throw new StreamException("字符引用码点超出 Unicode 范围");
-                    }
-                }
-                if (digits == 0) {
-                    throw new StreamException("空的十六进制字符引用");
-                }
-            } else {
-                if (next < '0' || next > '9') {
-                    throw new StreamException("非法十进制字符引用");
-                }
-                cp = next - '0';
-                while (true) {
-                    final int b = readByteOrEof();
-                    if (b == ';') {
-                        break;
-                    }
-                    if (b < '0' || b > '9') {
-                        throw new StreamException("非法十进制字符引用");
-                    }
-                    cp = cp * 10 + (b - '0');
-                    if (cp > 0x10FFFF) {
-                        throw new StreamException("字符引用码点超出 Unicode 范围");
-                    }
-                }
-            }
-            if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
-                throw new StreamException("非法 Unicode 标量字符引用: 0x" + Integer.toHexString(cp));
-            }
-            if (cp <= 0xFFFF) {
-                return appendChar(charLen, (char) cp);
-            }
-            charLen = appendChar(charLen, Character.highSurrogate(cp));
-            return appendChar(charLen, Character.lowSurrogate(cp));
+            return appendCodePoint(charLen, readNumericEntityCodePoint());
         }
 
-        // 命名实体：amp / lt / gt / quot / apos
         final int b1 = readByteOrEof();
         final int b2 = readByteOrEof();
-        if (first == 'l' && b1 == 't' && b2 == ';') {
-            return appendChar(charLen, '<');
-        }
-        if (first == 'g' && b1 == 't' && b2 == ';') {
-            return appendChar(charLen, '>');
+        if (b2 == ';') {
+            if (first == 'l' && b1 == 't') {
+                return appendChar(charLen, '<');
+            }
+            if (first == 'g' && b1 == 't') {
+                return appendChar(charLen, '>');
+            }
+            throw new StreamException("不支持的 XML 命名实体");
         }
         final int b3 = readByteOrEof();
-        if (first == 'a' && b1 == 'm' && b2 == 'p' && b3 == ';') {
+        if (b3 == ';' && first == 'a' && b1 == 'm' && b2 == 'p') {
             return appendChar(charLen, '&');
         }
         final int b4 = readByteOrEof();
-        if (first == 'q' && b1 == 'u' && b2 == 'o' && b3 == 't' && b4 == ';') {
-            return appendChar(charLen, '"');
-        }
-        if (first == 'a' && b1 == 'p' && b2 == 'o' && b3 == 's' && b4 == ';') {
-            return appendChar(charLen, '\'');
+        if (b4 == ';') {
+            if (first == 'q' && b1 == 'u' && b2 == 'o' && b3 == 't') {
+                return appendChar(charLen, '"');
+            }
+            if (first == 'a' && b1 == 'p' && b2 == 'o' && b3 == 's') {
+                return appendChar(charLen, '\'');
+            }
         }
         throw new StreamException("不支持的 XML 命名实体");
+    }
+
+    private int readNumericEntityCodePoint() {
+        final int first = readByteOrEof();
+        final boolean hex = first == 'x' || first == 'X';
+        int b = hex ? readByteOrEof() : first;
+        int cp = 0;
+        int digits = 0;
+        while (b != ';') {
+            final int d = parseEntityDigit(b, hex);
+            if (d < 0) {
+                throw new StreamException(hex ? "非法十六进制字符引用" : "非法十进制字符引用");
+            }
+            cp = hex ? ((cp << 4) | d) : (cp * 10 + d);
+            digits++;
+            if (cp > 0x10FFFF) {
+                throw new StreamException("字符引用码点超出 Unicode 范围");
+            }
+            b = readByteOrEof();
+        }
+        if (digits == 0) {
+            throw new StreamException(hex ? "空的十六进制字符引用" : "空的十进制字符引用");
+        }
+        if (cp >= 0xD800 && cp <= 0xDFFF) {
+            throw new StreamException("非法 Unicode 标量字符引用: 0x" + Integer.toHexString(cp));
+        }
+        return cp;
+    }
+
+    private static int parseEntityDigit(final int b, final boolean hex) {
+        if (b >= '0' && b <= '9') {
+            return b - '0';
+        }
+        if (hex) {
+            if (b >= 'a' && b <= 'f') {
+                return b - 'a' + 10;
+            }
+            if (b >= 'A' && b <= 'F') {
+                return b - 'A' + 10;
+            }
+        }
+        return -1;
+    }
+
+    private int appendCodePoint(int charLen, final int cp) {
+        if (cp <= 0xFFFF) {
+            return appendChar(charLen, (char) cp);
+        }
+        charLen = appendChar(charLen, Character.highSurrogate(cp));
+        return appendChar(charLen, Character.lowSurrogate(cp));
     }
 
     private int decodeUtf8CharIntoTextBuf(int charLen) {
@@ -822,8 +760,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
             if (cp < 0x10000 || cp > 0x10FFFF) {
                 throw new StreamException("非法四字节 UTF-8 码点: 0x" + Integer.toHexString(cp));
             }
-            charLen = appendChar(charLen, Character.highSurrogate(cp));
-            return appendChar(charLen, Character.lowSurrogate(cp));
+            return appendCodePoint(charLen, cp);
         }
         throw new StreamException("非法 UTF-8 首字节: 0x" + Integer.toHexString(b0));
     }
@@ -958,12 +895,22 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
     }
 
     private boolean skipToLt() {
+        return skipToByte((byte) '<');
+    }
+
+    private void skipToGt() {
+        if (!skipToByte((byte) '>')) {
+            throw new StreamException("XML 结束标签未闭合");
+        }
+    }
+
+    private boolean skipToByte(final byte target) {
         while (true) {
             int p = pos;
             final int lim = limit;
             final byte[] localBuf = buf;
             while (p < lim) {
-                if (localBuf[p] == '<') {
+                if (localBuf[p] == target) {
                     pos = p + 1;
                     return true;
                 }
@@ -972,25 +919,6 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
             pos = lim;
             if (!refill()) {
                 return false;
-            }
-        }
-    }
-
-    private void skipToGt() {
-        while (true) {
-            int p = pos;
-            final int lim = limit;
-            final byte[] localBuf = buf;
-            while (p < lim) {
-                if (localBuf[p] == '>') {
-                    pos = p + 1;
-                    return;
-                }
-                p++;
-            }
-            pos = lim;
-            if (!refill()) {
-                throw new StreamException("XML 结束标签未闭合");
             }
         }
     }

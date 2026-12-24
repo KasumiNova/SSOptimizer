@@ -5,6 +5,7 @@ import com.github.luben.zstd.ZstdInputStream;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
 
 import java.io.BufferedInputStream;
@@ -466,9 +467,7 @@ public final class CompressedTextureCache {
         if (resourcePath == null || resourcePath.isBlank()) {
             return "";
         }
-
-        final String normalized = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
-        return normalized.replace('\\', '/');
+        return ResourcePaths.normalize(resourcePath);
     }
 
     private static String stableHash(final String value) {

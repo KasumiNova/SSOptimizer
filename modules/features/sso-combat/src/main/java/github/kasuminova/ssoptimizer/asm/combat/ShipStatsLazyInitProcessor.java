@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.combat;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
@@ -96,12 +97,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
 
         applyTransform(classNode, analysis);
 
-        final ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-            @Override
-            protected String getCommonSuperClass(final String type1, final String type2) {
-                return type1.equals(type2) ? type1 : "java/lang/Object";
-            }
-        };
+        final ClassWriter writer = AsmCommonSuperClassResolver.newClassWriter(ClassWriter.COMPUTE_FRAMES);
         classNode.accept(writer);
         return writer.toByteArray();
     }

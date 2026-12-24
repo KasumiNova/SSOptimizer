@@ -14,7 +14,6 @@ import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import com.fs.starfarer.renderers.ShapeRenderer;
 import com.fs.starfarer.settings.StarfarerSettings;
-import com.fs.starfarer.ui.LabelImpl;
 import com.fs.starfarer.util.InputEvent;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
@@ -62,12 +61,8 @@ final class ImeCandidatePanelRenderer {
         }
 
         final LabelAPI labelApi = focused.getTextLabelAPI();
-        if (!(labelApi instanceof LabelImpl labelImpl)) {
-            clearActiveLayout();
-            return;
-        }
-        final BitmapFontRenderer sourceRenderer = labelImpl.getRenderer();
-        if (sourceRenderer == null || sourceRenderer.getFont() == null) {
+        final BitmapFontRenderer sourceRenderer = ImeTextRenderSupport.resolveSourceRenderer(labelApi);
+        if (sourceRenderer == null) {
             clearActiveLayout();
             return;
         }
@@ -90,16 +85,9 @@ final class ImeCandidatePanelRenderer {
             clearActiveLayout();
             return;
         }
-        final float lineHeight = resolveLineHeight(renderer);
+        final float lineHeight = ImeTextRenderSupport.resolveLineHeight(renderer, 15.0f);
 
-        final String committed = focused.getText() != null ? focused.getText() : "";
-        float committedWidth = 0.0f;
-        if (!committed.isEmpty()) {
-            final float measured = labelApi.computeTextWidth(committed);
-            if (Float.isFinite(measured) && measured > 0.0f) {
-                committedWidth = measured;
-            }
-        }
+        final float committedWidth = ImeTextRenderSupport.measureCommittedWidth(focused, labelApi);
         final float anchorX = (ImeCaretLocator.hasValidLayout(labelPos) ? labelPos.getX() : fieldPos.getX())
                 + committedWidth;
         final float anchorBottomY = fieldPos.getY();
@@ -107,8 +95,8 @@ final class ImeCandidatePanelRenderer {
 
         final String headerText = state.auxUp();
         final String footerText = state.auxDown();
-        final float headerWidth = headerText.isEmpty() ? 0.0f : measureTextWidth(renderer, headerText);
-        final float footerWidth = footerText.isEmpty() ? 0.0f : measureTextWidth(renderer, footerText);
+        final float headerWidth = ImeTextRenderSupport.measureTextWidth(renderer, headerText);
+        final float footerWidth = ImeTextRenderSupport.measureTextWidth(renderer, footerText);
 
         final List<String> candidates = state.candidates();
         final int count = candidates.size();
@@ -117,8 +105,8 @@ final class ImeCandidatePanelRenderer {
         for (int i = 0; i < count; i++) {
             final String label = state.labelAt(i);
             final String word = candidates.get(i);
-            final float lw = measureTextWidth(renderer, label);
-            final float ww = measureTextWidth(renderer, word);
+            final float lw = ImeTextRenderSupport.measureTextWidth(renderer, label);
+            final float ww = ImeTextRenderSupport.measureTextWidth(renderer, word);
             labelWidths[i] = lw;
             itemWidths[i] = lw + LABEL_TEXT_GAP + ww;
         }
@@ -235,7 +223,7 @@ final class ImeCandidatePanelRenderer {
         final float textLeft = panel.x() + ImeCandidateLayout.PANEL_PAD_X;
         final float dividerWidth = Math.max(0.0f, panel.width() - ImeCandidateLayout.PANEL_PAD_X * 2.0f);
         if (layout.hasHeader()) {
-            drawText(renderer, state.auxUp(), textLeft, layout.headerBaselineY(), buttonText);
+            ImeTextRenderSupport.drawText(renderer, state.auxUp(), textLeft, layout.headerBaselineY(), buttonText, 1.0f);
             if (layout.headerDividerY() > 0.0f) {
                 ShapeRenderer.drawRectStandard(
                         textLeft, layout.headerDividerY(), dividerWidth, 1.0f, dividerColor, 1.0f
@@ -251,9 +239,9 @@ final class ImeCandidatePanelRenderer {
             final float textY = rect.y() + ImeCandidateLayout.ITEM_PAD_Y;
             final float labelX = rect.x() + ImeCandidateLayout.ITEM_PAD_X;
             final String label = state.labelAt(i);
-            drawText(renderer, label, labelX, textY, grayText);
-            drawText(renderer, candidates.get(i), labelX + labelWidths[i] + LABEL_TEXT_GAP, textY,
-                    selected ? highlightGold : standardText);
+            ImeTextRenderSupport.drawText(renderer, label, labelX, textY, grayText, 1.0f);
+            ImeTextRenderSupport.drawText(renderer, candidates.get(i), labelX + labelWidths[i] + LABEL_TEXT_GAP, textY,
+                    selected ? highlightGold : standardText, 1.0f);
         }
 
         if (layout.prevButtonRect() != null) {
@@ -275,7 +263,7 @@ final class ImeCandidatePanelRenderer {
                         textLeft, layout.footerDividerY(), dividerWidth, 1.0f, dividerColor, 1.0f
                 );
             }
-            drawText(renderer, state.auxDown(), textLeft, layout.footerBaselineY(), buttonText);
+            ImeTextRenderSupport.drawText(renderer, state.auxDown(), textLeft, layout.footerBaselineY(), buttonText, 1.0f);
         }
 
         acquireBorderSprites().render(panel.x(), panel.y(), panel.width(), panel.height(), 1.0f);
@@ -292,10 +280,10 @@ final class ImeCandidatePanelRenderer {
                                      final Color inactiveGlyph) {
         drawCutCornerQuad(rect.x(), rect.y(), rect.width(), rect.height(), BUTTON_CUT_SIZE,
                 enabled ? activeFill : disabledFill);
-        final float gw = measureTextWidth(renderer, glyph);
+        final float gw = ImeTextRenderSupport.measureTextWidth(renderer, glyph);
         final float gx = rect.x() + (rect.width() - gw) * 0.5f;
         final float gy = rect.y() + (rect.height() - lineHeight) * 0.5f;
-        drawText(renderer, glyph, gx, gy, enabled ? activeGlyph : inactiveGlyph);
+        ImeTextRenderSupport.drawText(renderer, glyph, gx, gy, enabled ? activeGlyph : inactiveGlyph, 1.0f);
     }
 
     /** 绘制与原版 {@code CutStyle.TL_BR} 一致的左上/右下 45° 切角按钮填充。 */
@@ -421,36 +409,6 @@ final class ImeCandidatePanelRenderer {
         }
     }
 
-    private static void drawText(final BitmapFontRenderer renderer,
-                                 final String text,
-                                 final float x,
-                                 final float y,
-                                 final Color color) {
-        if (text == null || text.isEmpty()) {
-            return;
-        }
-        renderer.setTextColor(color);
-        renderer.setAlpha(1.0f);
-        renderer.setText(text);
-        renderer.drawTextBottomLeft(x, y);
-    }
-
-    private static float measureTextWidth(final BitmapFontRenderer renderer, final String text) {
-        if (text == null || text.isEmpty()) {
-            return 0.0f;
-        }
-        final float w = renderer.getTextWidth(text);
-        return Float.isFinite(w) && w > 0.0f ? w : 0.0f;
-    }
-
-    private static float resolveLineHeight(final BitmapFontRenderer renderer) {
-        final float fontLine = renderer.getFontLineHeight();
-        if (Float.isFinite(fontLine) && fontLine > 0.0f) {
-            return fontLine;
-        }
-        return 15.0f;
-    }
-
     private static float[] resolveUiDimensions() {
         final SettingsAPI settings = Global.getSettings();
         if (settings != null) {
@@ -477,8 +435,7 @@ final class ImeCandidatePanelRenderer {
             return null;
         }
         if (textRenderer == null || cachedFont != font) {
-            textRenderer = new BitmapFontRenderer(font);
-            textRenderer.setShadowEnabled(true);
+            textRenderer = ImeTextRenderSupport.createTextRenderer(font);
             cachedFont = font;
         }
         return textRenderer;

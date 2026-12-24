@@ -7,7 +7,7 @@ import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 
-/** 解析计划随 XStream flushCache 整体失效。 */
+/** 随 XStream flushCache 整体失效。 */
 public final class XStreamUnmarshalPlan {
     public enum Kind {
         FIELD,
@@ -33,7 +33,7 @@ public final class XStreamUnmarshalPlan {
 
     public volatile Converter cachedDefaultConverter;
     public volatile int cachedConverterVersion = Integer.MIN_VALUE;
-    public volatile byte leafFastState = XStreamMarshalPlan.LEAF_UNRESOLVED;
+    public volatile byte leafFastState = PrimitiveFieldCodec.LEAF_UNRESOLVED;
 
     private XStreamUnmarshalPlan(final Kind kind,
                                  final String fieldName,
@@ -60,18 +60,18 @@ public final class XStreamUnmarshalPlan {
             this.writableVarHandle = (!Modifier.isFinal(mods) && !Modifier.isStatic(mods))
                     ? XStreamFieldAccessHelper.resolveVarHandleOrNull(field)
                     : null;
-            this.valueKind = XStreamMarshalPlan.classifyFieldType(field.getType());
-            this.boxedType = XStreamMarshalPlan.boxIfPrimitive(field.getType());
+            this.valueKind = PrimitiveFieldCodec.classify(field.getType());
+            this.boxedType = PrimitiveFieldCodec.boxIfPrimitive(field.getType());
         } else {
             this.writableVarHandle = null;
-            this.valueKind = XStreamMarshalPlan.KIND_OBJECT;
+            this.valueKind = PrimitiveFieldCodec.KIND_OBJECT;
             this.boxedType = null;
         }
     }
 
     public boolean isEligibleForFastLeaf() {
         return writableVarHandle != null
-                && valueKind != XStreamMarshalPlan.KIND_OBJECT
+                && valueKind != PrimitiveFieldCodec.KIND_OBJECT
                 && localConverter == null
                 && defaultType == boxedType;
     }

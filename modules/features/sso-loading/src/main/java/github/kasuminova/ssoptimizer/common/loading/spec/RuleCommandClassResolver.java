@@ -597,15 +597,13 @@ public final class RuleCommandClassResolver {
         if (specs == null || specs.isEmpty()) {
             return false;
         }
-        final boolean useIndex = ResourceIndex.isEnabled();
         for (int i = 0; i < specs.size(); i++) {
             final ResourceLoader.ResourceSpec spec = specs.get(i);
             if (spec == null || spec.type == null) {
                 continue;
             }
             if (spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
-                final File root = new File(spec.path);
-                if (useIndex ? ResourceIndex.exists(root, relPath) : new File(root, relPath).exists()) {
+                if (ResourceIndex.existsDirectory(spec.path, relPath)) {
                     return true;
                 }
             } else if (spec.type == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD) {

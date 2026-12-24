@@ -13,6 +13,8 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * 面向 {@code MutableStat} 与 {@code StatBonus} 的极紧凑有序映射，保留插入顺序并支持空键与空值。
@@ -205,6 +207,214 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         size = 0;
     }
 
+    @Override
+    public MutableStat.StatMod getOrDefault(final Object key, final MutableStat.StatMod defaultValue) {
+        return containsKey(key) ? get(key) : defaultValue;
+    }
+
+    @Override
+    public MutableStat.StatMod putIfAbsent(final String key, final MutableStat.StatMod value) {
+        return putIfAbsent(key, value, null);
+    }
+
+    MutableStat.StatMod putIfAbsent(final String key,
+                                    final MutableStat.StatMod value,
+                                    final CompactStatMapOwner dirtyTarget) {
+        final MutableStat.StatMod cur = get(key);
+        if (cur != null) {
+            return cur;
+        }
+        final MutableStat.StatMod prev = put(key, value);
+        notifyDirty(dirtyTarget);
+        return prev;
+    }
+
+    MutableStat.StatMod remove(final Object key, final CompactStatMapOwner dirtyTarget) {
+        final int before = size;
+        if (before == 0) {
+            return null;
+        }
+        final MutableStat.StatMod prev = remove(key);
+        if (size != before) {
+            notifyDirty(dirtyTarget);
+        }
+        return prev;
+    }
+
+    @Override
+    public boolean remove(final Object key, final Object value) {
+        if (!containsKey(key) || !Objects.equals(get(key), value)) {
+            return false;
+        }
+        remove(key);
+        return true;
+    }
+
+    @Override
+    public boolean replace(final String key,
+                           final MutableStat.StatMod oldValue,
+                           final MutableStat.StatMod newValue) {
+        if (!containsKey(key) || !Objects.equals(get(key), oldValue)) {
+            return false;
+        }
+        put(key, newValue);
+        return true;
+    }
+
+    @Override
+    public MutableStat.StatMod replace(final String key, final MutableStat.StatMod value) {
+        return replace(key, value, (CompactStatMapOwner) null);
+    }
+
+    MutableStat.StatMod replace(final String key,
+                                final MutableStat.StatMod value,
+                                final CompactStatMapOwner dirtyTarget) {
+        if (!containsKey(key)) {
+            return null;
+        }
+        final MutableStat.StatMod prev = put(key, value);
+        notifyDirty(dirtyTarget);
+        return prev;
+    }
+
+    @Override
+    public MutableStat.StatMod computeIfAbsent(
+            final String key,
+            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction) {
+        return computeIfAbsent(key, mappingFunction, null);
+    }
+
+    MutableStat.StatMod computeIfAbsent(
+            final String key,
+            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        Objects.requireNonNull(mappingFunction, "mappingFunction");
+        final MutableStat.StatMod current = get(key);
+        if (current != null) {
+            return current;
+        }
+        final MutableStat.StatMod created = mappingFunction.apply(key);
+        if (created != null) {
+            put(key, created);
+            notifyDirty(dirtyTarget);
+        }
+        return created;
+    }
+
+    @Override
+    public MutableStat.StatMod computeIfPresent(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+        return computeIfPresent(key, remappingFunction, null);
+    }
+
+    MutableStat.StatMod computeIfPresent(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        Objects.requireNonNull(remappingFunction, "remappingFunction");
+        final MutableStat.StatMod current = get(key);
+        if (current == null) {
+            return null;
+        }
+        final MutableStat.StatMod next = remappingFunction.apply(key, current);
+        if (next != null) {
+            put(key, next);
+        } else {
+            remove(key);
+        }
+        notifyDirty(dirtyTarget);
+        return next;
+    }
+
+    @Override
+    public MutableStat.StatMod compute(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+        return compute(key, remappingFunction, null);
+    }
+
+    MutableStat.StatMod compute(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        Objects.requireNonNull(remappingFunction, "remappingFunction");
+        final MutableStat.StatMod current = get(key);
+        final MutableStat.StatMod next = remappingFunction.apply(key, current);
+        if (next == null) {
+            if (current != null || containsKey(key)) {
+                remove(key);
+                notifyDirty(dirtyTarget);
+            }
+            return null;
+        }
+        put(key, next);
+        notifyDirty(dirtyTarget);
+        return next;
+    }
+
+    @Override
+    public MutableStat.StatMod merge(
+            final String key,
+            final MutableStat.StatMod value,
+            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+        return merge(key, value, remappingFunction, null);
+    }
+
+    MutableStat.StatMod merge(
+            final String key,
+            final MutableStat.StatMod value,
+            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        Objects.requireNonNull(value, "value");
+        Objects.requireNonNull(remappingFunction, "remappingFunction");
+        final MutableStat.StatMod current = get(key);
+        final MutableStat.StatMod next = current == null ? value : remappingFunction.apply(current, value);
+        if (next == null) {
+            remove(key);
+        } else {
+            put(key, next);
+        }
+        notifyDirty(dirtyTarget);
+        return next;
+    }
+
+    @Override
+    public void replaceAll(
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
+        replaceAll(function, null);
+    }
+
+    void replaceAll(
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
+            final CompactStatMapOwner dirtyTarget) {
+        Objects.requireNonNull(function, "function");
+        final Object[] snap = snapshotEntries();
+        if (snap.length == 0) {
+            return;
+        }
+        for (int i = 0; i < snap.length; i += 2) {
+            final String k = (String) snap[i];
+            final MutableStat.StatMod v = (MutableStat.StatMod) snap[i + 1];
+            put(k, function.apply(k, v));
+        }
+        notifyDirty(dirtyTarget);
+    }
+
+    boolean clearIfNonEmpty() {
+        if (size == 0) {
+            return false;
+        }
+        clear();
+        return true;
+    }
+
+    private static void notifyDirty(final CompactStatMapOwner dirtyTarget) {
+        if (dirtyTarget != null) {
+            dirtyTarget.ssoptimizer$markDirtyFromMapView();
+        }
+    }
+
     public float sumValues() {
         final int n = size;
         if (n == 0) {
@@ -282,22 +492,7 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         }
     }
 
-    /**
-     * 供 ASM 改写后的 {@code MutableStat.applyMods} 调用的拷贝辅助。
-     * 源为空或 {@code null} 时不分配目标映射，直接返回原 {@code dest}。
-     */
-    public static CompactStatModMap copyIntoNullable(final CompactStatModMap dest, final CompactStatModMap src) {
-        if (src == null || src.isEmpty()) {
-            return dest;
-        }
-        final CompactStatModMap target = dest != null ? dest : new CompactStatModMap();
-        src.copyInto(target);
-        return target;
-    }
-
-    /**
-     * 供 ASM 改写后的 {@code StatBonus.equals} 使用的内容比较辅助，保持原版比较 {@code source} 与 {@code value} 位模式的语义。
-     */
+    /** 保持原版比较 {@code source} 与 {@code value} 位模式的语义。 */
     public static boolean statModsEqual(final CompactStatModMap a, final CompactStatModMap b) {
         if (a == b) {
             return true;
@@ -604,19 +799,6 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
             return (MutableStat.StatMod) singleValue;
         }
         return (MutableStat.StatMod) ((Object[]) primary)[(entryIndex << 1) + 1];
-    }
-
-    private MutableStat.StatMod setValueAt(final int entryIndex, final MutableStat.StatMod newValue) {
-        if (size == 1) {
-            final MutableStat.StatMod prev = (MutableStat.StatMod) singleValue;
-            singleValue = newValue;
-            return prev;
-        }
-        final Object[] arr = (Object[]) primary;
-        final int valPos = (entryIndex << 1) + 1;
-        final MutableStat.StatMod prev = (MutableStat.StatMod) arr[valPos];
-        arr[valPos] = newValue;
-        return prev;
     }
 
     private void syncAfterOverflowRemove(final LinkedHashMap<String, MutableStat.StatMod> map) {

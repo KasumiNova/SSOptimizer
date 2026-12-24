@@ -4,7 +4,9 @@ import com.fs.starfarer.api.campaign.SectorEntityToken;
 
 import java.util.Collection;
 
-public interface LocationTagIndexBridge {
+public interface BaseLocationIndexBridge {
+    void ssoptimizer$invalidateEntityIdIndex();
+
     void ssoptimizer$onEntityTagAdded(SectorEntityToken entity, String tag);
 
     void ssoptimizer$onEntityTagRemoved(SectorEntityToken entity, String tag);

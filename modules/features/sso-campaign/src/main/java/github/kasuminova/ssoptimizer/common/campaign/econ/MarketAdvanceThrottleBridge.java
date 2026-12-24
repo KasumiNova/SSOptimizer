@@ -11,4 +11,7 @@ public interface MarketAdvanceThrottleBridge {
     void ssoptimizer$setAdvanceCallCount(int count);
 
     void ssoptimizer$advanceNow(float amount);
+
+    default void ssoptimizer$resetAdvanceCaches() {
+    }
 }

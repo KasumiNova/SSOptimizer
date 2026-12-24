@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 
 import java.util.Locale;
@@ -64,7 +64,7 @@ public final class TextureCompressionEligibility {
         if (TextureCompressionScheduler.pathMatchesAny(path, excludedPathPatterns)) {
             return false;
         }
-        return !LazyTextureManager.isFontAtlasWithoutMipmaps(path);
+        return !TextureBinding.isFontAtlasWithoutMipmaps(path);
     }
 
     static Format selectFormat(final String resourcePath,

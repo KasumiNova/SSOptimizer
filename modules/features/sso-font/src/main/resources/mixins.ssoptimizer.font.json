@@ -7,8 +7,7 @@
     "font.BitmapFontRendererMixin",
     "font.FloatingTextFontMixin",
     "font.BitmapFontMetricsMixin",
-    "font.TextFieldGlyphCoverageMixin",
-    "font.OriginalFontResourceStreamMixin"
+    "font.TextFieldGlyphCoverageMixin"
   ],
   "client": [],
   "injectors": {

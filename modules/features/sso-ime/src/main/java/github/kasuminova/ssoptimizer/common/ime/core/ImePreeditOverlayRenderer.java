@@ -8,15 +8,12 @@ import com.fs.starfarer.api.ui.LabelAPI;
 import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import com.fs.starfarer.renderers.ShapeRenderer;
-import com.fs.starfarer.ui.LabelImpl;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
 
 /**
- * 在聚焦的 {@link TextFieldAPI} 当前已提交文本右侧内嵌绘制输入法预编辑串（例如拼音组合文本）及下划线。
- *
- * <p>绘制过程不修改 {@link TextFieldAPI#getText()}，避免未提交的预编辑拼音污染游戏或模组的文本监听与搜索过滤逻辑。</p>
+ * 在聚焦的 {@link TextFieldAPI} 已提交文本右侧绘制输入法预编辑串及下划线，不修改 {@link TextFieldAPI#getText()}。
  */
 final class ImePreeditOverlayRenderer {
     private static final Logger LOGGER = Logger.getLogger(ImePreeditOverlayRenderer.class);
@@ -39,11 +36,8 @@ final class ImePreeditOverlayRenderer {
             return;
         }
         final LabelAPI labelApi = textField.getTextLabelAPI();
-        if (!(labelApi instanceof LabelImpl labelImpl)) {
-            return;
-        }
-        final BitmapFontRenderer sourceRenderer = labelImpl.getRenderer();
-        if (sourceRenderer == null || sourceRenderer.getFont() == null) {
+        final BitmapFontRenderer sourceRenderer = ImeTextRenderSupport.resolveSourceRenderer(labelApi);
+        if (sourceRenderer == null) {
             return;
         }
         final PositionAPI labelPos = labelApi.getPosition();
@@ -51,21 +45,10 @@ final class ImePreeditOverlayRenderer {
             return;
         }
 
-        final String committed = textField.getText() != null ? textField.getText() : "";
-        float committedWidth = 0.0f;
-        if (!committed.isEmpty()) {
-            final float measured = labelApi.computeTextWidth(committed);
-            if (Float.isFinite(measured) && measured > 0.0f) {
-                committedWidth = measured;
-            }
-        }
-
+        final float committedWidth = ImeTextRenderSupport.measureCommittedWidth(textField, labelApi);
         final BitmapFontRenderer renderer = acquireRenderer(sourceRenderer, preedit);
         final float preeditWidth = Math.max(4.0f, renderer.getTextWidth());
-        float lineHeight = renderer.getFontLineHeight();
-        if (!Float.isFinite(lineHeight) || lineHeight <= 0.0f) {
-            lineHeight = Math.max(12.0f, labelPos.getHeight());
-        }
+        final float lineHeight = ImeTextRenderSupport.resolveLineHeight(renderer, Math.max(12.0f, labelPos.getHeight()));
 
         final float x = labelPos.getX() + committedWidth;
         final float y = labelPos.getY();
@@ -76,21 +59,11 @@ final class ImePreeditOverlayRenderer {
 
         try {
             ShapeRenderer.drawRectStandard(
-                    x - BG_PAD_X,
-                    y - BG_PAD_Y,
-                    preeditWidth + BG_PAD_X * 2.0f,
-                    lineHeight + BG_PAD_Y * 2.0f,
-                    bgColor,
-                    alphaMult
-            );
+                    x - BG_PAD_X, y - BG_PAD_Y,
+                    preeditWidth + BG_PAD_X * 2.0f, lineHeight + BG_PAD_Y * 2.0f,
+                    bgColor, alphaMult);
             ShapeRenderer.drawRectStandard(
-                    x,
-                    y - 1.0f,
-                    preeditWidth,
-                    UNDERLINE_HEIGHT,
-                    underlineColor,
-                    alphaMult
-            );
+                    x, y - 1.0f, preeditWidth, UNDERLINE_HEIGHT, underlineColor, alphaMult);
             renderer.setTextColor(UISettingsColors.tooltipTitleAndLightHighlightColor);
             renderer.setAlpha(alphaMult);
             renderer.drawTextBottomLeft(x, y);
@@ -103,9 +76,8 @@ final class ImePreeditOverlayRenderer {
         final BitmapFont font = source.getFont();
         final float fontSize = source.getFontSize();
         if (cachedRenderer == null || cachedFont != font) {
-            cachedRenderer = new BitmapFontRenderer(font);
+            cachedRenderer = ImeTextRenderSupport.createTextRenderer(font);
             cachedRenderer.setTextColor(UISettingsColors.tooltipTitleAndLightHighlightColor);
-            cachedRenderer.setShadowEnabled(true);
             cachedFont = font;
             cachedFontSize = -1.0f;
             cachedText = "";

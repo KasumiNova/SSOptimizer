@@ -3,18 +3,21 @@ package github.kasuminova.ssoptimizer.mixin.campaign;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
 import com.fs.starfarer.campaign.fleet.FleetData;
+import github.kasuminova.ssoptimizer.common.campaign.FleetDataSyncGuard;
 import github.kasuminova.ssoptimizer.common.campaign.FleetMembershipVersionBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.FLEET_DATA_DOTTED, remap = false)
-public abstract class FleetDataMembershipVersionMixin implements FleetMembershipVersionBridge {
+public abstract class FleetDataOptMixin implements FleetMembershipVersionBridge {
     @Shadow
     private CampaignFleet fleet;
     @Shadow
@@ -57,7 +60,8 @@ public abstract class FleetDataMembershipVersionMixin implements FleetMembership
     }
 
     @Inject(method = "syncIfNeeded()V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$bumpOnActualSync(final CallbackInfo ci) {
+    private void ssoptimizer$beforeSyncIfNeeded(final CallbackInfo ci) {
+        FleetDataSyncGuard.detectStuckSync((FleetData) (Object) this, this.forceNoSync);
         if (!this.needsSync || this.forceNoSync) {
             return;
         }
@@ -65,6 +69,14 @@ public abstract class FleetDataMembershipVersionMixin implements FleetMembership
             return;
         }
         this.ssoptimizer$membershipVersion++;
+    }
+
+    @Redirect(method = "syncIfNeeded()V", remap = false,
+            at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
+                    target = "Lcom/fs/starfarer/campaign/fleet/FleetData;forceNoSync:Z"))
+    private void ssoptimizer$guardForceNoSyncWrite(final FleetData self, final boolean value) {
+        FleetDataSyncGuard.recordForceNoSyncWrite(self, value);
+        self.setForceNoSync(value);
     }
 
     @Inject(method = "addFleetMember(Ljava/lang/String;)Lcom/fs/starfarer/api/fleet/FleetMemberAPI;",

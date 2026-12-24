@@ -111,7 +111,7 @@ public final class TexturePreparationRegistry {
     }
 
     public static boolean isEnabled() {
-        return LazyTextureManager.isResidencyAvailable();
+        return TextureResourceLoader.isResidencyAvailable();
     }
 
     public static void track(final String path) {

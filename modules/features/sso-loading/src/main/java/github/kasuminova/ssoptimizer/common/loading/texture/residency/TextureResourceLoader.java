@@ -19,6 +19,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelC
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
@@ -41,7 +42,7 @@ public final class TextureResourceLoader {
     private TextureResourceLoader() {
     }
 
-    static com.fs.graphics.TextureObject loadTexture(
+    public static com.fs.graphics.TextureObject loadTexture(
             final TextureLoader loader,
             final HashMap<String, com.fs.graphics.TextureObject> textureCache,
             final String resourcePath) throws IOException {
@@ -286,11 +287,27 @@ public final class TextureResourceLoader {
                 && fontOverrideService.isOverriddenPath(fontOverrideService.normalize(normalizedPath));
     }
 
+    public static boolean isResidencyAvailable() {
+        return TextureResidencyPolicy.isEnabled() && !isOriginalLazyModeEnabled();
+    }
+
+    public static boolean shouldDeferHeader(final String resourcePath,
+                                            final HeaderProbeResult headerResult) {
+        if (resourcePath == null || headerResult == null || !isResidencyAvailable()) {
+            return false;
+        }
+        final String effectivePath = normalizeResourcePath(resourcePath);
+        final String path = effectivePath.isEmpty() ? resourcePath : effectivePath;
+        final LazyTextureMetadata metadata = headerResult.metadata();
+        return TextureResidencyPolicy.shouldTrackResidency(path, headerResult.sourceByteLength(), metadata.estimatedGpuBytes)
+                && TextureResidencyPolicy.shouldDefer(path, headerResult.sourceByteLength(), metadata.estimatedGpuBytes);
+    }
+
     static boolean isOriginalLazyModeEnabled() {
         return TextureManager.isLazyLoadingEnabled();
     }
 
-    static LazyTextureManager.ResolvedDeferredTexture resolveDeferredTextureData(
+    static ResolvedDeferredTexture resolveDeferredTextureData(
             final String resourcePath,
             final String registeredSourceHash) {
         final byte[] sourceBytes = readRebuildSourceBytes(resourcePath);
@@ -318,7 +335,7 @@ public final class TextureResourceLoader {
         }
 
         final TexturePixelConversionResult result = TexturePixelConverter.convert(decoded);
-        return new LazyTextureManager.ResolvedDeferredTexture(
+        return new ResolvedDeferredTexture(
                 new DecodedTextureData(
                         decoded.getWidth(),
                         decoded.getHeight(),
@@ -327,7 +344,7 @@ public final class TextureResourceLoader {
                 rebuiltHash);
     }
 
-    static byte[] readRebuildSourceBytes(final String resourcePath) {
+    public static byte[] readRebuildSourceBytes(final String resourcePath) {
         try (InputStream input = openStream(resourcePath, resourcePath)) {
             if (input == null) {
                 return null;
@@ -495,21 +512,6 @@ public final class TextureResourceLoader {
 
     private static InputStream openStream(final String originalPath,
                                           final String normalizedPath) throws IOException {
-        // 内存字体覆盖必须优先于磁盘文件，确保图集与生成的 .fnt 坐标一致。
-        final FontResourceOverride fontOverrideService = fontResourceOverride();
-        if (fontOverrideService != null) {
-            final InputStream fontOverride = fontOverrideService.openStream(originalPath);
-            if (fontOverride != null) {
-                return fontOverride;
-            }
-            if (!normalizedPath.equals(originalPath)) {
-                final InputStream normalizedFontOverride = fontOverrideService.openStream(normalizedPath);
-                if (normalizedFontOverride != null) {
-                    return normalizedFontOverride;
-                }
-            }
-        }
-
         // 合并视图保持模组目录 > CWD > res 的原版覆盖优先级。
         File managedFile = resolveManagedFile(originalPath);
         if (managedFile == null && !normalizedPath.equals(originalPath)) {
@@ -580,14 +582,7 @@ public final class TextureResourceLoader {
     }
 
     static String normalizeResourcePath(final String resourcePath) {
-        if (resourcePath == null) {
-            return "";
-        }
-        String normalized = resourcePath.replace('\\', '/');
-        while (normalized.startsWith("/")) {
-            normalized = normalized.substring(1);
-        }
-        return normalized;
+        return ResourcePaths.normalize(resourcePath);
     }
 
     static File resolveManagedFile(final String resourcePath) {
@@ -595,7 +590,6 @@ public final class TextureResourceLoader {
             return null;
         }
         final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
-        final boolean indexed = ResourceIndex.isEnabled();
         for (final ResourceLoader.ResourceSpec spec : specs) {
             if (spec == null || spec.type == null) {
                 continue;
@@ -605,9 +599,7 @@ public final class TextureResourceLoader {
                     if (spec.path == null) {
                         break;
                     }
-                    final File resolved = indexed
-                            ? ResourceIndex.fileInDirectory(spec.path, resourcePath)
-                            : existingFile(new File(spec.path, resourcePath));
+                    final File resolved = ResourceIndex.fileInDirectory(spec.path, resourcePath);
                     if (resolved != null) {
                         return resolved;
                     }
@@ -644,26 +636,23 @@ public final class TextureResourceLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
-        final boolean indexed = ResourceIndex.isEnabled();
-        if (indexed) {
-            final ResourceIndex.RouteTable routeTable = ResourceIndex.currentDefaultRouteTable();
-            if (routeTable != null) {
-                final ResourceLoader loader = ResourceLoader.getInstance();
-                final boolean routeCurrent;
-                synchronized (loader) {
-                    final List<ResourceLoader.ResourceSpec> liveSpecs = loader.getResourceSpecs();
-                    routeCurrent = liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
-                            && routeTable.isCurrent(tracked.version(), tracked.size());
-                }
-                if (routeCurrent) {
-                    final ResourceIndex.FileMetadata meta = routeTable.findFirstFileMetadata(resourcePath);
-                    if (meta != null) {
-                        return new TextureSourceFingerprint(
-                                meta.normalizedAbsolutePath(),
-                                meta.lastModifiedMillis(),
-                                meta.sizeBytes()
-                        );
-                    }
+        final ResourceIndex.RouteTable routeTable = ResourceIndex.currentDefaultRouteTable();
+        if (routeTable != null) {
+            final ResourceLoader loader = ResourceLoader.getInstance();
+            final boolean routeCurrent;
+            synchronized (loader) {
+                final List<ResourceLoader.ResourceSpec> liveSpecs = loader.getResourceSpecs();
+                routeCurrent = liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
+                        && routeTable.isCurrent(tracked.version(), tracked.size());
+            }
+            if (routeCurrent) {
+                final ResourceIndex.FileMetadata meta = routeTable.findFirstFileMetadata(resourcePath);
+                if (meta != null) {
+                    return new TextureSourceFingerprint(
+                            meta.normalizedAbsolutePath(),
+                            meta.lastModifiedMillis(),
+                            meta.sizeBytes()
+                    );
                 }
             }
         }
@@ -677,20 +666,13 @@ public final class TextureResourceLoader {
                     if (spec.path == null) {
                         break;
                     }
-                    if (indexed) {
-                        final ResourceIndex.FileMetadata meta = ResourceIndex.statDirectory(spec.path, resourcePath);
-                        if (meta != null) {
-                            return new TextureSourceFingerprint(
-                                    meta.normalizedAbsolutePath(),
-                                    meta.lastModifiedMillis(),
-                                    meta.sizeBytes()
-                            );
-                        }
-                    } else {
-                        final File candidate = existingFile(new File(spec.path, resourcePath));
-                        if (candidate != null) {
-                            return TextureSourceFingerprint.probe(candidate.getAbsolutePath());
-                        }
+                    final ResourceIndex.FileMetadata meta = ResourceIndex.statDirectory(spec.path, resourcePath);
+                    if (meta != null) {
+                        return new TextureSourceFingerprint(
+                                meta.normalizedAbsolutePath(),
+                                meta.lastModifiedMillis(),
+                                meta.sizeBytes()
+                        );
                     }
                     break;
                 }
@@ -724,7 +706,7 @@ public final class TextureResourceLoader {
             updated = specs.toArray(new ResourceLoader.ResourceSpec[0]);
             cachedSpecs = updated;
         }
-        if (ResourceIndex.isEnabled() && updated.length > 0) {
+        if (updated.length > 0) {
             final List<File> roots = new ArrayList<>(updated.length);
             for (final ResourceLoader.ResourceSpec spec : updated) {
                 if (spec != null && spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
@@ -777,6 +759,10 @@ public final class TextureResourceLoader {
 
     public record HeaderProbeResult(int sourceByteLength,
                                     LazyTextureMetadata metadata) {
+    }
+
+    record ResolvedDeferredTexture(DecodedTextureData data,
+                                   String sourceHash) {
     }
 
     public static final class LazyTextureMetadata {

@@ -7,10 +7,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * CombatState 不继承 BaseGameState，需单独处理其 idleWhileWindowNotVisible 分支。
+ * 直接重定向 Display.isActive 会与渲染线程改写冲突，因此改为拦截 idleWhileWindowNotVisible 配置读取。
  */
-@Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED)
-public abstract class CombatStateNoWindowIdleMixin {
+@Mixin(targets = {GameClassNames.BASE_GAME_STATE_DOTTED, GameClassNames.COMBAT_STATE_DOTTED})
+public abstract class GameStateNoWindowIdleMixin {
     private static final boolean NO_WINDOW_IDLE = Boolean.getBoolean("ssoptimizer.debug.nowindowidle")
             || Boolean.getBoolean("ssoptimizer.debug.enabled");
 

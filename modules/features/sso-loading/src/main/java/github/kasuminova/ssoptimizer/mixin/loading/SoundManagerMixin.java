@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.sound.SynchronizedSoundBufferMap;
-import github.kasuminova.ssoptimizer.common.loading.spec.ParallelSoundLoadCoordinator;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.openal.AL10;
@@ -44,24 +43,6 @@ public abstract class SoundManagerMixin {
         if (!(this.soundBufferMap instanceof SynchronizedSoundBufferMap)) {
             this.soundBufferMap = new SynchronizedSoundBufferMap(this.soundBufferMap, this.ssoptimizer$bufferLock);
         }
-    }
-
-    @Inject(method = GameMixinSignatures.SoundManager.LOAD_OBJECT_FAMILY, at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$reuseObjectFamilyBytes(final String resourcePath,
-                                                    final CallbackInfoReturnable<Object> cir) {
-        completeIfLoaded(cir, ParallelSoundLoadCoordinator.loadObjectFamily(this, resourcePath));
-    }
-
-    @Inject(method = GameMixinSignatures.SoundManager.LOAD_O00000_FAMILY, at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$reuseO00000FamilyBytes(final String resourcePath,
-                                                    final CallbackInfoReturnable<Object> cir) {
-        completeIfLoaded(cir, ParallelSoundLoadCoordinator.loadO00000Family(this, resourcePath));
-    }
-
-    @Inject(method = GameMixinSignatures.SoundManager.LOAD_O_ACCENT_FAMILY, at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$reuseOAccentFamilyBytes(final String resourcePath,
-                                                     final CallbackInfoReturnable<Object> cir) {
-        completeIfLoaded(cir, ParallelSoundLoadCoordinator.loadOAccentFamily(this, resourcePath));
     }
 
     /**
@@ -144,13 +125,6 @@ public abstract class SoundManagerMixin {
                                                       final int freq) {
         synchronized (this.ssoptimizer$bufferLock) {
             AL10.alBufferData(buffer, format, data, freq);
-        }
-    }
-
-    private static void completeIfLoaded(final CallbackInfoReturnable<Object> cir,
-                                         final Object loaded) {
-        if (loaded != null) {
-            cir.setReturnValue(loaded);
         }
     }
 }

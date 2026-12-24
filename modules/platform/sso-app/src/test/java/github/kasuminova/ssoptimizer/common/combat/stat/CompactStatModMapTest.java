@@ -274,10 +274,103 @@ class CompactStatModMapTest {
         assertEquals(3, syncOwner.dirtyCount);
     }
 
+    @Test
+    void hashMapViewCompoundOperationsPropagateAndMarkDirty() {
+        for (final boolean sync : new boolean[]{false, true}) {
+            final DummyOwner owner = new DummyOwner(sync);
+            final HashMap<String, MutableStat.StatMod> view =
+                    new CompactStatModHashMapView(owner, CompactStatMapOwner.SLOT_FLAT);
+
+            final MutableStat.StatMod fallback = mod("def", 99.0F);
+            assertEquals(fallback, view.getOrDefault("missing", fallback));
+            assertNull(owner.slots[0]);
+
+            assertNull(view.putIfAbsent("a", mod("a", 5.0F)));
+            assertEquals(1, owner.dirtyCount);
+            assertEquals(5.0F, view.putIfAbsent("a", mod("a", 6.0F)).value);
+            assertEquals(1, owner.dirtyCount);
+
+            assertFalse(view.replace("a", mod("a", 999.0F), mod("a", 7.0F)));
+            assertEquals(1, owner.dirtyCount);
+            final MutableStat.StatMod curA = view.get("a");
+            assertTrue(view.replace("a", curA, mod("a", 7.0F)));
+            assertEquals(2, owner.dirtyCount);
+            assertEquals(7.0F, view.get("a").value);
+
+            assertNull(view.replace("missing", mod("missing", 1.0F)));
+            assertEquals(2, owner.dirtyCount);
+            assertEquals(7.0F, view.replace("a", mod("a", 8.0F)).value);
+            assertEquals(3, owner.dirtyCount);
+
+            assertEquals(10.0F, view.computeIfAbsent("b", k -> mod(k, 10.0F)).value);
+            assertEquals(4, owner.dirtyCount);
+            assertEquals(10.0F, view.computeIfAbsent("b", k -> mod(k, 20.0F)).value);
+            assertEquals(4, owner.dirtyCount);
+
+            assertEquals(15.0F, view.computeIfPresent("b", (k, v) -> mod(k, v.value + 5.0F)).value);
+            assertEquals(5, owner.dirtyCount);
+            assertNull(view.computeIfPresent("b", (k, v) -> null));
+            assertEquals(6, owner.dirtyCount);
+            assertFalse(view.containsKey("b"));
+
+            assertEquals(3.0F, view.merge("c", mod("c", 3.0F), (o, n) -> mod("c", o.value + n.value)).value);
+            assertEquals(7, owner.dirtyCount);
+            assertEquals(7.0F, view.merge("c", mod("c", 4.0F), (o, n) -> mod("c", o.value + n.value)).value);
+            assertEquals(8, owner.dirtyCount);
+
+            view.replaceAll((k, v) -> mod(k, v.value * 2.0F));
+            assertEquals(9, owner.dirtyCount);
+            assertEquals(16.0F, view.get("a").value);
+            assertEquals(14.0F, view.get("c").value);
+
+            assertTrue(view.remove("c", view.get("c")));
+            assertEquals(10, owner.dirtyCount);
+            assertFalse(view.containsKey("c"));
+        }
+    }
+
+    @Test
+    void compactStatOpsPreservesModifyUnmodifyApplyAndRecomputeSemantics() {
+        final DummyOwner owner = new DummyOwner(false);
+        assertTrue(CompactStatOps.isUnmodified(owner));
+        assertFalse(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_FLAT, "s0", 0.0F, "zero"));
+        assertFalse(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_MULT, "m0", 1.0F, "one"));
+        assertNull(owner.slots[0]);
+        assertNull(owner.slots[2]);
+
+        assertTrue(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_FLAT, "s1", 10.0F, "d1"));
+        assertFalse(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_FLAT, "s1", 10.0F, "d2"));
+        assertEquals("d2", CompactStatOps.getStatMod(owner, CompactStatMapOwner.SLOT_FLAT, "s1").desc);
+
+        assertTrue(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_PERCENT, "p1", 25.0F, null));
+        assertTrue(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_MULT, "m1", 2.0F, null));
+        CompactStatOps.modifyAlways(owner, CompactStatMapOwner.SLOT_FLAT, "zeroAlways", 0.0F, "keep");
+
+        CompactStatOps.recompute(owner);
+        assertEquals(10.0F, owner.lastFlat);
+        assertEquals(25.0F, owner.lastPercent);
+        assertEquals(2.0F, owner.lastMult);
+        assertEquals(2.0F, CompactStatOps.computeMultMod(owner));
+
+        assertFalse(CompactStatOps.unmodifySlot(owner, CompactStatMapOwner.SLOT_FLAT, "zeroAlways"));
+        assertTrue(CompactStatOps.unmodifyBySource(owner, "m1"));
+        assertEquals(1.0F, CompactStatOps.computeMultMod(owner));
+
+        final DummyOwner copy = new DummyOwner(true);
+        CompactStatOps.applyMods(copy, owner);
+        assertNotNull(copy.slots[0]);
+        assertNotNull(copy.slots[1]);
+        assertNull(copy.slots[2]);
+        assertTrue(CompactStatOps.statBonusEquals(owner, copy, 0.0F, 0.0F, false, false, 0.0F, 0.0F, 1.0F, 1.0F));
+    }
+
     private static final class DummyOwner implements CompactStatMapOwner {
         final CompactStatModMap[] slots = new CompactStatModMap[3];
         private final boolean sync;
         int dirtyCount;
+        float lastFlat;
+        float lastPercent;
+        float lastMult;
 
         DummyOwner(final boolean sync) {
             this.sync = sync;
@@ -294,6 +387,31 @@ class CompactStatModMapTest {
         @Override
         public void ssoptimizer$markDirtyFromMapView() {
             dirtyCount++;
+        }
+
+        @Override
+        public boolean ssoptimizer$needsRecompute() {
+            return dirtyCount > 0;
+        }
+
+        @Override
+        public void ssoptimizer$clearMapSlots() {
+            for (int i = 0; i < slots.length; i++) {
+                if (sync) {
+                    if (slots[i] != null) {
+                        slots[i].clear();
+                    }
+                } else {
+                    slots[i] = null;
+                }
+            }
+        }
+
+        @Override
+        public void ssoptimizer$applyRecomputed(final float flat, final float percent, final float mult) {
+            this.lastFlat = flat;
+            this.lastPercent = percent;
+            this.lastMult = mult;
         }
     }
 }

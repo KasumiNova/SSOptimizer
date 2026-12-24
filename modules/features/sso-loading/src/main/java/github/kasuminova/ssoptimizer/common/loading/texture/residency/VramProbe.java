@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class VramProbe {
-    static final int GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX   = 0x9048;
-    static final int GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
-    static final int GL_TEXTURE_FREE_MEMORY_ATI                      = 0x87FB;
+    private static final int GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048;
+    private static final int GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
+    private static final int GL_TEXTURE_FREE_MEMORY_ATI = 0x87FB;
 
     private static final Path DRM_SYSFS_ROOT = Path.of("/sys/class/drm");
     private static final Path PROC_SELF_FDINFO = Path.of("/proc/self/fdinfo");
@@ -28,30 +28,7 @@ public final class VramProbe {
     private static final AtomicBoolean FAILURE_LOGGED = new AtomicBoolean(false);
     private static final AtomicBoolean UNSUPPORTED_LOGGED = new AtomicBoolean(false);
 
-    enum Backend {
-        NONE, NVX, ATI
-    }
-
     private VramProbe() {
-    }
-
-    static Backend detectBackend(final String extensions) {
-        if (extensions == null || extensions.isBlank()) {
-            return Backend.NONE;
-        }
-        boolean nvx = false;
-        boolean ati = false;
-        for (final String token : extensions.trim().split("\\s+")) {
-            if (token.equals("GL_NVX_gpu_memory_info")) {
-                nvx = true;
-            } else if (token.equals("GL_ATI_meminfo")) {
-                ati = true;
-            }
-        }
-        if (nvx) {
-            return Backend.NVX;
-        }
-        return ati ? Backend.ATI : Backend.NONE;
     }
 
     public static String queryStatus() {
@@ -61,12 +38,11 @@ public final class VramProbe {
                 return glStatus;
             }
         }
-        final String sysfsStatus = querySysfs(DRM_SYSFS_ROOT);
-        final String procStatus = queryProcFdinfo(PROC_SELF_FDINFO, DRM_SYSFS_ROOT);
-        if (sysfsStatus != null) {
-            return procStatus == null ? sysfsStatus
-                    : sysfsStatus.substring(0, sysfsStatus.length() - " (sysfs)".length())
-                            + ' ' + procStatus + " (sysfs+fdinfo)";
+        final List<Path> drmCards = listDrmCards(DRM_SYSFS_ROOT);
+        final String sysfsBody = querySysfsBody(drmCards);
+        final String procStatus = queryProcFdinfo(PROC_SELF_FDINFO, drmCards);
+        if (sysfsBody != null) {
+            return procStatus == null ? sysfsBody + " (sysfs)" : sysfsBody + ' ' + procStatus + " (sysfs+fdinfo)";
         }
         if (procStatus != null) {
             return "vram " + procStatus + " (fdinfo)";
@@ -80,36 +56,40 @@ public final class VramProbe {
 
     private static String queryViaGl() {
         try {
-            final Backend backend = detectBackend(GL11.glGetString(GL11.GL_EXTENSIONS));
-            switch (backend) {
-                case NVX -> {
+            final String extensions = GL11.glGetString(GL11.GL_EXTENSIONS);
+            if (extensions == null || extensions.isBlank()) {
+                return null;
+            }
+            boolean hasAti = false;
+            for (final String token : extensions.trim().split("\\s+")) {
+                if ("GL_NVX_gpu_memory_info".equals(token)) {
                     final int totalKb = GL11.glGetInteger(GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX);
                     final int freeKb = GL11.glGetInteger(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX);
-                    return "vram free=" + toMiB(freeKb) + "MiB total=" + toMiB(totalKb)
+                    return "vram free=" + (freeKb / 1024L) + "MiB total=" + (totalKb / 1024L)
                             + "MiB (GL_NVX_gpu_memory_info)";
                 }
-                case ATI -> {
-                    final int freeKb = GL11.glGetInteger(GL_TEXTURE_FREE_MEMORY_ATI);
-                    return "vram free~" + toMiB(freeKb) + "MiB (GL_ATI_meminfo, 池化近似)";
-                }
-                default -> {
-                    return null;
+                if ("GL_ATI_meminfo".equals(token)) {
+                    hasAti = true;
                 }
             }
+            if (hasAti) {
+                final int freeKb = GL11.glGetInteger(GL_TEXTURE_FREE_MEMORY_ATI);
+                return "vram free~" + (freeKb / 1024L) + "MiB (GL_ATI_meminfo, 池化近似)";
+            }
+            return null;
         } catch (Throwable t) {
             if (FAILURE_LOGGED.compareAndSet(false, true)) {
                 LOGGER.warn("[SSOptimizer] VRAM GL 探测失败（当前线程无 GL 上下文或驱动异常），"
-                        + "回退 sysfs 通道: " + t);
+                        + "改用 sysfs 通道: " + t);
             }
             return null;
         }
     }
 
-    static String querySysfs(final Path drmRoot) {
+    private static List<Path> listDrmCards(final Path drmRoot) {
         if (drmRoot == null || !Files.isDirectory(drmRoot)) {
-            return null;
+            return List.of();
         }
-
         final List<Path> cards = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(drmRoot, "card[0-9]*")) {
             for (final Path entry : stream) {
@@ -119,10 +99,16 @@ public final class VramProbe {
             }
         } catch (IOException e) {
             LOGGER.warn("[SSOptimizer] VRAM sysfs 扫描失败（" + drmRoot + "）: " + e);
-            return null;
+            return List.of();
         }
         cards.sort(Comparator.comparing(p -> p.getFileName().toString()));
+        return cards;
+    }
 
+    private static String querySysfsBody(final List<Path> cards) {
+        if (cards.isEmpty()) {
+            return null;
+        }
         final StringBuilder sb = new StringBuilder("vram");
         int found = 0;
         for (final Path card : cards) {
@@ -132,28 +118,26 @@ public final class VramProbe {
             if (total == null || used == null) {
                 continue;
             }
-            sb.append(' ').append(card.getFileName()).append(": used=").append(used / (1024L * 1024L))
-                    .append("MiB total=").append(total / (1024L * 1024L)).append("MiB");
+            sb.append(' ').append(card.getFileName()).append(": used=").append(used >> 20)
+                    .append("MiB total=").append(total >> 20).append("MiB");
             found++;
         }
-        return found > 0 ? sb.append(" (sysfs)").toString() : null;
+        return found > 0 ? sb.toString() : null;
     }
 
     private static Long readLongQuietly(final Path file) {
         try {
-            final String content = Files.readString(file, StandardCharsets.US_ASCII).trim();
-            return Long.parseLong(content);
+            return Long.parseLong(Files.readString(file, StandardCharsets.US_ASCII).trim());
         } catch (IOException | NumberFormatException e) {
             return null;
         }
     }
 
     // 同一 DRM 缓冲可能经多个 fd 重复计数，因此按 PCI 设备聚合时取各 fd 最大值。
-    static String queryProcFdinfo(final Path fdinfoDir, final Path drmRoot) {
+    private static String queryProcFdinfo(final Path fdinfoDir, final List<Path> drmCards) {
         if (fdinfoDir == null || !Files.isDirectory(fdinfoDir)) {
             return null;
         }
-
         final Map<String, long[]> byPdev = new HashMap<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(fdinfoDir)) {
             for (final Path entry : stream) {
@@ -167,15 +151,15 @@ public final class VramProbe {
             return null;
         }
 
-        final Map<String, String> cardNames = resolveCardNames(drmRoot);
+        final Map<String, String> cardNames = resolveCardNames(drmCards);
         final List<String> segments = new ArrayList<>(byPdev.size());
         byPdev.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(e -> {
                     final long[] vramGtt = e.getValue();
-                    final String card = cardNames.getOrDefault(e.getKey(), shortPdev(e.getKey()));
-                    segments.add("proc=" + (vramGtt[0] / 1024L) + "MiB(gtt "
-                            + (vramGtt[1] / 1024L) + "MiB)@" + card);
+                    final String pdev = e.getKey();
+                    final String card = cardNames.getOrDefault(pdev, pdev.length() > 5 ? pdev.substring(5) : pdev);
+                    segments.add("proc=" + (vramGtt[0] / 1024L) + "MiB(gtt " + (vramGtt[1] / 1024L) + "MiB)@" + card);
                 });
         return String.join(" ", segments);
     }
@@ -203,7 +187,6 @@ public final class VramProbe {
         if (pdev == null || vramKb == null) {
             return;
         }
-
         final long[] aggregate = byPdev.computeIfAbsent(pdev, k -> new long[2]);
         aggregate[0] = Math.max(aggregate[0], vramKb);
         aggregate[1] = Math.max(aggregate[1], gttKb == null ? 0L : gttKb);
@@ -212,43 +195,23 @@ public final class VramProbe {
     private static Long parseKibValue(final String raw) {
         final String trimmed = raw.trim();
         final int space = trimmed.indexOf(' ');
-        final String number = space > 0 ? trimmed.substring(0, space) : trimmed;
         try {
-            return Long.parseLong(number);
+            return Long.parseLong(space > 0 ? trimmed.substring(0, space) : trimmed);
         } catch (NumberFormatException e) {
             return null;
         }
     }
 
-    private static Map<String, String> resolveCardNames(final Path drmRoot) {
-        final Map<String, String> names = new HashMap<>();
-        if (drmRoot == null || !Files.isDirectory(drmRoot)) {
-            return names;
-        }
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(drmRoot, "card[0-9]*")) {
-            for (final Path card : stream) {
-                final String cardName = card.getFileName().toString();
-                if (cardName.contains("-")) {
-                    continue;
-                }
-                try {
-                    final Path real = card.resolve("device").toRealPath();
-                    names.put(real.getFileName().toString(), cardName);
-                } catch (IOException e) {
-                    // 虚拟卡等设备可能没有该链接。
-                }
+    private static Map<String, String> resolveCardNames(final List<Path> drmCards) {
+        final Map<String, String> names = new HashMap<>(drmCards.size());
+        for (final Path card : drmCards) {
+            try {
+                final Path real = card.resolve("device").toRealPath();
+                names.put(real.getFileName().toString(), card.getFileName().toString());
+            } catch (IOException e) {
+                LOGGER.debug("[SSOptimizer] 无法解析 DRM 卡片设备链接 " + card + ": " + e.getMessage());
             }
-        } catch (IOException e) {
-            // sysfs 不可扫描时使用短 PCI 名。
         }
         return names;
-    }
-
-    private static String shortPdev(final String pdev) {
-        return pdev != null && pdev.length() > 5 ? pdev.substring(5) : String.valueOf(pdev);
-    }
-
-    private static long toMiB(final int kb) {
-        return kb / 1024L;
     }
 }

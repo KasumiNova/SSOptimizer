@@ -4,7 +4,6 @@ import com.fs.starfarer.loading.ResourceLoaderState;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
-import github.kasuminova.ssoptimizer.common.loading.spec.ParallelSoundLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -88,6 +87,5 @@ public abstract class ResourceLoaderStateMixin {
         SoundMonoNoticeAggregator.flushPending();
         ResourceIndex.releasePrefetchCache();
         JaninoScriptCompilerCoordinator.releaseInMemoryCache();
-        ParallelSoundLoadCoordinator.releasePreloadCache();
     }
 }

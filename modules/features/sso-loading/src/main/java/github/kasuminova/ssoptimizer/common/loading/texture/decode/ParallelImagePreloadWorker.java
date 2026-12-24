@@ -4,7 +4,6 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedT
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
@@ -135,10 +134,10 @@ public final class ParallelImagePreloadWorker implements Runnable {
             return;
         }
 
-        final TextureSourceFingerprint probedFingerprint = LazyTextureManager.probeManagedFingerprint(path, path);
+        final TextureSourceFingerprint probedFingerprint = TextureResourceLoader.probeManagedFingerprint(path, path);
         final TextureResourceLoader.HeaderProbeResult headerResult =
                 TextureResourceLoader.probeHeaderMetadata(path, path, probedFingerprint);
-        if (headerResult != null && LazyTextureManager.shouldDeferHeader(path, headerResult)) {
+        if (headerResult != null && TextureResourceLoader.shouldDeferHeader(path, headerResult)) {
             TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.headerOnly(
                     headerResult.sourceByteLength(),
                     headerResult.metadata(),
@@ -180,7 +179,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
         if (indexedKey != null) {
             return indexedKey.sourceHash();
         }
-        final byte[] sourceBytes = LazyTextureManager.readRebuildSourceBytes(path);
+        final byte[] sourceBytes = TextureResourceLoader.readRebuildSourceBytes(path);
         return sourceBytes != null ? Digests.sha256Hex(sourceBytes) : null;
     }
 

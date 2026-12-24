@@ -321,7 +321,7 @@ class TtfGlyphProviderTest {
         final FakeBackend backend = new FakeBackend();
         backend.missingOnPrimary.add((int) '汉');
         final BitmapFont font = fixtureFont(INSIGNIA_PATH);
-        for (final int cp : TtfBmFontGenerator.FALLBACK_VISUAL_SAMPLE.codePoints().toArray()) {
+        for (final int cp : OriginalGameFontOverrides.FALLBACK_VISUAL_SAMPLE.codePoints().toArray()) {
             font.addGlyph(glyph(cp, 14, 14, 0, 1, 14));
             backend.scriptedMetrics.put(cp, new NativeGlyphMetrics(12, 12, 1, 2, 15));
         }

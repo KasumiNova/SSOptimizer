@@ -9,6 +9,8 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * 面向 {@code StatBonus} 的线程安全紧凑映射，不增加额外实例字段（与 {@link CompactStatModMap} 同为 24B）。
@@ -87,6 +89,132 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
+    public synchronized MutableStat.StatMod getOrDefault(final Object key, final MutableStat.StatMod defaultValue) {
+        return super.getOrDefault(key, defaultValue);
+    }
+
+    @Override
+    public synchronized MutableStat.StatMod putIfAbsent(final String key, final MutableStat.StatMod value) {
+        return super.putIfAbsent(key, value);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod putIfAbsent(final String key,
+                                                 final MutableStat.StatMod value,
+                                                 final CompactStatMapOwner dirtyTarget) {
+        return super.putIfAbsent(key, value, dirtyTarget);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod remove(final Object key, final CompactStatMapOwner dirtyTarget) {
+        return super.remove(key, dirtyTarget);
+    }
+
+    @Override
+    public synchronized boolean remove(final Object key, final Object value) {
+        return super.remove(key, value);
+    }
+
+    @Override
+    public synchronized boolean replace(final String key,
+                                        final MutableStat.StatMod oldValue,
+                                        final MutableStat.StatMod newValue) {
+        return super.replace(key, oldValue, newValue);
+    }
+
+    @Override
+    public synchronized MutableStat.StatMod replace(final String key, final MutableStat.StatMod value) {
+        return super.replace(key, value);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod replace(final String key,
+                                             final MutableStat.StatMod value,
+                                             final CompactStatMapOwner dirtyTarget) {
+        return super.replace(key, value, dirtyTarget);
+    }
+
+    @Override
+    public synchronized MutableStat.StatMod computeIfAbsent(
+            final String key,
+            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction) {
+        return super.computeIfAbsent(key, mappingFunction);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod computeIfAbsent(
+            final String key,
+            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        return super.computeIfAbsent(key, mappingFunction, dirtyTarget);
+    }
+
+    @Override
+    public synchronized MutableStat.StatMod computeIfPresent(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+        return super.computeIfPresent(key, remappingFunction);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod computeIfPresent(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        return super.computeIfPresent(key, remappingFunction, dirtyTarget);
+    }
+
+    @Override
+    public synchronized MutableStat.StatMod compute(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+        return super.compute(key, remappingFunction);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod compute(
+            final String key,
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        return super.compute(key, remappingFunction, dirtyTarget);
+    }
+
+    @Override
+    public synchronized MutableStat.StatMod merge(
+            final String key,
+            final MutableStat.StatMod value,
+            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+        return super.merge(key, value, remappingFunction);
+    }
+
+    @Override
+    synchronized MutableStat.StatMod merge(
+            final String key,
+            final MutableStat.StatMod value,
+            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+            final CompactStatMapOwner dirtyTarget) {
+        return super.merge(key, value, remappingFunction, dirtyTarget);
+    }
+
+    @Override
+    public synchronized void replaceAll(
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
+        super.replaceAll(function);
+    }
+
+    @Override
+    synchronized void replaceAll(
+            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
+            final CompactStatMapOwner dirtyTarget) {
+        super.replaceAll(function, dirtyTarget);
+    }
+
+    @Override
+    synchronized boolean clearIfNonEmpty() {
+        return super.clearIfNonEmpty();
+    }
+
+    @Override
     public synchronized float sumValues() {
         return super.sumValues();
     }
@@ -139,20 +267,6 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
 
     private void putInternal(final String key, final MutableStat.StatMod value) {
         super.put(key, value);
-    }
-
-    /**
-     * 供 ASM 改写后的 {@code StatBonus.applyMods} 调用的线程安全拷贝辅助。
-     */
-    public static SyncCompactStatModMap copyIntoSync(final CompactStatMapOwner destOwner,
-                                                     final int slot,
-                                                     final CompactStatModMap src) {
-        if (src == null || src.isEmpty()) {
-            return (SyncCompactStatModMap) destOwner.ssoptimizer$getMapSlot(slot, false);
-        }
-        final SyncCompactStatModMap target = (SyncCompactStatModMap) destOwner.ssoptimizer$getMapSlot(slot, true);
-        src.copyInto(target);
-        return target;
     }
 
     @Override

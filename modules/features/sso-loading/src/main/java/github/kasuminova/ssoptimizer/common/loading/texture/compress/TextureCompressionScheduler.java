@@ -6,11 +6,14 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureComp
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,49 +35,44 @@ import java.util.function.Supplier;
  * 提交时复制像素，源缓冲在提交后即可复用。
  */
 public final class TextureCompressionScheduler {
-    private static final String[] EMPTY_PATTERNS = new String[0];
-
     private static final String THREAD_NAME_PREFIX = "SSOptimizer-TexCompress-";
     private static final String PREPASS_PREP_THREAD_NAME = "SSOptimizer-TexCompress-Prep";
     private static final int MAX_REUSABLE_DIRECT_BUFFER_BYTES = 16 << 20;
-    private static final long TEST_RESET_JOIN_TIMEOUT_MILLIS = 2_000L;
-
-    private static final Logger                           LOGGER                  = Logger.getLogger(TextureCompressionScheduler.class);
-    private static final BlockingDeque<SchedulerTask>     QUEUE                   = new LinkedBlockingDeque<>();
-    private static final ConcurrentLinkedQueue<DeferredPathPrepassTask> PENDING_DEFERRED_PREPASS = new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<AtlasPagePrepassTask> PENDING_ATLAS_PREPASS = new ConcurrentLinkedQueue<>();
-    private static final Object                           ATLAS_PAGE_ENCODE_LOCK  = new Object();
-    private static final Set<String>                      IN_FLIGHT               = ConcurrentHashMap.newKeySet();
-    private static final Set<String>                      IN_FLIGHT_PREPASS_PATHS = ConcurrentHashMap.newKeySet();
-    private static final AtomicBoolean                    STARTED                 = new AtomicBoolean(false);
-    private static final AtomicBoolean                    HOOK_REGISTERED         = new AtomicBoolean(false);
-    private static final AtomicBoolean                    NATIVE_UNAVAILABLE_LOGGED = new AtomicBoolean(false);
-    private static final AtomicBoolean                    DEFERRED_PREPASS_RELEASED = new AtomicBoolean(false);
-    private static final AtomicBoolean                    PREPASS_DRAIN_RUNNING   = new AtomicBoolean(false);
-    private static final AtomicLong                       SUBMITTED               = new AtomicLong();
-    private static final AtomicLong                       COMPLETED               = new AtomicLong();
-    private static final AtomicLong                       FAILED                  = new AtomicLong();
-    private static final AtomicLong                       DROPPED                 = new AtomicLong();
-    private static final TextureCompressionProgressTracker PROGRESS_TRACKER       = new TextureCompressionProgressTracker();
-
     private static final long PROGRESS_LOG_INTERVAL = 64L;
-    private static final long FAILURE_LOG_LIMIT     = 8L;
+    private static final long FAILURE_LOG_LIMIT = 8L;
+
+    private static final Logger LOGGER = Logger.getLogger(TextureCompressionScheduler.class);
+    private static final BlockingDeque<SchedulerTask> QUEUE = new LinkedBlockingDeque<>();
+    private static final ConcurrentLinkedQueue<DeferredPrepassTask> PENDING_DEFERRED_PREPASS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<AtlasPagePrepassTask> PENDING_ATLAS_PREPASS = new ConcurrentLinkedQueue<>();
+    private static final Object ATLAS_PAGE_ENCODE_LOCK = new Object();
+    private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
+    private static final Set<String> IN_FLIGHT_PREPASS_PATHS = ConcurrentHashMap.newKeySet();
+    private static final AtomicBoolean STARTED = new AtomicBoolean(false);
+    private static final AtomicBoolean HOOK_REGISTERED = new AtomicBoolean(false);
+    private static final AtomicBoolean NATIVE_UNAVAILABLE_LOGGED = new AtomicBoolean(false);
+    private static final AtomicBoolean DEFERRED_PREPASS_RELEASED = new AtomicBoolean(false);
+    private static final AtomicBoolean PREPASS_DRAIN_RUNNING = new AtomicBoolean(false);
+    private static final AtomicLong SUBMITTED = new AtomicLong();
+    private static final AtomicLong COMPLETED = new AtomicLong();
+    private static final AtomicLong FAILED = new AtomicLong();
+    private static final AtomicLong DROPPED = new AtomicLong();
+    private static final TextureCompressionProgressTracker PROGRESS_TRACKER = new TextureCompressionProgressTracker();
 
     public interface CompressionCompletionListener {
         void onCompressionCompleted(String resourcePath, CompressedTextureCache.Key key);
     }
 
     private static volatile CompressionCompletionListener completionListener;
-
-    public static void setCompletionListener(final CompressionCompletionListener listener) {
-        completionListener = listener;
-    }
-
     private static volatile boolean closed = false;
     private static volatile Thread[] workerThreads = new Thread[0];
     private static volatile Thread prepThread;
 
     private TextureCompressionScheduler() {
+    }
+
+    public static void setCompletionListener(final CompressionCompletionListener listener) {
+        completionListener = listener;
     }
 
     private sealed interface SchedulerTask {
@@ -86,52 +84,59 @@ public final class TextureCompressionScheduler {
     private record CompressionTask(String resourcePath,
                                    CompressedTextureCache.Key key,
                                    int mipLevels,
-                                   int quality,
                                    boolean useAlpha,
                                    byte[] rgbaPixels,
                                    long workUnits) implements SchedulerTask {
     }
 
     private record DeferredPrepassTask(String resourcePath,
-                                       CompressedTextureCache.Key key,
-                                       int mipLevels,
-                                       int quality,
+                                       String normalizedPath,
+                                       TextureSourceFingerprint sourceFingerprint,
+                                       String expectedSourceHash,
+                                       int width,
+                                       int height,
+                                       boolean mipmaps,
+                                       Format estimatedFormat,
+                                       Format glPreferredFormat,
+                                       boolean s3tcAvailable,
+                                       boolean bc1ForOpaque,
                                        boolean useAlpha,
+                                       int quality,
                                        long workUnits) implements SchedulerTask {
-    }
+        boolean hasExpectedHash() {
+            return expectedSourceHash != null;
+        }
 
-    record DeferredPathPrepassTask(String resourcePath,
-                                   String normalizedPath,
-                                   TextureSourceFingerprint sourceFingerprint,
-                                   int width,
-                                   int height,
-                                   boolean mipmaps,
-                                   Format estimatedFormat,
-                                   Format glPreferredFormat,
-                                   boolean s3tcAvailable,
-                                   boolean bc1ForOpaque,
-                                   int quality,
-                                   long workUnits) implements SchedulerTask {
         boolean mayFallbackToBc1() {
-            return estimatedFormat != Format.BC1
+            return !hasExpectedHash()
+                    && estimatedFormat != Format.BC1
                     && s3tcAvailable
                     && Math.max(width, height) >= TextureCompressionEligibility.BC1_MIN_MAX_DIMENSION
                     && (glPreferredFormat == Format.BC3 || bc1ForOpaque);
         }
     }
 
-    record AtlasPagePrepassTask(String resourcePath,
-                                CompressedTextureCache.Key key,
-                                int mipLevels,
-                                long workUnits,
-                                Supplier<ByteBuffer> pixelSupplier,
-                                Consumer<SsobcContainer> onCompressed,
-                                AtomicBoolean settled) implements SchedulerTask {
+    private record AtlasPagePrepassTask(String resourcePath,
+                                        CompressedTextureCache.Key key,
+                                        int mipLevels,
+                                        long workUnits,
+                                        Supplier<ByteBuffer> pixelSupplier,
+                                        Consumer<SsobcContainer> onCompressed,
+                                        AtomicBoolean settled) implements SchedulerTask {
         void settle(final SsobcContainer container) {
             if (settled.compareAndSet(false, true) && onCompressed != null) {
                 onCompressed.accept(container);
             }
         }
+    }
+
+    private record CompressOutcome(boolean succeeded, ByteBuffer reusableBuffer) {
+    }
+
+    private record DecodedPrepass(CompressedTextureCache.Key key,
+                                  int mipLevels,
+                                  boolean useAlpha,
+                                  byte[] rgbaPixels) {
     }
 
     public static boolean submit(final String resourcePath,
@@ -166,7 +171,7 @@ public final class TextureCompressionScheduler {
                 width, height, mipLevels, format, quality);
         final long submitted = SUBMITTED.incrementAndGet();
         PROGRESS_TRACKER.onTaskSubmitted(workUnits, System.nanoTime());
-        QUEUE.offerFirst(new CompressionTask(resourcePath, key, mipLevels, quality, useAlpha, rgbaPixels, workUnits));
+        QUEUE.offerFirst(new CompressionTask(resourcePath, key, mipLevels, useAlpha, rgbaPixels, workUnits));
         ensureStarted();
         if (closed) {
             drainQueue();
@@ -183,55 +188,49 @@ public final class TextureCompressionScheduler {
                                                 final boolean mipmaps,
                                                 final Format format,
                                                 final boolean useAlpha) {
-        if (!isDeferredPrepassEnabled() || closed || format == null || format == Format.NONE
-                || sourceHash == null || sourceHash.isBlank()) {
+        if (sourceHash == null || sourceHash.isBlank()) {
             return false;
         }
-
-        final int quality = resolveQuality(resourcePath);
-        final CompressedTextureCache.Key key =
-                new CompressedTextureCache.Key(sourceHash, width, height, mipmaps, format, quality);
-        if (!markInFlight(key)) {
-            return false;
-        }
-
-        final int mipLevels = mipmaps ? SsobcContainer.fullChainLevels(width, height) : 1;
-        final long workUnits = TextureCompressionProgressTracker.estimateWorkUnits(
-                width, height, mipLevels, format, quality);
-        final long submitted = SUBMITTED.incrementAndGet();
-        PROGRESS_TRACKER.onTaskSubmitted(workUnits, System.nanoTime());
-        QUEUE.offerLast(new DeferredPrepassTask(resourcePath, key, mipLevels, quality, useAlpha, workUnits));
-        ensureStarted();
-        if (closed) {
-            drainQueue();
-            return false;
-        }
-        logFirstSubmission(submitted, resourcePath, width, height, format);
-        return true;
+        return enqueueDeferredPrepass(resourcePath, null, sourceHash, width, height, mipmaps,
+                format, format, false, false, useAlpha);
     }
 
     /**
      * 登记基于路径和文件指纹的延迟预烘焙任务，启动加载阶段不读全文件也不计算 SHA-256。
      * 在主循环调用 {@link #releaseDeferredPrepass()} 放行前仅暂存排队，避免启动期争抢 CPU 与磁盘 I/O。
      */
-    public static boolean submitDeferredPrepassPath(final String resourcePath,
-                                                    final TextureSourceFingerprint sourceFingerprint,
-                                                    final int width,
-                                                    final int height,
-                                                    final boolean mipmaps,
-                                                    final Format estimatedFormat,
-                                                    final Format glPreferredFormat,
-                                                    final boolean s3tcAvailable,
-                                                    final boolean bc1ForOpaque) {
-        if (!isDeferredPrepassEnabled() || closed
-                || resourcePath == null || resourcePath.isBlank()
+    public static boolean submitDeferredPrepass(final String resourcePath,
+                                                final TextureSourceFingerprint sourceFingerprint,
+                                                final int width,
+                                                final int height,
+                                                final boolean mipmaps,
+                                                final Format estimatedFormat,
+                                                final Format glPreferredFormat,
+                                                final boolean s3tcAvailable,
+                                                final boolean bc1ForOpaque) {
+        return enqueueDeferredPrepass(resourcePath, sourceFingerprint, null, width, height, mipmaps,
+                estimatedFormat, glPreferredFormat, s3tcAvailable, bc1ForOpaque, false);
+    }
+
+    private static boolean enqueueDeferredPrepass(final String resourcePath,
+                                                  final TextureSourceFingerprint sourceFingerprint,
+                                                  final String expectedSourceHash,
+                                                  final int width,
+                                                  final int height,
+                                                  final boolean mipmaps,
+                                                  final Format estimatedFormat,
+                                                  final Format glPreferredFormat,
+                                                  final boolean s3tcAvailable,
+                                                  final boolean bc1ForOpaque,
+                                                  final boolean useAlpha) {
+        if (closed || resourcePath == null || resourcePath.isBlank()
                 || estimatedFormat == null || estimatedFormat == Format.NONE
                 || glPreferredFormat == null || glPreferredFormat == Format.NONE
                 || width <= 0 || height <= 0) {
             return false;
         }
 
-        final String normalizedPath = normalizePrepassPath(resourcePath);
+        final String normalizedPath = ResourcePaths.normalize(resourcePath);
         if (!IN_FLIGHT_PREPASS_PATHS.add(normalizedPath)) {
             return false;
         }
@@ -240,10 +239,11 @@ public final class TextureCompressionScheduler {
         final int mipLevels = mipmaps ? SsobcContainer.fullChainLevels(width, height) : 1;
         final long workUnits = TextureCompressionProgressTracker.estimateWorkUnits(
                 width, height, mipLevels, estimatedFormat, quality);
-        final DeferredPathPrepassTask task = new DeferredPathPrepassTask(
+        PENDING_DEFERRED_PREPASS.offer(new DeferredPrepassTask(
                 resourcePath,
                 normalizedPath,
                 sourceFingerprint,
+                expectedSourceHash,
                 width,
                 height,
                 mipmaps,
@@ -251,10 +251,10 @@ public final class TextureCompressionScheduler {
                 glPreferredFormat,
                 s3tcAvailable,
                 bc1ForOpaque,
+                useAlpha,
                 quality,
                 workUnits
-        );
-        PENDING_DEFERRED_PREPASS.offer(task);
+        ));
         if (closed) {
             drainPendingDeferredPrepass();
             return false;
@@ -277,8 +277,7 @@ public final class TextureCompressionScheduler {
                                                  final int quality,
                                                  final Supplier<ByteBuffer> pixelSupplier,
                                                  final Consumer<SsobcContainer> onCompressed) {
-        if (!isDeferredPrepassEnabled() || closed
-                || pageHash == null || pageHash.isBlank()
+        if (closed || pageHash == null || pageHash.isBlank()
                 || pageSize <= 0
                 || format == null || format == Format.NONE
                 || pixelSupplier == null) {
@@ -295,9 +294,8 @@ public final class TextureCompressionScheduler {
         final int mipLevels = SsobcContainer.fullChainLevels(pageSize, pageSize);
         final long workUnits = TextureCompressionProgressTracker.estimateWorkUnits(
                 pageSize, pageSize, mipLevels, format, quality);
-        final AtlasPagePrepassTask task = new AtlasPagePrepassTask(
-                label, key, mipLevels, workUnits, pixelSupplier, onCompressed, new AtomicBoolean(false));
-        PENDING_ATLAS_PREPASS.offer(task);
+        PENDING_ATLAS_PREPASS.offer(new AtlasPagePrepassTask(
+                label, key, mipLevels, workUnits, pixelSupplier, onCompressed, new AtomicBoolean(false)));
         if (closed) {
             drainPendingAtlasPrepass();
             return false;
@@ -309,10 +307,7 @@ public final class TextureCompressionScheduler {
     }
 
     public static void releaseDeferredPrepass() {
-        if (closed) {
-            return;
-        }
-        if (DEFERRED_PREPASS_RELEASED.compareAndSet(false, true)) {
+        if (!closed && DEFERRED_PREPASS_RELEASED.compareAndSet(false, true)) {
             schedulePendingPrepassDrain();
         }
     }
@@ -322,61 +317,25 @@ public final class TextureCompressionScheduler {
     }
 
     public static int resolveWorkerThreadCount() {
-        return resolveWorkerThreadCount(
-                SsoConfig.getInt(SsoConfigSchema.LOADING_TEX_COMPRESS_THREADS),
-                Runtime.getRuntime().availableProcessors()
-        );
-    }
-
-    static int resolveWorkerThreadCount(final int configuredThreads, final int availableProcessors) {
-        if (configuredThreads > 0) {
-            return configuredThreads;
+        final int configured = SsoConfig.getInt(SsoConfigSchema.LOADING_TEX_COMPRESS_THREADS);
+        if (configured > 0) {
+            return configured;
         }
-        return Math.max(1, Math.max(1, availableProcessors) / 2);
-    }
-
-    static int activeWorkerThreadCount() {
-        return workerThreads.length;
-    }
-
-    private static boolean markInFlight(final CompressedTextureCache.Key key) {
-        return IN_FLIGHT.add(CompressedTextureCache.keyId(key));
-    }
-
-    private static void logFirstSubmission(final long submittedCount,
-                                           final String resourcePath,
-                                           final int width,
-                                           final int height,
-                                           final Format format) {
-        if (submittedCount == 1L) {
-            LOGGER.debug("[SSOptimizer] 后台纹理压缩调度器已启动（" + workerThreads.length
-                    + " 线程），首个任务: " + resourcePath + " (" + width + 'x' + height + ", " + format.tag() + ')');
-        }
-    }
-
-    public static boolean isDeferredPrepassEnabled() {
-        return true;
+        return Math.max(1, Math.max(1, Runtime.getRuntime().availableProcessors()) / 2);
     }
 
     public static int currentQuality() {
-        return parseQuality(SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_QUALITY));
+        final String value = SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_QUALITY);
+        final String normalized = value == null ? "normal" : value.trim().toLowerCase(Locale.ROOT);
+        return switch (normalized) {
+            case "fast" -> NativeTextureCompressor.QUALITY_FAST;
+            case "high" -> NativeTextureCompressor.QUALITY_HIGH;
+            default -> NativeTextureCompressor.QUALITY_NORMAL;
+        };
     }
 
     public static int resolveQuality(final String resourcePath) {
-        return resolveQuality(resourcePath, currentQuality(), highQualityPathPatterns());
-    }
-
-    static int resolveQuality(final String resourcePath,
-                              final int defaultQuality,
-                              final String[] highQualityPatterns) {
-        if (pathMatchesAny(resourcePath, highQualityPatterns)) {
-            return NativeTextureCompressor.QUALITY_HIGH;
-        }
-        return defaultQuality;
-    }
-
-    static String[] highQualityPathPatterns() {
-        return EMPTY_PATTERNS;
+        return currentQuality();
     }
 
     static String[] splitPatterns(final String value) {
@@ -407,131 +366,35 @@ public final class TextureCompressionScheduler {
         return false;
     }
 
-    static int parseQuality(final String value) {
-        final String normalized = value == null ? "normal" : value.trim().toLowerCase(Locale.ROOT);
-        return switch (normalized) {
-            case "fast" -> NativeTextureCompressor.QUALITY_FAST;
-            case "high" -> NativeTextureCompressor.QUALITY_HIGH;
-            default -> NativeTextureCompressor.QUALITY_NORMAL;
-        };
-    }
-
-    public static boolean awaitIdle(final long timeoutMillis) {
-        final long deadline = System.nanoTime() + timeoutMillis * 1_000_000L;
-        while (System.nanoTime() < deadline) {
-            if (isIdle()) {
-                return true;
-            }
-            try {
-                Thread.sleep(10L);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
-        return isIdle();
-    }
-
-    private static boolean isIdle() {
-        return QUEUE.isEmpty()
-                && PENDING_DEFERRED_PREPASS.isEmpty()
-                && PENDING_ATLAS_PREPASS.isEmpty()
-                && IN_FLIGHT.isEmpty()
-                && IN_FLIGHT_PREPASS_PATHS.isEmpty()
-                && !PREPASS_DRAIN_RUNNING.get();
-    }
-
-    static int pendingDeferredPrepassCount() {
-        return PENDING_DEFERRED_PREPASS.size();
-    }
-
-    static boolean isDeferredPrepassReleased() {
-        return DEFERRED_PREPASS_RELEASED.get();
-    }
-
-    static long submittedCount() {
-        return SUBMITTED.get();
-    }
-
-    static long completedCount() {
-        return COMPLETED.get();
-    }
-
-    static long failedCount() {
-        return FAILED.get();
-    }
-
-    static long droppedCount() {
-        return DROPPED.get();
-    }
-
-    static void resetForTests() {
-        closed = true;
-        final Thread previousPrep = prepThread;
-        prepThread = null;
-        if (previousPrep != null) {
-            previousPrep.interrupt();
-        }
-        final Thread[] previousWorkers = workerThreads;
-        workerThreads = new Thread[0];
-        for (final Thread worker : previousWorkers) {
-            if (worker != null) {
-                worker.interrupt();
-            }
-        }
-        final long deadline = System.nanoTime() + TEST_RESET_JOIN_TIMEOUT_MILLIS * 1_000_000L;
-        joinThreadBefore(previousPrep, deadline);
-        for (final Thread worker : previousWorkers) {
-            joinThreadBefore(worker, deadline);
-        }
-        QUEUE.clear();
-        PENDING_DEFERRED_PREPASS.clear();
-        PENDING_ATLAS_PREPASS.clear();
-        IN_FLIGHT.clear();
-        IN_FLIGHT_PREPASS_PATHS.clear();
-        SUBMITTED.set(0L);
-        COMPLETED.set(0L);
-        FAILED.set(0L);
-        DROPPED.set(0L);
-        NATIVE_UNAVAILABLE_LOGGED.set(false);
-        DEFERRED_PREPASS_RELEASED.set(false);
-        PREPASS_DRAIN_RUNNING.set(false);
-        PROGRESS_TRACKER.reset();
-        STARTED.set(false);
-        closed = false;
-    }
-
-    private static void joinThreadBefore(final Thread thread, final long deadlineNanos) {
-        if (thread == null || !thread.isAlive()) {
-            return;
-        }
-        final long remainingMillis = (deadlineNanos - System.nanoTime()) / 1_000_000L;
-        if (remainingMillis <= 0L) {
-            return;
-        }
-        try {
-            thread.join(remainingMillis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     public static void shutdown() {
         closed = true;
         final Thread currentPrep = prepThread;
         if (currentPrep != null) {
             currentPrep.interrupt();
         }
-        final Thread[] workers = workerThreads;
-        for (final Thread worker : workers) {
+        for (final Thread worker : workerThreads) {
             if (worker != null) {
                 worker.interrupt();
             }
         }
-        final int droppedPending = drainPendingDeferredPrepass() + drainPendingAtlasPrepass();
-        final int dropped = drainQueue() + droppedPending;
+        final int dropped = drainQueue() + drainPendingDeferredPrepass() + drainPendingAtlasPrepass();
         if (dropped > 0) {
             LOGGER.debug("[SSOptimizer] 游戏退出，丢弃 " + dropped + " 个未完成的纹理压缩任务");
+        }
+    }
+
+    private static boolean markInFlight(final CompressedTextureCache.Key key) {
+        return IN_FLIGHT.add(CompressedTextureCache.keyId(key));
+    }
+
+    private static void logFirstSubmission(final long submittedCount,
+                                           final String resourcePath,
+                                           final int width,
+                                           final int height,
+                                           final Format format) {
+        if (submittedCount == 1L) {
+            LOGGER.debug("[SSOptimizer] 后台纹理压缩调度器已启动（" + workerThreads.length
+                    + " 线程），首个任务: " + resourcePath + " (" + width + 'x' + height + ", " + format.tag() + ')');
         }
     }
 
@@ -567,16 +430,8 @@ public final class TextureCompressionScheduler {
             }
 
             while (!closed) {
-                final List<AtlasPagePrepassTask> atlasBatch = new ArrayList<>();
-                AtlasPagePrepassTask nextAtlas;
-                while ((nextAtlas = PENDING_ATLAS_PREPASS.poll()) != null) {
-                    atlasBatch.add(nextAtlas);
-                }
-                final List<DeferredPathPrepassTask> batch = new ArrayList<>();
-                DeferredPathPrepassTask next;
-                while ((next = PENDING_DEFERRED_PREPASS.poll()) != null) {
-                    batch.add(next);
-                }
+                final List<AtlasPagePrepassTask> atlasBatch = pollAll(PENDING_ATLAS_PREPASS);
+                final List<DeferredPrepassTask> batch = pollAll(PENDING_DEFERRED_PREPASS);
                 if (atlasBatch.isEmpty() && batch.isEmpty()) {
                     break;
                 }
@@ -599,19 +454,25 @@ public final class TextureCompressionScheduler {
         }
     }
 
+    private static <T> List<T> pollAll(final ConcurrentLinkedQueue<T> queue) {
+        final List<T> batch = new ArrayList<>();
+        T item;
+        while ((item = queue.poll()) != null) {
+            batch.add(item);
+        }
+        return batch;
+    }
+
     private static void enqueueUncachedAtlasBatch(final List<AtlasPagePrepassTask> batch) {
         final List<AtlasPagePrepassTask> uncached = new ArrayList<>(batch.size());
         for (int i = 0; i < batch.size(); i++) {
             final AtlasPagePrepassTask task = batch.get(i);
             if (closed) {
                 for (int j = i; j < batch.size(); j++) {
-                    final AtlasPagePrepassTask dropped = batch.get(j);
-                    IN_FLIGHT.remove(CompressedTextureCache.keyId(dropped.key()));
-                    dropped.settle(null);
+                    releaseTaskInFlight(batch.get(j));
                 }
                 for (final AtlasPagePrepassTask queued : uncached) {
-                    IN_FLIGHT.remove(CompressedTextureCache.keyId(queued.key()));
-                    queued.settle(null);
+                    releaseTaskInFlight(queued);
                 }
                 return;
             }
@@ -630,24 +491,10 @@ public final class TextureCompressionScheduler {
             return;
         }
 
-        final long nowNanos = System.nanoTime();
-        long firstSubmittedCount = 0L;
-        for (int i = 0; i < uncached.size(); i++) {
-            final AtlasPagePrepassTask task = uncached.get(i);
-            final long submitted = SUBMITTED.incrementAndGet();
-            if (i == 0) {
-                firstSubmittedCount = submitted;
-            }
-            PROGRESS_TRACKER.onTaskSubmitted(task.workUnits(), nowNanos);
-            QUEUE.offerFirst(task);
-        }
-
-        ensureStarted();
+        final long firstSubmittedCount = enqueueTasks(uncached, true);
         if (closed) {
-            drainQueue();
             return;
         }
-
         final AtlasPagePrepassTask first = uncached.get(0);
         logFirstSubmission(firstSubmittedCount, first.resourcePath(),
                 first.key().width(), first.key().height(), first.key().format());
@@ -655,17 +502,17 @@ public final class TextureCompressionScheduler {
                 + " 页，单页并行线程 " + resolveWorkerThreadCount());
     }
 
-    private static void enqueueUncachedPrepassBatch(final List<DeferredPathPrepassTask> batch) {
-        final List<DeferredPathPrepassTask> uncached = new ArrayList<>(batch.size());
+    private static void enqueueUncachedPrepassBatch(final List<DeferredPrepassTask> batch) {
+        final List<DeferredPrepassTask> uncached = new ArrayList<>(batch.size());
         int skippedCached = 0;
 
         for (int i = 0; i < batch.size(); i++) {
-            final DeferredPathPrepassTask task = batch.get(i);
+            final DeferredPrepassTask task = batch.get(i);
             if (closed) {
                 for (int j = i; j < batch.size(); j++) {
                     IN_FLIGHT_PREPASS_PATHS.remove(batch.get(j).normalizedPath());
                 }
-                for (final DeferredPathPrepassTask queued : uncached) {
+                for (final DeferredPrepassTask queued : uncached) {
                     IN_FLIGHT_PREPASS_PATHS.remove(queued.normalizedPath());
                 }
                 return;
@@ -685,64 +532,63 @@ public final class TextureCompressionScheduler {
             return;
         }
 
-        final long nowNanos = System.nanoTime();
-        long firstSubmittedCount = 0L;
-        for (int i = 0; i < uncached.size(); i++) {
-            final DeferredPathPrepassTask task = uncached.get(i);
-            final long submitted = SUBMITTED.incrementAndGet();
-            if (i == 0) {
-                firstSubmittedCount = submitted;
-            }
-            PROGRESS_TRACKER.onTaskSubmitted(task.workUnits(), nowNanos);
-            QUEUE.offerLast(task);
-        }
-
-        ensureStarted();
+        final long firstSubmittedCount = enqueueTasks(uncached, false);
         if (closed) {
-            drainQueue();
             return;
         }
-
-        final DeferredPathPrepassTask first = uncached.get(0);
-        logFirstSubmission(firstSubmittedCount, first.resourcePath(), first.width(), first.height(), first.estimatedFormat());
+        final DeferredPrepassTask first = uncached.get(0);
+        logFirstSubmission(firstSubmittedCount, first.resourcePath(),
+                first.width(), first.height(), first.estimatedFormat());
         LOGGER.debug("[SSOptimizer] 后台延迟预烘焙入队 " + uncached.size() + " 张纹理"
                 + (skippedCached > 0 ? "（跳过 " + skippedCached + " 张已缓存纹理）" : "")
                 + "，工作线程 " + workerThreads.length);
     }
 
-    static boolean isPrepassTaskCached(final DeferredPathPrepassTask task) {
-        if (task == null || task.sourceFingerprint() == null) {
+    private static long enqueueTasks(final List<? extends SchedulerTask> tasks, final boolean offerFirst) {
+        final long nowNanos = System.nanoTime();
+        long firstSubmittedCount = 0L;
+        for (int i = 0; i < tasks.size(); i++) {
+            final SchedulerTask task = tasks.get(i);
+            final long submitted = SUBMITTED.incrementAndGet();
+            if (i == 0) {
+                firstSubmittedCount = submitted;
+            }
+            PROGRESS_TRACKER.onTaskSubmitted(task.workUnits(), nowNanos);
+            if (offerFirst) {
+                QUEUE.offerFirst(task);
+            } else {
+                QUEUE.offerLast(task);
+            }
+        }
+        ensureStarted();
+        if (closed) {
+            drainQueue();
+        }
+        return firstSubmittedCount;
+    }
+
+    private static boolean isPrepassTaskCached(final DeferredPrepassTask task) {
+        if (task == null) {
+            return false;
+        }
+        if (task.hasExpectedHash()) {
+            final CompressedTextureCache.Key key = new CompressedTextureCache.Key(
+                    task.expectedSourceHash(), task.width(), task.height(),
+                    task.mipmaps(), task.estimatedFormat(), task.quality());
+            return CompressedTextureCache.hasCachedEntry(key);
+        }
+        if (task.sourceFingerprint() == null) {
             return false;
         }
         if (CompressedTextureCache.probeMatchingCachedKey(
-                task.resourcePath(),
-                task.sourceFingerprint(),
-                task.width(),
-                task.height(),
-                task.mipmaps(),
-                task.estimatedFormat(),
-                task.quality()) != null) {
+                task.resourcePath(), task.sourceFingerprint(), task.width(), task.height(),
+                task.mipmaps(), task.estimatedFormat(), task.quality()) != null) {
             return true;
         }
         return task.mayFallbackToBc1()
                 && CompressedTextureCache.probeMatchingCachedKey(
-                        task.resourcePath(),
-                        task.sourceFingerprint(),
-                        task.width(),
-                        task.height(),
-                        task.mipmaps(),
-                        Format.BC1,
-                        task.quality()) != null;
-    }
-
-    static List<DeferredPathPrepassTask> filterUncachedPrepassTasks(final List<DeferredPathPrepassTask> candidates) {
-        final List<DeferredPathPrepassTask> uncached = new ArrayList<>(candidates.size());
-        for (final DeferredPathPrepassTask task : candidates) {
-            if (!isPrepassTaskCached(task)) {
-                uncached.add(task);
-            }
-        }
-        return uncached;
+                        task.resourcePath(), task.sourceFingerprint(), task.width(), task.height(),
+                        task.mipmaps(), Format.BC1, task.quality()) != null;
     }
 
     private static void ensureStarted() {
@@ -798,30 +644,23 @@ public final class TextureCompressionScheduler {
             boolean succeeded = false;
             try {
                 if (task instanceof CompressionTask compressionTask) {
-                    reusableDirectPixels = ensureDirectBuffer(reusableDirectPixels, compressionTask.rgbaPixels().length);
-                    succeeded = process(compressionTask, reusableDirectPixels);
-                    if (reusableDirectPixels.capacity() > MAX_REUSABLE_DIRECT_BUFFER_BYTES) {
-                        reusableDirectPixels = null;
-                    }
+                    final CompressOutcome outcome = compressAndStore(
+                            compressionTask.resourcePath(),
+                            compressionTask.key(),
+                            null,
+                            compressionTask.mipLevels(),
+                            compressionTask.useAlpha(),
+                            compressionTask.rgbaPixels(),
+                            reusableDirectPixels,
+                            taskStartNanos);
+                    succeeded = outcome.succeeded();
+                    reusableDirectPixels = outcome.reusableBuffer();
                 } else if (task instanceof DeferredPrepassTask prepassTask) {
-                    final PrepassResult result = processDeferredPrepass(prepassTask, reusableDirectPixels);
-                    succeeded = result.succeeded();
-                    reusableDirectPixels = result.reusableBuffer();
-                    if (reusableDirectPixels != null
-                            && reusableDirectPixels.capacity() > MAX_REUSABLE_DIRECT_BUFFER_BYTES) {
-                        reusableDirectPixels = null;
-                    }
-                } else if (task instanceof DeferredPathPrepassTask pathPrepassTask) {
-                    final PrepassResult result = processDeferredPathPrepass(pathPrepassTask, reusableDirectPixels);
-                    succeeded = result.succeeded();
-                    reusableDirectPixels = result.reusableBuffer();
-                    if (reusableDirectPixels != null
-                            && reusableDirectPixels.capacity() > MAX_REUSABLE_DIRECT_BUFFER_BYTES) {
-                        reusableDirectPixels = null;
-                    }
+                    final CompressOutcome outcome = processDeferredPrepass(prepassTask, reusableDirectPixels);
+                    succeeded = outcome.succeeded();
+                    reusableDirectPixels = outcome.reusableBuffer();
                 } else {
-                    final AtlasPagePrepassTask atlasTask = (AtlasPagePrepassTask) task;
-                    succeeded = processAtlasPagePrepass(atlasTask);
+                    succeeded = processAtlasPagePrepass((AtlasPagePrepassTask) task);
                 }
             } catch (Throwable t) {
                 // native Error 不得终止 worker。
@@ -837,9 +676,7 @@ public final class TextureCompressionScheduler {
                         finishNanos
                 );
             }
-            if (task instanceof DeferredPrepassTask
-                    || task instanceof DeferredPathPrepassTask
-                    || task instanceof AtlasPagePrepassTask) {
+            if (task instanceof DeferredPrepassTask || task instanceof AtlasPagePrepassTask) {
                 Thread.yield();
             }
         }
@@ -858,81 +695,49 @@ public final class TextureCompressionScheduler {
         return BufferUtils.createByteBuffer(requiredBytes);
     }
 
-    private record PrepassResult(boolean succeeded, ByteBuffer reusableBuffer) {
+    private static ByteBuffer trimReusableBuffer(final ByteBuffer buffer) {
+        return (buffer != null && buffer.capacity() <= MAX_REUSABLE_DIRECT_BUFFER_BYTES) ? buffer : null;
     }
 
-    private static boolean process(final CompressionTask task, final ByteBuffer directPixels) {
-        final long startNanos = System.nanoTime();
-
-        directPixels.clear();
-        directPixels.put(task.rgbaPixels());
-        directPixels.flip();
-
-        final byte[] container = NativeTextureCompressor.compress(
-                task.key().format().nativeId(), directPixels,
-                task.key().width(), task.key().height(), task.mipLevels(), task.quality(),
-                task.useAlpha());
-        if (container == null) {
-            noteCompressionReturnedNull(task.resourcePath(), task.key());
-            return false;
-        }
-
-        completeTask(task.resourcePath(), task.key(), null, task.rgbaPixels().length, container, startNanos);
-        return true;
-    }
-
-    private static PrepassResult processDeferredPrepass(final DeferredPrepassTask task,
-                                                        final ByteBuffer reusableBuffer) {
-        final long startNanos = System.nanoTime();
-
-        if (CompressedTextureCache.hasCachedEntry(task.key())) {
-            LOGGER.debug("[SSOptimizer] deferred prepass 跳过（压缩缓存已存在）: " + task.resourcePath());
-            return new PrepassResult(true, reusableBuffer);
-        }
-
-        final byte[] rgbaPixels = decodePrepassPixels(task.resourcePath(), task.key());
-        if (rgbaPixels == null) {
-            return new PrepassResult(false, reusableBuffer);
-        }
-
+    private static CompressOutcome compressAndStore(final String resourcePath,
+                                                    final CompressedTextureCache.Key key,
+                                                    final TextureSourceFingerprint sourceFingerprint,
+                                                    final int mipLevels,
+                                                    final boolean useAlpha,
+                                                    final byte[] rgbaPixels,
+                                                    final ByteBuffer reusableBuffer,
+                                                    final long startNanos) {
         final ByteBuffer directPixels = ensureDirectBuffer(reusableBuffer, rgbaPixels.length);
         directPixels.clear();
         directPixels.put(rgbaPixels);
         directPixels.flip();
 
         final byte[] container = NativeTextureCompressor.compress(
-                task.key().format().nativeId(), directPixels,
-                task.key().width(), task.key().height(), task.mipLevels(), task.quality(),
-                task.useAlpha());
+                key.format().nativeId(), directPixels,
+                key.width(), key.height(), mipLevels, key.quality(),
+                useAlpha);
         if (container == null) {
-            noteCompressionReturnedNull(task.resourcePath(), task.key());
-            return new PrepassResult(false, directPixels);
+            noteCompressionReturnedNull(resourcePath, key);
+            return new CompressOutcome(false, trimReusableBuffer(directPixels));
         }
 
-        completeTask(task.resourcePath(), task.key(), null, rgbaPixels.length, container, startNanos);
-        return new PrepassResult(true, directPixels);
+        completeTask(resourcePath, key, sourceFingerprint, rgbaPixels.length, container, startNanos);
+        return new CompressOutcome(true, trimReusableBuffer(directPixels));
     }
 
-    record DecodedPathPrepass(CompressedTextureCache.Key key,
-                              int mipLevels,
-                              boolean useAlpha,
-                              byte[] rgbaPixels) {
-    }
-
-    private static PrepassResult processDeferredPathPrepass(final DeferredPathPrepassTask task,
-                                                            final ByteBuffer reusableBuffer) {
+    private static CompressOutcome processDeferredPrepass(final DeferredPrepassTask task,
+                                                          final ByteBuffer reusableBuffer) {
         final long startNanos = System.nanoTime();
-
         if (isPrepassTaskCached(task)) {
-            return new PrepassResult(true, reusableBuffer);
+            return new CompressOutcome(true, reusableBuffer);
         }
 
-        DecodedPathPrepass decoded = decodePathPrepass(task);
+        DecodedPrepass decoded = decodeDeferredPrepass(task);
         if (decoded == null) {
-            return new PrepassResult(false, reusableBuffer);
+            return new CompressOutcome(false, reusableBuffer);
         }
         if (decoded.key() == null) {
-            return new PrepassResult(true, reusableBuffer);
+            return new CompressOutcome(true, reusableBuffer);
         }
 
         CompressedTextureCache.Key actualKey = decoded.key();
@@ -941,16 +746,16 @@ public final class TextureCompressionScheduler {
             if (existing != null) {
                 CompressedTextureCache.store(actualKey, existing.raw(), task.resourcePath(),
                         resolveFingerprintForStore(task.resourcePath(), task.sourceFingerprint()));
-                return new PrepassResult(true, reusableBuffer);
+                return new CompressOutcome(true, reusableBuffer);
             }
             // load 返回 null 表示损坏缓存已被删除，若此前跳过了解码则补做一次解码继续重压。
             if (decoded.rgbaPixels() == null) {
-                decoded = decodePathPrepass(task);
+                decoded = decodeDeferredPrepass(task);
                 if (decoded == null) {
-                    return new PrepassResult(false, reusableBuffer);
+                    return new CompressOutcome(false, reusableBuffer);
                 }
                 if (decoded.key() == null) {
-                    return new PrepassResult(true, reusableBuffer);
+                    return new CompressOutcome(true, reusableBuffer);
                 }
                 actualKey = decoded.key();
             }
@@ -958,58 +763,51 @@ public final class TextureCompressionScheduler {
         if (decoded.rgbaPixels() == null) {
             FAILED.incrementAndGet();
             LOGGER.warn("[SSOptimizer] 延迟预烘焙缓存条目在读取前失效（" + task.resourcePath() + "），跳过本次压缩");
-            return new PrepassResult(false, reusableBuffer);
+            return new CompressOutcome(false, reusableBuffer);
         }
 
         if (!markInFlight(actualKey)) {
-            return new PrepassResult(true, reusableBuffer);
+            return new CompressOutcome(true, reusableBuffer);
         }
         try {
-            final ByteBuffer directPixels = ensureDirectBuffer(reusableBuffer, decoded.rgbaPixels().length);
-            directPixels.clear();
-            directPixels.put(decoded.rgbaPixels());
-            directPixels.flip();
-
-            final byte[] container = NativeTextureCompressor.compress(
-                    actualKey.format().nativeId(), directPixels,
-                    actualKey.width(), actualKey.height(), decoded.mipLevels(), actualKey.quality(),
-                    decoded.useAlpha());
-            if (container == null) {
-                noteCompressionReturnedNull(task.resourcePath(), actualKey);
-                return new PrepassResult(false, directPixels);
-            }
-
-            completeTask(task.resourcePath(), actualKey, task.sourceFingerprint(),
-                    decoded.rgbaPixels().length, container, startNanos);
-            return new PrepassResult(true, directPixels);
+            return compressAndStore(task.resourcePath(), actualKey, task.sourceFingerprint(),
+                    decoded.mipLevels(), decoded.useAlpha(), decoded.rgbaPixels(),
+                    reusableBuffer, startNanos);
         } finally {
             IN_FLIGHT.remove(CompressedTextureCache.keyId(actualKey));
         }
     }
 
-    static DecodedPathPrepass decodePathPrepass(final DeferredPathPrepassTask task) {
-        final byte[] sourceBytes = LazyTextureManager.readRebuildSourceBytes(task.resourcePath());
+    private static DecodedPrepass decodeDeferredPrepass(final DeferredPrepassTask task) {
+        final byte[] sourceBytes = TextureResourceLoader.readRebuildSourceBytes(task.resourcePath());
         if (sourceBytes == null) {
             FAILED.incrementAndGet();
             return null;
         }
 
         final String actualHash = Digests.sha256Hex(sourceBytes);
+        if (task.hasExpectedHash() && !actualHash.equals(task.expectedSourceHash())) {
+            FAILED.incrementAndGet();
+            LOGGER.warn("[SSOptimizer] 延迟预烘焙源哈希与登记键不一致（" + task.resourcePath()
+                    + ": registered=" + task.expectedSourceHash() + ", actual=" + actualHash + "），跳过压缩");
+            return null;
+        }
+
         if (!task.mayFallbackToBc1()) {
             final CompressedTextureCache.Key estimatedKey = new CompressedTextureCache.Key(
                     actualHash, task.width(), task.height(), task.mipmaps(), task.estimatedFormat(), task.quality());
             if (CompressedTextureCache.hasCachedEntry(estimatedKey)) {
-                return new DecodedPathPrepass(estimatedKey,
+                return new DecodedPrepass(estimatedKey,
                         task.mipmaps() ? SsobcContainer.fullChainLevels(task.width(), task.height()) : 1,
-                        false,
+                        task.useAlpha(),
                         null);
             }
         }
 
-        final java.awt.image.BufferedImage decoded;
+        final BufferedImage decoded;
         try {
             decoded = FastResourceImageDecoder.decodeUntracked(sourceBytes);
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             FAILED.incrementAndGet();
             LOGGER.warn("[SSOptimizer] 延迟预烘焙解码失败（" + task.resourcePath() + "）", e);
             return null;
@@ -1023,25 +821,38 @@ public final class TextureCompressionScheduler {
         final TexturePixelConversionResult result = TexturePixelConverter.convert(decoded);
         final int actualWidth = result.textureWidth();
         final int actualHeight = result.textureHeight();
-        final Format actualFormat = TextureCompressionEligibility.selectFormat(
-                task.resourcePath(),
-                actualWidth,
-                actualHeight,
-                result.alphaKind(),
-                task.glPreferredFormat(),
-                task.s3tcAvailable(),
-                task.bc1ForOpaque());
-        if (actualFormat == Format.NONE) {
-            return new DecodedPathPrepass(null, 0, false, null);
+        final Format actualFormat;
+        final boolean actualUseAlpha;
+        if (task.hasExpectedHash()) {
+            if (actualWidth != task.width() || actualHeight != task.height()) {
+                FAILED.incrementAndGet();
+                LOGGER.warn("[SSOptimizer] 延迟预烘焙转换尺寸与登记键不一致（" + task.resourcePath()
+                        + ": key=" + task.width() + 'x' + task.height()
+                        + ", actual=" + actualWidth + 'x' + actualHeight + "），跳过压缩");
+                return null;
+            }
+            actualFormat = task.estimatedFormat();
+            actualUseAlpha = task.useAlpha();
+        } else {
+            actualFormat = TextureCompressionEligibility.selectFormat(
+                    task.resourcePath(),
+                    actualWidth,
+                    actualHeight,
+                    result.alphaKind(),
+                    task.glPreferredFormat(),
+                    task.s3tcAvailable(),
+                    task.bc1ForOpaque());
+            if (actualFormat == Format.NONE) {
+                return new DecodedPrepass(null, 0, false, null);
+            }
+            actualUseAlpha = TextureCompressionEligibility.usesPunchThroughAlpha(actualFormat, result.alphaKind());
         }
 
-        final boolean actualUseAlpha =
-                TextureCompressionEligibility.usesPunchThroughAlpha(actualFormat, result.alphaKind());
         final int actualMipLevels = task.mipmaps() ? SsobcContainer.fullChainLevels(actualWidth, actualHeight) : 1;
         final CompressedTextureCache.Key actualKey = new CompressedTextureCache.Key(
                 actualHash, actualWidth, actualHeight, task.mipmaps(), actualFormat, task.quality());
         if (CompressedTextureCache.hasCachedEntry(actualKey)) {
-            return new DecodedPathPrepass(actualKey, actualMipLevels, actualUseAlpha, null);
+            return new DecodedPrepass(actualKey, actualMipLevels, actualUseAlpha, null);
         }
 
         final byte[] rgbaPixels = copyAsRgba8(result.buffer(), actualWidth, actualHeight);
@@ -1050,54 +861,7 @@ public final class TextureCompressionScheduler {
             LOGGER.warn("[SSOptimizer] 延迟预烘焙像素缓冲形态非法（" + task.resourcePath() + "），跳过压缩");
             return null;
         }
-        return new DecodedPathPrepass(actualKey, actualMipLevels, actualUseAlpha, rgbaPixels);
-    }
-
-    static byte[] decodePrepassPixels(final String resourcePath,
-                                      final CompressedTextureCache.Key key) {
-        final byte[] sourceBytes = LazyTextureManager.readRebuildSourceBytes(resourcePath);
-        if (sourceBytes == null) {
-            FAILED.incrementAndGet();
-            return null;
-        }
-
-        final String actualHash = Digests.sha256Hex(sourceBytes);
-        if (!actualHash.equals(key.sourceHash())) {
-            FAILED.incrementAndGet();
-            LOGGER.warn("[SSOptimizer] deferred prepass 源哈希与登记键不一致（" + resourcePath
-                    + ": registered=" + key.sourceHash() + ", actual=" + actualHash + "），跳过压缩");
-            return null;
-        }
-
-        final java.awt.image.BufferedImage decoded;
-        try {
-            decoded = FastResourceImageDecoder.decodeUntracked(sourceBytes);
-        } catch (java.io.IOException e) {
-            FAILED.incrementAndGet();
-            LOGGER.warn("[SSOptimizer] deferred prepass 解码失败（" + resourcePath + "）", e);
-            return null;
-        }
-        if (decoded == null) {
-            FAILED.incrementAndGet();
-            LOGGER.warn("[SSOptimizer] deferred prepass 解码无结果（" + resourcePath + "），跳过压缩");
-            return null;
-        }
-
-        final TexturePixelConversionResult result = TexturePixelConverter.convert(decoded);
-        if (result.textureWidth() != key.width() || result.textureHeight() != key.height()) {
-            FAILED.incrementAndGet();
-            LOGGER.warn("[SSOptimizer] deferred prepass 转换尺寸与登记键不一致（" + resourcePath
-                    + ": key=" + key.width() + 'x' + key.height()
-                    + ", actual=" + result.textureWidth() + 'x' + result.textureHeight() + "），跳过压缩");
-            return null;
-        }
-
-        final byte[] rgbaPixels = copyAsRgba8(result.buffer(), result.textureWidth(), result.textureHeight());
-        if (rgbaPixels == null) {
-            FAILED.incrementAndGet();
-            LOGGER.warn("[SSOptimizer] deferred prepass 像素缓冲形态非法（" + resourcePath + "），跳过压缩");
-        }
-        return rgbaPixels;
+        return new DecodedPrepass(actualKey, actualMipLevels, actualUseAlpha, rgbaPixels);
     }
 
     private static boolean processAtlasPagePrepass(final AtlasPagePrepassTask task) {
@@ -1183,10 +947,7 @@ public final class TextureCompressionScheduler {
 
     private static TextureSourceFingerprint resolveFingerprintForStore(final String resourcePath,
                                                                        final TextureSourceFingerprint existing) {
-        if (existing != null) {
-            return existing;
-        }
-        return LazyTextureManager.probeManagedFingerprint(resourcePath, resourcePath);
+        return existing != null ? existing : TextureResourceLoader.probeManagedFingerprint(resourcePath, resourcePath);
     }
 
     private static void noteCompressionReturnedNull(final String resourcePath,
@@ -1203,9 +964,7 @@ public final class TextureCompressionScheduler {
         if (task instanceof CompressionTask compressionTask) {
             IN_FLIGHT.remove(CompressedTextureCache.keyId(compressionTask.key()));
         } else if (task instanceof DeferredPrepassTask prepassTask) {
-            IN_FLIGHT.remove(CompressedTextureCache.keyId(prepassTask.key()));
-        } else if (task instanceof DeferredPathPrepassTask pathPrepassTask) {
-            IN_FLIGHT_PREPASS_PATHS.remove(pathPrepassTask.normalizedPath());
+            IN_FLIGHT_PREPASS_PATHS.remove(prepassTask.normalizedPath());
         } else if (task instanceof AtlasPagePrepassTask atlasTask) {
             IN_FLIGHT.remove(CompressedTextureCache.keyId(atlasTask.key()));
             atlasTask.settle(null);
@@ -1216,8 +975,7 @@ public final class TextureCompressionScheduler {
         int dropped = 0;
         AtlasPagePrepassTask task;
         while ((task = PENDING_ATLAS_PREPASS.poll()) != null) {
-            IN_FLIGHT.remove(CompressedTextureCache.keyId(task.key()));
-            task.settle(null);
+            releaseTaskInFlight(task);
             dropped++;
         }
         if (dropped > 0) {
@@ -1228,7 +986,7 @@ public final class TextureCompressionScheduler {
 
     private static int drainPendingDeferredPrepass() {
         int dropped = 0;
-        DeferredPathPrepassTask task;
+        DeferredPrepassTask task;
         while ((task = PENDING_DEFERRED_PREPASS.poll()) != null) {
             IN_FLIGHT_PREPASS_PATHS.remove(task.normalizedPath());
             dropped++;
@@ -1254,14 +1012,6 @@ public final class TextureCompressionScheduler {
         return dropped;
     }
 
-    private static String normalizePrepassPath(final String resourcePath) {
-        String normalized = resourcePath.replace('\\', '/');
-        while (normalized.startsWith("/")) {
-            normalized = normalized.substring(1);
-        }
-        return normalized;
-    }
-
     public static byte[] copyAsRgba8(final ByteBuffer pixels,
                                      final int width,
                                      final int height) {
@@ -1282,7 +1032,7 @@ public final class TextureCompressionScheduler {
             final byte[] rgba = new byte[(int) (pixelCount * 4L)];
             source.position(0);
             for (int i = 0; i < pixelCount; i++) {
-                rgba[i * 4]     = source.get();
+                rgba[i * 4] = source.get();
                 rgba[i * 4 + 1] = source.get();
                 rgba[i * 4 + 2] = source.get();
                 rgba[i * 4 + 3] = (byte) 0xFF;

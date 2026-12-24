@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.converters.SingleValueConverter;
-import com.thoughtworks.xstream.core.util.Primitives;
 
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
@@ -9,9 +8,6 @@ import java.lang.reflect.Modifier;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * 单个目标类型的反序列化计划表，聚合属性计划、元素计划与唯一字段槽位编号（用于位掩码判重）。
- */
 public final class XStreamClassUnmarshalPlan {
     public static final class AttrPlan {
         public static final AttrPlan SKIP = new AttrPlan(null, null, null, -1, null, null);
@@ -37,9 +33,9 @@ public final class XStreamClassUnmarshalPlan {
             this.fieldSlot = fieldSlot;
             this.writableVarHandle = writableVarHandle;
             this.targetBoxedType = targetBoxedType;
-            this.valueKind = field != null ? XStreamMarshalPlan.classifyFieldType(field.getType()) : XStreamMarshalPlan.KIND_OBJECT;
+            this.valueKind = field != null ? PrimitiveFieldCodec.classify(field.getType()) : PrimitiveFieldCodec.KIND_OBJECT;
             this.standardFastAttr = writableVarHandle != null
-                    && XStreamMarshalPlan.isStandardSingleValueConverter(this.valueKind, converter);
+                    && PrimitiveFieldCodec.isStandardSingleValueConverter(this.valueKind, converter);
         }
 
         public static AttrPlan of(final String attrName,
@@ -50,8 +46,7 @@ public final class XStreamClassUnmarshalPlan {
             final VarHandle vh = (!Modifier.isFinal(mods) && !Modifier.isStatic(mods))
                     ? XStreamFieldAccessHelper.resolveVarHandleOrNull(field)
                     : null;
-            final Class<?> type = field.getType();
-            final Class<?> targetBoxed = type.isPrimitive() ? Primitives.box(type) : type;
+            final Class<?> targetBoxed = PrimitiveFieldCodec.boxIfPrimitive(field.getType());
             return new AttrPlan(attrName, field, converter, fieldSlot, vh, targetBoxed);
         }
 

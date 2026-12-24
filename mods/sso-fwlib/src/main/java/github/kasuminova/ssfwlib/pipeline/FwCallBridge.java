@@ -11,8 +11,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 
 /**
  * 为 {@code fw.lib.calllib.CallUtils} 的 19 个原生方法提供纯 Java 实现与句柄缓存。
@@ -23,22 +25,11 @@ public final class FwCallBridge {
     private static final Object[] EMPTY_ARGS = new Object[0];
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
 
-    private record MemberKey(Class<?> owner, String rawName, String rawSignature, boolean isStatic) {
-    }
-
-    private record CtorKey(Class<?> owner, String rawSignature) {
-    }
-
-    private record FieldAccess(MethodHandle getter,
-                               MethodHandle setter,
-                               Field finalField,
-                               boolean staticFinal,
-                               Class<?> fieldType,
-                               String description) {
-    }
-
-    private record MethodAccess(MethodHandle handle, Class<?>[] paramTypes, Class<?> returnType) {
-    }
+    private record MemberKey(Class<?> owner, String rawName, String rawSignature, boolean isStatic) {}
+    private record CtorKey(Class<?> owner, String rawSignature) {}
+    private record FieldAccess(MethodHandle getter, MethodHandle setter, Field finalField,
+                               boolean staticFinal, Class<?> fieldType, String description) {}
+    private record MethodAccess(MethodHandle handle, Class<?>[] paramTypes, Class<?> returnType) {}
 
     private static final ConcurrentHashMap<String, Class<?>> CLASS_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<MemberKey, FieldAccess> FIELD_CACHE = new ConcurrentHashMap<>();
@@ -59,20 +50,15 @@ public final class FwCallBridge {
                                     final String methodName,
                                     final String methodSignature,
                                     final Object... args) {
-        if (obj == null || methodName == null || methodSignature == null) {
-            throw new IllegalArgumentException("obj, methodName or methodSignature cannot be null");
-        }
-        final MethodAccess access = resolveMethod(obj.getClass(), methodName, methodSignature, false);
-        return invokeMethod(access, obj, args, false);
+        requireArgs(obj, methodName, methodSignature, "obj, methodName or methodSignature");
+        return invokeMethod(resolveMethod(obj.getClass(), methodName, methodSignature, false), obj, args, false);
     }
 
     public static Object callStaticMethod(final String className,
                                           final String methodName,
                                           final String methodSignature,
                                           final Object... args) {
-        if (className == null || methodName == null || methodSignature == null) {
-            throw new IllegalArgumentException("className, methodName or methodSignature cannot be null");
-        }
+        requireArgs(className, methodName, methodSignature, "className, methodName or methodSignature");
         return callStaticMethod2(resolveClass(className), methodName, methodSignature, args);
     }
 
@@ -80,50 +66,37 @@ public final class FwCallBridge {
                                            final String methodName,
                                            final String methodSignature,
                                            final Object... args) {
-        if (clazz == null || methodName == null || methodSignature == null) {
-            throw new IllegalArgumentException("clazz, methodName or methodSignature cannot be null");
-        }
-        final MethodAccess access = resolveMethod(clazz, methodName, methodSignature, true);
-        return invokeMethod(access, null, args, false);
+        requireArgs(clazz, methodName, methodSignature, "clazz, methodName or methodSignature");
+        return invokeMethod(resolveMethod(clazz, methodName, methodSignature, true), null, args, false);
     }
 
     public static void setField(final Object obj,
                                 final String fieldName,
                                 final String fieldSignature,
                                 final Object value) {
-        if (obj == null || fieldName == null || fieldSignature == null) {
-            throw new IllegalArgumentException("obj, fieldName or fieldSignature cannot be null");
-        }
-        final FieldAccess access = resolveField(obj.getClass(), fieldName, fieldSignature, false);
-        writeField(access, obj, value);
+        requireArgs(obj, fieldName, fieldSignature, "obj, fieldName or fieldSignature");
+        writeField(resolveField(obj.getClass(), fieldName, fieldSignature, false), obj, value);
     }
 
     public static Object getField(final Object obj,
                                   final String fieldName,
                                   final String fieldSignature) {
-        if (obj == null || fieldName == null || fieldSignature == null) {
-            throw new IllegalArgumentException("obj, fieldName or fieldSignature cannot be null");
-        }
-        final FieldAccess access = resolveField(obj.getClass(), fieldName, fieldSignature, false);
-        return readField(access, obj);
+        requireArgs(obj, fieldName, fieldSignature, "obj, fieldName or fieldSignature");
+        return readField(resolveField(obj.getClass(), fieldName, fieldSignature, false), obj);
     }
 
     public static void setStaticField(final String className,
                                       final String fieldName,
                                       final String fieldSignature,
                                       final Object value) {
-        if (className == null || fieldName == null || fieldSignature == null) {
-            throw new IllegalArgumentException("className, fieldName or fieldSignature cannot be null");
-        }
+        requireArgs(className, fieldName, fieldSignature, "className, fieldName or fieldSignature");
         setStaticField2(resolveClass(className), fieldName, fieldSignature, value);
     }
 
     public static Object getStaticField(final String className,
                                         final String fieldName,
                                         final String fieldSignature) {
-        if (className == null || fieldName == null || fieldSignature == null) {
-            throw new IllegalArgumentException("className, fieldName or fieldSignature cannot be null");
-        }
+        requireArgs(className, fieldName, fieldSignature, "className, fieldName or fieldSignature");
         return getStaticField2(resolveClass(className), fieldName, fieldSignature);
     }
 
@@ -131,144 +104,129 @@ public final class FwCallBridge {
                                        final String fieldName,
                                        final String fieldSignature,
                                        final Object value) {
-        if (clazz == null || fieldName == null || fieldSignature == null) {
-            throw new IllegalArgumentException("clazz, fieldName or fieldSignature cannot be null");
-        }
-        final FieldAccess access = resolveField(clazz, fieldName, fieldSignature, true);
-        writeField(access, null, value);
+        requireArgs(clazz, fieldName, fieldSignature, "clazz, fieldName or fieldSignature");
+        writeField(resolveField(clazz, fieldName, fieldSignature, true), null, value);
     }
 
     public static Object getStaticField2(final Class<?> clazz,
                                          final String fieldName,
                                          final String fieldSignature) {
-        if (clazz == null || fieldName == null || fieldSignature == null) {
-            throw new IllegalArgumentException("clazz, fieldName or fieldSignature cannot be null");
-        }
-        final FieldAccess access = resolveField(clazz, fieldName, fieldSignature, true);
-        return readField(access, null);
+        requireArgs(clazz, fieldName, fieldSignature, "clazz, fieldName or fieldSignature");
+        return readField(resolveField(clazz, fieldName, fieldSignature, true), null);
     }
 
     public static boolean isInstanceOf(final Object obj, final String jniClassName) {
-        if (jniClassName == null) {
-            throw new IllegalArgumentException("jniClassName cannot be null");
-        }
-        if (obj == null) {
-            return false;
-        }
-        return resolveClass(jniClassName).isInstance(obj);
+        requireArg(jniClassName, "jniClassName");
+        return obj != null && resolveClass(jniClassName).isInstance(obj);
     }
 
     public static boolean isInstanceOfClass(final Class<?> clazz, final String jniClassName) {
-        if (jniClassName == null) {
-            throw new IllegalArgumentException("jniClassName cannot be null");
-        }
-        if (clazz == null) {
-            return false;
-        }
-        return resolveClass(jniClassName).isAssignableFrom(clazz);
+        requireArg(jniClassName, "jniClassName");
+        return clazz != null && resolveClass(jniClassName).isAssignableFrom(clazz);
     }
 
     public static Object newInstance(final String className,
                                      final String constructorSignature,
                                      final Object... args) {
-        if (className == null || constructorSignature == null) {
-            throw new IllegalArgumentException("className or constructorSignature cannot be null");
-        }
+        requireArgs(className, constructorSignature, "className or constructorSignature");
         return newInstance2(resolveClass(className), constructorSignature, args);
     }
 
     public static Object newInstance2(final Class<?> clazz,
                                       final String constructorSignature,
                                       final Object... args) {
-        if (clazz == null || constructorSignature == null) {
-            throw new IllegalArgumentException("clazz or constructorSignature cannot be null");
-        }
-        final MethodAccess access = resolveConstructor(clazz, constructorSignature);
-        return invokeMethod(access, null, args, true);
+        requireArgs(clazz, constructorSignature, "clazz or constructorSignature");
+        return invokeMethod(resolveConstructor(clazz, constructorSignature), null, args, true);
     }
 
     public static boolean hasMethod(final Object obj,
                                     final String methodName,
                                     final String methodSignature) {
-        if (obj == null || methodName == null || methodSignature == null) {
-            return false;
-        }
-        return lookupMethodQuiet(obj.getClass(), methodName, methodSignature, false) != null;
+        return !anyNull(obj, methodName, methodSignature)
+                && lookupMethodQuiet(obj.getClass(), methodName, methodSignature, false) != null;
     }
 
     public static boolean hasStaticMethod(final String className,
                                           final String methodName,
                                           final String methodSignature) {
-        if (className == null || methodName == null || methodSignature == null) {
-            return false;
-        }
-        final Class<?> clazz = tryResolveClass(className);
-        return clazz != null && lookupMethodQuiet(clazz, methodName, methodSignature, true) != null;
+        return !anyNull(className, methodName, methodSignature)
+                && hasStaticMethod2(tryResolveClass(className), methodName, methodSignature);
     }
 
     public static boolean hasStaticMethod2(final Class<?> clazz,
                                            final String methodName,
                                            final String methodSignature) {
-        if (clazz == null || methodName == null || methodSignature == null) {
-            return false;
-        }
-        return lookupMethodQuiet(clazz, methodName, methodSignature, true) != null;
+        return !anyNull(clazz, methodName, methodSignature)
+                && lookupMethodQuiet(clazz, methodName, methodSignature, true) != null;
     }
 
     public static boolean hasField(final Object obj,
                                    final String fieldName,
                                    final String fieldSignature) {
-        if (obj == null || fieldName == null || fieldSignature == null) {
-            return false;
-        }
-        return lookupFieldQuiet(obj.getClass(), fieldName, fieldSignature, false) != null;
+        return !anyNull(obj, fieldName, fieldSignature)
+                && lookupFieldQuiet(obj.getClass(), fieldName, fieldSignature, false) != null;
     }
 
     public static boolean hasStaticField(final String className,
                                          final String fieldName,
                                          final String fieldSignature) {
-        if (className == null || fieldName == null || fieldSignature == null) {
-            return false;
-        }
-        final Class<?> clazz = tryResolveClass(className);
-        return clazz != null && lookupFieldQuiet(clazz, fieldName, fieldSignature, true) != null;
+        return !anyNull(className, fieldName, fieldSignature)
+                && hasStaticField2(tryResolveClass(className), fieldName, fieldSignature);
     }
 
     public static boolean hasStaticField2(final Class<?> clazz,
                                           final String fieldName,
                                           final String fieldSignature) {
-        if (clazz == null || fieldName == null || fieldSignature == null) {
-            return false;
+        return !anyNull(clazz, fieldName, fieldSignature)
+                && lookupFieldQuiet(clazz, fieldName, fieldSignature, true) != null;
+    }
+
+    private static void requireArg(final Object a, final String label) {
+        if (a == null) {
+            throw new IllegalArgumentException(label + " cannot be null");
         }
-        return lookupFieldQuiet(clazz, fieldName, fieldSignature, true) != null;
+    }
+
+    private static void requireArgs(final Object a, final Object b, final String label) {
+        if (a == null || b == null) {
+            throw new IllegalArgumentException(label + " cannot be null");
+        }
+    }
+
+    private static void requireArgs(final Object a, final Object b, final Object c, final String label) {
+        if (a == null || b == null || c == null) {
+            throw new IllegalArgumentException(label + " cannot be null");
+        }
+    }
+
+    private static boolean anyNull(final Object a, final Object b, final Object c) {
+        return a == null || b == null || c == null;
     }
 
     private static Class<?> resolveClass(final String jniClassName) {
-        final Class<?> cached = CLASS_CACHE.get(jniClassName);
-        if (cached != null) {
-            return cached;
-        }
         try {
-            final Class<?> loaded = loadJniClass(jniClassName);
-            CLASS_CACHE.putIfAbsent(jniClassName, loaded);
-            return loaded;
+            return resolveClassCached(jniClassName);
         } catch (final ClassNotFoundException failure) {
             throw sneakyThrow(failure);
         }
     }
 
     private static Class<?> tryResolveClass(final String jniClassName) {
+        try {
+            return resolveClassCached(jniClassName);
+        } catch (final ClassNotFoundException | IllegalArgumentException missing) {
+            return null;
+        }
+    }
+
+    private static Class<?> resolveClassCached(final String jniClassName) throws ClassNotFoundException {
         final Class<?> cached = CLASS_CACHE.get(jniClassName);
         if (cached != null) {
             return cached;
         }
-        try {
-            final Class<?> loaded = loadJniClass(jniClassName);
-            CLASS_CACHE.putIfAbsent(jniClassName, loaded);
-            return loaded;
-        } catch (final ClassNotFoundException | IllegalArgumentException missing) {
-            return null;
-        }
+        final Class<?> loaded = loadJniClass(jniClassName);
+        CLASS_CACHE.putIfAbsent(jniClassName, loaded);
+        return loaded;
     }
 
     private static Class<?> loadJniClass(final String jniClassName) throws ClassNotFoundException {
@@ -277,11 +235,9 @@ public final class FwCallBridge {
         }
         final RuntimeSymbolTranslator translator = CallUtilsBridgeState.requireTranslator();
         if (jniClassName.charAt(0) == '[') {
-            final String translated = translator.translateDescriptor(jniClassName);
-            return JniDescriptorParser.resolveType(translated, FwCallBridge::loadInternalName);
+            return JniDescriptorParser.resolveType(translator.translateDescriptor(jniClassName), FwCallBridge::loadInternalName);
         }
-        final String translated = translator.translateInternalClassName(jniClassName);
-        return loadInternalName(translated);
+        return loadInternalName(translator.translateInternalClassName(jniClassName));
     }
 
     private static Class<?> loadInternalName(final String internalName) throws ClassNotFoundException {
@@ -295,6 +251,14 @@ public final class FwCallBridge {
             }
             throw primaryMiss;
         }
+    }
+
+    private static Class<?>[] resolveParamTypes(final List<String> paramDescriptors) throws ClassNotFoundException {
+        final Class<?>[] paramTypes = new Class<?>[paramDescriptors.size()];
+        for (int i = 0; i < paramTypes.length; i++) {
+            paramTypes[i] = JniDescriptorParser.resolveType(paramDescriptors.get(i), FwCallBridge::loadInternalName);
+        }
+        return paramTypes;
     }
 
     private static FieldAccess resolveField(final Class<?> owner,
@@ -333,74 +297,16 @@ public final class FwCallBridge {
             return cached;
         }
         final RuntimeSymbolTranslator translator = CallUtilsBridgeState.requireTranslator();
-        final String parsedSig = JniDescriptorParser.parseFieldDescriptor(rawSignature);
-        final String namedSig = translator.translateDescriptor(parsedSig);
+        final String namedSig = translator.translateDescriptor(JniDescriptorParser.parseFieldDescriptor(rawSignature));
         final Class<?> expectedType = JniDescriptorParser.resolveType(namedSig, FwCallBridge::loadInternalName);
-        final Field found = searchFieldInHierarchy(owner, rawName, namedSig, expectedType, isStatic, translator);
+        final Field found = searchInHierarchy(owner, rawName, namedSig, false, isStatic, translator,
+                (candidate, name) -> declaredFieldOrNull(candidate, name, expectedType, isStatic));
         if (found == null) {
             return null;
         }
         final FieldAccess created = buildFieldAccess(found);
         FIELD_CACHE.putIfAbsent(key, created);
         return created;
-    }
-
-    private static Field searchFieldInHierarchy(final Class<?> owner,
-                                                final String rawName,
-                                                final String namedSig,
-                                                final Class<?> expectedType,
-                                                final boolean isStatic,
-                                                final RuntimeSymbolTranslator translator) {
-        final Field translated = scanFieldHierarchy(owner, rawName, namedSig, expectedType, isStatic, translator, true);
-        if (translated != null) {
-            return translated;
-        }
-        return scanFieldHierarchy(owner, rawName, namedSig, expectedType, isStatic, translator, false);
-    }
-
-    private static Field scanFieldHierarchy(final Class<?> owner,
-                                            final String rawName,
-                                            final String namedSig,
-                                            final Class<?> expectedType,
-                                            final boolean isStatic,
-                                            final RuntimeSymbolTranslator translator,
-                                            final boolean useTranslatedName) {
-        for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
-            final String candidateName = useTranslatedName
-                    ? translator.translateMemberName(current, rawName, namedSig, false)
-                    : rawName;
-            final Field direct = declaredFieldOrNull(current, candidateName, expectedType, isStatic);
-            if (direct != null) {
-                return direct;
-            }
-        }
-        if (isStatic) {
-            final ArrayDeque<Class<?>> queue = new ArrayDeque<>();
-            final Set<Class<?>> visited = new HashSet<>();
-            for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
-                for (final Class<?> iface : current.getInterfaces()) {
-                    if (visited.add(iface)) {
-                        queue.add(iface);
-                    }
-                }
-            }
-            while (!queue.isEmpty()) {
-                final Class<?> iface = queue.remove();
-                final String candidateName = useTranslatedName
-                        ? translator.translateMemberName(iface, rawName, namedSig, false)
-                        : rawName;
-                final Field direct = declaredFieldOrNull(iface, candidateName, expectedType, true);
-                if (direct != null) {
-                    return direct;
-                }
-                for (final Class<?> superIface : iface.getInterfaces()) {
-                    if (visited.add(superIface)) {
-                        queue.add(superIface);
-                    }
-                }
-            }
-        }
-        return null;
     }
 
     private static Field declaredFieldOrNull(final Class<?> candidate,
@@ -412,10 +318,8 @@ public final class FwCallBridge {
         }
         try {
             final Field field = candidate.getDeclaredField(fieldName);
-            if (Modifier.isStatic(field.getModifiers()) == isStatic && field.getType().equals(expectedType)) {
-                return field;
-            }
-            return null;
+            return Modifier.isStatic(field.getModifiers()) == isStatic && field.getType().equals(expectedType)
+                    ? field : null;
         } catch (final NoSuchFieldException absent) {
             return null;
         }
@@ -431,8 +335,7 @@ public final class FwCallBridge {
                 final boolean staticFinal = Modifier.isStatic(modifiers);
                 return new FieldAccess(getter, null, staticFinal ? null : field, staticFinal, field.getType(), desc);
             }
-            final MethodHandle setter = LOOKUP.unreflectSetter(field);
-            return new FieldAccess(getter, setter, null, false, field.getType(), desc);
+            return new FieldAccess(getter, LOOKUP.unreflectSetter(field), null, false, field.getType(), desc);
         } catch (final IllegalAccessException failure) {
             throw new IllegalStateException("无法绑定字段访问句柄: " + desc, failure);
         }
@@ -476,22 +379,17 @@ public final class FwCallBridge {
         final RuntimeSymbolTranslator translator = CallUtilsBridgeState.requireTranslator();
         final String namedSig = translator.translateDescriptor(rawSignature);
         final JniDescriptorParser.ParsedMethodDescriptor parsed = JniDescriptorParser.parseMethodDescriptor(namedSig);
-        final Class<?>[] paramTypes = new Class<?>[parsed.parameterDescriptors().size()];
-        for (int i = 0; i < paramTypes.length; i++) {
-            paramTypes[i] = JniDescriptorParser.resolveType(
-                    parsed.parameterDescriptors().get(i), FwCallBridge::loadInternalName);
-        }
+        final Class<?>[] paramTypes = resolveParamTypes(parsed.parameterDescriptors());
         final Class<?> returnType = JniDescriptorParser.resolveType(
                 parsed.returnDescriptor(), FwCallBridge::loadInternalName);
-        final Method found = searchMethodInHierarchy(
-                owner, rawName, namedSig, paramTypes, returnType, isStatic, translator);
+        final Method found = searchInHierarchy(owner, rawName, namedSig, true, !isStatic, translator,
+                (candidate, name) -> declaredMethodOrNull(candidate, name, paramTypes, returnType, isStatic));
         if (found == null) {
             return null;
         }
         found.setAccessible(true);
         try {
-            final MethodHandle handle = LOOKUP.unreflect(found).asFixedArity();
-            final MethodAccess created = new MethodAccess(handle, paramTypes, returnType);
+            final MethodAccess created = new MethodAccess(LOOKUP.unreflect(found).asFixedArity(), paramTypes, returnType);
             METHOD_CACHE.putIfAbsent(key, created);
             return created;
         } catch (final IllegalAccessException failure) {
@@ -499,62 +397,59 @@ public final class FwCallBridge {
         }
     }
 
-    private static Method searchMethodInHierarchy(final Class<?> owner,
-                                                  final String rawName,
-                                                  final String namedSig,
-                                                  final Class<?>[] paramTypes,
-                                                  final Class<?> returnType,
-                                                  final boolean isStatic,
-                                                  final RuntimeSymbolTranslator translator) {
-        final Method translated = scanMethodHierarchy(
-                owner, rawName, namedSig, paramTypes, returnType, isStatic, translator, true);
-        if (translated != null) {
-            return translated;
-        }
-        return scanMethodHierarchy(
-                owner, rawName, namedSig, paramTypes, returnType, isStatic, translator, false);
+    private static <T> T searchInHierarchy(final Class<?> owner,
+                                           final String rawName,
+                                           final String namedSig,
+                                           final boolean isMethod,
+                                           final boolean searchInterfaces,
+                                           final RuntimeSymbolTranslator translator,
+                                           final BiFunction<Class<?>, String, T> finder) {
+        final T translated = scanHierarchy(owner, rawName, namedSig, isMethod, searchInterfaces, translator, true, finder);
+        return translated != null
+                ? translated
+                : scanHierarchy(owner, rawName, namedSig, isMethod, searchInterfaces, translator, false, finder);
     }
 
-    private static Method scanMethodHierarchy(final Class<?> owner,
-                                              final String rawName,
-                                              final String namedSig,
-                                              final Class<?>[] paramTypes,
-                                              final Class<?> returnType,
-                                              final boolean isStatic,
-                                              final RuntimeSymbolTranslator translator,
-                                              final boolean useTranslatedName) {
-        final ArrayDeque<Class<?>> interfaces = new ArrayDeque<>();
-        final Set<Class<?>> visitedInterfaces = new HashSet<>();
+    private static <T> T scanHierarchy(final Class<?> owner,
+                                         final String rawName,
+                                         final String namedSig,
+                                         final boolean isMethod,
+                                         final boolean searchInterfaces,
+                                         final RuntimeSymbolTranslator translator,
+                                         final boolean useTranslatedName,
+                                         final BiFunction<Class<?>, String, T> finder) {
+        final ArrayDeque<Class<?>> interfaces = searchInterfaces ? new ArrayDeque<>() : null;
+        final Set<Class<?>> visited = searchInterfaces ? new HashSet<>() : null;
         for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
-            final String candidateName = useTranslatedName
-                    ? translator.translateMemberName(current, rawName, namedSig, true)
+            final String name = useTranslatedName
+                    ? translator.translateMemberName(current, rawName, namedSig, isMethod)
                     : rawName;
-            final Method direct = declaredMethodOrNull(current, candidateName, paramTypes, returnType, isStatic);
+            final T direct = finder.apply(current, name);
             if (direct != null) {
                 return direct;
             }
-            if (!isStatic) {
+            if (searchInterfaces) {
                 for (final Class<?> iface : current.getInterfaces()) {
-                    if (visitedInterfaces.add(iface)) {
+                    if (visited.add(iface)) {
                         interfaces.add(iface);
                     }
                 }
             }
         }
-        if (isStatic) {
+        if (!searchInterfaces) {
             return null;
         }
         while (!interfaces.isEmpty()) {
             final Class<?> iface = interfaces.remove();
-            final String candidateName = useTranslatedName
-                    ? translator.translateMemberName(iface, rawName, namedSig, true)
+            final String name = useTranslatedName
+                    ? translator.translateMemberName(iface, rawName, namedSig, isMethod)
                     : rawName;
-            final Method direct = declaredMethodOrNull(iface, candidateName, paramTypes, returnType, false);
+            final T direct = finder.apply(iface, name);
             if (direct != null) {
                 return direct;
             }
             for (final Class<?> superIface : iface.getInterfaces()) {
-                if (visitedInterfaces.add(superIface)) {
+                if (visited.add(superIface)) {
                     interfaces.add(superIface);
                 }
             }
@@ -572,10 +467,8 @@ public final class FwCallBridge {
         }
         try {
             final Method method = candidate.getDeclaredMethod(methodName, paramTypes);
-            if (Modifier.isStatic(method.getModifiers()) == isStatic && method.getReturnType().equals(returnType)) {
-                return method;
-            }
-            return null;
+            return Modifier.isStatic(method.getModifiers()) == isStatic && method.getReturnType().equals(returnType)
+                    ? method : null;
         } catch (final NoSuchMethodException absent) {
             return null;
         }
@@ -593,16 +486,12 @@ public final class FwCallBridge {
         if (!"V".equals(parsed.returnDescriptor())) {
             throw new IllegalArgumentException("Constructor signature must return void (V): " + rawSignature);
         }
-        final Class<?>[] paramTypes = new Class<?>[parsed.parameterDescriptors().size()];
         try {
-            for (int i = 0; i < paramTypes.length; i++) {
-                paramTypes[i] = JniDescriptorParser.resolveType(
-                        parsed.parameterDescriptors().get(i), FwCallBridge::loadInternalName);
-            }
+            final Class<?>[] paramTypes = resolveParamTypes(parsed.parameterDescriptors());
             final Constructor<?> ctor = owner.getDeclaredConstructor(paramTypes);
             ctor.setAccessible(true);
-            final MethodHandle handle = LOOKUP.unreflectConstructor(ctor).asFixedArity();
-            final MethodAccess created = new MethodAccess(handle, paramTypes, owner);
+            final MethodAccess created = new MethodAccess(
+                    LOOKUP.unreflectConstructor(ctor).asFixedArity(), paramTypes, owner);
             CTOR_CACHE.putIfAbsent(key, created);
             return created;
         } catch (final ClassNotFoundException | NoSuchMethodException failure) {
@@ -676,9 +565,7 @@ public final class FwCallBridge {
     static Object convertValue(final Object value, final Class<?> targetType) {
         if (!targetType.isPrimitive()) {
             if (value != null && !targetType.isInstance(value)) {
-                throw new ClassCastException(
-                        "Type mismatch in parameter conversion: expected " + targetType.getName()
-                                + ", got " + value.getClass().getName());
+                throw typeMismatch(targetType, value);
             }
             return value;
         }
@@ -689,50 +576,60 @@ public final class FwCallBridge {
             if (value instanceof Boolean) {
                 return value;
             }
-        } else if (targetType == byte.class) {
-            if (value instanceof Byte) {
-                return value;
-            }
-        } else if (targetType == char.class) {
+            throw typeMismatch(targetType, value);
+        }
+        if (targetType == char.class) {
             if (value instanceof Character) {
                 return value;
             }
-        } else if (targetType == short.class) {
-            if (value instanceof Short || value instanceof Byte) {
-                return ((Number) value).shortValue();
-            }
-        } else if (targetType == int.class) {
-            if (value instanceof Integer || value instanceof Short || value instanceof Byte) {
-                return ((Number) value).intValue();
-            }
-            if (value instanceof Character ch) {
-                return (int) ch.charValue();
-            }
-        } else if (targetType == long.class) {
-            if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
-                return ((Number) value).longValue();
-            }
-            if (value instanceof Character ch) {
-                return (long) ch.charValue();
-            }
-        } else if (targetType == float.class) {
-            if (value instanceof Float || value instanceof Long || value instanceof Integer
-                    || value instanceof Short || value instanceof Byte) {
-                return ((Number) value).floatValue();
-            }
-            if (value instanceof Character ch) {
-                return (float) ch.charValue();
-            }
-        } else if (targetType == double.class) {
-            if (value instanceof Double || value instanceof Float || value instanceof Long
-                    || value instanceof Integer || value instanceof Short || value instanceof Byte) {
-                return ((Number) value).doubleValue();
-            }
-            if (value instanceof Character ch) {
-                return (double) ch.charValue();
-            }
+            throw typeMismatch(targetType, value);
         }
-        throw new ClassCastException(
+        final int targetRank = numericTargetRank(targetType);
+        final int sourceRank = numericSourceRank(value);
+        if (sourceRank < 0 || sourceRank > targetRank || (value instanceof Character && targetRank < 2)) {
+            throw typeMismatch(targetType, value);
+        }
+        if (value instanceof Character ch) {
+            return widenInt(ch.charValue(), targetType);
+        }
+        final Number n = (Number) value;
+        if (targetType == byte.class) return n.byteValue();
+        if (targetType == short.class) return n.shortValue();
+        if (targetType == int.class) return n.intValue();
+        if (targetType == long.class) return n.longValue();
+        if (targetType == float.class) return n.floatValue();
+        return n.doubleValue();
+    }
+
+    private static int numericTargetRank(final Class<?> targetType) {
+        if (targetType == byte.class) return 0;
+        if (targetType == short.class) return 1;
+        if (targetType == int.class) return 2;
+        if (targetType == long.class) return 3;
+        if (targetType == float.class) return 4;
+        if (targetType == double.class) return 5;
+        return -1;
+    }
+
+    private static int numericSourceRank(final Object value) {
+        if (value instanceof Byte) return 0;
+        if (value instanceof Short) return 1;
+        if (value instanceof Character || value instanceof Integer) return 2;
+        if (value instanceof Long) return 3;
+        if (value instanceof Float) return 4;
+        if (value instanceof Double) return 5;
+        return -1;
+    }
+
+    private static Object widenInt(final int v, final Class<?> targetType) {
+        if (targetType == int.class) return v;
+        if (targetType == long.class) return (long) v;
+        if (targetType == float.class) return (float) v;
+        return (double) v;
+    }
+
+    private static ClassCastException typeMismatch(final Class<?> targetType, final Object value) {
+        return new ClassCastException(
                 "Type mismatch in parameter conversion: expected " + targetType.getName()
                         + ", got " + value.getClass().getName());
     }

@@ -131,14 +131,10 @@ public final class CollisionGridBvh {
         if (gridWidth <= 0 || gridHeight <= 0) {
             return;
         }
-        int minX = (int) (baseX + (centerX - width / 2.0f) / cellSize);
-        int minY = (int) (baseY + (centerY - height / 2.0f) / cellSize);
-        int maxX = (int) (baseX + (centerX + width / 2.0f) / cellSize);
-        int maxY = (int) (baseY + (centerY + height / 2.0f) / cellSize);
-        if (minX < 0) minX = 0;
-        if (minY < 0) minY = 0;
-        if (maxX >= gridWidth) maxX = gridWidth - 1;
-        if (maxY >= gridHeight) maxY = gridHeight - 1;
+        final int minX = clampMinX(centerX, width);
+        final int minY = clampMinY(centerY, height);
+        final int maxX = clampMaxX(centerX, width);
+        final int maxY = clampMaxY(centerY, height);
         if (minX > maxX || minY > maxY) {
             return;
         }
@@ -187,14 +183,10 @@ public final class CollisionGridBvh {
         if (gridWidth <= 0 || gridHeight <= 0 || rawCount == 0) {
             return;
         }
-        int rMinX = (int) (baseX + (centerX - width / 2.0f) / cellSize);
-        int rMinY = (int) (baseY + (centerY - height / 2.0f) / cellSize);
-        int rMaxX = (int) (baseX + (centerX + width / 2.0f) / cellSize);
-        int rMaxY = (int) (baseY + (centerY + height / 2.0f) / cellSize);
-        if (rMinX < 0) rMinX = 0;
-        if (rMinY < 0) rMinY = 0;
-        if (rMaxX >= gridWidth) rMaxX = gridWidth - 1;
-        if (rMaxY >= gridHeight) rMaxY = gridHeight - 1;
+        int rMinX = clampMinX(centerX, width);
+        int rMinY = clampMinY(centerY, height);
+        int rMaxX = clampMaxX(centerX, width);
+        int rMaxY = clampMaxY(centerY, height);
         if (rMinX > rMaxX || rMinY > rMaxY) {
             return;
         }
@@ -231,47 +223,20 @@ public final class CollisionGridBvh {
 
                 if (ix0 == eMinX && ix1 == eMaxX && iy0 == eMinY && iy1 == eMaxY) {
                     markRawEmpty(rawIdx);
-                    if (ix0 == rMinX && ix1 == rMaxX && iy0 == rMinY && iy1 == rMaxY) {
-                        for (int k = ci + 1; k < candCount; k++) {
-                            candidates.set(writePos++, candidates.getInt(k));
-                        }
-                        break;
+                } else {
+                    setRawRects(rawIdx, subtractSingleRect(eMinX, eMinY, eMaxX, eMaxY, ix0, iy0, ix1, iy1));
+                    if (!rawEmpty[rawIdx]) {
+                        candidates.set(writePos++, rawIdx);
                     }
-                    final List<int[]> remPieces = subtractSingleRect(rMinX, rMinY, rMaxX, rMaxY, ix0, iy0, ix1, iy1);
-                    if (remPieces.isEmpty()) {
-                        for (int k = ci + 1; k < candCount; k++) {
-                            candidates.set(writePos++, candidates.getInt(k));
-                        }
-                        break;
-                    }
-                    if (remPieces.size() == 1) {
-                        final int[] p = remPieces.get(0);
-                        rMinX = p[0];
-                        rMinY = p[1];
-                        rMaxX = p[2];
-                        rMaxY = p[3];
-                    } else {
-                        remainingList = remPieces;
-                    }
-                    continue;
                 }
 
-                final List<int[]> entryPieces = subtractSingleRect(eMinX, eMinY, eMaxX, eMaxY, ix0, iy0, ix1, iy1);
-                setRawRects(rawIdx, entryPieces);
-                if (!rawEmpty[rawIdx]) {
-                    candidates.set(writePos++, rawIdx);
-                }
                 if (ix0 == rMinX && ix1 == rMaxX && iy0 == rMinY && iy1 == rMaxY) {
-                    for (int k = ci + 1; k < candCount; k++) {
-                        candidates.set(writePos++, candidates.getInt(k));
-                    }
+                    writePos = copyRemainingCandidates(candidates, ci + 1, candCount, writePos);
                     break;
                 }
                 final List<int[]> remPieces = subtractSingleRect(rMinX, rMinY, rMaxX, rMaxY, ix0, iy0, ix1, iy1);
                 if (remPieces.isEmpty()) {
-                    for (int k = ci + 1; k < candCount; k++) {
-                        candidates.set(writePos++, candidates.getInt(k));
-                    }
+                    writePos = copyRemainingCandidates(candidates, ci + 1, candCount, writePos);
                     break;
                 }
                 if (remPieces.size() == 1) {
@@ -302,9 +267,7 @@ public final class CollisionGridBvh {
             }
             remainingList = CollisionGridBvhBuild.subtractRects(remainingList, hit);
             if (remainingList.isEmpty()) {
-                for (int k = ci + 1; k < candCount; k++) {
-                    candidates.set(writePos++, candidates.getInt(k));
-                }
+                writePos = copyRemainingCandidates(candidates, ci + 1, candCount, writePos);
                 break;
             }
         }
@@ -312,6 +275,16 @@ public final class CollisionGridBvh {
         if (writePos == 0) {
             removeIndex.remove(object);
         }
+    }
+
+    private static int copyRemainingCandidates(final IntArrayList candidates,
+                                               final int from,
+                                               final int count,
+                                               int writePos) {
+        for (int k = from; k < count; k++) {
+            candidates.set(writePos++, candidates.getInt(k));
+        }
+        return writePos;
     }
 
     /**
@@ -330,14 +303,10 @@ public final class CollisionGridBvh {
         if (gridWidth <= 0 || gridHeight <= 0 || rawCount == 0) {
             return EMPTY_ITERATOR;
         }
-        int qMinX = (int) (baseX + (centerX - width / 2.0f) / cellSize);
-        int qMinY = (int) (baseY + (centerY - height / 2.0f) / cellSize);
-        int qMaxX = (int) (baseX + (centerX + width / 2.0f) / cellSize);
-        int qMaxY = (int) (baseY + (centerY + height / 2.0f) / cellSize);
-        if (qMinX < 0) qMinX = 0;
-        if (qMinY < 0) qMinY = 0;
-        if (qMaxX >= gridWidth) qMaxX = gridWidth - 1;
-        if (qMaxY >= gridHeight) qMaxY = gridHeight - 1;
+        final int qMinX = clampMinX(centerX, width);
+        final int qMinY = clampMinY(centerY, height);
+        final int qMaxX = clampMaxX(centerX, width);
+        final int qMaxY = clampMaxY(centerY, height);
         if (qMinX > qMaxX || qMinY > qMaxY) {
             return EMPTY_ITERATOR;
         }
@@ -348,70 +317,31 @@ public final class CollisionGridBvh {
         final Snapshot snap = snapshot;
         final int totalRaw = rawCount;
         final boolean hasOverflow = snap == null ? totalRaw > 0 : snap.builtRawCount < totalRaw;
-
-        if (!hasOverflow) {
-            if (snap == null || snap.tree == null) {
-                return EMPTY_ITERATOR;
-            }
-            final int[] nodes = snap.tree.nodes;
-            if (qMinX > nodes[CollisionGridBvhBuild.OFF_MAX_X]
-                    || nodes[CollisionGridBvhBuild.OFF_MIN_X] > qMaxX
-                    || qMinY > nodes[CollisionGridBvhBuild.OFF_MAX_Y]
-                    || nodes[CollisionGridBvhBuild.OFF_MIN_Y] > qMaxY) {
-                return EMPTY_ITERATOR;
-            }
+        if (!hasOverflow && (snap == null || snap.tree == null || !nodeIntersects(snap.tree.nodes, 0, qMinX, qMinY, qMaxX, qMaxY))) {
+            return EMPTY_ITERATOR;
         }
 
         final TraversalState state = acquireTraversalState();
-        int hitCount = 0;
         try {
-            ObjectOpenHashSet<Object> seen = null;
-            if (snap != null && snap.tree != null) {
-                if (snap.fastUniqueReadOnly && !hasOverflow) {
-                    hitCount = traverseFastUniqueToScratch(snap, qMinX, qMinY, qMaxX, qMaxY, state);
-                } else {
-                    final DedupCollector collector = traverseGeneralToScratch(
-                            snap, qMinX, qMinY, qMaxX, qMaxY, state, hasOverflow);
-                    hitCount = collector.count;
-                    seen = collector.seen;
-                }
-            }
-            if (hasOverflow) {
-                final int startRaw = snap == null ? 0 : snap.builtRawCount;
-                for (int i = startRaw; i < totalRaw; i++) {
-                    if (rawEmpty != null && rawEmpty[i]) {
-                        continue;
-                    }
-                    if (!rawEntryIntersects(i, qMinX, qMinY, qMaxX, qMaxY)) {
-                        continue;
-                    }
-                    final Object obj = rawObjects[i];
-                    if (seen == null) {
-                        seen = new ObjectOpenHashSet<>();
-                        for (int k = 0; k < hitCount; k++) {
-                            seen.add(state.scratch[k]);
-                        }
-                    }
-                    if (seen.add(obj)) {
-                        hitCount = state.appendScratch(hitCount, obj);
-                    }
-                }
-            }
-
+            queryObjects(snap, totalRaw, hasOverflow, qMinX, qMinY, qMaxX, qMaxY, state, null);
+            final int hitCount = state.scratchCount;
             if (hitCount == 0) {
                 return EMPTY_ITERATOR;
             }
             if (hitCount == 1) {
                 final Object single = state.scratch[0];
                 state.scratch[0] = null;
+                state.scratchCount = 0;
                 return new SingleObjectIterator(single);
             }
             final Object[] result = Arrays.copyOf(state.scratch, hitCount);
             Arrays.fill(state.scratch, 0, hitCount, null);
-            return new SnapshotIterator(result, hitCount);
+            state.scratchCount = 0;
+            return new SnapshotIterator(result, result.length);
         } finally {
-            if (hitCount > 0) {
-                Arrays.fill(state.scratch, 0, Math.min(hitCount, state.scratch.length), null);
+            if (state.scratchCount > 0) {
+                Arrays.fill(state.scratch, 0, Math.min(state.scratchCount, state.scratch.length), null);
+                state.scratchCount = 0;
             }
             releaseTraversalState(state);
         }
@@ -429,14 +359,10 @@ public final class CollisionGridBvh {
         if (gridWidth <= 0 || gridHeight <= 0 || rawCount == 0) {
             return;
         }
-        int qMinX = (int) (baseX + (centerX - width / 2.0f) / cellSize);
-        int qMinY = (int) (baseY + (centerY - height / 2.0f) / cellSize);
-        int qMaxX = (int) (baseX + (centerX + width / 2.0f) / cellSize);
-        int qMaxY = (int) (baseY + (centerY + height / 2.0f) / cellSize);
-        if (qMinX < 0) qMinX = 0;
-        if (qMinY < 0) qMinY = 0;
-        if (qMaxX >= gridWidth) qMaxX = gridWidth - 1;
-        if (qMaxY >= gridHeight) qMaxY = gridHeight - 1;
+        final int qMinX = clampMinX(centerX, width);
+        final int qMinY = clampMinY(centerY, height);
+        final int qMaxX = clampMaxX(centerX, width);
+        final int qMaxY = clampMaxY(centerY, height);
         if (qMinX > qMaxX || qMinY > qMaxY) {
             return;
         }
@@ -447,53 +373,53 @@ public final class CollisionGridBvh {
         final Snapshot snap = snapshot;
         final int totalRaw = rawCount;
         final boolean hasOverflow = snap == null ? totalRaw > 0 : snap.builtRawCount < totalRaw;
-
-        if (!hasOverflow) {
-            if (snap == null || snap.tree == null) {
-                return;
-            }
-            final int[] nodes = snap.tree.nodes;
-            if (qMinX > nodes[CollisionGridBvhBuild.OFF_MAX_X]
-                    || nodes[CollisionGridBvhBuild.OFF_MIN_X] > qMaxX
-                    || qMinY > nodes[CollisionGridBvhBuild.OFF_MAX_Y]
-                    || nodes[CollisionGridBvhBuild.OFF_MIN_Y] > qMaxY) {
-                return;
-            }
+        if (!hasOverflow && (snap == null || snap.tree == null || !nodeIntersects(snap.tree.nodes, 0, qMinX, qMinY, qMaxX, qMaxY))) {
+            return;
         }
 
         final TraversalState state = acquireTraversalState();
         try {
-            ObjectOpenHashSet<Object> seen = null;
-            if (snap != null && snap.tree != null) {
-                if (snap.fastUniqueReadOnly && !hasOverflow) {
-                    traverseFastUniqueToList(snap, qMinX, qMinY, qMaxX, qMaxY, state, out);
-                } else {
-                    seen = traverseGeneralToList(snap, qMinX, qMinY, qMaxX, qMaxY, state, out, hasOverflow);
-                }
-            }
-            if (hasOverflow) {
-                final int startRaw = snap == null ? 0 : snap.builtRawCount;
-                for (int i = startRaw; i < totalRaw; i++) {
-                    if (rawEmpty != null && rawEmpty[i]) {
-                        continue;
-                    }
-                    if (!rawEntryIntersects(i, qMinX, qMinY, qMaxX, qMaxY)) {
-                        continue;
-                    }
-                    final Object obj = rawObjects[i];
-                    if (seen == null) {
-                        seen = new ObjectOpenHashSet<>();
-                        for (int k = 0, n = out.size(); k < n; k++) {
-                            seen.add(out.get(k));
-                        }
-                    }
-                    if (seen.add(obj)) {
-                        out.add(obj);
-                    }
-                }
-            }
+            queryObjects(snap, totalRaw, hasOverflow, qMinX, qMinY, qMaxX, qMaxY, state, out);
         } finally {
             releaseTraversalState(state);
+        }
+    }
+
+    private void queryObjects(final Snapshot snap,
+                              final int totalRaw,
+                              final boolean hasOverflow,
+                              final int qMinX,
+                              final int qMinY,
+                              final int qMaxX,
+                              final int qMaxY,
+                              final TraversalState state,
+                              final ObjectArrayList<Object> out) {
+        state.scratchCount = 0;
+        ObjectOpenHashSet<Object> seen = null;
+        if (snap != null && snap.tree != null) {
+            if (snap.fastUniqueReadOnly && !hasOverflow) {
+                traverseFastUniqueObjects(snap, qMinX, qMinY, qMaxX, qMaxY, state, out);
+            } else {
+                seen = traverseGeneralObjects(snap, qMinX, qMinY, qMaxX, qMaxY, state, out, hasOverflow);
+            }
+        }
+        if (hasOverflow) {
+            final int startRaw = snap == null ? 0 : snap.builtRawCount;
+            for (int i = startRaw; i < totalRaw; i++) {
+                if (rawEmpty != null && rawEmpty[i]) {
+                    continue;
+                }
+                if (!rawEntryIntersects(i, qMinX, qMinY, qMaxX, qMaxY)) {
+                    continue;
+                }
+                final Object obj = rawObjects[i];
+                if (seen == null) {
+                    seen = seedSeenObjects(state, out);
+                }
+                if (seen.add(obj)) {
+                    emitObject(state, out, obj);
+                }
+            }
         }
     }
 
@@ -508,19 +434,14 @@ public final class CollisionGridBvh {
                                   final float height,
                                   final IntArrayList outIndices) {
         outIndices.clear();
-        final int totalRaw = rawCount;
-        if (gridWidth <= 0 || gridHeight <= 0 || totalRaw == 0 || rawEntityIndices == null) {
+        if (gridWidth <= 0 || gridHeight <= 0 || rawCount == 0 || rawEntityIndices == null) {
             return;
         }
         final int threshold = Math.max(-1, minExclusiveIndex);
-        int qMinX = (int) (baseX + (centerX - width / 2.0f) / cellSize);
-        int qMinY = (int) (baseY + (centerY - height / 2.0f) / cellSize);
-        int qMaxX = (int) (baseX + (centerX + width / 2.0f) / cellSize);
-        int qMaxY = (int) (baseY + (centerY + height / 2.0f) / cellSize);
-        if (qMinX < 0) qMinX = 0;
-        if (qMinY < 0) qMinY = 0;
-        if (qMaxX >= gridWidth) qMaxX = gridWidth - 1;
-        if (qMaxY >= gridHeight) qMaxY = gridHeight - 1;
+        final int qMinX = clampMinX(centerX, width);
+        final int qMinY = clampMinY(centerY, height);
+        final int qMaxX = clampMaxX(centerX, width);
+        final int qMaxY = clampMaxY(centerY, height);
         if (qMinX > qMaxX || qMinY > qMaxY) {
             return;
         }
@@ -531,18 +452,9 @@ public final class CollisionGridBvh {
         final Snapshot snap = snapshot;
         final int currentTotalRaw = rawCount;
         final boolean hasOverflow = snap == null ? currentTotalRaw > 0 : snap.builtRawCount < currentTotalRaw;
-
-        if (!hasOverflow) {
-            if (snap == null || snap.tree == null || snap.leafEntityIndices == null) {
-                return;
-            }
-            final int[] nodes = snap.tree.nodes;
-            if (qMinX > nodes[CollisionGridBvhBuild.OFF_MAX_X]
-                    || nodes[CollisionGridBvhBuild.OFF_MIN_X] > qMaxX
-                    || qMinY > nodes[CollisionGridBvhBuild.OFF_MAX_Y]
-                    || nodes[CollisionGridBvhBuild.OFF_MIN_Y] > qMaxY) {
-                return;
-            }
+        if (!hasOverflow && (snap == null || snap.tree == null || snap.leafEntityIndices == null
+                || !nodeIntersects(snap.tree.nodes, 0, qMinX, qMinY, qMaxX, qMaxY))) {
+            return;
         }
 
         final TraversalState state = acquireTraversalState();
@@ -561,13 +473,8 @@ public final class CollisionGridBvh {
                 final int startRaw = snap == null ? 0 : snap.builtRawCount;
                 for (int i = startRaw; i < currentTotalRaw; i++) {
                     final int entityIdx = rawEntityIndices[i];
-                    if (entityIdx <= threshold) {
-                        continue;
-                    }
-                    if (rawEmpty != null && rawEmpty[i]) {
-                        continue;
-                    }
-                    if (!rawEntryIntersects(i, qMinX, qMinY, qMaxX, qMaxY)) {
+                    if (entityIdx <= threshold || (rawEmpty != null && rawEmpty[i])
+                            || !rawEntryIntersects(i, qMinX, qMinY, qMaxX, qMaxY)) {
                         continue;
                     }
                     if (seenIndices == null) {
@@ -758,312 +665,67 @@ public final class CollisionGridBvh {
                 fastUnique);
     }
 
-    private static int traverseFastUniqueToScratch(final Snapshot snap,
-                                                   final int qMinX,
-                                                   final int qMinY,
-                                                   final int qMaxX,
-                                                   final int qMaxY,
-                                                   final TraversalState state) {
+    private static void traverseFastUniqueObjects(final Snapshot snap,
+                                                  final int qMinX,
+                                                  final int qMinY,
+                                                  final int qMaxX,
+                                                  final int qMaxY,
+                                                  final TraversalState state,
+                                                  final ObjectArrayList<Object> out) {
         final int[] nodes = snap.tree.nodes;
         final int[] leafBounds = snap.leafBounds;
         final Object[] leafObjects = snap.leafObjects;
-        int[] stack = state.stack;
-        int sp = 0;
-        int nodeOff = 0;
-        int hitCount = 0;
-        while (true) {
-            final int count = nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
-            if (count > 0) {
-                final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-                final int end = start + count;
-                for (int i = start, b = start << 2; i < end; i++, b += 4) {
-                    if (leafBounds[b] <= qMaxX && qMinX <= leafBounds[b + 2]
-                            && leafBounds[b + 1] <= qMaxY && qMinY <= leafBounds[b + 3]) {
-                        hitCount = state.appendScratch(hitCount, leafObjects[i]);
-                    }
+        state.beginTraversal();
+        int nodeOff;
+        while ((nodeOff = state.nextIntersectingLeaf(nodes, qMinX, qMinY, qMaxX, qMaxY)) >= 0) {
+            final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
+            final int end = start + nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
+            for (int i = start, b = start << 2; i < end; i++, b += 4) {
+                if (rectIntersects(leafBounds, b, qMinX, qMinY, qMaxX, qMaxY)) {
+                    emitObject(state, out, leafObjects[i]);
                 }
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-                continue;
-            }
-
-            final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
-            final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-            final boolean hitLeft = qMinX <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            final boolean hitRight = qMinX <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            if (hitLeft) {
-                if (hitRight) {
-                    if (sp >= stack.length) {
-                        stack = Arrays.copyOf(stack, stack.length << 1);
-                        state.stack = stack;
-                    }
-                    stack[sp++] = rightOff;
-                }
-                nodeOff = leftOff;
-            } else if (hitRight) {
-                nodeOff = rightOff;
-            } else {
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-            }
-        }
-        return hitCount;
-    }
-
-    private DedupCollector traverseGeneralToScratch(final Snapshot snap,
-                                                    final int qMinX,
-                                                    final int qMinY,
-                                                    final int qMaxX,
-                                                    final int qMaxY,
-                                                    final TraversalState state,
-                                                    final boolean forceDedup) {
-        final int[] nodes = snap.tree.nodes;
-        if (qMinX > nodes[CollisionGridBvhBuild.OFF_MAX_X]
-                || nodes[CollisionGridBvhBuild.OFF_MIN_X] > qMaxX
-                || qMinY > nodes[CollisionGridBvhBuild.OFF_MAX_Y]
-                || nodes[CollisionGridBvhBuild.OFF_MIN_Y] > qMaxY) {
-            return new DedupCollector(0, null);
-        }
-
-        final int[] leafBounds = snap.leafBounds;
-        final Object[] leafObjects = snap.leafObjects;
-        final byte[] leafFlags = snap.leafFlags;
-        final int[] leafToRaw = snap.leafToRaw;
-        int[] stack = state.stack;
-        int sp = 0;
-        int nodeOff = 0;
-        int hitCount = 0;
-        ObjectOpenHashSet<Object> seen = null;
-        while (true) {
-            final int count = nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
-            if (count > 0) {
-                final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-                final int end = start + count;
-                for (int i = start, b = start << 2; i < end; i++, b += 4) {
-                    final byte flag = leafFlags[i];
-                    if ((flag & LEAF_FLAG_EMPTY) != 0) {
-                        continue;
-                    }
-                    final boolean intersects;
-                    if ((flag & LEAF_FLAG_MULTI_RECT) == 0) {
-                        intersects = leafBounds[b] <= qMaxX && qMinX <= leafBounds[b + 2]
-                                && leafBounds[b + 1] <= qMaxY && qMinY <= leafBounds[b + 3];
-                    } else {
-                        intersects = multiRectIntersects(rawMultiAvail[leafToRaw[i]], qMinX, qMinY, qMaxX, qMaxY);
-                    }
-                    if (!intersects) {
-                        continue;
-                    }
-                    final Object obj = leafObjects[i];
-                    if (!forceDedup && (flag & LEAF_FLAG_NEEDS_DEDUP) == 0) {
-                        hitCount = state.appendScratch(hitCount, obj);
-                    } else {
-                        if (seen == null) {
-                            seen = new ObjectOpenHashSet<>();
-                        }
-                        if (seen.add(obj)) {
-                            hitCount = state.appendScratch(hitCount, obj);
-                        }
-                    }
-                }
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-                continue;
-            }
-
-            final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
-            final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-            final boolean hitLeft = qMinX <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            final boolean hitRight = qMinX <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            if (hitLeft) {
-                if (hitRight) {
-                    if (sp >= stack.length) {
-                        stack = Arrays.copyOf(stack, stack.length << 1);
-                        state.stack = stack;
-                    }
-                    stack[sp++] = rightOff;
-                }
-                nodeOff = leftOff;
-            } else if (hitRight) {
-                nodeOff = rightOff;
-            } else {
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-            }
-        }
-        return new DedupCollector(hitCount, seen);
-    }
-
-    private static void traverseFastUniqueToList(final Snapshot snap,
-                                                 final int qMinX,
-                                                 final int qMinY,
-                                                 final int qMaxX,
-                                                 final int qMaxY,
-                                                 final TraversalState state,
-                                                 final ObjectArrayList<Object> out) {
-        final int[] nodes = snap.tree.nodes;
-        final int[] leafBounds = snap.leafBounds;
-        final Object[] leafObjects = snap.leafObjects;
-        int[] stack = state.stack;
-        int sp = 0;
-        int nodeOff = 0;
-        while (true) {
-            final int count = nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
-            if (count > 0) {
-                final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-                final int end = start + count;
-                for (int i = start, b = start << 2; i < end; i++, b += 4) {
-                    if (leafBounds[b] <= qMaxX && qMinX <= leafBounds[b + 2]
-                            && leafBounds[b + 1] <= qMaxY && qMinY <= leafBounds[b + 3]) {
-                        out.add(leafObjects[i]);
-                    }
-                }
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-                continue;
-            }
-
-            final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
-            final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-            final boolean hitLeft = qMinX <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            final boolean hitRight = qMinX <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            if (hitLeft) {
-                if (hitRight) {
-                    if (sp >= stack.length) {
-                        stack = Arrays.copyOf(stack, stack.length << 1);
-                        state.stack = stack;
-                    }
-                    stack[sp++] = rightOff;
-                }
-                nodeOff = leftOff;
-            } else if (hitRight) {
-                nodeOff = rightOff;
-            } else {
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
             }
         }
     }
 
-    private ObjectOpenHashSet<Object> traverseGeneralToList(final Snapshot snap,
-                                                            final int qMinX,
-                                                            final int qMinY,
-                                                            final int qMaxX,
-                                                            final int qMaxY,
-                                                            final TraversalState state,
-                                                            final ObjectArrayList<Object> out,
-                                                            final boolean forceDedup) {
+    private ObjectOpenHashSet<Object> traverseGeneralObjects(final Snapshot snap,
+                                                             final int qMinX,
+                                                             final int qMinY,
+                                                             final int qMaxX,
+                                                             final int qMaxY,
+                                                             final TraversalState state,
+                                                             final ObjectArrayList<Object> out,
+                                                             final boolean forceDedup) {
         final int[] nodes = snap.tree.nodes;
-        if (qMinX > nodes[CollisionGridBvhBuild.OFF_MAX_X]
-                || nodes[CollisionGridBvhBuild.OFF_MIN_X] > qMaxX
-                || qMinY > nodes[CollisionGridBvhBuild.OFF_MAX_Y]
-                || nodes[CollisionGridBvhBuild.OFF_MIN_Y] > qMaxY) {
+        if (!nodeIntersects(nodes, 0, qMinX, qMinY, qMaxX, qMaxY)) {
             return null;
         }
-
         final int[] leafBounds = snap.leafBounds;
         final Object[] leafObjects = snap.leafObjects;
         final byte[] leafFlags = snap.leafFlags;
         final int[] leafToRaw = snap.leafToRaw;
-        int[] stack = state.stack;
-        int sp = 0;
-        int nodeOff = 0;
         ObjectOpenHashSet<Object> seen = null;
-        while (true) {
-            final int count = nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
-            if (count > 0) {
-                final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-                final int end = start + count;
-                for (int i = start, b = start << 2; i < end; i++, b += 4) {
-                    final byte flag = leafFlags[i];
-                    if ((flag & LEAF_FLAG_EMPTY) != 0) {
-                        continue;
+        state.beginTraversal();
+        int nodeOff;
+        while ((nodeOff = state.nextIntersectingLeaf(nodes, qMinX, qMinY, qMaxX, qMaxY)) >= 0) {
+            final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
+            final int end = start + nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
+            for (int i = start, b = start << 2; i < end; i++, b += 4) {
+                final byte flag = leafFlags[i];
+                if (!leafIntersects(leafBounds, flag, i, b, leafToRaw, qMinX, qMinY, qMaxX, qMaxY)) {
+                    continue;
+                }
+                final Object obj = leafObjects[i];
+                if (!forceDedup && (flag & LEAF_FLAG_NEEDS_DEDUP) == 0) {
+                    emitObject(state, out, obj);
+                } else {
+                    if (seen == null) {
+                        seen = new ObjectOpenHashSet<>();
                     }
-                    final boolean intersects;
-                    if ((flag & LEAF_FLAG_MULTI_RECT) == 0) {
-                        intersects = leafBounds[b] <= qMaxX && qMinX <= leafBounds[b + 2]
-                                && leafBounds[b + 1] <= qMaxY && qMinY <= leafBounds[b + 3];
-                    } else {
-                        intersects = multiRectIntersects(rawMultiAvail[leafToRaw[i]], qMinX, qMinY, qMaxX, qMaxY);
-                    }
-                    if (!intersects) {
-                        continue;
-                    }
-                    final Object obj = leafObjects[i];
-                    if (!forceDedup && (flag & LEAF_FLAG_NEEDS_DEDUP) == 0) {
-                        out.add(obj);
-                    } else {
-                        if (seen == null) {
-                            seen = new ObjectOpenHashSet<>();
-                        }
-                        if (seen.add(obj)) {
-                            out.add(obj);
-                        }
+                    if (seen.add(obj)) {
+                        emitObject(state, out, obj);
                     }
                 }
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-                continue;
-            }
-
-            final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
-            final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-            final boolean hitLeft = qMinX <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            final boolean hitRight = qMinX <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            if (hitLeft) {
-                if (hitRight) {
-                    if (sp >= stack.length) {
-                        stack = Arrays.copyOf(stack, stack.length << 1);
-                        state.stack = stack;
-                    }
-                    stack[sp++] = rightOff;
-                }
-                nodeOff = leftOff;
-            } else if (hitRight) {
-                nodeOff = rightOff;
-            } else {
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
             }
         }
         return seen;
@@ -1080,55 +742,16 @@ public final class CollisionGridBvh {
         final int[] nodes = snap.tree.nodes;
         final int[] leafBounds = snap.leafBounds;
         final int[] leafEntityIndices = snap.leafEntityIndices;
-        int[] stack = state.stack;
-        int sp = 0;
-        int nodeOff = 0;
-        while (true) {
-            final int count = nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
-            if (count > 0) {
-                final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-                final int end = start + count;
-                for (int i = start, b = start << 2; i < end; i++, b += 4) {
-                    final int entityIdx = leafEntityIndices[i];
-                    if (entityIdx > minExclusiveIndex
-                            && leafBounds[b] <= qMaxX && qMinX <= leafBounds[b + 2]
-                            && leafBounds[b + 1] <= qMaxY && qMinY <= leafBounds[b + 3]) {
-                        outIndices.add(entityIdx);
-                    }
+        state.beginTraversal();
+        int nodeOff;
+        while ((nodeOff = state.nextIntersectingLeaf(nodes, qMinX, qMinY, qMaxX, qMaxY)) >= 0) {
+            final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
+            final int end = start + nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
+            for (int i = start, b = start << 2; i < end; i++, b += 4) {
+                final int entityIdx = leafEntityIndices[i];
+                if (entityIdx > minExclusiveIndex && rectIntersects(leafBounds, b, qMinX, qMinY, qMaxX, qMaxY)) {
+                    outIndices.add(entityIdx);
                 }
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-                continue;
-            }
-
-            final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
-            final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-            final boolean hitLeft = qMinX <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            final boolean hitRight = qMinX <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            if (hitLeft) {
-                if (hitRight) {
-                    if (sp >= stack.length) {
-                        stack = Arrays.copyOf(stack, stack.length << 1);
-                        state.stack = stack;
-                    }
-                    stack[sp++] = rightOff;
-                }
-                nodeOff = leftOff;
-            } else if (hitRight) {
-                nodeOff = rightOff;
-            } else {
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
             }
         }
     }
@@ -1143,92 +766,126 @@ public final class CollisionGridBvh {
                                                        final IntArrayList outIndices,
                                                        final boolean forceDedup) {
         final int[] nodes = snap.tree.nodes;
-        if (qMinX > nodes[CollisionGridBvhBuild.OFF_MAX_X]
-                || nodes[CollisionGridBvhBuild.OFF_MIN_X] > qMaxX
-                || qMinY > nodes[CollisionGridBvhBuild.OFF_MAX_Y]
-                || nodes[CollisionGridBvhBuild.OFF_MIN_Y] > qMaxY) {
+        if (!nodeIntersects(nodes, 0, qMinX, qMinY, qMaxX, qMaxY)) {
             return null;
         }
-
         final int[] leafBounds = snap.leafBounds;
         final int[] leafEntityIndices = snap.leafEntityIndices;
         final byte[] leafFlags = snap.leafFlags;
         final int[] leafToRaw = snap.leafToRaw;
-        int[] stack = state.stack;
-        int sp = 0;
-        int nodeOff = 0;
         IntOpenHashSet seen = null;
-        while (true) {
-            final int count = nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
-            if (count > 0) {
-                final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-                final int end = start + count;
-                for (int i = start, b = start << 2; i < end; i++, b += 4) {
-                    final int entityIdx = leafEntityIndices[i];
-                    if (entityIdx <= minExclusiveIndex) {
-                        continue;
+        state.beginTraversal();
+        int nodeOff;
+        while ((nodeOff = state.nextIntersectingLeaf(nodes, qMinX, qMinY, qMaxX, qMaxY)) >= 0) {
+            final int start = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
+            final int end = start + nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT];
+            for (int i = start, b = start << 2; i < end; i++, b += 4) {
+                final int entityIdx = leafEntityIndices[i];
+                if (entityIdx <= minExclusiveIndex) {
+                    continue;
+                }
+                final byte flag = leafFlags[i];
+                if (!leafIntersects(leafBounds, flag, i, b, leafToRaw, qMinX, qMinY, qMaxX, qMaxY)) {
+                    continue;
+                }
+                if (!forceDedup && (flag & LEAF_FLAG_NEEDS_DEDUP) == 0) {
+                    outIndices.add(entityIdx);
+                } else {
+                    if (seen == null) {
+                        seen = new IntOpenHashSet();
                     }
-                    final byte flag = leafFlags[i];
-                    if ((flag & LEAF_FLAG_EMPTY) != 0) {
-                        continue;
-                    }
-                    final boolean intersects;
-                    if ((flag & LEAF_FLAG_MULTI_RECT) == 0) {
-                        intersects = leafBounds[b] <= qMaxX && qMinX <= leafBounds[b + 2]
-                                && leafBounds[b + 1] <= qMaxY && qMinY <= leafBounds[b + 3];
-                    } else {
-                        intersects = multiRectIntersects(rawMultiAvail[leafToRaw[i]], qMinX, qMinY, qMaxX, qMaxY);
-                    }
-                    if (!intersects) {
-                        continue;
-                    }
-                    if (!forceDedup && (flag & LEAF_FLAG_NEEDS_DEDUP) == 0) {
+                    if (seen.add(entityIdx)) {
                         outIndices.add(entityIdx);
-                    } else {
-                        if (seen == null) {
-                            seen = new IntOpenHashSet();
-                        }
-                        if (seen.add(entityIdx)) {
-                            outIndices.add(entityIdx);
-                        }
                     }
                 }
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
-                continue;
-            }
-
-            final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
-            final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
-            final boolean hitLeft = qMinX <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[leftOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[leftOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            final boolean hitRight = qMinX <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_X]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
-                    && qMinY <= nodes[rightOff + CollisionGridBvhBuild.OFF_MAX_Y]
-                    && nodes[rightOff + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
-            if (hitLeft) {
-                if (hitRight) {
-                    if (sp >= stack.length) {
-                        stack = Arrays.copyOf(stack, stack.length << 1);
-                        state.stack = stack;
-                    }
-                    stack[sp++] = rightOff;
-                }
-                nodeOff = leftOff;
-            } else if (hitRight) {
-                nodeOff = rightOff;
-            } else {
-                if (sp == 0) {
-                    break;
-                }
-                nodeOff = stack[--sp];
             }
         }
         return seen;
+    }
+
+    private boolean leafIntersects(final int[] leafBounds,
+                                   final byte flag,
+                                   final int leafIdx,
+                                   final int boundsOff,
+                                   final int[] leafToRaw,
+                                   final int qMinX,
+                                   final int qMinY,
+                                   final int qMaxX,
+                                   final int qMaxY) {
+        if ((flag & LEAF_FLAG_EMPTY) != 0) {
+            return false;
+        }
+        if ((flag & LEAF_FLAG_MULTI_RECT) == 0) {
+            return rectIntersects(leafBounds, boundsOff, qMinX, qMinY, qMaxX, qMaxY);
+        }
+        return multiRectIntersects(rawMultiAvail[leafToRaw[leafIdx]], qMinX, qMinY, qMaxX, qMaxY);
+    }
+
+    private static void emitObject(final TraversalState state,
+                                   final ObjectArrayList<Object> out,
+                                   final Object obj) {
+        if (out != null) {
+            out.add(obj);
+        } else {
+            state.appendScratch(obj);
+        }
+    }
+
+    private static ObjectOpenHashSet<Object> seedSeenObjects(final TraversalState state,
+                                                             final ObjectArrayList<Object> out) {
+        final ObjectOpenHashSet<Object> seen = new ObjectOpenHashSet<>();
+        if (out != null) {
+            for (int k = 0, n = out.size(); k < n; k++) {
+                seen.add(out.get(k));
+            }
+        } else {
+            for (int k = 0, n = state.scratchCount; k < n; k++) {
+                seen.add(state.scratch[k]);
+            }
+        }
+        return seen;
+    }
+
+    private int clampMinX(final float centerX, final float width) {
+        final int v = (int) (baseX + (centerX - width / 2.0f) / cellSize);
+        return Math.max(0, v);
+    }
+
+    private int clampMinY(final float centerY, final float height) {
+        final int v = (int) (baseY + (centerY - height / 2.0f) / cellSize);
+        return Math.max(0, v);
+    }
+
+    private int clampMaxX(final float centerX, final float width) {
+        final int v = (int) (baseX + (centerX + width / 2.0f) / cellSize);
+        return Math.min(gridWidth - 1, v);
+    }
+
+    private int clampMaxY(final float centerY, final float height) {
+        final int v = (int) (baseY + (centerY + height / 2.0f) / cellSize);
+        return Math.min(gridHeight - 1, v);
+    }
+
+    private static boolean nodeIntersects(final int[] nodes,
+                                          final int off,
+                                          final int qMinX,
+                                          final int qMinY,
+                                          final int qMaxX,
+                                          final int qMaxY) {
+        return qMinX <= nodes[off + CollisionGridBvhBuild.OFF_MAX_X]
+                && nodes[off + CollisionGridBvhBuild.OFF_MIN_X] <= qMaxX
+                && qMinY <= nodes[off + CollisionGridBvhBuild.OFF_MAX_Y]
+                && nodes[off + CollisionGridBvhBuild.OFF_MIN_Y] <= qMaxY;
+    }
+
+    private static boolean rectIntersects(final int[] bounds,
+                                          final int off,
+                                          final int qMinX,
+                                          final int qMinY,
+                                          final int qMaxX,
+                                          final int qMaxY) {
+        return bounds[off] <= qMaxX && qMinX <= bounds[off + 2]
+                && bounds[off + 1] <= qMaxY && qMinY <= bounds[off + 3];
     }
 
     private boolean rawEntryIntersects(final int rawIdx,
@@ -1238,9 +895,7 @@ public final class CollisionGridBvh {
                                        final int qMaxY) {
         final List<int[]> multi = rawMultiAvail == null ? null : rawMultiAvail[rawIdx];
         if (multi == null) {
-            final int b = rawIdx << 2;
-            return rawBounds[b] <= qMaxX && qMinX <= rawBounds[b + 2]
-                    && rawBounds[b + 1] <= qMaxY && qMinY <= rawBounds[b + 3];
+            return rectIntersects(rawBounds, rawIdx << 2, qMinX, qMinY, qMaxX, qMaxY);
         }
         return multiRectIntersects(multi, qMinX, qMinY, qMaxX, qMaxY);
     }
@@ -1254,8 +909,7 @@ public final class CollisionGridBvh {
             return false;
         }
         for (int i = 0, n = multi.size(); i < n; i++) {
-            final int[] rect = multi.get(i);
-            if (rect[0] <= qMaxX && qMinX <= rect[2] && rect[1] <= qMaxY && qMinY <= rect[3]) {
+            if (rectIntersects(multi.get(i), 0, qMinX, qMinY, qMaxX, qMaxY)) {
                 return true;
             }
         }
@@ -1489,7 +1143,9 @@ public final class CollisionGridBvh {
     private static final class TraversalState {
         final boolean pooled;
         int[]    stack   = new int[64];
+        int      sp;
         Object[] scratch = new Object[32];
+        int      scratchCount;
         boolean  inUse;
 
         TraversalState() {
@@ -1500,22 +1156,56 @@ public final class CollisionGridBvh {
             this.pooled = pooled;
         }
 
-        int appendScratch(final int index, final Object value) {
+        void beginTraversal() {
+            stack[0] = 0;
+            sp = 1;
+        }
+
+        int nextIntersectingLeaf(final int[] nodes,
+                                 final int qMinX,
+                                 final int qMinY,
+                                 final int qMaxX,
+                                 final int qMaxY) {
+            int[] s = stack;
+            int top = sp;
+            while (top > 0) {
+                int nodeOff = s[--top];
+                while (true) {
+                    if (nodes[nodeOff + CollisionGridBvhBuild.OFF_COUNT] > 0) {
+                        sp = top;
+                        return nodeOff;
+                    }
+                    final int leftOff = nodeOff + CollisionGridBvhBuild.NODE_STRIDE;
+                    final int rightOff = nodes[nodeOff + CollisionGridBvhBuild.OFF_RIGHT];
+                    final boolean hitLeft = nodeIntersects(nodes, leftOff, qMinX, qMinY, qMaxX, qMaxY);
+                    final boolean hitRight = nodeIntersects(nodes, rightOff, qMinX, qMinY, qMaxX, qMaxY);
+                    if (hitLeft) {
+                        if (hitRight) {
+                            if (top >= s.length) {
+                                s = Arrays.copyOf(s, s.length << 1);
+                                stack = s;
+                            }
+                            s[top++] = rightOff;
+                        }
+                        nodeOff = leftOff;
+                    } else if (hitRight) {
+                        nodeOff = rightOff;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            sp = 0;
+            return -1;
+        }
+
+        void appendScratch(final Object value) {
+            final int index = scratchCount;
             if (index >= scratch.length) {
                 scratch = Arrays.copyOf(scratch, scratch.length << 1);
             }
             scratch[index] = value;
-            return index + 1;
-        }
-    }
-
-    private static final class DedupCollector {
-        final int                       count;
-        final ObjectOpenHashSet<Object> seen;
-
-        DedupCollector(final int count, final ObjectOpenHashSet<Object> seen) {
-            this.count = count;
-            this.seen = seen;
+            scratchCount = index + 1;
         }
     }
 

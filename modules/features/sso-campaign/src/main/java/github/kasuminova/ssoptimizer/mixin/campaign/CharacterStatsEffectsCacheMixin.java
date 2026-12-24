@@ -12,12 +12,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @Mixin(targets = GameClassNames.CHARACTER_STATS_DOTTED, remap = false)
 public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsEffectsCacheBridge {
     @Unique
     private static final CharacterStats.SkillEffectEntry[] EMPTY_ENTRIES = new CharacterStats.SkillEffectEntry[0];
+    @Unique
+    private static final int SLOT_ALL_SHIPS = 0;
+    @Unique
+    private static final int SLOT_ALL_FIGHTERS = 1;
+    @Unique
+    private static final int SLOT_SHIP_FIGHTERS = 2;
+    @Unique
+    private static final int SLOT_SHIP = 3;
 
     @Shadow
     private transient List<CharacterStats.SkillLevel> skills;
@@ -27,22 +36,15 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
     @Unique
     private transient long ssoptimizer$cachedSkillsSignature;
     @Unique
-    private transient CharacterStats.SkillEffectEntry[] ssoptimizer$allShipsEffects;
-    @Unique
-    private transient CharacterStats.SkillEffectEntry[] ssoptimizer$allFightersEffects;
-    @Unique
-    private transient CharacterStats.SkillEffectEntry[] ssoptimizer$shipFightersEffects;
-    @Unique
-    private transient CharacterStats.SkillEffectEntry[] ssoptimizer$shipEffects;
+    private transient CharacterStats.SkillEffectEntry[][] ssoptimizer$effectCaches;
 
     @Override
     public void ssoptimizer$invalidateSkillEffectsCache() {
         this.ssoptimizer$cachedSkillsSize = -1;
         this.ssoptimizer$cachedSkillsSignature = 0L;
-        this.ssoptimizer$allShipsEffects = null;
-        this.ssoptimizer$allFightersEffects = null;
-        this.ssoptimizer$shipFightersEffects = null;
-        this.ssoptimizer$shipEffects = null;
+        if (this.ssoptimizer$effectCaches != null) {
+            Arrays.fill(this.ssoptimizer$effectCaches, null);
+        }
     }
 
     @Unique
@@ -70,95 +72,75 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
     }
 
     @Unique
-    private static CharacterStats.SkillEffectEntry[] ssoptimizer$toArray(
-            final List<CharacterStats.SkillEffectEntry> list) {
-        if (list == null || list.isEmpty()) {
-            return EMPTY_ENTRIES;
+    private void ssoptimizer$tryServeCached(final int slot,
+                                            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        if (!ssoptimizer$isCacheConsistent() || this.ssoptimizer$effectCaches == null) {
+            return;
         }
-        return list.toArray(new CharacterStats.SkillEffectEntry[0]);
-    }
-
-    @Unique
-    private static List<CharacterStats.SkillEffectEntry> ssoptimizer$materialize(
-            final CharacterStats.SkillEffectEntry[] cached) {
+        final CharacterStats.SkillEffectEntry[] cached = this.ssoptimizer$effectCaches[slot];
+        if (cached == null) {
+            return;
+        }
         final ArrayList<CharacterStats.SkillEffectEntry> copy = new ArrayList<>(cached.length);
         for (int i = 0; i < cached.length; i++) {
             copy.add(cached[i]);
         }
-        return copy;
+        cir.setReturnValue(copy);
     }
 
-    @Inject(method = "getAllShipsInFleetEffects()Ljava/util/List;",
-            at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$getCachedAllShipsEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (ssoptimizer$isCacheConsistent() && this.ssoptimizer$allShipsEffects != null) {
-            cir.setReturnValue(ssoptimizer$materialize(this.ssoptimizer$allShipsEffects));
+    @Unique
+    private void ssoptimizer$storeCached(final int slot,
+                                         final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        if (this.ssoptimizer$effectCaches == null) {
+            this.ssoptimizer$effectCaches = new CharacterStats.SkillEffectEntry[4][];
+        }
+        // HEAD 缓存命中早退返回时也会触发 RETURN，已有缓存时跳过写回。
+        if (this.ssoptimizer$effectCaches[slot] == null) {
+            final List<CharacterStats.SkillEffectEntry> list = cir.getReturnValue();
+            this.ssoptimizer$effectCaches[slot] = (list == null || list.isEmpty())
+                    ? EMPTY_ENTRIES
+                    : list.toArray(new CharacterStats.SkillEffectEntry[0]);
         }
     }
 
-    @Inject(method = "getAllShipsInFleetEffects()Ljava/util/List;",
-            at = @At("RETURN"), remap = false)
-    private void ssoptimizer$storeAllShipsEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        // HEAD 缓存命中走早退返回时也会经过 RETURN 注入，已有缓存时跳过写回。
-        if (this.ssoptimizer$allShipsEffects == null) {
-            this.ssoptimizer$allShipsEffects = ssoptimizer$toArray(cir.getReturnValue());
-        }
+    @Inject(method = "getAllShipsInFleetEffects()Ljava/util/List;", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$getCachedAllShipsEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$tryServeCached(SLOT_ALL_SHIPS, cir);
     }
 
-    @Inject(method = "getAllFightersInFleetEffects()Ljava/util/List;",
-            at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$getCachedAllFightersEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (ssoptimizer$isCacheConsistent() && this.ssoptimizer$allFightersEffects != null) {
-            cir.setReturnValue(ssoptimizer$materialize(this.ssoptimizer$allFightersEffects));
-        }
+    @Inject(method = "getAllShipsInFleetEffects()Ljava/util/List;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$storeAllShipsEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$storeCached(SLOT_ALL_SHIPS, cir);
     }
 
-    @Inject(method = "getAllFightersInFleetEffects()Ljava/util/List;",
-            at = @At("RETURN"), remap = false)
-    private void ssoptimizer$storeAllFightersEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (this.ssoptimizer$allFightersEffects == null) {
-            this.ssoptimizer$allFightersEffects = ssoptimizer$toArray(cir.getReturnValue());
-        }
+    @Inject(method = "getAllFightersInFleetEffects()Ljava/util/List;", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$getCachedAllFightersEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$tryServeCached(SLOT_ALL_FIGHTERS, cir);
     }
 
-    @Inject(method = "getShipFightersEffects()Ljava/util/List;",
-            at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$getCachedShipFightersEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (ssoptimizer$isCacheConsistent() && this.ssoptimizer$shipFightersEffects != null) {
-            cir.setReturnValue(ssoptimizer$materialize(this.ssoptimizer$shipFightersEffects));
-        }
+    @Inject(method = "getAllFightersInFleetEffects()Ljava/util/List;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$storeAllFightersEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$storeCached(SLOT_ALL_FIGHTERS, cir);
     }
 
-    @Inject(method = "getShipFightersEffects()Ljava/util/List;",
-            at = @At("RETURN"), remap = false)
-    private void ssoptimizer$storeShipFightersEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (this.ssoptimizer$shipFightersEffects == null) {
-            this.ssoptimizer$shipFightersEffects = ssoptimizer$toArray(cir.getReturnValue());
-        }
+    @Inject(method = "getShipFightersEffects()Ljava/util/List;", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$getCachedShipFightersEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$tryServeCached(SLOT_SHIP_FIGHTERS, cir);
     }
 
-    @Inject(method = "getShipEffects()Ljava/util/List;",
-            at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$getCachedShipEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (ssoptimizer$isCacheConsistent() && this.ssoptimizer$shipEffects != null) {
-            cir.setReturnValue(ssoptimizer$materialize(this.ssoptimizer$shipEffects));
-        }
+    @Inject(method = "getShipFightersEffects()Ljava/util/List;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$storeShipFightersEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$storeCached(SLOT_SHIP_FIGHTERS, cir);
     }
 
-    @Inject(method = "getShipEffects()Ljava/util/List;",
-            at = @At("RETURN"), remap = false)
-    private void ssoptimizer$storeShipEffects(
-            final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (this.ssoptimizer$shipEffects == null) {
-            this.ssoptimizer$shipEffects = ssoptimizer$toArray(cir.getReturnValue());
-        }
+    @Inject(method = "getShipEffects()Ljava/util/List;", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$getCachedShipEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$tryServeCached(SLOT_SHIP, cir);
+    }
+
+    @Inject(method = "getShipEffects()Ljava/util/List;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$storeShipEffects(final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
+        ssoptimizer$storeCached(SLOT_SHIP, cir);
     }
 
     @Inject(method = {
@@ -177,8 +159,7 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
         ssoptimizer$invalidateSkillEffectsCache();
     }
 
-    @Inject(method = "clone()Lcom/fs/starfarer/campaign/CharacterStats;",
-            at = @At("RETURN"), remap = false)
+    @Inject(method = "clone()Lcom/fs/starfarer/campaign/CharacterStats;", at = @At("RETURN"), remap = false)
     private void ssoptimizer$invalidateOnClone(final CallbackInfoReturnable<CharacterStats> cir) {
         final CharacterStats cloned = cir.getReturnValue();
         if (cloned != null && (Object) cloned != this && cloned instanceof CharacterStatsEffectsCacheBridge bridge) {

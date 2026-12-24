@@ -4,7 +4,6 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.SaveMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "save.accessor.Txw2DelegatingXmlStreamWriterAccessor",
     "save.accessor.XStreamAbstractReferenceMarshallerAccessor",
     "save.accessor.XStreamAbstractReferenceUnmarshallerAccessor",
     "save.accessor.XStreamSingleValueConverterWrapperAccessor",
@@ -16,7 +15,6 @@
     "save.CampaignSaveProgressOutputStreamMixin",
     "save.HyperspaceAutomatonMixin",
     "save.SaveXmlDriverMixin",
-    "save.Txw2IndentingXmlStreamWriterMixin",
     "save.XStreamDefaultConverterLookupMixin",
     "save.XStreamReferenceByIdMarshallerMixin",
     "save.XStreamReferenceByIdUnmarshallerMixin",

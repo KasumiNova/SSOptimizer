@@ -33,7 +33,6 @@
     "loading.StarfarerLauncherJarPathMixin",
     "loading.TextureObjectMixin",
     "loading.TextureObjectAccessor",
-    "loading.SoundManagerAccessor",
     "loading.JaninoJavaSourceClassLoaderAccessor",
     "loading.JaninoJavaSourceIClassLoaderAccessor",
     "loading.JaninoMultiResourceFinderAccessor",

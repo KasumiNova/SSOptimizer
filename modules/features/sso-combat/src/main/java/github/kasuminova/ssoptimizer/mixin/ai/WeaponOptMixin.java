@@ -9,8 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(targets = "com.fs.starfarer.combat.entities.ship.PlasmaWeapon")
-public abstract class PlasmaWeaponOptMixin implements AutofireSlotHolder {
+@Mixin(targets = {
+        "com.fs.starfarer.combat.entities.ship.BeamWeapon",
+        "com.fs.starfarer.combat.entities.ship.MissileWeapon",
+        "com.fs.starfarer.combat.entities.ship.PlasmaWeapon"
+})
+public abstract class WeaponOptMixin implements AutofireSlotHolder {
     @Unique
     private volatile AutofireBatchRunner.DecisionSlot ssoptimizer$autofireSlot;
 

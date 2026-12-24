@@ -3,9 +3,7 @@
   "package": "github.kasuminova.ssoptimizer.mixin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "debug.BaseGameStateNoWindowIdleMixin",
-    "debug.CombatStateMainThreadDrainMixin",
-    "debug.CombatStateNoWindowIdleMixin",
+    "debug.GameStateNoWindowIdleMixin",
     "debug.MainThreadTasksDrainMixin"
   ],
   "client": [],

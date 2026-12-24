@@ -36,11 +36,11 @@ public final class TextureBinding {
     private TextureBinding() {
     }
 
-    static long fastReadyGeneration() {
+    public static long fastReadyGeneration() {
         return TextureContextTracker.fastContextGeneration();
     }
 
-    static boolean canUseGetTextureIdFastPath() {
+    public static boolean canUseGetTextureIdFastPath() {
         if (TextureContextTracker.anyContextReloadInProgress()
                 || TextureResidency.hasPendingCompressionUpgrades()
                 || TextureResidency.requiresStrictTracking()
@@ -54,8 +54,8 @@ public final class TextureBinding {
         return true;
     }
 
-    static void bindTexture(final com.fs.graphics.TextureObject texture,
-                            final int target) {
+    public static void bindTexture(final com.fs.graphics.TextureObject texture,
+                                   final int target) {
         if (texture == null) {
             return;
         }
@@ -126,9 +126,9 @@ public final class TextureBinding {
     }
 
     // 裸 UV 调用方必须获得独立纹理 id，图集 id 只允许由 Sprite 渲染路径解析。
-    static int getTextureId(final com.fs.graphics.TextureObject texture,
-                            final int target,
-                            final int currentTextureId) {
+    public static int getTextureId(final com.fs.graphics.TextureObject texture,
+                                   final int target,
+                                   final int currentTextureId) {
         if (texture == null) {
             return currentTextureId;
         }

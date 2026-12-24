@@ -2,64 +2,38 @@ package github.kasuminova.ssoptimizer.common.font;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import org.apache.log4j.Logger;
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public final class OriginalGameFontOverrides {
     static final String MOD_ID            = "ssoptimizer";
     static final String MOD_FONT_DIR_NAME = "fonts";
     public static final String FONT_DIR_PROPERTY = "ssoptimizer.font.ttf.dir";
 
-    private static final FontProfile DEFAULT_PROFILE = new FontProfile(
-            "original-match",
-            List.of("lte50549.ttf", "MiSans-Regular.ttf"),
-            List.of("lte50549.ttf", "MiSans-Regular.ttf"),
-            List.of("orbitron-semibold.ttf", "orbitron-medium.ttf", "MiSans-Regular.ttf"),
-            List.of("orbitron-bold.ttf", "orbitron-semibold.ttf", "MiSans-Regular.ttf"),
-            List.of("Oxanium-Medium.ttf", "MiSans-Regular.ttf"),
-            List.of("MiSans-Regular.ttf"),
-            List.of("MiSans-Regular.ttf", "font.ttf"),
-            List.of("MiSans-Regular.ttf", "font.ttf")
-    );
+    static final String PRIMARY_ADVANCE_SAMPLE    = "HNM0UI";
+    static final String FALLBACK_VISUAL_SAMPLE    = "汉界测港";
+    static final float  MIN_PRIMARY_ADVANCE_SCALE = 0.88f;
+    static final float  MAX_PRIMARY_ADVANCE_SCALE = 1.08f;
 
-    private static final Logger                        LOGGER           = Logger.getLogger(OriginalGameFontOverrides.class);
-    private static final Map<String, FontOverrideSpec> OVERRIDES        = createOverrideSpecs();
-    private static final Object                        LOCK             = new Object();
+    private static final List<String> INSIGNIA_PRIMARY = List.of("lte50549.ttf", "MiSans-Regular.ttf");
+    private static final List<String> ORBITRON_REGULAR_PRIMARY = List.of(
+            "orbitron-semibold.ttf", "orbitron-medium.ttf", "MiSans-Regular.ttf");
+    private static final List<String> ORBITRON_BOLD_PRIMARY = List.of(
+            "orbitron-bold.ttf", "orbitron-semibold.ttf", "MiSans-Regular.ttf");
+    private static final List<String> VICTOR_PRIMARY = List.of("Oxanium-Medium.ttf", "MiSans-Regular.ttf");
+    private static final List<String> VICTOR_FALLBACK = List.of("MiSans-Regular.ttf");
+    private static final List<String> DEFAULT_FALLBACK = List.of("MiSans-Regular.ttf", "font.ttf");
 
-    private static volatile Map<String, byte[]> generatedResources      = Collections.emptyMap();
-    private static volatile boolean              initializationAttempted = false;
+    private static final Map<String, FontOverrideSpec> OVERRIDES = createOverrideSpecs();
 
     private OriginalGameFontOverrides() {
-    }
-
-    public static InputStream openStream(final String resourcePath) {
-        if (!isEnabled()) {
-            return null;
-        }
-
-        final String normalized = normalize(resourcePath);
-        if (!isOverriddenPath(normalized)) {
-            return null;
-        }
-
-        ensureInitialized();
-        final byte[] data = generatedResources.get(normalized);
-        if (data == null) {
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[SSOptimizer] 字体覆盖资源未命中: " + normalized);
-            }
-            return null;
-        }
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[SSOptimizer] 字体覆盖资源命中 (" + data.length + " 字节): " + normalized);
-        }
-        return new ByteArrayInputStream(data);
     }
 
     public static boolean isEnabled() {
@@ -70,11 +44,12 @@ public final class OriginalGameFontOverrides {
         if (resourcePath == null || resourcePath.isBlank()) {
             return false;
         }
-        if (OVERRIDES.containsKey(resourcePath)) {
+        final String normalized = normalize(resourcePath);
+        if (OVERRIDES.containsKey(normalized)) {
             return true;
         }
-        for (FontOverrideSpec spec : OVERRIDES.values()) {
-            if (spec.ownsResource(resourcePath)) {
+        for (final FontOverrideSpec spec : OVERRIDES.values()) {
+            if (spec.ownsResource(normalized)) {
                 return true;
             }
         }
@@ -82,60 +57,30 @@ public final class OriginalGameFontOverrides {
     }
 
     public static String normalize(final String resourcePath) {
-        if (resourcePath == null) {
-            return "";
-        }
-        return resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
+        return ResourcePaths.normalize(resourcePath);
     }
 
-    private static void ensureInitialized() {
-        if (initializationAttempted) {
-            return;
-        }
-
-        synchronized (LOCK) {
-            if (initializationAttempted) {
-                return;
-            }
-            initializationAttempted = true;
-
-            final Map<String, byte[]> generated = new HashMap<>();
-            final Path fontDir = resolveFontDir();
-            LOGGER.debug("[SSOptimizer] Original font override profile=" + DEFAULT_PROFILE.name()
-                    + " fontDir=" + fontDir);
-            for (FontOverrideSpec spec : OVERRIDES.values()) {
-                try {
-                    final TtfBmFontGenerator.GeneratedFontPack pack = TtfBmFontGenerator.generate(spec, fontDir);
-                    generated.putAll(pack.resources());
-                    LOGGER.debug("[SSOptimizer] Font override ready for " + spec.originalFontPath()
-                            + " backend=" + pack.report().backendName()
-                            + (pack.report().backendDetails().isBlank() ? "" : " details=" + pack.report().backendDetails())
-                            + " fonts=" + String.join(", ", pack.report().selectedFontSources())
-                            + " infoSize=" + pack.report().infoSize()
-                            + " lineHeight=" + pack.report().lineHeight());
-                } catch (Throwable t) {
-                    LOGGER.warn("[SSOptimizer] Failed to generate original font override for " + spec.originalFontPath() + ", falling back to bundled bitmap font", t);
-                }
-            }
-            generatedResources = generated;
-
-            if (!generated.isEmpty()) {
-                LOGGER.debug("[SSOptimizer] Generated " + generated.size() + " TTF-backed original font resource(s)");
-            }
-        }
+    static boolean isVictorManagedFontPath(final String fontPath) {
+        return normalize(fontPath).toLowerCase(Locale.ROOT).startsWith("graphics/fonts/victor");
     }
 
-    private static Path resolveFontDir() {
-        final String configured = System.getProperty(FONT_DIR_PROPERTY);
-        if (configured == null || configured.isBlank()) {
-            return resolveDefaultFontDir(System.getProperty("com.fs.starfarer.settings.paths.mods", "./mods"),
-                    Path.of("").toAbsolutePath().normalize());
-        }
-        return Path.of(configured).toAbsolutePath().normalize();
+    static int substituteVictorLowercaseCodePoint(final int codePoint) {
+        return codePoint >= 'a' && codePoint <= 'z' ? Character.toUpperCase(codePoint) : codePoint;
     }
 
-    static Path resolveDefaultFontDir(final String modsPath,
-                                      final Path workingDir) {
+    static boolean shouldTreatAsSpaceGlyph(final int codePoint) {
+        return codePoint == '{' || codePoint == '}';
+    }
+
+    static boolean shouldPreserveControlGlyph(final int codePoint) {
+        return codePoint >= 0 && codePoint < ' ';
+    }
+
+    static boolean shouldPreserveSourceSpecialGlyph(final int width, final int height) {
+        return width == 0 || height == 0 || (width <= 1 && height <= 1);
+    }
+
+    static Path resolveDefaultFontDir(final String modsPath, final Path workingDir) {
         final String normalizedModsPath = modsPath == null || modsPath.isBlank() ? "./mods" : modsPath;
         return workingDir.resolve(normalizedModsPath)
                 .normalize()
@@ -145,16 +90,26 @@ public final class OriginalGameFontOverrides {
     }
 
     static Path currentFontDir() {
-        return resolveFontDir();
+        final String configured = System.getProperty(FONT_DIR_PROPERTY);
+        if (configured == null || configured.isBlank()) {
+            return resolveDefaultFontDir(
+                    System.getProperty("com.fs.starfarer.settings.paths.mods", "./mods"),
+                    Path.of("").toAbsolutePath().normalize());
+        }
+        return Path.of(configured).toAbsolutePath().normalize();
+    }
+
+    static FontOverrideSpec specForPath(final String resourcePath) {
+        return OVERRIDES.get(normalize(resourcePath));
     }
 
     private static Map<String, FontOverrideSpec> createOverrideSpecs() {
         final Map<String, FontOverrideSpec> specs = new LinkedHashMap<>();
-        final FontProfile profile = DEFAULT_PROFILE;
 
-        registerFamily(specs, profile, FontRole.INSIGNIA_REGULAR,
+        registerFamily(specs, INSIGNIA_PRIMARY, DEFAULT_FALLBACK,
                 "graphics/fonts/insignia12.fnt",
                 "graphics/fonts/insignia12a.fnt",
+                "graphics/fonts/insignia12bold.fnt",
                 "graphics/fonts/insignia15LTaa.fnt",
                 "graphics/fonts/insignia16.fnt",
                 "graphics/fonts/insignia16a.fnt",
@@ -164,11 +119,7 @@ public final class OriginalGameFontOverrides {
                 "graphics/fonts/insignia25LTaa.fnt",
                 "graphics/fonts/insignia42LTaa.fnt"
         );
-        registerFamily(specs, profile, FontRole.INSIGNIA_BOLD,
-                "graphics/fonts/insignia12bold.fnt"
-        );
-
-        registerFamily(specs, profile, FontRole.ORBITRON_REGULAR,
+        registerFamily(specs, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK,
                 "graphics/fonts/orbitron10.fnt",
                 "graphics/fonts/orbitron12condensed.fnt",
                 "graphics/fonts/orbitron12.fnt",
@@ -177,118 +128,35 @@ public final class OriginalGameFontOverrides {
                 "graphics/fonts/orbitron20aa.fnt",
                 "graphics/fonts/orbitron24aa.fnt"
         );
-        registerFamily(specs, profile, FontRole.ORBITRON_BOLD,
+        registerFamily(specs, ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK,
                 "graphics/fonts/orbitron12bold.fnt",
                 "graphics/fonts/orbitron20bold.fnt",
                 "graphics/fonts/orbitron20aabold.fnt",
                 "graphics/fonts/orbitron24aabold.fnt"
         );
-
-        for (String victorPath : List.of(
+        registerFamily(specs, VICTOR_PRIMARY, VICTOR_FALLBACK,
                 "graphics/fonts/victor10.fnt",
                 "graphics/fonts/victor12.fnt",
                 "graphics/fonts/victor14.fnt",
                 "graphics/fonts/victor16.fnt",
                 "graphics/fonts/victor21.fnt"
-        )) {
-            register(specs, new FontOverrideSpec(
-                    victorPath,
-                    profile.victorPrimary(),
-                    profile.victorFallback(),
-                    2048,
-                    2048
-            ));
-        }
+        );
 
         return Collections.unmodifiableMap(specs);
     }
 
-    static FontProfile activeProfile() {
-        return DEFAULT_PROFILE;
-    }
-
     private static void registerFamily(final Map<String, FontOverrideSpec> specs,
-                                       final FontProfile profile,
-                                       final FontRole role,
+                                       final List<String> primary,
+                                       final List<String> fallback,
                                        final String... originalFontPaths) {
-        final List<String> primary = primaryCandidates(profile, role);
-        final List<String> fallback = role == FontRole.INSIGNIA_BOLD || role == FontRole.ORBITRON_BOLD
-                ? profile.boldFallback()
-                : profile.fallback();
-        for (String originalFontPath : originalFontPaths) {
-            register(specs, new FontOverrideSpec(
-                    originalFontPath,
-                    primary,
-                    fallback,
-                    2048,
-                    2048
-            ));
+        for (final String path : originalFontPaths) {
+            specs.put(path, new FontOverrideSpec(path, primary, fallback));
         }
-    }
-
-    private static List<String> primaryCandidates(final FontProfile profile,
-                                                  final FontRole role) {
-        return switch (role) {
-            case INSIGNIA_REGULAR -> profile.insigniaPrimary();
-            case INSIGNIA_BOLD -> profile.insigniaBoldPrimary();
-            case ORBITRON_REGULAR -> profile.orbitronRegularPrimary();
-            case ORBITRON_BOLD -> profile.orbitronBoldPrimary();
-        };
-    }
-
-    private static void register(final Map<String, FontOverrideSpec> specs,
-                                 final FontOverrideSpec spec) {
-        specs.put(spec.originalFontPath(), spec);
-    }
-
-    private static final List<String> VICTOR_FAMILY = List.of(
-            "graphics/fonts/victor10.fnt",
-            "graphics/fonts/victor12.fnt",
-            "graphics/fonts/victor14.fnt",
-            "graphics/fonts/victor16.fnt",
-            "graphics/fonts/victor21.fnt"
-    );
-
-    static List<String> charsetDonorPaths(final String resourcePath) {
-        final String normalized = normalize(resourcePath);
-        if (!VICTOR_FAMILY.contains(normalized)) {
-            return List.of();
-        }
-        final List<String> donors = new ArrayList<>(VICTOR_FAMILY.size() - 1);
-        for (final String member : VICTOR_FAMILY) {
-            if (!member.equals(normalized)) {
-                donors.add(member);
-            }
-        }
-        return donors;
-    }
-
-    static FontOverrideSpec specForPath(final String resourcePath) {
-        return OVERRIDES.get(normalize(resourcePath));
-    }
-
-    static Path resolveOriginalFontFile(final String resourcePath) throws IOException {
-        final String normalized = normalize(resourcePath);
-        final Path cwd = Path.of("").toAbsolutePath().normalize();
-        final Path direct = cwd.resolve(normalized).normalize();
-        if (Files.isRegularFile(direct)) {
-            return direct;
-        }
-        throw new IOException("Original font resource not found on disk: " + normalized);
-    }
-
-    private enum FontRole {
-        INSIGNIA_REGULAR,
-        INSIGNIA_BOLD,
-        ORBITRON_REGULAR,
-        ORBITRON_BOLD
     }
 
     record FontOverrideSpec(String originalFontPath,
                             List<String> primaryFontCandidates,
-                            List<String> fallbackFontCandidates,
-                            int pageWidth,
-                            int pageHeight) {
+                            List<String> fallbackFontCandidates) {
         FontOverrideSpec {
             primaryFontCandidates = List.copyOf(primaryFontCandidates);
             fallbackFontCandidates = List.copyOf(fallbackFontCandidates);
@@ -305,58 +173,22 @@ public final class OriginalGameFontOverrides {
             return result;
         }
 
-        boolean ownsResource(final String resourcePath) {
-            final String normalized = normalize(resourcePath);
+        boolean ownsResource(final String normalized) {
             if (normalized.equals(normalizedOriginalFontPath())) {
                 return true;
             }
-
-            final String atlasPrefix = atlasPrefix();
-            return normalized.startsWith(atlasPrefix)
+            return normalized.startsWith(atlasPrefix())
                     && normalized.toLowerCase(Locale.ROOT).endsWith(".png");
         }
 
-        String atlasPrefix() {
+        private String atlasPrefix() {
             final int slash = originalFontPath.lastIndexOf('/') + 1;
             final int dot = originalFontPath.lastIndexOf('.');
-            final String directory = originalFontPath.substring(0, slash);
-            final String baseName = originalFontPath.substring(slash, dot);
-            return directory + baseName + '_';
+            return originalFontPath.substring(0, slash) + originalFontPath.substring(slash, dot) + '_';
         }
 
-        String pagePath(final int pageIndex) {
-            return atlasPrefix() + pageIndex + ".png";
-        }
-
-        String pageFileName(final int pageIndex) {
-            final String pagePath = pagePath(pageIndex);
-            return pagePath.substring(pagePath.lastIndexOf('/') + 1);
-        }
-
-        Path resolveCandidate(final Path fontDir,
-                              final String fileName) {
+        Path resolveCandidate(final Path fontDir, final String fileName) {
             return fontDir.resolve(fileName).normalize();
-        }
-    }
-
-    record FontProfile(String name,
-                       List<String> insigniaPrimary,
-                       List<String> insigniaBoldPrimary,
-                       List<String> orbitronRegularPrimary,
-                       List<String> orbitronBoldPrimary,
-                       List<String> victorPrimary,
-                       List<String> victorFallback,
-                       List<String> fallback,
-                       List<String> boldFallback) {
-        FontProfile {
-            insigniaPrimary = List.copyOf(insigniaPrimary);
-            insigniaBoldPrimary = List.copyOf(insigniaBoldPrimary);
-            orbitronRegularPrimary = List.copyOf(orbitronRegularPrimary);
-            orbitronBoldPrimary = List.copyOf(orbitronBoldPrimary);
-            victorPrimary = List.copyOf(victorPrimary);
-            victorFallback = List.copyOf(victorFallback);
-            fallback = List.copyOf(fallback);
-            boldFallback = List.copyOf(boldFallback);
         }
     }
 }

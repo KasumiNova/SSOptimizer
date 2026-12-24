@@ -2,8 +2,7 @@
 """
 SSOptimizer JVM 垃圾回收器（ZGC / ShenandoahGC / G1GC / ParallelGC）自动化基准对比脚本。
 
-复用 tools/bench/run_benchmark.py 的隔离环境、进程树 CPU/RSS 采样、内建帧时间采集与
-GraphicsLib 统计交叉校验，同时采集 `-Xlog:gc*` 精确统计战斗期 GC 次数与 STW 停顿分布。
+复用 bench_common 的隔离环境采样、JVM 参数写入与报告工具，采集 `-Xlog:gc*` 统计战斗期 GC 停顿分布。
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ BENCH_TOOLS_DIR = Path(__file__).resolve().parent
 if str(BENCH_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(BENCH_TOOLS_DIR))
 
-import run_benchmark as base  # noqa: E402
+import bench_common as bc  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -76,53 +75,30 @@ def write_gc_jvm_args(
     warmup_sec: int,
     duration_sec: int,
 ) -> Path:
-    work_dir.mkdir(parents=True, exist_ok=True)
-    # 删除旧 compiler-directives.json，让最新 JvmSettings 生成最新内置模板
-    directives_path = work_dir / "compiler-directives.json"
-    if directives_path.exists():
-        directives_path.unlink()
-
     gc_log_path = run_out_dir / "gc.log"
-    lines = [
-        f"-Xms{heap_min}",
-        f"-Xmx{heap_max}",
-        "-Xss4096k",
-        "-XX:+UnlockDiagnosticVMOptions",
-        "-XX:+PrintCommandLineFlags",
-        "-XX:+TieredCompilation",
-        "-XX:+AlwaysPreTouch",
-        "-XX:+ParallelRefProcEnabled",
-        *profile.flags,
-        f"-Xlog:gc,gc+phases=info:file={gc_log_path}:time,uptime,level,tags",
-        "-XX:ReservedCodeCacheSize=512m",
-        "-XX:LiveNodeCountInliningCutoff=12000",
-        "-XX:CompilerDirectivesFile=${compilerDirectives}",
-        "-Djdk.xml.maxElementDepth=10000",
-        "-XX:-BytecodeVerificationLocal",
-        "-XX:-BytecodeVerificationRemote",
-        "-Djava.util.Arrays.useLegacyMergeSort=true",
-        "--enable-preview",
-        "-Dssoptimizer.launcher.autostart=true",
-        f"-Dssoptimizer.launcher.autostart.res={resolution}",
-        "-Dssoptimizer.launcher.autostart.fullscreen=false",
-        "-Dssoptimizer.launcher.autostart.sound=false",
-        "-Dssoptimizer.bench.enabled=true",
-        f"-Dssoptimizer.bench.mission={mission}",
-        f"-Dssoptimizer.bench.warmupSec={warmup_sec}",
-        f"-Dssoptimizer.bench.durationSec={duration_sec}",
-        "-Dssoptimizer.bench.screenshotIntervalSec=0",
-        "-Dssoptimizer.bench.profiler.enabled=false",
-        f"-Dssoptimizer.bench.outputDir={run_out_dir}",
-        "-Dssoptimizer.bench.exit=true",
-        "-Dssoptimizer.bench.startupOnly=false",
-        "--",
-    ]
-    (work_dir / "jvm.args").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    bc.write_sso_jvm_args(
+        work_dir,
+        run_out_dir,
+        mission,
+        resolution,
+        warmup_sec,
+        duration_sec,
+        heap_min=heap_min,
+        heap_max=heap_max,
+        gc_flags=profile.flags,
+        extra_jvm_flags=(
+            f"-Xlog:gc,gc+phases=info:file={gc_log_path}:time,uptime,level,tags",
+            "-XX:-BytecodeVerificationLocal",
+            "-XX:-BytecodeVerificationRemote",
+        ),
+        startup_only=False,
+        exit_when_done=True,
+        reset_directives=True,
+    )
     return gc_log_path
 
 
 def parse_gc_log(gc_log_path: Path, combat_start_wall_ms: int | None, combat_end_wall_ms: int | None) -> dict[str, Any]:
-    """解析统一格式 `-Xlog:gc,gc+phases=info` 日志，统计战斗窗口内 STW 停顿与 GC 周期。"""
     if not gc_log_path.exists():
         return {
             "combatCycles": 0,
@@ -136,7 +112,6 @@ def parse_gc_log(gc_log_path: Path, combat_start_wall_ms: int | None, combat_end
         }
 
     ts_re = re.compile(r"^\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{4})\]")
-    # 匹配单行末尾耗时，如 `12.345ms`
     ms_re = re.compile(r"\s(\d+(?:\.\d+)?)ms\s*$")
     gc_id_re = re.compile(r"GC\((\d+)\)")
 
@@ -146,10 +121,7 @@ def parse_gc_log(gc_log_path: Path, combat_start_wall_ms: int | None, combat_end
 
     for line in gc_log_path.read_text(encoding="utf-8", errors="replace").splitlines():
         m_ms = ms_re.search(line)
-        if not m_ms:
-            continue
-        is_pause = "Pause " in line
-        if not is_pause:
+        if not m_ms or "Pause " not in line:
             continue
         dur_ms = float(m_ms.group(1))
         all_pauses_ms.append(dur_ms)
@@ -243,12 +215,16 @@ def run_gc_profile(
         try:
             while True:
                 now_ms = int(time.time() * 1000)
-                tree_cpu, tree_rss, snap = base.sample_tree(proc.pid, per_pid_max_cpu)
+                tree_cpu, tree_rss, tree_vram, tree_gtt, snap = bc.sample_tree(proc.pid, per_pid_max_cpu)
                 samples.append({
                     "wallMs": now_ms,
                     "treeCpuSec": tree_cpu,
                     "treeRssMb": tree_rss,
+                    "treeVramMb": tree_vram,
+                    "treeGttMb": tree_gtt,
                     "perPidRss": {pid: vals[1] for pid, vals in snap.items()},
+                    "perPidVram": {pid: vals[2] for pid, vals in snap.items()},
+                    "perPidGtt": {pid: vals[3] for pid, vals in snap.items()},
                 })
                 if proc.poll() is not None:
                     break
@@ -275,7 +251,7 @@ def run_gc_profile(
         shutil.copy2(game_log_src, run_out_dir / "starsector.log")
         game_log_text = (run_out_dir / "starsector.log").read_text(encoding="utf-8", errors="replace")
 
-    events = base.parse_events(run_out_dir / "events.jsonl")
+    events = bc.parse_events(run_out_dir / "events.jsonl")
     summary_path = run_out_dir / "bench-summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
 
@@ -295,14 +271,13 @@ def run_gc_profile(
     }
 
     if "TITLE_READY" in events:
-        title_ms = int(events["TITLE_READY"]["wallMs"])
-        result["startup"] = base.slice_cpu_rss(samples, spawn_wall_ms, title_ms, game_pid)
+        result["startup"] = bc.slice_sys_metrics(samples, spawn_wall_ms, int(events["TITLE_READY"]["wallMs"]), game_pid)
 
     c_start = int(events["COMBAT_MEASURE_START"]["wallMs"]) if "COMBAT_MEASURE_START" in events else None
     c_end = int(events["COMBAT_END"]["wallMs"]) if "COMBAT_END" in events else None
     if c_start is not None and c_end is not None:
-        result["combatSys"] = base.slice_cpu_rss(samples, c_start, c_end, game_pid)
-        result["graphicsLibStats"] = base.parse_graphicslib_stats(game_log_text)
+        result["combatSys"] = bc.slice_sys_metrics(samples, c_start, c_end, game_pid)
+        result["graphicsLibStats"] = bc.parse_graphicslib_stats(game_log_text)
     result["gcStats"] = parse_gc_log(gc_log_path, c_start, c_end)
 
     (run_out_dir / "run-result.json").write_text(
@@ -318,86 +293,48 @@ def run_gc_profile(
     return result
 
 
-def format_report(env: dict[str, Any], heap_min: str, heap_max: str, profile_keys: list[str], results: dict[str, dict[str, Any]]) -> str:
+def format_report(
+    env: dict[str, Any],
+    heap_min: str,
+    heap_max: str,
+    profile_keys: list[str],
+    results: dict[str, dict[str, Any]],
+) -> str:
     threads = max(1, int(env["logicalThreads"]))
     headers = [GC_PROFILES[k].label for k in profile_keys]
-    lines = [
-        "# SSOptimizer JVM 垃圾回收器对比基准报告",
-        "",
-        "## 测试环境",
-        "",
-        f"- **测试时间**：{env['timestamp']}",
-        f"- **CPU**：{env['cpu']}",
-        f"- **内存**：{env['memoryGiB']} GiB",
-        f"- **显卡 / 驱动**：{env['gpu']}（{env['opengl']}）",
-        f"- **操作系统**：{env['os']}（{env['displaySession']}）",
-        f"- **Java 运行时**：{env['jre']}（统一 `-Xms{heap_min} -Xmx{heap_max}`）",
-        f"- **游戏与模组**：{env['gameVersion']}，共启用 **{env['modCount']}** 个模组（含 GraphicsLib 1.10.1）",
-        f"- **场景与画面**：{env['mission']}，{env['resolution']}，{env['combatWindow']}",
-        "",
-        "## 核心指标对比",
-        "",
-        "| 指标 | " + " | ".join(headers) + " |",
-        "| --- | " + " | ".join(["---:"] * len(headers)) + " |",
-    ]
 
     def g(k: str, *path: str) -> Any:
-        cur: Any = results.get(k, {})
-        for p in path:
-            if not isinstance(cur, dict):
-                return None
-            cur = cur.get(p)
-        return cur
-
-    def fmt_s(v: Any) -> str:
-        return f"{v:.2f} s" if isinstance(v, (int, float)) else "N/A"
-
-    def fmt_fps(v: Any) -> str:
-        return f"{v:.1f} FPS" if isinstance(v, (int, float)) else "N/A"
-
-    def fmt_ms(v: Any) -> str:
-        return f"{v:.2f} ms" if isinstance(v, (int, float)) else "N/A"
-
-    def fmt_rss(v: Any) -> str:
-        return f"{v / 1024.0:.2f} GiB" if isinstance(v, (int, float)) else "N/A"
-
-    def fmt_cpu(cores: Any) -> str:
-        if not isinstance(cores, (int, float)):
-            return "N/A"
-        return f"{cores:.2f} 核 ({cores / threads * 100.0:.1f}%)"
+        return bc.nested_get(results.get(k, {}), *path)
 
     rows = [
-        ("热启动耗时", lambda k: fmt_s(g(k, "startup", "wallSec"))),
-        ("战斗平均帧率", lambda k: fmt_fps(g(k, "summary", "avgFps"))),
-        ("战斗中位帧率 (P50)", lambda k: fmt_fps(g(k, "summary", "medianFps"))),
-        ("战斗 1% Low 帧率", lambda k: fmt_fps(g(k, "summary", "p1LowFps"))),
-        ("战斗 0.1% Low 帧率", lambda k: fmt_fps(g(k, "summary", "p01LowFps"))),
-        ("平均帧时间", lambda k: fmt_ms(g(k, "summary", "avgFrameMs"))),
-        ("P95 / P99 帧时间", lambda k: (
-            f"{g(k, 'summary', 'p95FrameMs'):.2f} / {g(k, 'summary', 'p99FrameMs'):.2f} ms"
-            if isinstance(g(k, "summary", "p95FrameMs"), (int, float))
-            and isinstance(g(k, "summary", "p99FrameMs"), (int, float))
-            else "N/A"
-        )),
-        ("最大单帧耗时", lambda k: fmt_ms(g(k, "summary", "maxFrameMs"))),
+        ("热启动耗时", lambda k: bc.fmt_s(g(k, "startup", "wallSec"))),
+        ("战斗平均帧率", lambda k: bc.fmt_fps(g(k, "summary", "avgFps"))),
+        ("战斗中位帧率 (P50)", lambda k: bc.fmt_fps(g(k, "summary", "medianFps"))),
+        ("战斗 1% Low 帧率", lambda k: bc.fmt_fps(g(k, "summary", "p1LowFps"))),
+        ("战斗 0.1% Low 帧率", lambda k: bc.fmt_fps(g(k, "summary", "p01LowFps"))),
+        ("平均帧时间", lambda k: bc.fmt_ms(g(k, "summary", "avgFrameMs"))),
+        ("P95 / P99 帧时间", lambda k: bc.fmt_pair_ms(g(k, "summary", "p95FrameMs"), g(k, "summary", "p99FrameMs"))),
+        ("最大单帧耗时", lambda k: bc.fmt_ms(g(k, "summary", "maxFrameMs"))),
         ("战斗期 GC 停顿次数", lambda k: str(g(k, "gcStats", "combatPauseCount")) if g(k, "gcStats", "combatPauseCount") is not None else "N/A"),
-        ("战斗期累计 STW 停顿", lambda k: fmt_ms(g(k, "gcStats", "combatTotalPauseMs"))),
-        ("战斗期最大单次 STW 停顿", lambda k: fmt_ms(g(k, "gcStats", "combatMaxPauseMs"))),
-        ("战斗期 CPU 占用（均核）", lambda k: fmt_cpu(g(k, "combatSys", "avgCores"))),
-        ("战斗期累计 CPU 时间", lambda k: fmt_s(g(k, "combatSys", "cpuSec"))),
+        ("战斗期累计 STW 停顿", lambda k: bc.fmt_ms(g(k, "gcStats", "combatTotalPauseMs"))),
+        ("战斗期最大单次 STW 停顿", lambda k: bc.fmt_ms(g(k, "gcStats", "combatMaxPauseMs"))),
+        ("战斗期 CPU 占用（均核）", lambda k: bc.fmt_cpu(g(k, "combatSys", "avgCores"), threads)),
+        ("战斗期累计 CPU 时间", lambda k: bc.fmt_s(g(k, "combatSys", "cpuSec"))),
         ("战斗期平均 / 峰值 RSS", lambda k: (
-            f"{fmt_rss(g(k, 'combatSys', 'avgRssMb'))} / {fmt_rss(g(k, 'combatSys', 'peakRssMb'))}"
+            f"{bc.fmt_gib(g(k, 'combatSys', 'avgRssMb'))} / {bc.fmt_gib(g(k, 'combatSys', 'peakRssMb'))}"
             if isinstance(g(k, "combatSys", "avgRssMb"), (int, float))
             else "N/A"
         )),
     ]
 
-    for label, fn in rows:
-        lines.append(f"| {label} | " + " | ".join(fn(k) for k in profile_keys) + " |")
-
-    lines.append("")
-    lines.append("## GraphicsLib 统计交叉核对（末条记录）")
-    lines.append("")
+    lines = bc.format_env_section(
+        "SSOptimizer JVM 垃圾回收器对比基准报告",
+        env,
+        f"统一 `-Xms{heap_min} -Xmx{heap_max}`",
+        mod_prefix="共启用",
+    )
+    lines.extend(bc.format_metrics_table(headers, profile_keys, rows))
+    lines.extend(["", "## GraphicsLib 统计交叉核对（末条记录）", ""])
     for k in profile_keys:
         gl_list = g(k, "graphicsLibStats") or []
         if gl_list:
@@ -412,9 +349,9 @@ def format_report(env: dict[str, Any], heap_min: str, heap_max: str, profile_key
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark SSOptimizer across JVM Garbage Collectors")
-    parser.add_argument("--bench-dir", type=Path, default=base.env_path(base.ENV_BENCH_DIR))
+    parser.add_argument("--bench-dir", type=Path, default=bc.env_path(bc.ENV_BENCH_DIR))
     parser.add_argument("--sso-staged", type=Path, default=None, help="可选：测试前将指定 staged ssoptimizer 目录同步至 bench-dir/ssoptimizer")
-    parser.add_argument("--java-bin", type=Path, default=base.env_path(base.ENV_JAVA_BIN))
+    parser.add_argument("--java-bin", type=Path, default=bc.env_path(bc.ENV_JAVA_BIN))
     parser.add_argument("--profiles", nargs="+", default=["zgc", "zgc-no-coh", "shenandoah", "g1", "parallel"], choices=list(GC_PROFILES.keys()))
     parser.add_argument("--heap-min", default="4g")
     parser.add_argument("--heap-max", default="12g")
@@ -428,7 +365,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.bench_dir is None or not args.bench_dir.is_dir():
-        parser.error(f"请通过 --bench-dir 或 {base.ENV_BENCH_DIR} 指定已初始化的隔离基准目录")
+        parser.error(f"请通过 --bench-dir 或 {bc.ENV_BENCH_DIR} 指定已初始化的隔离基准目录")
 
     if args.sso_staged is not None:
         if not args.sso_staged.is_dir():
@@ -441,13 +378,13 @@ def main() -> int:
         ])
         print(f"[sync] updated {sso_dst} from {args.sso_staged}")
 
-    java_bin = base.resolve_java_bin(args.java_bin, None, args.bench_dir)
+    java_bin = bc.resolve_java_bin(args.java_bin, None, args.bench_dir)
     run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_root = (args.out_dir or (base.REPO_ROOT / ".dev" / "bench-results" / f"gc_{run_stamp}")).resolve()
+    out_root = (args.out_dir or (bc.REPO_ROOT / ".dev" / "bench-results" / f"gc_{run_stamp}")).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
 
     duration_sec = args.warmup_sec + args.measure_sec
-    env_info = base.collect_environment(java_bin, args.bench_dir, args.res, args.warmup_sec, args.measure_sec)
+    env_info = bc.collect_environment(java_bin, args.bench_dir, args.mission, args.res, args.warmup_sec, args.measure_sec)
     all_results: dict[str, dict[str, Any]] = {}
     report_json = out_root / "report.json"
     if report_json.exists() and args.resume:

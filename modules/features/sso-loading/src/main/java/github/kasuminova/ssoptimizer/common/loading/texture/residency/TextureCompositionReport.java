@@ -1,121 +1,98 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
+
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 final class TextureCompositionReport {
-    private static final DateTimeFormatter TIMESTAMP_FORMAT          =
+    private static final DateTimeFormatter TIMESTAMP_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
-    private static final long              HOT_BIND_WINDOW_MILLIS    = 5_000L;
-    private static final long              WARM_BIND_WINDOW_MILLIS   = 15_000L;
-    private static final long              COLD_BIND_WINDOW_MILLIS   = 30_000L;
-    private static final long              HIGH_BIND_COUNT           = 128L;
-    private static final long              ACTIVE_RUNTIME_BIND_COUNT = 8L;
+    private static final long HOT_BIND_WINDOW_MILLIS = 5_000L;
+    private static final long WARM_BIND_WINDOW_MILLIS = 15_000L;
+    private static final long COLD_BIND_WINDOW_MILLIS = 30_000L;
+    private static final long HIGH_BIND_COUNT = 128L;
+    private static final long ACTIVE_RUNTIME_BIND_COUNT = 8L;
+
+    private static final String[] ACTIVE_RUNTIME_PREFIXES = {
+            "graphics/ships/", "graphics/weapons/", "graphics/fx/", "graphics/shaders/",
+            "graphics/damage/", "graphics/debris/", "graphics/missiles/", "graphics/stations/",
+            "graphics/material/", "graphics/normal/", "graphics/surface/", "graphics/maps/",
+            "graphics/backgrounds/background"
+    };
+
+    private static final String[] PRELOAD_HEAVY_PREFIXES = {
+            "graphics/portraits/", "graphics/illustrations/", "graphics/intel/",
+            "graphics/planets/", "graphics/planet/", "graphics/backgrounds/",
+            "graphics/icon/"
+    };
 
     private TextureCompositionReport() {
     }
 
-    static String render(final List<TextureEntry> entries,
-                         final Instant generatedAt) {
+    static String render(final List<TextureEntry> entries, final Instant generatedAt) {
         final List<TextureEntry> sorted = new ArrayList<>(entries);
         sorted.sort(Comparator.comparingLong(TextureEntry::estimatedGpuBytes).reversed()
-                              .thenComparing(TextureEntry::resourcePath));
+                .thenComparing(TextureEntry::resourcePath));
 
-        final Map<String, GroupSummary> groups = new TreeMap<>();
-        final Map<String, RetentionSummary> retention = new TreeMap<>();
-        final Map<TextureEntry, RetentionAssessment> assessments = new HashMap<>();
-        long totalEstimatedGpuBytes = 0L;
-        long residentEstimatedGpuBytes = 0L;
-        long evictableResidentEstimatedGpuBytes = 0L;
-        int residentCount = 0;
-        int pendingCount = 0;
+        final StatsAccumulator total = new StatsAccumulator();
+        final Map<String, StatsAccumulator> groups = new TreeMap<>();
+        final Map<String, StatsAccumulator> retention = new TreeMap<>();
+        final Map<TextureEntry, RetentionAssessment> assessments = new HashMap<>(sorted.size());
 
-        for (TextureEntry entry : sorted) {
-            totalEstimatedGpuBytes += entry.estimatedGpuBytes();
-            if ("resident".equals(entry.state())) {
-                residentCount++;
-                residentEstimatedGpuBytes += entry.estimatedGpuBytes();
-                if (entry.evictable()) {
-                    evictableResidentEstimatedGpuBytes += entry.estimatedGpuBytes();
-                }
-            } else {
-                pendingCount++;
-            }
-
-            groups.computeIfAbsent(groupKey(entry.resourcePath()), ignored -> new GroupSummary())
-                  .accumulate(entry);
-
+        for (final TextureEntry entry : sorted) {
+            total.accumulate(entry);
+            groups.computeIfAbsent(groupKey(entry.resourcePath()), ignored -> new StatsAccumulator()).accumulate(entry);
             final RetentionAssessment assessment = classifyRetention(entry);
             assessments.put(entry, assessment);
-            retention.computeIfAbsent(assessment.advice(), ignored -> new RetentionSummary())
-                     .accumulate(entry);
+            retention.computeIfAbsent(assessment.advice(), ignored -> new StatsAccumulator()).accumulate(entry);
         }
 
         final StringBuilder out = new StringBuilder(Math.max(8_192, sorted.size() * 220));
-        out.append("# SSOptimizer texture composition report\n");
-        out.append("# generated_at\t").append(TIMESTAMP_FORMAT.format(generatedAt)).append('\n');
-        out.append('\n');
+        out.append("# SSOptimizer texture composition report\n")
+                .append("# generated_at\t").append(TIMESTAMP_FORMAT.format(generatedAt)).append("\n\n")
+                .append("[summary]\nmetric\tvalue\n")
+                .append("tracked_textures\t").append(total.count).append('\n')
+                .append("resident_textures\t").append(total.residentCount).append('\n')
+                .append("non_resident_textures\t").append(total.nonResidentCount()).append('\n')
+                .append("tracked_estimated_gpu_bytes\t").append(total.estimatedGpuBytes).append('\n')
+                .append("resident_estimated_gpu_bytes\t").append(total.residentGpuBytes).append('\n')
+                .append("evictable_resident_estimated_gpu_bytes\t").append(total.evictableResidentGpuBytes).append("\n\n")
+                .append("[retention_summary]\nadvice\tcount\tresident_count\testimated_gpu_bytes\tresident_gpu_bytes\n");
 
-        out.append("[summary]\n");
-        out.append("metric\tvalue\n");
-        out.append("tracked_textures\t").append(sorted.size()).append('\n');
-        out.append("resident_textures\t").append(residentCount).append('\n');
-        out.append("non_resident_textures\t").append(pendingCount).append('\n');
-        out.append("tracked_estimated_gpu_bytes\t").append(totalEstimatedGpuBytes).append('\n');
-        out.append("resident_estimated_gpu_bytes\t").append(residentEstimatedGpuBytes).append('\n');
-        out.append("evictable_resident_estimated_gpu_bytes\t").append(evictableResidentEstimatedGpuBytes).append('\n');
-        out.append('\n');
-
-        out.append("[retention_summary]\n");
-        out.append("advice\tcount\tresident_count\testimated_gpu_bytes\tresident_gpu_bytes\n");
-        for (Map.Entry<String, RetentionSummary> retained : retention.entrySet()) {
-            final RetentionSummary summary = retained.getValue();
-            out.append(retained.getKey()).append('\t')
-               .append(summary.count).append('\t')
-               .append(summary.residentCount).append('\t')
-               .append(summary.estimatedGpuBytes).append('\t')
-               .append(summary.residentGpuBytes).append('\n');
+        for (final Map.Entry<String, StatsAccumulator> retained : retention.entrySet()) {
+            final StatsAccumulator s = retained.getValue();
+            appendTsv(out, retained.getKey(), s.count, s.residentCount, s.estimatedGpuBytes, s.residentGpuBytes);
         }
-        out.append('\n');
 
-        out.append("[group_summary]\n");
-        out.append("group\tcount\tresident_count\tnon_resident_count\testimated_gpu_bytes\tresident_gpu_bytes\tevictable_resident_gpu_bytes\n");
-        for (Map.Entry<String, GroupSummary> grouped : groups.entrySet()) {
-            final GroupSummary summary = grouped.getValue();
-            out.append(grouped.getKey()).append('\t')
-               .append(summary.count).append('\t')
-               .append(summary.residentCount).append('\t')
-               .append(summary.nonResidentCount).append('\t')
-               .append(summary.estimatedGpuBytes).append('\t')
-               .append(summary.residentGpuBytes).append('\t')
-               .append(summary.evictableResidentGpuBytes).append('\n');
+        out.append("\n[group_summary]\n")
+                .append("group\tcount\tresident_count\tnon_resident_count\testimated_gpu_bytes\tresident_gpu_bytes\tevictable_resident_gpu_bytes\n");
+        for (final Map.Entry<String, StatsAccumulator> grouped : groups.entrySet()) {
+            final StatsAccumulator s = grouped.getValue();
+            appendTsv(out, grouped.getKey(), s.count, s.residentCount, s.nonResidentCount(),
+                    s.estimatedGpuBytes, s.residentGpuBytes, s.evictableResidentGpuBytes);
         }
-        out.append('\n');
 
-        out.append("[texture_details]\n");
-        out.append("retention_advice\tretention_reason\tstate\tcompression\tevictable\tbind_count\tlast_bind_ago_ms\testimated_gpu_bytes\timage_width\timage_height\ttexture_width\ttexture_height\ttexture_id\tresource_path\tsource_hash\n");
-        for (TextureEntry entry : sorted) {
+        out.append("\n[texture_details]\n")
+                .append("retention_advice\tretention_reason\tstate\tcompression\tevictable\tbind_count\tlast_bind_ago_ms\testimated_gpu_bytes\timage_width\timage_height\ttexture_width\ttexture_height\ttexture_id\tresource_path\tsource_hash\n");
+        for (final TextureEntry entry : sorted) {
             final RetentionAssessment assessment = assessments.get(entry);
-            out.append(assessment.advice()).append('\t')
-               .append(sanitize(assessment.reason())).append('\t')
-               .append(entry.state()).append('\t')
-               .append(entry.compression().name().toLowerCase(Locale.ROOT)).append('\t')
-               .append(entry.evictable()).append('\t')
-               .append(entry.bindCount()).append('\t')
-               .append(entry.lastBindAgoMillis()).append('\t')
-               .append(entry.estimatedGpuBytes()).append('\t')
-               .append(entry.imageWidth()).append('\t')
-               .append(entry.imageHeight()).append('\t')
-               .append(entry.textureWidth()).append('\t')
-               .append(entry.textureHeight()).append('\t')
-               .append(entry.textureId()).append('\t')
-               .append(sanitize(entry.resourcePath())).append('\t')
-               .append(entry.sourceHash()).append('\n');
+            appendTsv(out,
+                    assessment.advice(), sanitize(assessment.reason()), entry.state(),
+                    entry.compression().name().toLowerCase(Locale.ROOT), entry.evictable(),
+                    entry.bindCount(), entry.lastBindAgoMillis(), entry.estimatedGpuBytes(),
+                    entry.imageWidth(), entry.imageHeight(), entry.textureWidth(), entry.textureHeight(),
+                    entry.textureId(), sanitize(entry.resourcePath()), entry.sourceHash());
         }
-
         return out.toString();
     }
 
@@ -123,28 +100,27 @@ final class TextureCompositionReport {
         if (entry == null) {
             return new RetentionAssessment("not_needed_now", "missing texture entry");
         }
-
         final String resourcePath = entry.resourcePath() == null ? "" : entry.resourcePath();
         if (!"resident".equals(entry.state())) {
             return switch (entry.state()) {
                 case "deferred-awaiting-first-bind" ->
                         new RetentionAssessment("not_needed_now", "metadata-only preload; upload only after first bind");
-                case "evicted-awaiting-reload" -> new RetentionAssessment("not_needed_now", "already evicted from VRAM and reloads on demand");
+                case "evicted-awaiting-reload" ->
+                        new RetentionAssessment("not_needed_now", "already evicted from VRAM and reloads on demand");
                 default -> new RetentionAssessment("not_needed_now", "not resident at capture time");
             };
         }
-
         if (entry.bindCount() >= HIGH_BIND_COUNT) {
             return new RetentionAssessment("required_now", "very high bind count during capture window");
         }
         if (entry.lastBindAgoMillis() <= HOT_BIND_WINDOW_MILLIS) {
             return new RetentionAssessment("required_now", "bound within the last 5 seconds");
         }
-        if (isActiveRuntimePath(resourcePath)
+        if (startsWithAny(resourcePath, ACTIVE_RUNTIME_PREFIXES)
                 && (entry.bindCount() >= ACTIVE_RUNTIME_BIND_COUNT || entry.lastBindAgoMillis() <= WARM_BIND_WINDOW_MILLIS)) {
             return new RetentionAssessment("required_now", "active runtime asset group still being touched");
         }
-        if (isPreloadHeavyPath(resourcePath) && entry.bindCount() <= 1L) {
+        if (startsWithAny(resourcePath, PRELOAD_HEAVY_PREFIXES) && entry.bindCount() <= 1L) {
             return new RetentionAssessment("optional_resident", "likely startup/menu/codex preload rather than live hotspot");
         }
         if (entry.bindCount() == 0L && entry.lastBindAgoMillis() >= COLD_BIND_WINDOW_MILLIS) {
@@ -156,47 +132,43 @@ final class TextureCompositionReport {
         return new RetentionAssessment("optional_resident", "resident but not currently proven hot");
     }
 
-    private static String groupKey(final String resourcePath) {
+    static String groupKey(final String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return "(unknown)";
         }
-        final String normalized = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
-        final String[] segments = normalized.split("/");
-        if (segments.length >= 2) {
-            return segments[0] + '/' + segments[1];
+        final String normalized = ResourcePaths.normalize(resourcePath);
+        if (normalized.isEmpty()) {
+            return "(unknown)";
         }
-        return normalized;
+        final int firstSlash = normalized.indexOf('/');
+        if (firstSlash < 0) {
+            return normalized;
+        }
+        final int secondSlash = normalized.indexOf('/', firstSlash + 1);
+        return secondSlash < 0 ? normalized : normalized.substring(0, secondSlash);
+    }
+
+    private static boolean startsWithAny(final String path, final String[] prefixes) {
+        for (final String prefix : prefixes) {
+            if (path.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void appendTsv(final StringBuilder out, final Object... columns) {
+        for (int i = 0; i < columns.length; i++) {
+            if (i > 0) {
+                out.append('\t');
+            }
+            out.append(columns[i]);
+        }
+        out.append('\n');
     }
 
     private static String sanitize(final String text) {
         return text == null ? "" : text.replace('\t', ' ').replace('\n', ' ');
-    }
-
-    private static boolean isActiveRuntimePath(final String resourcePath) {
-        return resourcePath.startsWith("graphics/ships/")
-                || resourcePath.startsWith("graphics/weapons/")
-                || resourcePath.startsWith("graphics/fx/")
-                || resourcePath.startsWith("graphics/shaders/")
-                || resourcePath.startsWith("graphics/damage/")
-                || resourcePath.startsWith("graphics/debris/")
-                || resourcePath.startsWith("graphics/missiles/")
-                || resourcePath.startsWith("graphics/stations/")
-                || resourcePath.startsWith("graphics/material/")
-                || resourcePath.startsWith("graphics/normal/")
-                || resourcePath.startsWith("graphics/surface/")
-                || resourcePath.startsWith("graphics/maps/")
-                || resourcePath.startsWith("graphics/backgrounds/background");
-    }
-
-    private static boolean isPreloadHeavyPath(final String resourcePath) {
-        return resourcePath.startsWith("graphics/portraits/")
-                || resourcePath.startsWith("graphics/illustrations/")
-                || resourcePath.startsWith("graphics/intel/")
-                || resourcePath.startsWith("graphics/planets/")
-                || resourcePath.startsWith("graphics/planet/")
-                || resourcePath.startsWith("graphics/backgrounds/")
-                || resourcePath.startsWith("graphics/icon/characters/")
-                || resourcePath.startsWith("graphics/icon/");
     }
 
     record TextureEntry(String resourcePath,
@@ -214,19 +186,17 @@ final class TextureCompositionReport {
                         String sourceHash) {
     }
 
-    record RetentionAssessment(String advice,
-                               String reason) {
+    record RetentionAssessment(String advice, String reason) {
     }
 
-    private static final class GroupSummary {
-        private int  count;
-        private int  residentCount;
-        private int  nonResidentCount;
-        private long estimatedGpuBytes;
-        private long residentGpuBytes;
-        private long evictableResidentGpuBytes;
+    private static final class StatsAccumulator {
+        int count;
+        int residentCount;
+        long estimatedGpuBytes;
+        long residentGpuBytes;
+        long evictableResidentGpuBytes;
 
-        private void accumulate(final TextureEntry entry) {
+        void accumulate(final TextureEntry entry) {
             count++;
             estimatedGpuBytes += entry.estimatedGpuBytes();
             if ("resident".equals(entry.state())) {
@@ -235,25 +205,11 @@ final class TextureCompositionReport {
                 if (entry.evictable()) {
                     evictableResidentGpuBytes += entry.estimatedGpuBytes();
                 }
-            } else {
-                nonResidentCount++;
             }
         }
-    }
 
-    private static final class RetentionSummary {
-        private int  count;
-        private int  residentCount;
-        private long estimatedGpuBytes;
-        private long residentGpuBytes;
-
-        private void accumulate(final TextureEntry entry) {
-            count++;
-            estimatedGpuBytes += entry.estimatedGpuBytes();
-            if ("resident".equals(entry.state())) {
-                residentCount++;
-                residentGpuBytes += entry.estimatedGpuBytes();
-            }
+        int nonResidentCount() {
+            return count - residentCount;
         }
     }
 }

@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.LazyTextureManager;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.ResidencyAwareTextureMap;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,8 +25,8 @@ public abstract class TextureManagerMixin {
     private static void ssoptimizer$wrapTextureMap(final CallbackInfo ci) {
         textureMap = ResidencyAwareTextureMap.wrap(
                 textureMap,
-                LazyTextureManager::ensureMaterializedForExternalAccess,
-                LazyTextureManager::markExternallyReplaced
+                TextureResidency::ensureMaterializedForExternalAccess,
+                TextureResidency::markExternallyReplaced
         );
     }
 

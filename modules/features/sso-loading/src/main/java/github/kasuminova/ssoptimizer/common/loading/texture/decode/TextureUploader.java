@@ -258,7 +258,7 @@ public final class TextureUploader {
             return;
         }
         final boolean mipmaps = shouldGenerateMipmaps(resourcePath, metadata.imageWidth, metadata.imageHeight);
-        TextureCompressionScheduler.submitDeferredPrepassPath(
+        TextureCompressionScheduler.submitDeferredPrepass(
                 resourcePath,
                 sourceFingerprint,
                 metadata.textureWidth,

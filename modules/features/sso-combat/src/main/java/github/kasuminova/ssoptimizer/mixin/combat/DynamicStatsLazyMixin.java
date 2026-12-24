@@ -13,15 +13,14 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * 延迟分配 {@code DynamicStats} 内部的 {@code stats} 与 {@code mods} 映射，并采用无锁读路径。
- * 通过 {@code transient volatile} 并发视图与初始化标记区分新构造空实例和 XStream 反序列化出的普通 {@code HashMap}：
- * 正常读路径零加锁；遇到反序列化出的旧映射时在首次访问时迁移为 {@link ConcurrentHashMap}，
- * 若存在 {@code null} 键则安全保留在同步分支中处理。
+ * 遇到 XStream 反序列化出的普通 {@code HashMap} 时在首次访问迁移为 {@link ConcurrentHashMap}；
+ * 若存在 {@code null} 键或值则留在同步分支中处理。
  */
 @Mixin(targets = GameClassNames.DYNAMIC_STATS_DOTTED, remap = false)
 public abstract class DynamicStatsLazyMixin {
@@ -68,75 +67,74 @@ public abstract class DynamicStatsLazyMixin {
     }
 
     @Unique
-    private ConcurrentHashMap<String, MutableStat> ssoptimizer$ensureStatsMapLocked(final boolean createIfNull) {
-        ConcurrentHashMap<String, MutableStat> cmap = this.ssoptimizer$concurrentStats;
-        if (cmap != null) {
-            return cmap;
-        }
-        final Map<String, MutableStat> existing = this.stats;
+    private static <V> ConcurrentHashMap<String, V> ssoptimizer$migrateToConcurrent(final Map<String, V> existing,
+                                                                                    final boolean createIfNull) {
         if (existing == null) {
-            if (!createIfNull) {
-                this.ssoptimizer$statsReady = true;
-                return null;
-            }
-            cmap = new ConcurrentHashMap<>(4);
-            this.stats = cmap;
-            this.ssoptimizer$concurrentStats = cmap;
-            this.ssoptimizer$statsReady = true;
-            return cmap;
+            return createIfNull ? new ConcurrentHashMap<>(4) : null;
         }
-        if (existing instanceof ConcurrentHashMap<String, MutableStat> already) {
-            this.ssoptimizer$concurrentStats = already;
-            this.ssoptimizer$statsReady = true;
+        if (existing instanceof ConcurrentHashMap<String, V> already) {
             return already;
         }
-        // XStream 反序列化出的普通 HashMap 若不含 null 键/值，迁移至 ConcurrentHashMap 以启用无锁读。
-        for (final Map.Entry<String, MutableStat> e : existing.entrySet()) {
+        for (final Map.Entry<String, V> e : existing.entrySet()) {
             if (e.getKey() == null || e.getValue() == null) {
                 return null;
             }
         }
-        cmap = new ConcurrentHashMap<>(Math.max(4, existing.size()));
+        final ConcurrentHashMap<String, V> cmap = new ConcurrentHashMap<>(Math.max(4, existing.size()));
         cmap.putAll(existing);
-        this.stats = cmap;
-        this.ssoptimizer$concurrentStats = cmap;
-        this.ssoptimizer$statsReady = true;
+        return cmap;
+    }
+
+    @Unique
+    private static <V> HashMap<String, V> ssoptimizer$toFallbackHashMap(final Map<String, V> current) {
+        final HashMap<String, V> fallback = new HashMap<>(current == null ? 4 : current.size() + 1);
+        if (current != null) {
+            fallback.putAll(current);
+        }
+        return fallback;
+    }
+
+    @Unique
+    private static <V> V ssoptimizer$getOrCreateInMap(final Map<String, V> map,
+                                                      final String id,
+                                                      final Supplier<V> factory) {
+        V value = map.get(id);
+        if (value == null) {
+            value = factory.get();
+            map.put(id, value);
+        }
+        return value;
+    }
+
+    @Unique
+    private ConcurrentHashMap<String, MutableStat> ssoptimizer$ensureStatsMapLocked(final boolean createIfNull) {
+        if (this.ssoptimizer$concurrentStats != null) {
+            return this.ssoptimizer$concurrentStats;
+        }
+        final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$migrateToConcurrent(this.stats, createIfNull);
+        if (cmap != null) {
+            this.stats = cmap;
+            this.ssoptimizer$concurrentStats = cmap;
+            this.ssoptimizer$statsReady = true;
+        } else if (this.stats == null) {
+            this.ssoptimizer$statsReady = true;
+        }
         return cmap;
     }
 
     @Unique
     private ConcurrentHashMap<String, StatBonus> ssoptimizer$ensureModsMapLocked(final boolean createIfNull) {
-        ConcurrentHashMap<String, StatBonus> cmap = this.ssoptimizer$concurrentMods;
-        if (cmap != null) {
-            return cmap;
+        if (this.ssoptimizer$concurrentMods != null) {
+            return this.ssoptimizer$concurrentMods;
         }
-        final Map<String, StatBonus> existing = this.mods;
-        if (existing == null) {
-            if (!createIfNull) {
-                this.ssoptimizer$modsReady = true;
-                return null;
-            }
-            cmap = new ConcurrentHashMap<>(4);
+        final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$migrateToConcurrent(this.mods, createIfNull);
+        if (cmap != null) {
             this.mods = cmap;
             this.ssoptimizer$concurrentMods = cmap;
             this.ssoptimizer$modsReady = true;
-            return cmap;
-        }
-        if (existing instanceof ConcurrentHashMap<String, StatBonus> already) {
-            this.ssoptimizer$concurrentMods = already;
+        } else if (this.mods == null) {
             this.ssoptimizer$modsReady = true;
-            return already;
         }
-        for (final Map.Entry<String, StatBonus> e : existing.entrySet()) {
-            if (e.getKey() == null || e.getValue() == null) {
-                return null;
-            }
-        }
-        cmap = new ConcurrentHashMap<>(Math.max(4, existing.size()));
-        cmap.putAll(existing);
-        this.mods = cmap;
-        this.ssoptimizer$concurrentMods = cmap;
-        this.ssoptimizer$modsReady = true;
         return cmap;
     }
 
@@ -158,23 +156,12 @@ public abstract class DynamicStatsLazyMixin {
                     return cmap.computeIfAbsent(id, ignored -> new MutableStat(1.0F));
                 }
             }
-            Map<String, MutableStat> map = this.stats;
-            if (map == null || map instanceof ConcurrentHashMap) {
-                final HashMap<String, MutableStat> fallback = new HashMap<>(map == null ? 4 : map.size() + 1);
-                if (map != null) {
-                    fallback.putAll(map);
-                }
-                this.stats = fallback;
+            if (this.stats == null || this.stats instanceof ConcurrentHashMap) {
+                this.stats = ssoptimizer$toFallbackHashMap(this.stats);
                 this.ssoptimizer$concurrentStats = null;
                 this.ssoptimizer$statsReady = false;
-                map = fallback;
             }
-            MutableStat stat = map.get(id);
-            if (stat == null) {
-                stat = new MutableStat(1.0F);
-                map.put(id, stat);
-            }
-            return stat;
+            return ssoptimizer$getOrCreateInMap(this.stats, id, () -> new MutableStat(1.0F));
         }
     }
 
@@ -196,81 +183,68 @@ public abstract class DynamicStatsLazyMixin {
                     return cmap.computeIfAbsent(id, ignored -> new StatBonus());
                 }
             }
-            Map<String, StatBonus> map = this.mods;
-            if (map == null || map instanceof ConcurrentHashMap) {
-                final HashMap<String, StatBonus> fallback = new HashMap<>(map == null ? 4 : map.size() + 1);
-                if (map != null) {
-                    fallback.putAll(map);
-                }
-                this.mods = fallback;
+            if (this.mods == null || this.mods instanceof ConcurrentHashMap) {
+                this.mods = ssoptimizer$toFallbackHashMap(this.mods);
                 this.ssoptimizer$concurrentMods = null;
                 this.ssoptimizer$modsReady = false;
-                map = fallback;
             }
-            StatBonus mod = map.get(id);
-            if (mod == null) {
-                mod = new StatBonus();
-                map.put(id, mod);
-            }
-            return mod;
+            return ssoptimizer$getOrCreateInMap(this.mods, id, StatBonus::new);
         }
     }
 
     @Overwrite(remap = false)
     public float getValue(final String id) {
+        final MutableStat stat = ssoptimizer$findStat(id);
+        return stat == null ? 1.0F : stat.getModifiedValue();
+    }
+
+    @Overwrite(remap = false)
+    public float getValue(final String id, final float defaultValue) {
+        final StatBonus mod = ssoptimizer$findMod(id);
+        return mod == null ? defaultValue : mod.computeEffective(defaultValue);
+    }
+
+    @Unique
+    private MutableStat ssoptimizer$findStat(final String id) {
         if (id != null) {
             final ConcurrentHashMap<String, MutableStat> cmap = this.ssoptimizer$concurrentStats;
             if (cmap != null) {
-                final MutableStat stat = cmap.get(id);
-                return stat == null ? 1.0F : stat.getModifiedValue();
+                return cmap.get(id);
             }
             if (this.ssoptimizer$statsReady) {
-                return 1.0F;
+                return null;
             }
         }
         synchronized (this) {
             if (id != null) {
                 final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$ensureStatsMapLocked(false);
                 if (cmap != null) {
-                    final MutableStat stat = cmap.get(id);
-                    return stat == null ? 1.0F : stat.getModifiedValue();
+                    return cmap.get(id);
                 }
             }
-            final Map<String, MutableStat> map = this.stats;
-            if (map == null) {
-                return 1.0F;
-            }
-            final MutableStat stat = map.get(id);
-            return stat == null ? 1.0F : stat.getModifiedValue();
+            return this.stats == null ? null : this.stats.get(id);
         }
     }
 
-    @Overwrite(remap = false)
-    public float getValue(final String id, final float defaultValue) {
+    @Unique
+    private StatBonus ssoptimizer$findMod(final String id) {
         if (id != null) {
             final ConcurrentHashMap<String, StatBonus> cmap = this.ssoptimizer$concurrentMods;
             if (cmap != null) {
-                final StatBonus mod = cmap.get(id);
-                return mod == null ? defaultValue : mod.computeEffective(defaultValue);
+                return cmap.get(id);
             }
             if (this.ssoptimizer$modsReady) {
-                return defaultValue;
+                return null;
             }
         }
         synchronized (this) {
             if (id != null) {
                 final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$ensureModsMapLocked(false);
                 if (cmap != null) {
-                    final StatBonus mod = cmap.get(id);
-                    return mod == null ? defaultValue : mod.computeEffective(defaultValue);
+                    return cmap.get(id);
                 }
             }
-            final Map<String, StatBonus> map = this.mods;
-            if (map == null) {
-                return defaultValue;
-            }
-            final StatBonus mod = map.get(id);
-            return mod == null ? defaultValue : mod.computeEffective(defaultValue);
+            return this.mods == null ? null : this.mods.get(id);
         }
     }
 
@@ -278,20 +252,10 @@ public abstract class DynamicStatsLazyMixin {
     public void removeUmodified() {
         synchronized (this) {
             if (this.stats != null) {
-                final Iterator<MutableStat> iter = this.stats.values().iterator();
-                while (iter.hasNext()) {
-                    if (iter.next().isUnmodified()) {
-                        iter.remove();
-                    }
-                }
+                this.stats.values().removeIf(MutableStat::isUnmodified);
             }
             if (this.mods != null) {
-                final Iterator<StatBonus> iter = this.mods.values().iterator();
-                while (iter.hasNext()) {
-                    if (iter.next().isUnmodified()) {
-                        iter.remove();
-                    }
-                }
+                this.mods.values().removeIf(StatBonus::isUnmodified);
             }
         }
     }

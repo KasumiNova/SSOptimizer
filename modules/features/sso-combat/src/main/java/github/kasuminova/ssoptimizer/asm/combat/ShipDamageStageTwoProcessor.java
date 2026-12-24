@@ -50,12 +50,7 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
             return null;
         }
 
-        final ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES) {
-            @Override
-            protected String getCommonSuperClass(final String type1, final String type2) {
-                return AsmCommonSuperClassResolver.resolve(type1, type2);
-            }
-        };
+        final ClassWriter writer = AsmCommonSuperClassResolver.newClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,

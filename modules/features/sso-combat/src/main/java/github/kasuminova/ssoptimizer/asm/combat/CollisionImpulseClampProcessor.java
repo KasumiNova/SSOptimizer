@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.combat;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
@@ -41,12 +42,7 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
             return null;
         }
 
-        final ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES) {
-            @Override
-            protected String getCommonSuperClass(final String type1, final String type2) {
-                return "java/lang/Object";
-            }
-        };
+        final ClassWriter writer = AsmCommonSuperClassResolver.newClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,
