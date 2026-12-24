@@ -257,9 +257,13 @@ public abstract class LightShaderMixin {
             }
         }
 
+        String uboInfo = !uboOk ? "false"
+                : (ssoGlib$lightUbo.uboBinding() >= 0
+                ? "true(slot=" + ssoGlib$lightUbo.uboBinding() + ")"
+                : "true(tex1D)");
         Global.getLogger(LightShader.class).log(Level.INFO,
                 "[SSO-GraphicsLib] LightShader 加速通道已初始化: MRT单Pass=" + mrtOk
-                        + ", UBO光照=" + uboOk + ", 现代Bloom=" + bloomModernOk
+                        + ", UBO光照=" + uboInfo + ", 现代Bloom=" + bloomModernOk
                         + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled);
     }
 

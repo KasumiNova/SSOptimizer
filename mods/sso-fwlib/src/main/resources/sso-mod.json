@@ -3,7 +3,7 @@
   "id": "sso-fwlib",
   "name": "SSOptimizer - FWLib Compatibility",
   "version": "${version}",
-  "description": "针对 FWLib 的双模式兼容扩展：obf 模式下净化配置表中的 JVM 非法成员名，dev 模式下接管 CallUtils 原生反射桥接并执行符号翻译。",
+  "description": "修复 FWLib 在 SSOptimizer 环境下的启动与运行兼容问题。",
   "authors": [
     "SSOptimizer Team"
   ],

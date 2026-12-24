@@ -15,11 +15,11 @@ import java.nio.FloatBuffer;
 
 public final class LightUboProgram {
     private static final Logger LOGGER = Logger.getLogger(LightUboProgram.class);
-    private static final int LIGHT_UBO_BINDING = 0;
     private static final int RGBA32F_TEX_WIDTH = LightBatchPacker.MAX_LIGHTS * 3;
 
     private int programId;
     private int uboId;
+    private int uboBinding = -1;
     private int dataTexId;
     private int emptyVaoId;
 
@@ -41,7 +41,11 @@ public final class LightUboProgram {
         normalMode = normalEnabled;
 
         int maxUboBytes = GL11.glGetInteger(GL31.GL_MAX_UNIFORM_BLOCK_SIZE);
-        useUbo = maxUboBytes >= LightBatchPacker.MAX_UBO_BYTES;
+        int maxUboBindings = GL11.glGetInteger(GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS);
+        // 第三方渲染框架（如 BoxUtil）会在初始化期将全局 UBO 永久绑定在 0 号等低编号槽位，
+        // 这里选用最高可用槽位避免覆写；驱动报告槽位不足 2 个时退回 1D 纹理路径。
+        uboBinding = maxUboBindings >= 2 ? (maxUboBindings - 1) : -1;
+        useUbo = maxUboBytes >= LightBatchPacker.MAX_UBO_BYTES && uboBinding > 0;
 
         String fragSource = normalEnabled
                 ? GlibShaderSources.buildLightsNormalFrag(useUbo)
@@ -100,7 +104,7 @@ public final class LightUboProgram {
                 destroy();
                 return false;
             }
-            GL31.glUniformBlockBinding(programId, blockIndex, LIGHT_UBO_BINDING);
+            GL31.glUniformBlockBinding(programId, blockIndex, uboBinding);
             uboId = GL15.glGenBuffers();
             GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uboId);
             GL15.glBufferData(GL31.GL_UNIFORM_BUFFER, LightBatchPacker.MAX_UBO_BYTES, GL15.GL_STREAM_DRAW);
@@ -126,6 +130,10 @@ public final class LightUboProgram {
         return ready && programId != 0;
     }
 
+    public int uboBinding() {
+        return useUbo ? uboBinding : -1;
+    }
+
     public void renderFullscreen(LightBatchPacker packer,
                                  int screenTex, int foregroundTex,
                                  int normalTex, int surfaceTex,
@@ -147,7 +155,7 @@ public final class LightUboProgram {
             if (totalLights > 0) {
                 GL15.glBufferSubData(GL31.GL_UNIFORM_BUFFER, 0L, data);
             }
-            GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, LIGHT_UBO_BINDING, uboId);
+            GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, uboBinding, uboId);
             GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
         } else {
             GL13.glActiveTexture(GL13.GL_TEXTURE2);
@@ -178,6 +186,8 @@ public final class LightUboProgram {
 
     public void destroy() {
         ready = false;
+        useUbo = false;
+        uboBinding = -1;
         uHdr = -1;
         lastHdrScale = Float.NaN;
         if (programId != 0) {
