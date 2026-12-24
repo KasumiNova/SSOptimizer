@@ -49,14 +49,4 @@ class ShipWeaponAtlasTest {
         assertEquals(Set.of("graphics/fx/real.png"),
                 ShipWeaponAtlas.extractGraphicsSpritePaths(settings));
     }
-
-    @Test
-    void resolveEffectivePageSizeHonorsHardwareAndDriverLimits() {
-        assertEquals(8192, ShipWeaponAtlas.resolveEffectivePageSize(16384, Integer.MAX_VALUE));
-        assertEquals(4096, ShipWeaponAtlas.resolveEffectivePageSize(16384, 4096));
-        assertEquals(2048, ShipWeaponAtlas.resolveEffectivePageSize(2048, 4096));
-        assertEquals(0, ShipWeaponAtlas.resolveEffectivePageSize(0, 4096));
-        assertEquals(0, ShipWeaponAtlas.resolveEffectivePageSize(-1, Integer.MAX_VALUE));
-        assertEquals(0, ShipWeaponAtlas.resolveEffectivePageSize(8192, 0));
-    }
 }

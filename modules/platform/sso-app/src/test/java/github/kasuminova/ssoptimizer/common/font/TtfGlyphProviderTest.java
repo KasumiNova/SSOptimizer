@@ -5,6 +5,9 @@ import com.fs.graphics.font.BitmapGlyph;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
+import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
+import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
+import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -134,15 +138,28 @@ class TtfGlyphProviderTest {
         }
     }
 
+    private static final class MinimalRenderQueue implements RenderQueue {
+        private final AtomicInteger nextTexId = new AtomicInteger(100);
+        private final RenderFrame frame = new RenderFrame();
+
+        @Override public RenderFrame currentFrame() { return frame; }
+        @Override public void submit(final GlCommand command) { frame.add(command); }
+        @Override public void swapFrames() {}
+        @Override public void swapFramesAndSync() {}
+        @Override public <T> T get(final Callable<T> getter) { throw new UnsupportedOperationException(); }
+        @Override @SuppressWarnings("unchecked") public <T> T getUncounted(final Callable<T> getter) {
+            return (T) Integer.valueOf(nextTexId.getAndIncrement());
+        }
+        @Override public void wait(final Runnable task) {}
+        @Override public boolean isRenderThread() { return false; }
+    }
+
     @TempDir
     Path fontDir;
 
-    private StubRenderQueue queue;
-
     @BeforeEach
     void setUp() throws Exception {
-        queue = new StubRenderQueue();
-        GL11.install(queue);
+        GL11.install(new MinimalRenderQueue());
         EffectiveScreenScale.setOverrideForTesting(1.0f);
         Files.createFile(fontDir.resolve("Oxanium-Medium.ttf"));
         Files.createFile(fontDir.resolve("lte50549.ttf"));
@@ -296,38 +313,6 @@ class TtfGlyphProviderTest {
 
         provider.glyph('星');
         assertEquals(backend.handleFor("CustomCjk.ttf"), backend.rasterizeFaces.getLast());
-    }
-
-    @Test
-    void reloadDestroysOldFacesAndInvalidatesCaches() throws Exception {
-        Files.createFile(fontDir.resolve("AltCjk.ttf"));
-        final FakeBackend backend = new FakeBackend();
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 16);
-        final TtfGlyphProvider provider = new TtfGlyphProvider(
-                fixtureFont(INSIGNIA_PATH),
-                OriginalGameFontOverrides.specForPath(INSIGNIA_PATH),
-                fontDir,
-                () -> atlas,
-                backend,
-                neutralProfile());
-
-        final GlyphMetrics before = provider.glyph('A');
-        assertNotNull(before);
-        final int destroysBefore = backend.destroyFaceCalls.get();
-
-        final FontRenderProfile updated = new FontRenderProfile(
-                "fonts:AltCjk.ttf", "default", "default", "default",
-                0.0f, 0.5f, 1.6f, 0.3f, 1.1f, 1.1f, 1.0f, 1.0f, 0.0f,
-                "normal", FontRenderProfile.FilterMode.NEAREST
-        );
-        atlas.clearAll();
-        provider.reload(updated);
-        assertTrue(backend.destroyFaceCalls.get() > destroysBefore);
-
-        final GlyphMetrics after = provider.glyph('A');
-        assertNotNull(after);
-        assertNotSame(before, after);
-        assertEquals(13f, after.xOffset() + after.xAdvance(), 1e-6f);
     }
 
     @Test

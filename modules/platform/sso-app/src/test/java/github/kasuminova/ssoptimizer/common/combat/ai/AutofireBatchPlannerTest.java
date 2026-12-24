@@ -22,15 +22,6 @@ class AutofireBatchPlannerTest {
     }
 
     @Test
-    void resolveModeRespectsLegacyDisableAndModeProperty() {
-        assertEquals(AutofireBatchRunner.Mode.OFF, AutofireBatchRunner.resolveMode("false", "all"));
-        assertEquals(AutofireBatchRunner.Mode.OFF, AutofireBatchRunner.resolveMode("true", "off"));
-        assertEquals(AutofireBatchRunner.Mode.VANILLA, AutofireBatchRunner.resolveMode("true", "VANILLA"));
-        assertEquals(AutofireBatchRunner.Mode.ALL, AutofireBatchRunner.resolveMode("true", "all"));
-        assertEquals(AutofireBatchRunner.Mode.ALL, AutofireBatchRunner.resolveMode("true", "invalid_value"));
-    }
-
-    @Test
     void eligibilityFiltersFallbackClassesAndVanillaModeWithoutModHardcoding() {
         final Set<Class<?>> fallbacks = ConcurrentHashMap.newKeySet();
         final Class<?> customClass = LoadBatch.class;

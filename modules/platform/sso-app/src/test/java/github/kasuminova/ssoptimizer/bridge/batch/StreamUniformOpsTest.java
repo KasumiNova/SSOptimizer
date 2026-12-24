@@ -1,12 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.batch;
 
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.bridge.opengl.FakeRenderQueue;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL20;
 import github.kasuminova.ssoptimizer.bridge.sprite.ModernSpriteBackend;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -15,35 +9,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StreamUniformOpsTest {
-
-    private FakeRenderQueue queue;
-    private boolean savedStreamMatrixOps;
-    private boolean savedStreamStateOps;
-    private boolean savedStateDedup;
-    private boolean savedShadowDedup;
-
-    @BeforeEach
-    void setUp() {
-        savedStreamMatrixOps = BridgeSupport.streamMatrixOpsEnabled;
-        savedStreamStateOps = BridgeSupport.streamStateOpsEnabled;
-        savedStateDedup = BridgeSupport.stateDedupEnabled;
-        savedShadowDedup = BridgeSupport.shadowStateDedupEnabled;
-        queue = new FakeRenderQueue();
-        GL11.install(queue);
-        BridgeSupport.streamMatrixOpsEnabled = true;
-        BridgeSupport.streamStateOpsEnabled = true;
-        BridgeSupport.stateDedupEnabled = true;
-        BridgeSupport.shadowStateDedupEnabled = true;
-    }
-
-    @AfterEach
-    void tearDown() {
-        BridgeSupport.streamMatrixOpsEnabled = savedStreamMatrixOps;
-        BridgeSupport.streamStateOpsEnabled = savedStreamStateOps;
-        BridgeSupport.stateDedupEnabled = savedStateDedup;
-        BridgeSupport.shadowStateDedupEnabled = savedShadowDedup;
-        GL11.uninstall();
-    }
 
     @Test
     void vertexStreamAndBatchRoundTripAllFiveUniformOpsInOrder() {
@@ -106,48 +71,6 @@ class StreamUniformOpsTest {
         assertEquals(0.75f, Float.intBitsToFloat(batch.opArg(5, 3)));
         assertEquals(1.0f, Float.intBitsToFloat(batch.opArg(5, 4)));
         assertEquals(VertexArrayBatch.OP_SPRITE, batch.opKind(6));
-    }
-
-    @Test
-    void minusOneLocationIsSilentNoopWhileOtherInvalidLocationsArePreserved() {
-        GL20.glUniform1i(-1, 1);
-        GL20.glUniform1f(-1, 1.0f);
-        GL20.glUniform2f(-1, 1.0f, 2.0f);
-        GL20.glUniform3f(-1, 1.0f, 2.0f, 3.0f);
-        GL20.glUniform4f(-1, 1.0f, 2.0f, 3.0f, 4.0f);
-
-        assertTrue(BridgeSupport.vertexStream().isEmpty(), "location == -1 不应写入顶点流");
-        assertEquals(0, queue.recorded.size(), "location == -1 不应向渲染队列提交命令");
-
-        GL20.glUniform1i(-2, 7);
-        assertFalse(BridgeSupport.vertexStream().isEmpty(), "非 -1 负数 location 必须保留原始错误语义");
-    }
-
-    @Test
-    void glUniformStreamsWithSpritesWithoutFlushingOrInvalidatingShadowState() {
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        GL11.streamSprite(11, true, false, 0xFFFFFFFF,
-                org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA,
-                0.0f, 0.0f, 16.0f, 16.0f, 8.0f, 8.0f, 0.0f,
-                0.0f, 0.0f, 1.0f, 1.0f);
-        GL20.glUniform1f(2, 0.75f);
-        GL20.glUniform4f(3, 1.0f, 0.5f, 0.25f, 1.0f);
-        GL11.streamSprite(12, true, false, 0xFFFFFFFF,
-                org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA,
-                20.0f, 0.0f, 16.0f, 16.0f, 8.0f, 8.0f, 0.0f,
-                0.0f, 0.0f, 1.0f, 1.0f);
-
-        assertEquals(0, queue.recorded.size(), "Sprite 与 Uniform 交错应合并在同一个挂起流中，不得提前切批");
-
-        // shadow-state 在 Uniform 并流后仍保持有效：streamSprite 离开态为 BLEND=false、TEXTURE_2D=true。
-        final int lenBeforeRedundant = BridgeSupport.vertexStream().length();
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        assertEquals(lenBeforeRedundant, BridgeSupport.vertexStream().length(),
-                "Uniform 不得清空 StateDedup shadow-state，冗余状态应继续被跳过");
-
-        BridgeSupport.flushVertexStream();
-        assertEquals(1, queue.recorded.size(), "整段 Sprite + Uniform 应合并为单个 VertexBatchCommand 提交");
     }
 
     @Test

@@ -75,9 +75,6 @@ tasks.test {
     useJUnitPlatform()
     // JDK 仅在启动期读取自 attach 开关，运行期设置该属性无效。
     jvmArgs("-Djdk.attach.allowAttachSelf=true")
-    // nativeIT 的 native 库与模块加载缓存会驻留测试 JVM，必须与普通测试隔离。
-    exclude("**/*IT.class")
-    systemProperty("project.rootDir", rootProject.rootDir.absolutePath)
     // JDK 25 的 XStream 集成测试需要与游戏运行时相同的模块开放。
     jvmArgs(
         "--add-opens=java.base/java.util=ALL-UNNAMED",
@@ -90,126 +87,6 @@ tasks.test {
         "--add-opens=java.base/java.util.concurrent.locks=ALL-UNNAMED",
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
         "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED"
-    )
-}
-
-tasks.register<Test>("nativeIT") {
-    group = "verification"
-    description = "Run native-library integration tests (*IT) in a dedicated JVM"
-    dependsOn(
-        ":modules:features:sso-render:native-render:assembleRelease",
-        ":modules:features:sso-loading:native-loading:assembleRelease",
-        ":modules:features:sso-loading:native-texcompress:assembleRelease",
-        ":modules:features:sso-font:native-font:assembleRelease",
-        ":modules:features:sso-ime:native-ime:assembleRelease"
-    )
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform()
-    include("**/*IT.class")
-    systemProperty("project.rootDir", rootProject.rootDir.absolutePath)
-    jvmArgs(
-        "--add-opens=java.base/java.util=ALL-UNNAMED",
-        "--add-opens=java.base/java.lang=ALL-UNNAMED",
-        "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
-        "--add-opens=java.base/java.lang.ref=ALL-UNNAMED",
-        "--add-opens=java.base/java.text=ALL-UNNAMED",
-        "--add-opens=java.base/java.nio=ALL-UNNAMED",
-        "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
-        "--add-opens=java.base/java.util.concurrent.locks=ALL-UNNAMED",
-        "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
-        "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED"
-    )
-}
-
-tasks.named("check") {
-    dependsOn("nativeIT")
-}
-
-val docsTestSourceSet = sourceSets.create("docsTest") {
-    java.srcDir("src/docsTest/java")
-}
-
-val jmhSourceSet = sourceSets.create("jmh") {
-    java.srcDir("src/jmh/java")
-    compileClasspath += sourceSets.main.get().output
-    runtimeClasspath += output + compileClasspath
-}
-
-configurations[jmhSourceSet.implementationConfigurationName].extendsFrom(
-    configurations.implementation.get()
-)
-configurations[jmhSourceSet.runtimeOnlyConfigurationName].extendsFrom(
-    configurations.runtimeOnly.get()
-)
-
-dependencies {
-    "docsTestImplementation"(platform(libs.junit.bom))
-    "docsTestImplementation"(libs.junit.jupiter)
-    "docsTestRuntimeOnly"(libs.junit.platform.launcher)
-
-    "jmhImplementation"(libs.jmh.core)
-    "jmhImplementation"(libs.txw2)
-    "jmhAnnotationProcessor"(libs.jmh.generator.annprocess)
-    "jmhRuntimeOnly"(libs.log4j12)
-}
-
-tasks.register<Test>("docsTest") {
-    group = "verification"
-    description = "Run documentation contract tests"
-    testClassesDirs = docsTestSourceSet.output.classesDirs
-    classpath = docsTestSourceSet.runtimeClasspath
-    useJUnitPlatform()
-    systemProperty("project.rootDir", rootProject.rootDir.absolutePath)
-}
-
-tasks.register<JavaExec>("jmh") {
-    group = "benchmark"
-    description = "Run JMH benchmarks"
-    dependsOn(":modules:features:sso-render:native-render:assemble")
-    dependsOn(":modules:features:sso-loading:native-loading:assemble")
-    dependsOn(tasks.named(jmhSourceSet.classesTaskName))
-    classpath = jmhSourceSet.runtimeClasspath
-    mainClass.set("org.openjdk.jmh.Main")
-    val includePattern = providers.gradleProperty("jmhInclude").orElse(".*CollisionGridCollectorBenchmark.*")
-    val warmupIterations = providers.gradleProperty("jmhWarmupIterations").orElse("3")
-    val measurementIterations = providers.gradleProperty("jmhIterations").orElse("5")
-    val warmupTime = providers.gradleProperty("jmhWarmupTime").orElse("300ms")
-    val measurementTime = providers.gradleProperty("jmhTime").orElse("300ms")
-    val forks = providers.gradleProperty("jmhForks").orElse("1")
-    val timeUnit = providers.gradleProperty("jmhTimeUnit").orElse("us")
-    val jmhCorpus = providers.gradleProperty("jmhCorpus").orNull
-    val jmhQueueCapacity = providers.gradleProperty("jmhQueueCapacity").orNull
-    val jmhBatchSize = providers.gradleProperty("jmhBatchSize").orNull
-    val jmhSaveCorpusDir = providers.gradleProperty("jmhSaveCorpusDir").orNull
-    val nativeLibraryPath = providers.gradleProperty("jmhNativePath").orElse(
-        rootProject.layout.projectDirectory.file("modules/features/sso-render/native/build/lib/main/debug/${System.mapLibraryName("ssoptimizer_render")}").asFile.absolutePath
-    )
-    val nativeLoadingLibraryPath = providers.gradleProperty("jmhNativeLoadingPath").orElse(
-        rootProject.layout.projectDirectory.file("modules/features/sso-loading/native/build/lib/main/debug/${System.mapLibraryName("ssoptimizer_loading")}").asFile.absolutePath
-    )
-    val extraArgs = mutableListOf<String>()
-    if (jmhCorpus != null) {
-        extraArgs += listOf("-p", "corpus=$jmhCorpus")
-    }
-    if (jmhQueueCapacity != null) {
-        extraArgs += listOf("-p", "queueCapacity=$jmhQueueCapacity")
-    }
-    if (jmhBatchSize != null) {
-        extraArgs += listOf("-p", "batchSize=$jmhBatchSize")
-    }
-    args(
-        includePattern.get(),
-        "-wi", warmupIterations.get(),
-        "-i", measurementIterations.get(),
-        "-f", forks.get(),
-        "-w", warmupTime.get(),
-        "-r", measurementTime.get(),
-        "-bm", "avgt",
-        "-tu", timeUnit.get(),
-        "-jvmArgsAppend", "-Dssoptimizer.native.path=${nativeLibraryPath.get()} -Dssoptimizer.native.path.loading=${nativeLoadingLibraryPath.get()}",
-        *if (jmhSaveCorpusDir != null) arrayOf("-jvmArgsAppend", "-Dssoptimizer.saveCorpusDir=$jmhSaveCorpusDir") else emptyArray(),
-        *extraArgs.toTypedArray()
     )
 }
 

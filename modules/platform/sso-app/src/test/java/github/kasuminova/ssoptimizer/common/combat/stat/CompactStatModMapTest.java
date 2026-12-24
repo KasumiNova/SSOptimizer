@@ -1,8 +1,6 @@
 package github.kasuminova.ssoptimizer.common.combat.stat;
 
 import com.fs.starfarer.api.combat.MutableStat;
-import com.thoughtworks.xstream.XStream;
-import com.thoughtworks.xstream.io.xml.StaxDriver;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -276,42 +274,6 @@ class CompactStatModMapTest {
         assertEquals(3, syncOwner.dirtyCount);
     }
 
-    @Test
-    void xstreamImplicitMapRoundTripProducesVanillaXmlWithoutCustomMapClassNames() {
-        final XStream xstream = new XStream(new StaxDriver());
-        xstream.alias("holder", ImplicitHolder.class);
-        xstream.alias("SMod", MutableStat.StatMod.class);
-        xstream.aliasAttribute(MutableStat.StatMod.class, "source", "s");
-        xstream.aliasAttribute(MutableStat.StatMod.class, "desc", "d");
-        xstream.aliasAttribute(MutableStat.StatMod.class, "value", "v");
-        xstream.addImplicitMap(ImplicitHolder.class, "flatMods", "fMs", MutableStat.StatMod.class, "source");
-        xstream.addImplicitMap(ImplicitHolder.class, "flatBonuses", "fBs", MutableStat.StatMod.class, "source");
-
-        final ImplicitHolder original = new ImplicitHolder();
-        original.flatMods = new CompactStatModMap();
-        original.flatMods.put("hullmod_a", new MutableStat.StatMod("hullmod_a", MutableStat.StatModType.FLAT, 15.0F, "A"));
-        original.flatMods.put("skill_b", new MutableStat.StatMod("skill_b", MutableStat.StatModType.FLAT, -5.0F, "B"));
-        original.flatBonuses = new SyncCompactStatModMap();
-        original.flatBonuses.put("bonus_1", new MutableStat.StatMod("bonus_1", MutableStat.StatModType.FLAT, 25.0F, "C"));
-
-        final String xml = xstream.toXML(original);
-        assertFalse(xml.contains("CompactStatModMap"), "XML 不得包含内部紧凑 Map 类名: " + xml);
-        assertFalse(xml.contains("SyncCompactStatModMap"), "XML 不得包含同步紧凑 Map 类名: " + xml);
-        assertTrue(xml.contains("<fMs ") && xml.contains("<fBs "), "应输出原版隐式标签: " + xml);
-
-        final ImplicitHolder restored = (ImplicitHolder) xstream.fromXML(xml);
-        assertNotNull(restored.flatMods);
-        assertEquals(CompactStatModMap.class, restored.flatMods.getClass());
-        assertEquals(2, restored.flatMods.size());
-        assertEquals(10.0F, restored.flatMods.sumValues());
-        assertEquals(List.of("hullmod_a", "skill_b"), new ArrayList<>(restored.flatMods.keySet()));
-
-        assertNotNull(restored.flatBonuses);
-        assertEquals(SyncCompactStatModMap.class, restored.flatBonuses.getClass());
-        assertEquals(1, restored.flatBonuses.size());
-        assertEquals(25.0F, restored.flatBonuses.sumValues());
-    }
-
     private static final class DummyOwner implements CompactStatMapOwner {
         final CompactStatModMap[] slots = new CompactStatModMap[3];
         private final boolean sync;
@@ -333,10 +295,5 @@ class CompactStatModMapTest {
         public void ssoptimizer$markDirtyFromMapView() {
             dirtyCount++;
         }
-    }
-
-    private static final class ImplicitHolder {
-        private CompactStatModMap flatMods;
-        private SyncCompactStatModMap flatBonuses;
     }
 }

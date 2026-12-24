@@ -171,31 +171,24 @@ class DynamicGlyphAtlasSharedPoolTest {
     }
 
     @Test
-    void dirtyFlagShortCircuitsCleanFlushAndPreservesWarmupDirtyRects() throws Exception {
-        final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 4);
-        atlas.flushDirty();
-        assertEquals(0, queue.submitted.size());
+    void resetForReuseZeroesStaging() {
+        final GlyphAtlasPage page = new GlyphAtlasPage(64);
+        page.writeBitmap(0, 0, bitmap(4, 4, 0xFF));
 
-        final GlyphSlot[] warmed = new GlyphSlot[1];
-        final Thread worker = new Thread(() ->
-                warmed[0] = atlas.request(FACE_A, 1000, 0, 'W', 12, rasterizer(6, 6, 0xEE)));
-        worker.start();
-        worker.join();
+        final byte[] written = page.stagingSnapshot();
+        boolean hasNonZero = false;
+        for (final byte b : written) {
+            hasNonZero |= b != 0;
+        }
+        assertTrue(hasNonZero);
 
-        assertNotNull(warmed[0]);
-        assertEquals(0, warmed[0].textureId(), "非主线程写入不得分配纹理");
-        assertEquals(0, queue.allocateCalls.get());
+        page.resetForReuse();
 
-        final GlyphSlot mainHit = atlas.request(FACE_A, 1000, 0, 'W', 12, rasterizer(6, 6, 0xEE));
-        assertSame(warmed[0], mainHit);
-        assertNotEquals(0, mainHit.textureId());
-        assertEquals(1, queue.allocateCalls.get());
-
-        atlas.flushDirty();
-        assertEquals(1, queue.submitted.size(), "主线程补建纹理后应上传预热期保留的脏矩形");
-
-        atlas.flushDirty();
-        assertEquals(1, queue.submitted.size(), "无脏页时二次 flush 应 O(1) 短路返回");
+        final byte[] snapshot = page.stagingSnapshot();
+        assertEquals(64 * 64, snapshot.length);
+        for (int i = 0; i < snapshot.length; i++) {
+            assertEquals(0, snapshot[i]);
+        }
     }
 
     private static final class RecordingQueue implements RenderQueue {

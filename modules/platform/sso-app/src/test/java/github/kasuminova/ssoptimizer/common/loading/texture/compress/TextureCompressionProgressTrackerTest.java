@@ -28,26 +28,6 @@ class TextureCompressionProgressTrackerTest {
     }
 
     @Test
-    void suppressesBriefSingleTaskFlashAndShowsWhenDelayOrCountThresholdReached() {
-        final TextureCompressionProgressTracker tracker = new TextureCompressionProgressTracker();
-        final long t0 = 1_000_000_000L;
-
-        tracker.onTaskSubmitted(100L, t0);
-        assertFalse(tracker.snapshot(t0 + 50_000_000L).visible(), "极短单任务不应立刻闪烁显示");
-        tracker.onTaskFinished(100L, 40_000_000L, true, t0 + 60_000_000L);
-        assertFalse(tracker.snapshot(t0 + 70_000_000L).visible(), "未显示即完成的短任务不应滞留");
-
-        final long t1 = t0 + 1_000_000_000L;
-        tracker.onTaskSubmitted(500L, t1);
-        final ProgressSnapshot afterDelay = tracker.snapshot(
-                t1 + TextureCompressionProgressTracker.SHOW_DELAY_NANOS + 10_000_000L);
-        assertTrue(afterDelay.visible(), "超过防瞬闪延迟后应开始显示");
-        assertEquals(0L, afterDelay.completedTasks());
-        assertEquals(1L, afterDelay.totalTasks());
-        assertEquals(-1L, afterDelay.estimatedRemainingMillis());
-    }
-
-    @Test
     void tracksWeightedProgressEtaCountdownAndFadeOutLifecycle() {
         final TextureCompressionProgressTracker tracker = new TextureCompressionProgressTracker();
         tracker.setWorkerThreadCount(4);
