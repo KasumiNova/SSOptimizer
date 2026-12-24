@@ -116,7 +116,9 @@ public final class GlibShaderSources {
                             vc.x * vNormMat.x + vc.y * vNormMat.y,
                             vc.x * vNormMat.z + vc.y * vNormMat.w);
                     if (abs(oneMinusFlatness - 1.0) > 0.00001) {
-                        vec3 n = normalize(vec3(rot * oneMinusFlatness, vc.z)) * 0.5 + 0.5;
+                        vec3 rawNorm = vec3(rot * oneMinusFlatness, vc.z);
+                        float normLenSq = dot(rawNorm, rawNorm);
+                        vec3 n = (normLenSq > 1e-10 ? rawNorm * inversesqrt(normLenSq) : vec3(0.0, 0.0, 1.0)) * 0.5 + 0.5;
                         oNormal = vec4(n, normCol.a * normSurfAlpha);
                     } else {
                         oNormal = vec4(rot * 0.5 + 0.5, normCol.b, normCol.a * normSurfAlpha);
@@ -182,7 +184,9 @@ public final class GlibShaderSources {
                             vc.x * uNormMat.x + vc.y * uNormMat.y,
                             vc.x * uNormMat.z + vc.y * uNormMat.w);
                     if (abs(uFlags.y - 1.0) > 0.00001) {
-                        vec3 n = normalize(vec3(rot * uFlags.y, vc.z)) * 0.5 + 0.5;
+                        vec3 rawNorm = vec3(rot * uFlags.y, vc.z);
+                        float normLenSq = dot(rawNorm, rawNorm);
+                        vec3 n = (normLenSq > 1e-10 ? rawNorm * inversesqrt(normLenSq) : vec3(0.0, 0.0, 1.0)) * 0.5 + 0.5;
                         oNormal = vec4(n, normCol.a * alpha);
                     } else {
                         oNormal = vec4(rot * 0.5 + 0.5, normCol.b, normCol.a * alpha);
@@ -213,6 +217,11 @@ public final class GlibShaderSources {
             """;
 
     private static final String LIGHT_HELPERS = """
+            vec3 safeNormalize(in vec3 v) {
+                float lenSq = dot(v, v);
+                return (lenSq > 1e-10) ? (v * inversesqrt(lenSq)) : vec3(0.0, 0.0, 1.0);
+            }
+
             float lineSquareDistance(in vec2 v, in vec2 w, out vec2 d) {
                 vec2 e = w - v;
                 vec2 es = vec2(e.x * uTrans, e.y);
@@ -244,6 +253,9 @@ public final class GlibShaderSources {
             }
 
             float coneCutoff(in vec2 arc, in vec2 d) {
+                if (dot(d, d) <= 1e-12) {
+                    return 1.0;
+                }
                 float angle = mod(atan(d.y, d.x), 6.2831853);
                 if (angle < 0.0) {
                     angle += 6.2831853;
@@ -255,6 +267,9 @@ public final class GlibShaderSources {
                 float width = (arc.y - arc.x) * 0.5;
                 if (width < 0.0) {
                     width += 3.1415927;
+                }
+                if (width <= 1e-6) {
+                    return 1.0;
                 }
                 float diff = min(abs(getShortestRotation(arc.x, angle)), abs(getShortestRotation(arc.y, angle)));
                 return (diff < width) ? (diff / width) : 1.0;
@@ -339,9 +354,9 @@ public final class GlibShaderSources {
                                 if (flatNormal) {
                                     illum += mag * v1.rgb;
                                 } else {
-                                    vec3 ldir = normalize(vec3(-d.x, d.y, v2.y));
+                                    vec3 ldir = safeNormalize(vec3(-d.x, d.y, v2.y));
                                     float diff = clamp(dot(norm, ldir), 0.0, 1.0);
-                                    vec3 H = normalize(ldir + vec3(0.0, 0.0, 1.0));
+                                    vec3 H = safeNormalize(ldir + vec3(0.0, 0.0, 1.0));
                                     float spec = pow(clamp(dot(norm, H), 0.0, 1.0), hardness);
                                     illum += (diff + spec * (baseSpecFactor * v2.x)) * mag * v1.rgb;
                                 }
@@ -359,9 +374,9 @@ public final class GlibShaderSources {
                                 if (flatNormal) {
                                     illum += mag * v1.rgb;
                                 } else {
-                                    vec3 ldir = normalize(vec3(-d.x, d.y, v2.z));
+                                    vec3 ldir = safeNormalize(vec3(-d.x, d.y, v2.z));
                                     float diff = clamp(dot(norm, ldir), 0.0, 1.0);
-                                    vec3 H = normalize(ldir + vec3(0.0, 0.0, 1.0));
+                                    vec3 H = safeNormalize(ldir + vec3(0.0, 0.0, 1.0));
                                     float spec = pow(clamp(dot(norm, H), 0.0, 1.0), hardness);
                                     illum += (diff + spec * baseSpecFactor) * mag * v1.rgb;
                                 }
@@ -382,9 +397,9 @@ public final class GlibShaderSources {
                                     if (flatNormal) {
                                         illum += mag * v1.rgb;
                                     } else {
-                                        vec3 ldir = normalize(vec3(-d.x, d.y, v2.z));
+                                        vec3 ldir = safeNormalize(vec3(-d.x, d.y, v2.z));
                                         float diff = clamp(dot(norm, ldir), 0.0, 1.0);
-                                        vec3 H = normalize(ldir + vec3(0.0, 0.0, 1.0));
+                                        vec3 H = safeNormalize(ldir + vec3(0.0, 0.0, 1.0));
                                         float spec = pow(clamp(dot(norm, H), 0.0, 1.0), hardness);
                                         illum += (diff + spec * baseSpecFactor) * mag * v1.rgb;
                                     }
@@ -503,4 +518,120 @@ public final class GlibShaderSources {
                 }
                 """;
     }
+
+    private static final String[][] BLOOM_WEIGHTS = {
+            {"0.328244536", "0.239892535", "0.095985197"},
+            {"0.255334592", "0.209853498", "0.117031243", "0.045447963"},
+            {"0.209135737", "0.183021177", "0.122825005", "0.063596805", "0.025989145"},
+            {"0.176956307", "0.160736935", "0.120525658", "0.074756096", "0.038593269", "0.016909888"},
+            {"0.153493233", "0.142740489", "0.11482017", "0.079960182", "0.048316408", "0.025484836", "0.011931298"}
+    };
+
+    private static String[] bloomWeights(int quality) {
+        int clamped = Math.max(1, Math.min(BLOOM_WEIGHTS.length, quality));
+        return BLOOM_WEIGHTS[clamped - 1];
+    }
+
+    public static String buildBloomHorizFrag(int quality) {
+        String[] w = bloomWeights(quality);
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("""
+                #version 140
+
+                uniform sampler2D uTex;
+                uniform vec2 uScreen;
+                uniform float uHdr;
+                uniform float uScale;
+
+                in vec2 vCoord;
+                out vec4 oColor;
+
+                vec3 getFragment(float position, vec2 screenEdge) {
+                    position = clamp(position, screenEdge.x, screenEdge.y);
+                    return texture(uTex, vec2(position, vCoord.y)).rgb;
+                }
+
+                void main() {
+                    float pixelDistance = 1.0 / uScreen.x;
+                    float scaledPixelDistance = uScale * pixelDistance;
+                    vec2 screenEdge = vec2(pixelDistance * 0.5, uScreen.y - pixelDistance * 0.5);
+                    float hdrScale = 1.0 / uHdr;
+
+                """);
+        sb.append("    vec3 increasedColor = max(texture(uTex, vCoord).rgb - hdrScale, 0.0) * ")
+                .append(w[0]).append(";\n");
+        for (int k = 1; k < w.length; k++) {
+            String step = (k == 1) ? "scaledPixelDistance" : (k + ".0 * scaledPixelDistance");
+            sb.append("    increasedColor += max(getFragment(vCoord.x + ").append(step)
+                    .append(", screenEdge) - hdrScale, 0.0) * ").append(w[k]).append(";\n");
+            sb.append("    increasedColor += max(getFragment(vCoord.x - ").append(step)
+                    .append(", screenEdge) - hdrScale, 0.0) * ").append(w[k]).append(";\n");
+        }
+        sb.append("""
+                    increasedColor *= uHdr;
+                    oColor = vec4(increasedColor, 1.0);
+                }
+                """);
+        return sb.toString();
+    }
+
+    public static String buildBloomVertFrag(int quality) {
+        String[] w = bloomWeights(quality);
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("""
+                #version 140
+
+                uniform sampler2D uTex;
+                uniform vec2 uScreen;
+                uniform float uIntensity;
+                uniform float uScale;
+
+                in vec2 vCoord;
+                out vec4 oColor;
+
+                vec3 getFragment(float position, vec2 screenEdge) {
+                    position = clamp(position, screenEdge.x, screenEdge.y);
+                    return texture(uTex, vec2(vCoord.x, position)).rgb;
+                }
+
+                void main() {
+                    float pixelDistance = 1.0 / uScreen.x;
+                    float scaledPixelDistance = uScale * pixelDistance;
+                    vec2 screenEdge = vec2(pixelDistance * 0.5, uScreen.y - pixelDistance * 0.5);
+
+                """);
+        sb.append("    vec3 increasedColor = texture(uTex, vCoord).rgb * ")
+                .append(w[0]).append(";\n");
+        for (int k = 1; k < w.length; k++) {
+            String step = (k == 1) ? "scaledPixelDistance" : (k + ".0 * scaledPixelDistance");
+            sb.append("    increasedColor += getFragment(vCoord.y + ").append(step)
+                    .append(", screenEdge) * ").append(w[k]).append(";\n");
+            sb.append("    increasedColor += getFragment(vCoord.y - ").append(step)
+                    .append(", screenEdge) * ").append(w[k]).append(";\n");
+        }
+        sb.append("""
+                    increasedColor *= uIntensity;
+                    oColor = vec4(increasedColor, 1.0);
+                }
+                """);
+        return sb.toString();
+    }
+
+    public static final String BLOOM_COMPOSITE_FRAG = """
+            #version 140
+
+            uniform sampler2D uTex;
+            uniform sampler2D uGlow;
+            uniform float uHdr;
+
+            in vec2 vCoord;
+            out vec4 oColor;
+
+            void main() {
+                vec3 color = texture(uTex, vCoord).rgb * uHdr;
+                vec3 glow = texture(uGlow, vCoord).rgb;
+                color += max(1.0 - color, 0.0) * glow;
+                oColor = vec4(color, 1.0);
+            }
+            """;
 }

@@ -27,9 +27,8 @@ class SimulatedGlStateTest {
     private static float[] matrixOf(final SimulatedGlState state, final int pname) {
         final FloatBuffer out = directFloatBuffer(16);
         assertTrue(state.getFloat(pname, out), "矩阵 getter 仿真必须命中: " + pname);
-        assertEquals(16, out.position(), "必须恰好写出 16 个值");
+        assertEquals(0, out.position(), "必须保持 buffer position 不变");
         final float[] values = new float[16];
-        out.flip();
         out.get(values);
         return values;
     }
@@ -162,11 +161,11 @@ class SimulatedGlStateTest {
         assertEquals(1, state.getInteger(GL11.GL_VIEWPORT));
         final IntBuffer out = IntBuffer.allocate(4);
         assertTrue(state.getInteger(GL11.GL_VIEWPORT, out));
-        out.flip();
-        assertEquals(1, out.get());
-        assertEquals(2, out.get());
-        assertEquals(300, out.get());
-        assertEquals(200, out.get());
+        assertEquals(0, out.position());
+        assertEquals(1, out.get(0));
+        assertEquals(2, out.get(1));
+        assertEquals(300, out.get(2));
+        assertEquals(200, out.get(3));
     }
 
     @Test
@@ -196,11 +195,11 @@ class SimulatedGlStateTest {
         assertEquals(0, state.getInteger(GL11.GL_VIEWPORT));
         final IntBuffer out = IntBuffer.allocate(4);
         assertTrue(state.getInteger(GL11.GL_VIEWPORT, out));
-        out.flip();
-        assertEquals(0, out.get());
-        assertEquals(0, out.get());
-        assertEquals(100, out.get());
-        assertEquals(100, out.get());
+        assertEquals(0, out.position());
+        assertEquals(0, out.get(0));
+        assertEquals(0, out.get(1));
+        assertEquals(100, out.get(2));
+        assertEquals(100, out.get(3));
 
         state.onMatrixMode(GL11.GL_PROJECTION);
         state.onPushAttrib(GL11.GL_TRANSFORM_BIT);
@@ -467,11 +466,11 @@ class SimulatedGlStateTest {
         state.adoptViewport(1, 2, 300, 200);
         final IntBuffer vp = IntBuffer.allocate(4);
         assertTrue(state.getInteger(GL11.GL_VIEWPORT, vp), "VIEWPORT 采入后 buffer 形式恢复命中");
-        vp.flip();
-        assertEquals(1, vp.get());
-        assertEquals(2, vp.get());
-        assertEquals(300, vp.get());
-        assertEquals(200, vp.get());
+        assertEquals(0, vp.position());
+        assertEquals(1, vp.get(0));
+        assertEquals(2, vp.get(1));
+        assertEquals(300, vp.get(2));
+        assertEquals(200, vp.get(3));
 
         // 采入后继续参与 attrib 快照恢复（簿记已重新生效）
         state.onPushAttrib(GL11.GL_VIEWPORT_BIT);
@@ -479,8 +478,8 @@ class SimulatedGlStateTest {
         state.onPopAttrib();
         final IntBuffer vp2 = IntBuffer.allocate(4);
         assertTrue(state.getInteger(GL11.GL_VIEWPORT, vp2), "采入后的值被 push 快照、pop 恢复");
-        vp2.flip();
-        assertEquals(1, vp2.get());
+        assertEquals(0, vp2.position());
+        assertEquals(1, vp2.get(0));
         assertEquals(300, vp2.get(2));
 
         state.adoptBoolean(GL11.GL_BLEND, true);

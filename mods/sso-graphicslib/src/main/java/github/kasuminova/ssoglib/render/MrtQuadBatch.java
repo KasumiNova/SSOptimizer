@@ -312,13 +312,20 @@ public final class MrtQuadBatch {
         if (quadCount == 0) {
             return;
         }
+        boolean touchedNonZeroUnit = false;
         for (int i = 0; i < pendingSlotCount; i++) {
             int texId = pendingSlots[i];
             if (boundSlots[i] != texId) {
                 GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
                 boundSlots[i] = texId;
+                if (i != 0) {
+                    touchedNonZeroUnit = true;
+                }
             }
+        }
+        if (touchedNonZeroUnit) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
         }
 
         vertexFloats.flip();

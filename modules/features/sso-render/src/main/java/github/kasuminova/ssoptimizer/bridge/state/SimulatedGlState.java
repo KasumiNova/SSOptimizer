@@ -46,6 +46,14 @@ public final class SimulatedGlState {
     private final boolean[] attribViewportSnapValid = new boolean[MAX_ATTRIB_STACK];
     private final int[] attribMatrixModeSnaps = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribMatrixModeSnapValid = new boolean[MAX_ATTRIB_STACK];
+    private final int[] attribActiveTexSnaps = new int[MAX_ATTRIB_STACK];
+    private final boolean[] attribActiveTexSnapValid = new boolean[MAX_ATTRIB_STACK];
+    private final int[][] attribTex2dBindingSnaps = new int[MAX_ATTRIB_STACK][MAX_TEXTURE_UNITS];
+    private final int[] attribTex2dBindingValidMaskSnaps = new int[MAX_ATTRIB_STACK];
+    private final int[] attribDrawBufferSnaps = new int[MAX_ATTRIB_STACK];
+    private final boolean[] attribDrawBufferSnapValid = new boolean[MAX_ATTRIB_STACK];
+    private final int[] attribTex2dEnabledSnaps = new int[MAX_ATTRIB_STACK];
+    private final int[] attribTex2dEnabledValidSnaps = new int[MAX_ATTRIB_STACK];
     private int     attribDepth;
 
     private static final int CAP_COUNT = 5;
@@ -69,6 +77,9 @@ public final class SimulatedGlState {
     private final boolean[] capEnabled = new boolean[CAP_COUNT];
     /** pop 恢复未快照能力时失效，绝对设置或采入权威值后重新生效。 */
     private final boolean[] capValid   = {true, true, true, true, true};
+    /** GL_TEXTURE_2D 属于 per-texture-unit 状态，按位记录 0..31 单元的启用态与有效位。 */
+    private int tex2dEnabledMask;
+    private int tex2dEnabledValidMask = -1;
 
     private int     blendEquation      = GL14.GL_FUNC_ADD;
     private boolean blendEquationValid = true;
@@ -291,11 +302,28 @@ public final class SimulatedGlState {
     }
 
     public void onDeleteTexture(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
         removeTextureName(texture);
         texLevel0Params.remove(texture);
         for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
             if ((texture2dBindingValidMask & (1 << unit)) != 0 && texture2dBinding[unit] == texture) {
                 texture2dBinding[unit] = 0;
+            }
+        }
+        // 已压栈快照若持有被删纹理，pop 时不返回已失效句柄，退回真实查询。
+        for (int depth = 0; depth < attribDepth; depth++) {
+            final int validMask = attribTex2dBindingValidMaskSnaps[depth];
+            if (validMask == 0 || (attribMasks[depth] & GL11.GL_TEXTURE_BIT) == 0) {
+                continue;
+            }
+            final int[] snap = attribTex2dBindingSnaps[depth];
+            for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
+                final int bit = 1 << unit;
+                if ((validMask & bit) != 0 && snap[unit] == texture) {
+                    attribTex2dBindingValidMaskSnaps[depth] &= ~bit;
+                }
             }
         }
     }
@@ -412,7 +440,6 @@ public final class SimulatedGlState {
         matrixModeValid = true;
     }
 
-    /** glEnable/流内 streamEnable 簿记；未跟踪的能力忽略（getter 回退阻塞通道）。 */
     public void onEnable(final int cap) {
         final int slot = capSlot(cap);
         if (compilingListId != 0) {
@@ -423,13 +450,16 @@ public final class SimulatedGlState {
                 return;
             }
         }
+        if (cap == GL11.GL_TEXTURE_2D) {
+            setActiveTex2dEnabled(true);
+            return;
+        }
         if (slot >= 0) {
             capEnabled[slot] = true;
             capValid[slot] = true;
         }
     }
 
-    /** glDisable/流内 streamDisable 簿记，语义同 {@link #onEnable(int)}。 */
     public void onDisable(final int cap) {
         final int slot = capSlot(cap);
         if (compilingListId != 0) {
@@ -440,9 +470,30 @@ public final class SimulatedGlState {
                 return;
             }
         }
+        if (cap == GL11.GL_TEXTURE_2D) {
+            setActiveTex2dEnabled(false);
+            return;
+        }
         if (slot >= 0) {
             capEnabled[slot] = false;
             capValid[slot] = true;
+        }
+    }
+
+    private void setActiveTex2dEnabled(final boolean enabled) {
+        if (!activeTextureValid) {
+            tex2dEnabledValidMask = 0;
+            return;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
+            final int bit = 1 << unit;
+            if (enabled) {
+                tex2dEnabledMask |= bit;
+            } else {
+                tex2dEnabledMask &= ~bit;
+            }
+            tex2dEnabledValidMask |= bit;
         }
     }
 
@@ -853,6 +904,7 @@ public final class SimulatedGlState {
             }
         }
         if ((mask & LIST_SIDE_CAPS) != 0) {
+            tex2dEnabledValidMask = 0;
             for (int slot = 0; slot < CAP_COUNT; slot++) {
                 capValid[slot] = false;
             }
@@ -955,16 +1007,39 @@ public final class SimulatedGlState {
         } else {
             attribMatrixModeSnapValid[attribDepth] = false;
         }
-        // enable 位按覆盖组逐能力快照（见 CAP_PUSH_MASKS 的双组归属说明）
+        if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
+            if (activeTextureValid) {
+                attribActiveTexSnaps[attribDepth] = activeTexture;
+                attribActiveTexSnapValid[attribDepth] = true;
+            } else {
+                attribActiveTexSnapValid[attribDepth] = false;
+            }
+            System.arraycopy(texture2dBinding, 0, attribTex2dBindingSnaps[attribDepth], 0, MAX_TEXTURE_UNITS);
+            attribTex2dBindingValidMaskSnaps[attribDepth] = texture2dBindingValidMask;
+        } else {
+            attribActiveTexSnapValid[attribDepth] = false;
+            attribTex2dBindingValidMaskSnaps[attribDepth] = 0;
+        }
+        if ((mask & CAP_PUSH_MASKS[0]) != 0) {
+            attribTex2dEnabledSnaps[attribDepth] = tex2dEnabledMask;
+            attribTex2dEnabledValidSnaps[attribDepth] = tex2dEnabledValidMask;
+        } else {
+            attribTex2dEnabledValidSnaps[attribDepth] = 0;
+        }
         int capSet = 0;
-        for (int cap = 0; cap < CAP_COUNT; cap++) {
+        for (int cap = 1; cap < CAP_COUNT; cap++) {
             if ((mask & CAP_PUSH_MASKS[cap]) != 0 && capValid[cap]) {
                 attribCapSnaps[attribDepth][cap] = capEnabled[cap];
                 capSet |= 1 << cap;
             }
         }
         attribCapSnapSet[attribDepth] = capSet;
-        // COLOR_BUFFER_BIT 标量：blendEquation 与 alphaFunc/ref 各有独立有效位
+        if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0 && drawBufferValid) {
+            attribDrawBufferSnaps[attribDepth] = drawBuffer;
+            attribDrawBufferSnapValid[attribDepth] = true;
+        } else {
+            attribDrawBufferSnapValid[attribDepth] = false;
+        }
         if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0 && blendEquationValid) {
             attribBlendEqSnaps[attribDepth] = blendEquation;
             attribBlendEqSnapValid[attribDepth] = true;
@@ -1014,8 +1089,21 @@ public final class SimulatedGlState {
                 matrixModeValid = false;
             }
         }
-        // enable 位按覆盖组逐能力恢复；push 时未快照的能力失效化
-        for (int cap = 0; cap < CAP_COUNT; cap++) {
+        if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
+            if (attribActiveTexSnapValid[attribDepth]) {
+                activeTexture = attribActiveTexSnaps[attribDepth];
+                activeTextureValid = true;
+            } else {
+                activeTextureValid = false;
+            }
+            System.arraycopy(attribTex2dBindingSnaps[attribDepth], 0, texture2dBinding, 0, MAX_TEXTURE_UNITS);
+            texture2dBindingValidMask = attribTex2dBindingValidMaskSnaps[attribDepth];
+        }
+        if ((mask & CAP_PUSH_MASKS[0]) != 0) {
+            tex2dEnabledMask = attribTex2dEnabledSnaps[attribDepth];
+            tex2dEnabledValidMask = attribTex2dEnabledValidSnaps[attribDepth];
+        }
+        for (int cap = 1; cap < CAP_COUNT; cap++) {
             if ((mask & CAP_PUSH_MASKS[cap]) != 0) {
                 if ((attribCapSnapSet[attribDepth] & (1 << cap)) != 0) {
                     capEnabled[cap] = attribCapSnaps[attribDepth][cap];
@@ -1026,6 +1114,12 @@ public final class SimulatedGlState {
             }
         }
         if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
+            if (attribDrawBufferSnapValid[attribDepth]) {
+                drawBuffer = attribDrawBufferSnaps[attribDepth];
+                drawBufferValid = true;
+            } else {
+                drawBufferValid = false;
+            }
             if (attribBlendEqSnapValid[attribDepth]) {
                 blendEquation = attribBlendEqSnaps[attribDepth];
                 blendEquationValid = true;
@@ -1100,6 +1194,8 @@ public final class SimulatedGlState {
         attribDepth = 0;
         java.util.Arrays.fill(capEnabled, false);
         java.util.Arrays.fill(capValid, true);
+        tex2dEnabledMask = 0;
+        tex2dEnabledValidMask = -1;
         blendEquation = GL14.GL_FUNC_ADD;
         blendEquationValid = true;
         alphaFunc = GL11.GL_ALWAYS;
@@ -1161,8 +1257,17 @@ public final class SimulatedGlState {
         }
     }
 
-    /** 单值 glGetBoolean 仿真（跟踪的五个 enable 能力）；未跟踪或失效返回 null。 */
     public Boolean getBoolean(final int pname) {
+        if (pname == GL11.GL_TEXTURE_2D) {
+            if (!activeTextureValid) {
+                return null;
+            }
+            final int unit = activeTexture - GL13.GL_TEXTURE0;
+            if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (tex2dEnabledValidMask & (1 << unit)) == 0) {
+                return null;
+            }
+            return (tex2dEnabledMask & (1 << unit)) != 0;
+        }
         final int slot = capSlot(pname);
         if (slot < 0 || !capValid[slot]) {
             return null;
@@ -1180,13 +1285,11 @@ public final class SimulatedGlState {
     }
 
 
-    /**
-     * glGetBoolean 回退读回后采入：簿记失效（push 时该能力未快照、pop 按位恢复
-     * 后标记失效等）时的恢复通道。阻塞通道排空命令流后才采样，读回值即该点的
-     * 真实 GL 状态；采入后后续命令流镜像继续保持逐指令一致，失效从「永久回退
-     * 阻塞」降为一次性成本。未跟踪能力忽略。
-     */
     public void adoptBoolean(final int pname, final boolean value) {
+        if (pname == GL11.GL_TEXTURE_2D) {
+            setActiveTex2dEnabled(value);
+            return;
+        }
         final int slot = capSlot(pname);
         if (slot >= 0) {
             capEnabled[slot] = value;
@@ -1194,12 +1297,15 @@ public final class SimulatedGlState {
         }
     }
 
-    /** glGetInteger 回退读回后采入，语义同 {@link #adoptBoolean(int, boolean)}。 */
     public void adoptInteger(final int pname, final int value) {
         switch (pname) {
             case GL13.GL_ACTIVE_TEXTURE:
                 activeTexture = value;
                 activeTextureValid = true;
+                break;
+            case GL11.GL_DRAW_BUFFER:
+                drawBuffer = value;
+                drawBufferValid = true;
                 break;
             case GL11.GL_TEXTURE_BINDING_2D:
                 if (activeTextureValid) {
@@ -1265,7 +1371,9 @@ public final class SimulatedGlState {
         adoptMatrixTop(MODE_MODELVIEW, snapshot.modelviewTop);
         adoptMatrixTop(MODE_PROJECTION, snapshot.projectionTop);
         adoptMatrixTop(MODE_TEXTURE, snapshot.textureMatrixTop);
-        for (int slot = 0; slot < CAP_COUNT; slot++) {
+        tex2dEnabledMask = snapshot.tex2dEnabledMask;
+        tex2dEnabledValidMask = -1;
+        for (int slot = 1; slot < CAP_COUNT; slot++) {
             capEnabled[slot] = snapshot.capEnabled[slot];
             capValid[slot] = true;
         }

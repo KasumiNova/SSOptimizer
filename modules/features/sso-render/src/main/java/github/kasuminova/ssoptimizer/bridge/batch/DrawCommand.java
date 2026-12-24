@@ -102,7 +102,10 @@ public final class DrawCommand implements GlCommand {
                 }
                 return;
             }
-            group.apply();
+            // 绑定非零 VAO 时跳过固定管线客户端指针重放，防止把 VAO 0 的遗留指针写入现代 VAO。
+            if (BridgeSupport.executionState().boundVao() == 0) {
+                group.apply();
+            }
             switch (variant) {
                 case DRAW_ARRAYS -> org.lwjgl.opengl.GL11.glDrawArrays(a, b, c);
                 case DRAW_ELEMENTS_SNAPSHOT -> {

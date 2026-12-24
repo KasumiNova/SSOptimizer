@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.bridge.state;
 
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -168,6 +169,77 @@ final class SimulatedGlStateBufferTest {
         state.adoptBoolean(GL11.GL_BLEND, true);
         assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_BLEND));
         assertNull(state.getBoolean(GL11.GL_SCISSOR_TEST));
+    }
+
+    @Test
+    void pushPopAttribRestoresTextureUnitAndDrawBufferState() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 101);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 202);
+        state.onDisable(GL11.GL_TEXTURE_2D);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onDrawBuffer(GL11.GL_BACK);
+
+        state.onPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 303);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        state.onDrawBuffer(GL11.GL_FRONT);
+        state.onPopAttrib();
+
+        assertEquals(GL13.GL_TEXTURE0, state.getInteger(GL13.GL_ACTIVE_TEXTURE));
+        assertEquals(101, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_2D));
+        assertEquals(GL11.GL_BACK, state.getInteger(GL11.GL_DRAW_BUFFER));
+
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(202, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_2D));
+
+        // glDeleteTextures(0) 按 GL 规范为空操作，不得破坏压栈快照中的未绑定单元
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onDeleteTexture(0);
+        state.onPopAttrib();
+        assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 栈中快照持有的纹理被删除后，pop 必须令该槽位失效而非返回已删除句柄
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onDeleteTexture(101);
+        state.onPopAttrib();
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        state.onCallList();
+        assertNull(state.getInteger(GL11.GL_DRAW_BUFFER));
+        state.adoptInteger(GL11.GL_DRAW_BUFFER, GL11.GL_FRONT_LEFT);
+        assertEquals(GL11.GL_FRONT_LEFT, state.getInteger(GL11.GL_DRAW_BUFFER));
+    }
+
+    @Test
+    void texture2dEnableIsTrackedIndependentlyPerTextureUnit() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_2D));
+
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_2D));
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_2D));
+
+        state.onPushAttrib(GL11.GL_ENABLE_BIT);
+        state.onDisable(GL11.GL_TEXTURE_2D);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onDisable(GL11.GL_TEXTURE_2D);
+        state.onPopAttrib();
+
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_2D));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_2D));
     }
 
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,

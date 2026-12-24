@@ -67,6 +67,10 @@ public final class StateDedup {
     private final int[] boundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private boolean unknownUnitTex2dKnown;
     private int unknownUnitTex2d;
+    private int tex2dCapKnownMask;
+    private int tex2dCapEnabledMask;
+    private boolean unknownUnitTex2dCapKnown;
+    private boolean unknownUnitTex2dCapEnabled;
 
     private boolean colorMaskKnown;
     private int colorMaskBits;
@@ -101,12 +105,32 @@ public final class StateDedup {
         if (shadowEnabled) {
             switch (type) {
                 case TYPE_ENABLE -> {
+                    if (a == GL11.GL_TEXTURE_2D) {
+                        if (activeTexUnit >= 0) {
+                            int bit = 1 << activeTexUnit;
+                            return (tex2dCapKnownMask & bit) != 0 && (tex2dCapEnabledMask & bit) != 0;
+                        }
+                        if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+                            return unknownUnitTex2dCapKnown && unknownUnitTex2dCapEnabled;
+                        }
+                        break;
+                    }
                     int bit = capBit(a);
                     if (bit != 0) {
                         return (capKnownMask & bit) != 0 && (capEnabledMask & bit) != 0;
                     }
                 }
                 case TYPE_DISABLE -> {
+                    if (a == GL11.GL_TEXTURE_2D) {
+                        if (activeTexUnit >= 0) {
+                            int bit = 1 << activeTexUnit;
+                            return (tex2dCapKnownMask & bit) != 0 && (tex2dCapEnabledMask & bit) == 0;
+                        }
+                        if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+                            return unknownUnitTex2dCapKnown && !unknownUnitTex2dCapEnabled;
+                        }
+                        break;
+                    }
                     int bit = capBit(a);
                     if (bit != 0) {
                         return (capKnownMask & bit) != 0 && (capEnabledMask & bit) == 0;
@@ -194,17 +218,25 @@ public final class StateDedup {
 
         switch (type) {
             case TYPE_ENABLE -> {
-                int bit = capBit(a);
-                if (bit != 0) {
-                    capKnownMask |= bit;
-                    capEnabledMask |= bit;
+                if (a == GL11.GL_TEXTURE_2D) {
+                    recordTex2dCap(true);
+                } else {
+                    int bit = capBit(a);
+                    if (bit != 0) {
+                        capKnownMask |= bit;
+                        capEnabledMask |= bit;
+                    }
                 }
             }
             case TYPE_DISABLE -> {
-                int bit = capBit(a);
-                if (bit != 0) {
-                    capKnownMask |= bit;
-                    capEnabledMask &= ~bit;
+                if (a == GL11.GL_TEXTURE_2D) {
+                    recordTex2dCap(false);
+                } else {
+                    int bit = capBit(a);
+                    if (bit != 0) {
+                        capKnownMask |= bit;
+                        capEnabledMask &= ~bit;
+                    }
                 }
             }
             case TYPE_BLEND_FUNC -> {
@@ -299,10 +331,14 @@ public final class StateDedup {
             if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
                 unknownUnitTex2dKnown = false;
                 tex2dKnownMask = 0;
+                unknownUnitTex2dCapKnown = false;
+                tex2dCapKnownMask = 0;
+                tex2dCapEnabledMask = 0;
             }
             activeTexUnit = unit;
         } else {
             unknownUnitTex2dKnown = false;
+            unknownUnitTex2dCapKnown = false;
             activeTexUnit = UNIT_OUT_OF_RANGE;
         }
         lastType = UNKNOWN;
@@ -347,9 +383,15 @@ public final class StateDedup {
     }
 
     public void invalidateCap(int cap) {
-        int bit = capBit(cap);
-        if (bit != 0) {
-            capKnownMask &= ~bit;
+        if (cap == GL11.GL_TEXTURE_2D) {
+            tex2dCapKnownMask = 0;
+            tex2dCapEnabledMask = 0;
+            unknownUnitTex2dCapKnown = false;
+        } else {
+            int bit = capBit(cap);
+            if (bit != 0) {
+                capKnownMask &= ~bit;
+            }
         }
         lastType = UNKNOWN;
     }
@@ -387,16 +429,20 @@ public final class StateDedup {
     public void recordStreamSpriteState(RenderFrame frame, boolean bindTexture, int textureId,
                                  int blendSrc, int blendDest) {
         ensureSyncedToFrame(frame);
-        final int texBit = 1 << 1; // GL_TEXTURE_2D
         final int blendBit = 1 << 0; // GL_BLEND
-        capKnownMask |= (texBit | blendBit);
-        capEnabledMask = (capEnabledMask | texBit) & ~blendBit;
+        capKnownMask |= blendBit;
+        capEnabledMask &= ~blendBit;
+        // 渲染线程多纹理合批可能触碰 TEXTURE1..7，仅保留或更新当前有效槽位，清除其余非 0 单元缓存。
+        tex2dCapKnownMask &= 1;
+        tex2dCapEnabledMask &= 1;
+        if (activeTexUnit == 0 || activeTexUnit == UNIT_UNKNOWN_STABLE) {
+            recordTex2dCap(true);
+        }
         blendKnown = true;
         blendSrcRgb = blendSrc;
         blendDstRgb = blendDest;
         blendSrcAlpha = blendSrc;
         blendDstAlpha = blendDest;
-        // 渲染线程多纹理合批可能临时使用非 0 纹理单元，录制侧清除 TEXTURE1..7 已知标记防止误去重。
         tex2dKnownMask &= 1;
         if (bindTexture) {
             if (activeTexUnit == 0) {
@@ -412,20 +458,28 @@ public final class StateDedup {
 
     public void recordStreamEnable(RenderFrame frame, int cap) {
         ensureSyncedToFrame(frame);
-        final int bit = capBit(cap);
-        if (bit != 0) {
-            capKnownMask |= bit;
-            capEnabledMask |= bit;
+        if (cap == GL11.GL_TEXTURE_2D) {
+            recordTex2dCap(true);
+        } else {
+            final int bit = capBit(cap);
+            if (bit != 0) {
+                capKnownMask |= bit;
+                capEnabledMask |= bit;
+            }
         }
         lastType = UNKNOWN;
     }
 
     public void recordStreamDisable(RenderFrame frame, int cap) {
         ensureSyncedToFrame(frame);
-        final int bit = capBit(cap);
-        if (bit != 0) {
-            capKnownMask |= bit;
-            capEnabledMask &= ~bit;
+        if (cap == GL11.GL_TEXTURE_2D) {
+            recordTex2dCap(false);
+        } else {
+            final int bit = capBit(cap);
+            if (bit != 0) {
+                capKnownMask |= bit;
+                capEnabledMask &= ~bit;
+            }
         }
         lastType = UNKNOWN;
     }
@@ -493,9 +547,7 @@ public final class StateDedup {
         capKnownMask |= blendBit;
         capEnabledMask &= ~blendBit;
         if (atlas) {
-            final int texBit = 1 << 1;
-            capKnownMask |= texBit;
-            capEnabledMask |= texBit;
+            recordTex2dCap(true);
             if (hasTexture) {
                 recordBoundTex2d(lastTextureId);
             }
@@ -546,6 +598,21 @@ public final class StateDedup {
         }
     }
 
+    private void recordTex2dCap(boolean enabled) {
+        if (activeTexUnit >= 0) {
+            int bit = 1 << activeTexUnit;
+            tex2dCapKnownMask |= bit;
+            if (enabled) {
+                tex2dCapEnabledMask |= bit;
+            } else {
+                tex2dCapEnabledMask &= ~bit;
+            }
+        } else if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
+            unknownUnitTex2dCapKnown = true;
+            unknownUnitTex2dCapEnabled = enabled;
+        }
+    }
+
     public void invalidate() {
         lastType = UNKNOWN;
         trackedFrame = null;
@@ -556,6 +623,9 @@ public final class StateDedup {
         activeTexUnit = UNIT_UNKNOWN_STABLE;
         tex2dKnownMask = 0;
         unknownUnitTex2dKnown = false;
+        tex2dCapKnownMask = 0;
+        tex2dCapEnabledMask = 0;
+        unknownUnitTex2dCapKnown = false;
         colorMaskKnown = false;
         stencilFuncKnown = false;
         stencilOpKnown = false;
@@ -567,7 +637,6 @@ public final class StateDedup {
     private static int capBit(int cap) {
         return switch (cap) {
             case GL11.GL_BLEND -> 1 << 0;
-            case GL11.GL_TEXTURE_2D -> 1 << 1;
             case GL11.GL_DEPTH_TEST -> 1 << 2;
             case GL11.GL_ALPHA_TEST -> 1 << 3;
             case GL11.GL_SCISSOR_TEST -> 1 << 4;

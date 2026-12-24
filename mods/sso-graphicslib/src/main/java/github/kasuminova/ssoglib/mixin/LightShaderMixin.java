@@ -17,6 +17,7 @@ import com.fs.starfarer.api.loading.WeaponSlotAPI;
 import github.kasuminova.ssoglib.pipeline.EmptySlotCache;
 import github.kasuminova.ssoglib.pipeline.LightBatchPacker;
 import github.kasuminova.ssoglib.pipeline.ShipSortBuffer;
+import github.kasuminova.ssoglib.render.BloomQuadPipeline;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import github.kasuminova.ssoglib.render.LightUboProgram;
 import github.kasuminova.ssoglib.render.MrtFramebuffer;
@@ -35,6 +36,7 @@ import org.dark.shaders.util.TextureData.TextureDataType;
 import org.dark.shaders.util.TextureEntry;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -144,6 +146,9 @@ public abstract class LightShaderMixin {
     private LightUboProgram ssoGlib$lightUbo;
 
     @Unique
+    private BloomQuadPipeline ssoGlib$bloomPipeline;
+
+    @Unique
     private LightBatchPacker ssoGlib$lightPacker;
 
     @Unique
@@ -192,10 +197,13 @@ public abstract class LightShaderMixin {
         if (normalEnabled && normalTex != 0 && GLContext.getCapabilities().OpenGL30 && GlibRuntimeBridge.isBridgeReady()) {
             int internalW = ShaderLib.getInternalWidth();
             int internalH = ShaderLib.getInternalHeight();
-            // 升级 normalTex 为标准 FBO 必选格式 GL_RGBA8，保证全显卡 MRT 完整性。
+            // 升级 normalTex 为标准 FBO 必选格式 GL_RGBA8 并锁定单级 mip，防止旧 RGB8 mipmap 造成纹理不完整。
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, normalTex);
             GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, internalW, internalH,
                     0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
 
             ssoGlib$mrtFbo = new MrtFramebuffer();
@@ -228,9 +236,31 @@ public abstract class LightShaderMixin {
             }
         }
 
+        boolean bloomModernOk = false;
+        if (uboOk && bloomEnabled && GLContext.getCapabilities().OpenGL30) {
+            int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
+            int bloomDiv = 1 << (bloomMips - 1);
+            float bloomW = Math.max(1, ShaderLib.getInternalWidth() / bloomDiv);
+            float bloomH = Math.max(1, ShaderLib.getInternalHeight() / bloomDiv);
+            ssoGlib$bloomPipeline = new BloomQuadPipeline();
+            if (ssoGlib$bloomPipeline.initialize(
+                    GraphicsLibSettings.bloomQuality(),
+                    bloomW, bloomH,
+                    ShaderLib.getVisibleU(), ShaderLib.getVisibleV(),
+                    GraphicsLibSettings.bloomScale(),
+                    GraphicsLibSettings.bloomIntensity(),
+                    16.0f)) {
+                bloomModernOk = true;
+            } else {
+                ssoGlib$bloomPipeline.destroy();
+                ssoGlib$bloomPipeline = null;
+            }
+        }
+
         Global.getLogger(LightShader.class).log(Level.INFO,
                 "[SSO-GraphicsLib] LightShader 加速通道已初始化: MRT单Pass=" + mrtOk
-                        + ", UBO光照=" + uboOk + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled);
+                        + ", UBO光照=" + uboOk + ", 现代Bloom=" + bloomModernOk
+                        + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled);
     }
 
     @Inject(method = "initCombat", at = @At("RETURN"))
@@ -256,6 +286,10 @@ public abstract class LightShaderMixin {
         if (ssoGlib$lightUbo != null) {
             ssoGlib$lightUbo.destroy();
             ssoGlib$lightUbo = null;
+        }
+        if (ssoGlib$bloomPipeline != null) {
+            ssoGlib$bloomPipeline.destroy();
+            ssoGlib$bloomPipeline = null;
         }
     }
 
@@ -368,6 +402,7 @@ public abstract class LightShaderMixin {
         GL11.glLoadIdentity();
 
         GL11.glColorMask(true, true, true, true);
+        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
 
         MrtQuadBatch batch = ssoGlib$mrtBatch;
@@ -913,10 +948,90 @@ public abstract class LightShaderMixin {
         int physW = (int) (displayW * scaleFactor);
         int physH = (int) (displayH * scaleFactor);
 
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        // 先将当前 FBO 0 屏幕拷贝至 screenTex
+        int fboApiMode = ssoGlib$fboApiMode();
         ShaderLib.copyScreen(screenTex, GL13.GL_TEXTURE0);
 
+        if (bloomEnabled && ssoGlib$bloomPipeline != null && ssoGlib$bloomPipeline.isReady()) {
+            int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
+            float bloomScale = 1.0f / (float) (1 << (bloomMips - 1));
+            int bloomViewportW = Math.max(1, Math.round(physW * bloomScale));
+            int bloomViewportH = Math.max(1, Math.round(physH * bloomScale));
+
+            GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_COLOR_BUFFER_BIT
+                    | GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+
+            BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBufferId);
+            GL11.glViewport(0, 0, physW, physH);
+            GL11.glColorMask(true, true, true, false);
+            GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            ssoGlib$lightUbo.renderFullscreen(
+                    packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV, 1.0f / 16.0f);
+
+            ssoGlib$bloomPipeline.renderBloom(
+                    hdrBuffer2Id, hdrBuffer3Id,
+                    hdrTex, hdrTex2, hdrTex3,
+                    physW, physH, bloomViewportW, bloomViewportH,
+                    visibleU, visibleV, fboApiMode);
+
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glPopAttrib();
+            return;
+        }
+
+        if (bloomEnabled) {
+            boolean legacyOk = ssoGlib$renderLegacyBloomFallback(
+                    packer, screenTex, fgTex, auxTex, visibleU, visibleV,
+                    displayW, displayH, physW, physH, fboApiMode);
+            if (legacyOk) {
+                return;
+            }
+        }
+
+        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+        BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
+        GL11.glViewport(0, 0, physW, physH);
+        GL11.glColorMask(true, true, true, true);
+        GL11.glDisable(GL11.GL_BLEND);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        if (GraphicsLibSettings.extraScreenClear()) {
+            GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        }
+        ssoGlib$lightUbo.renderFullscreen(packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV, 1.0f);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glPopAttrib();
+    }
+
+    @Unique
+    private boolean ssoGlib$renderLegacyBloomFallback(LightBatchPacker packer,
+                                                      int screenTex, int fgTex, int auxTex,
+                                                      float visibleU, float visibleV,
+                                                      int displayW, int displayH, int physW, int physH,
+                                                      int fboApiMode) {
+        int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
+        float bloomScale = 1.0f / (float) (1 << (bloomMips - 1));
+
+        // Pass 1 与后续固定管线 Bloom 分开保存属性，避免现代 VAO/UBO 与旧版 #version 110 混在同一组 glPushAttrib 内。
+        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+        BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBufferId);
+        GL11.glViewport(0, 0, physW, physH);
+        GL11.glColorMask(true, true, true, false);
+        GL11.glDisable(GL11.GL_BLEND);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        ssoGlib$lightUbo.renderFullscreen(
+                packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV, 1.0f / 16.0f);
+        BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glPopAttrib();
+
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glViewport(0, 0, physW, physH);
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
@@ -930,82 +1045,71 @@ public abstract class LightShaderMixin {
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_BLEND);
 
-        if (bloomEnabled) {
-            float bloomScale = 1.0f / (float) (1 << (GraphicsLibSettings.bloomMips() - 1));
+        boolean ok = true;
+        BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBuffer2Id);
+        GL20.glUseProgram(programBloom1);
+        GL11.glColorMask(true, true, true, false);
+        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex);
+        if (!validatedBloom1) {
+            validatedBloom1 = !ShaderLib.VALIDATE_EVERY_FRAME;
+            GL20.glValidateProgram(programBloom1);
+            if (GL20.glGetProgrami(programBloom1, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
+                Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom1));
+                bloomEnabled = false;
+                ok = false;
+            }
+        }
+        if (ok) {
+            ShaderLib.drawScreenQuad(bloomScale);
 
-            // Pass 1: UBO 光照写入 hdrBufferId
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, hdrBufferId);
+            BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBuffer3Id);
+            GL20.glUseProgram(programBloom2);
             GL11.glColorMask(true, true, true, false);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            ssoGlib$lightUbo.renderFullscreen(packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV);
-
-            // Pass 2: Bloom 1 水平降采样模糊 -> hdrBuffer2Id
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, hdrBuffer2Id);
-            GL20.glUseProgram(programBloom1);
-            GL11.glColorMask(true, true, true, false);
+            GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex);
-            if (!validatedBloom1) {
-                validatedBloom1 = !ShaderLib.VALIDATE_EVERY_FRAME;
-                GL20.glValidateProgram(programBloom1);
-                if (GL20.glGetProgrami(programBloom1, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
-                    Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom1));
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex2);
+            if (!validatedBloom2) {
+                validatedBloom2 = !ShaderLib.VALIDATE_EVERY_FRAME;
+                GL20.glValidateProgram(programBloom2);
+                if (GL20.glGetProgrami(programBloom2, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
+                    Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom2));
                     bloomEnabled = false;
+                    ok = false;
                 }
             }
-            if (bloomEnabled) {
-                ShaderLib.drawScreenQuad(bloomScale);
+        }
+        if (ok) {
+            ShaderLib.drawScreenQuad(bloomScale);
 
-                // Pass 3: Bloom 2 垂直模糊 -> hdrBuffer3Id
-                GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, hdrBuffer3Id);
-                GL20.glUseProgram(programBloom2);
-                GL11.glColorMask(true, true, true, false);
-                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-                GL13.glActiveTexture(GL13.GL_TEXTURE0);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex2);
-                if (!validatedBloom2) {
-                    validatedBloom2 = !ShaderLib.VALIDATE_EVERY_FRAME;
-                    GL20.glValidateProgram(programBloom2);
-                    if (GL20.glGetProgrami(programBloom2, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
-                        Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom2));
-                        bloomEnabled = false;
-                    }
+            BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
+            GL20.glUseProgram(programBloom3);
+            GL11.glColorMask(true, true, true, true);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex);
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex3);
+            if (!validatedBloom3) {
+                validatedBloom3 = !ShaderLib.VALIDATE_EVERY_FRAME;
+                GL20.glValidateProgram(programBloom3);
+                if (GL20.glGetProgrami(programBloom3, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
+                    Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom3));
+                    bloomEnabled = false;
+                    ok = false;
                 }
             }
-            if (bloomEnabled) {
-                ShaderLib.drawScreenQuad(bloomScale);
-
-                // Pass 4: Bloom 3 合成输出至 FBO 0
-                GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-                GL20.glUseProgram(programBloom3);
-                GL11.glColorMask(true, true, true, true);
-                GL13.glActiveTexture(GL13.GL_TEXTURE0);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex);
-                GL13.glActiveTexture(GL13.GL_TEXTURE1);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex3);
-                if (!validatedBloom3) {
-                    validatedBloom3 = !ShaderLib.VALIDATE_EVERY_FRAME;
-                    GL20.glValidateProgram(programBloom3);
-                    if (GL20.glGetProgrami(programBloom3, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
-                        Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom3));
-                        bloomEnabled = false;
-                    }
-                }
-                if (bloomEnabled) {
-                    ShaderLib.drawScreenQuad(1.0f);
-                }
-            } else {
-                GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+            if (ok) {
+                ShaderLib.drawScreenQuad(1.0f);
             }
-        } else {
-            if (GraphicsLibSettings.extraScreenClear()) {
-                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            }
-            ssoGlib$lightUbo.renderFullscreen(packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV);
         }
 
+        BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
         GL20.glUseProgram(0);
+        GL11.glColorMask(true, true, true, true);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glPopMatrix();
         GL11.glMatrixMode(GL11.GL_TEXTURE);
@@ -1013,6 +1117,18 @@ public abstract class LightShaderMixin {
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPopMatrix();
         GL11.glPopAttrib();
+        return ok;
+    }
+
+    @Unique
+    private static int ssoGlib$fboApiMode() {
+        if (ShaderLib.useBufferCore()) {
+            return BloomQuadPipeline.FBO_API_CORE;
+        }
+        if (ShaderLib.useBufferARB()) {
+            return BloomQuadPipeline.FBO_API_ARB;
+        }
+        return BloomQuadPipeline.FBO_API_EXT;
     }
 
     @Unique

@@ -98,7 +98,8 @@ public abstract class DistortionShaderMixin {
                     || !ShaderLib.isOnScreen(location, Math.max(sprite.getHeight(), sprite.getWidth()))) {
                 continue;
             }
-            float scale = ShaderLib.unitsToUV(Math.max(distortion.getIntensity(), 0f));
+            // 归一化统计保留原始强度（含负值），仅在下方绘制阶段按原版逻辑截断为非负值。
+            float scale = ShaderLib.unitsToUV(distortion.getIntensity());
             if (scale > maxScale) {
                 maxScale = scale;
             }
@@ -150,7 +151,9 @@ public abstract class DistortionShaderMixin {
         GL11.glPushMatrix();
         GL11.glLoadIdentity();
 
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glColorMask(true, true, true, true);
+        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
 
         float lastFacing = Float.NaN;
@@ -264,6 +267,7 @@ public abstract class DistortionShaderMixin {
         } else {
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, 0);
         }
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glPopAttrib();
     }
 }

@@ -28,6 +28,7 @@ final class GlStateSnapshot {
     final int[] viewport = new int[4];
     int matrixMode;
     final int[] texture2dBinding = new int[SimulatedGlState.MAX_TEXTURE_UNITS];
+    int tex2dEnabledMask;
     final float[] modelviewTop = new float[16];
     final float[] projectionTop = new float[16];
     final float[] textureMatrixTop = new float[16];
@@ -55,6 +56,9 @@ final class GlStateSnapshot {
             org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + unit);
             s.texture2dBinding[unit] =
                     org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+            if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_2D)) {
+                s.tex2dEnabledMask |= (1 << unit);
+            }
         }
         org.lwjgl.opengl.GL13.glActiveTexture(s.activeTexture);
         // GL 无法查询矩阵栈深，采入侧将深度视为 1。
@@ -66,7 +70,11 @@ final class GlStateSnapshot {
         readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
                 s.textureMatrixTop, matrixBuf);
         org.lwjgl.opengl.GL11.glMatrixMode(s.matrixMode);
-        for (int slot = 0; slot < SimulatedGlState.TRACKED_CAPS.length; slot++) {
+        final int activeUnit = s.activeTexture - org.lwjgl.opengl.GL13.GL_TEXTURE0;
+        if (activeUnit >= 0 && activeUnit < SimulatedGlState.MAX_TEXTURE_UNITS) {
+            s.capEnabled[0] = (s.tex2dEnabledMask & (1 << activeUnit)) != 0;
+        }
+        for (int slot = 1; slot < SimulatedGlState.TRACKED_CAPS.length; slot++) {
             s.capEnabled[slot] = org.lwjgl.opengl.GL11.glIsEnabled(SimulatedGlState.TRACKED_CAPS[slot]);
         }
         s.blendEquation = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_EQUATION);

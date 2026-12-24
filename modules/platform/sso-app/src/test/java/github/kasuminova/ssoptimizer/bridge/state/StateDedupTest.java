@@ -302,6 +302,38 @@ class StateDedupTest {
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_FOG, 0, 0, 0, true));
     }
 
+    @Test
+    void shadowStateTracksTexture2dEnablePerTextureUnit() {
+        StateDedup dedup = new StateDedup();
+        RenderFrame frame = new RenderFrame();
+
+        int seq0 = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seq0, GL13.GL_TEXTURE0);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0);
+        submitMainNonState(dedup, frame);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+
+        // 切到 TEXTURE1 后不得沿用 TEXTURE0 的 GL_TEXTURE_2D 状态
+        dedup.onActiveTexture(GL13.GL_TEXTURE1);
+        submitMainNonState(dedup, frame);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+        submitAndRecord(dedup, frame, StateDedup.TYPE_DISABLE, GL11.GL_TEXTURE_2D, 0, 0, 0);
+        submitMainNonState(dedup, frame);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+
+        // 切回 TEXTURE0，原启用状态仍有效
+        dedup.onActiveTexture(GL13.GL_TEXTURE0);
+        submitMainNonState(dedup, frame);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+
+        // 流式 sprite 绘制后清除非 0 单元的 GL_TEXTURE_2D 缓存
+        dedup.recordStreamSpriteState(frame, true, 77, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+        dedup.onActiveTexture(GL13.GL_TEXTURE1);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+    }
+
     private static void submitAndRecord(StateDedup dedup, RenderFrame frame, int type, int a, int b, int c, int d) {
         int before = frame.commitSeq();
         frame.add(() -> {

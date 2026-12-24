@@ -25,7 +25,9 @@ public final class LightUboProgram {
 
     private int uVisibleUv = -1;
     private int uRanges = -1;
+    private int uHdr = -1;
 
+    private float lastHdrScale = Float.NaN;
     private boolean useUbo;
     private boolean normalMode;
     private boolean ready;
@@ -82,7 +84,9 @@ public final class LightUboProgram {
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSpecHard"), specHard);
         }
         GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uTrans"), squareTrans);
-        GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uHdr"), hdrScale);
+        uHdr = GL20.glGetUniformLocation(programId, "uHdr");
+        GL20.glUniform1f(uHdr, hdrScale);
+        lastHdrScale = hdrScale;
         GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSpecMult"), specMult);
         uVisibleUv = GL20.glGetUniformLocation(programId, "uVisibleUv");
         uRanges = GL20.glGetUniformLocation(programId, "uRanges");
@@ -125,13 +129,18 @@ public final class LightUboProgram {
     public void renderFullscreen(LightBatchPacker packer,
                                  int screenTex, int foregroundTex,
                                  int normalTex, int surfaceTex,
-                                 float visibleU, float visibleV) {
+                                 float visibleU, float visibleV,
+                                 float hdrScale) {
         int totalLights = packer.totalCount();
         FloatBuffer data = packer.packForUpload();
 
         GL20.glUseProgram(programId);
         GL20.glUniform2f(uVisibleUv, visibleU, visibleV);
         GL20.glUniform4i(uRanges, packer.dirEnd(), packer.pointEnd(), packer.lineEnd(), packer.coneEnd());
+        if (hdrScale != lastHdrScale) {
+            GL20.glUniform1f(uHdr, hdrScale);
+            lastHdrScale = hdrScale;
+        }
 
         if (useUbo) {
             GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uboId);
@@ -163,10 +172,14 @@ public final class LightUboProgram {
         GL30.glBindVertexArray(emptyVaoId);
         GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         GL30.glBindVertexArray(0);
+        GL20.glUseProgram(0);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
     }
 
     public void destroy() {
         ready = false;
+        uHdr = -1;
+        lastHdrScale = Float.NaN;
         if (programId != 0) {
             GL20.glDeleteProgram(programId);
             programId = 0;
