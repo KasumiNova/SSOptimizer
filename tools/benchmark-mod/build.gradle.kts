@@ -1,8 +1,6 @@
-import org.gradle.api.GradleException
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.bundling.Zip
 import sso.GameWorkspaceExtension
-import java.io.File
 
 plugins {
     java
@@ -14,35 +12,14 @@ version = modVersion
 
 val gameWorkspace = rootProject.extensions.getByType(GameWorkspaceExtension::class.java)
 
-fun resolveVanillaCoreDir(): File {
-    val candidates = listOfNotNull(
-        gameWorkspace.obfCoreDir.orNull,
-        gameWorkspace.gameDir.orNull?.let { dir ->
-            val core = File(dir, "starsector-core")
-            if (core.isDirectory) core else dir
-        }
-    )
-    return candidates.firstOrNull { File(it, "starfarer.api.jar").isFile }
-        ?: throw GradleException(
-            "未找到原版 Starsector 目录（缺少 starfarer.api.jar），请在 local.properties 中配置 starsector.gameDir 或 ssoptimizer.obfGameDir。"
-        )
-}
-
-val vanillaCoreDirProvider = providers.provider { resolveVanillaCoreDir() }
-val vanillaApiJar = files(vanillaCoreDirProvider.map { File(it, "starfarer.api.jar") })
-val vanillaJsonJar = files(vanillaCoreDirProvider.map { File(it, "json.jar") })
-val vanillaLwjglJar = files(vanillaCoreDirProvider.map { File(it, "lwjgl.jar") })
-val vanillaLwjglUtilJar = files(vanillaCoreDirProvider.map { File(it, "lwjgl_util.jar") })
-val vanillaLog4jJar = files(vanillaCoreDirProvider.map { File(it, "log4j-1.2.9.jar") })
-
 dependencies {
-    compileOnly(vanillaApiJar)
-    compileOnly(vanillaJsonJar)
-    compileOnly(vanillaLwjglJar)
-    compileOnly(vanillaLwjglUtilJar)
-    compileOnly(vanillaLog4jJar)
+    compileOnly(gameWorkspace.vanillaCoreJar("starfarer.api.jar"))
+    compileOnly(gameWorkspace.vanillaCoreJar("json.jar"))
+    compileOnly(gameWorkspace.vanillaCoreJar("lwjgl.jar"))
+    compileOnly(gameWorkspace.vanillaCoreJar("lwjgl_util.jar"))
+    compileOnly(gameWorkspace.vanillaCoreJar("log4j-1.2.9.jar"))
 
-    testImplementation(vanillaJsonJar)
+    testImplementation(gameWorkspace.vanillaCoreJar("json.jar"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

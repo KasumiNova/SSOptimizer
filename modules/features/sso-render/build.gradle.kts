@@ -9,11 +9,8 @@ val gameWorkspace = rootProject.extensions.getByType<GameWorkspaceExtension>()
 
 val generateGlBridge by tasks.registering(GenerateGlBridgeTask::class) {
     group = "build"
-    description = "从游戏目录 lwjgl.jar 构建期生成 LWJGL OpenGL 桥接镜像类与类名索引"
-    lwjglJar.set(gameWorkspace.obfCoreDir.map { dir ->
-        val file = dir.resolve("lwjgl.jar")
-        layout.projectDirectory.file(file.absolutePath)
-    })
+    description = "从原版 lwjgl.jar 构建期生成 LWJGL OpenGL 桥接镜像类与类名索引"
+    lwjglJar.set(gameWorkspace.vanillaCoreJarFile("lwjgl.jar"))
     handwrittenClasses.set(setOf(
         "GL11", "GL12", "GL13", "GL14", "GL15", "GL20", "GL30", "GL31", "GL32", "GL33",
         "GL40",

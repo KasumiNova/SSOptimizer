@@ -9,6 +9,17 @@ dependencies {
     implementation(libs.asm.commons)
     implementation(libs.asm.tree)
     implementation(libs.asm.analysis)
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
+    implementation(libs.gson)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 gradlePlugin {

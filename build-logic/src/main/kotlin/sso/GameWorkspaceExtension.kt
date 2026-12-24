@@ -2,6 +2,7 @@ package sso
 
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
+import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import java.io.File
@@ -95,6 +96,14 @@ internal object GameWorkspaceLayout {
  * 根项目本地游戏工作区配置与产物访问入口。
  */
 abstract class GameWorkspaceExtension(private val rootProject: Project) {
+    /** 自动从官方公开安装包提取原版 JAR 到缓存的任务（显式指定本地 obfGameDir 时为 null）。 */
+    var fetchTask: TaskProvider<FetchVanillaGameJarsTask>? = null
+        internal set
+
+    /** 自动提取 GraphicsLib 编译依赖 JAR 的任务（显式指定 graphicsLibJar 时为 null）。 */
+    var fetchGraphicsLibTask: TaskProvider<FetchGraphicsLibJarTask>? = null
+        internal set
+
     /** 增量生成 4 个 named 核心 JAR 的任务。 */
     lateinit var prepareTask: TaskProvider<PrepareNamedGameJarsTask>
         internal set
@@ -103,15 +112,15 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     lateinit var prepareLwjglyTask: TaskProvider<PrepareLwjglyCompileJarTask>
         internal set
 
-    /** 解析得到的本地游戏安装根目录（来自 starsector.gameDir / SSOPTIMIZER_GAME_DIR / local.properties）。 */
+    /** 解析得到的本地游戏安装根目录（仅 runClient / saveBench 等运行期任务需要）。 */
     lateinit var gameDir: Provider<File>
         internal set
 
-    /** 解析得到的原版核心 JAR 所在目录（兼容 Windows starsector-core 与 Linux 根目录布局）。 */
+    /** 解析得到的原版核心 JAR 所在目录（默认指向自动提取的共享缓存目录）。 */
     lateinit var obfCoreDir: Provider<File>
         internal set
 
-    /** 原版 4 个核心 JAR 文件集合。 */
+    /** 原版 4 个核心 JAR 文件集合（自带 fetchTask 依赖）。 */
     lateinit var obfCoreJars: FileCollection
         internal set
 
@@ -143,6 +152,10 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     lateinit var lwjglRuntimeFiles: FileCollection
         internal set
 
+    /** GraphicsLib 编译期 JAR（默认自动提取缓存，可用 -Pssoptimizer.graphicsLibJar 覆盖）。 */
+    lateinit var graphicsLibJar: FileCollection
+        internal set
+
     /**
      * 按基名获取单个 named 核心 JAR（支持传入 "starfarer_obf" 或 "starfarer_obf.jar"）。
      */
@@ -152,5 +165,25 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
             "未知的核心游戏 JAR：$baseName（可选：${GameWorkspaceLayout.CORE_JAR_NAMES.joinToString(", ")}）"
         }
         return rootProject.files(prepareTask.map { task -> task.outputDir.file(fileName).get().asFile })
+    }
+
+    /**
+     * 获取原版游戏核心目录中的单个 JAR 文件提供者（自带 fetchTask 任务依赖）。
+     */
+    fun vanillaCoreJarFile(fileName: String): Provider<RegularFile> {
+        val task = fetchTask
+        if (task != null) {
+            return task.flatMap { it.outputDir.file(fileName) }
+        }
+        return obfCoreDir.map { dir ->
+            rootProject.layout.projectDirectory.file(File(dir, fileName).absolutePath)
+        }
+    }
+
+    /**
+     * 获取原版游戏核心目录中的单个 JAR 文件集合（自带 fetchTask 任务依赖）。
+     */
+    fun vanillaCoreJar(fileName: String): FileCollection {
+        return rootProject.files(vanillaCoreJarFile(fileName))
     }
 }

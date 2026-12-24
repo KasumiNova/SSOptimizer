@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "github.kasuminova.ssoptimizer"
-version = "0.4.1"
+version = "0.5.0"
 
 allprojects {
     repositories {
@@ -25,16 +25,24 @@ apply(from = "gradle/reobf.gradle.kts")
 tasks.register("doctor") {
     group = "help"
     description = "Print build environment diagnostics"
+    val projectName = rootProject.name
+    val projectGroup = project.group.toString()
+    val projectVersion = project.version.toString()
+    val hostOs = System.getProperty("os.name", "").lowercase()
+    val jdkRoot = file(System.getProperty("java.home")).let { home ->
+        if (home.resolve("include").exists()) home else home.parentFile ?: home
+    }
+    val winCrossDiagnostics = sso.WindowsCrossToolchain.resolve(project, hostOs.contains("win"), jdkRoot).diagnosticLines()
     @Suppress("UNCHECKED_CAST")
     val targets = project.extra["ssoTargets"] as List<Map<String, Any>>
     doLast {
         val mappingSource = ssoMapping.sourceDescription.get()
         val mappingExists = ssoMapping.mappingFile.get().isFile
-        val gameDir = ssoGameWorkspace.gameDir.orNull?.absolutePath ?: "<未配置>"
+        val gameDir = ssoGameWorkspace.gameDir.orNull?.absolutePath ?: "<未配置，仅 runClient/saveBench 需要>"
         val obfCoreDir = ssoGameWorkspace.obfCoreDir.orNull?.absolutePath ?: "<未配置>"
-        println("Project       : ${rootProject.name}")
-        println("Group         : ${project.group}")
-        println("Version       : ${project.version}")
+        println("Project       : $projectName")
+        println("Group         : $projectGroup")
+        println("Version       : $projectVersion")
         println("Game ABI      : ${ssoMapping.gameAbi.get()}")
         println("Mapping       : $mappingSource (exists=$mappingExists, subset=${ssoMapping.isSubset.get()})")
         println("Game Dir      : $gameDir")
@@ -47,34 +55,22 @@ tasks.register("doctor") {
             val tSubset = (target["isSubset"] as org.gradle.api.provider.Provider<Boolean>).get()
             @Suppress("UNCHECKED_CAST")
             val tSource = (target["mappingSource"] as org.gradle.api.provider.Provider<String>).get()
-            @Suppress("UNCHECKED_CAST")
-            val tCoreDir = (target["obfCoreDir"] as org.gradle.api.provider.Provider<java.io.File>).orNull?.absolutePath ?: "<未配置>"
-            println("  - ${target["version"]} [${target["abi"]}] : coreDir=$tCoreDir | mapping=$tSource (exists=${tMap.isFile}, subset=$tSubset)")
+            val tObfSource = target["obfSourceDesc"] as? String ?: "<未配置>"
+            println("  - ${target["version"]} [${target["abi"]}] : core=$tObfSource | mapping=$tSource (exists=${tMap.isFile}, subset=$tSubset)")
         }
         println("Java Runtime  : ${System.getProperty("java.runtime.version")}")
         println("Java Home     : ${System.getProperty("java.home")}")
         println("OS            : ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
-        val hostOs = System.getProperty("os.name", "").lowercase()
-        val jdkRoot = file(System.getProperty("java.home")).let { home ->
-            if (home.resolve("include").exists()) home else home.parentFile ?: home
-        }
-        val winCross = sso.WindowsCrossToolchain.resolve(project, hostOs.contains("win"), jdkRoot)
-        for (line in winCross.diagnosticLines()) {
+        for (line in winCrossDiagnostics) {
             println(line)
         }
     }
 }
 
-tasks.register("docsCheck") {
-    group = "verification"
-    description = "Validate development-environment baseline docs contract (JUnit)"
-    dependsOn(":modules:platform:sso-app:docsTest")
-}
-
 tasks.register("bootstrapDev") {
     group = "dev workflow"
     description = "Initialize and verify development environment"
-    dependsOn("doctor", "docsCheck")
+    dependsOn("doctor")
     doLast {
         println("✓ Development environment bootstrap complete")
     }
@@ -82,8 +78,8 @@ tasks.register("bootstrapDev") {
 
 tasks.register("qualityGateLocal") {
     group = "dev workflow"
-    description = "Run all quality gates (docs + tests + diagnostics)"
-    dependsOn("docsCheck", ":modules:platform:sso-app:test", "doctor")
+    description = "Run all quality gates (tests + diagnostics)"
+    dependsOn("test", "doctor")
     doLast {
         println("✓ All local quality gates passed")
     }

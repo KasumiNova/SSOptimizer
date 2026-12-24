@@ -5,94 +5,32 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SSOPTIMIZER_GAME_CACHE_DIR: ${{ github.workspace }}/.sso-cache
 
 jobs:
-  build-java:
-    name: Build Java (${{ matrix.platform }})
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        platform: [ linux, windows ]
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '25'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      # coremod 编译期依赖 NanoForge API（mavenLocal SNAPSHOT），CI 需现场发布
-      - name: Checkout NanoForge
-        uses: actions/checkout@v4
-        with:
-          repository: NanoForged/NanoForge
-          path: NanoForge
-
-      - name: Publish NanoForge to mavenLocal
-        working-directory: NanoForge
-        run: ./gradlew publishToMavenLocal --console=plain
-
-      # SDG 插件（io.github.nanoforged.sectordevgradle.*）以 SNAPSHOT 发布在 mavenLocal，CI 需现场发布
-      - name: Checkout SectorDevGradle
-        uses: actions/checkout@v4
-        with:
-          repository: NanoForged/SectorDevGradle
-          path: SectorDevGradle
-
-      - name: Publish SDG plugins to mavenLocal
-        working-directory: SectorDevGradle
-        run: ./gradlew publishToMavenLocal --console=plain
-
-      # named 游戏 jar 依赖已切换为 SourceSector 本地 maven 仓，CI 现场发布 windows 仓
-      - name: Checkout SourceSector
-        uses: actions/checkout@v4
-        with:
-          repository: NanoForged/SourceSector
-          path: SourceSector
-
-      - name: Publish named game jars (SourceSector)
-        working-directory: SourceSector
-        run: ./gradlew :mapping:publishNamedGameJars --console=plain
-
-      - name: Build app jar (${{ matrix.platform }})
-        run: |
-          ./gradlew :modules:internal:sso-app:jar \
-            -Pstarsector.gameDir= \
-            -Psourcesector.namedRepo=${{ github.workspace }}/SourceSector/build/named-game-repo/windows \
-            -x :modules:internal:sso-render:native-render:assemble \
-            -x :modules:internal:sso-loading:native-loading:assemble \
-            -x :modules:internal:sso-font:native-font:assemble \
-            -x :modules:internal:sso-ime:native-ime:assemble
-
-      - name: Run unit tests
-        run: |
-          ./gradlew test \
-            -Pstarsector.gameDir= \
-            -Psourcesector.namedRepo=${{ github.workspace }}/SourceSector/build/named-game-repo/windows
-
-      - name: Upload app jar
-        uses: actions/upload-artifact@v4
-        with:
-          name: SSOptimizer-app-${{ matrix.platform }}
-          path: modules/internal/sso-app/build/libs/SSOptimizer.jar
-
-  build-native-linux:
-    name: Build Native (Linux)
+  linux-test-and-obf:
+    name: Linux Test & Obf Build
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install native build dependencies
+      - name: Install Linux native dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
+            pkg-config \
             libfreetype-dev \
             libpng-dev \
             libx11-dev \
@@ -107,51 +45,44 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build native library
-        run: |
-          ./gradlew :modules:internal:sso-render:native-render:assembleRelease \
-            :modules:internal:sso-loading:native-loading:assembleRelease \
-            :modules:internal:sso-font:native-font:assembleRelease \
-            :modules:internal:sso-ime:native-ime:assembleRelease \
-            -Pstarsector.gameDir=
+      - name: Cache official game & GraphicsLib compile JARs
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SSOPTIMIZER_GAME_CACHE_DIR }}
+          key: sso-vanilla-cache-${{ runner.os }}-${{ hashFiles('build-logic/src/main/kotlin/sso/GameTarget.kt') }}
 
-      - name: Collect runtime dependencies
-        run: |
-          mkdir -p build/runtime-deps
-          # Collect versioned .so files for libpng and freetype using ldconfig
-          for lib in libpng16 libfreetype; do
-            path=$(ldconfig -p | grep -oP "/[^\s]+${lib}\.so\.\d[^\s]*" | head -1)
-            if [ -n "$path" ] && [ -f "$path" ]; then
-              cp -L "$path" build/runtime-deps/
-              echo "Collected: $(basename $path)"
-            fi
-          done
+      - name: Test build-logic parsers
+        run: ./gradlew -p build-logic test --no-daemon --console=plain
 
-      - name: Stage native artifacts
+      - name: Run unit tests and build Linux obf distribution
         run: |
-          mkdir -p build/stage
-          cp modules/internal/sso-render/native/build/lib/main/release/libssoptimizer_render.so build/stage/
-          cp modules/internal/sso-loading/native/build/lib/main/release/libssoptimizer_loading.so build/stage/
-          cp modules/internal/sso-font/native/build/lib/main/release/libssoptimizer_font.so build/stage/
-          cp modules/internal/sso-ime/native/build/lib/main/release/libssoptimizer_ime.so build/stage/
-          cp build/runtime-deps/*.so* build/stage/ 2>/dev/null || true
+          ./gradlew \
+            test \
+            stageStandaloneLinuxObf \
+            :mods:sso-graphicslib:stageSsoMod \
+            :mods:sso-fwlib:stageSsoMod \
+            --no-daemon --console=plain
 
-      - name: Upload native library
+      - name: Archive Linux obf standalone package
+        run: |
+          mkdir -p build/ci-artifacts
+          tar -czf build/ci-artifacts/SSOptimizer-Standalone-linux-x64-obf.tar.gz \
+            -C build/standalone/linux/obf .
+
+      - name: Upload Linux obf artifact
         uses: actions/upload-artifact@v4
         with:
-          name: libssoptimizer-linux
-          path: build/stage/
+          name: SSOptimizer-linux-x64-obf
+          path: |
+            build/ci-artifacts/SSOptimizer-Standalone-linux-x64-obf.tar.gz
+            build/distributions/sso-mods/*.jar
 
-  build-native-windows:
-    name: Build Native (Windows)
+  windows-obf-package:
+    name: Windows x64 Obf Package
     runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install vcpkg dependencies
-        run: |
-          vcpkg install libpng freetype --triplet x64-windows
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -162,41 +93,34 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build native library
+      - name: Cache official game & GraphicsLib compile JARs
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SSOPTIMIZER_GAME_CACHE_DIR }}
+          key: sso-vanilla-cache-${{ runner.os }}-${{ hashFiles('build-logic/src/main/kotlin/sso/GameTarget.kt') }}
+
+      - name: Cache vcpkg Windows x64 dependencies
+        id: cache-vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_INSTALLATION_ROOT }}\installed\x64-windows
+          key: sso-vcpkg-x64-windows-libpng-freetype-v1
+
+      - name: Install vcpkg dependencies
+        if: steps.cache-vcpkg.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          vcpkg install libpng freetype --triplet x64-windows
+
+      - name: Build Windows x64 obf zip package
         shell: cmd
         run: |
-          gradlew.bat :modules:internal:sso-render:native-render:assembleRelease :modules:internal:sso-loading:native-loading:assembleRelease :modules:internal:sso-font:native-font:assembleRelease :modules:internal:sso-ime:native-ime:assembleRelease ^
-            -Pstarsector.gameDir= ^
+          gradlew.bat packageStandaloneWindowsObf --no-daemon --console=plain ^
             -Pssoptimizer.native.windows.vcpkgRoot=%VCPKG_INSTALLATION_ROOT% ^
             -Pssoptimizer.native.windows.triplet=x64-windows
 
-      - name: Collect vcpkg runtime dependencies
-        shell: pwsh
-        run: |
-          $vcpkgBin = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin"
-          $deps = @("libpng16.dll", "freetype.dll", "zlib1.dll", "bz2.dll", "brotlidec.dll", "brotlicommon.dll")
-          $staging = "build/runtime-deps"
-          New-Item -ItemType Directory -Force -Path $staging | Out-Null
-          foreach ($dll in $deps) {
-            $src = Join-Path $vcpkgBin $dll
-            if (Test-Path $src) {
-              Copy-Item $src $staging
-              Write-Host "Collected: $dll"
-            }
-          }
-
-      - name: Stage native artifacts
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path build/stage | Out-Null
-          Copy-Item modules/internal/sso-render/native/build/lib/main/release/ssoptimizer_render.dll build/stage/
-          Copy-Item modules/internal/sso-loading/native/build/lib/main/release/ssoptimizer_loading.dll build/stage/
-          Copy-Item modules/internal/sso-font/native/build/lib/main/release/ssoptimizer_font.dll build/stage/
-          Copy-Item modules/internal/sso-ime/native/build/lib/main/release/ssoptimizer_ime.dll build/stage/
-          Copy-Item build/runtime-deps/*.dll build/stage/ -ErrorAction SilentlyContinue
-
-      - name: Upload native library
+      - name: Upload Windows x64 obf package
         uses: actions/upload-artifact@v4
         with:
-          name: ssoptimizer-windows
-          path: build/stage/
+          name: SSOptimizer-windows-x64-obf
+          path: build/distributions/SSOptimizer-Standalone-*-windows-x64-obf.zip

@@ -1,5 +1,6 @@
 package sso
 
+import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
@@ -11,12 +12,15 @@ import java.io.File
 import java.util.Locale
 
 /**
- * 解析本地原版 Starsector 游戏目录，注册离线 LWJGL3+LWJGLY 预合并任务与增量反混淆任务 prepareNamedGameJars。
+ * 统一管理构建期 Starsector 原版 JAR（默认自动从官方安装包按需提取并缓存，支持本地覆盖）、
+ * GraphicsLib 编译依赖、离线 LWJGL3+LWJGLY 预合并任务以及增量反混淆任务 prepareNamedGameJars。
  */
 class GameWorkspacePlugin : Plugin<Project> {
     private data class TargetWorkspace(
+        val fetchTask: TaskProvider<FetchVanillaGameJarsTask>?,
         val installDir: Provider<File>,
         val coreDir: Provider<File>,
+        val obfSourceDesc: String,
         val libraryFilesProvider: Provider<List<File>>,
         val prepareTask: TaskProvider<PrepareNamedGameJarsTask>,
         val obfCoreJars: FileCollection,
@@ -81,6 +85,15 @@ class GameWorkspacePlugin : Plugin<Project> {
         val lwjglNativeFiles = project.files(lwjglNativesConfig)
         val lwjglRuntimeFiles = project.files(lwjglyCompileJar, lwjglNativeFiles)
 
+        val cacheRoot = resolveGameCacheRoot(project)
+        val downloadMirror = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.downloadMirror"),
+            envVariables = listOf("SSOPTIMIZER_DOWNLOAD_MIRROR"),
+            localProperties = listOf("ssoptimizer.downloadMirror")
+        ) ?: "auto"
+        val (fetchGraphicsLibTask, graphicsLibJar) = configureGraphicsLibDependency(project, cacheRoot, downloadMirror)
+
         val primaryAbi = mappingExt.gameAbi.get()
         val selectedTargets = GameTargets.resolveSelected(project, primaryAbi)
         val primaryTarget = selectedTargets.firstOrNull { it.abi == primaryAbi }
@@ -91,7 +104,8 @@ class GameWorkspacePlugin : Plugin<Project> {
             project = project,
             target = primaryTarget,
             isPrimary = true,
-            primaryAbi = primaryAbi,
+            cacheRoot = cacheRoot,
+            downloadMirror = downloadMirror,
             mappingFileProvider = mappingExt.mappingFile,
             isSubsetProvider = mappingExt.isSubset,
             mappingSourceProvider = mappingExt.sourceDescription,
@@ -101,6 +115,8 @@ class GameWorkspacePlugin : Plugin<Project> {
             lwjglyCompileJar = lwjglyCompileJar
         )
 
+        ext.fetchTask = primary.fetchTask
+        ext.fetchGraphicsLibTask = fetchGraphicsLibTask
         ext.prepareTask = primary.prepareTask
         ext.prepareLwjglyTask = prepareLwjglyTask
         ext.gameDir = primary.installDir
@@ -113,6 +129,7 @@ class GameWorkspacePlugin : Plugin<Project> {
         ext.lwjglNativeFiles = lwjglNativeFiles
         ext.lwjglLibraryFiles = lwjglyCompileJar
         ext.lwjglRuntimeFiles = lwjglRuntimeFiles
+        ext.graphicsLibJar = graphicsLibJar
 
         // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
         project.extensions.extraProperties["ssoGameWorkspace.prepareTask"] = primary.prepareTask
@@ -138,7 +155,8 @@ class GameWorkspacePlugin : Plugin<Project> {
                     project = project,
                     target = target,
                     isPrimary = false,
-                    primaryAbi = primaryAbi,
+                    cacheRoot = cacheRoot,
+                    downloadMirror = downloadMirror,
                     mappingFileProvider = resolvedMapping.map { it.file },
                     isSubsetProvider = resolvedMapping.map { it.isSubset },
                     mappingSourceProvider = resolvedMapping.map { it.sourceDescription },
@@ -154,11 +172,63 @@ class GameWorkspacePlugin : Plugin<Project> {
             java.util.function.Function<File, String> { file -> GameTargets.detectCoreJarVersion(file) }
     }
 
+    private fun resolveGameCacheRoot(project: Project): File {
+        val raw = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.gameCacheDir"),
+            envVariables = listOf("SSOPTIMIZER_GAME_CACHE_DIR"),
+            localProperties = listOf("ssoptimizer.gameCacheDir")
+        )
+        if (raw != null) {
+            return LocalProperties.resolvePath(project.rootDir, raw)
+        }
+        return project.gradle.gradleUserHomeDir.resolve("caches/ssoptimizer")
+    }
+
+    private fun configureGraphicsLibDependency(
+        project: Project,
+        cacheRoot: File,
+        downloadMirror: String
+    ): Pair<TaskProvider<FetchGraphicsLibJarTask>?, FileCollection> {
+        val explicit = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.graphicsLibJar"),
+            envVariables = listOf("SSOPTIMIZER_GRAPHICSLIB_JAR"),
+            localProperties = listOf("ssoptimizer.graphicsLibJar")
+        )
+        if (explicit != null) {
+            val jarFile = LocalProperties.resolvePath(project.rootDir, explicit)
+            if (!jarFile.isFile) {
+                throw GradleException("指定的 GraphicsLib JAR 不存在：${jarFile.absolutePath}")
+            }
+            return null to project.files(jarFile)
+        }
+
+        val offline = project.gradle.startParameter.isOffline
+        val cachedJar = cacheRoot.resolve("mods/graphicslib-${OfficialModDists.GRAPHICS_LIB_VERSION}/Graphics.jar")
+        val fetchTask = project.tasks.register("fetchGraphicsLibJar", FetchGraphicsLibJarTask::class.java) {
+            group = "game workspace"
+            description = "提取并缓存 GraphicsLib ${OfficialModDists.GRAPHICS_LIB_VERSION} 的 Graphics.jar（支持官方与 FOSSIC 镜像）"
+            modId.set(OfficialModDists.GRAPHICS_LIB_MOD_ID)
+            modVersion.set(OfficialModDists.GRAPHICS_LIB_VERSION)
+            archiveUrl.set(OfficialModDists.GRAPHICS_LIB_URL)
+            archiveSha256.set(OfficialModDists.GRAPHICS_LIB_ARCHIVE_SHA256)
+            jarEntryPath.set(OfficialModDists.GRAPHICS_LIB_JAR_ENTRY)
+            jarSha256.set(OfficialModDists.GRAPHICS_LIB_JAR_SHA256)
+            fossicJarSha256.set(OfficialModDists.GRAPHICS_LIB_FOSSIC_JAR_SHA256)
+            this.downloadMirror.set(downloadMirror)
+            offlineMode.set(offline)
+            outputJar.set(cachedJar)
+        }
+        return fetchTask to project.files(fetchTask.flatMap { it.outputJar })
+    }
+
     private fun registerTargetWorkspace(
         project: Project,
         target: GameTarget,
         isPrimary: Boolean,
-        primaryAbi: String,
+        cacheRoot: File,
+        downloadMirror: String,
         mappingFileProvider: Provider<File>,
         isSubsetProvider: Provider<Boolean>,
         mappingSourceProvider: Provider<String>,
@@ -208,18 +278,44 @@ class GameWorkspacePlugin : Plugin<Project> {
             GameWorkspaceLayout.detectGameRootDir(LocalProperties.resolvePath(project.rootDir, raw))
         }
 
-        val coreDir = project.providers.provider {
-            val explicitObfDir = LocalProperties.resolve(
-                project = project,
-                gradleProperties = obfDirProps,
-                envVariables = obfDirEnvs,
-                localProperties = obfDirProps
-            )
-            if (explicitObfDir != null) {
-                return@provider GameWorkspaceLayout.detectCoreDir(LocalProperties.resolvePath(project.rootDir, explicitObfDir))
+        val explicitObfDir = LocalProperties.resolve(
+            project = project,
+            gradleProperties = obfDirProps,
+            envVariables = obfDirEnvs,
+            localProperties = obfDirProps
+        )
+
+        val officialDist = target.officialDist
+        val fetchTask: TaskProvider<FetchVanillaGameJarsTask>?
+        val coreDir: Provider<File>
+        val obfSourceDesc: String
+
+        if (explicitObfDir != null) {
+            fetchTask = null
+            val resolved = GameWorkspaceLayout.detectCoreDir(LocalProperties.resolvePath(project.rootDir, explicitObfDir))
+            coreDir = project.providers.provider { resolved }
+            obfSourceDesc = "本地覆盖 (${resolved.absolutePath})"
+        } else if (officialDist != null) {
+            val offline = project.gradle.startParameter.isOffline
+            val cachedDir = cacheRoot.resolve("game-jars/$abi")
+            val fetchTaskName = if (isPrimary) "fetchVanillaGameJars" else "fetchVanillaGameJars_$shortId"
+            fetchTask = project.tasks.register(fetchTaskName, FetchVanillaGameJarsTask::class.java) {
+                group = "game workspace"
+                description = "按需提取并缓存 Starsector ${target.version} ($abi) starsector-core JAR（支持官方与 FOSSIC 镜像）"
+                targetAbi.set(abi)
+                installerFileName.set(officialDist.installerFileName)
+                installerUrl.set(officialDist.installerUrl)
+                coreJarSha256.set(officialDist.coreJarSha256)
+                this.downloadMirror.set(downloadMirror)
+                offlineMode.set(offline)
+                outputDir.set(cachedDir)
             }
-            val installRoot = installDir.orNull ?: return@provider null
-            GameWorkspaceLayout.detectCoreDir(installRoot)
+            coreDir = project.providers.provider { cachedDir }
+            obfSourceDesc = "官方按需缓存 (${cachedDir.absolutePath})"
+        } else {
+            fetchTask = null
+            coreDir = installDir.map { GameWorkspaceLayout.detectCoreDir(it) }
+            obfSourceDesc = "本地游戏目录"
         }
 
         val obfCoreFilesProvider = coreDir.map { dir ->
@@ -246,61 +342,89 @@ class GameWorkspacePlugin : Plugin<Project> {
             baseLibraryProvider.orElse(emptyList())
         }
 
-        val fallbackXstreamFiles = project.files(libraryFilesProvider.map { libsList ->
-            if (GameWorkspaceLayout.hasXstreamLibrary(libsList)) {
-                emptySet<File>()
-            } else {
-                xstreamConfig.files
-            }
-        })
+        val targetObfCoreJars = if (fetchTask != null) {
+            project.files(fetchTask.map { task ->
+                val dir = task.outputDir.get().asFile
+                GameWorkspaceLayout.CORE_JAR_NAMES.map { File(dir, it) }
+            })
+        } else {
+            project.files(obfCoreFilesProvider)
+        }
+
+        val targetGameLibraryJars = if (fetchTask != null) {
+            project.files(fetchTask.map { task ->
+                GameWorkspaceLayout.filterLibraryJars(task.outputDir.get().asFile)
+            })
+        } else {
+            project.files(libraryFilesProvider)
+        }
+
+        val fallbackXstreamFiles = if (fetchTask != null) {
+            project.files(xstreamConfig)
+        } else {
+            project.files(libraryFilesProvider.map { libsList ->
+                if (GameWorkspaceLayout.hasXstreamLibrary(libsList)) {
+                    emptySet<File>()
+                } else {
+                    xstreamConfig.files
+                }
+            })
+        }
 
         val taskName = if (isPrimary) "prepareNamedGameJars" else "prepareNamedGameJars_$shortId"
         val taskDescription = if (isPrimary) {
-            "将本地原版 Starsector 核心 JAR 重映射为 named 并清洗非法 JVM 标识符"
+            "将原版 Starsector 核心 JAR 重映射为 named 并清洗非法 JVM 标识符"
         } else {
-            "将本地 Starsector ${target.version} ($abi) 核心 JAR 重映射为 named 并清洗非法 JVM 标识符"
+            "将 Starsector ${target.version} ($abi) 核心 JAR 重映射为 named 并清洗非法 JVM 标识符"
         }
         val prepareTask = project.tasks.register(taskName, PrepareNamedGameJarsTask::class.java) {
             group = "game workspace"
             description = taskDescription
+            if (fetchTask != null) {
+                dependsOn(fetchTask)
+            }
             mappingFile.fileProvider(mappingFileProvider.map { file -> if (file.isFile) file else null })
-            obfCoreJars.from(obfCoreFilesProvider)
-            libraryJars.from(libraryFilesProvider)
+            obfCoreJars.from(targetObfCoreJars)
+            libraryJars.from(targetGameLibraryJars)
             libraryJars.from(fallbackXstreamFiles)
             libraryJars.from(lwjglyCompileJar)
             sanitizerVersion.set("1")
             outputDir.set(project.layout.buildDirectory.dir(outputSubDir))
         }
 
-        val obfCoreJars = project.files(obfCoreFilesProvider)
         val namedCoreJars = project.files(prepareTask.map { task ->
             GameWorkspaceLayout.CORE_JAR_NAMES.map { name -> task.outputDir.file(name).get().asFile }
         })
-        val gameLibraryJars = project.files(libraryFilesProvider)
 
-        val exported = mapOf<String, Any>(
-            "abi" to abi,
-            "version" to target.version,
-            "shortId" to shortId,
-            "isPrimary" to isPrimary,
-            "mappingFile" to mappingFileProvider,
-            "isSubset" to isSubsetProvider,
-            "mappingSource" to mappingSourceProvider,
-            "prepareTask" to prepareTask,
-            "obfCoreDir" to coreDir,
-            "obfCoreJars" to obfCoreJars,
-            "namedCoreJars" to namedCoreJars,
-            "gameLibraryJars" to gameLibraryJars,
-            "xstreamLibraryFiles" to fallbackXstreamFiles
-        )
+        val exported = LinkedHashMap<String, Any>().apply {
+            put("abi", abi)
+            put("version", target.version)
+            put("shortId", shortId)
+            put("isPrimary", isPrimary)
+            put("mappingFile", mappingFileProvider)
+            put("isSubset", isSubsetProvider)
+            put("mappingSource", mappingSourceProvider)
+            put("prepareTask", prepareTask)
+            if (fetchTask != null) {
+                put("fetchTask", fetchTask)
+            }
+            put("obfCoreDir", coreDir)
+            put("obfSourceDesc", obfSourceDesc)
+            put("obfCoreJars", targetObfCoreJars)
+            put("namedCoreJars", namedCoreJars)
+            put("gameLibraryJars", targetGameLibraryJars)
+            put("xstreamLibraryFiles", fallbackXstreamFiles)
+        }
         return TargetWorkspace(
+            fetchTask = fetchTask,
             installDir = installDir,
             coreDir = coreDir,
+            obfSourceDesc = obfSourceDesc,
             libraryFilesProvider = libraryFilesProvider,
             prepareTask = prepareTask,
-            obfCoreJars = obfCoreJars,
+            obfCoreJars = targetObfCoreJars,
             namedCoreJars = namedCoreJars,
-            gameLibraryJars = gameLibraryJars,
+            gameLibraryJars = targetGameLibraryJars,
             xstreamLibraryFiles = fallbackXstreamFiles,
             exported = exported
         )

@@ -78,11 +78,11 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
         if (missingCore.isNotEmpty()) {
             throw GradleException(
                 "未找到完整的原版 Starsector 核心 JAR（缺少：${missingCore.joinToString(", ")}）。\n" +
-                    "请通过以下任一方式指定本地游戏目录（支持 Windows starsector-core 布局、Linux 根目录布局或纯 JAR 目录）：\n" +
-                    "  1. -Pstarsector.gameDir=<Starsector 安装目录>\n" +
-                    "  2. 环境变量 SSOPTIMIZER_GAME_DIR=<Starsector 安装目录>\n" +
-                    "  3. 项目根 local.properties 中添加 starsector.gameDir=<Starsector 安装目录>\n" +
-                    "  4. -Pssoptimizer.obfGameDir=<仅含 4 核心 JAR 的目录>"
+                    "内置目标默认会通过 fetchVanillaGameJars 自动从官方安装包提取并缓存；\n" +
+                    "若使用自定义 ABI 或离线本地目录，请通过以下任一方式指定：\n" +
+                    "  1. -Pssoptimizer.obfGameDir=<含 4 核心 JAR 的目录>\n" +
+                    "  2. 环境变量 SSOPTIMIZER_OBF_GAME_DIR=<目录>\n" +
+                    "  3. 项目根 local.properties 中添加 ssoptimizer.obfGameDir=<目录>"
             )
         }
 

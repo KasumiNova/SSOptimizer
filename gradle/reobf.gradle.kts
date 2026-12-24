@@ -40,6 +40,8 @@ for (target in targets) {
     val mappingProvider = target["mappingFile"] as Provider<File>
     @Suppress("UNCHECKED_CAST")
     val prepareNamedTask = target["prepareTask"] as TaskProvider<*>
+    @Suppress("UNCHECKED_CAST")
+    val fetchTask = target["fetchTask"] as? TaskProvider<*>
     val obfCoreJars = target["obfCoreJars"] as FileCollection
     val namedCoreJars = target["namedCoreJars"] as FileCollection
     val gameLibraryJars = target["gameLibraryJars"] as FileCollection
@@ -65,6 +67,9 @@ for (target in targets) {
             group = "distribution"
             description = "将 $kind 重混淆为 Starsector $targetVersion ($targetAbi)"
             dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar")
+            if (fetchTask != null) {
+                dependsOn(fetchTask)
+            }
             classpath(toolClasspath)
             mainClass.set("github.kasuminova.ssoptimizer.reobf.ReobfMain")
             maxHeapSize = "3g"
