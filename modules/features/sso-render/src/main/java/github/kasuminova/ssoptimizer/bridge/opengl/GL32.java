@@ -22,7 +22,7 @@ public final class GL32 extends GL32Gen {
         BridgeSupport.uninstall();
     }
 
-    /** 真实 sync 在信号序列点附着并刷新命令流，立即落帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
+    /** 真实 sync 在信号序列点附着并刷新命令流，立即提交当前帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
     public static GLSync glFenceSync(int condition, int flags) {
         if (BridgeSupport.recordingContext().auxNative) {
             final Object real = BridgeSupport.callWithSharedContextLock(() -> {
@@ -37,7 +37,7 @@ public final class GL32 extends GL32Gen {
         FrameFence fence = new FrameFence();
         GLSync handle = new GLSync(fence);
         RenderQueue queue = BridgeSupport.queue();
-        // 直交通道必须先落帧，确保 fence 覆盖此前已发出的挂起顶点流。
+        // 必须先刷出挂起顶点流，确保 fence 覆盖此前发出的绘制命令。
         BridgeSupport.flushVertexStream();
         queue.currentFrame().addFence(fence);
         queue.submit(new SignalFenceCommand(fence, () -> {
@@ -173,16 +173,20 @@ public final class GL32 extends GL32Gen {
         }
     }
 
-    /** 每个 pname 只写入一个值；length 非 null 时写入 1。 */
+    /** 每个 pname 只写入一个值；length 非 null 时写入 1，且不修改缓冲的 position。 */
     public static void glGetSync(GLSync sync, int pname, java.nio.IntBuffer length,
                                  java.nio.IntBuffer values) {
         if (values == null || values.remaining() < 1) {
             throw new IllegalArgumentException("[SSOptimizer] glGetSync values 缓冲容量不足: "
                     + (values == null ? "null" : values.remaining()));
         }
-        values.put(glGetSynci(sync, pname));
+        if (length != null && length.remaining() < 1) {
+            throw new IllegalArgumentException("[SSOptimizer] glGetSync length 缓冲容量不足: "
+                    + length.remaining());
+        }
+        values.put(values.position(), glGetSynci(sync, pname));
         if (length != null) {
-            length.put(1);
+            length.put(length.position(), 1);
         }
     }
 

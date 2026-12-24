@@ -135,14 +135,13 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glDeleteBuffers(IntBuffer buffers) {
-        while (buffers.hasRemaining()) {
-            final int id = buffers.get();
+        for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
+            final int id = buffers.get(i);
             BufferMapEmulator.onDeleteBuffer(id);
             if (BridgeSupport.pointerState().arrayBufferBinding() == id) {
                 BridgeSupport.pointerState().setArrayBufferBinding(0);
             }
         }
-        buffers.rewind();
         final String recordThread = Thread.currentThread().getName();
         BridgeSupport.enqueueSnapshot(buffers, snapshot -> {
             final IntBuffer view = snapshot.asIntBuffer();

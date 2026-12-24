@@ -118,12 +118,11 @@ public final class ARBVertexBufferObject extends ARBVertexBufferObjectGen {
     }
 
     public static void glDeleteBuffersARB(IntBuffer buffers) {
-        while (buffers.hasRemaining()) {
-            if (BridgeSupport.pointerState().arrayBufferBinding() == buffers.get()) {
+        for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
+            if (BridgeSupport.pointerState().arrayBufferBinding() == buffers.get(i)) {
                 BridgeSupport.pointerState().setArrayBufferBinding(0);
             }
         }
-        buffers.rewind();
         final String recordThread = Thread.currentThread().getName();
         BridgeSupport.enqueueSnapshot(buffers, snapshot -> {
             final IntBuffer view = snapshot.asIntBuffer();

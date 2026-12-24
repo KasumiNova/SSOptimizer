@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -134,6 +135,17 @@ public final class BufferSnapshotPool {
         final ByteBuffer dst = borrow(bytes);
         dst.order(src.order());
         dst.asIntBuffer().put(src.duplicate());
+        dst.limit(bytes);
+        return dst;
+    }
+
+    /** 复制剩余 {@code long} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    public ByteBuffer snapshot(final LongBuffer src) {
+        Objects.requireNonNull(src, "src");
+        final int bytes = Math.multiplyExact(src.remaining(), Long.BYTES);
+        final ByteBuffer dst = borrow(bytes);
+        dst.order(src.order());
+        dst.asLongBuffer().put(src.duplicate());
         dst.limit(bytes);
         return dst;
     }

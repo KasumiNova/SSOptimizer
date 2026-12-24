@@ -24,6 +24,7 @@ import java.nio.ByteOrder;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -69,6 +70,12 @@ public final class BridgeSupport {
     private static volatile ConcurrentLinkedQueue<Integer> textureIdStash = new ConcurrentLinkedQueue<>();
     private static volatile AtomicInteger textureIdStashCount = new AtomicInteger();
     private static volatile AtomicBoolean textureIdRefillQueued = new AtomicBoolean();
+    private static final ThreadLocal<IntBuffer> BUFFER_ID_SCRATCH = ThreadLocal.withInitial(
+            () -> ByteBuffer.allocateDirect(BUFFER_ID_STASH_BATCH * Integer.BYTES)
+                    .order(ByteOrder.nativeOrder()).asIntBuffer());
+    private static final ThreadLocal<IntBuffer> TEXTURE_ID_SCRATCH = ThreadLocal.withInitial(
+            () -> ByteBuffer.allocateDirect(TEXTURE_ID_STASH_BATCH * Integer.BYTES)
+                    .order(ByteOrder.nativeOrder()).asIntBuffer());
     private static volatile int executedArrayBufferBinding;
     private static final RenderExecutionState EXECUTION_STATE = new RenderExecutionState();
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
@@ -656,11 +663,10 @@ public final class BridgeSupport {
         }
         int[] generated = blockingGetResource(() -> {
             // 驱动按平台字节序写入 id，直接缓冲必须使用 nativeOrder
-            IntBuffer ids = ByteBuffer.allocateDirect(BUFFER_ID_STASH_BATCH * 4)
-                    .order(ByteOrder.nativeOrder()).asIntBuffer();
+            final IntBuffer ids = acquireScratchIntBuffer(BUFFER_ID_SCRATCH, BUFFER_ID_STASH_BATCH);
             org.lwjgl.opengl.GL15.glGenBuffers(ids);
-            int[] batch = new int[BUFFER_ID_STASH_BATCH];
-            ids.get(batch);
+            final int[] batch = new int[BUFFER_ID_STASH_BATCH];
+            ids.get(0, batch, 0, BUFFER_ID_STASH_BATCH);
             validateGeneratedBufferIds(batch, org.lwjgl.opengl.GL11::glGetError);
             return batch;
         });
@@ -675,11 +681,10 @@ public final class BridgeSupport {
         if (bufferIdStashCount.get() >= BUFFER_ID_STASH_LOW_WATER) {
             return;
         }
-        int[] generated = new int[BUFFER_ID_STASH_BATCH];
-        IntBuffer ids = ByteBuffer.allocateDirect(BUFFER_ID_STASH_BATCH * 4)
-                .order(ByteOrder.nativeOrder()).asIntBuffer();
+        final int[] generated = new int[BUFFER_ID_STASH_BATCH];
+        final IntBuffer ids = acquireScratchIntBuffer(BUFFER_ID_SCRATCH, BUFFER_ID_STASH_BATCH);
         org.lwjgl.opengl.GL15.glGenBuffers(ids);
-        ids.get(generated);
+        ids.get(0, generated, 0, BUFFER_ID_STASH_BATCH);
         validateGeneratedBufferIds(generated, org.lwjgl.opengl.GL11::glGetError);
         for (int id : generated) {
             bufferIdStash.add(id);
@@ -796,10 +801,9 @@ public final class BridgeSupport {
             return;
         }
         final int[] generated = new int[TEXTURE_ID_STASH_BATCH];
-        final IntBuffer ids = ByteBuffer.allocateDirect(TEXTURE_ID_STASH_BATCH * 4)
-                .order(ByteOrder.nativeOrder()).asIntBuffer();
+        final IntBuffer ids = acquireScratchIntBuffer(TEXTURE_ID_SCRATCH, TEXTURE_ID_STASH_BATCH);
         org.lwjgl.opengl.GL11.glGenTextures(ids);
-        ids.get(generated);
+        ids.get(0, generated, 0, TEXTURE_ID_STASH_BATCH);
         validateGeneratedGlIds(generated, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
         for (int id : generated) {
             stash.add(id);
@@ -809,14 +813,24 @@ public final class BridgeSupport {
 
     private static int[] generateTextureIdBatchBlocking(int batchSize) {
         return blockingGetResource(() -> {
-            IntBuffer ids = ByteBuffer.allocateDirect(batchSize * 4)
-                    .order(ByteOrder.nativeOrder()).asIntBuffer();
+            final IntBuffer ids = acquireScratchIntBuffer(TEXTURE_ID_SCRATCH, batchSize);
             org.lwjgl.opengl.GL11.glGenTextures(ids);
-            int[] batch = new int[batchSize];
-            ids.get(batch);
+            final int[] batch = new int[batchSize];
+            ids.get(0, batch, 0, batchSize);
             validateGeneratedGlIds(batch, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
             return batch;
         });
+    }
+
+    private static IntBuffer acquireScratchIntBuffer(final ThreadLocal<IntBuffer> holder, final int count) {
+        IntBuffer buf = holder.get();
+        if (buf.capacity() < count) {
+            buf = ByteBuffer.allocateDirect(count * Integer.BYTES)
+                    .order(ByteOrder.nativeOrder()).asIntBuffer();
+            holder.set(buf);
+        }
+        buf.clear().limit(count);
+        return buf;
     }
 
     private static void validateGeneratedGlIds(IntBuffer ids, int base, int count,
@@ -1476,6 +1490,10 @@ public final class BridgeSupport {
     }
 
     public static void enqueueSnapshot(IntBuffer src, SnapshotCommand command) {
+        enqueueSnapshotCommand(pool.snapshot(src), command);
+    }
+
+    public static void enqueueSnapshot(LongBuffer src, SnapshotCommand command) {
         enqueueSnapshotCommand(pool.snapshot(src), command);
     }
 

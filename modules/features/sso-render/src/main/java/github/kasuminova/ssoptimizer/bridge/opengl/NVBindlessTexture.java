@@ -3,8 +3,6 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.LongBuffer;
 
 public final class NVBindlessTexture extends NVBindlessTextureGen {
@@ -58,10 +56,7 @@ public final class NVBindlessTexture extends NVBindlessTextureGen {
     }
 
     public static void glProgramUniformHandleuNV(int program, int location, LongBuffer values) {
-        LongBuffer dup = values.duplicate();
-        ByteBuffer bytes = ByteBuffer.allocateDirect(dup.remaining() * 8).order(ByteOrder.nativeOrder());
-        bytes.asLongBuffer().put(dup);
-        BridgeSupport.enqueueSnapshot(bytes, snapshot ->
+        BridgeSupport.enqueueSnapshot(values, snapshot ->
                 org.lwjgl.opengl.NVBindlessTexture.glProgramUniformHandleuNV(
                         program, location, snapshot.asLongBuffer()));
     }

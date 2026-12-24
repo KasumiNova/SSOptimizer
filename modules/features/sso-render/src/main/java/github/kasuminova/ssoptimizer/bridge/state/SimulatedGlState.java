@@ -1175,7 +1175,7 @@ public final class SimulatedGlState {
         if (pname != GL11.GL_VIEWPORT || !viewportValid || params.remaining() < 4) {
             return false;
         }
-        params.put(viewport[0]).put(viewport[1]).put(viewport[2]).put(viewport[3]);
+        params.put(params.position(), viewport, 0, 4);
         return true;
     }
 
@@ -1292,7 +1292,7 @@ public final class SimulatedGlState {
             if (!alphaRefValid || params.remaining() < 1) {
                 return false;
             }
-            params.put(alphaRef);
+            params.put(params.position(), alphaRef);
             return true;
         }
         final int mode;
@@ -1312,11 +1312,7 @@ public final class SimulatedGlState {
         if (!isTopMatrixValid(mode) || params.remaining() < 16) {
             return false;
         }
-        final float[] stack = matrixStacks[mode];
-        final int top = topOffset(mode);
-        for (int i = 0; i < 16; i++) {
-            params.put(stack[top + i]);
-        }
+        params.put(params.position(), matrixStacks[mode], topOffset(mode), 16);
         return true;
     }
 

@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -93,6 +94,46 @@ final class BufferSnapshotPoolTest {
         assertEquals(30, intSnap.getInt(0));
         assertEquals(40, intSnap.getInt(Integer.BYTES));
         pool.release(intSnap);
+
+        final LongBuffer littleEndianLongs = ByteBuffer.allocateDirect(5 * Long.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN).asLongBuffer();
+        littleEndianLongs.put(0x1122334455667788L)
+                .put(0x0102030405060708L)
+                .put(0x1112131415161718L)
+                .put(0x2122232425262728L)
+                .put(0x3132333435363738L);
+        littleEndianLongs.position(1).limit(4);
+        final ByteBuffer longSnap = pool.snapshot(littleEndianLongs);
+        assertEquals(1, littleEndianLongs.position());
+        assertEquals(4, littleEndianLongs.limit());
+        assertEquals(0, longSnap.position());
+        assertEquals(3 * Long.BYTES, longSnap.limit());
+        assertEquals(ByteOrder.LITTLE_ENDIAN, longSnap.order());
+        littleEndianLongs.put(1, -1L);
+        littleEndianLongs.put(2, -2L);
+        assertEquals(0x0102030405060708L, longSnap.getLong(0));
+        assertEquals(0x1112131415161718L, longSnap.getLong(Long.BYTES));
+        assertEquals(0x2122232425262728L, longSnap.getLong(2 * Long.BYTES));
+        pool.release(longSnap);
+
+        final LongBuffer bigEndianLongs = ByteBuffer.allocate(3 * Long.BYTES)
+                .order(ByteOrder.BIG_ENDIAN).asLongBuffer();
+        bigEndianLongs.put(100L).put(200L).put(300L).flip();
+        bigEndianLongs.position(1);
+        final ByteBuffer beLongSnap = pool.snapshot(bigEndianLongs);
+        assertEquals(1, bigEndianLongs.position());
+        assertEquals(3, bigEndianLongs.limit());
+        assertEquals(ByteOrder.BIG_ENDIAN, beLongSnap.order());
+        assertEquals(2 * Long.BYTES, beLongSnap.limit());
+        assertEquals(200L, beLongSnap.getLong(0));
+        assertEquals(300L, beLongSnap.getLong(Long.BYTES));
+        pool.release(beLongSnap);
+
+        bigEndianLongs.position(3).limit(3);
+        final ByteBuffer emptyLongSnap = pool.snapshot(bigEndianLongs);
+        assertEquals(3, bigEndianLongs.position());
+        assertEquals(0, emptyLongSnap.remaining());
+        pool.release(emptyLongSnap);
     }
 
     @Test

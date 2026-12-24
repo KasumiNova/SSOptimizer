@@ -7,6 +7,21 @@ import java.nio.IntBuffer;
 
 /** 仅在渲染线程采集状态；实例作为一次性传输载体使用。 */
 final class GlStateSnapshot {
+    private static final int SCRATCH_ELEMENTS = 16;
+    private static final ThreadLocal<ScratchBuffers> SCRATCH = ThreadLocal.withInitial(ScratchBuffers::new);
+
+    private static final class ScratchBuffers {
+        final IntBuffer ints;
+        final FloatBuffer floats;
+
+        ScratchBuffers() {
+            final ByteBuffer raw = ByteBuffer.allocateDirect(SCRATCH_ELEMENTS * Integer.BYTES)
+                    .order(ByteOrder.nativeOrder());
+            this.ints = raw.asIntBuffer();
+            this.floats = raw.asFloatBuffer();
+        }
+    }
+
     int currentProgram;
     int activeTexture;
     int drawBuffer;
@@ -30,10 +45,11 @@ final class GlStateSnapshot {
         s.activeTexture = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
         s.drawBuffer = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DRAW_BUFFER);
         // LWJGL2 要求该缓冲至少剩余 16 个元素，视口实际只写入 4 个。
-        final IntBuffer intBuf = ByteBuffer.allocateDirect(16 * 4)
-                .order(ByteOrder.nativeOrder()).asIntBuffer();
+        final ScratchBuffers scratch = SCRATCH.get();
+        final IntBuffer intBuf = scratch.ints;
+        intBuf.clear();
         org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, intBuf);
-        intBuf.get(s.viewport);
+        intBuf.get(0, s.viewport, 0, s.viewport.length);
         s.matrixMode = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MATRIX_MODE);
         for (int unit = 0; unit < SimulatedGlState.MAX_TEXTURE_UNITS; unit++) {
             org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + unit);
@@ -42,12 +58,13 @@ final class GlStateSnapshot {
         }
         org.lwjgl.opengl.GL13.glActiveTexture(s.activeTexture);
         // GL 无法查询矩阵栈深，采入侧将深度视为 1。
+        final FloatBuffer matrixBuf = scratch.floats;
         readMatrixTop(org.lwjgl.opengl.GL11.GL_MODELVIEW, org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX,
-                s.modelviewTop);
+                s.modelviewTop, matrixBuf);
         readMatrixTop(org.lwjgl.opengl.GL11.GL_PROJECTION, org.lwjgl.opengl.GL11.GL_PROJECTION_MATRIX,
-                s.projectionTop);
+                s.projectionTop, matrixBuf);
         readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
-                s.textureMatrixTop);
+                s.textureMatrixTop, matrixBuf);
         org.lwjgl.opengl.GL11.glMatrixMode(s.matrixMode);
         for (int slot = 0; slot < SimulatedGlState.TRACKED_CAPS.length; slot++) {
             s.capEnabled[slot] = org.lwjgl.opengl.GL11.glIsEnabled(SimulatedGlState.TRACKED_CAPS[slot]);
@@ -63,11 +80,11 @@ final class GlStateSnapshot {
         return s;
     }
 
-    private static void readMatrixTop(final int mode, final int pname, final float[] out) {
+    private static void readMatrixTop(final int mode, final int pname, final float[] out,
+                                      final FloatBuffer buf) {
         org.lwjgl.opengl.GL11.glMatrixMode(mode);
-        final FloatBuffer buf = ByteBuffer.allocateDirect(16 * 4)
-                .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        buf.clear();
         org.lwjgl.opengl.GL11.glGetFloat(pname, buf);
-        buf.get(out);
+        buf.get(0, out, 0, out.length);
     }
 }

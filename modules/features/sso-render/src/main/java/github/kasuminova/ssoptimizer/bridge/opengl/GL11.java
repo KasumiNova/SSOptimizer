@@ -1334,8 +1334,10 @@ public final class GL11 extends GL11Gen {
                 final int base = params.position();
                 BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(params, 16,
                         buf -> org.lwjgl.opengl.GL11.glGetInteger(pname, buf)));
-                BridgeSupport.simulatedState().adoptViewport(
-                        params.get(base), params.get(base + 1), params.get(base + 2), params.get(base + 3));
+                if (params.remaining() >= 4) {
+                    BridgeSupport.simulatedState().adoptViewport(
+                            params.get(base), params.get(base + 1), params.get(base + 2), params.get(base + 3));
+                }
                 return;
             }
         }
@@ -1359,7 +1361,9 @@ public final class GL11 extends GL11Gen {
                 final int base = params.position();
                 BridgeSupport.blockingWait(() -> GetBufferFill.fillFloats(params, 16,
                         buf -> org.lwjgl.opengl.GL11.glGetFloat(pname, buf)));
-                BridgeSupport.simulatedState().adoptAlphaRef(params.get(base));
+                if (params.remaining() >= 1) {
+                    BridgeSupport.simulatedState().adoptAlphaRef(params.get(base));
+                }
                 return;
             }
         }
@@ -1410,6 +1414,16 @@ public final class GL11 extends GL11Gen {
     }
 
     public static boolean glIsEnabled(int cap) {
+        if (BridgeSupport.isMainRecordingThread()) {
+            BridgeSupport.resyncSimulatedStateIfAuxDirty();
+            final Boolean simulated = BridgeSupport.simulatedState().getBoolean(cap);
+            if (simulated != null) {
+                return simulated;
+            }
+            final boolean authoritative = BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsEnabled(cap));
+            BridgeSupport.simulatedState().adoptBoolean(cap, authoritative);
+            return authoritative;
+        }
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsEnabled(cap));
     }
 
