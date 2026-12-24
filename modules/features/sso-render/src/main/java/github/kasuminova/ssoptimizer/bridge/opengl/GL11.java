@@ -195,22 +195,6 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.recordingContext().vertexStream.normal3f(nx, ny, nz);
     }
 
-    public static void glEdgeFlag(boolean flag) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glEdgeFlag(flag));
-    }
-
-    public static void glRectf(float x1, float y1, float x2, float y2) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glRectf(x1, y1, x2, y2));
-    }
-
-    public static void glRectd(double x1, double y1, double x2, double y2) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glRectd(x1, y1, x2, y2));
-    }
-
-    public static void glReadBuffer(int mode) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glReadBuffer(mode));
-    }
-
     public static void glArrayElement(int index) {
         DrawCommand command = BridgeSupport.acquireDrawCommand();
         command.setArrayElement(index, BridgeSupport.pointerState().capture());
@@ -573,64 +557,6 @@ public final class GL11 extends GL11Gen {
                 () -> org.lwjgl.opengl.GL11.glClearDepth(depth));
     }
 
-    public static void glColorMaterial(int face, int mode) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glColorMaterial(face, mode));
-    }
-
-    public static void glMaterialf(int face, int mode, float value) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glMaterialf(face, mode, value));
-    }
-
-    public static void glMateriali(int face, int mode, int value) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glMateriali(face, mode, value));
-    }
-
-    public static void glMaterial(int face, int mode, FloatBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glMaterial(face, mode, snapshot.asFloatBuffer()));
-    }
-
-    public static void glMaterial(int face, int mode, IntBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glMaterial(face, mode, snapshot.asIntBuffer()));
-    }
-
-    public static void glLightf(int light, int mode, float value) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glLightf(light, mode, value));
-    }
-
-    public static void glLighti(int light, int mode, int value) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glLighti(light, mode, value));
-    }
-
-    public static void glLight(int light, int mode, FloatBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glLight(light, mode, snapshot.asFloatBuffer()));
-    }
-
-    public static void glLight(int light, int mode, IntBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glLight(light, mode, snapshot.asIntBuffer()));
-    }
-
-    public static void glLightModelf(int mode, float value) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glLightModelf(mode, value));
-    }
-
-    public static void glLightModeli(int mode, int value) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glLightModeli(mode, value));
-    }
-
-    public static void glLightModel(int mode, FloatBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glLightModel(mode, snapshot.asFloatBuffer()));
-    }
-
-    public static void glLightModel(int mode, IntBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glLightModel(mode, snapshot.asIntBuffer()));
-    }
-
     public static void glPushAttrib(int mask) {
         BridgeSupport.simulatedState().onPushAttrib(mask);
         BridgeSupport.enqueue(() -> {
@@ -667,24 +593,6 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.onExecutedPopClientAttrib(recordThread);
         });
     }
-
-    public static void glFlush() {
-        BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glFlush);
-    }
-
-    public static void glFinish() {
-        BridgeSupport.enqueue(org.lwjgl.opengl.GL11::glFinish);
-    }
-
-
-    public static void glEnableClientState(int cap) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glEnableClientState(cap));
-    }
-
-    public static void glDisableClientState(int cap) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glDisableClientState(cap));
-    }
-
 
     public static void glVertexPointer(int size, int stride, DoubleBuffer buffer) {
         BridgeSupport.pointerState().setVertex(PointerSnapshot.ofBuffer(PointerSnapshot.Kind.VERTEX,
@@ -937,30 +845,6 @@ public final class GL11 extends GL11Gen {
         }
     }
 
-    public static void glTexImage1D(int target, int level, int internalformat, int width,
-                                    int border, int format, int type, DoubleBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage1D(
-                target, level, internalformat, width, border, format, type, snapshot.asDoubleBuffer()));
-    }
-
-    public static void glTexImage1D(int target, int level, int internalformat, int width,
-                                    int border, int format, int type, FloatBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage1D(
-                target, level, internalformat, width, border, format, type, snapshot.asFloatBuffer()));
-    }
-
-    public static void glTexImage1D(int target, int level, int internalformat, int width,
-                                    int border, int format, int type, IntBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage1D(
-                target, level, internalformat, width, border, format, type, snapshot.asIntBuffer()));
-    }
-
-    public static void glTexImage1D(int target, int level, int internalformat, int width,
-                                    int border, int format, int type, ShortBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage1D(
-                target, level, internalformat, width, border, format, type, snapshot.asShortBuffer()));
-    }
-
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
                                     int border, int format, int type, ByteBuffer pixels) {
         if (pixels == null) {
@@ -1012,36 +896,6 @@ public final class GL11 extends GL11Gen {
                 target, level, internalformat, width, height, border, format, type, snapshot.asShortBuffer()));
     }
 
-    public static void glTexSubImage1D(int target, int level, int xoffset, int width,
-                                       int format, int type, ByteBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage1D(
-                target, level, xoffset, width, format, type, snapshot));
-    }
-
-    public static void glTexSubImage1D(int target, int level, int xoffset, int width,
-                                       int format, int type, DoubleBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage1D(
-                target, level, xoffset, width, format, type, snapshot.asDoubleBuffer()));
-    }
-
-    public static void glTexSubImage1D(int target, int level, int xoffset, int width,
-                                       int format, int type, FloatBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage1D(
-                target, level, xoffset, width, format, type, snapshot.asFloatBuffer()));
-    }
-
-    public static void glTexSubImage1D(int target, int level, int xoffset, int width,
-                                       int format, int type, IntBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage1D(
-                target, level, xoffset, width, format, type, snapshot.asIntBuffer()));
-    }
-
-    public static void glTexSubImage1D(int target, int level, int xoffset, int width,
-                                       int format, int type, ShortBuffer pixels) {
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage1D(
-                target, level, xoffset, width, format, type, snapshot.asShortBuffer()));
-    }
-
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
                                        int format, int type, ByteBuffer pixels) {
         TexImageStorageChecks.checkTexImage2D(
@@ -1089,54 +943,11 @@ public final class GL11 extends GL11Gen {
                 target, level, internalformat, x, y, width, height, border));
     }
 
-    public static void glCopyTexSubImage2D(int target, int level, int xoffset, int yoffset,
-                                           int x, int y, int width, int height) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glCopyTexSubImage2D(
-                target, level, xoffset, yoffset, x, y, width, height));
-    }
-
-    public static void glTexParameteri(int target, int pname, int param) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexParameteri(target, pname, param));
-    }
-
-    public static void glTexParameterf(int target, int pname, float param) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexParameterf(target, pname, param));
-    }
-
-    public static void glTexParameter(int target, int pname, FloatBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glTexParameter(target, pname, snapshot.asFloatBuffer()));
-    }
-
-    public static void glTexParameter(int target, int pname, IntBuffer params) {
-        BridgeSupport.enqueueSnapshot(params, snapshot ->
-                org.lwjgl.opengl.GL11.glTexParameter(target, pname, snapshot.asIntBuffer()));
-    }
-
-
-    public static void glTexImage1D(int target, int level, int internalformat, int width,
-                                    int border, int format, int type, long pixels) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage1D(
-                target, level, internalformat, width, border, format, type, pixels));
-    }
-
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
                                     int border, int format, int type, long pixels) {
         BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
                 target, level, internalformat, width, height, border, format, type, pixels));
-    }
-
-    public static void glTexSubImage1D(int target, int level, int xoffset, int width,
-                                       int format, int type, long pixels) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage1D(
-                target, level, xoffset, width, format, type, pixels));
-    }
-
-    public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset,
-                                       int width, int height, int format, int type, long pixels) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
-                target, level, xoffset, yoffset, width, height, format, type, pixels));
     }
 
     public static void glTexEnvf(int target, int pname, float param) {
@@ -1198,11 +1009,6 @@ public final class GL11 extends GL11Gen {
                 BridgeSupport.releaseSnapshot(prioritySnapshot);
             }
         });
-    }
-
-
-    public static int glGenLists(int range) {
-        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.GL11.glGenLists(range));
     }
 
     /** 显示列表编译期间逐指令回放，防止列表引用复用的客户端数组。 */
@@ -1350,10 +1156,6 @@ public final class GL11 extends GL11Gen {
                 buf -> org.lwjgl.opengl.GL11.glGetInteger(pname, buf)));
     }
 
-    public static float glGetFloat(int pname) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetFloat(pname));
-    }
-
     public static void glGetFloat(int pname, FloatBuffer params) {
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
@@ -1387,11 +1189,6 @@ public final class GL11 extends GL11Gen {
             return authoritative;
         }
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetBoolean(pname));
-    }
-
-    public static void glGetBoolean(int pname, ByteBuffer params) {
-        BridgeSupport.blockingWait(() -> GetBufferFill.fillBooleans(params, 16,
-                buf -> org.lwjgl.opengl.GL11.glGetBoolean(pname, buf)));
     }
 
     /** 上下文内不变的五类字符串首次阻塞查询后缓存，其他 pname 不缓存。 */
@@ -1437,42 +1234,6 @@ public final class GL11 extends GL11Gen {
             return BridgeSupport.simulatedState().isTexture(texture);
         }
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsTexture(texture));
-    }
-
-    public static boolean glIsList(int list) {
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsList(list));
-    }
-
-    public static int glGetError() {
-        return BridgeSupport.blockingGet(org.lwjgl.opengl.GL11::glGetError);
-    }
-
-    public static void glReadPixels(int x, int y, int width, int height, int format, int type, ByteBuffer pixels) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL11.glReadPixels(x, y, width, height, format, type, pixels));
-    }
-
-    public static void glReadPixels(int x, int y, int width, int height, int format, int type, DoubleBuffer pixels) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL11.glReadPixels(x, y, width, height, format, type, pixels));
-    }
-
-    public static void glReadPixels(int x, int y, int width, int height, int format, int type, FloatBuffer pixels) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL11.glReadPixels(x, y, width, height, format, type, pixels));
-    }
-
-    public static void glReadPixels(int x, int y, int width, int height, int format, int type, IntBuffer pixels) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL11.glReadPixels(x, y, width, height, format, type, pixels));
-    }
-
-    public static void glReadPixels(int x, int y, int width, int height, int format, int type, ShortBuffer pixels) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL11.glReadPixels(x, y, width, height, format, type, pixels));
-    }
-
-    public static void glVertex2i(int x, int y) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glVertex2i(x, y));
-    }
-
-    public static void glColor4b(byte red, byte green, byte blue, byte alpha) {
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glColor4b(red, green, blue, alpha));
     }
 
     public static void glDrawBuffer(int mode) {

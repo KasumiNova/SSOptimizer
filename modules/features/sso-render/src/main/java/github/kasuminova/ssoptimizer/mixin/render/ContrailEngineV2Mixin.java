@@ -30,9 +30,11 @@ public abstract class ContrailEngineV2Mixin implements ContrailEngineDirectBridg
     @Unique
     private transient int ssoptimizer$removalGeneration;
 
-    @Overwrite(remap = false)
-    public void render(float alphaMult) {
-        CampaignContrailBatchHelper.renderContrails(contrails, alphaMult);
+    @Inject(method = "render(F)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$renderContrails(float alphaMult, CallbackInfo ci) {
+        if (CampaignContrailBatchHelper.tryRenderContrails(contrails, alphaMult)) {
+            ci.cancel();
+        }
     }
 
     @Overwrite(remap = false)

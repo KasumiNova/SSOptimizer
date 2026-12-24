@@ -2,7 +2,6 @@ package github.kasuminova.ssoptimizer.common.render.strip;
 
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
-import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import org.lwjgl.opengl.GL11;
 
@@ -42,12 +41,6 @@ public final class TexturedStripRenderHelper {
         if (GlDispatch.canSubmitOwnedDraw()) {
             EffectVertices.submit(out -> emit(out, startX, startY, endX, endY, startWidth, endWidth,
                     red, green, blue, alpha, startEdgeAlphaScale, centerAlphaScale, endEdgeAlphaScale));
-        } else if (NativeRuntime.isGlReady()) {
-            nativeRenderTexturedStrip(startX, startY, endX, endY,
-                    startWidth, endWidth,
-                    red, green, blue, alpha,
-                    startEdgeAlphaScale, centerAlphaScale, endEdgeAlphaScale,
-                    additive);
         } else {
             emit(EffectVertices.RECORDED, startX, startY, endX, endY,
                     startWidth, endWidth,
@@ -123,16 +116,6 @@ public final class TexturedStripRenderHelper {
         return value;
     }
 
-    static native void nativeRenderTexturedStrip(
-            float startX, float startY,
-            float endX, float endY,
-            float startWidth, float endWidth,
-            int red, int green, int blue, int alpha,
-            float startEdgeAlphaScale,
-            float centerAlphaScale,
-            float endEdgeAlphaScale,
-            boolean additive);
-
     public static void beginStripBatch() {
         WarroomTaskLineBatch.beginCollect();
     }
@@ -161,8 +144,6 @@ public final class TexturedStripRenderHelper {
             System.arraycopy(geometry, 0, input, 0, input.length);
             System.arraycopy(colors, 0, rgba, 0, stripCount);
             EffectVertices.submit(out -> emitBatch(out, input, rgba, stripCount));
-        } else if (NativeRuntime.isGlReady()) {
-            nativeRenderTexturedStripBatch(geometry, colors, stripCount);
         } else {
             emitBatch(EffectVertices.RECORDED, geometry, colors, stripCount);
         }
@@ -180,9 +161,4 @@ public final class TexturedStripRenderHelper {
                     geometry[base + 6], geometry[base + 7], geometry[base + 8]);
         }
     }
-
-    static native void nativeRenderTexturedStripBatch(
-            float[] geometry,
-            int[] colors,
-            int stripCount);
 }

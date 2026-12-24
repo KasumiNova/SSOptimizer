@@ -16,10 +16,26 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CampaignContrailBatchHelperAgedPathTest {
+    private CampaignContrailBatchHelper.QueuedPairs queued;
 
     @BeforeEach
     void resetBatch() {
-        CampaignContrailBatchHelper.beginStrip();
+        queued = new CampaignContrailBatchHelper.QueuedPairs();
+        queued.reset(64);
+    }
+
+    private List<RecordedVertex> expandQueued() {
+        List<RecordedVertex> out = new ArrayList<>();
+        CampaignTrailPairs batch = queued.pendingBatch();
+        if (batch != null) {
+            batch.expand((x, y, u, v, rgba) -> out.add(new RecordedVertex(
+                    x, y, u, v,
+                    (rgba >>> 24) & 0xFF,
+                    (rgba >>> 16) & 0xFF,
+                    (rgba >>> 8) & 0xFF,
+                    rgba & 0xFF)));
+        }
+        return out;
     }
 
     @Test
@@ -35,19 +51,20 @@ class CampaignContrailBatchHelperAgedPathTest {
         contrail.points.add(aged);
 
         ContrailEngineV2.ContrailPoint fadeSource =
-                CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
+                CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
 
         assertSame(aged, fadeSource, "简化路径的 fadeOut 点仍须成为 fadeSource");
         assertEquals(0.0f, aged.lastProximityMult, 1e-6f,
                 "fadeSource==本点 ⇒ mult 恒 0，min 钳制写回 0");
-        CampaignContrailBatchHelper.EncodedVertex left = CampaignContrailBatchHelper.vertexAt(2);
+        List<RecordedVertex> verts = expandQueued();
+        RecordedVertex left = verts.get(2);
         assertEquals(10f, left.x(), 1e-4f);
         assertEquals(-2f, left.y(), 1e-4f);
         assertEquals(0.5f, left.u(), 1e-4f);
         assertEquals(0.01f, left.v(), 1e-4f);
         assertEquals(255, left.r());
         assertEquals(0, left.a(), "老化零亮度点 alpha 字节恒 0");
-        CampaignContrailBatchHelper.EncodedVertex right = CampaignContrailBatchHelper.vertexAt(3);
+        RecordedVertex right = verts.get(3);
         assertEquals(2f, right.y(), 1e-4f);
         assertEquals(0.99f, right.v(), 1e-4f);
         assertEquals(0, right.a());
@@ -67,7 +84,7 @@ class CampaignContrailBatchHelperAgedPathTest {
         contrail.points.add(negative);
         contrail.points.add(positive);
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
 
         assertEquals(Float.floatToRawIntBits(-0.5f),
                 Float.floatToRawIntBits(negative.lastProximityMult),
@@ -86,9 +103,9 @@ class CampaignContrailBatchHelperAgedPathTest {
         fading.elapsedWhenFadeOut = 1f;
         contrail.points.add(fading);
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
 
-        assertEquals(43, CampaignContrailBatchHelper.vertexAt(2).a(),
+        assertEquals(43, expandQueued().get(2).a(),
                 "衰减中的 fadeOut 点必须走完整路径（亮度公式 + proximity）");
     }
 
@@ -111,21 +128,21 @@ class CampaignContrailBatchHelperAgedPathTest {
         second.points.add(near);
 
         ContrailEngineV2.ContrailPoint fadeSource =
-                CampaignContrailBatchHelper.encodeContrail(first, 1f, null);
+                CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
         assertSame(agedTail, fadeSource);
-        fadeSource = CampaignContrailBatchHelper.encodeContrail(second, 1f, fadeSource);
+        fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(second, 1f, fadeSource, queued);
         assertSame(agedTail, fadeSource, "第二条尾迹无 fadeOut 点时参照不变");
 
         assertEquals(0.01f, near.lastProximityMult, 1e-6f,
                 "活跃点 proximity 仍以简化路径的 fadeOut 点为参照");
-        assertEquals(0, CampaignContrailBatchHelper.vertexAt(8).a());
+        assertEquals(0, expandQueued().get(8).a());
     }
 
     @Test
     void encodedOutputMatchesReferenceBitwiseAcrossAgedStates() {
         Random random = new Random(0xA6ED_00L);
         for (int trial = 0; trial < 400; trial++) {
-            CampaignContrailBatchHelper.beginStrip();
+            queued.reset(64);
 
             int contrailCount = 1 + random.nextInt(4);
             List<ContrailEngineV2.Contrail> reference = new ArrayList<>();
@@ -150,14 +167,15 @@ class CampaignContrailBatchHelperAgedPathTest {
 
             ContrailEngineV2.ContrailPoint optFadeSource = null;
             for (ContrailEngineV2.Contrail contrail : optimized) {
-                optFadeSource = CampaignContrailBatchHelper.encodeContrail(contrail, alphaMult, optFadeSource);
+                optFadeSource = CampaignContrailBatchHelper.encodeContrailQueued(contrail, alphaMult, optFadeSource, queued);
             }
 
+            List<RecordedVertex> actual = expandQueued();
             String prefix = "trial " + trial + " ";
-            assertEquals(expected.size(), CampaignContrailBatchHelper.getNumVertices(), prefix + "顶点数");
+            assertEquals(expected.size(), actual.size(), prefix + "顶点数");
             for (int i = 0; i < expected.size(); i++) {
                 RecordedVertex e = expected.get(i);
-                CampaignContrailBatchHelper.EncodedVertex a = CampaignContrailBatchHelper.vertexAt(i);
+                RecordedVertex a = actual.get(i);
                 assertEquals(Float.floatToRawIntBits(e.x), Float.floatToRawIntBits(a.x()), prefix + "v" + i + " x");
                 assertEquals(Float.floatToRawIntBits(e.y), Float.floatToRawIntBits(a.y()), prefix + "v" + i + " y");
                 assertEquals(Float.floatToRawIntBits(e.u), Float.floatToRawIntBits(a.u()), prefix + "v" + i + " u");

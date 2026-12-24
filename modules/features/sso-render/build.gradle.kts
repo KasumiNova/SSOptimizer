@@ -16,11 +16,10 @@ val generateGlBridge by tasks.registering(GenerateGlBridgeTask::class) {
     })
     handwrittenClasses.set(setOf(
         "GL11", "GL12", "GL13", "GL14", "GL15", "GL20", "GL30", "GL31", "GL32", "GL33",
-        "GL40", "GL41", "GL42", "GL43", "GL44",
+        "GL40",
         "ARBVertexBufferObject", "EXTFramebufferObject", "ARBFramebufferObject",
-        "ARBTextureStorage", "ARBBindlessTexture", "NVBindlessTexture",
-        "ARBInstancedArrays", "ARBDrawInstanced", "ARBSync",
-        "ARBCLEvent"
+        "ARBBindlessTexture", "NVBindlessTexture",
+        "ARBSync", "ARBCLEvent"
     ))
     outputJavaDir.set(layout.buildDirectory.dir("generated/sources/glBridge/java/main"))
     outputResourceDir.set(layout.buildDirectory.dir("generated/resources/glBridge"))

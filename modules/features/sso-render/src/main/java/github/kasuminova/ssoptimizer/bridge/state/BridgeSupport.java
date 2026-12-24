@@ -425,7 +425,7 @@ public final class BridgeSupport {
                 && !queue.isRenderThread();
     }
 
-    public static boolean tryStreamUniform1i(int location, int v0) {
+    private static boolean tryStreamUniform(java.util.function.Consumer<VertexStream> writer) {
         final RecordingContext ctx = recordingContext();
         if (!shouldStreamUniformOps(ctx)) {
             return false;
@@ -433,71 +433,31 @@ public final class BridgeSupport {
         if (stateDedupEnabled) {
             ctx.stateDedup.breakAdjacency();
         }
-        ctx.vertexStream.uniform1i(location, v0);
+        writer.accept(ctx.vertexStream);
         if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
             flushVertexStream(ctx);
         }
         return true;
+    }
+
+    public static boolean tryStreamUniform1i(int location, int v0) {
+        return tryStreamUniform(s -> s.uniform1i(location, v0));
     }
 
     public static boolean tryStreamUniform1f(int location, float v0) {
-        final RecordingContext ctx = recordingContext();
-        if (!shouldStreamUniformOps(ctx)) {
-            return false;
-        }
-        if (stateDedupEnabled) {
-            ctx.stateDedup.breakAdjacency();
-        }
-        ctx.vertexStream.uniform1f(location, v0);
-        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
-            flushVertexStream(ctx);
-        }
-        return true;
+        return tryStreamUniform(s -> s.uniform1f(location, v0));
     }
 
     public static boolean tryStreamUniform2f(int location, float v0, float v1) {
-        final RecordingContext ctx = recordingContext();
-        if (!shouldStreamUniformOps(ctx)) {
-            return false;
-        }
-        if (stateDedupEnabled) {
-            ctx.stateDedup.breakAdjacency();
-        }
-        ctx.vertexStream.uniform2f(location, v0, v1);
-        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
-            flushVertexStream(ctx);
-        }
-        return true;
+        return tryStreamUniform(s -> s.uniform2f(location, v0, v1));
     }
 
     public static boolean tryStreamUniform3f(int location, float v0, float v1, float v2) {
-        final RecordingContext ctx = recordingContext();
-        if (!shouldStreamUniformOps(ctx)) {
-            return false;
-        }
-        if (stateDedupEnabled) {
-            ctx.stateDedup.breakAdjacency();
-        }
-        ctx.vertexStream.uniform3f(location, v0, v1, v2);
-        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
-            flushVertexStream(ctx);
-        }
-        return true;
+        return tryStreamUniform(s -> s.uniform3f(location, v0, v1, v2));
     }
 
     public static boolean tryStreamUniform4f(int location, float v0, float v1, float v2, float v3) {
-        final RecordingContext ctx = recordingContext();
-        if (!shouldStreamUniformOps(ctx)) {
-            return false;
-        }
-        if (stateDedupEnabled) {
-            ctx.stateDedup.breakAdjacency();
-        }
-        ctx.vertexStream.uniform4f(location, v0, v1, v2, v3);
-        if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
-            flushVertexStream(ctx);
-        }
-        return true;
+        return tryStreamUniform(s -> s.uniform4f(location, v0, v1, v2, v3));
     }
 
     /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */
@@ -1114,203 +1074,39 @@ public final class BridgeSupport {
         return EXECUTION_STATE;
     }
 
-    public static void onExecutedUseProgram(final int program) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onUseProgram(program);
-        }
-    }
-
-    public static void onExecutedBindProgramPipeline(final int pipeline) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onBindProgramPipeline(pipeline);
-        }
-    }
-
-    public static void onExecutedActiveTexture(final int textureUnit) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onActiveTexture(textureUnit);
-        }
-    }
-
-    public static void onExecutedMatrixMode(final int mode) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onMatrixMode(mode);
-        }
-    }
-
-    public static void onExecutedMatrixLoadIdentity() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onMatrixLoadIdentity();
-        }
-    }
-
-    public static void onExecutedMatrixModified() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onMatrixModified();
-        }
-    }
-
-    public static void onExecutedPushMatrix() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onPushMatrix();
-        }
-    }
-
-    public static void onExecutedPopMatrix() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onPopMatrix();
-        }
-    }
-
-    public static void onExecutedEnable(final int cap) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onEnable(cap);
-        }
-    }
-
-    public static void onExecutedDisable(final int cap) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onDisable(cap);
-        }
-    }
-
-    public static void onExecutedAlphaFunc(final int func, final float ref) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onAlphaFunc(func, ref);
-        }
-    }
-
-    public static void onExecutedTexEnv(final int target, final int pname, final int param) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onTexEnv(target, pname, param);
-        }
-    }
-
-    public static void onExecutedTexEnvBuffer(final int target, final int pname) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onTexEnvBuffer(target, pname);
-        }
-    }
-
-    public static void onExecutedBindVertexArray(final int vao) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onBindVertexArray(vao);
-        }
-    }
-
-    public static void onExecutedDeleteVertexArray(final int vao) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onDeleteVertexArray(vao);
-        }
-    }
-
-    public static void onExecutedBindElementArrayBuffer(final int buffer) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onBindElementArrayBuffer(buffer);
-        }
-    }
-
-    public static void onExecutedDeleteBuffer(final int buffer) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onDeleteBuffer(buffer);
-        }
-    }
-
-    public static void onExecutedBindTexture(final int target, final int texture) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onBindTexture(target, texture);
-        }
-    }
-
-    public static void onExecutedCreateTexture(final int target, final int texture) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onCreateTexture(target, texture);
-        }
-    }
-
-    public static void onExecutedBindTextureUnit(final int unit, final int texture) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onBindTextureUnit(unit, texture);
-        }
-    }
-
-    public static void onExecutedBindTextures(final int first, final int count, final IntBuffer textures) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onBindTextures(first, count, textures);
-        }
-    }
-
-    public static void onExecutedDeleteTexture(final int texture) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onDeleteTexture(texture);
-        }
-    }
-
-    public static void onExecutedPushAttrib(final int mask) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onPushAttrib(mask);
-        }
-    }
-
-    public static void onExecutedPopAttrib() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onPopAttrib();
-        }
-    }
-
-    public static void onExecutedNewList(final int list, final int mode) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onNewList(list, mode);
-        }
-    }
-
-    public static void onExecutedEndList() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onEndList();
-        }
-    }
-
-    public static void onExecutedDeleteLists(final int list, final int range) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onDeleteLists(list, range);
-        }
-    }
-
-    public static void onExecutedListBase(final int base) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onListBase(base);
-        }
-    }
-
-    public static void onExecutedCallList(final int list) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onCallList(list);
-        }
-    }
-
-    public static void onExecutedCallLists(final ByteBuffer lists) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onCallLists(lists);
-        }
-    }
-
-    public static void onExecutedCallLists(final ShortBuffer lists) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onCallLists(lists);
-        }
-    }
-
-    public static void onExecutedCallLists(final IntBuffer lists) {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onCallLists(lists);
-        }
-    }
-
-    public static void onExecutedUnknownExternalState() {
-        if (isBookkeepingThread()) {
-            EXECUTION_STATE.onUnknownExternalState();
-        }
-    }
+    public static void onExecutedUseProgram(final int program) { if (isBookkeepingThread()) EXECUTION_STATE.onUseProgram(program); }
+    public static void onExecutedBindProgramPipeline(final int pipeline) { if (isBookkeepingThread()) EXECUTION_STATE.onBindProgramPipeline(pipeline); }
+    public static void onExecutedActiveTexture(final int textureUnit) { if (isBookkeepingThread()) EXECUTION_STATE.onActiveTexture(textureUnit); }
+    public static void onExecutedMatrixMode(final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onMatrixMode(mode); }
+    public static void onExecutedMatrixLoadIdentity() { if (isBookkeepingThread()) EXECUTION_STATE.onMatrixLoadIdentity(); }
+    public static void onExecutedMatrixModified() { if (isBookkeepingThread()) EXECUTION_STATE.onMatrixModified(); }
+    public static void onExecutedPushMatrix() { if (isBookkeepingThread()) EXECUTION_STATE.onPushMatrix(); }
+    public static void onExecutedPopMatrix() { if (isBookkeepingThread()) EXECUTION_STATE.onPopMatrix(); }
+    public static void onExecutedEnable(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onEnable(cap); }
+    public static void onExecutedDisable(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onDisable(cap); }
+    public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
+    public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }
+    public static void onExecutedTexEnvBuffer(final int target, final int pname) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnvBuffer(target, pname); }
+    public static void onExecutedBindVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onBindVertexArray(vao); }
+    public static void onExecutedDeleteVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteVertexArray(vao); }
+    public static void onExecutedBindElementArrayBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindElementArrayBuffer(buffer); }
+    public static void onExecutedDeleteBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteBuffer(buffer); }
+    public static void onExecutedBindTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTexture(target, texture); }
+    public static void onExecutedCreateTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onCreateTexture(target, texture); }
+    public static void onExecutedBindTextureUnit(final int unit, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextureUnit(unit, texture); }
+    public static void onExecutedBindTextures(final int first, final int count, final IntBuffer textures) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextures(first, count, textures); }
+    public static void onExecutedDeleteTexture(final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteTexture(texture); }
+    public static void onExecutedPushAttrib(final int mask) { if (isBookkeepingThread()) EXECUTION_STATE.onPushAttrib(mask); }
+    public static void onExecutedPopAttrib() { if (isBookkeepingThread()) EXECUTION_STATE.onPopAttrib(); }
+    public static void onExecutedNewList(final int list, final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onNewList(list, mode); }
+    public static void onExecutedEndList() { if (isBookkeepingThread()) EXECUTION_STATE.onEndList(); }
+    public static void onExecutedDeleteLists(final int list, final int range) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteLists(list, range); }
+    public static void onExecutedListBase(final int base) { if (isBookkeepingThread()) EXECUTION_STATE.onListBase(base); }
+    public static void onExecutedCallList(final int list) { if (isBookkeepingThread()) EXECUTION_STATE.onCallList(list); }
+    public static void onExecutedCallLists(final ByteBuffer lists) { if (isBookkeepingThread()) EXECUTION_STATE.onCallLists(lists); }
+    public static void onExecutedCallLists(final ShortBuffer lists) { if (isBookkeepingThread()) EXECUTION_STATE.onCallLists(lists); }
+    public static void onExecutedCallLists(final IntBuffer lists) { if (isBookkeepingThread()) EXECUTION_STATE.onCallLists(lists); }
+    public static void onExecutedUnknownExternalState() { if (isBookkeepingThread()) EXECUTION_STATE.onUnknownExternalState(); }
 
     /** 渲染线程 bind 命令更新绑定并记录溯源；净效果为零的恢复性绑定不得调用此方法。 */
     public static void executedArrayBufferBinding(int buffer, String origin, String recordThread) {

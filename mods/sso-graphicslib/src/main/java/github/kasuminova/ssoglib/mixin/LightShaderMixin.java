@@ -21,16 +21,11 @@ import github.kasuminova.ssoglib.pipeline.LightFrameData;
 import github.kasuminova.ssoglib.pipeline.MrtFrameData;
 import github.kasuminova.ssoglib.pipeline.ShipGlibCache;
 import github.kasuminova.ssoglib.pipeline.ShipSortBuffer;
-import github.kasuminova.ssoglib.render.BloomQuadPipeline;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
-import github.kasuminova.ssoglib.render.LightUboProgram;
-import github.kasuminova.ssoglib.render.MrtFramebuffer;
-import github.kasuminova.ssoglib.render.MrtQuadBatch;
 import github.kasuminova.ssoglib.render.direct.DirectLightAndBloomRenderer;
 import github.kasuminova.ssoglib.render.direct.DirectMrtRenderer;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Level;
-import org.dark.graphics.util.Tessellate;
 import org.dark.shaders.ShaderModPlugin;
 import org.dark.shaders.light.LightAPI;
 import org.dark.shaders.light.LightShader;
@@ -44,12 +39,9 @@ import org.dark.shaders.util.TextureEntry;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL43;
-import org.lwjgl.opengl.GLContext;
 import org.lwjgl.util.vector.Vector2f;
 import org.lwjgl.util.vector.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -61,7 +53,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
-import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Collections;
 import java.util.Comparator;
@@ -116,25 +107,7 @@ public abstract class LightShaderMixin {
     private int programAux;
 
     @Shadow
-    private int programBloom1;
-
-    @Shadow
-    private int programBloom2;
-
-    @Shadow
-    private int programBloom3;
-
-    @Shadow
     private int[] indexAux;
-
-    @Shadow
-    private boolean validatedBloom1;
-
-    @Shadow
-    private boolean validatedBloom2;
-
-    @Shadow
-    private boolean validatedBloom3;
 
     @Shadow
     private void drawNormalMaps(ViewportAPI viewport) {
@@ -166,16 +139,7 @@ public abstract class LightShaderMixin {
     private IntBuffer ssoGlib$compatDrawBuffer1;
 
     @Unique
-    private MrtFramebuffer ssoGlib$mrtFbo;
-
-    @Unique
-    private MrtQuadBatch ssoGlib$mrtBatch;
-
-    @Unique
-    private LightUboProgram ssoGlib$lightUbo;
-
-    @Unique
-    private BloomQuadPipeline ssoGlib$bloomPipeline;
+    private boolean ssoGlib$fallbackLogged;
 
     @Unique
     private LightBatchPacker ssoGlib$lightPacker;
@@ -233,7 +197,8 @@ public abstract class LightShaderMixin {
         ssoGlib$compatDrawBuffer1 = BufferUtils.createIntBuffer(1);
 
         RenderThreadExecutor executor = GlibRuntimeBridge.renderThreadExecutor();
-        String mrtMode = "disabled";
+        String mrtMode = normalEnabled ? "disabled" : "not-needed";
+        boolean mrtReady = !normalEnabled;
         if (normalEnabled && normalTex != 0 && GlibRuntimeBridge.isBridgeReady()) {
             int internalW = ShaderLib.getInternalWidth();
             int internalH = ShaderLib.getInternalHeight();
@@ -246,101 +211,62 @@ public abstract class LightShaderMixin {
             if (directOk) {
                 ssoGlib$directMrt = direct;
                 mrtMode = direct.modeSummary();
+                mrtReady = true;
             } else {
                 executor.runAndWait(direct::destroy);
-                if (GLContext.getCapabilities().OpenGL30) {
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0);
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, normalTex);
-                    GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, internalW, internalH,
-                            0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
-                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0);
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-
-                    ssoGlib$mrtFbo = new MrtFramebuffer();
-                    ssoGlib$mrtBatch = new MrtQuadBatch();
-                    if (ssoGlib$mrtFbo.initialize(matTex, normalTex, surfTex, internalW, internalH)
-                            && ssoGlib$mrtBatch.initialize()) {
-                        mrtMode = "legacy-quad-batch";
-                    } else {
-                        ssoGlib$mrtFbo.destroy();
-                        ssoGlib$mrtBatch.destroy();
-                        ssoGlib$mrtFbo = null;
-                        ssoGlib$mrtBatch = null;
-                    }
-                }
             }
         }
 
-        float initialHdrScale = bloomEnabled ? (1.0f / 16.0f) : 1.0f;
-        float specMult = GraphicsLibSettings.specularIntensity();
-        float specHard = GraphicsLibSettings.specularHardness();
-        float visibleU = ShaderLib.getVisibleU();
-        float visibleV = ShaderLib.getVisibleV();
-        float squareTrans = ShaderLib.getSquareTransform();
-        int bloomQuality = GraphicsLibSettings.bloomQuality();
-        int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
-        int bloomDiv = 1 << (bloomMips - 1);
-        float bloomW = Math.max(1, ShaderLib.getInternalWidth() / bloomDiv);
-        float bloomH = Math.max(1, ShaderLib.getInternalHeight() / bloomDiv);
-        float bloomScale = GraphicsLibSettings.bloomScale();
-        float bloomIntensity = GraphicsLibSettings.bloomIntensity();
+        String lightBloomMode = "disabled";
+        if (mrtReady) {
+            float initialHdrScale = bloomEnabled ? (1.0f / 16.0f) : 1.0f;
+            float specMult = GraphicsLibSettings.specularIntensity();
+            float specHard = GraphicsLibSettings.specularHardness();
+            float visibleU = ShaderLib.getVisibleU();
+            float visibleV = ShaderLib.getVisibleV();
+            float squareTrans = ShaderLib.getSquareTransform();
+            int bloomQuality = GraphicsLibSettings.bloomQuality();
+            int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
+            int bloomDiv = 1 << (bloomMips - 1);
+            float bloomW = Math.max(1, ShaderLib.getInternalWidth() / bloomDiv);
+            float bloomH = Math.max(1, ShaderLib.getInternalHeight() / bloomDiv);
+            float bloomScale = GraphicsLibSettings.bloomScale();
+            float bloomIntensity = GraphicsLibSettings.bloomIntensity();
 
-        String lightBloomMode;
-        DirectLightAndBloomRenderer directLight = new DirectLightAndBloomRenderer(ssoGlib$lightFramePool);
-        boolean directLightOk = Boolean.TRUE.equals(executor.invokeAndWait(
-                () -> directLight.initialize(
-                        normalEnabled, squareTrans, initialHdrScale,
-                        specMult, specHard, visibleU, visibleV,
-                        bloomEnabled, bloomQuality, bloomW, bloomH,
-                        bloomScale, bloomIntensity, 16.0f)));
-        if (directLightOk) {
-            ssoGlib$directLightAndBloom = directLight;
-            lightBloomMode = directLight.modeSummary();
-        } else {
-            executor.runAndWait(directLight::destroy);
-            Global.getLogger(LightShader.class).log(Level.WARN,
-                    "[SSO-GraphicsLib] 直接原子光照与 Bloom 初始化失败，退回既有 LightUboProgram 与 BloomQuadPipeline 路径");
-
-            boolean uboOk = false;
-            if (GLContext.getCapabilities().OpenGL31) {
-                ssoGlib$lightUbo = new LightUboProgram();
-                if (ssoGlib$lightUbo.initialize(normalEnabled, squareTrans, initialHdrScale,
-                        specMult, specHard, visibleU, visibleV)) {
-                    uboOk = true;
-                } else {
-                    ssoGlib$lightUbo.destroy();
-                    ssoGlib$lightUbo = null;
-                }
-            }
-
-            boolean bloomModernOk = false;
-            if (uboOk && bloomEnabled && GLContext.getCapabilities().OpenGL30) {
-                ssoGlib$bloomPipeline = new BloomQuadPipeline();
-                if (ssoGlib$bloomPipeline.initialize(
-                        bloomQuality, bloomW, bloomH,
-                        visibleU, visibleV, bloomScale, bloomIntensity, 16.0f)) {
-                    bloomModernOk = true;
-                } else {
-                    ssoGlib$bloomPipeline.destroy();
-                    ssoGlib$bloomPipeline = null;
-                }
-            }
-
-            if (!uboOk) {
-                lightBloomMode = "disabled";
+            DirectLightAndBloomRenderer directLight = new DirectLightAndBloomRenderer(ssoGlib$lightFramePool);
+            boolean directLightOk = Boolean.TRUE.equals(executor.invokeAndWait(
+                    () -> directLight.initialize(
+                            normalEnabled, squareTrans, initialHdrScale,
+                            specMult, specHard, visibleU, visibleV,
+                            bloomEnabled, bloomQuality, bloomW, bloomH,
+                            bloomScale, bloomIntensity, 16.0f)));
+            if (directLightOk && (!bloomEnabled || directLight.isBloomReady())) {
+                ssoGlib$directLightAndBloom = directLight;
+                lightBloomMode = directLight.modeSummary();
             } else {
-                String slotDesc = ssoGlib$lightUbo.uboBinding() >= 0
-                        ? ("uboSlot=" + ssoGlib$lightUbo.uboBinding())
-                        : "tex1D";
-                lightBloomMode = "legacy-bridge(" + slotDesc + ", modernBloom=" + bloomModernOk + ")";
+                executor.runAndWait(directLight::destroy);
+                if (ssoGlib$directMrt != null) {
+                    DirectMrtRenderer toDestroy = ssoGlib$directMrt;
+                    ssoGlib$directMrt = null;
+                    executor.runAndWait(toDestroy::destroy);
+                    mrtMode = "disabled";
+                }
             }
         }
 
-        Global.getLogger(LightShader.class).log(Level.INFO,
-                "[SSO-GraphicsLib] LightShader 加速通道已初始化: MRT管线=" + mrtMode
-                        + ", 光照Bloom=" + lightBloomMode
-                        + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled);
+        if (ssoGlib$directLightAndBloom != null) {
+            Global.getLogger(LightShader.class).log(Level.INFO,
+                    "[SSO-GraphicsLib] LightShader 加速通道已初始化: MRT管线=" + mrtMode
+                            + ", 光照Bloom=" + lightBloomMode
+                            + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled);
+        } else {
+            ssoGlib$fallbackLogged = true;
+            Global.getLogger(LightShader.class).log(Level.WARN,
+                    "[SSO-GraphicsLib] LightShader 现代渲染管线不可用 (MRT管线=" + mrtMode
+                            + ", 光照Bloom=" + lightBloomMode
+                            + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled
+                            + ")，已退回 GraphicsLib 原版 drawLights 渲染路径");
+        }
     }
 
     @Inject(method = "initCombat", at = @At("RETURN"))
@@ -365,22 +291,6 @@ public abstract class LightShaderMixin {
             ssoGlib$directLightAndBloom = null;
             GlibRuntimeBridge.renderThreadExecutor().runAndWait(toDestroy::destroy);
         }
-        if (ssoGlib$mrtFbo != null) {
-            ssoGlib$mrtFbo.destroy();
-            ssoGlib$mrtFbo = null;
-        }
-        if (ssoGlib$mrtBatch != null) {
-            ssoGlib$mrtBatch.destroy();
-            ssoGlib$mrtBatch = null;
-        }
-        if (ssoGlib$lightUbo != null) {
-            ssoGlib$lightUbo.destroy();
-            ssoGlib$lightUbo = null;
-        }
-        if (ssoGlib$bloomPipeline != null) {
-            ssoGlib$bloomPipeline.destroy();
-            ssoGlib$bloomPipeline = null;
-        }
     }
 
     @Redirect(
@@ -399,31 +309,33 @@ public abstract class LightShaderMixin {
 
     @Inject(method = "drawLights", at = @At("HEAD"), cancellable = true)
     private void ssoGlib$fastDrawLights(ViewportAPI viewport, CallbackInfo ci) {
-        boolean canDirectLight = ssoGlib$directLightAndBloom != null && ssoGlib$directLightAndBloom.isReady()
-                && (!bloomEnabled || ssoGlib$directLightAndBloom.isBloomReady());
-        boolean canUbo = (canDirectLight || (ssoGlib$lightUbo != null && ssoGlib$lightUbo.isReady()))
-                && ssoGlib$currentLights != null;
-        if (!canUbo) {
+        if (ssoGlib$currentLights == null) {
             return;
         }
+        boolean canDirectLight = ssoGlib$directLightAndBloom != null
+                && ssoGlib$directLightAndBloom.isReady()
+                && (!bloomEnabled || ssoGlib$directLightAndBloom.isBloomReady());
         boolean canDirectMrt = normalEnabled
-                && ssoGlib$directMrt != null && ssoGlib$directMrt.isReady()
+                && ssoGlib$directMrt != null
+                && ssoGlib$directMrt.isReady()
                 && GlibRuntimeBridge.isBridgeReady();
-        boolean canLegacyMrt = !canDirectMrt
-                && normalEnabled
-                && ssoGlib$mrtFbo != null && ssoGlib$mrtFbo.isReady()
-                && ssoGlib$mrtBatch != null && ssoGlib$mrtBatch.isReady()
-                && GlibRuntimeBridge.isBridgeReady();
+        if (!canDirectLight || (normalEnabled && !canDirectMrt)) {
+            if (!ssoGlib$fallbackLogged) {
+                ssoGlib$fallbackLogged = true;
+                Global.getLogger(LightShader.class).log(Level.WARN,
+                        "[SSO-GraphicsLib] DirectMrtRenderer 或 DirectLightAndBloomRenderer 不可用，"
+                                + "已退回 GraphicsLib 原版 drawLights 渲染路径");
+            }
+            return;
+        }
         ci.cancel();
 
         if (ShaderLib.DEBUG_CALLBACK_NO_VANILLA) {
             GL11.glEnable(GL43.GL_DEBUG_OUTPUT);
         }
 
-        if ((canDirectMrt || canLegacyMrt) && !GlibRuntimeBridge.isForegroundRendered()) {
-            int objectCount = canDirectMrt
-                    ? ssoGlib$renderMrtScene(viewport)
-                    : ssoGlib$renderMrtSceneLegacy(viewport);
+        if (canDirectMrt && !GlibRuntimeBridge.isForegroundRendered()) {
+            int objectCount = ssoGlib$renderMrtScene(viewport);
             GlibRuntimeBridge.markForegroundState(true, objectCount <= 0);
             if (objectCount <= 0) {
                 if (ShaderLib.DEBUG_CALLBACK_NO_VANILLA) {
@@ -444,7 +356,7 @@ public abstract class LightShaderMixin {
             }
         }
 
-        ssoGlib$renderLightsWithUbo(viewport);
+        ssoGlib$renderLightsDirect(viewport);
 
         if (ShaderLib.DEBUG_CALLBACK_NO_VANILLA) {
             GL11.glDisable(GL43.GL_DEBUG_OUTPUT);
@@ -1013,505 +925,7 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
-    @SuppressWarnings("unchecked")
-    private int ssoGlib$renderMrtSceneLegacy(ViewportAPI viewport) {
-        CombatEngineAPI engine = Global.getCombatEngine();
-        float defaultMatBrightness = GraphicsLibSettings.defaultMaterialBrightness();
-        float normalFlatness = GraphicsLibSettings.normalFlatness();
-        boolean optimizeNormals = GraphicsLibSettings.optimizeNormals();
-        boolean loadMaterial = TextureData.isLoadMaterial();
-        boolean loadNormal = TextureData.isLoadNormal();
-        boolean loadSurface = TextureData.isLoadSurface();
-
-        float llx = viewport.getLLX();
-        float lly = viewport.getLLY();
-        float visibleW = viewport.getVisibleWidth();
-        float visibleH = viewport.getVisibleHeight();
-        float scaleFactor = Display.getPixelScaleFactor();
-        int physW = (int) (Global.getSettings().getScreenWidthPixels() * scaleFactor);
-        int physH = (int) (Global.getSettings().getScreenHeightPixels() * scaleFactor);
-
-        ShipGlibCache<TextureEntry> shipCache = ssoGlib$shipGlibCache;
-        int textureEpoch = GlibRuntimeBridge.textureEpoch();
-        shipCache.syncEpoch(textureEpoch);
-        ssoGlib$syncAuxTexCachesEpoch(textureEpoch);
-
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        ssoGlib$mrtFbo.bindAllAttachments();
-        GL11.glViewport(0, 0, physW, physH);
-
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPushMatrix();
-        GL11.glLoadIdentity();
-        GL11.glOrtho(llx, llx + visibleW, lly, lly + visibleH, -2000, 2000);
-        GL11.glMatrixMode(GL11.GL_TEXTURE);
-        GL11.glPushMatrix();
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPushMatrix();
-        GL11.glLoadIdentity();
-
-        GL11.glColorMask(true, true, true, true);
-        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-
-        MrtQuadBatch batch = ssoGlib$mrtBatch;
-        batch.beginFrame(llx, lly, visibleW, visibleH);
-
-        int objectCount = 0;
-
-        List<CombatEntityAPI> asteroids = engine.getAsteroids();
-        for (int i = 0, n = asteroids.size(); i < n; i++) {
-            CombatEntityAPI entity = asteroids.get(i);
-            if (!(entity instanceof CombatAsteroidAPI asteroid)) {
-                continue;
-            }
-            if (asteroid.getCustomData().containsKey(LightShader.DO_NOT_RENDER)) {
-                continue;
-            }
-            Vector2f loc = asteroid.getLocation();
-            if (!ShaderLib.isOnScreen(loc, 100f)) {
-                continue;
-            }
-            SpriteAPI orig = asteroid.getSpriteAPI();
-            if (orig == null) {
-                continue;
-            }
-            ShipGlibCache.ChannelTexEntry<TextureEntry> tex = ssoGlib$resolveAsteroidTextures(
-                    asteroid, orig, loadMaterial, loadNormal, loadSurface);
-            ssoGlib$emitSpriteQuad(batch, orig, tex.matEntry, tex.normEntry, tex.surfEntry,
-                    loc.x, loc.y, orig.getAngle(), orig.getAlphaMult(),
-                    defaultMatBrightness, true, false, normalFlatness);
-            objectCount++;
-        }
-
-        ShipSortBuffer sortBuf = ssoGlib$shipSortBuffer;
-        sortBuf.reset();
-        List<ShipAPI> allShips = engine.getShips();
-        for (int i = 0, n = allShips.size(); i < n; i++) {
-            ShipAPI ship = allShips.get(i);
-            if (ship.getCustomData().containsKey(LightShader.DO_NOT_RENDER) || ship.isDoNotRender()) {
-                continue;
-            }
-            if (!ShaderLib.isOnScreen(ship.getLocation(), 1.25f * ship.getCollisionRadius())) {
-                continue;
-            }
-            sortBuf.add(ship);
-        }
-        sortBuf.sort();
-
-        Map<ShipAPI, String> shipOvdMap = (Map<ShipAPI, String>) engine.getCustomData().get("SL_shipTexOvd");
-        Map<WeaponAPI, String> wpnOvdMap = (Map<WeaponAPI, String>) engine.getCustomData().get("SL_wpnTexOvd");
-
-        for (int i = 0, n = sortBuf.size(); i < n; i++) {
-            ShipAPI ship = sortBuf.get(i);
-            boolean isHulk = ship.isHulk();
-            boolean skipNormSurf = optimizeNormals && isHulk;
-            batch.setWriteNormSurf(!skipNormSurf);
-
-            float shipFacing = ship.getFacing();
-            float shipAlpha = ship.getCombinedAlphaMult();
-            Vector2f shipLoc = ship.getLocation();
-            BoundsAPI bounds = ship.getVisualBounds();
-            ShipGlibCache.ShipCacheEntry<TextureEntry> shipEntry = shipCache.getOrCreate(ship);
-
-            if (!ship.isDoNotRenderSprite()) {
-                SpriteAPI origShip = ship.getSpriteAPI();
-                if (origShip != null) {
-                    ssoGlib$resolveShipTexturesCached(
-                            ship, shipEntry, shipOvdMap,
-                            loadMaterial, !skipNormSurf && loadNormal, !skipNormSurf && !isHulk && loadSurface);
-                    TextureEntry surfEntry = isHulk ? null : shipEntry.shipSurf;
-                    float alphaMult = Math.min(shipAlpha, origShip.getAlphaMult());
-
-                    if (bounds != null) {
-                        batch.suspendForExternalDraw();
-                        GL11.glEnable(GL11.GL_STENCIL_TEST);
-                        GL11.glDisable(GL11.GL_DEPTH_TEST);
-                        GL11.glDisable(GL11.GL_TEXTURE_2D);
-                        GL11.glColorMask(false, false, false, false);
-                        GL11.glStencilMask(0xFF);
-                        GL11.glClearStencil(0);
-                        GL11.glStencilFunc(GL11.GL_ALWAYS, 16, 0xFF);
-                        GL11.glStencilOp(GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE);
-                        GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
-                        Tessellate.render(bounds, 1f, 1f, 1f, ship);
-                        GL11.glStencilMask(0);
-                        GL11.glStencilFunc(GL11.GL_EQUAL, 16, 0xFF);
-                        GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
-                        GL30.glColorMaski(0, true, true, true, true);
-                        GL30.glColorMaski(1, !skipNormSurf, !skipNormSurf, !skipNormSurf, !skipNormSurf);
-                        GL30.glColorMaski(2, !skipNormSurf, !skipNormSurf, !skipNormSurf, !skipNormSurf);
-                        GL11.glEnable(GL11.GL_TEXTURE_2D);
-
-                        ssoGlib$emitSpriteQuadWithBlend(batch, origShip, shipEntry.shipMat, shipEntry.shipNorm, surfEntry,
-                                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
-                                shipLoc.x, shipLoc.y, origShip.getAngle(), alphaMult,
-                                defaultMatBrightness, true, true, normalFlatness);
-                        batch.flush();
-                        GL11.glStencilMask(0xFF);
-                        GL11.glDisable(GL11.GL_STENCIL_TEST);
-                        GL11.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF);
-                    } else {
-                        ssoGlib$emitSpriteQuad(batch, origShip, shipEntry.shipMat, shipEntry.shipNorm, surfEntry,
-                                shipLoc.x, shipLoc.y, origShip.getAngle(), alphaMult,
-                                defaultMatBrightness, true, true, normalFlatness);
-                    }
-                }
-            }
-
-            if (!ship.isDoNotRenderWeapons()) {
-                Vector2f rawOffset = ship.getRenderOffset();
-                float offsetX = 0f;
-                float offsetY = 0f;
-                float shipCos = 0f;
-                float shipSin = 0f;
-                boolean shipTrigReady = false;
-                if (rawOffset != null && (rawOffset.x != 0f || rawOffset.y != 0f)) {
-                    float rad = shipFacing * DEG_TO_RAD;
-                    shipCos = (float) Math.cos(rad);
-                    shipSin = (float) Math.sin(rad);
-                    shipTrigReady = true;
-                    offsetX = rawOffset.x * shipCos - rawOffset.y * shipSin;
-                    offsetY = rawOffset.x * shipSin + rawOffset.y * shipCos;
-                }
-
-                List<WeaponAPI> weapons = ship.getAllWeapons();
-                shipCache.syncVisibleWeapons(shipEntry, weapons);
-
-                if (bounds == null) {
-                    EmptySlotCache.CoverSlots coverSlots = ssoGlib$emptySlotCache.getEmptyCoverSlots(
-                            ship, weapons, shipLoc.x, shipLoc.y, shipFacing);
-                    if (coverSlots.count > 0) {
-                        if (!shipTrigReady) {
-                            float rad = shipFacing * DEG_TO_RAD;
-                            shipCos = (float) Math.cos(rad);
-                            shipSin = (float) Math.sin(rad);
-                            shipTrigReady = true;
-                        }
-                        String hullStyleId = ship.getHullStyleId();
-                        WeaponSlotAPI[] slots = coverSlots.slots;
-                        float[] localX = coverSlots.localX;
-                        float[] localY = coverSlots.localY;
-                        float baseCoverX = shipLoc.x + offsetX;
-                        float baseCoverY = shipLoc.y + offsetY;
-                        for (int s = 0, sn = coverSlots.count; s < sn; s++) {
-                            WeaponSlotAPI slot = slots[s];
-                            SpriteAPI origCover = ssoGlib$resolveCoverSprite(ship, slot);
-                            if (origCover == null || origCover.getTextureId() == 0) {
-                                continue;
-                            }
-                            int coverIdx = ssoGlib$resolveCoverSlotIndex(slot);
-                            ShipGlibCache.ChannelTexEntry<TextureEntry> tex = ssoGlib$resolveCoverTextures(
-                                    hullStyleId, coverIdx, ship,
-                                    loadMaterial, !skipNormSurf && loadNormal, !skipNormSurf && loadSurface);
-                            float lx = localX[s];
-                            float ly = localY[s];
-                            float sx = baseCoverX + lx * shipCos - ly * shipSin;
-                            float sy = baseCoverY + lx * shipSin + ly * shipCos;
-                            float angle = slot.getAngle() + shipFacing - 90f;
-                            float alphaMult = Math.min(shipAlpha, origCover.getAlphaMult());
-                            ssoGlib$emitSpriteQuad(batch, origCover, tex.matEntry, tex.normEntry, tex.surfEntry,
-                                    sx, sy, angle, alphaMult,
-                                    defaultMatBrightness, true, false, normalFlatness);
-                        }
-                    }
-                }
-
-                WeaponAPI[] visibleWeapons = shipEntry.visibleWeapons;
-                ShipGlibCache.WeaponCacheEntry<TextureEntry>[] weaponEntries = shipEntry.weaponEntries;
-                boolean wLoadNorm = !skipNormSurf && loadNormal;
-                boolean wLoadSurf = !skipNormSurf && loadSurface;
-                int wpnMask = ssoGlib$channelMask(loadMaterial, wLoadNorm, wLoadSurf);
-
-                for (int w = 0, wn = visibleWeapons.length; w < wn; w++) {
-                    WeaponAPI weapon = visibleWeapons[w];
-                    ShipGlibCache.WeaponCacheEntry<TextureEntry> we = weaponEntries[w];
-                    Vector2f wLoc = weapon.getLocation();
-                    float wx = wLoc.x + offsetX;
-                    float wy = wLoc.y + offsetY;
-                    if (we.isDecoBeam) {
-                        Vector2f decoOffset = weapon.getRenderOffsetForDecorativeBeamWeaponsOnly();
-                        if (decoOffset != null && (decoOffset.x != 0f || decoOffset.y != 0f)) {
-                            float rad = shipFacing * DEG_TO_RAD;
-                            float cos = (float) Math.cos(rad);
-                            float sin = (float) Math.sin(rad);
-                            wx += decoOffset.x * cos - decoOffset.y * sin;
-                            wy += decoOffset.x * sin + decoOffset.y * cos;
-                        }
-                    }
-
-                    SpriteAPI underSprite = weapon.getUnderSpriteAPI();
-                    SpriteAPI barrelSprite = weapon.getBarrelSpriteAPI();
-                    SpriteAPI mainSprite = weapon.getSprite();
-                    int frame = weapon.getAnimation() != null ? weapon.getAnimation().getFrame() : 0;
-
-                    ssoGlib$resolveWeaponTexturesCached(
-                            weapon, we, wpnOvdMap, frame, wpnMask,
-                            loadMaterial, wLoadNorm, wLoadSurf,
-                            underSprite != null, barrelSprite != null, mainSprite != null);
-
-                    if (underSprite != null) {
-                        ssoGlib$emitSpriteQuad(batch, underSprite,
-                                we.underMat, we.underNorm, we.underSurf,
-                                wx, wy, underSprite.getAngle(), Math.min(shipAlpha, underSprite.getAlphaMult()),
-                                1.0f, false, true, normalFlatness);
-                    }
-
-                    boolean barrelBelow = barrelSprite != null && weapon.isRenderBarrelBelow();
-                    if (barrelBelow) {
-                        ssoGlib$drawWeaponBarrelMrt(batch, weapon, barrelSprite,
-                                we.barrelMat, we.barrelNorm, we.barrelSurf,
-                                wx, wy, Math.min(shipAlpha, barrelSprite.getAlphaMult()), normalFlatness);
-                    }
-
-                    if (mainSprite != null) {
-                        ssoGlib$emitSpriteQuad(batch, mainSprite,
-                                we.mainMat, we.mainNorm, we.mainSurf,
-                                wx, wy, mainSprite.getAngle(), Math.min(shipAlpha, mainSprite.getAlphaMult()),
-                                1.0f, false, true, normalFlatness);
-                    }
-
-                    if (barrelSprite != null && !barrelBelow) {
-                        ssoGlib$drawWeaponBarrelMrt(batch, weapon, barrelSprite,
-                                we.barrelMat, we.barrelNorm, we.barrelSurf,
-                                wx, wy, Math.min(shipAlpha, barrelSprite.getAlphaMult()), normalFlatness);
-                    }
-
-                    List<MissileRenderDataAPI> missileRenderData = weapon.getMissileRenderData();
-                    if (missileRenderData != null && !missileRenderData.isEmpty()
-                            && (!weapon.usesAmmo() || weapon.getAmmo() > 0)) {
-                        for (int m = 0, mn = missileRenderData.size(); m < mn; m++) {
-                            MissileRenderDataAPI msl = missileRenderData.get(m);
-                            String mslSpecId = msl.getMissileSpecId();
-                            if (mslSpecId == null) {
-                                continue;
-                            }
-                            SpriteAPI origMsl = msl.getSprite();
-                            if (origMsl == null) {
-                                continue;
-                            }
-                            ShipGlibCache.ChannelTexEntry<TextureEntry> mTex = ssoGlib$resolveMissileTextures(
-                                    mslSpecId, weapon, loadMaterial, wLoadNorm, wLoadSurf);
-                            Vector2f mLoc = msl.getMissileCenterLocation();
-                            float mslAlpha = Math.min(shipAlpha, origMsl.getAlphaMult()) * msl.getBrightness();
-                            ssoGlib$emitSpriteQuad(batch, origMsl, mTex.matEntry, mTex.normEntry, mTex.surfEntry,
-                                    mLoc.x + offsetX, mLoc.y + offsetY, msl.getMissileFacing() - 90f, mslAlpha,
-                                    1.0f, false, true, normalFlatness);
-                        }
-                    }
-                }
-            }
-
-            objectCount++;
-        }
-
-        batch.setWriteNormSurf(true);
-
-        List<MapObjectAPI> mapObjects = ShaderLib.getMapObjects();
-        if (mapObjects != null && !mapObjects.isEmpty()) {
-            boolean anyVisibleMapObj = false;
-            for (int i = 0, n = mapObjects.size(); i < n; i++) {
-                MapObjectAPI mo = mapObjects.get(i);
-                if (ShaderLib.isOnScreen(mo.getLocation(), 1.25f * mo.getRenderRadius())) {
-                    anyVisibleMapObj = true;
-                    break;
-                }
-            }
-            if (anyVisibleMapObj) {
-                batch.suspendForExternalDraw();
-                ssoGlib$renderMapObjectsCompat(mapObjects, viewport, normalFlatness);
-                objectCount++;
-            }
-        }
-
-        List<MissileAPI> missiles = engine.getMissiles();
-        for (int i = 0, n = missiles.size(); i < n; i++) {
-            MissileAPI missile = missiles.get(i);
-            if (missile.getCustomData().containsKey(LightShader.DO_NOT_RENDER)) {
-                continue;
-            }
-            MissileSpecAPI spec = missile.getSpec();
-            String typeStr = spec != null ? spec.getTypeString() : null;
-            if (typeStr != null && (typeStr.equals("MOTE") || typeStr.startsWith("FLARE"))) {
-                continue;
-            }
-            Vector2f mLoc = missile.getLocation();
-            if (!ShaderLib.isOnScreen(mLoc, 1.25f * missile.getCollisionRadius())) {
-                continue;
-            }
-            String specId = missile.getProjectileSpecId();
-            if (specId == null) {
-                continue;
-            }
-            SpriteAPI origMsl = missile.getSpriteAPI();
-            if (origMsl == null) {
-                continue;
-            }
-            ShipGlibCache.ChannelTexEntry<TextureEntry> tex = ssoGlib$resolveMissileTextures(
-                    specId, missile, loadMaterial, loadNormal, loadSurface);
-            ssoGlib$emitSpriteQuad(batch, origMsl, tex.matEntry, tex.normEntry, tex.surfEntry,
-                    mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
-                    1.0f, false, true, normalFlatness);
-            objectCount++;
-        }
-
-        batch.endFrame();
-
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPopMatrix();
-        GL11.glMatrixMode(GL11.GL_TEXTURE);
-        GL11.glPopMatrix();
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPopMatrix();
-
-        ssoGlib$mrtFbo.unbind();
-        GL11.glPopAttrib();
-
-        return objectCount;
-    }
-
-    @Unique
-    private void ssoGlib$renderMapObjectsCompat(List<MapObjectAPI> mapObjects, ViewportAPI viewport, float normalFlatness) {
-        ssoGlib$mrtFbo.selectSingleAttachment(GL30.GL_COLOR_ATTACHMENT0);
-        GL20.glUseProgram(0);
-        boolean first = true;
-        for (int i = 0, n = mapObjects.size(); i < n; i++) {
-            MapObjectAPI mo = mapObjects.get(i);
-            if (!ShaderLib.isOnScreen(mo.getLocation(), 1.25f * mo.getRenderRadius())) {
-                continue;
-            }
-            mo.render(CombatEngineLayers.ABOVE_SHIPS_LAYER, viewport, TextureDataType.MATERIAL_MAP, first);
-            first = false;
-        }
-
-        ssoGlib$mrtFbo.selectSingleAttachment(GL30.GL_COLOR_ATTACHMENT1);
-        GL20.glUseProgram(programAux);
-        first = true;
-        for (int i = 0, n = mapObjects.size(); i < n; i++) {
-            MapObjectAPI mo = mapObjects.get(i);
-            if (!ShaderLib.isOnScreen(mo.getLocation(), 1.25f * mo.getRenderRadius())) {
-                continue;
-            }
-            float moFlatness = mo.hasNormal() ? 1.0f - ((1.0f - normalFlatness) * mo.getNormalMagnitude()) : 2.0f;
-            GL20.glUniform4f(indexAux[1],
-                    mo.getNormalAngle(),
-                    moFlatness,
-                    mo.getNormalFlipHorizontal() ? -1.0f : 1.0f,
-                    mo.getNormalFlipVertical() ? -1.0f : 1.0f);
-            mo.render(CombatEngineLayers.ABOVE_SHIPS_LAYER, viewport, TextureDataType.NORMAL_MAP, first);
-            first = false;
-        }
-
-        ssoGlib$mrtFbo.selectSingleAttachment(GL30.GL_COLOR_ATTACHMENT2);
-        GL20.glUseProgram(0);
-        first = true;
-        for (int i = 0, n = mapObjects.size(); i < n; i++) {
-            MapObjectAPI mo = mapObjects.get(i);
-            if (!ShaderLib.isOnScreen(mo.getLocation(), 1.25f * mo.getRenderRadius())) {
-                continue;
-            }
-            mo.render(CombatEngineLayers.ABOVE_SHIPS_LAYER, viewport, TextureDataType.SURFACE_MAP, first);
-            first = false;
-        }
-
-        ssoGlib$mrtFbo.restoreAllAttachments();
-    }
-
-    @Unique
-    private void ssoGlib$drawWeaponBarrelMrt(MrtQuadBatch batch, WeaponAPI weapon, SpriteAPI origBarrel,
-                                             TextureEntry matEntry, TextureEntry normEntry, TextureEntry surfEntry,
-                                             float wx, float wy, float alphaMult, float normalFlatness) {
-        int matTex = (matEntry != null && matEntry.sprite != null) ? matEntry.sprite.getTextureId() : 0;
-        int normTexId = (normEntry != null && normEntry.sprite != null) ? normEntry.sprite.getTextureId() : 0;
-        int surfTex = (surfEntry != null && surfEntry.sprite != null) ? surfEntry.sprite.getTextureId() : 0;
-        float oneMinusFlat = normTexId > 0 ? (1.0f - normalFlatness) * normEntry.magnitude : -1.0f;
-        float flipH = origBarrel.getWidth() < 0f ? -1f : 1f;
-        float flipV = origBarrel.getHeight() < 0f ? -1f : 1f;
-
-        batch.beginBarrelRender(matTex, normTexId, surfTex, origBarrel.getAngle(), flipH, flipV, oneMinusFlat);
-        ssoGlib$scratchPos.set(wx, wy);
-        weapon.renderBarrel(origBarrel, ssoGlib$scratchPos, alphaMult);
-    }
-
-    @Unique
-    private void ssoGlib$emitSpriteQuad(MrtQuadBatch batch, SpriteAPI orig,
-                                        TextureEntry matEntry, TextureEntry normEntry, TextureEntry surfEntry,
-                                        float pivotX, float pivotY, float angleDeg, float alphaMult,
-                                        float defaultMatBrightness, boolean darkenMissingMat,
-                                        boolean tintPresentMatWithOrigColor, float normalFlatness) {
-        ssoGlib$emitSpriteQuadWithBlend(batch, orig, matEntry, normEntry, surfEntry,
-                orig.getBlendSrc(), orig.getBlendDest(),
-                pivotX, pivotY, angleDeg, alphaMult,
-                defaultMatBrightness, darkenMissingMat, tintPresentMatWithOrigColor, normalFlatness);
-    }
-
-    @Unique
-    private void ssoGlib$emitSpriteQuadWithBlend(MrtQuadBatch batch, SpriteAPI orig,
-                                                 TextureEntry matEntry, TextureEntry normEntry, TextureEntry surfEntry,
-                                                 int blendSrc, int blendDst,
-                                                 float pivotX, float pivotY, float angleDeg, float alphaMult,
-                                                 float defaultMatBrightness, boolean darkenMissingMat,
-                                                 boolean tintPresentMatWithOrigColor, float normalFlatness) {
-        int baseTex = orig.getTextureId();
-        if (baseTex <= 0) {
-            return;
-        }
-        int matTex = (matEntry != null && matEntry.sprite != null) ? matEntry.sprite.getTextureId() : 0;
-        int normTexId = (normEntry != null && normEntry.sprite != null) ? normEntry.sprite.getTextureId() : 0;
-        int surfTex = (surfEntry != null && surfEntry.sprite != null) ? surfEntry.sprite.getTextureId() : 0;
-
-        Color c = orig.getColor();
-        float cr = c != null ? c.getRed() * INV_255 : 1.0f;
-        float cg = c != null ? c.getGreen() * INV_255 : 1.0f;
-        float cb = c != null ? c.getBlue() * INV_255 : 1.0f;
-        float ca = c != null ? c.getAlpha() * INV_255 : 1.0f;
-
-        float matR;
-        float matG;
-        float matB;
-        float matA;
-        if (matTex > 0) {
-            if (tintPresentMatWithOrigColor) {
-                matR = cr;
-                matG = cg;
-                matB = cb;
-                matA = ca * alphaMult;
-            } else {
-                matR = 1.0f;
-                matG = 1.0f;
-                matB = 1.0f;
-                matA = alphaMult;
-            }
-        } else if (darkenMissingMat) {
-            matR = cr * defaultMatBrightness;
-            matG = cg * defaultMatBrightness;
-            matB = cb * defaultMatBrightness;
-            matA = ca * alphaMult;
-        } else {
-            matR = cr;
-            matG = cg;
-            matB = cb;
-            matA = ca * alphaMult;
-        }
-
-        float oneMinusFlat = normTexId > 0 ? (1.0f - normalFlatness) * normEntry.magnitude : -1.0f;
-        float normSurfAlpha = ca * alphaMult;
-
-        batch.drawQuad(
-                baseTex, matTex, normTexId, surfTex,
-                blendSrc, blendDst,
-                pivotX, pivotY,
-                orig.getWidth(), orig.getHeight(),
-                orig.getCenterX(), orig.getCenterY(),
-                angleDeg,
-                orig.getTexX(), orig.getTexY(), orig.getTexWidth(), orig.getTexHeight(),
-                matR, matG, matB, matA,
-                angleDeg, oneMinusFlat, normSurfAlpha
-        );
-    }
-
-    @Unique
-    private void ssoGlib$renderLightsWithUbo(ViewportAPI viewport) {
+    private void ssoGlib$renderLightsDirect(ViewportAPI viewport) {
         LightBatchPacker packer = ssoGlib$lightPacker;
         packer.reset();
 
@@ -1617,213 +1031,40 @@ public abstract class LightShaderMixin {
 
         int fboApiMode = ssoGlib$fboApiMode();
         DirectLightAndBloomRenderer directLight = ssoGlib$directLightAndBloom;
-        if (directLight != null && directLight.isReady() && (!bloomEnabled || directLight.isBloomReady())) {
-            int rttW = ShaderLib.getInternalWidth();
-            int rttH = ShaderLib.getInternalHeight();
-            boolean firstScreenCopy = GlibRuntimeBridge.consumeFirstScreenCopy();
-            int bloomViewportW = 0;
-            int bloomViewportH = 0;
-            if (bloomEnabled) {
-                int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
-                float bloomScale = 1.0f / (float) (1 << (bloomMips - 1));
-                bloomViewportW = Math.max(1, Math.round(physW * bloomScale));
-                bloomViewportH = Math.max(1, Math.round(physH * bloomScale));
-            }
-            LightFrameData lightFrame = ssoGlib$lightFramePool.acquire();
-            lightFrame.packLightsFrom(packer);
-            lightFrame.configureScreenAndTextures(
-                    screenTex, fgTex, normalTex, auxTex,
-                    firstScreenCopy, rttW, rttH,
-                    visibleU, visibleV, physW, physH,
-                    fboApiMode, GraphicsLibSettings.extraScreenClear());
-            lightFrame.configureBloom(
-                    bloomEnabled, bloomViewportW, bloomViewportH,
-                    hdrBufferId, hdrBuffer2Id, hdrBuffer3Id,
-                    hdrTex, hdrTex2, hdrTex3);
-            GlibRuntimeBridge.renderThreadExecutor().submit(() -> directLight.renderFrameAndRecycle(lightFrame));
-            return;
-        }
-
-        ShaderLib.copyScreen(screenTex, GL13.GL_TEXTURE0);
-
-        if (bloomEnabled && ssoGlib$bloomPipeline != null && ssoGlib$bloomPipeline.isReady()) {
+        int rttW = ShaderLib.getInternalWidth();
+        int rttH = ShaderLib.getInternalHeight();
+        boolean firstScreenCopy = GlibRuntimeBridge.consumeFirstScreenCopy();
+        int bloomViewportW = 0;
+        int bloomViewportH = 0;
+        if (bloomEnabled) {
             int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
             float bloomScale = 1.0f / (float) (1 << (bloomMips - 1));
-            int bloomViewportW = Math.max(1, Math.round(physW * bloomScale));
-            int bloomViewportH = Math.max(1, Math.round(physH * bloomScale));
-
-            GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_COLOR_BUFFER_BIT
-                    | GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
-            GL11.glDisable(GL11.GL_BLEND);
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
-
-            BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBufferId);
-            GL11.glViewport(0, 0, physW, physH);
-            GL11.glColorMask(true, true, true, false);
-            GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            ssoGlib$lightUbo.renderFullscreen(
-                    packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV, 1.0f / 16.0f);
-
-            ssoGlib$bloomPipeline.renderBloom(
-                    hdrBuffer2Id, hdrBuffer3Id,
-                    hdrTex, hdrTex2, hdrTex3,
-                    physW, physH, bloomViewportW, bloomViewportH,
-                    visibleU, visibleV, fboApiMode);
-
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glPopAttrib();
-            return;
+            bloomViewportW = Math.max(1, Math.round(physW * bloomScale));
+            bloomViewportH = Math.max(1, Math.round(physH * bloomScale));
         }
-
-        if (bloomEnabled) {
-            boolean legacyOk = ssoGlib$renderLegacyBloomFallback(
-                    packer, screenTex, fgTex, auxTex, visibleU, visibleV,
-                    displayW, displayH, physW, physH, fboApiMode);
-            if (legacyOk) {
-                return;
-            }
-        }
-
-        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_COLOR_BUFFER_BIT
-                | GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
-        BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
-        GL11.glViewport(0, 0, physW, physH);
-        GL11.glColorMask(true, true, true, true);
-        GL11.glDisable(GL11.GL_BLEND);
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
-        if (GraphicsLibSettings.extraScreenClear()) {
-            GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-        }
-        ssoGlib$lightUbo.renderFullscreen(packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV, 1.0f);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glPopAttrib();
-    }
-
-    @Unique
-    private boolean ssoGlib$renderLegacyBloomFallback(LightBatchPacker packer,
-                                                      int screenTex, int fgTex, int auxTex,
-                                                      float visibleU, float visibleV,
-                                                      int displayW, int displayH, int physW, int physH,
-                                                      int fboApiMode) {
-        int bloomMips = Math.max(1, GraphicsLibSettings.bloomMips());
-        float bloomScale = 1.0f / (float) (1 << (bloomMips - 1));
-
-        // Pass 1 与后续固定管线 Bloom 分开保存属性，避免现代 VAO/UBO 与旧版 #version 110 混在同一组 glPushAttrib 内。
-        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_COLOR_BUFFER_BIT
-                | GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
-        BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBufferId);
-        GL11.glViewport(0, 0, physW, physH);
-        GL11.glColorMask(true, true, true, false);
-        GL11.glDisable(GL11.GL_BLEND);
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
-        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-        ssoGlib$lightUbo.renderFullscreen(
-                packer, screenTex, fgTex, normalTex, auxTex, visibleU, visibleV, 1.0f / 16.0f);
-        BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glPopAttrib();
-
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        GL11.glViewport(0, 0, physW, physH);
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPushMatrix();
-        GL11.glLoadIdentity();
-        GL11.glOrtho(0, displayW, 0, displayH, -1, 1);
-        GL11.glMatrixMode(GL11.GL_TEXTURE);
-        GL11.glPushMatrix();
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPushMatrix();
-        GL11.glLoadIdentity();
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glDisable(GL11.GL_BLEND);
-
-        boolean ok = true;
-        BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBuffer2Id);
-        GL20.glUseProgram(programBloom1);
-        GL11.glColorMask(true, true, true, false);
-        GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex);
-        if (!validatedBloom1) {
-            validatedBloom1 = !ShaderLib.VALIDATE_EVERY_FRAME;
-            GL20.glValidateProgram(programBloom1);
-            if (GL20.glGetProgrami(programBloom1, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
-                Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom1));
-                bloomEnabled = false;
-                ok = false;
-            }
-        }
-        if (ok) {
-            ShaderLib.drawScreenQuad(bloomScale);
-
-            BloomQuadPipeline.bindFramebuffer(fboApiMode, hdrBuffer3Id);
-            GL20.glUseProgram(programBloom2);
-            GL11.glColorMask(true, true, true, false);
-            GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex2);
-            if (!validatedBloom2) {
-                validatedBloom2 = !ShaderLib.VALIDATE_EVERY_FRAME;
-                GL20.glValidateProgram(programBloom2);
-                if (GL20.glGetProgrami(programBloom2, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
-                    Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom2));
-                    bloomEnabled = false;
-                    ok = false;
-                }
-            }
-        }
-        if (ok) {
-            ShaderLib.drawScreenQuad(bloomScale);
-
-            BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
-            GL20.glUseProgram(programBloom3);
-            GL11.glColorMask(true, true, true, true);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex);
-            GL13.glActiveTexture(GL13.GL_TEXTURE1);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, hdrTex3);
-            if (!validatedBloom3) {
-                validatedBloom3 = !ShaderLib.VALIDATE_EVERY_FRAME;
-                GL20.glValidateProgram(programBloom3);
-                if (GL20.glGetProgrami(programBloom3, GL20.GL_VALIDATE_STATUS) == GL11.GL_FALSE) {
-                    Global.getLogger(ShaderLib.class).log(Level.ERROR, ShaderLib.getProgramLogInfo(programBloom3));
-                    bloomEnabled = false;
-                    ok = false;
-                }
-            }
-            if (ok) {
-                ShaderLib.drawScreenQuad(1.0f);
-            }
-        }
-
-        BloomQuadPipeline.bindFramebuffer(fboApiMode, 0);
-        GL20.glUseProgram(0);
-        GL11.glColorMask(true, true, true, true);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPopMatrix();
-        GL11.glMatrixMode(GL11.GL_TEXTURE);
-        GL11.glPopMatrix();
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPopMatrix();
-        GL11.glPopAttrib();
-        return ok;
+        LightFrameData lightFrame = ssoGlib$lightFramePool.acquire();
+        lightFrame.packLightsFrom(packer);
+        lightFrame.configureScreenAndTextures(
+                screenTex, fgTex, normalTex, auxTex,
+                firstScreenCopy, rttW, rttH,
+                visibleU, visibleV, physW, physH,
+                fboApiMode, GraphicsLibSettings.extraScreenClear());
+        lightFrame.configureBloom(
+                bloomEnabled, bloomViewportW, bloomViewportH,
+                hdrBufferId, hdrBuffer2Id, hdrBuffer3Id,
+                hdrTex, hdrTex2, hdrTex3);
+        GlibRuntimeBridge.renderThreadExecutor().submit(() -> directLight.renderFrameAndRecycle(lightFrame));
     }
 
     @Unique
     private static int ssoGlib$fboApiMode() {
         if (ShaderLib.useBufferCore()) {
-            return BloomQuadPipeline.FBO_API_CORE;
+            return DirectLightAndBloomRenderer.FBO_API_CORE;
         }
         if (ShaderLib.useBufferARB()) {
-            return BloomQuadPipeline.FBO_API_ARB;
+            return DirectLightAndBloomRenderer.FBO_API_ARB;
         }
-        return BloomQuadPipeline.FBO_API_EXT;
+        return DirectLightAndBloomRenderer.FBO_API_EXT;
     }
 
     @Unique

@@ -1,8 +1,5 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
-/**
- * ARB 同步入口，统一委托 {@link GL32} 以复用同步对象语义。
- */
 public final class ARBSync extends ARBSyncGen {
     private ARBSync() {
     }
@@ -38,13 +35,5 @@ public final class ARBSync extends ARBSyncGen {
 
     public static int glGetSynci(GLSync sync, int pname) {
         return GL32.glGetSynci(sync, pname);
-    }
-
-    public static long glGetInteger64(int pname) {
-        return GL32.glGetInteger64(pname);
-    }
-
-    public static void glGetInteger64(int pname, java.nio.LongBuffer params) {
-        GL32.glGetInteger64(pname, params);
     }
 }

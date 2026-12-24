@@ -1,7 +1,5 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
-import github.kasuminova.ssoptimizer.common.render.gl.DynamicVbo;
-import github.kasuminova.ssoptimizer.common.render.gl.GlCapability;
 import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.util.GLListManager;
@@ -11,10 +9,8 @@ import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreInstance;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.GlowGroup;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.GlowInstance;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
@@ -24,40 +20,19 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
-import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
 import org.lwjgl.util.vector.Vector2f;
 
-import java.awt.*;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class EngineBatch {
     private static final Logger LOGGER = Logger.getLogger(EngineBatch.class);
-
     private static final EngineBatch INSTANCE = new EngineBatch();
 
-    private static final int VERTEX_VBO_CAPACITY   = 512 * 1024;
-    private static final int INDEX_VBO_CAPACITY    = 128 * 1024;
-
     private final boolean enabled;
-
-    private volatile GlCapability.Mode activeMode;
-
-    private DynamicVbo      vertexVbo;
-    private DynamicVbo      indexVbo;
-
-    private ByteBuffer vertexScratch;
-    private ByteBuffer indexScratch;
-    private ByteBuffer flattenScratch;
-
-    private int nativeVertexWriteOffset;
-    private int nativeIndexWriteOffset;
-
     private boolean buildingListLogged;
     private boolean firstBatchLogged;
 
@@ -73,50 +48,22 @@ public final class EngineBatch {
         return INSTANCE;
     }
 
-    public void render(Object engineObject, float alphaScale) {
-        if (!enabled) {
-            EngineRenderHelper.renderEngines(engineObject, alphaScale);
-            return;
+    public boolean tryRender(EngineBridge engine, float alphaScale) {
+        if (!enabled || !RenderThreadMode.isEnabled()) {
+            return false;
         }
         if (GLListManager.buildingList) {
-            // display list 编译窗口不能使用 VBO 或 native 命令，相关调用不可编译。
             if (!buildingListLogged) {
                 buildingListLogged = true;
-                LOGGER.debug("[SSOptimizer] 检测到 display list 编译，引擎合批退回立即模式");
+                LOGGER.debug("[SSOptimizer] 检测到 display list 编译，引擎渲染交回原版执行");
             }
-            EngineRenderHelper.renderEngines(engineObject, alphaScale);
-            return;
+            return false;
         }
-        if (RenderThreadMode.isEnabled()) {
-            if (GlDispatch.canSubmitOwnedDraw() && NativeRuntime.isQueueGlReady()) {
-                renderQueuedNative((EngineBridge) engineObject, alphaScale);
-            } else {
-                EngineRenderHelper.renderEngines(engineObject, alphaScale);
-            }
-            return;
+        if (!GlDispatch.canSubmitOwnedDraw() || !NativeRuntime.isQueueGlReady()) {
+            return false;
         }
-        if (activeMode == null) {
-            activeMode = GlCapability.detectBest(GlCapability.Mode.VBO_BATCH);
-        }
-        GlCapability.Mode mode = activeMode;
-        if (mode == GlCapability.Mode.IMMEDIATE) {
-            EngineRenderHelper.renderEngines(engineObject, alphaScale);
-            return;
-        }
-
-        EngineBridge engine = (EngineBridge) engineObject;
-        CollectedBatch batch = captureInputs(engine, alphaScale).collect();
-
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(770, 1);
-
-        logBatchStats(mode, batch);
-
-        if (batch.isEmpty()) {
-            return;
-        }
-        flushVboBatch(batch);
+        renderQueuedNative(engine, alphaScale);
+        return true;
     }
 
     private void renderQueuedNative(EngineBridge engine, float alphaScale) {
@@ -129,7 +76,7 @@ public final class EngineBatch {
         }
     }
 
-    void logBatchStats(GlCapability.Mode mode, CollectedBatch batch) {
+    void logBatchStats(CollectedBatch batch) {
         if (firstBatchLogged || batch.isEmpty()) {
             return;
         }
@@ -155,8 +102,8 @@ public final class EngineBatch {
                     s.posX(), s.posY(), s.stripLength(), s.halfWidth(), s.alphaMid(), s.textureId());
         }
         LOGGER.debug(String.format(
-                "[SSOptimizer] 引擎合批首批次：mode=%s strips=%d cores=%d glows=%d %s",
-                mode, stripCount, coreCount, glowCount, sample));
+                "[SSOptimizer] 引擎合批首批次：strips=%d cores=%d glows=%d %s",
+                stripCount, coreCount, glowCount, sample));
     }
 
     private EngineNativeRenderCommand captureInputs(EngineBridge engine, float alphaScale) {
@@ -212,7 +159,7 @@ public final class EngineBatch {
                     continue;
                 }
                 flameLevel *= engine.ssoptimizer$getLengthShifter()
-                                       .getShiftProgress(ship.ssoptimizer$getSystem());
+                        .getShiftProgress(ship.ssoptimizer$getSystem());
                 if (flameLevel < 0.25f) {
                     adjustedLevel = 0.0f;
                 } else {
@@ -259,165 +206,5 @@ public final class EngineBatch {
     private static Color snapshotColor(Color color) {
         return color.getClass() == Color.class ? color
                 : new Color(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha());
-    }
-
-    private void flushVboBatch(CollectedBatch batch) {
-        if (vertexVbo == null) {
-            vertexVbo = new DynamicVbo(GL15.GL_ARRAY_BUFFER, VERTEX_VBO_CAPACITY);
-            indexVbo = new DynamicVbo(GL15.GL_ELEMENT_ARRAY_BUFFER, INDEX_VBO_CAPACITY);
-        }
-        if (NativeRuntime.isGlReady()) {
-            flushVboBatchNative(batch);
-            return;
-        }
-
-        int prevArrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
-        int prevElementBuffer = GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING);
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
-                | GL11.GL_TEXTURE_BIT | GL11.GL_CURRENT_BIT);
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-        try {
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(770, 1);
-            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-            GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-
-            for (StripGroup group : batch.strips) {
-                flushExpanded(group.textureId(), group.instances().size(), 6,
-                        (instance, out) -> EngineInstanceCollector.expandStripVertices(
-                                (StripInstance) instance, out),
-                        group.instances(), IndexWriter.STRIP);
-            }
-            for (CoreGroup group : batch.cores) {
-                flushExpanded(group.textureId(), group.instances().size(), 4,
-                        (instance, out) -> EngineInstanceCollector.expandCoreVertices(
-                                (CoreInstance) instance, out),
-                        group.instances(), IndexWriter.CORE);
-            }
-            for (GlowGroup group : batch.glows) {
-                flushExpanded(group.textureId(), group.instances().size(), 4,
-                        (instance, out) -> EngineInstanceCollector.expandGlowVertices(
-                                (GlowInstance) instance, out),
-                        group.instances(), IndexWriter.GLOW);
-            }
-        } finally {
-            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, prevElementBuffer);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, prevArrayBuffer);
-            GL11.glPopClientAttrib();
-            GL11.glPopAttrib();
-        }
-    }
-
-    private void flushVboBatchNative(CollectedBatch batch) {
-        int requiredBytes = EngineInstanceCollector.flattenedBytes(batch);
-        ByteBuffer commandBuffer = flattenScratch(requiredBytes);
-        int commandCount = EngineInstanceCollector.flatten(batch, commandBuffer);
-
-        // native 写入不扩容，Java 侧预检后须同步重置扩容后的偏移。
-        if (vertexVbo.ensureCapacity(EngineInstanceCollector.expandedVertexBytes(batch))) {
-            nativeVertexWriteOffset = 0;
-        }
-        if (indexVbo.ensureCapacity(EngineInstanceCollector.expandedIndexBytes(batch))) {
-            nativeIndexWriteOffset = 0;
-        }
-
-        long packed = EngineBatchNative.nativeFlushBatch(commandBuffer, commandCount,
-                vertexVbo.getBufferId(), vertexVbo.getCapacityBytes(), nativeVertexWriteOffset,
-                indexVbo.getBufferId(), indexVbo.getCapacityBytes(), nativeIndexWriteOffset);
-        nativeVertexWriteOffset = (int) (packed >>> 32);
-        nativeIndexWriteOffset = (int) packed;
-    }
-
-    private ByteBuffer flattenScratch(int required) {
-        if (flattenScratch == null || flattenScratch.capacity() < required) {
-            int newCapacity = MathBits.nextPowerOfTwo(Math.max(64 * 1024, required));
-            flattenScratch = ByteBuffer.allocateDirect(newCapacity).order(ByteOrder.nativeOrder());
-        }
-        return (ByteBuffer) flattenScratch.clear().limit(required);
-    }
-
-    private interface VertexExpander {
-        void expand(Object instance, ByteBuffer out);
-    }
-
-    private enum IndexWriter {
-        STRIP(12) {
-            @Override
-            void append(ByteBuffer out, int baseVertex) {
-                EngineInstanceCollector.appendStripIndices(out, baseVertex);
-            }
-        },
-        CORE(6) {
-            @Override
-            void append(ByteBuffer out, int baseVertex) {
-                EngineInstanceCollector.appendCoreIndices(out, baseVertex);
-            }
-        },
-        GLOW(6) {
-            @Override
-            void append(ByteBuffer out, int baseVertex) {
-                EngineInstanceCollector.appendGlowIndices(out, baseVertex);
-            }
-        };
-
-        final int indicesPerInstance;
-
-        IndexWriter(int indicesPerInstance) {
-            this.indicesPerInstance = indicesPerInstance;
-        }
-
-        abstract void append(ByteBuffer out, int baseVertex);
-    }
-
-    private void flushExpanded(int textureId, int instanceCount, int vertsPerInstance,
-                               VertexExpander expander, List<?> instances, IndexWriter indexWriter) {
-        int maxInstancesPerChunk = 65535 / vertsPerInstance;
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
-
-        int offset = 0;
-        while (offset < instanceCount) {
-            int chunk = Math.min(instanceCount - offset, maxInstancesPerChunk);
-            int vertexBytes = chunk * vertsPerInstance * EngineInstanceCollector.VERTEX_BYTES;
-            int indexBytes = chunk * indexWriter.indicesPerInstance * 2;
-
-            ByteBuffer vertices = vertexScratch(vertexBytes);
-            ByteBuffer indices = indexScratch(indexBytes);
-            for (int i = 0; i < chunk; i++) {
-                expander.expand(instances.get(offset + i), vertices);
-                indexWriter.append(indices, i * vertsPerInstance);
-            }
-            vertices.flip();
-            indices.flip();
-
-            int vertexBase = vertexVbo.write(vertices);
-            int indexBase = indexVbo.write(indices);
-            vertexVbo.bind();
-            GL11.glVertexPointer(2, GL11.GL_FLOAT, EngineInstanceCollector.VERTEX_BYTES, (long) vertexBase);
-            GL11.glTexCoordPointer(2, GL11.GL_FLOAT, EngineInstanceCollector.VERTEX_BYTES, (long) vertexBase + 8);
-            GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, EngineInstanceCollector.VERTEX_BYTES, (long) vertexBase + 16);
-            indexVbo.bind();
-            GL11.glDrawElements(GL11.GL_TRIANGLES, chunk * indexWriter.indicesPerInstance,
-                    GL11.GL_UNSIGNED_SHORT, indexBase);
-
-            offset += chunk;
-        }
-    }
-
-    private ByteBuffer vertexScratch(int required) {
-        if (vertexScratch == null || vertexScratch.capacity() < required) {
-            int newCapacity = MathBits.nextPowerOfTwo(Math.max(128 * 1024, required));
-            vertexScratch = ByteBuffer.allocateDirect(newCapacity).order(ByteOrder.nativeOrder());
-        }
-        return (ByteBuffer) vertexScratch.clear().limit(required);
-    }
-
-    private ByteBuffer indexScratch(int required) {
-        if (indexScratch == null || indexScratch.capacity() < required) {
-            int newCapacity = MathBits.nextPowerOfTwo(Math.max(32 * 1024, required));
-            indexScratch = ByteBuffer.allocateDirect(newCapacity).order(ByteOrder.nativeOrder());
-        }
-        return (ByteBuffer) indexScratch.clear().limit(required);
     }
 }

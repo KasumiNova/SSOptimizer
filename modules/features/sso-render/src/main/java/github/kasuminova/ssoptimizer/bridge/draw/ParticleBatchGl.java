@@ -1,9 +1,9 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
+import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.CommandPool;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
-import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Vertices;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
@@ -78,47 +78,27 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
     private void drawArrays(Vertices vertices, boolean smooth, boolean compiling) {
         ByteBuffer colors = vertices.colors();
         int count = vertices.positions().remaining() / 2;
-        int binding = BridgeSupport.executedArrayBufferBinding();
+        int initialBinding = BridgeSupport.executedArrayBufferBinding();
+        int binding = initialBinding;
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
             if (smooth) {
-                // immediate 顶点只更新纹理单元零，不读取其他客户端数组。
                 EXTDirectStateAccess.glClientAttribDefaultEXT(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
                 GL13.glClientActiveTexture(GL13.GL_TEXTURE0);
+                binding = 0;
             }
-            int current = binding;
-            if (normal != null) {
-                int required = normal.data == null ? normal.vboId : 0;
-                if (current != required) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, required);
-                    current = required;
-                }
-                normal.apply();
-            }
-            if (current != 0) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            }
-            GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-            GL11.glColorPointer(4, true, 0, colors);
-            GL11.glVertexPointer(2, 0, vertices.positions());
-            GL11.glTexCoordPointer(2, 0, vertices.texCoords());
-            if (compiling) {
-                // 其他生产者也能开显示列表；按值录入，列表不引用下一批复用的缓冲区。
-                GL11.glBegin(GL11.GL_QUADS);
-                try {
-                    for (int i = 0; i < count; i++) {
-                        GL11.glArrayElement(i);
-                    }
-                } finally {
-                    GL11.glEnd();
-                }
-            } else {
-                GL11.glDrawArrays(GL11.GL_QUADS, 0, count);
-            }
+            binding = ClientArrayScratch.prepareArrayBufferForClientPointers(binding, normal);
+            ClientArrayScratch.enableColorVertexTexCoordArrays();
+            ClientArrayScratch.bindSeparatePointers(colors, vertices.positions(), vertices.texCoords());
+            ClientArrayScratch.drawArrays(GL11.GL_QUADS, count, compiling);
         } finally {
-            GL11.glPopClientAttrib();
+            try {
+                if (binding != initialBinding) {
+                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
+                }
+            } finally {
+                GL11.glPopClientAttrib();
+            }
         }
         int last = colors.limit() - 4;
         GL11.glColor4ub(colors.get(last), colors.get(last + 1), colors.get(last + 2), colors.get(last + 3));

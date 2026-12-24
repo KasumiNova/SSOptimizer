@@ -8,12 +8,13 @@ public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin 
     private static final Set<String> BRIDGE_ONLY_MIXINS = Set.of(
             "render.SpriteMixin",
             "render.CombatStateTraversalMixin",
-            "render.DecalRendererMixin"
+            "render.DecalRendererMixin",
+            "render.ShieldRenderMixin",
+            "render.EngineRenderMixin"
     );
 
     private static final Set<String> DIRECT_ONLY_MIXINS = Set.of(
-            "render.CombatStateTraversalDirectMixin",
-            "render.DecalRendererDirectMixin"
+            "render.CombatStateTraversalDirectMixin"
     );
 
     public RenderMixinConfigPlugin() {

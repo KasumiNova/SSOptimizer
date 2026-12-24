@@ -49,8 +49,7 @@
     "render.DamageDecalMixin",
     "render.WeaponDamageEffectMixin",
     "render.DecalRendererCommonMixin",
-    "render.DecalRendererMixin",
-    "render.DecalRendererDirectMixin"
+    "render.DecalRendererMixin"
   ],
   "client": [],
   "injectors": {

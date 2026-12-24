@@ -15,10 +15,26 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CampaignContrailBatchHelperTest {
+    private CampaignContrailBatchHelper.QueuedPairs queued;
 
     @BeforeEach
     void resetBatch() {
-        CampaignContrailBatchHelper.beginStrip();
+        queued = new CampaignContrailBatchHelper.QueuedPairs();
+        queued.reset(64);
+    }
+
+    private List<RecordedVertex> expandQueued() {
+        List<RecordedVertex> out = new ArrayList<>();
+        CampaignTrailPairs batch = queued.pendingBatch();
+        if (batch != null) {
+            batch.expand((x, y, u, v, rgba) -> out.add(new RecordedVertex(
+                    x, y, u, v,
+                    (rgba >>> 24) & 0xFF,
+                    (rgba >>> 16) & 0xFF,
+                    (rgba >>> 8) & 0xFF,
+                    rgba & 0xFF)));
+        }
+        return out;
     }
 
     @Test
@@ -76,79 +92,6 @@ class CampaignContrailBatchHelperTest {
         }
     }
 
-    @Test
-    void queuedFastPathMatchesDirectEncodeBitwiseAcrossRandomStates() {
-        Random random = new Random(0x51D3_99L);
-        for (int trial = 0; trial < 200; trial++) {
-            CampaignContrailBatchHelper.beginStrip();
-            CampaignContrailBatchHelper.QueuedPairs queued = new CampaignContrailBatchHelper.QueuedPairs();
-            queued.reset(64);
-
-            int contrailCount = 1 + random.nextInt(4);
-            List<ContrailEngineV2.Contrail> directInputs = new ArrayList<>();
-            List<ContrailEngineV2.Contrail> queuedInputs = new ArrayList<>();
-            for (int c = 0; c < contrailCount; c++) {
-                ContrailEngineV2.Contrail base = randomContrail(random);
-                directInputs.add(base);
-                queuedInputs.add(copyOf(base));
-            }
-            float alphaMult = random.nextFloat() * 2f;
-
-            ContrailEngineV2.ContrailPoint directFade = null;
-            for (ContrailEngineV2.Contrail contrail : directInputs) {
-                if (contrail.points.size() > 1) {
-                    directFade = CampaignContrailBatchHelper.encodeContrail(contrail, alphaMult, directFade);
-                }
-            }
-            ContrailEngineV2.ContrailPoint queuedFade = null;
-            for (ContrailEngineV2.Contrail contrail : queuedInputs) {
-                if (contrail.points.size() > 1) {
-                    queuedFade = CampaignContrailBatchHelper.encodeContrailQueued(contrail, alphaMult, queuedFade, queued);
-                }
-            }
-
-            CampaignTrailPairs batch = queued.pendingBatch();
-            if (CampaignContrailBatchHelper.getNumVertices() == 0) {
-                assertNull(batch);
-                continue;
-            }
-            assertNotNull(batch);
-            List<CampaignContrailBatchHelper.EncodedVertex> expanded = new ArrayList<>();
-            batch.expand((x, y, u, v, rgba) -> expanded.add(new CampaignContrailBatchHelper.EncodedVertex(
-                    x, y, u, v,
-                    (rgba >>> 24) & 0xFF,
-                    (rgba >>> 16) & 0xFF,
-                    (rgba >>> 8) & 0xFF,
-                    rgba & 0xFF)));
-
-            String prefix = "trial " + trial + " ";
-            assertEquals(CampaignContrailBatchHelper.getNumVertices(), expanded.size(), prefix + "顶点数");
-            for (int i = 0; i < expanded.size(); i++) {
-                CampaignContrailBatchHelper.EncodedVertex d = CampaignContrailBatchHelper.vertexAt(i);
-                CampaignContrailBatchHelper.EncodedVertex q = expanded.get(i);
-                assertEquals(Float.floatToRawIntBits(d.x()), Float.floatToRawIntBits(q.x()), prefix + "v" + i + " x");
-                assertEquals(Float.floatToRawIntBits(d.y()), Float.floatToRawIntBits(q.y()), prefix + "v" + i + " y");
-                assertEquals(Float.floatToRawIntBits(d.u()), Float.floatToRawIntBits(q.u()), prefix + "v" + i + " u");
-                assertEquals(Float.floatToRawIntBits(d.v()), Float.floatToRawIntBits(q.v()), prefix + "v" + i + " v");
-                assertEquals(d.r(), q.r(), prefix + "v" + i + " r");
-                assertEquals(d.g(), q.g(), prefix + "v" + i + " g");
-                assertEquals(d.b(), q.b(), prefix + "v" + i + " b");
-                assertEquals(d.a(), q.a(), prefix + "v" + i + " a");
-            }
-            for (int c = 0; c < contrailCount; c++) {
-                List<ContrailEngineV2.ContrailPoint> dp = directInputs.get(c).points;
-                List<ContrailEngineV2.ContrailPoint> qp = queuedInputs.get(c).points;
-                for (int i = 0; i < dp.size(); i++) {
-                    assertEquals(dp.get(i).fadeOut, qp.get(i).fadeOut, prefix + "fadeOut");
-                    assertEquals(Float.floatToRawIntBits(dp.get(i).origMax),
-                            Float.floatToRawIntBits(qp.get(i).origMax), prefix + "origMax");
-                    assertEquals(Float.floatToRawIntBits(dp.get(i).lastProximityMult),
-                            Float.floatToRawIntBits(qp.get(i).lastProximityMult), prefix + "lastProximityMult");
-                }
-            }
-        }
-    }
-
     private static float randCoord(Random random) {
         return switch (random.nextInt(4)) {
             case 0 -> 0f;
@@ -164,21 +107,22 @@ class CampaignContrailBatchHelperTest {
         contrail.points.add(point(30f, 20f, 1f, 0f, 4f, 2f, 1f, 1.5f));
         contrail.lastPoint = new Vector2f(40f, 20f);
 
-        assertNull(CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null));
-        assertEquals(6, CampaignContrailBatchHelper.getNumVertices());
+        assertNull(CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued));
+        List<RecordedVertex> verts = expandQueued();
+        assertEquals(6, verts.size());
 
-        CampaignContrailBatchHelper.EncodedVertex v0 = CampaignContrailBatchHelper.vertexAt(0);
+        RecordedVertex v0 = verts.get(0);
         assertEquals(8f, v0.x(), 1e-4f, "point(10,20) - perp(1,0) × width/2(2)");
         assertEquals(20f, v0.y(), 1e-4f);
         assertEquals(0.5f, v0.u(), 1e-4f);
         assertEquals(0.01f, v0.v(), 1e-4f);
         assertEquals(0, v0.a(), "首点 alpha 恒 0");
-        CampaignContrailBatchHelper.EncodedVertex v1 = CampaignContrailBatchHelper.vertexAt(1);
+        RecordedVertex v1 = verts.get(1);
         assertEquals(12f, v1.x(), 1e-4f);
         assertEquals(0.99f, v1.v(), 1e-4f);
         assertEquals(0, v1.a());
 
-        CampaignContrailBatchHelper.EncodedVertex v2 = CampaignContrailBatchHelper.vertexAt(2);
+        RecordedVertex v2 = verts.get(2);
         assertEquals(28f, v2.x(), 1e-4f);
         assertEquals(1.5f, v2.u(), 1e-4f);
         assertEquals(105, v2.a());
@@ -186,13 +130,13 @@ class CampaignContrailBatchHelperTest {
         assertEquals(128, v2.g());
         assertEquals(64, v2.b());
 
-        CampaignContrailBatchHelper.EncodedVertex v4 = CampaignContrailBatchHelper.vertexAt(4);
+        RecordedVertex v4 = verts.get(4);
         assertEquals(39f, v4.x(), 1e-4f);
         assertEquals(20f, v4.y(), 1e-4f);
         assertEquals(1.5f, v4.u(), 1e-4f);
         assertEquals(0.01f, v4.v(), 1e-4f);
         assertEquals(0, v4.a());
-        CampaignContrailBatchHelper.EncodedVertex v5 = CampaignContrailBatchHelper.vertexAt(5);
+        RecordedVertex v5 = verts.get(5);
         assertEquals(41f, v5.x(), 1e-4f);
         assertEquals(0.99f, v5.v(), 1e-4f);
         assertEquals(0, v5.a());
@@ -204,8 +148,8 @@ class CampaignContrailBatchHelperTest {
         contrail.points.add(point(0f, 0f, 0f, 1f, 2f, 2f, 0f, 0f));
         contrail.points.add(point(10f, 0f, 0f, 1f, 2f, 2f, 0.05f, 0.25f));
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
-        assertEquals(127, CampaignContrailBatchHelper.vertexAt(2).a());
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
+        assertEquals(127, expandQueued().get(2).a());
     }
 
     @Test
@@ -214,8 +158,8 @@ class CampaignContrailBatchHelperTest {
         contrail.points.add(point(0f, 0f, 0f, 1f, 2f, 2f, 0f, 0f));
         contrail.points.add(point(10f, 0f, 0f, 1f, 2f, 2f, 0.05f, 0.25f));
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 0.5f, null);
-        assertEquals(63, CampaignContrailBatchHelper.vertexAt(2).a());
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 0.5f, null, queued);
+        assertEquals(63, expandQueued().get(2).a());
     }
 
     @Test
@@ -225,8 +169,8 @@ class CampaignContrailBatchHelperTest {
         contrail.points.add(point(10f, 0f, 1f, 0f, 2f, 2f, 1f, 0.5f));
         contrail.lastPoint = null;
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
-        assertEquals(4, CampaignContrailBatchHelper.getNumVertices());
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
+        assertEquals(4, expandQueued().size());
     }
 
     @Test
@@ -238,7 +182,7 @@ class CampaignContrailBatchHelperTest {
         contrail.points.add(p1);
         contrail.points.add(point(10f, 1f, 0f, 1f, 40f, 3f, 1f, 1f));
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
         assertTrue(p1.fadeOut, "展开段相交应标记 fadeOut");
         assertEquals(0.8f, p1.origMax, 1e-6f, "首次标记时快照 maxBrightness");
         assertEquals(1f, p1.elapsedWhenFadeOut, 1e-6f, "首次标记时快照 elapsed");
@@ -266,13 +210,14 @@ class CampaignContrailBatchHelperTest {
         second.points.add(near);
 
         ContrailEngineV2.ContrailPoint fadeSource =
-                CampaignContrailBatchHelper.encodeContrail(first, 1f, null);
+                CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
         assertSame(source, fadeSource, "fadeOut 点应成为后续尾迹的 proximity 参照");
-        fadeSource = CampaignContrailBatchHelper.encodeContrail(second, 1f, fadeSource);
+        fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(second, 1f, fadeSource, queued);
         assertSame(source, fadeSource, "第二条尾迹无 fadeOut 点时参照不变");
 
-        assertEquals(87, CampaignContrailBatchHelper.vertexAt(10).a());
-        assertEquals(44, CampaignContrailBatchHelper.vertexAt(12).a());
+        List<RecordedVertex> verts = expandQueued();
+        assertEquals(87, verts.get(10).a());
+        assertEquals(44, verts.get(12).a());
         assertEquals(0.505f, near.lastProximityMult, 1e-3f, "lastProximityMult 写回");
         assertEquals(1f, far.lastProximityMult, 1e-6f, "远距离点不衰减");
     }
@@ -288,13 +233,14 @@ class CampaignContrailBatchHelperTest {
         second.points.add(point(100f, 0f, 0f, 1f, 2f, 2f, 0f, 0.8f));
         second.points.add(point(120f, 0f, 0f, 1f, 2f, 2f, 1f, 1.8f));
 
-        CampaignContrailBatchHelper.encodeContrail(first, 1f, null);
-        CampaignContrailBatchHelper.encodeContrail(second, 1f, null);
-        assertEquals(12, CampaignContrailBatchHelper.getNumVertices(), "6 + 2 连接点 + 4");
+        CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
+        CampaignContrailBatchHelper.encodeContrailQueued(second, 1f, null, queued);
+        List<RecordedVertex> verts = expandQueued();
+        assertEquals(12, verts.size(), "6 + 2 连接点 + 4");
 
-        CampaignContrailBatchHelper.EncodedVertex v5 = CampaignContrailBatchHelper.vertexAt(5);
-        CampaignContrailBatchHelper.EncodedVertex v6 = CampaignContrailBatchHelper.vertexAt(6);
-        CampaignContrailBatchHelper.EncodedVertex v7 = CampaignContrailBatchHelper.vertexAt(7);
+        RecordedVertex v5 = verts.get(5);
+        RecordedVertex v6 = verts.get(6);
+        RecordedVertex v7 = verts.get(7);
         assertEquals(v5.x(), v6.x(), 1e-4f);
         assertEquals(v5.y(), v6.y(), 1e-4f);
         assertEquals(v5.u(), v6.u(), 1e-4f);
@@ -305,7 +251,7 @@ class CampaignContrailBatchHelperTest {
         assertEquals(v6.x(), v7.x(), 1e-4f);
         assertEquals(v6.y(), v7.y(), 1e-4f);
 
-        CampaignContrailBatchHelper.EncodedVertex v8 = CampaignContrailBatchHelper.vertexAt(8);
+        RecordedVertex v8 = verts.get(8);
         assertEquals(100f, v8.x(), 1e-4f);
         assertEquals(-1f, v8.y(), 1e-4f);
         assertEquals(0.8f, v8.u(), 1e-4f);
@@ -318,13 +264,14 @@ class CampaignContrailBatchHelperTest {
         contrail.points.add(point(10f, 20f, 1f, 0f, 4f, 2f, 0f, 0.5f));
         contrail.points.add(point(30f, 20f, 1f, 0f, 4f, 2f, 1f, 1.5f));
 
-        CampaignContrailBatchHelper.encodeContrail(contrail, 1f, null);
-        assertEquals(4, CampaignContrailBatchHelper.getNumVertices());
-        assertEquals(8f, CampaignContrailBatchHelper.vertexAt(0).x(), 1e-4f);
+        CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
+        List<RecordedVertex> verts = expandQueued();
+        assertEquals(4, verts.size());
+        assertEquals(8f, verts.get(0).x(), 1e-4f);
     }
 
     @Test
-    void beginStripResetsBatchState() {
+    void resetClearsBatchState() {
         ContrailEngineV2.Contrail first = contrail(new Color(1, 2, 3, 255));
         first.points.add(point(0f, 0f, 1f, 0f, 2f, 2f, 0f, 0.1f));
         first.points.add(point(5f, 0f, 1f, 0f, 2f, 2f, 1f, 0.2f));
@@ -332,20 +279,21 @@ class CampaignContrailBatchHelperTest {
         second.points.add(point(10f, 0f, 0f, 1f, 2f, 2f, 0f, 0.3f));
         second.points.add(point(15f, 0f, 0f, 1f, 2f, 2f, 1f, 0.4f));
 
-        CampaignContrailBatchHelper.encodeContrail(first, 1f, null);
-        CampaignContrailBatchHelper.beginStrip();
-        CampaignContrailBatchHelper.encodeContrail(second, 1f, null);
+        CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
+        queued.reset(64);
+        CampaignContrailBatchHelper.encodeContrailQueued(second, 1f, null, queued);
 
-        assertEquals(4, CampaignContrailBatchHelper.getNumVertices(), "新批次首条无连接点");
-        assertEquals(10f, CampaignContrailBatchHelper.vertexAt(0).x(), 1e-4f);
-        assertEquals(-1f, CampaignContrailBatchHelper.vertexAt(0).y(), 1e-4f);
+        List<RecordedVertex> verts = expandQueued();
+        assertEquals(4, verts.size(), "新批次首条无连接点");
+        assertEquals(10f, verts.get(0).x(), 1e-4f);
+        assertEquals(-1f, verts.get(0).y(), 1e-4f);
     }
 
     @Test
     void encodedOutputMatchesReferenceBitwiseAcrossRandomStates() {
         Random random = new Random(0xFACE_CAFEL);
         for (int trial = 0; trial < 300; trial++) {
-            CampaignContrailBatchHelper.beginStrip();
+            queued.reset(64);
 
             int contrailCount = 1 + random.nextInt(4);
             List<ContrailEngineV2.Contrail> reference = new ArrayList<>();
@@ -377,7 +325,7 @@ class CampaignContrailBatchHelperTest {
             ContrailEngineV2.ContrailPoint optFadeSource = null;
             for (ContrailEngineV2.Contrail contrail : optimized) {
                 if (contrail.points.size() > 1) {
-                    optFadeSource = CampaignContrailBatchHelper.encodeContrail(contrail, alphaMult, optFadeSource);
+                    optFadeSource = CampaignContrailBatchHelper.encodeContrailQueued(contrail, alphaMult, optFadeSource, queued);
                 } else {
                     for (ContrailEngineV2.ContrailPoint point : contrail.points) {
                         point.maxBrightness = 0.0f;
@@ -385,11 +333,12 @@ class CampaignContrailBatchHelperTest {
                 }
             }
 
+            List<RecordedVertex> actual = expandQueued();
             String prefix = "trial " + trial + " ";
-            assertEquals(expected.size(), CampaignContrailBatchHelper.getNumVertices(), prefix + "顶点数");
+            assertEquals(expected.size(), actual.size(), prefix + "顶点数");
             for (int i = 0; i < expected.size(); i++) {
                 RecordedVertex e = expected.get(i);
-                CampaignContrailBatchHelper.EncodedVertex a = CampaignContrailBatchHelper.vertexAt(i);
+                RecordedVertex a = actual.get(i);
                 assertEquals(Float.floatToRawIntBits(e.x), Float.floatToRawIntBits(a.x()), prefix + "v" + i + " x");
                 assertEquals(Float.floatToRawIntBits(e.y), Float.floatToRawIntBits(a.y()), prefix + "v" + i + " y");
                 assertEquals(Float.floatToRawIntBits(e.u), Float.floatToRawIntBits(a.u()), prefix + "v" + i + " u");
@@ -426,7 +375,7 @@ class CampaignContrailBatchHelperTest {
     void boundingCircleRejectionMatchesReferenceOnSparseContrails() {
         Random random = new Random(0xB0DC_1EL);
         for (int trial = 0; trial < 300; trial++) {
-            CampaignContrailBatchHelper.beginStrip();
+            queued.reset(64);
 
             int contrailCount = 1 + random.nextInt(3);
             List<ContrailEngineV2.Contrail> reference = new ArrayList<>();
@@ -451,14 +400,15 @@ class CampaignContrailBatchHelperTest {
 
             ContrailEngineV2.ContrailPoint optFadeSource = null;
             for (ContrailEngineV2.Contrail contrail : optimized) {
-                optFadeSource = CampaignContrailBatchHelper.encodeContrail(contrail, alphaMult, optFadeSource);
+                optFadeSource = CampaignContrailBatchHelper.encodeContrailQueued(contrail, alphaMult, optFadeSource, queued);
             }
 
+            List<RecordedVertex> actual = expandQueued();
             String prefix = "trial " + trial + " ";
-            assertEquals(expected.size(), CampaignContrailBatchHelper.getNumVertices(), prefix + "顶点数");
+            assertEquals(expected.size(), actual.size(), prefix + "顶点数");
             for (int i = 0; i < expected.size(); i++) {
                 RecordedVertex e = expected.get(i);
-                CampaignContrailBatchHelper.EncodedVertex a = CampaignContrailBatchHelper.vertexAt(i);
+                RecordedVertex a = actual.get(i);
                 assertEquals(Float.floatToRawIntBits(e.x), Float.floatToRawIntBits(a.x()), prefix + "v" + i + " x");
                 assertEquals(Float.floatToRawIntBits(e.y), Float.floatToRawIntBits(a.y()), prefix + "v" + i + " y");
                 assertEquals(Float.floatToRawIntBits(e.u), Float.floatToRawIntBits(a.u()), prefix + "v" + i + " u");

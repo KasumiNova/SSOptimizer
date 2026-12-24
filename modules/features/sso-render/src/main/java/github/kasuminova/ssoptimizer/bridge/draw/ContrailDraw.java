@@ -1,12 +1,10 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
-import org.lwjgl.opengl.ARBBufferObject;
-import org.lwjgl.opengl.GLContext;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 
@@ -79,56 +77,31 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
     }
 
     private void drawArrays(ByteBuffer vertices, boolean queued) {
+        int initialBinding = queued ? BridgeSupport.executedArrayBufferBinding() : 0;
+        int binding = initialBinding;
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            int binding = queued ? BridgeSupport.executedArrayBufferBinding() : 0;
             if (!queued) {
-                if (GLContext.getCapabilities().OpenGL15) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-                } else if (GLContext.getCapabilities().GL_ARB_vertex_buffer_object) {
-                    ARBBufferObject.glBindBufferARB(GL15.GL_ARRAY_BUFFER, 0);
-                }
-            }
-            if (normal != null) {
-                int required = normal.data == null ? normal.vboId : 0;
-                if (binding != required) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, required);
-                    binding = required;
-                }
-                normal.apply();
-            }
-            if (binding != 0) {
                 GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
             }
-            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-            GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-            GL11.glVertexPointer(2, GL11.GL_FLOAT, VERTEX_BYTES, vertices);
-            vertices.position(8);
-            GL11.glTexCoordPointer(2, GL11.GL_FLOAT, VERTEX_BYTES, vertices);
-            vertices.position(16);
-            GL11.glColorPointer(4, true, VERTEX_BYTES, vertices);
+            binding = ClientArrayScratch.prepareArrayBufferForClientPointers(binding, normal);
+            ClientArrayScratch.enableColorVertexTexCoordArrays();
+            ClientArrayScratch.bindInterleavedPointers(vertices, VERTEX_BYTES);
             int count = vertices.limit() / VERTEX_BYTES;
-            if (queued && BridgeSupport.isCompilingDisplayList()) {
-                // 其他录制线程可以打开显示列表，必须按值写入顶点，供缓冲归还后回放。
-                GL11.glBegin(GL11.GL_QUAD_STRIP);
-                try {
-                    for (int i = 0; i < count; i++) {
-                        GL11.glArrayElement(i);
-                    }
-                } finally {
-                    GL11.glEnd();
-                }
-            } else {
-                GL11.glDrawArrays(GL11.GL_QUAD_STRIP, 0, count);
-            }
+            ClientArrayScratch.drawArrays(GL11.GL_QUAD_STRIP, count, queued && BridgeSupport.isCompilingDisplayList());
             int color = vertices.limit() - 4;
             currentColor.r = vertices.get(color);
             currentColor.g = vertices.get(color + 1);
             currentColor.b = vertices.get(color + 2);
             currentColor.a = vertices.get(color + 3);
         } finally {
-            GL11.glPopClientAttrib();
+            try {
+                if (queued && binding != initialBinding) {
+                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
+                }
+            } finally {
+                GL11.glPopClientAttrib();
+            }
         }
     }
 }

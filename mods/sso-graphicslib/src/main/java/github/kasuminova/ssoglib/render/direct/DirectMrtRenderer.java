@@ -146,7 +146,7 @@ public final class DirectMrtRenderer {
         }
         ContextCapabilities caps = GLContext.getCapabilities();
         if (caps == null || !caps.OpenGL33) {
-            LOGGER.warn("[SSO-GraphicsLib] OpenGL 版本低于 3.3，回退兼容 MRT 渲染路径");
+            LOGGER.warn("[SSO-GraphicsLib] OpenGL 版本低于 3.3，无法启用现代 MRT 管线，将退回 GraphicsLib 原版渲染路径");
             return false;
         }
         int maxDrawBuffers = GL11.glGetInteger(GL20.GL_MAX_DRAW_BUFFERS);
@@ -183,10 +183,12 @@ public final class DirectMrtRenderer {
             int maxTexUnits = GL11.glGetInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
             maxTextureSlots = maxTexUnits >= 32 ? 32 : Math.max(8, Math.min(16, maxTexUnits));
 
-            slottedProgram = compileMrtProgram(
+            slottedProgram = DirectGlUtil.compileAndLinkProgram(
+                    LOGGER,
                     DirectMrtShaders.INSTANCED_VERT,
                     DirectMrtShaders.buildSlottedFrag(maxTextureSlots),
-                    "MRT_DIRECT_SLOTTED_" + maxTextureSlots);
+                    "MRT_DIRECT_SLOTTED_" + maxTextureSlots,
+                    "oMaterial", "oNormal", "oSurface");
             if (slottedProgram == 0) {
                 destroy();
                 return false;
@@ -209,7 +211,7 @@ public final class DirectMrtRenderer {
             ready = true;
             return true;
         } catch (RuntimeException | Error failure) {
-            LOGGER.warn("[SSO-GraphicsLib] 现代 MRT 管线初始化异常，回退兼容路径", failure);
+            LOGGER.warn("[SSO-GraphicsLib] 现代 MRT 管线初始化异常，将退回 GraphicsLib 原版渲染路径", failure);
             destroy();
             return false;
         } finally {
@@ -396,7 +398,8 @@ public final class DirectMrtRenderer {
     }
 
     private boolean initStencilObjects() {
-        stencilProgram = compileSimpleProgram(
+        stencilProgram = DirectGlUtil.compileAndLinkProgram(
+                LOGGER,
                 DirectMrtShaders.STENCIL_VERT,
                 DirectMrtShaders.STENCIL_FRAG,
                 "MRT_DIRECT_STENCIL");
@@ -474,10 +477,12 @@ public final class DirectMrtRenderer {
         }
 
         int slot = maxSsboBindings - 1;
-        int prog = compileMrtProgram(
+        int prog = DirectGlUtil.compileAndLinkProgram(
+                LOGGER,
                 DirectMrtShaders.INSTANCED_VERT,
                 DirectMrtShaders.buildBindlessFrag(caps.OpenGL43, caps.OpenGL42, slot),
-                "MRT_DIRECT_BINDLESS");
+                "MRT_DIRECT_BINDLESS",
+                "oMaterial", "oNormal", "oSurface");
         if (prog == 0) {
             LOGGER.warn("[SSO-GraphicsLib] Bindless 着色器编译或链接失败，回退多槽位 Instanced 路径");
             return;
@@ -1081,73 +1086,6 @@ public final class DirectMrtRenderer {
         }
         stencilStagingBuffer = ByteBuffer.allocateDirect(next * Float.BYTES).order(ByteOrder.nativeOrder());
         stencilStagingCapacityFloats = next;
-    }
-
-    private static int compileMrtProgram(String vertSrc, String fragSrc, String label) {
-        int vert = compileShader(GL20.GL_VERTEX_SHADER, vertSrc, label + "_VERT");
-        if (vert == 0) {
-            return 0;
-        }
-        int frag = compileShader(GL20.GL_FRAGMENT_SHADER, fragSrc, label + "_FRAG");
-        if (frag == 0) {
-            GL20.glDeleteShader(vert);
-            return 0;
-        }
-        int prog = GL20.glCreateProgram();
-        GL20.glAttachShader(prog, vert);
-        GL20.glAttachShader(prog, frag);
-
-        GL30.glBindFragDataLocation(prog, 0, "oMaterial");
-        GL30.glBindFragDataLocation(prog, 1, "oNormal");
-        GL30.glBindFragDataLocation(prog, 2, "oSurface");
-
-        GL20.glLinkProgram(prog);
-        GL20.glDeleteShader(vert);
-        GL20.glDeleteShader(frag);
-
-        if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-GraphicsLib] 着色器程序链接失败 (" + label + "): " + GL20.glGetProgramInfoLog(prog, 2048));
-            GL20.glDeleteProgram(prog);
-            return 0;
-        }
-        return prog;
-    }
-
-    private static int compileSimpleProgram(String vertSrc, String fragSrc, String label) {
-        int vert = compileShader(GL20.GL_VERTEX_SHADER, vertSrc, label + "_VERT");
-        if (vert == 0) {
-            return 0;
-        }
-        int frag = compileShader(GL20.GL_FRAGMENT_SHADER, fragSrc, label + "_FRAG");
-        if (frag == 0) {
-            GL20.glDeleteShader(vert);
-            return 0;
-        }
-        int prog = GL20.glCreateProgram();
-        GL20.glAttachShader(prog, vert);
-        GL20.glAttachShader(prog, frag);
-        GL20.glLinkProgram(prog);
-        GL20.glDeleteShader(vert);
-        GL20.glDeleteShader(frag);
-
-        if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-GraphicsLib] 着色器程序链接失败 (" + label + "): " + GL20.glGetProgramInfoLog(prog, 2048));
-            GL20.glDeleteProgram(prog);
-            return 0;
-        }
-        return prog;
-    }
-
-    private static int compileShader(int type, String source, String label) {
-        int shader = GL20.glCreateShader(type);
-        GL20.glShaderSource(shader, source);
-        GL20.glCompileShader(shader);
-        if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-GraphicsLib] 着色器编译失败 (" + label + "): " + GL20.glGetShaderInfoLog(shader, 2048));
-            GL20.glDeleteShader(shader);
-            return 0;
-        }
-        return shader;
     }
 
     private static void closeQuietly(AutoCloseable closeable) {

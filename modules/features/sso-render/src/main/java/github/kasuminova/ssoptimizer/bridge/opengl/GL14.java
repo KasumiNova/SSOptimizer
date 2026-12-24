@@ -2,18 +2,9 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.StateDedup;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 
 public final class GL14 extends GL14Gen {
     private GL14() {
-    }
-
-    public static void install(RenderQueue renderQueue) {
-        BridgeSupport.install(renderQueue);
-    }
-
-    static void uninstall() {
-        BridgeSupport.uninstall();
     }
 
     public static void glBlendEquation(int mode) {

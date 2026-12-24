@@ -8,17 +8,12 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.FloatBuffer;
 import java.util.List;
 import java.util.Map;
 
 public final class CampaignContrailBatchHelper {
     private static final int    MAX_VERTICES              = 262_144;
     private static final int    MAX_PAIRS                 = MAX_VERTICES / 2;
-    private static final float  V_MIN                     = 0.01f;
-    private static final float  V_MAX                     = 0.99f;
     private static final int    GL_SRC_ALPHA              = 770;
     private static final int    GL_ONE                    = 1;
     private static final int    GL_ONE_MINUS_SRC_ALPHA    = 771;
@@ -28,31 +23,23 @@ public final class CampaignContrailBatchHelper {
     private static final int    TRAIL_STRIDE              = 6;
     private static final Object UNSET_BLEND               = new Object();
 
-    private static final ThreadLocal<DirectPairs> DIRECT = ThreadLocal.withInitial(DirectPairs::new);
     private static final ThreadLocal<QueuedPairs> QUEUED = ThreadLocal.withInitial(QueuedPairs::new);
 
     private CampaignContrailBatchHelper() {
     }
 
-    public static void renderContrails(Map<Object, ContrailEngineV2.Contrail> contrails, float alphaMult) {
+    public static boolean tryRenderContrails(Map<Object, ContrailEngineV2.Contrail> contrails, float alphaMult) {
+        if (!GlDispatch.canSubmitOwnedDraw()) {
+            return false;
+        }
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
         if (contrails.isEmpty()) {
-            return;
+            return true;
         }
 
-        final boolean useQueued = GlDispatch.canSubmitOwnedDraw();
-        final QueuedPairs queued;
-        final DirectPairs direct;
-        if (useQueued) {
-            queued = QUEUED.get();
-            queued.reset(estimatePairCount(contrails));
-            direct = null;
-        } else {
-            queued = null;
-            direct = DIRECT.get();
-            direct.beginStrip();
-        }
+        final QueuedPairs queued = QUEUED.get();
+        queued.reset(estimatePairCount(contrails));
 
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
@@ -66,11 +53,7 @@ public final class CampaignContrailBatchHelper {
             for (ContrailEngineV2.Contrail contrail : contrails.values()) {
                 EngineSlot.BlendMode blend = contrail.blendMode;
                 if (activeBlend != blend) {
-                    if (useQueued) {
-                        queued.flush();
-                    } else {
-                        direct.flush();
-                    }
+                    queued.flush();
                     applyBlendMode(blend);
                     activeBlend = blend;
                 }
@@ -80,9 +63,7 @@ public final class CampaignContrailBatchHelper {
                         contrail.tex.bind();
                         textureBound = true;
                     }
-                    fadeSource = useQueued
-                            ? encodeContrailQueued(contrail, alphaMult, fadeSource, queued)
-                            : encodeContrail(contrail, alphaMult, fadeSource, direct);
+                    fadeSource = encodeContrailQueued(contrail, alphaMult, fadeSource, queued);
                 } else {
                     for (ContrailEngineV2.ContrailPoint point : contrail.points) {
                         point.maxBrightness = 0.0f;
@@ -90,22 +71,12 @@ public final class CampaignContrailBatchHelper {
                 }
             }
 
-            if (useQueued) {
-                queued.flush();
-                queued.restoreCurrentColor();
-            } else {
-                direct.flush();
-                direct.restoreCurrentColor();
-            }
+            queued.flush();
+            queued.restoreCurrentColor();
         } finally {
             GL11.glPopClientAttrib();
         }
-    }
-
-    static ContrailEngineV2.ContrailPoint encodeContrail(ContrailEngineV2.Contrail contrail,
-                                                         float alphaMult,
-                                                         ContrailEngineV2.ContrailPoint fadeSource) {
-        return encodeContrail(contrail, alphaMult, fadeSource, DIRECT.get());
+        return true;
     }
 
     static ContrailEngineV2.ContrailPoint encodeContrailQueued(final ContrailEngineV2.Contrail contrail,
@@ -391,7 +362,7 @@ public final class CampaignContrailBatchHelper {
     }
 
     private static ContrailEngineV2.ContrailPoint encodeContrail(ContrailEngineV2.Contrail contrail,
-            float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, Pairs output) {
+            float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, QueuedPairs output) {
         List<ContrailEngineV2.ContrailPoint> points = contrail.points;
         int size = points.size();
         if (size == 0) {
@@ -663,7 +634,7 @@ public final class CampaignContrailBatchHelper {
 
     /**
      * 对齐原版 {@code VectorMathUtils.segmentIntersection} 共线分支语义：
-     * 仅判定第二条线段端点 {@code Q ± V} 是否落入第一条线段包围盒 {@code P ± U}；
+     * 仅判定第二条线段端点 {@code Q ± V} 是否位于第一条线段包围盒 {@code P ± U} 内；
      * 因该判定对两条线段非对称，调用方在共线分支不得缓存复用给下一轮的反向检测。
      */
     private static boolean collinearCenteredSegmentsOverlap(final float dx, final float dy,
@@ -720,17 +691,6 @@ public final class CampaignContrailBatchHelper {
         }
     }
 
-    static void beginStrip() { DIRECT.get().beginStrip(); }
-    static int getNumVertices() { return DIRECT.get().numVertices; }
-    static EncodedVertex vertexAt(int index) { return DIRECT.get().vertexAt(index); }
-
-    private interface Pairs {
-        void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth);
-        void join();
-        void flush();
-        void restoreCurrentColor();
-    }
-
     private static int estimatePairCount(final Map<Object, ContrailEngineV2.Contrail> contrails) {
         int total = 0;
         for (final ContrailEngineV2.Contrail contrail : contrails.values()) {
@@ -745,7 +705,7 @@ public final class CampaignContrailBatchHelper {
         return total;
     }
 
-    static final class QueuedPairs implements Pairs {
+    static final class QueuedPairs {
         private CampaignTrailPairs pending;
         private int estimatedPairs;
         private boolean hasColor;
@@ -782,7 +742,7 @@ public final class CampaignContrailBatchHelper {
             this.hasColor = true;
         }
 
-        public void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
+        void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
             if (pending != null && pending.size() == MAX_PAIRS) flush();
             if (pending == null) pending = new CampaignTrailPairs(estimatedPairs);
             lastColor = r << 24 | g << 16 | b << 8 | a & 255;
@@ -790,188 +750,26 @@ public final class CampaignContrailBatchHelper {
             pending.add(x, y, nx, ny, halfWidth, u, lastColor);
         }
 
-        public void join() {
+        void join() {
             if (pending == null) return;
             if (pending.size() == MAX_PAIRS) flush();
             else pending.join();
         }
 
-        public void flush() {
+        void flush() {
             if (pending == null) return;
             CampaignTrailPairs batch = pending;
             pending = null;
             if (GlDispatch.canSubmitOwnedDraw()) {
                 CampaignArrayDraw.submit(batch);
             } else {
-                // 纹理绑定或颜色回调可能在收集期间改变 display list 状态。
-                DirectPairs direct = DIRECT.get();
-                direct.beginStrip();
-                batch.expand(direct::appendVertex);
-                direct.flush();
+                new CampaignMeshBuffers().drawRecorded(batch);
             }
         }
 
-        public void restoreCurrentColor() {
+        void restoreCurrentColor() {
             if (hasColor) GL11.glColor4ub((byte) (lastColor >>> 24), (byte) (lastColor >>> 16),
                     (byte) (lastColor >>> 8), (byte) lastColor);
         }
-    }
-
-    private static final class DirectPairs implements Pairs {
-        private ByteBuffer  colorBuf;
-        private FloatBuffer vertexBuf;
-        private FloatBuffer texCoordBuf;
-        private int         numVertices;
-
-        private boolean hasFlushedStrip;
-        private byte finalR;
-        private byte finalG;
-        private byte finalB;
-        private byte finalA;
-        private float lastU;
-        private float lastX;
-        private float lastY;
-        private byte  lastR;
-        private byte  lastG;
-        private byte  lastB;
-        private byte  lastA;
-
-        void beginStrip() {
-            ensureBuffers();
-            colorBuf.clear();
-            vertexBuf.clear();
-            texCoordBuf.clear();
-            numVertices = 0;
-            hasFlushedStrip = false;
-        }
-
-        private void ensureBuffers() {
-            if (colorBuf != null) {
-                return;
-            }
-
-            colorBuf = ByteBuffer.allocateDirect(MAX_VERTICES * 4)
-                                 .order(ByteOrder.nativeOrder());
-            vertexBuf = ByteBuffer.allocateDirect(MAX_VERTICES * 2 * 4)
-                                  .order(ByteOrder.nativeOrder()).asFloatBuffer();
-            texCoordBuf = ByteBuffer.allocateDirect(MAX_VERTICES * 2 * 4)
-                                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
-        }
-
-        public void join() {
-            if (numVertices == 0) {
-                return;
-            }
-            if (numVertices + 2 > MAX_VERTICES) {
-                flush();
-                return;
-            }
-            putVertex(lastU, lastX, lastY, lastR, lastG, lastB, lastA);
-            putVertex(lastU, lastX, lastY, lastR, lastG, lastB, lastA);
-        }
-
-        private void appendVertex(float x, float y, float u, float v, int rgba) {
-            colorBuf.put((byte) (rgba >>> 24)).put((byte) (rgba >>> 16)).put((byte) (rgba >>> 8)).put((byte) rgba);
-            texCoordBuf.put(u).put(v);
-            vertexBuf.put(x).put(y);
-            numVertices++;
-        }
-
-        private void putVertex(float u, float x, float y, byte r, byte g, byte b, byte a) {
-            colorBuf.put(r).put(g).put(b).put(a);
-            texCoordBuf.put(u).put(V_MAX);
-            vertexBuf.put(x).put(y);
-            numVertices++;
-        }
-
-        public void pair(int r, int g, int b, int a, float u, float x, float y,
-                         float nx, float ny, float halfWidth) {
-            float leftX = x - nx * halfWidth, leftY = y - ny * halfWidth;
-            float rightX = x + nx * halfWidth, rightY = y + ny * halfWidth;
-            if (numVertices + 2 > MAX_VERTICES) {
-                flush();
-            }
-
-            byte rb = (byte) r;
-            byte gb = (byte) g;
-            byte bb = (byte) b;
-            byte ab = (byte) a;
-
-            colorBuf.put(rb).put(gb).put(bb).put(ab);
-            colorBuf.put(rb).put(gb).put(bb).put(ab);
-
-            texCoordBuf.put(u).put(V_MIN);
-            texCoordBuf.put(u).put(V_MAX);
-
-            vertexBuf.put(leftX).put(leftY);
-            vertexBuf.put(rightX).put(rightY);
-
-            numVertices += 2;
-
-            lastU = u;
-            lastX = rightX;
-            lastY = rightY;
-            lastR = rb;
-            lastG = gb;
-            lastB = bb;
-            lastA = ab;
-        }
-
-        public void flush() {
-            if (numVertices == 0) {
-                return;
-            }
-
-            colorBuf.flip();
-            vertexBuf.flip();
-            texCoordBuf.flip();
-
-            int finalColorIndex = (numVertices - 1) * 4;
-            finalR = colorBuf.get(finalColorIndex);
-            finalG = colorBuf.get(finalColorIndex + 1);
-            finalB = colorBuf.get(finalColorIndex + 2);
-            finalA = colorBuf.get(finalColorIndex + 3);
-            hasFlushedStrip = true;
-
-            GL11.glColorPointer(4, true, 0, colorBuf);
-            GL11.glVertexPointer(2, 0, vertexBuf);
-            GL11.glTexCoordPointer(2, 0, texCoordBuf);
-
-            GL11.glDrawArrays(GL11.GL_QUAD_STRIP, 0, numVertices);
-
-            colorBuf.clear();
-            vertexBuf.clear();
-            texCoordBuf.clear();
-            numVertices = 0;
-        }
-
-        public void restoreCurrentColor() {
-            if (!hasFlushedStrip) {
-                return;
-            }
-            GL11.glColor4ub(finalR, finalG, finalB, finalA);
-        }
-
-        EncodedVertex vertexAt(int index) {
-            if (index < 0 || index >= numVertices) {
-                throw new IndexOutOfBoundsException(
-                        "vertex index " + index + " out of [0, " + numVertices + ")");
-            }
-            int colorIndex = index * 4;
-            int coordIndex = index * 2;
-            return new EncodedVertex(
-                    vertexBuf.get(coordIndex),
-                    vertexBuf.get(coordIndex + 1),
-                    texCoordBuf.get(coordIndex),
-                    texCoordBuf.get(coordIndex + 1),
-                    colorBuf.get(colorIndex) & 0xFF,
-                    colorBuf.get(colorIndex + 1) & 0xFF,
-                    colorBuf.get(colorIndex + 2) & 0xFF,
-                    colorBuf.get(colorIndex + 3) & 0xFF);
-        }
-
-    }
-
-    record EncodedVertex(float x, float y, float u, float v, int r, int g, int b, int a) {
     }
 }

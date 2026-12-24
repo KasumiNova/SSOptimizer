@@ -1,9 +1,8 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator;
 import github.kasuminova.ssoptimizer.bridge.memory.RealMappingRegistry;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -15,20 +14,11 @@ public final class GL15 extends GL15Gen {
     private GL15() {
     }
 
-    public static void install(RenderQueue renderQueue) {
-        BridgeSupport.install(renderQueue);
-    }
-
-    static void uninstall() {
-        BridgeSupport.uninstall();
-    }
-
     public static void glBindBuffer(int target, int buffer) {
         BufferMapEmulator.onBindBuffer(target, buffer);
         BridgeSupport.simulatedState().onBindBuffer(target, buffer);
         final String recordThread;
         if (target == org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER) {
-            // 录制侧与执行侧同步跟踪 ARRAY_BUFFER 绑定，供延迟到 draw 的 pointer 快照恢复。
             BridgeSupport.pointerState().setArrayBufferBinding(buffer);
             recordThread = Thread.currentThread().getName();
         } else {
@@ -37,7 +27,6 @@ public final class GL15 extends GL15Gen {
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL15.glBindBuffer(target, buffer);
             if (target == org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER) {
-                // 执行侧同步记录绑定与录制线程，供 pointer 快照恢复和失败诊断。
                 BridgeSupport.executedArrayBufferBinding(buffer, "GL15", recordThread);
             } else if (target == org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER) {
                 BridgeSupport.onExecutedBindElementArrayBuffer(buffer);
@@ -93,35 +82,9 @@ public final class GL15 extends GL15Gen {
                 org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asShortBuffer(), usage));
     }
 
-    public static void glBufferSubData(int target, long offset, ByteBuffer data) {
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferSubData(target, offset, snapshot));
-    }
-
-    public static void glBufferSubData(int target, long offset, DoubleBuffer data) {
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferSubData(target, offset, snapshot.asDoubleBuffer()));
-    }
-
-    public static void glBufferSubData(int target, long offset, FloatBuffer data) {
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferSubData(target, offset, snapshot.asFloatBuffer()));
-    }
-
-    public static void glBufferSubData(int target, long offset, IntBuffer data) {
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferSubData(target, offset, snapshot.asIntBuffer()));
-    }
-
-    public static void glBufferSubData(int target, long offset, ShortBuffer data) {
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferSubData(target, offset, snapshot.asShortBuffer()));
-    }
-
     public static void glDeleteBuffers(int buffer) {
         BufferMapEmulator.onDeleteBuffer(buffer);
         if (BridgeSupport.pointerState().arrayBufferBinding() == buffer) {
-            // 删除当前绑定的 buffer 时，录制侧同步将 ARRAY_BUFFER 绑定重置为 0。
             BridgeSupport.pointerState().setArrayBufferBinding(0);
         }
         final String recordThread = Thread.currentThread().getName();
@@ -168,12 +131,11 @@ public final class GL15 extends GL15Gen {
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL15.glUnmapBuffer(target));
     }
 
-
     public static void glGetBufferSubData(int target, long offset, ByteBuffer data) {
         BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL15.glGetBufferSubData(target, offset, data));
     }
 
-    public static void glGetBufferSubData(int target, long offset, java.nio.DoubleBuffer data) {
+    public static void glGetBufferSubData(int target, long offset, DoubleBuffer data) {
         BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL15.glGetBufferSubData(target, offset, data));
     }
 
@@ -182,10 +144,6 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glGetBufferSubData(int target, long offset, IntBuffer data) {
-        BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL15.glGetBufferSubData(target, offset, data));
-    }
-
-    public static void glGetBufferSubData(int target, long offset, java.nio.ShortBuffer data) {
         BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL15.glGetBufferSubData(target, offset, data));
     }
 }

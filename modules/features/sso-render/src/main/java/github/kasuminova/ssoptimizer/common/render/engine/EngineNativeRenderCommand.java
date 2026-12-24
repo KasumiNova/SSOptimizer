@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
-import github.kasuminova.ssoptimizer.common.render.gl.GlCapability;
 import github.kasuminova.ssoptimizer.bridge.draw.EngineNativeExecutor;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
@@ -32,7 +31,7 @@ final class EngineNativeRenderCommand implements NativeRenderCommand {
     @Override
     public void execute() {
         CollectedBatch batch = collect();
-        EngineBatch.getInstance().logBatchStats(GlCapability.Mode.VBO_BATCH, batch);
+        EngineBatch.getInstance().logBatchStats(batch);
         if (!batch.isEmpty()) {
             EngineNativeExecutor.INSTANCE.execute(batch);
         }

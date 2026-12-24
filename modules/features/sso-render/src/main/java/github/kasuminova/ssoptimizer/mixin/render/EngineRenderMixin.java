@@ -11,9 +11,11 @@ import github.kasuminova.ssoptimizer.common.render.engine.EngineBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Invoker;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.ENGINE_DOTTED)
 public abstract class EngineRenderMixin implements EngineBridge {
@@ -145,8 +147,10 @@ public abstract class EngineRenderMixin implements EngineBridge {
         ssoptimizer$invokeRenderFighter(alphaScale);
     }
 
-    @Overwrite(remap = false)
-    public void render(float alphaScale) {
-        EngineBatch.getInstance().render(this, alphaScale);
+    @Inject(method = "render(F)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$renderEngines(float alphaScale, CallbackInfo ci) {
+        if (EngineBatch.getInstance().tryRender(this, alphaScale)) {
+            ci.cancel();
+        }
     }
 }

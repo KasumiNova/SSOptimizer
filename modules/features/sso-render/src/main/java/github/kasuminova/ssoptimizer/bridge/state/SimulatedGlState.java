@@ -127,14 +127,8 @@ public final class SimulatedGlState {
             | LIST_SIDE_BLEND_EQ
             | LIST_SIDE_ALPHA_FUNC;
 
-    private final java.util.Map<Integer, Integer> displayListSideEffects = new java.util.HashMap<>();
-    private int listBase;
-    private int compilingListId;
-    private int compilingListMode;
-    private int compilingListSideEffects;
-    private int compilingListTentativeSideEffects;
-    private final int[] compilingListAttribMasks = new int[MAX_ATTRIB_STACK];
-    private int compilingListAttribDepth;
+    private final DisplayListEffectTracker displayLists =
+            new DisplayListEffectTracker(MAX_ATTRIB_STACK, MAX_ATTRIB_STACK);
 
     public SimulatedGlState() {
         for (int mode = 0; mode < MODE_COUNT; mode++) {
@@ -223,22 +217,16 @@ public final class SimulatedGlState {
     }
 
     public void onActiveTexture(final int texture) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_ACTIVE_TEXTURE, GL11.GL_TEXTURE_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_ACTIVE_TEXTURE, GL11.GL_TEXTURE_BIT)) {
+            return;
         }
         activeTexture = texture;
         activeTextureValid = true;
     }
 
     public void onDrawBuffer(final int mode) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
         }
         drawBuffer = mode;
         drawBufferValid = true;
@@ -249,22 +237,16 @@ public final class SimulatedGlState {
      * 记录 buffers 首元素（与模组保存/恢复惯用法逐指令一致）。
      */
     public void onDrawBuffers(final int firstBuffer) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
         }
         drawBuffer = firstBuffer;
         drawBufferValid = true;
     }
 
     public void onViewport(final int x, final int y, final int width, final int height) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_VIEWPORT, GL11.GL_VIEWPORT_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_VIEWPORT, GL11.GL_VIEWPORT_BIT)) {
+            return;
         }
         viewport[0] = x;
         viewport[1] = y;
@@ -274,11 +256,11 @@ public final class SimulatedGlState {
     }
 
     public void onBindTexture(final int target, final int texture) {
-        if (compilingListId != 0) {
+        if (displayLists.isCompiling()) {
             if (target == GL11.GL_TEXTURE_2D) {
-                recordListSideEffect(LIST_SIDE_TEX2D_BINDING, GL11.GL_TEXTURE_BIT);
+                displayLists.recordSideEffect(LIST_SIDE_TEX2D_BINDING, GL11.GL_TEXTURE_BIT);
             }
-            if (compilingListMode == GL11.GL_COMPILE) {
+            if (displayLists.isCompileOnly()) {
                 return;
             }
         }
@@ -334,11 +316,11 @@ public final class SimulatedGlState {
      */
     public void onTexImage2D(final int target, final int level, final int internalformat,
                       final int width, final int height) {
-        if (compilingListId != 0) {
+        if (displayLists.isCompiling()) {
             if (target == GL11.GL_TEXTURE_2D && level == 0) {
-                recordListSideEffect(LIST_SIDE_TEX_PARAMS, 0);
+                displayLists.recordSideEffect(LIST_SIDE_TEX_PARAMS, 0);
             }
-            if (compilingListMode == GL11.GL_COMPILE) {
+            if (displayLists.isCompileOnly()) {
                 return;
             }
         }
@@ -430,11 +412,8 @@ public final class SimulatedGlState {
     }
 
     public void onMatrixMode(final int mode) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_MATRIX_MODE, GL11.GL_TRANSFORM_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_MATRIX_MODE, GL11.GL_TRANSFORM_BIT)) {
+            return;
         }
         matrixMode = mode;
         matrixModeValid = true;
@@ -442,11 +421,11 @@ public final class SimulatedGlState {
 
     public void onEnable(final int cap) {
         final int slot = capSlot(cap);
-        if (compilingListId != 0) {
+        if (displayLists.isCompiling()) {
             if (slot >= 0) {
-                recordListSideEffect(LIST_SIDE_CAPS, CAP_PUSH_MASKS[slot]);
+                displayLists.recordSideEffect(LIST_SIDE_CAPS, CAP_PUSH_MASKS[slot]);
             }
-            if (compilingListMode == GL11.GL_COMPILE) {
+            if (displayLists.isCompileOnly()) {
                 return;
             }
         }
@@ -462,11 +441,11 @@ public final class SimulatedGlState {
 
     public void onDisable(final int cap) {
         final int slot = capSlot(cap);
-        if (compilingListId != 0) {
+        if (displayLists.isCompiling()) {
             if (slot >= 0) {
-                recordListSideEffect(LIST_SIDE_CAPS, CAP_PUSH_MASKS[slot]);
+                displayLists.recordSideEffect(LIST_SIDE_CAPS, CAP_PUSH_MASKS[slot]);
             }
-            if (compilingListMode == GL11.GL_COMPILE) {
+            if (displayLists.isCompileOnly()) {
                 return;
             }
         }
@@ -498,22 +477,16 @@ public final class SimulatedGlState {
     }
 
     public void onBlendEquation(final int mode) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_BLEND_EQ, GL11.GL_COLOR_BUFFER_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_BLEND_EQ, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
         }
         blendEquation = mode;
         blendEquationValid = true;
     }
 
     public void onAlphaFunc(final int func, final float ref) {
-        if (compilingListId != 0) {
-            recordListSideEffect(LIST_SIDE_ALPHA_FUNC, GL11.GL_COLOR_BUFFER_BIT);
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_ALPHA_FUNC, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
         }
         alphaFunc = func;
         alphaRef = ref;
@@ -751,60 +724,25 @@ public final class SimulatedGlState {
     }
 
     public void onNewList(final int list, final int mode) {
-        if (list == 0) {
-            return;
-        }
-        compilingListId = list;
-        compilingListMode = mode;
-        compilingListSideEffects = 0;
-        compilingListTentativeSideEffects = 0;
-        compilingListAttribDepth = 0;
+        displayLists.beginList(list, mode);
     }
 
     public void onEndList() {
-        if (compilingListId == 0) {
-            return;
-        }
-        int effects = compilingListSideEffects;
-        if (compilingListAttribDepth != 0) {
-            effects |= compilingListTentativeSideEffects | LIST_SIDE_ATTRIB_UNPAIRED;
-        }
-        displayListSideEffects.put(compilingListId, effects);
-        compilingListId = 0;
-        compilingListMode = 0;
-        compilingListSideEffects = 0;
-        compilingListTentativeSideEffects = 0;
-        compilingListAttribDepth = 0;
+        displayLists.finishList(0, LIST_SIDE_ATTRIB_UNPAIRED);
     }
 
     public void onDeleteLists(final int list, final int range) {
-        if (range <= 0 || displayListSideEffects.isEmpty()) {
-            return;
-        }
-        if (range <= displayListSideEffects.size()) {
-            for (int i = 0; i < range; i++) {
-                displayListSideEffects.remove(list + i);
-            }
-        } else {
-            final long endExclusive = (long) list + range;
-            displayListSideEffects.keySet().removeIf(id -> id >= list && id < endExclusive);
-        }
+        displayLists.deleteLists(list, range);
     }
 
     public void onListBase(final int base) {
-        if (compilingListId != 0 && compilingListMode == GL11.GL_COMPILE) {
-            return;
-        }
-        listBase = base;
+        displayLists.setListBase(base);
     }
 
     /** 未知显示列表的保守全失效入口。 */
     public void onCallList() {
-        if (compilingListId != 0) {
-            compilingListSideEffects |= LIST_SIDE_ALL;
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_ALL, 0)) {
+            return;
         }
         invalidateByListSideEffects(LIST_SIDE_ALL);
     }
@@ -814,68 +752,28 @@ public final class SimulatedGlState {
         if (list == 0) {
             return;
         }
-        final Integer recorded = displayListSideEffects.get(list);
+        final Integer recorded = displayLists.recordedEffects(list);
         final int effects = recorded != null ? recorded : LIST_SIDE_ALL;
-        if (compilingListId != 0) {
-            compilingListSideEffects |= effects;
-            if (compilingListMode == GL11.GL_COMPILE) {
-                return;
-            }
+        if (displayLists.recordAndCheckCompileOnly(effects, 0)) {
+            return;
         }
         invalidateByListSideEffects(effects);
     }
 
     public void onCallLists(final ByteBuffer lists) {
-        if (lists == null) {
-            return;
-        }
-        for (int i = lists.position(); i < lists.limit(); i++) {
-            onCallList(listBase + (lists.get(i) & 0xFF));
-        }
+        displayLists.callLists(lists, this::onCallList);
     }
 
     public void onCallLists(final ShortBuffer lists) {
-        if (lists == null) {
-            return;
-        }
-        for (int i = lists.position(); i < lists.limit(); i++) {
-            onCallList(listBase + (lists.get(i) & 0xFFFF));
-        }
+        displayLists.callLists(lists, this::onCallList);
     }
 
     public void onCallLists(final IntBuffer lists) {
-        if (lists == null) {
-            return;
-        }
-        for (int i = lists.position(); i < lists.limit(); i++) {
-            onCallList(listBase + lists.get(i));
-        }
+        displayLists.callLists(lists, this::onCallList);
     }
 
     private boolean recordMatrixMutationAndCheckCompileOnly() {
-        if (compilingListId == 0) {
-            return false;
-        }
-        compilingListSideEffects |= LIST_SIDE_MATRICES;
-        return compilingListMode == GL11.GL_COMPILE;
-    }
-
-    private void recordListSideEffect(final int sideEffectBit, final int coveringAttribMask) {
-        if (coveringAttribMask != 0 && isCoveredByListAttrib(coveringAttribMask)) {
-            compilingListTentativeSideEffects |= sideEffectBit;
-        } else {
-            compilingListSideEffects |= sideEffectBit;
-        }
-    }
-
-    private boolean isCoveredByListAttrib(final int coveringAttribMask) {
-        final int limit = Math.min(compilingListAttribDepth, MAX_ATTRIB_STACK);
-        for (int i = 0; i < limit; i++) {
-            if ((compilingListAttribMasks[i] & coveringAttribMask) != 0) {
-                return true;
-            }
-        }
-        return false;
+        return displayLists.recordAndCheckCompileOnly(LIST_SIDE_MATRICES, 0);
     }
 
     private void invalidateByListSideEffects(final int effects) {
@@ -980,13 +878,9 @@ public final class SimulatedGlState {
 
 
     public void onPushAttrib(final int mask) {
-        if (compilingListId != 0) {
-            if (compilingListAttribDepth < MAX_ATTRIB_STACK) {
-                compilingListAttribMasks[compilingListAttribDepth++] = mask;
-            } else {
-                compilingListSideEffects |= LIST_SIDE_ATTRIB_UNPAIRED;
-            }
-            if (compilingListMode == GL11.GL_COMPILE) {
+        if (displayLists.isCompiling()) {
+            displayLists.pushAttrib(mask, LIST_SIDE_ATTRIB_UNPAIRED);
+            if (displayLists.isCompileOnly()) {
                 return;
             }
         }
@@ -1057,13 +951,9 @@ public final class SimulatedGlState {
     }
 
     public void onPopAttrib() {
-        if (compilingListId != 0) {
-            if (compilingListAttribDepth > 0) {
-                compilingListAttribDepth--;
-            } else {
-                compilingListSideEffects |= LIST_SIDE_ATTRIB_UNPAIRED;
-            }
-            if (compilingListMode == GL11.GL_COMPILE) {
+        if (displayLists.isCompiling()) {
+            displayLists.popAttrib(LIST_SIDE_ATTRIB_UNPAIRED);
+            if (displayLists.isCompileOnly()) {
                 return;
             }
         }
@@ -1211,13 +1101,7 @@ public final class SimulatedGlState {
         clearTextureNames();
         texLevel0Params.clear();
         capsCache.clear();
-        displayListSideEffects.clear();
-        listBase = 0;
-        compilingListId = 0;
-        compilingListMode = 0;
-        compilingListSideEffects = 0;
-        compilingListTentativeSideEffects = 0;
-        compilingListAttribDepth = 0;
+        displayLists.reset(MAX_ATTRIB_STACK);
     }
 
 

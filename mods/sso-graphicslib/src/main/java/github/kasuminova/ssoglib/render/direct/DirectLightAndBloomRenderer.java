@@ -83,7 +83,7 @@ public final class DirectLightAndBloomRenderer {
         destroy();
         ContextCapabilities caps = GLContext.getCapabilities();
         if (caps == null || !caps.OpenGL31) {
-            LOGGER.warn("[SSO-GraphicsLib] OpenGL 版本低于 3.1，全屏光照与 Bloom 回退兼容路径");
+            LOGGER.warn("[SSO-GraphicsLib] OpenGL 版本低于 3.1，全屏光照与 Bloom 将退回 GraphicsLib 原版渲染路径");
             return false;
         }
         normalMode = normalEnabled;
@@ -98,8 +98,12 @@ public final class DirectLightAndBloomRenderer {
             String lightFrag = normalEnabled
                     ? GlibShaderSources.buildLightsNormalFrag(useUbo)
                     : GlibShaderSources.buildLightsFlatFrag(useUbo);
-            lightProgram = linkFullscreenProgram(lightFrag,
-                    normalEnabled ? "DIRECT_LIGHTS_NORMAL_FRAG" : "DIRECT_LIGHTS_FLAT_FRAG");
+            lightProgram = DirectGlUtil.compileAndLinkProgram(
+                    LOGGER,
+                    GlibShaderSources.FULLSCREEN_QUAD_VERT,
+                    lightFrag,
+                    normalEnabled ? "DIRECT_LIGHTS_NORMAL" : "DIRECT_LIGHTS_FLAT",
+                    "oColor");
             if (lightProgram == 0) {
                 destroy();
                 return false;
@@ -127,7 +131,7 @@ public final class DirectLightAndBloomRenderer {
             if (useUbo) {
                 int blockIndex = GL31.glGetUniformBlockIndex(lightProgram, "LightBlock");
                 if (blockIndex == GL31.GL_INVALID_INDEX) {
-                    LOGGER.warn("[SSO-GraphicsLib] 直接光照着色器未找到 LightBlock，回退兼容路径");
+                    LOGGER.warn("[SSO-GraphicsLib] 直接光照着色器未找到 LightBlock，将退回 GraphicsLib 原版渲染路径");
                     destroy();
                     return false;
                 }
@@ -151,7 +155,7 @@ public final class DirectLightAndBloomRenderer {
             if (initBloom) {
                 if (!initBloomPrograms(bloomQuality, bloomW, bloomH, visibleU, visibleV,
                         bloomScale, bloomIntensity, hdrMultiplier)) {
-                    LOGGER.warn("[SSO-GraphicsLib] 直接原子 Bloom 着色器初始化失败，回退兼容路径");
+                    LOGGER.warn("[SSO-GraphicsLib] 直接原子 Bloom 着色器初始化失败，将退回 GraphicsLib 原版渲染路径");
                     destroy();
                     return false;
                 }
@@ -160,7 +164,7 @@ public final class DirectLightAndBloomRenderer {
             ready = true;
             return true;
         } catch (RuntimeException | Error failure) {
-            LOGGER.warn("[SSO-GraphicsLib] 直接原子光照与 Bloom 管线初始化异常，回退兼容路径", failure);
+            LOGGER.warn("[SSO-GraphicsLib] 直接原子光照与 Bloom 管线初始化异常，将退回 GraphicsLib 原版渲染路径", failure);
             destroy();
             return false;
         } finally {
@@ -308,15 +312,21 @@ public final class DirectLightAndBloomRenderer {
         bloomWidth = Math.max(1.0f, bloomW);
         bloomHeight = Math.max(1.0f, bloomH);
 
-        horizProgram = linkFullscreenProgram(GlibShaderSources.buildBloomHorizFrag(quality), "DIRECT_BLOOM_HORIZ_FRAG");
+        horizProgram = DirectGlUtil.compileAndLinkProgram(
+                LOGGER, GlibShaderSources.FULLSCREEN_QUAD_VERT,
+                GlibShaderSources.buildBloomHorizFrag(quality), "DIRECT_BLOOM_HORIZ", "oColor");
         if (horizProgram == 0) {
             return false;
         }
-        vertProgram = linkFullscreenProgram(GlibShaderSources.buildBloomVertFrag(quality), "DIRECT_BLOOM_VERT_FRAG");
+        vertProgram = DirectGlUtil.compileAndLinkProgram(
+                LOGGER, GlibShaderSources.FULLSCREEN_QUAD_VERT,
+                GlibShaderSources.buildBloomVertFrag(quality), "DIRECT_BLOOM_VERT", "oColor");
         if (vertProgram == 0) {
             return false;
         }
-        compositeProgram = linkFullscreenProgram(GlibShaderSources.BLOOM_COMPOSITE_FRAG, "DIRECT_BLOOM_COMPOSITE_FRAG");
+        compositeProgram = DirectGlUtil.compileAndLinkProgram(
+                LOGGER, GlibShaderSources.FULLSCREEN_QUAD_VERT,
+                GlibShaderSources.BLOOM_COMPOSITE_FRAG, "DIRECT_BLOOM_COMPOSITE", "oColor");
         if (compositeProgram == 0) {
             return false;
         }
@@ -473,45 +483,5 @@ public final class DirectLightAndBloomRenderer {
         } else {
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, fboId);
         }
-    }
-
-    private static int linkFullscreenProgram(String fragSource, String label) {
-        int vert = compileShader(GL20.GL_VERTEX_SHADER, GlibShaderSources.FULLSCREEN_QUAD_VERT, label + "_VERT");
-        if (vert == 0) {
-            return 0;
-        }
-        int frag = compileShader(GL20.GL_FRAGMENT_SHADER, fragSource, label);
-        if (frag == 0) {
-            GL20.glDeleteShader(vert);
-            return 0;
-        }
-        int prog = GL20.glCreateProgram();
-        GL20.glAttachShader(prog, vert);
-        GL20.glAttachShader(prog, frag);
-        GL30.glBindFragDataLocation(prog, 0, "oColor");
-        GL20.glLinkProgram(prog);
-        GL20.glDeleteShader(vert);
-        GL20.glDeleteShader(frag);
-
-        if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-GraphicsLib] 全屏光照/Bloom 着色器链接失败 (" + label + "): "
-                    + GL20.glGetProgramInfoLog(prog, 2048));
-            GL20.glDeleteProgram(prog);
-            return 0;
-        }
-        return prog;
-    }
-
-    private static int compileShader(int type, String source, String label) {
-        int shader = GL20.glCreateShader(type);
-        GL20.glShaderSource(shader, source);
-        GL20.glCompileShader(shader);
-        if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-GraphicsLib] 全屏光照/Bloom 着色器编译失败 (" + label + "): "
-                    + GL20.glGetShaderInfoLog(shader, 2048));
-            GL20.glDeleteShader(shader);
-            return 0;
-        }
-        return shader;
     }
 }
