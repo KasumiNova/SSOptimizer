@@ -3,6 +3,12 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         mavenCentral()
+        maven {
+            url = uri("https://maven.fabricmc.net/")
+            content {
+                includeGroup("net.fabricmc")
+            }
+        }
     }
 }
 

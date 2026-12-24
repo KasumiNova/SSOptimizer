@@ -11,6 +11,24 @@ version = "0.5.0"
 allprojects {
     repositories {
         mavenCentral()
+        maven {
+            url = uri("https://maven.fabricmc.net/")
+            content {
+                includeGroup("net.fabricmc")
+            }
+        }
+        maven {
+            url = uri("https://nexus.gtnewhorizons.com/repository/releases/")
+            content {
+                includeGroup("com.gtnewhorizons.retrofuturabootstrap")
+            }
+        }
+        maven {
+            url = uri("https://maven.cleanroommc.com/")
+            content {
+                includeGroup("com.cleanroommc")
+            }
+        }
     }
 }
 

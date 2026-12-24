@@ -25,12 +25,6 @@ val targets = extra["ssoTargets"] as List<Map<String, Any>>
 @Suppress("UNCHECKED_CAST")
 val allowSubsetDevProvider = extra["ssoMapping.allowSubsetDev"] as Provider<Boolean>
 
-repositories {
-    maven { url = uri("https://maven.fabricmc.net/"); content { includeModule("net.fabricmc", "tiny-remapper") } }
-    maven { url = uri("https://nexus.gtnewhorizons.com/repository/releases/"); content { includeGroup("com.gtnewhorizons.retrofuturabootstrap") } }
-    maven { url = uri("https://maven.cleanroommc.com/"); content { includeGroup("com.cleanroommc") } }
-}
-
 val lwjgl3Version = extensions.getByType<VersionCatalogsExtension>()
     .named("libs")
     .findVersion("lwjgl3")
