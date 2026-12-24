@@ -10,12 +10,16 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,58 +46,18 @@ public final class RenderThreadRedirector {
     private static final String BRIDGE_PACKAGE = "github/kasuminova/ssoptimizer/bridge/";
     private static final String SYSTEM_LWJGL_PREFIX = "org/lwjgl/";
 
-    static final String[] MIRRORED_CLASS_NAMES = {
-            "AMDDebugOutput", "AMDDrawBuffersBlend", "AMDInterleavedElements", "AMDMultiDrawIndirect", "AMDNameGenDelete", "AMDPerformanceMonitor",
-            "AMDSamplePositions", "AMDSparseTexture", "AMDStencilOperationExtended", "AMDVertexShaderTessellator", "APPLEElementArray", "APPLEFence",
-            "APPLEFlushBufferRange", "APPLEObjectPurgeable", "APPLETextureRange", "APPLEVertexArrayObject", "APPLEVertexArrayRange", "APPLEVertexProgramEvaluators",
-            "ARBBaseInstance", "ARBBindlessTexture", "ARBBlendFuncExtended", "ARBBufferObject", "ARBBufferStorage", "ARBCLEvent",
-            "ARBClearBufferObject", "ARBClearTexture", "ARBClipControl", "ARBColorBufferFloat", "ARBComputeShader", "ARBComputeVariableGroupSize",
-            "ARBCopyBuffer", "ARBCopyImage", "ARBDebugOutput", "ARBDirectStateAccess", "ARBDrawBuffers", "ARBDrawBuffersBlend",
-            "ARBDrawElementsBaseVertex", "ARBDrawIndirect", "ARBDrawInstanced", "ARBES2Compatibility", "ARBES31Compatibility", "ARBFragmentProgram",
-            "ARBFramebufferNoAttachments", "ARBFramebufferObject", "ARBGeometryShader4", "ARBGetProgramBinary", "ARBGetTextureSubImage", "ARBGpuShaderFp64",
-            "ARBImaging", "ARBIndirectParameters", "ARBInstancedArrays", "ARBInternalformatQuery", "ARBInternalformatQuery2", "ARBInvalidateSubdata",
-            "ARBMapBufferRange", "ARBMatrixPalette", "ARBMultiBind", "ARBMultiDrawIndirect", "ARBMultisample", "ARBMultitexture",
-            "ARBOcclusionQuery", "ARBPixelBufferObject", "ARBPointParameters", "ARBProgram", "ARBProgramInterfaceQuery", "ARBProvokingVertex",
-            "ARBRobustness", "ARBSampleShading", "ARBSamplerObjects", "ARBSeparateShaderObjects", "ARBShaderAtomicCounters", "ARBShaderImageLoadStore",
-            "ARBShaderObjects", "ARBShaderStorageBufferObject", "ARBShaderSubroutine", "ARBShadingLanguageInclude", "ARBSparseBuffer", "ARBSparseTexture",
-            "ARBSync", "ARBTessellationShader", "ARBTextureBarrier", "ARBTextureBufferObject", "ARBTextureBufferRange", "ARBTextureCompression",
-            "ARBTextureMultisample", "ARBTextureStorage", "ARBTextureStorageMultisample", "ARBTextureView", "ARBTimerQuery", "ARBTransformFeedback2",
-            "ARBTransformFeedback3", "ARBTransformFeedbackInstanced", "ARBTransposeMatrix", "ARBUniformBufferObject", "ARBVertexArrayObject", "ARBVertexAttrib64bit",
-            "ARBVertexAttribBinding", "ARBVertexBlend", "ARBVertexBufferObject", "ARBVertexProgram", "ARBVertexShader", "ARBVertexType2_10_10_10_REV",
-            "ARBViewportArray", "ARBWindowPos", "ATIDrawBuffers", "ATIElementArray", "ATIEnvmapBumpmap", "ATIFragmentShader",
-            "ATIMapObjectBuffer", "ATIPnTriangles", "ATISeparateStencil", "ATIVertexArrayObject", "ATIVertexAttribArrayObject", "ATIVertexStreams",
-            "Display", "Drawable", "EXTBindableUniform", "EXTBlendColor", "EXTBlendEquationSeparate", "EXTBlendFuncSeparate",
-            "EXTBlendMinmax", "EXTCompiledVertexArray", "EXTDepthBoundsTest", "EXTDrawBuffers2", "EXTDrawInstanced", "EXTDrawRangeElements",
-            "EXTFogCoord", "EXTFramebufferBlit", "EXTFramebufferMultisample", "EXTFramebufferObject", "EXTGeometryShader4", "EXTGpuProgramParameters",
-            "EXTGpuShader4", "EXTMultiDrawArrays", "EXTPalettedTexture", "EXTPixelBufferObject", "EXTPointParameters", "EXTProvokingVertex",
-            "EXTSecondaryColor", "EXTSeparateShaderObjects", "EXTShaderImageLoadStore", "EXTStencilClearTag", "EXTStencilTwoSide", "EXTTextureArray",
-            "EXTTextureBufferObject", "EXTTextureInteger", "EXTTimerQuery", "EXTTransformFeedback", "EXTVertexAttrib64bit", "EXTVertexShader",
-            "EXTVertexWeighting", "GL11", "GL12", "GL13", "GL14", "GL15",
-            "GL20", "GL21", "GL30", "GL31", "GL32", "GL33",
-            "GL40", "GL41", "GL42", "GL43", "GL44", "GL45",
-            "GLContext", "GLSync", "GREMEDYFrameTerminator", "GREMEDYStringMarker", "INTELMapTexture", "KHRDebug",
-            "KHRRobustness", "NVBindlessMultiDrawIndirect", "NVBindlessTexture", "NVBlendEquationAdvanced", "NVConditionalRender", "NVCopyImage",
-            "NVDepthBufferFloat", "NVDrawTexture", "NVEvaluators", "NVExplicitMultisample", "NVFence", "NVFragmentProgram",
-            "NVFramebufferMultisampleCoverage", "NVGeometryProgram4", "NVGpuProgram4", "NVGpuShader5", "NVHalfFloat", "NVOcclusionQuery",
-            "NVParameterBufferObject", "NVPathRendering", "NVPixelDataRange", "NVPointSprite", "NVPresentVideo", "NVPrimitiveRestart",
-            "NVProgram", "NVRegisterCombiners", "NVRegisterCombiners2", "NVShaderBufferLoad", "NVTextureBarrier", "NVTextureMultisample",
-            "NVTransformFeedback", "NVTransformFeedback2", "NVVertexArrayRange", "NVVertexAttribInteger64bit", "NVVertexBufferUnifiedMemory", "NVVertexProgram",
-            "NVVideoCapture", "SharedDrawable", "Util"
-    };
+    private static final String MIRROR_LIST_RESOURCE = "META-INF/ssoptimizer-gl-mirrors.list";
 
-    private static final Map<String, String> OWNER_REMAP = new HashMap<>();
     private static final Map<String, String> TYPE_REMAP = new HashMap<>();
 
     static {
-        for (String simpleName : MIRRORED_CLASS_NAMES) {
-            OWNER_REMAP.put(LWJGL_PREFIX + simpleName, BRIDGE_PREFIX + simpleName);
-        }
         for (String simpleName : new String[]{"GLSync", "Drawable", "SharedDrawable"}) {
             TYPE_REMAP.put('L' + LWJGL_PREFIX + simpleName + ';',
                     'L' + BRIDGE_PREFIX + simpleName + ';');
         }
     }
 
+    private static volatile Map<String, String> ownerRemap;
     private static volatile Map<String, Set<String>> mirrorTable;
 
     private static final Set<String> WARNED_UNMIRRORED = ConcurrentHashMap.newKeySet();
@@ -191,7 +155,13 @@ public final class RenderThreadRedirector {
         if (mirrorTable == null) {
             synchronized (RenderThreadRedirector.class) {
                 if (mirrorTable == null) {
-                    mirrorTable = buildMirrorTable();
+                    List<String> mirroredNames = loadMirroredClassNames();
+                    Map<String, String> owners = new HashMap<>(mirroredNames.size() * 2);
+                    for (String simpleName : mirroredNames) {
+                        owners.put(LWJGL_PREFIX + simpleName, BRIDGE_PREFIX + simpleName);
+                    }
+                    ownerRemap = owners;
+                    mirrorTable = buildMirrorTable(mirroredNames);
                     int total = 0;
                     for (Set<String> methods : mirrorTable.values()) {
                         total += methods.size();
@@ -202,11 +172,33 @@ public final class RenderThreadRedirector {
         }
     }
 
+    private static List<String> loadMirroredClassNames() {
+        ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
+        try (InputStream in = loader.getResourceAsStream(MIRROR_LIST_RESOURCE)) {
+            if (in == null) {
+                throw new IllegalStateException("[SSOptimizer] GL 镜像类名清单缺失: " + MIRROR_LIST_RESOURCE);
+            }
+            List<String> names = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String trimmed = line.trim();
+                    if (!trimmed.isEmpty()) {
+                        names.add(trimmed);
+                    }
+                }
+            }
+            return names;
+        } catch (IOException e) {
+            throw new IllegalStateException("[SSOptimizer] 读取 GL 镜像类名清单失败: " + MIRROR_LIST_RESOURCE, e);
+        }
+    }
+
     /** 镜像表必须包含 bridge 继承链上的全部方法，链上资源缺失时直接报错。 */
-    private static Map<String, Set<String>> buildMirrorTable() {
+    private static Map<String, Set<String>> buildMirrorTable(final List<String> mirroredClassNames) {
         Map<String, Set<String>> table = new HashMap<>();
         ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
-        for (String simpleName : MIRRORED_CLASS_NAMES) {
+        for (String simpleName : mirroredClassNames) {
             Set<String> methods = new HashSet<>();
             String internalName = BRIDGE_PREFIX + simpleName;
             while (internalName != null && internalName.startsWith(BRIDGE_PREFIX)) {
@@ -329,7 +321,7 @@ public final class RenderThreadRedirector {
                 classVisitor.modified = true;
                 return;
             }
-            String bridgeOwner = OWNER_REMAP.get(ownerName);
+            String bridgeOwner = ownerRemap.get(ownerName);
             if (bridgeOwner == null) {
                 // System 域 owner 的声明不改写，调用描述符保持原样。
                 if (!ownerName.startsWith(SYSTEM_LWJGL_PREFIX)) {
@@ -357,7 +349,7 @@ public final class RenderThreadRedirector {
         @Override
         public void visitFieldInsn(int opcode, String ownerName, String name, String desc) {
             // GL 字段访问的 owner 不改写，bridge 类未声明这些字段。
-            if (OWNER_REMAP.containsKey(ownerName)) {
+            if (ownerRemap.containsKey(ownerName)) {
                 warnUnmirrored(className, ownerName, name, desc);
                 super.visitFieldInsn(opcode, ownerName, name, desc);
                 return;
@@ -470,7 +462,7 @@ public final class RenderThreadRedirector {
                     }
                 } else if (arg instanceof Handle handle) {
                     String remappedHandleDesc = remapDescriptor(handle.getDesc());
-                    String bridgeOwner = OWNER_REMAP.get(handle.getOwner());
+                    String bridgeOwner = ownerRemap.get(handle.getOwner());
                     if (bridgeOwner != null) {
                         // 未镜像 Handle 保留原 owner，避免链接到 bridge 类中不存在的方法。
                         Set<String> mirrored = mirrorTable.get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
@@ -503,7 +495,7 @@ public final class RenderThreadRedirector {
         /** 未镜像的 System 域 Handle 保留，其余 Handle 随声明同步改写。 */
         private boolean willRemapHandle(final Handle handle, final String remappedHandleDesc) {
             if (handle.getOwner().startsWith(SYSTEM_LWJGL_PREFIX)) {
-                String bridgeOwner = OWNER_REMAP.get(handle.getOwner());
+                String bridgeOwner = ownerRemap.get(handle.getOwner());
                 if (bridgeOwner == null) {
                     return false;
                 }
