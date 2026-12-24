@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState;
 import github.kasuminova.ssoptimizer.bridge.state.StateDedup;
 import github.kasuminova.ssoptimizer.bridge.state.TexImageStorageChecks;
+import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 
@@ -902,6 +903,7 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.simulatedState().onDeleteTexture(texture);
         BridgeSupport.onDeleteTexture(texture);
         BridgeSupport.enqueue(() -> {
+            TextureDeleteNotifier.notifyBeforeDelete(texture);
             org.lwjgl.opengl.GL11.glDeleteTextures(texture);
             BridgeSupport.onExecutedDeleteTexture(texture);
         });
@@ -916,6 +918,7 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.enqueueSnapshot(textures, snapshot -> {
             final IntBuffer view = snapshot.asIntBuffer();
             final int count = view.remaining();
+            TextureDeleteNotifier.notifyBeforeDelete(view);
             org.lwjgl.opengl.GL11.glDeleteTextures(view);
             for (int i = 0; i < count; i++) {
                 BridgeSupport.onExecutedDeleteTexture(view.get(i));

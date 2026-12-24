@@ -25,6 +25,7 @@
     "mixins.sso-graphicslib.mod.json"
   ],
   "transformerExclusions": [
-    "github.kasuminova.ssoglib.init."
+    "github.kasuminova.ssoglib.init.",
+    "github.kasuminova.ssoglib.render.direct."
   ]
 }

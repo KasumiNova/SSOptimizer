@@ -1,18 +1,29 @@
 package github.kasuminova.ssoglib.render;
 
+import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
+import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
+import org.apache.log4j.Logger;
 import org.lwjgl.opengl.ARBFramebufferObject;
 import org.lwjgl.opengl.EXTFramebufferObject;
 import org.lwjgl.opengl.GL30;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 
 /**
- * 零反射桥接 ShaderLib 内部静态状态与模板 Renderbuffer 生命周期跟踪，
+ * 零反射桥接 ShaderLib 内部静态状态、渲染线程执行器与模板 Renderbuffer 生命周期，
  * 避免 LaunchClassLoader 直接引用沙盒加载器中的 org.dark.shaders.* 类型。
  */
 public final class GlibRuntimeBridge {
+    private static final Logger LOGGER = Logger.getLogger(GlibRuntimeBridge.class);
+
     @FunctionalInterface
     public interface BooleanConsumer {
         void accept(boolean value);
@@ -26,16 +37,108 @@ public final class GlibRuntimeBridge {
     private record TrackedRenderbuffer(int rbId, int mode) {
     }
 
+    private static final CopyOnWriteArrayList<IntConsumer> LOCAL_TEXTURE_DELETE_LISTENERS =
+            new CopyOnWriteArrayList<>();
+
+    private static final RenderThreadExecutor FALLBACK_EXECUTOR = new RenderThreadExecutor() {
+        @Override
+        public boolean isRenderThreadEnabled() {
+            return false;
+        }
+
+        @Override
+        public void submit(Runnable command) {
+            Objects.requireNonNull(command, "command").run();
+        }
+
+        @Override
+        public <T> T invokeAndWait(Supplier<T> task) {
+            return Objects.requireNonNull(task, "task").get();
+        }
+
+        @Override
+        public void runAndWait(Runnable task) {
+            Objects.requireNonNull(task, "task").run();
+        }
+
+        @Override
+        public AutoCloseable registerTextureDeleteListener(IntConsumer listener) {
+            return registerLocalTextureDeleteListener(listener);
+        }
+
+        @Override
+        public boolean isTexturePendingUpgrade(int textureId) {
+            return false;
+        }
+    };
+
+    private static volatile RenderThreadExecutor renderThreadExecutor = FALLBACK_EXECUTOR;
+    private static volatile PolygonTriangulator polygonTriangulator;
     private static volatile BooleanSupplier shadersEnabledGetter;
     private static volatile BooleanSupplier foregroundRenderedGetter;
     private static volatile BooleanConsumer foregroundRenderedSetter;
     private static volatile BooleanConsumer foregroundEmptySetter;
     private static volatile IntSupplier foregroundTextureGetter;
     private static volatile IntSupplier auxiliaryTextureGetter;
+    private static volatile BooleanSupplier firstScreenCopyGetter;
+    private static volatile BooleanConsumer firstScreenCopySetter;
 
+    private static final AtomicInteger TEXTURE_EPOCH = new AtomicInteger(1);
     private static final Map<Integer, TrackedRenderbuffer> trackedByFbo = new HashMap<>();
 
     private GlibRuntimeBridge() {
+    }
+
+    public static void setRenderThreadExecutor(RenderThreadExecutor executor) {
+        renderThreadExecutor = executor != null ? executor : FALLBACK_EXECUTOR;
+    }
+
+    public static RenderThreadExecutor renderThreadExecutor() {
+        return renderThreadExecutor;
+    }
+
+    public static void setPolygonTriangulator(PolygonTriangulator triangulator) {
+        polygonTriangulator = triangulator;
+    }
+
+    public static PolygonTriangulator polygonTriangulator() {
+        return polygonTriangulator;
+    }
+
+    public static AutoCloseable registerLocalTextureDeleteListener(IntConsumer listener) {
+        Objects.requireNonNull(listener, "listener");
+        LOCAL_TEXTURE_DELETE_LISTENERS.add(listener);
+        AtomicBoolean closed = new AtomicBoolean(false);
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                LOCAL_TEXTURE_DELETE_LISTENERS.remove(listener);
+            }
+        };
+    }
+
+    /**
+     * 在非分离模式下，直接调用原生 GL11.glDeleteTextures 前同步触发本地监听，确保 Bindless 常驻句柄先释放。
+     * 分离模式下删除命令经 bridge.opengl.GL11 入队，由本体在渲染线程真正删除前触发。
+     */
+    public static void notifyDirectTextureDeleteIfSync(int textureId) {
+        if (textureId <= 0 || renderThreadExecutor.isRenderThreadEnabled() || LOCAL_TEXTURE_DELETE_LISTENERS.isEmpty()) {
+            return;
+        }
+        for (IntConsumer listener : LOCAL_TEXTURE_DELETE_LISTENERS) {
+            try {
+                listener.accept(textureId);
+            } catch (RuntimeException | Error failure) {
+                LOGGER.warn("[SSO-GraphicsLib] 纹理删除前本地监听执行失败: textureId=" + textureId, failure);
+            }
+        }
+    }
+
+    public static int textureEpoch() {
+        return TEXTURE_EPOCH.get();
+    }
+
+    public static void bumpTextureEpoch() {
+        TEXTURE_EPOCH.incrementAndGet();
     }
 
     public static void bindShaderLibState(BooleanSupplier shadersEnabled,
@@ -50,6 +153,24 @@ public final class GlibRuntimeBridge {
         foregroundEmptySetter = emptySetter;
         foregroundTextureGetter = foregroundTexGetter;
         auxiliaryTextureGetter = auxiliaryTexGetter;
+    }
+
+    public static void bindScreenCopyState(BooleanSupplier firstFrameGetter,
+                                           BooleanConsumer firstFrameSetter) {
+        firstScreenCopyGetter = firstFrameGetter;
+        firstScreenCopySetter = firstFrameSetter;
+    }
+
+    public static boolean consumeFirstScreenCopy() {
+        BooleanSupplier getter = firstScreenCopyGetter;
+        if (getter != null && getter.getAsBoolean()) {
+            BooleanConsumer setter = firstScreenCopySetter;
+            if (setter != null) {
+                setter.accept(false);
+            }
+            return true;
+        }
+        return false;
     }
 
     public static boolean isShadersEnabled() {

@@ -59,6 +59,7 @@ public final class ShipWeaponAtlas {
     private static volatile boolean built = false;
     private static ActivePreparation pendingPreparation;
     private static final Queue<PendingAtlasUpgrade> PENDING_UPGRADES = new ConcurrentLinkedQueue<>();
+    private static final Set<Integer> PENDING_UPGRADE_TEXTURE_IDS = ConcurrentHashMap.newKeySet();
 
     public record Region(int textureId, int atlasSize, int x, int y) {
     }
@@ -95,16 +96,25 @@ public final class ShipWeaponAtlas {
         return texturePath == null ? null : regions.get(texturePath);
     }
 
-    /**
-     * 每帧由主循环调用，最多原地升级一页后台压缩完成的 BC7 图集纹理，避免单帧卡顿。
-     */
+    public static boolean isTexturePendingUpgrade(final int textureId) {
+        return textureId > 0 && PENDING_UPGRADE_TEXTURE_IDS.contains(textureId);
+    }
+
+    public static void clearPendingUpgrade(final int textureId) {
+        if (textureId > 0) {
+            PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
+        }
+    }
+
     public static void drainPendingUpgrades() {
         final PendingAtlasUpgrade upgrade = PENDING_UPGRADES.poll();
         if (upgrade == null) {
             return;
         }
+        final int texId = upgrade.textureId();
         new WeaponAtlasTextureUpload().upgradeToCompressedInMainLoop(
-                upgrade.textureId(), upgrade.pageSize(), upgrade.pageLabel(), upgrade.compressed());
+                texId, upgrade.pageSize(), upgrade.pageLabel(), upgrade.compressed(),
+                () -> PENDING_UPGRADE_TEXTURE_IDS.remove(texId));
     }
 
     /**
@@ -320,6 +330,9 @@ public final class ShipWeaponAtlas {
                 deltaPrepared.cancelRemaining();
             }
             try {
+                for (int texId : textureIds) {
+                    PENDING_UPGRADE_TEXTURE_IDS.remove(texId);
+                }
                 textureUpload.delete(textureIds);
             } catch (RuntimeException | Error cleanupFailure) {
                 if (cleanupFailure != failure) {
@@ -336,6 +349,9 @@ public final class ShipWeaponAtlas {
                 deltaPrepared.cancelRemaining();
             }
             try {
+                for (int texId : textureIds) {
+                    PENDING_UPGRADE_TEXTURE_IDS.remove(texId);
+                }
                 textureUpload.delete(textureIds);
             } catch (RuntimeException | Error cleanupFailure) {
                 if (cleanupFailure != failure) {
@@ -347,13 +363,32 @@ public final class ShipWeaponAtlas {
 
         if (compressionService != null && !pendingCompressions.isEmpty()) {
             for (final PendingCompressionSchedule item : pendingCompressions) {
+                final int texId = item.textureId();
+                if (texId > 0) {
+                    PENDING_UPGRADE_TEXTURE_IDS.add(texId);
+                }
                 compressionService.schedulePageCompression(
                         item.pageLabel(),
                         item.pageHash(),
                         item.pageSize(),
-                        () -> composePageForBackgroundCompression(item.page(), item.pageSize(), decoder),
-                        compressed -> PENDING_UPGRADES.offer(new PendingAtlasUpgrade(
-                                item.textureId(), item.pageSize(), item.pageLabel(), compressed)));
+                        () -> {
+                            final ByteBuffer pixels = composePageForBackgroundCompression(item.page(), item.pageSize(), decoder);
+                            if (pixels == null && texId > 0) {
+                                PENDING_UPGRADE_TEXTURE_IDS.remove(texId);
+                            }
+                            return pixels;
+                        },
+                        compressed -> {
+                            if (compressed == null) {
+                                PENDING_UPGRADE_TEXTURE_IDS.remove(texId);
+                                return;
+                            }
+                            if (texId > 0) {
+                                PENDING_UPGRADE_TEXTURE_IDS.add(texId);
+                            }
+                            PENDING_UPGRADES.offer(new PendingAtlasUpgrade(
+                                    texId, item.pageSize(), item.pageLabel(), compressed));
+                        });
             }
         }
 

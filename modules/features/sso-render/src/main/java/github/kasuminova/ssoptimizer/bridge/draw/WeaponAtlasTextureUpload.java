@@ -4,7 +4,9 @@ import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState;
+import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
+import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedMipLevel;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
@@ -76,11 +78,24 @@ public final class WeaponAtlasTextureUpload {
                                               int size,
                                               String pageLabel,
                                               CompressedPageData compressed) {
+        upgradeToCompressedInMainLoop(textureId, size, pageLabel, compressed, null);
+    }
+
+    public void upgradeToCompressedInMainLoop(int textureId,
+                                              int size,
+                                              String pageLabel,
+                                              CompressedPageData compressed,
+                                              Runnable onComplete) {
         if (textureId <= 0 || compressed == null) {
+            runQuietly(onComplete);
             return;
         }
         if (!separated) {
-            upgradeCompressedPageInPlace(textureId, size, pageLabel, compressed);
+            try {
+                upgradeCompressedPageInPlace(textureId, size, pageLabel, compressed);
+            } finally {
+                runQuietly(onComplete);
+            }
             return;
         }
         boolean renderThread = BridgeSupport.queue().isRenderThread();
@@ -96,6 +111,7 @@ public final class WeaponAtlasTextureUpload {
                     upgradeCompressedPageInPlace(textureId, size, pageLabel, compressed);
                 }
             } finally {
+                runQuietly(onComplete);
                 context.stateDedup.invalidate();
                 if (renderThread) {
                     VertexBatchCommand.onExternalGlStateChange();
@@ -112,17 +128,30 @@ public final class WeaponAtlasTextureUpload {
                 try {
                     upgradeCompressedPageInPlace(textureId, size, pageLabel, compressed);
                 } finally {
+                    runQuietly(onComplete);
                     VertexBatchCommand.onExternalGlStateChange();
                 }
             }
 
             @Override
             public void discard() {
+                runQuietly(onComplete);
                 LOGGER.debug("[SSOptimizer] 图集压缩升级命令在退出前被丢弃: textureId=" + textureId);
             }
         });
         BridgeSupport.simulatedState().onDirectTextureUploaded(
                 textureId, compressed.glInternalFormat(), size, size);
+    }
+
+    private static void runQuietly(Runnable callback) {
+        if (callback == null) {
+            return;
+        }
+        try {
+            callback.run();
+        } catch (RuntimeException | Error failure) {
+            LOGGER.warn("[SSOptimizer] 图集压缩升级完成回调执行失败", failure);
+        }
     }
 
     public void delete(int[] textureIds) {
@@ -139,6 +168,8 @@ public final class WeaponAtlasTextureUpload {
         execute(() -> {
             for (int texture : textureIds) {
                 if (texture != 0) {
+                    ShipWeaponAtlas.clearPendingUpgrade(texture);
+                    TextureDeleteNotifier.notifyBeforeDelete(texture);
                     GL11.glDeleteTextures(texture);
                 }
             }

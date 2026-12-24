@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
+import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
@@ -8,6 +9,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.DecodedTextur
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.TextureObjectAccessor;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
@@ -22,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36,6 +40,7 @@ public final class TextureResidency {
     private static final AtomicLong PENDING_EVICTED_TEXTURES = new AtomicLong();
     private static final AtomicLong HOT_RELOADED_TEXTURES = new AtomicLong();
     private static final Queue<PendingCompressionUpgrade> PENDING_COMPRESSION_UPGRADES = new ConcurrentLinkedQueue<>();
+    private static final Set<Integer> PENDING_UPGRADE_TEXTURE_IDS = ConcurrentHashMap.newKeySet();
     private static final AtomicLong FAST_READY_INVALIDATION_EPOCH = new AtomicLong();
     private static final long HOT_RELOAD_DRAIN_INTERVAL_NANOS = 5_000_000L;
     private static final int HOT_RELOAD_DRAIN_BUDGET = 8;
@@ -165,6 +170,10 @@ public final class TextureResidency {
                     continue;
                 }
 
+                PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
+                if (!RenderThreadMode.isEnabled()) {
+                    TextureDeleteNotifier.notifyBeforeDelete(textureId);
+                }
                 GL11.glDeleteTextures(textureId);
                 setTextureId(candidate, -1);
                 entry.markPendingUpload();
@@ -291,6 +300,10 @@ public final class TextureResidency {
                 if (entry.compressedUpgradeKey == null) {
                     entry.compressedUpgradeKey = key;
                     invalidateFastReady(texture);
+                    final int texId = readTextureId(texture, -1);
+                    if (texId > 0) {
+                        PENDING_UPGRADE_TEXTURE_IDS.add(texId);
+                    }
                     PENDING_COMPRESSION_UPGRADES.add(new PendingCompressionUpgrade(texture, key));
                 }
             }
@@ -342,6 +355,10 @@ public final class TextureResidency {
                 }
                 if (entry.pendingUpload() || entry.externallyReplaced()) {
                     entry.compressedUpgradeKey = null;
+                    final int texId = readTextureId(upgrade.texture(), -1);
+                    if (texId > 0) {
+                        PENDING_UPGRADE_TEXTURE_IDS.remove(texId);
+                    }
                     continue;
                 }
                 if (maybeUpgradeToCompressed(upgrade.texture(), TARGET_2D, entry, false)) {
@@ -391,6 +408,10 @@ public final class TextureResidency {
         return TextureResidencyPolicy.managementLogIntervalMillis() > 0L;
     }
 
+    public static boolean isTexturePendingUpgrade(final int textureId) {
+        return textureId > 0 && PENDING_UPGRADE_TEXTURE_IDS.contains(textureId);
+    }
+
     static boolean isPendingOrUpgrading(final com.fs.graphics.TextureObject texture) {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         return entry != null && (entry.pendingUpload() || entry.compressedUpgradeKey != null);
@@ -413,6 +434,10 @@ public final class TextureResidency {
         }
         if (!Objects.equals(entry.sourceHash, key.sourceHash())) {
             entry.compressedUpgradeKey = null;
+            final int staleTexId = readTextureId(texture, -1);
+            if (staleTexId > 0) {
+                PENDING_UPGRADE_TEXTURE_IDS.remove(staleTexId);
+            }
             return false;
         }
         if (!TextureContextTracker.hasCurrentOpenGlContext()) {
@@ -422,11 +447,17 @@ public final class TextureResidency {
         final int textureId = readTextureId(texture, -1);
         if (entry.isExternallyModified(textureId)) {
             entry.markExternallyReplaced();
+            if (textureId > 0) {
+                PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
+            }
             LOGGER.debug("[SSOptimizer] 跳过纹理压缩热升级：纹理句柄已被外部改写 " + entry.resourcePath);
             return false;
         }
         if (container == null || textureId == -1) {
             entry.compressedUpgradeKey = null;
+            if (textureId > 0) {
+                PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
+            }
             return false;
         }
 
@@ -443,6 +474,7 @@ public final class TextureResidency {
             }
             return true;
         } finally {
+            PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
             if (restoreBinding) {
                 TextureContextTracker.restoreBoundTexture(target, previousBinding);
             }

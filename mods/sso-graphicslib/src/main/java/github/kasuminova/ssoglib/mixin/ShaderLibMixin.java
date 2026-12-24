@@ -52,6 +52,9 @@ public abstract class ShaderLibMixin {
     private static boolean isForegroundEmpty;
 
     @Shadow
+    private static boolean isFirstFrame;
+
+    @Shadow
     private static int foregroundBufferId;
 
     @Shadow
@@ -81,6 +84,10 @@ public abstract class ShaderLibMixin {
                 value -> isForegroundEmpty = value,
                 () -> foregroundBufferTex,
                 () -> auxiliaryBufferTex
+        );
+        GlibRuntimeBridge.bindScreenCopyState(
+                () -> isFirstFrame,
+                value -> isFirstFrame = value
         );
 
         boolean npotSupported = GLContext.getCapabilities().OpenGL20

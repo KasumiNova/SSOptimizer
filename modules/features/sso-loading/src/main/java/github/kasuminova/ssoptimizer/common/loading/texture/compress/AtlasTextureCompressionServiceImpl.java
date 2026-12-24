@@ -56,9 +56,12 @@ public final class AtlasTextureCompressionServiceImpl implements AtlasTextureCom
                 || pageHash == null || pageHash.isBlank()
                 || pageSize <= 0
                 || pixelSupplier == null) {
+            if (onCompressed != null) {
+                onCompressed.accept(null);
+            }
             return;
         }
-        TextureCompressionScheduler.submitAtlasPagePrepass(
+        final boolean submitted = TextureCompressionScheduler.submitAtlasPagePrepass(
                 pageLabel,
                 pageHash,
                 pageSize,
@@ -66,11 +69,14 @@ public final class AtlasTextureCompressionServiceImpl implements AtlasTextureCom
                 TextureCompressionScheduler.currentQuality(),
                 pixelSupplier,
                 container -> {
-                    if (onCompressed != null && container != null) {
-                        onCompressed.accept(toCompressedPageData(container));
+                    if (onCompressed != null) {
+                        onCompressed.accept(container != null ? toCompressedPageData(container) : null);
                     }
                 }
         );
+        if (!submitted && onCompressed != null) {
+            onCompressed.accept(null);
+        }
     }
 
     static CompressedPageData toCompressedPageData(final SsobcContainer container) {

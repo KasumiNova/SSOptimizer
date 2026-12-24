@@ -4,9 +4,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
-/**
- * 将活跃光源按类型（Directional / Point / Line / Cone）分 4 段打包为 std140 UBO（每光源 3 个 vec4 = 12 float）。
- */
 public final class LightBatchPacker {
     public static final int MAX_LIGHTS = 372;
     public static final int FLOATS_PER_LIGHT = 12;
@@ -155,9 +152,6 @@ public final class LightBatchPacker {
         coneBuf[base + 11] = uvSize * uvSize;
     }
 
-    /**
-     * 将 4 段光源紧凑拼装进直接内存 FloatBuffer 并返回准备上传的视图（position=0, limit=totalCount*12）。
-     */
     public FloatBuffer packForUpload() {
         uploadFloats.clear();
         if (dirCount > 0) {
@@ -174,5 +168,29 @@ public final class LightBatchPacker {
         }
         uploadFloats.flip();
         return uploadFloats;
+    }
+
+    public int copyPackedTo(float[] dst) {
+        int offset = 0;
+        if (dirCount > 0) {
+            int len = dirCount * FLOATS_PER_LIGHT;
+            System.arraycopy(dirBuf, 0, dst, offset, len);
+            offset += len;
+        }
+        if (pointCount > 0) {
+            int len = pointCount * FLOATS_PER_LIGHT;
+            System.arraycopy(pointBuf, 0, dst, offset, len);
+            offset += len;
+        }
+        if (lineCount > 0) {
+            int len = lineCount * FLOATS_PER_LIGHT;
+            System.arraycopy(lineBuf, 0, dst, offset, len);
+            offset += len;
+        }
+        if (coneCount > 0) {
+            int len = coneCount * FLOATS_PER_LIGHT;
+            System.arraycopy(coneBuf, 0, dst, offset, len);
+        }
+        return totalCount();
     }
 }

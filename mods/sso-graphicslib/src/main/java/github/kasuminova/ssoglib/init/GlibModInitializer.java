@@ -1,7 +1,10 @@
 package github.kasuminova.ssoglib.init;
 
+import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
+import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
 import github.kasuminova.ssoptimizer.api.mod.SsoModContext;
 import github.kasuminova.ssoptimizer.api.mod.SsoModInitializer;
+import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
 
 import java.nio.file.Path;
@@ -20,10 +23,16 @@ public final class GlibModInitializer implements SsoModInitializer {
         graphicsLibVersion = context.enabledGameMods().getOrDefault("shaderLib", "unknown");
         configDir = context.configDir();
         gameRootDir = context.gameRootDir();
+        RenderThreadExecutor executor = context.findService(RenderThreadExecutor.class).orElse(null);
+        GlibRuntimeBridge.setRenderThreadExecutor(executor);
+        PolygonTriangulator triangulator = context.findService(PolygonTriangulator.class).orElse(null);
+        GlibRuntimeBridge.setPolygonTriangulator(triangulator);
         LOGGER.info("[SSO-GraphicsLib] 已激活专项加速模块 v" + context.self().version()
                 + "（目标 shaderLib=" + graphicsLibVersion
                 + ", sso=" + context.ssoVersion()
-                + ", renderThread=" + renderThreadEnabled + "）");
+                + ", renderThread=" + renderThreadEnabled
+                + ", directExecutor=" + (executor != null)
+                + ", triangulator=" + (triangulator != null) + "）");
     }
 
     public static boolean isRenderThreadEnabled() {

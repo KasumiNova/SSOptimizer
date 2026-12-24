@@ -582,6 +582,7 @@ public abstract class TextureDataMixin {
                     }
                     int texId = texEntry.sprite.getTextureId();
                     Global.getSettings().unloadTexture(texEntry.spriteName);
+                    GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
                     GL11.glDeleteTextures(texId);
                     texEntry.sprite = null;
                     texEntry.loaded = false;
@@ -589,6 +590,7 @@ public abstract class TextureDataMixin {
                 }
             }
         }
+        GlibRuntimeBridge.bumpTextureEpoch();
 
         int loadedCount = 0;
         if (shadersEnabled && (isLoadMaterial() || isLoadNormal() || isLoadSurface())) {
@@ -1135,6 +1137,7 @@ public abstract class TextureDataMixin {
                     if (!preloadAll && !forceLoad) {
                         int texId = created.sprite.getTextureId();
                         Global.getSettings().unloadTexture(created.spriteName);
+                        GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
                         GL11.glDeleteTextures(texId);
                         created.sprite = null;
                         created.loaded = false;
@@ -1181,6 +1184,7 @@ public abstract class TextureDataMixin {
                     if (!preloadAll && !forceLoad) {
                         int texId = created.sprite.getTextureId();
                         Global.getSettings().unloadTexture(created.spriteName);
+                        GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
                         GL11.glDeleteTextures(texId);
                         created.sprite = null;
                         created.loaded = false;
@@ -1220,6 +1224,7 @@ public abstract class TextureDataMixin {
             int texId = existing.getTextureId();
             vramUsageBytes -= ssoGlib$estimateSpriteVram(existing);
             Global.getSettings().unloadTexture(cacheRelPath);
+            GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
             GL11.glDeleteTextures(texId);
         }
         try {

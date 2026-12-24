@@ -125,7 +125,13 @@ public final class TextureCompressionScheduler {
                                 int mipLevels,
                                 long workUnits,
                                 Supplier<ByteBuffer> pixelSupplier,
-                                Consumer<SsobcContainer> onCompressed) implements SchedulerTask {
+                                Consumer<SsobcContainer> onCompressed,
+                                AtomicBoolean settled) implements SchedulerTask {
+        void settle(final SsobcContainer container) {
+            if (settled.compareAndSet(false, true) && onCompressed != null) {
+                onCompressed.accept(container);
+            }
+        }
     }
 
     public static boolean submit(final String resourcePath,
@@ -290,7 +296,7 @@ public final class TextureCompressionScheduler {
         final long workUnits = TextureCompressionProgressTracker.estimateWorkUnits(
                 pageSize, pageSize, mipLevels, format, quality);
         final AtlasPagePrepassTask task = new AtlasPagePrepassTask(
-                label, key, mipLevels, workUnits, pixelSupplier, onCompressed);
+                label, key, mipLevels, workUnits, pixelSupplier, onCompressed, new AtomicBoolean(false));
         PENDING_ATLAS_PREPASS.offer(task);
         if (closed) {
             drainPendingAtlasPrepass();
@@ -599,10 +605,13 @@ public final class TextureCompressionScheduler {
             final AtlasPagePrepassTask task = batch.get(i);
             if (closed) {
                 for (int j = i; j < batch.size(); j++) {
-                    IN_FLIGHT.remove(CompressedTextureCache.keyId(batch.get(j).key()));
+                    final AtlasPagePrepassTask dropped = batch.get(j);
+                    IN_FLIGHT.remove(CompressedTextureCache.keyId(dropped.key()));
+                    dropped.settle(null);
                 }
                 for (final AtlasPagePrepassTask queued : uncached) {
                     IN_FLIGHT.remove(CompressedTextureCache.keyId(queued.key()));
+                    queued.settle(null);
                 }
                 return;
             }
@@ -610,9 +619,7 @@ public final class TextureCompressionScheduler {
                 final SsobcContainer existing = CompressedTextureCache.load(task.key());
                 if (existing != null) {
                     IN_FLIGHT.remove(CompressedTextureCache.keyId(task.key()));
-                    if (task.onCompressed() != null) {
-                        task.onCompressed().accept(existing);
-                    }
+                    task.settle(existing);
                     continue;
                 }
             }
@@ -1103,9 +1110,7 @@ public final class TextureCompressionScheduler {
             if (CompressedTextureCache.hasCachedEntry(key)) {
                 final SsobcContainer existing = CompressedTextureCache.load(key);
                 if (existing != null) {
-                    if (task.onCompressed() != null) {
-                        task.onCompressed().accept(existing);
-                    }
+                    task.settle(existing);
                     return true;
                 }
             }
@@ -1141,9 +1146,7 @@ public final class TextureCompressionScheduler {
             }
 
             COMPLETED.incrementAndGet();
-            if (task.onCompressed() != null) {
-                task.onCompressed().accept(parsed);
-            }
+            task.settle(parsed);
             final long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
             LOGGER.info("[SSOptimizer] 图集页 BC7 压缩完成 " + task.resourcePath()
                     + " (" + key.width() + 'x' + key.height() + ", " + parallelThreads + " 线程): "
@@ -1205,6 +1208,7 @@ public final class TextureCompressionScheduler {
             IN_FLIGHT_PREPASS_PATHS.remove(pathPrepassTask.normalizedPath());
         } else if (task instanceof AtlasPagePrepassTask atlasTask) {
             IN_FLIGHT.remove(CompressedTextureCache.keyId(atlasTask.key()));
+            atlasTask.settle(null);
         }
     }
 
@@ -1213,6 +1217,7 @@ public final class TextureCompressionScheduler {
         AtlasPagePrepassTask task;
         while ((task = PENDING_ATLAS_PREPASS.poll()) != null) {
             IN_FLIGHT.remove(CompressedTextureCache.keyId(task.key()));
+            task.settle(null);
             dropped++;
         }
         if (dropped > 0) {
