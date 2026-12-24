@@ -3,6 +3,8 @@ package ssoptimizer.standalone.launch;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,12 +107,22 @@ final class JvmSettings {
     }
 
     static Options read(GameInstall game, Path work) throws IOException {
+        return read(game, work, LaunchPathArgs.resolveNativeCharset(), LaunchPathArgs.defaultTempDir());
+    }
+
+    static Options read(GameInstall game, Path work, Charset nativeCharset, Path fallbackTempDir) throws IOException {
         Path file = configure(game, work);
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (MalformedInputException e) {
+            throw new IOException("无法按 UTF-8 读取 JVM 参数文件，请将其保存为 UTF-8 编码：" + file, e);
+        }
         var vm = new ArrayList<String>();
         var tail = new ArrayList<String>();
         int line = 0;
         boolean gameArgs = false;
-        for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        for (String raw : lines) {
             line++;
             if (line == 1 && raw.startsWith("\ufeff")) raw = raw.substring(1);
             if (raw.isBlank() || raw.stripLeading().startsWith("#")) continue;
@@ -118,7 +130,17 @@ final class JvmSettings {
             String arg = raw.stripLeading();
             if (arg.stripTrailing().equals("--")) { gameArgs = true; continue; }
             if (!arg.startsWith("-D")) arg = arg.stripTrailing();
-            if (arg.equals(DIRECTIVE_OPTION + DIRECTIVES)) arg = DIRECTIVE_OPTION + compilerDirectives(work);
+            if (arg.equals(DIRECTIVE_OPTION + DIRECTIVES)) {
+                Path directives = compilerDirectives(work);
+                LaunchPathArgs.resolveCompilerDirectivesOption(game.core(), directives, nativeCharset, fallbackTempDir)
+                        .ifPresent(vm::add);
+                continue;
+            }
+            if (arg.startsWith(DIRECTIVE_OPTION)) {
+                LaunchPathArgs.resolveDirectivesArg(arg, game.core(), nativeCharset, fallbackTempDir)
+                        .ifPresent(vm::add);
+                continue;
+            }
             vm.add(arg);
         }
         return new Options(List.copyOf(vm), List.copyOf(tail));

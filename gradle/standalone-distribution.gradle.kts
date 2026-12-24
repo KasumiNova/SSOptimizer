@@ -2,6 +2,7 @@ import org.apache.tools.ant.filters.FixCrLfFilter
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import org.gradle.api.tasks.bundling.Jar
 import java.io.File
 
 val sources = rootProject.file("packaging/standalone")
@@ -193,15 +194,134 @@ for (flavor in flavors) {
     val agent = moduleArchive("sso-standalone", agentTask)
     val symbols = if (obf) "sso-obf" else "sso-remap"
     val symbolJar = moduleArchive(symbols, "jar")
+    val launcherClasspath = configurations.create("standalone${suffix}LauncherLibraries") {
+        isCanBeResolved = true
+        isCanBeConsumed = false
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+        }
+    }.also { config ->
+        dependencies.add(config.name, project(":modules:common:sso-util"))
+        if (!obf) {
+            dependencies.add(config.name, project(":modules:platform:sso-remap"))
+        }
+        val gsonCoord = libraries.first { it[0] == "lib" && it[1].startsWith("com.google.code.gson:gson:") }[1]
+        dependencies.add(config.name, "$gsonCoord@jar")
+    }
 
     val stageTasks = listOf("linux", "windows").associateWith { platform ->
         val windows = platform == "windows"
+        val platformCap = platform.replaceFirstChar(Char::uppercase)
         val output = base.map { it.dir("$platform/$flavor") }
-        tasks.register<Sync>("stageStandalone${platform.replaceFirstChar(Char::uppercase)}$suffix") {
+        val runtimeLibsListFile = base.map { it.file("prepared/manifests/$platform-$flavor/ssoptimizer-runtime-libs.list") }
+
+        val runtimeLibNamesProvider = provider {
+            val names = mutableListOf<String>()
+            if (!obf) {
+                names += devHost.get().name
+            }
+            names += utilJar.get().name
+            names += symbolJar.get().name
+            names += patchedRfb.get().asFile.name
+            names += locked.getValue("lib").files.map { it.name }.filter { it != rfbName }
+            names += lwjglNatives.getValue(platform).files.map { it.name }
+            names.distinct().sorted()
+        }
+        val runtimeGameLibNamesProvider = provider {
+            locked.getValue("game-lib").files.map { it.name }.distinct().sorted()
+        }
+        val runtimeLibsTextProvider = provider {
+            buildString {
+                for (name in runtimeLibNamesProvider.get()) {
+                    append("lib ").append(name).append('\n')
+                }
+                for (name in runtimeGameLibNamesProvider.get()) {
+                    append("game-lib ").append(name).append('\n')
+                }
+            }
+        }
+        val agentClassPathProvider = provider {
+            val stagedLibs = runtimeLibNamesProvider.get().toSet()
+            val resolvedLauncherNames = launcherClasspath.files.map { it.name }.distinct().sorted()
+            val missingInStaged = resolvedLauncherNames.filter { it !in stagedLibs }
+            check(missingInStaged.isEmpty()) {
+                "Standalone agent ($platform/$flavor) 的启动器依赖未全部收录进 lib/ 白名单：$missingInStaged"
+            }
+            val expectedUtil = utilJar.get().name
+            check(expectedUtil in resolvedLauncherNames) {
+                "Standalone agent ($platform/$flavor) 的 Class-Path 缺少 $expectedUtil，实际解析：$resolvedLauncherNames"
+            }
+            check(resolvedLauncherNames.any { it.startsWith("gson-") }) {
+                "Standalone agent ($platform/$flavor) 的 Class-Path 缺少 gson，实际解析：$resolvedLauncherNames"
+            }
+            if (!obf) {
+                val expectedRemap = symbolJar.get().name
+                check(expectedRemap in resolvedLauncherNames) {
+                    "Standalone agent ($platform/$flavor) 的 Class-Path 缺少 $expectedRemap，实际解析：$resolvedLauncherNames"
+                }
+            }
+            resolvedLauncherNames.joinToString(" ") { "lib/$it" }
+        }
+
+        val writeRuntimeLibsManifest = tasks.register("writeStandaloneRuntimeLibs$platformCap$suffix") {
+            dependsOn(
+                patchRfb,
+                ":modules:common:sso-util:jar",
+                ":modules:platform:$symbols:jar"
+            )
+            if (!obf) {
+                dependsOn(":modules:platform:sso-host-standalone:jar")
+            }
+            inputs.file(lockFile)
+            inputs.property("runtimeLibsText", runtimeLibsTextProvider)
+            outputs.file(runtimeLibsListFile)
+            doLast {
+                val outFile = runtimeLibsListFile.get().asFile
+                outFile.parentFile.mkdirs()
+                outFile.writeText(runtimeLibsTextProvider.get(), Charsets.UTF_8)
+            }
+        }
+
+        val packagedAgent = tasks.register<Jar>("packageStandaloneAgent$platformCap$suffix") {
+            dependsOn(
+                ":modules:platform:sso-standalone:$agentTask",
+                writeRuntimeLibsManifest
+            )
+            archiveBaseName.set("agent-$platform-$flavor")
+            archiveVersion.set("")
+            destinationDirectory.set(base.map { it.dir("prepared/agents") })
+            isReproducibleFileOrder = true
+            isPreserveFileTimestamps = false
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+            inputs.property("versionId", versionId)
+            inputs.property("agentClassPath", agentClassPathProvider)
+            inputs.files(launcherClasspath)
+            from(agent.map { zipTree(it) }) {
+                exclude("META-INF/MANIFEST.MF")
+            }
+            from(writeRuntimeLibsManifest) {
+                into("META-INF")
+            }
+            doFirst {
+                manifest.attributes(
+                    "Main-Class" to "ssoptimizer.standalone.launch.Main",
+                    "SSOptimizer-Namespace" to if (obf) "obf" else "named",
+                    "Implementation-Version" to versionId,
+                    "Class-Path" to agentClassPathProvider.get()
+                )
+            }
+        }
+
+        tasks.register<Sync>("stageStandalone$platformCap$suffix") {
             group = "distribution"
             description = "准备 Standalone $platform ($flavor) 多版本运行目录"
             dependsOn(
                 patchRfb,
+                packagedAgent,
                 ":modules:common:sso-util:jar",
                 ":modules:platform:sso-standalone:$agentTask",
                 ":modules:platform:$symbols:jar",
@@ -284,7 +404,7 @@ for (flavor in flavors) {
                 }
             }
 
-            from(agent) { into("ssoptimizer"); rename { "agent.jar" } }
+            from(packagedAgent) { into("ssoptimizer"); rename { "agent.jar" } }
             from(utilJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
             from(graphicsLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-GraphicsLib.jar" } }

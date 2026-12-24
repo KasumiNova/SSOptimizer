@@ -21,9 +21,11 @@ final class ArchiveProfile {
     }
 
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
-                                  List<ModCatalog.Archive> mods, List<Path> libraries) throws IOException {
+                                  List<ModCatalog.Archive> mods, List<Path> libraries,
+                                  RuntimeLibraryManifest manifest) throws IOException {
         var hierarchy = new ArrayList<>(libraries);
-        for (Path jar : GameInstall.jars(home.resolve("lib"))) {
+        List<Path> libJars = manifest != null ? manifest.resolveLibJars(home) : GameInstall.jars(home.resolve("lib"));
+        for (Path jar : libJars) {
             String name = jar.getFileName().toString().toLowerCase(Locale.ROOT);
             if ((name.startsWith("lwjgl") || name.startsWith("lwjgly")) && !name.contains("-natives-")) {
                 hierarchy.add(jar);

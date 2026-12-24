@@ -18,7 +18,8 @@ final class ArchiveProfile {
     }
 
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
-                                  List<ModCatalog.Archive> mods, List<Path> libraries) {
+                                  List<ModCatalog.Archive> mods, List<Path> libraries,
+                                  RuntimeLibraryManifest manifest) {
         var originals = new LinkedHashMap<Path, Path>();
         for (Path jar : game.gameJars()) originals.put(jar, jar);
         for (var mod : mods) originals.put(mod.path(), mod.path());

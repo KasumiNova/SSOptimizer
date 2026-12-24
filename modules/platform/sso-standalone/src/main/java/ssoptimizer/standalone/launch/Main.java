@@ -1,5 +1,8 @@
 package ssoptimizer.standalone.launch;
 
+import java.io.IOException;
+import java.nio.charset.MalformedInputException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -55,39 +58,82 @@ public final class Main {
         }
         if (!options.containsKey("--home")) throw new IllegalArgumentException(USAGE);
         Path home = Path.of(options.get("--home")).toAbsolutePath().normalize();
-        Path gameDir = options.containsKey("--game")
-                ? Path.of(options.get("--game"))
-                : home.getParent();
-        if (gameDir == null) throw new IllegalArgumentException(USAGE);
-        GameInstall game = GameInstall.inspect(gameDir.toRealPath());
+        GameDirChoice gameDirChoice = resolveGameDir(home, options.get("--game"));
+        if (gameDirChoice.dir() == null) throw new IllegalArgumentException(USAGE);
+        Path realGameDir;
+        try {
+            realGameDir = gameDirChoice.dir().toRealPath();
+        } catch (IOException e) {
+            if (gameDirChoice.savedFile() != null) {
+                throw new IOException("游戏目录配置无效或目录不存在（" + gameDirChoice.savedFile()
+                        + " -> " + gameDirChoice.dir() + "），请修改或删除该文件后重新选择游戏目录", e);
+            }
+            throw e;
+        }
+        GameInstall game = GameInstall.inspect(realGameDir);
         Path work = Files.createDirectories(home.resolve("work"));
+        RuntimeLibraryManifest manifest = RuntimeLibraryManifest.loadFromAgentClassLoader().orElse(null);
+        if (manifest != null) {
+            manifest.cleanupStaleJars(home);
+        }
         if (command.equals("config")) {
             System.out.println("游戏 JVM 参数：" + JvmSettings.configure(game, work));
             return 0;
         }
         if (command.equals("prepare")) {
-            LaunchFiles.prepare(game, home, work, enableOptimizer);
+            LaunchFiles.prepare(game, home, work, enableOptimizer, manifest);
             return 0;
         }
 
         Path cache = Files.createDirectories(work.resolve("cache"));
         Path handoffFile = cache.resolve(LaunchHandoff.DEFAULT_FILE_NAME);
         if (direct || isDirectSystemPropertyEnabled()) {
-            Path plan = LaunchFiles.prepare(game, home, work, enableOptimizer);
+            Path plan = LaunchFiles.prepare(game, home, work, enableOptimizer, manifest);
             LaunchHandoff.clear(handoffFile);
-            return GameProcess.launchGame(game, home, work, plan, handoffFile, null, tail);
+            return GameProcess.launchGame(game, home, work, plan, handoffFile, null, tail, manifest);
         }
-        return runUnifiedLaunch(game, home, work, handoffFile, enableOptimizer, tail);
+        return runUnifiedLaunch(game, home, work, handoffFile, enableOptimizer, tail, manifest);
+    }
+
+    private record GameDirChoice(Path dir, Path savedFile) {}
+
+    private static GameDirChoice resolveGameDir(Path home, String explicitGameOption) throws IOException {
+        if (explicitGameOption != null && !explicitGameOption.isBlank()) {
+            return new GameDirChoice(Path.of(explicitGameOption), null);
+        }
+        Path parent = home.getParent();
+        if (parent != null && isGameDirCandidate(parent)) {
+            return new GameDirChoice(parent, null);
+        }
+        Path savedPathFile = home.resolve("work").resolve("game-dir.txt");
+        if (Files.isRegularFile(savedPathFile)) {
+            String content;
+            try {
+                content = Files.readString(savedPathFile, StandardCharsets.UTF_8);
+            } catch (MalformedInputException e) {
+                throw new IOException("无法按 UTF-8 读取游戏目录记录文件，请将其保存为 UTF-8 或删除后重新选择：" + savedPathFile, e);
+            }
+            String parsed = LaunchPathArgs.parseSavedGameDir(content)
+                    .orElseThrow(() -> new IOException("游戏目录记录文件为空，请删除该文件后重新选择游戏目录：" + savedPathFile));
+            return new GameDirChoice(Path.of(parsed), savedPathFile);
+        }
+        return new GameDirChoice(parent, null);
+    }
+
+    private static boolean isGameDirCandidate(Path dir) {
+        return Files.isRegularFile(dir.resolve("starsector-core").resolve("data").resolve("config").resolve("settings.json"))
+                || Files.isRegularFile(dir.resolve("data").resolve("config").resolve("settings.json"));
     }
 
     private static int runUnifiedLaunch(GameInstall game, Path home, Path work, Path handoffFile,
-                                        boolean enableOptimizer, List<String> gameArguments) throws Exception {
+                                        boolean enableOptimizer, List<String> gameArguments,
+                                        RuntimeLibraryManifest manifest) throws Exception {
         int consecutiveRestarts = 0;
         int unactivatedRetries = 0;
         while (true) {
-            Path unifiedPlan = LaunchFiles.prepare(game, home, work, enableOptimizer);
+            Path unifiedPlan = LaunchFiles.prepare(game, home, work, enableOptimizer, manifest);
             LaunchHandoff.clear(handoffFile);
-            int exitCode = GameProcess.launchUnified(game, home, work, unifiedPlan, handoffFile, gameArguments);
+            int exitCode = GameProcess.launchUnified(game, home, work, unifiedPlan, handoffFile, gameArguments, manifest);
             if (exitCode != 0) {
                 return exitCode;
             }
@@ -113,9 +159,9 @@ public final class Main {
                 case LAUNCH -> {
                     consecutiveRestarts = 0;
                     System.out.println("[Standalone] 检测到启用模组列表变化，重启游戏进程以重新挂载模组归档");
-                    Path gamePlan = LaunchFiles.prepare(game, home, work, enableOptimizer);
+                    Path gamePlan = LaunchFiles.prepare(game, home, work, enableOptimizer, manifest);
                     LaunchHandoff.clear(handoffFile);
-                    int gameExit = GameProcess.launchGame(game, home, work, gamePlan, handoffFile, handoff, gameArguments);
+                    int gameExit = GameProcess.launchGame(game, home, work, gamePlan, handoffFile, handoff, gameArguments, manifest);
                     if (gameExit != 0) {
                         return gameExit;
                     }

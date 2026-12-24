@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -30,12 +31,12 @@ final class GameProcess {
     private GameProcess() {}
 
     static int launchLauncher(GameInstall game, Path home, Path work, Path launcherPlan, Path handoffFile,
-                              List<String> gameArguments) throws Exception {
+                              List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
         Objects.requireNonNull(handoffFile, "handoffFile");
         try (var log = GameProcessLog.open(game.root())) {
             try {
                 return launch(game, home, work, launcherPlan, handoffFile, null, LaunchHandoff.STAGE_LAUNCHER,
-                        "launch-launcher.argfile", gameArguments, log);
+                        "launch-launcher.argfile", gameArguments, manifest, log);
             } catch (Exception failure) {
                 log.failure(failure);
                 throw failure;
@@ -44,12 +45,12 @@ final class GameProcess {
     }
 
     static int launchUnified(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
-                             List<String> gameArguments) throws Exception {
+                             List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
         Objects.requireNonNull(handoffFile, "handoffFile");
         try (var log = GameProcessLog.open(game.root())) {
             try {
                 return launch(game, home, work, gamePlan, handoffFile, null, LaunchHandoff.STAGE_UNIFIED,
-                        "launch.argfile", gameArguments, log);
+                        "launch.argfile", gameArguments, manifest, log);
             } catch (Exception failure) {
                 log.failure(failure);
                 throw failure;
@@ -58,11 +59,11 @@ final class GameProcess {
     }
 
     static int launchGame(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
-                          LaunchHandoff handoff, List<String> gameArguments) throws Exception {
+                          LaunchHandoff handoff, List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
         try (var log = GameProcessLog.open(game.root())) {
             try {
                 return launch(game, home, work, gamePlan, handoffFile, handoff, LaunchHandoff.STAGE_GAME,
-                        "launch.argfile", gameArguments, log);
+                        "launch.argfile", gameArguments, manifest, log);
             } catch (Exception failure) {
                 log.failure(failure);
                 throw failure;
@@ -72,23 +73,27 @@ final class GameProcess {
 
     private static int launch(GameInstall game, Path home, Path work, Path plan, Path handoffFile,
                               LaunchHandoff handoff, String stage, String argFileName,
-                              List<String> gameArguments, GameProcessLog log) throws Exception {
+                              List<String> gameArguments, RuntimeLibraryManifest manifest, GameProcessLog log) throws Exception {
         Path agent = home.resolve("agent.jar");
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
         var settings = JvmSettings.read(game, work);
         var platform = PlatformFiles.inspect(game, home);
         var cp = new ArrayList<Path>();
-        for (Path jar : GameInstall.jars(home.resolve("lib"))) {
-            String jarName = jar.getFileName().toString();
-            if (target.host() != null && jarName.startsWith("sso-host-standalone")) {
-                System.getLogger(GameProcess.class.getName()).log(
-                        System.Logger.Level.WARNING,
-                        "检测到旧版残留宿主归档并已跳过（建议删除）：{0}",
-                        jar
-                );
-                continue;
+        if (manifest != null) {
+            cp.addAll(manifest.resolveLibJars(home));
+        } else {
+            for (Path jar : GameInstall.jars(home.resolve("lib"))) {
+                String jarName = jar.getFileName().toString();
+                if (target.host() != null && jarName.startsWith("sso-host-standalone")) {
+                    System.getLogger(GameProcess.class.getName()).log(
+                            System.Logger.Level.WARNING,
+                            "检测到旧版残留宿主归档并已跳过（建议删除）：{0}",
+                            jar
+                    );
+                    continue;
+                }
+                cp.add(jar);
             }
-            cp.add(jar);
         }
         if (target.host() != null) {
             cp.add(target.host());
@@ -135,7 +140,8 @@ final class GameProcess {
             jvmArgs.add("-Dcom.fs.starfarer.settings.paths." + name + "=" + game.root().resolve(name));
         }
         jvmArgs.addAll(platform.arguments());
-        jvmArgs.add("-XX:ErrorFile=" + game.root().resolve("logs").toString().replace("%", "%%") + File.separator + "hs_err_pid%p.log");
+        String errorLogDir = LaunchPathArgs.preferAsciiRelative(game.core(), game.root().resolve("logs"));
+        jvmArgs.add("-XX:ErrorFile=" + errorLogDir.replace("%", "%%") + File.separator + "hs_err_pid%p.log");
         jvmArgs.add("-XX:-CreateCoredumpOnCrash");
         jvmArgs.add("-Dssoptimizer.standalone.game=" + game.root());
         jvmArgs.add("-Dssoptimizer.standalone.home=" + home);
@@ -145,20 +151,38 @@ final class GameProcess {
             jvmArgs.add("-D" + LaunchHandoff.HANDOFF_PROPERTY + "=" + handoffFile.toAbsolutePath().normalize());
         }
         jvmArgs.add("-cp");
-        jvmArgs.add(cp.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator)));
+        jvmArgs.add(cp.stream()
+                .map(jar -> LaunchPathArgs.preferAsciiRelative(game.core(), jar))
+                .collect(Collectors.joining(File.pathSeparator)));
 
-        Path argFile = writeArgFile(cache, argFileName, jvmArgs);
+        Charset nativeCharset = LaunchPathArgs.resolveNativeCharset();
+        Path fallbackTempDir = LaunchPathArgs.defaultTempDir();
+        var tailTokens = new ArrayList<String>();
+        tailTokens.add("com.gtnewhorizons.retrofuturabootstrap.Main");
+        tailTokens.add("--gameDir");
+        tailTokens.add(LaunchPathArgs.preferAsciiRelative(game.core(), work));
+        tailTokens.add("--tweakClass");
+        tailTokens.add("ssoptimizer.standalone.host.StandaloneTweaker");
+        tailTokens.add("--");
+        tailTokens.addAll(settings.game());
+        tailTokens.addAll(gameArguments);
+
+        int reservedChars = java.toString().length() + 3 + LaunchPathArgs.estimateCommandLength(tailTokens);
+        int directBudget = Math.max(0, LaunchPathArgs.SAFE_DIRECT_COMMAND_CHARS - reservedChars);
+
         var command = new ArrayList<String>();
         command.add(java.toString());
-        command.add("@" + argFile);
-        command.add("com.gtnewhorizons.retrofuturabootstrap.Main");
-        command.add("--gameDir");
-        command.add(work.toString());
-        command.add("--tweakClass");
-        command.add("ssoptimizer.standalone.host.StandaloneTweaker");
-        command.add("--");
-        command.addAll(settings.game());
-        command.addAll(gameArguments);
+        command.addAll(LaunchPathArgs.buildJavaCommandArgs(
+                jvmArgs,
+                argFileName,
+                nativeCharset,
+                directBudget,
+                (fileName, args, charset) -> LaunchPathArgs.preferAsciiRelative(
+                        game.core(),
+                        writeArgFile(game.core(), cache, fileName, args, charset, fallbackTempDir)
+                )
+        ));
+        command.addAll(tailTokens);
 
         ProcessBuilder builder = new ProcessBuilder(command).directory(game.core().toFile());
         boolean windows = platform.id().equals("windows");
@@ -289,14 +313,18 @@ final class GameProcess {
         return false;
     }
 
-    private static Path writeArgFile(Path cacheDir, String fileName, List<String> args) throws IOException {
-        Files.createDirectories(cacheDir);
+    private static Path writeArgFile(Path gameCore, Path cacheDir, String fileName, List<String> args,
+                                     Charset charset, Path fallbackTempDir) throws IOException {
+        Path dest = LaunchPathArgs.resolveArgFileDestination(gameCore, cacheDir, fileName, charset, fallbackTempDir);
+        Path parent = dest.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
         StringBuilder content = new StringBuilder();
         for (String arg : args) {
             content.append(quoteArgFileToken(arg)).append('\n');
         }
-        Path dest = cacheDir.resolve(fileName);
-        AtomicFileWriter.write(dest, content.toString(), false);
+        AtomicFileWriter.write(dest, content.toString().getBytes(charset), false);
         return dest;
     }
 

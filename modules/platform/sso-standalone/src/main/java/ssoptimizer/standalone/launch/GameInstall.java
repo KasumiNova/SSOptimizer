@@ -97,19 +97,34 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
     }
 
     List<Path> libraries(Path home) throws IOException {
+        return libraries(home, null);
+    }
+
+    List<Path> libraries(Path home, RuntimeLibraryManifest manifest) throws IOException {
         var result = new ArrayList<Path>();
         for (String name : LIBRARIES) result.add(core.resolve(name));
-        result.add(serializer(home, System.getenv("SSO_XSTREAM")));
-        Path gameLib = home.resolve("game-lib");
-        if (Files.isDirectory(gameLib)) {
-            for (Path jar : jars(gameLib)) {
+        List<Path> managedGameLibs = manifest != null ? manifest.resolveGameLibJars(home) : null;
+        result.add(serializer(home, System.getenv("SSO_XSTREAM"), managedGameLibs));
+        if (managedGameLibs != null) {
+            for (Path jar : managedGameLibs) {
                 if (!isSerializerName(jar.getFileName().toString())) result.add(jar);
+            }
+        } else {
+            Path gameLib = home.resolve("game-lib");
+            if (Files.isDirectory(gameLib)) {
+                for (Path jar : jars(gameLib)) {
+                    if (!isSerializerName(jar.getFileName().toString())) result.add(jar);
+                }
             }
         }
         return List.copyOf(result);
     }
 
     Path serializer(Path home, String override) throws IOException {
+        return serializer(home, override, null);
+    }
+
+    private Path serializer(Path home, String override, List<Path> managedGameLibs) throws IOException {
         if (override != null && !override.isBlank()) {
             Path path = Path.of(override);
             if (!path.isAbsolute()) {
@@ -120,7 +135,12 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
         }
         Path gameLib = home.resolve("game-lib");
         List<Path> candidates = List.of();
-        if (Files.isDirectory(gameLib)) {
+        if (managedGameLibs != null) {
+            candidates = managedGameLibs.stream()
+                    .filter(p -> isSerializerName(p.getFileName().toString()))
+                    .sorted()
+                    .toList();
+        } else if (Files.isDirectory(gameLib)) {
             try (var paths = Files.list(gameLib)) {
                 candidates = paths.filter(p -> isSerializerName(p.getFileName().toString()) && Files.isRegularFile(p))
                         .sorted().toList();

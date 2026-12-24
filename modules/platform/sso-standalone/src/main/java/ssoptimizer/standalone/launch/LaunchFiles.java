@@ -24,20 +24,23 @@ public final class LaunchFiles {
 
     private LaunchFiles() {}
 
-    static Path prepare(GameInstall game, Path home, Path work, boolean enableOptimizer) throws IOException {
+    static Path prepare(GameInstall game, Path home, Path work, boolean enableOptimizer,
+                        RuntimeLibraryManifest manifest) throws IOException {
         Path modsDir = game.root().resolve("mods");
         List<String> enabled = ModCatalog.enabledIds(modsDir);
         var selection = ModCatalog.selection(modsDir, enabled);
-        return writePlan(game, home, work, enableOptimizer, selection, "launch.properties");
+        return writePlan(game, home, work, enableOptimizer, selection, "launch.properties", manifest);
     }
 
-    static Path prepareLauncher(GameInstall game, Path home, Path work, boolean enableOptimizer) throws IOException {
+    static Path prepareLauncher(GameInstall game, Path home, Path work, boolean enableOptimizer,
+                                RuntimeLibraryManifest manifest) throws IOException {
         var emptySelection = new ModCatalog.Selection(List.of(), List.of(), List.of(), Map.of());
-        return writePlan(game, home, work, enableOptimizer, emptySelection, "launch-launcher.properties");
+        return writePlan(game, home, work, enableOptimizer, emptySelection, "launch-launcher.properties", manifest);
     }
 
     private static Path writePlan(GameInstall game, Path home, Path work, boolean enableOptimizer,
-                                  ModCatalog.Selection selection, String fileName) throws IOException {
+                                  ModCatalog.Selection selection, String fileName,
+                                  RuntimeLibraryManifest manifest) throws IOException {
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
         if (enableOptimizer && !Files.isRegularFile(target.payload())) {
             throw new IOException("缺少优化载荷归档：" + target.payload() + "；请重新部署 SSOptimizer 或传入 --no-sso");
@@ -59,9 +62,9 @@ public final class LaunchFiles {
         }
         mountInputs.addAll(selection.archives());
 
-        List<Path> libs = game.libraries(home);
+        List<Path> libs = game.libraries(home, manifest);
         Path cache = Files.createDirectories(work.resolve("cache"));
-        Map<Path, Path> archives = ArchiveProfile.mounts(home, cache, game, target, mountInputs, libs);
+        Map<Path, Path> archives = ArchiveProfile.mounts(home, cache, game, target, mountInputs, libs, manifest);
 
         Properties plan = new Properties();
         plan.setProperty("profile", game.profile());

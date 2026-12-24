@@ -60,8 +60,7 @@ class DevToolsPlugin : Plugin<Project> {
                     System.getProperty("java.home"),
                     if (isWindows) "bin/java.exe" else "bin/java"
                 ).absolutePath
-                val launcherCp = (listOf(agentJar) + libDir.listFiles().orEmpty().filter { it.isFile && it.extension == "jar" }.sortedBy { it.name })
-                    .joinToString(File.pathSeparator) { it.absolutePath }
+                val launcherCp = agentJar.absolutePath
 
                 val noSso = project.providers.gradleProperty("ssoptimizer.runClient.noSso")
                     .map { it.equals("true", ignoreCase = true) }.getOrElse(false)
@@ -99,10 +98,8 @@ class DevToolsPlugin : Plugin<Project> {
                 val optimizerNativeDir = File(stagedHome, "native/$platform")
 
                 workingDir = gameCore
-                classpath = project.files(
-                    libDir.listFiles().orEmpty().filter { it.isFile && it.extension == "jar" }.sortedBy { it.name },
-                    agentJar
-                )
+                val runtimeLibJars = resolveWhitelistedLibJars(agentJar, libDir)
+                classpath = project.files(runtimeLibJars, agentJar)
 
                 val assembledJvmArgs = mutableListOf(
                     "--enable-native-access=ALL-UNNAMED",
@@ -313,11 +310,50 @@ class DevToolsPlugin : Plugin<Project> {
             }
             if (arg == directivesPlaceholder) {
                 val directives = resolveCompilerDirectives(workDir)
-                arg = "-XX:CompilerDirectivesFile=${directives.absolutePath}"
+                arg = "-XX:CompilerDirectivesFile=${preferAsciiRelativePath(gameCore, directives)}"
+            } else if (arg.startsWith("-XX:CompilerDirectivesFile=")) {
+                val rawPath = arg.removePrefix("-XX:CompilerDirectivesFile=")
+                if (rawPath.isNotBlank()) {
+                    val file = File(rawPath).let { if (it.isAbsolute) it else File(gameCore, rawPath) }
+                    arg = "-XX:CompilerDirectivesFile=${preferAsciiRelativePath(gameCore, file)}"
+                }
             }
             vm.add(arg)
         }
         return vm to game
+    }
+
+    private fun preferAsciiRelativePath(baseDir: File, target: File): String {
+        val basePath = baseDir.toPath().toAbsolutePath().normalize()
+        val targetPath = target.toPath().toAbsolutePath().normalize()
+        if (basePath.root == targetPath.root) {
+            val rel = basePath.relativize(targetPath).toString()
+            if (rel.isNotEmpty() && rel.all { it.code < 0x80 }) {
+                return rel
+            }
+        }
+        return targetPath.toString()
+    }
+
+    private fun resolveWhitelistedLibJars(agentJar: File, libDir: File): List<File> {
+        val entries = java.util.zip.ZipFile(agentJar).use { zip ->
+            val entry = zip.getEntry("META-INF/ssoptimizer-runtime-libs.list") ?: return@use null
+            zip.getInputStream(entry).bufferedReader(StandardCharsets.UTF_8).readLines()
+                .map { it.trim() }
+                .filter { it.startsWith("lib ") }
+                .map { it.removePrefix("lib ").trim() }
+                .filter { it.isNotEmpty() }
+        }
+        if (entries != null) {
+            return entries.map { name ->
+                val jar = File(libDir, name)
+                if (!jar.isFile) {
+                    throw GradleException("runClient 缺少白名单运行依赖：${jar.absolutePath}")
+                }
+                jar
+            }
+        }
+        return libDir.listFiles().orEmpty().filter { it.isFile && it.extension == "jar" }.sortedBy { it.name }
     }
 
     private fun resolveCompilerDirectives(workDir: File): File {
@@ -333,6 +369,14 @@ class DevToolsPlugin : Plugin<Project> {
                       "com/fs/starfarer/combat/entities/Ship.render",
                       "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
                       "com/fs/starfarer/campaign/ai/TacticalModule.advance",
+                      "com/fs/starfarer/combat/ai/attack/AttackAIModule.evaluateAttackGroup",
+                      "com/fs/starfarer/combat/ai/attack/AttackAIModule.o00000(ILcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/attack/A;",
+                      "com/fs/starfarer/combat/ai/ThreatEvalAI.evaluateShipThreat",
+                      "com/fs/starfarer/combat/ai/D.new(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/D${'$'}Oo;)V",
+                      "com/fs/starfarer/combat/ai/FiringSolutionEval.computeIncomingWeaponDamage",
+                      "com/fs/starfarer/combat/ai/ooOO.o00000(FFFLcom/fs/starfarer/combat/ai/ooOO${'$'}o;)V",
+                      "com/fs/starfarer/combat/CollisionEngine.checkCollisions",
+                      "com/fs/starfarer/combat/E/oOOO.super(Ljava/util/List;F)V",
                       "org/dark/shaders/light/LightShader.*",
                       "org/dark/shaders/util/ShaderLib.renderForeground",
                       "org/dark/graphics/plugins/ShipDestructionEffects.advance"
