@@ -67,6 +67,10 @@ class ReflectionNamesTest {
             ReflectionNames.initialize(tiny, List.of(game), launch, Map.of(game, origin));
             Class<?> base = Class.forName("game.Base", false, launch), sub = Class.forName("game.Sub", false, launch);
             assertEquals("game.Base", ReflectionNames.className("x.B"));
+            assertEquals("game/Base", ReflectionNames.internalClassName("x/B"));
+            assertEquals("(I[Lx/Absent;)Lgame/Base;", ReflectionNames.descriptor("(I[Lx/Absent;)Lx/B;"));
+            assertEquals("key", ReflectionNames.memberName(sub, "b", "(I)Lx/B;", true));
+            assertEquals("secret", ReflectionNames.memberName(base, "s", "I", false));
             assertEquals("game.Base", ReflectionNames.className("game.Base"));
             assertEquals("[[Lgame.Base;", ReflectionNames.className("[[Lx.B;"));
             assertEquals("x.Absent", ReflectionNames.className("x.Absent"));

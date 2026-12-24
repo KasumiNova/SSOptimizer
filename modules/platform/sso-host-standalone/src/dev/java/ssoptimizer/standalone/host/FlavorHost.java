@@ -5,6 +5,9 @@ import github.kasuminova.ssoptimizer.standalone.remap.reflect.ReflectionNames;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 
 import java.io.IOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +17,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 final class FlavorHost {
@@ -35,6 +39,22 @@ final class FlavorHost {
             throw new IOException("启动清单缺少 mapping 路径，无法初始化 dev 模式反射映射");
         }
         ReflectionNames.initialize(plan.mapping, plan.game, loader, plan.origins);
+        if (plan.payload == null) return;
+        try {
+            Class<?> entry = Class.forName(LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap", false, loader);
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            MethodHandle memberTranslator = lookup.findStatic(ReflectionNames.class, "memberName",
+                    MethodType.methodType(String.class, Class.class, String.class, String.class, boolean.class));
+            UnaryOperator<String> classTranslator = ReflectionNames::internalClassName;
+            UnaryOperator<String> descriptorTranslator = ReflectionNames::descriptor;
+            lookup.findStatic(entry, "installSymbolTranslator",
+                            MethodType.methodType(void.class, String.class, UnaryOperator.class, UnaryOperator.class, MethodHandle.class))
+                    .invokeExact(NAMESPACE, classTranslator, descriptorTranslator, memberTranslator);
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new IllegalStateException("无法安装 dev 模式运行期符号翻译服务", failure);
+        }
     }
 
     static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {

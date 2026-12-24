@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.bootstrap;
 
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
+import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
 import github.kasuminova.ssoptimizer.asm.combat.CollisionImpulseClampProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.CompactStatMapProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
@@ -29,6 +30,7 @@ import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.RuntimeSymbolTranslatorImpl;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import net.minecraft.launchwrapper.IClassTransformer;
@@ -36,6 +38,7 @@ import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.log4j.Logger;
 
 import java.io.InputStream;
+import java.lang.invoke.MethodHandle;
 import java.net.URL;
 import java.util.List;
 import java.util.Properties;
@@ -66,6 +69,21 @@ public final class SharedBootstrap {
                                               final String reflectionBridgePrefix) {
         UrlClassDefinition.installClassNormalizer(allowedSource, normalizer, signedNormalizer,
                 dynamicReflection, reflectionBridgePrefix);
+    }
+
+    public static void installSymbolTranslator(final String namespace,
+                                               final UnaryOperator<String> internalClassNameTranslator,
+                                               final UnaryOperator<String> descriptorTranslator,
+                                               final MethodHandle memberNameTranslator) {
+        ServiceRegistry.register(
+                RuntimeSymbolTranslator.class,
+                new RuntimeSymbolTranslatorImpl(
+                        namespace,
+                        internalClassNameTranslator,
+                        descriptorTranslator,
+                        memberNameTranslator
+                )
+        );
     }
 
     public static boolean isScriptSandboxEnabled() {

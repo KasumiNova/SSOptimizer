@@ -320,7 +320,7 @@ final class ReflectionIndex {
         if (warnings.add(key)) LOG.log(System.Logger.Level.WARNING, "游戏反射名称 " + key + "：" + reason);
     }
 
-    private static String validName(String name, boolean method) {
+    static String validName(String name, boolean method) {
         if (method && (name.equals("<init>") || name.equals("<clinit>"))) return name;
         if (!name.isEmpty() && name.chars().noneMatch(c -> ".;[/".indexOf(c) >= 0 || method && (c == '<' || c == '>'))) return name;
         return "$sso$" + Digests.sha256Hex(name);

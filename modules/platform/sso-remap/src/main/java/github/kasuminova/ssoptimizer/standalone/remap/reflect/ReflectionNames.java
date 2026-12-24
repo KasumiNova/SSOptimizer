@@ -33,6 +33,65 @@ public final class ReflectionNames {
         return index == null || name == null ? name : index.className(name);
     }
 
+    public static String internalClassName(String internalName) {
+        var index = active;
+        if (index == null || internalName == null || internalName.isEmpty()) {
+            return internalName;
+        }
+        String dotted = internalName.replace('/', '.');
+        String mapped = index.className(dotted);
+        return dotted.equals(mapped) ? internalName : mapped.replace('.', '/');
+    }
+
+    public static String descriptor(String rawDescriptor) {
+        var index = active;
+        if (index == null || rawDescriptor == null || rawDescriptor.isEmpty() || rawDescriptor.indexOf('L') < 0) {
+            return rawDescriptor;
+        }
+        StringBuilder out = null;
+        int len = rawDescriptor.length();
+        int cursor = 0;
+        for (int i = 0; i < len; i++) {
+            if (rawDescriptor.charAt(i) != 'L') {
+                continue;
+            }
+            int semi = rawDescriptor.indexOf(';', i + 1);
+            if (semi < 0) {
+                break;
+            }
+            String internal = rawDescriptor.substring(i + 1, semi);
+            String mapped = internalClassName(internal);
+            if (!internal.equals(mapped)) {
+                if (out == null) {
+                    out = new StringBuilder(len + 32);
+                }
+                out.append(rawDescriptor, cursor, i + 1).append(mapped).append(';');
+                cursor = semi + 1;
+            }
+            i = semi;
+        }
+        if (out == null) {
+            return rawDescriptor;
+        }
+        out.append(rawDescriptor, cursor, len);
+        return out.toString();
+    }
+
+    public static String memberName(Class<?> owner, String rawName, String rawDescriptor, boolean method) {
+        if (rawName == null) {
+            return null;
+        }
+        if (owner == null) {
+            return ReflectionIndex.validName(rawName, method);
+        }
+        var index = active;
+        if (index == null) {
+            return ReflectionIndex.validName(rawName, method);
+        }
+        String namedDesc = (rawDescriptor == null || rawDescriptor.isEmpty()) ? "" : descriptor(rawDescriptor);
+        return index.member(owner, rawName, method, namedDesc, namedDesc.isEmpty(), ReflectionIndex.Scope.LOOKUP);
+    }
+
     public static boolean classNameMatches(boolean originalResult, Class<?> type, String expected) {
         if (originalResult) return true;
         var index = active;

@@ -174,6 +174,10 @@ val graphicsLibModJar = provider {
     val archive = project(":mods:sso-graphicslib").tasks.getByName("jar") as AbstractArchiveTask
     archive.archiveFile.get().asFile
 }
+val fwLibModJar = provider {
+    val archive = project(":mods:sso-fwlib").tasks.getByName("jar") as AbstractArchiveTask
+    archive.archiveFile.get().asFile
+}
 
 val targetKeySummary = targets.joinToString(",") { "${it["abi"]}:${it["version"]}" }
 
@@ -201,7 +205,8 @@ for (flavor in flavors) {
                 ":modules:common:sso-util:jar",
                 ":modules:platform:sso-standalone:$agentTask",
                 ":modules:platform:$symbols:jar",
-                ":mods:sso-graphicslib:jar"
+                ":mods:sso-graphicslib:jar",
+                ":mods:sso-fwlib:jar"
             )
             if (obf) dependsOn(":reobfRelease")
             else dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
@@ -283,6 +288,7 @@ for (flavor in flavors) {
             from(utilJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
             from(graphicsLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-GraphicsLib.jar" } }
+            from(fwLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-FWLib.jar" } }
             from(rootProject.file("game-fonts/ttf")) { into("ssoptimizer/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }
 
             for ((domain, config) in locked) {

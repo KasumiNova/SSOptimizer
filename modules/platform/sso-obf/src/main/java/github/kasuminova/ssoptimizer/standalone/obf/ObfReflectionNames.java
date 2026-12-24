@@ -71,6 +71,17 @@ public final class ObfReflectionNames {
         return resolve(owner, name, true, true, false);
     }
 
+    /** 结合宿主类翻译成员名；owner 为空时仅按 JVM 规范编码非法名称。 */
+    public static String memberName(Class<?> owner, String name, String descriptor, boolean method) {
+        if (name == null) {
+            return null;
+        }
+        if (owner == null) {
+            return ObfClasses.memberName(name, method);
+        }
+        return method ? methodName(owner, name) : fieldName(owner, name);
+    }
+
     /** 为经 MethodHandles.Lookup.findVirtual 获取的 Class 反射查找句柄附加运行期名称翻译。 */
     public static MethodHandle wrapLookupHandle(MethodHandle handle, Class<?> owner, String name, MethodType type) {
         if (handle == null || owner != Class.class || name == null || type == null) {

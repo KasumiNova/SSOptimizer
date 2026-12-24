@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "sso-fwlib",
+  "name": "SSOptimizer - FWLib Compatibility",
+  "version": "${version}",
+  "description": "针对 FWLib 的双模式兼容扩展：obf 模式下净化配置表中的 JVM 非法成员名，dev 模式下接管 CallUtils 原生反射桥接并执行符号翻译。",
+  "authors": [
+    "SSOptimizer Team"
+  ],
+  "apiVersion": 1,
+  "ssoVersion": ">=0.4.1",
+  "gameVersions": [
+    "0.98a",
+    "0.98.5a"
+  ],
+  "targetNamespace": "any",
+  "requiresGameMods": [
+    {
+      "id": "FWLib"
+    }
+  ],
+  "entrypoint": "github.kasuminova.ssfwlib.init.FwLibModInitializer",
+  "modMixins": [
+    "mixins.sso-fwlib.mod.json"
+  ],
+  "transformerExclusions": [
+    "github.kasuminova.ssfwlib.init."
+  ]
+}
