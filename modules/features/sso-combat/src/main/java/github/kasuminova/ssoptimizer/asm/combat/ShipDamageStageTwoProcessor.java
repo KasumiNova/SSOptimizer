@@ -51,43 +51,58 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
         }
 
         final ClassWriter writer = AsmCommonSuperClassResolver.newClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
-        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
-            @Override
-            public MethodVisitor visitMethod(final int access, final String name, final String desc,
-                                             final String sig, final String[] ex) {
-                final MethodVisitor delegate = super.visitMethod(access, name, desc, sig, ex);
-                if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
-                    return delegate;
-                }
-                return new StageTwoMethodAdapter(delegate);
-            }
-        }, 0);
+        reader.accept(new RewriteClassVisitor(writer), 0);
         return writer.toByteArray();
     }
 
     private static int[] countAnchors(final ClassReader reader) {
         final int[] counts = new int[2];
-        reader.accept(new ClassVisitor(Opcodes.ASM9) {
-            @Override
-            public MethodVisitor visitMethod(final int access, final String name, final String desc,
-                                             final String sig, final String[] ex) {
-                if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
-                    return null;
-                }
-                return new AnchorWindow(null) {
-                    @Override
-                    void onShieldAnchor() {
-                        counts[0]++;
-                    }
-
-                    @Override
-                    void onArmorAnchor() {
-                        counts[1]++;
-                    }
-                };
-            }
-        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        reader.accept(new CountClassVisitor(counts), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return counts;
+    }
+
+    private static final class RewriteClassVisitor extends ClassVisitor {
+        private RewriteClassVisitor(final ClassVisitor delegate) {
+            super(Opcodes.ASM9, delegate);
+        }
+
+        @Override
+        public MethodVisitor visitMethod(final int access, final String name, final String desc,
+                                         final String sig, final String[] ex) {
+            final MethodVisitor delegate = super.visitMethod(access, name, desc, sig, ex);
+            if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
+                return delegate;
+            }
+            return new StageTwoMethodAdapter(delegate);
+        }
+    }
+
+    private static final class CountClassVisitor extends ClassVisitor {
+        private final int[] counts;
+
+        private CountClassVisitor(final int[] counts) {
+            super(Opcodes.ASM9);
+            this.counts = counts;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(final int access, final String name, final String desc,
+                                         final String sig, final String[] ex) {
+            if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
+                return null;
+            }
+            return new AnchorWindow(null) {
+                @Override
+                void onShieldAnchor() {
+                    counts[0]++;
+                }
+
+                @Override
+                void onArmorAnchor() {
+                    counts[1]++;
+                }
+            };
+        }
     }
 
     static final class StageTwoMethodAdapter extends AnchorWindow {

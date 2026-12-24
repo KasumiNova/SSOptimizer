@@ -76,9 +76,10 @@ final class RuntimeStrings {
                 field("TARGET_DESC", COLLISION_DESC, descriptor.apply(COLLISION_DESC));
                 field("CLAMP_DESC", CLAMP_DESC, descriptor.apply(CLAMP_DESC));
             }
-            case PROJECT + "asm/combat/CollisionImpulseClampProcessor$2", PROJECT + "asm/combat/CollisionImpulseClampProcessor$3" ->
+            case PROJECT + "asm/combat/CollisionImpulseClampProcessor$ClampClassVisitor",
+                    PROJECT + "asm/combat/CollisionImpulseClampProcessor$CountClassVisitor" ->
                     methodMatcher(COLLISION, "applyCollisionImpulse", COLLISION_DESC);
-            case PROJECT + "asm/combat/CollisionImpulseClampProcessor$2$1" ->
+            case PROJECT + "asm/combat/CollisionImpulseClampProcessor$ClampMethodVisitor" ->
                     operand("visitVarInsn", VISIT_VAR_INSN, CLAMP_DESC, descriptor.apply(CLAMP_DESC), 1);
             case PROJECT + "asm/combat/ShipDamageStageTwoProcessor" -> {
                 targetClass(SHIP);
@@ -91,7 +92,8 @@ final class RuntimeStrings {
                 field("SHIELD_OWNER", SHIELD, type.apply(SHIELD));
                 field("FLUX_PER_POINT", "getFluxPerPointOfDamage", mappings.methodName(SHIELD, "getFluxPerPointOfDamage", "()F"));
             }
-            case PROJECT + "asm/combat/ShipDamageStageTwoProcessor$2", PROJECT + "asm/combat/ShipDamageStageTwoProcessor$3" ->
+            case PROJECT + "asm/combat/ShipDamageStageTwoProcessor$RewriteClassVisitor",
+                    PROJECT + "asm/combat/ShipDamageStageTwoProcessor$CountClassVisitor" ->
                     methodMatcher(SHIP, "applyDamageInner", SHIP_DESC);
             case PROJECT + "asm/combat/ShipDamageStageTwoProcessor$AnchorWindow" -> {
                 final String prefix = "M" + Opcodes.INVOKEVIRTUAL + ":";

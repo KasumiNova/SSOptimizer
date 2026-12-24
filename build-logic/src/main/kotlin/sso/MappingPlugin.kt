@@ -62,19 +62,27 @@ class MappingPlugin : Plugin<Project> {
         val subsetToolClasspath = createRuntimeJarConfiguration(project, "mappingSubsetTool", transitive = true)
         project.dependencies.add(subsetToolClasspath.name, project.project(":tools:mapping-subset"))
 
+        val testScanModules = listOf(
+            ":modules:common:sso-core",
+            ":modules:features:sso-combat",
+            ":modules:features:sso-render",
+            ":modules:features:sso-font",
+            ":modules:features:sso-ime",
+            ":modules:features:sso-save",
+            ":modules:platform:sso-app"
+        )
         project.tasks.register("updateSubsetMapping", JavaExec::class.java) {
             group = "mapping"
             description = "根据当前全量映射与项目产物重新投影写入公开最小映射子集"
             dependsOn(
                 ":modules:platform:sso-app:standalonePayload",
                 ":modules:platform:sso-host-standalone:obfJar",
-                ":modules:platform:sso-app:testClasses",
-                ":modules:features:sso-render:testClasses",
-                ":modules:features:sso-font:testClasses",
-                ":modules:features:sso-ime:testClasses",
                 ":modules:features:sso-save:saveBenchClasses",
                 ":prepareNamedGameJars"
             )
+            for (subPath in testScanModules) {
+                dependsOn("$subPath:testClasses")
+            }
             classpath(subsetToolClasspath)
             mainClass.set("github.kasuminova.ssoptimizer.tool.mapping.MappingSubsetMain")
             maxHeapSize = "3g"
@@ -95,12 +103,7 @@ class MappingPlugin : Plugin<Project> {
                 val hostObfJar = project.project(":modules:platform:sso-host-standalone")
                     .tasks.named("obfJar", Jar::class.java).get().archiveFile.get().asFile
                 val scanTargets = mutableListOf(payloadJar, hostObfJar)
-                for (subPath in listOf(
-                    ":modules:platform:sso-app",
-                    ":modules:features:sso-render",
-                    ":modules:features:sso-font",
-                    ":modules:features:sso-ime"
-                )) {
+                for (subPath in testScanModules) {
                     val testDir = project.project(subPath).layout.buildDirectory.dir("classes/java/test").get().asFile
                     if (testDir.isDirectory) {
                         scanTargets.add(testDir)
@@ -139,6 +142,7 @@ class MappingPlugin : Plugin<Project> {
                 ":modules:platform:sso-app:standalonePayload",
                 ":modules:platform:sso-host-standalone:obfJar",
                 ":modules:common:sso-util:jar",
+                ":tools:mapping-subset:jar",
                 ":prepareNamedGameJars",
                 ":prepareLwjglyCompileJar"
             )
