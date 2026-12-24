@@ -14,14 +14,22 @@ public final class ImeCoordinator {
     private final ImeTextCommitter  textCommitter;
 
     public ImeCoordinator(final ImeBackend backend) {
-        this(backend, null);
+        this(backend, null, null);
     }
 
     ImeCoordinator(final ImeBackend backend,
                    final Supplier<ImeCaretLocator.ViewportMetrics> viewportSupplier) {
+        this(backend, viewportSupplier, null);
+    }
+
+    ImeCoordinator(final ImeBackend backend,
+                   final Supplier<ImeCaretLocator.ViewportMetrics> viewportSupplier,
+                   final Supplier<TextFieldAPI> globalFocusedSupplier) {
         session = new ImeBackendSession(backend);
         caretLocator = new ImeCaretLocator(viewportSupplier);
-        focusTracker = new ImeFocusTracker(this::onImplicitFocus);
+        focusTracker = globalFocusedSupplier != null
+                ? new ImeFocusTracker(this::onImplicitFocus, globalFocusedSupplier)
+                : new ImeFocusTracker(this::onImplicitFocus);
         textCommitter = new ImeTextCommitter(session);
     }
 
@@ -53,14 +61,15 @@ public final class ImeCoordinator {
         if (textField != null) {
             ImeDiagnostics.logTextFieldFocus("blurred", textField, focusTracker.registeredFieldCount());
         }
+        reconcileFocusState(true);
+    }
 
-        final TextFieldAPI focused = focusTracker.currentFocusedField();
-        if (focused == null || !session.isWindowFocused()) {
-            session.focusOut();
-            return;
-        }
+    public void onFocusedComponentChanged() {
+        reconcileFocusState(true);
+    }
 
-        session.updateSpot(computeCurrentCaretRect(), true);
+    public void onTextFieldRendered(final TextFieldAPI textField) {
+        focusTracker.onTextFieldRendered(textField);
     }
 
     public void onWindowFocusChanged(final boolean focused) {
@@ -69,18 +78,18 @@ public final class ImeCoordinator {
             return;
         }
 
-        final TextFieldAPI currentFocusedField = focusTracker.currentFocusedField();
+        final TextFieldAPI currentFocusedField = focusTracker.currentActiveFocusedField(true);
         session.onWindowFocusGained(currentFocusedField != null,
                 currentFocusedField != null ? caretLocator.locate(currentFocusedField) : null);
     }
 
     public boolean shouldCaptureImeInput() {
-        return session.isWindowFocused() && focusTracker.currentFocusedField() != null;
+        return session.isWindowFocused() && focusTracker.currentActiveFocusedField(true) != null;
     }
 
     public TextFieldAPI focusedTextField() {
         focusTracker.cleanupStaleReferences();
-        return focusTracker.currentFocusedField();
+        return focusTracker.currentActiveFocusedField(true);
     }
 
     public ImeCandidateState currentCandidateState() {
@@ -110,7 +119,7 @@ public final class ImeCoordinator {
     }
 
     public String currentPreeditFor(final TextFieldAPI textField) {
-        if (textField == null || !shouldCaptureImeInput() || focusTracker.currentFocusedField() != textField) {
+        if (textField == null || !shouldCaptureImeInput() || focusTracker.currentActiveFocusedField(true) != textField) {
             return "";
         }
         final String preedit = session.backend().currentPreeditText();
@@ -119,11 +128,12 @@ public final class ImeCoordinator {
 
     public ImeCaretRect computeCurrentCaretRect() {
         focusTracker.cleanupStaleReferences();
-        return caretLocator.locate(focusTracker.currentFocusedField());
+        return caretLocator.locate(focusTracker.currentActiveFocusedField(true));
     }
 
     public void syncCaretSpot() {
         if (!shouldCaptureImeInput()) {
+            session.focusOut();
             return;
         }
         session.updateSpot(computeCurrentCaretRect());
@@ -131,10 +141,33 @@ public final class ImeCoordinator {
 
     public void pollAndApplyCommittedText() {
         session.backend().pollEvents();
+        if (session.isWindowFocused()) {
+            focusTracker.onFrameTick();
+        }
         focusTracker.cleanupStaleReferences();
-        final TextFieldAPI focused = focusTracker.currentFocusedField();
-        if (textCommitter.pollAndApplyCommittedText(focused, focusTracker.registeredFieldCount()) && focused != null) {
+        final TextFieldAPI focused = reconcileFocusState(true);
+        if (focused == null) {
+            drainStaleCommittedText();
+            return;
+        }
+        if (textCommitter.pollAndApplyCommittedText(focused, focusTracker.registeredFieldCount())) {
             session.updateSpot(caretLocator.locate(focused));
+        }
+    }
+
+    private TextFieldAPI reconcileFocusState(final boolean enforceRenderActivity) {
+        final TextFieldAPI focused = focusTracker.currentActiveFocusedField(enforceRenderActivity);
+        if (focused == null || !session.isWindowFocused()) {
+            session.focusOut();
+            return null;
+        }
+        session.focusIn(caretLocator.locate(focused));
+        return focused;
+    }
+
+    private void drainStaleCommittedText() {
+        while (session.backend().pollCommittedText() != null) {
+            // 失焦后丢弃残留的已提交文本，避免延迟写入下一次打开的输入框。
         }
     }
 

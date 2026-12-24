@@ -57,6 +57,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private static final Logger LOG = LogManager.getLogger(SdlWindowBridge.class);
     private static final int EVENT_BATCH_SIZE = 64;
     private static final String RENDER_THREAD_NAME = "SSOptimizer-Render";
+    private static final boolean IS_WINDOWS =
+            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
 
     private final SdlWindowSpec spec;
     private final SdlInputState inputState = new SdlInputState();
@@ -292,6 +294,11 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 for (int i = 0; i < count; i++) {
                     dispatchEvent(batch.get(i));
                 }
+            }
+            if (focused) {
+                ByteBuffer keyboardState = SDLKeyboard.SDL_GetKeyboardState();
+                int sdlMods = Short.toUnsignedInt(SDLKeyboard.SDL_GetModState());
+                inputState.reconcileModifierStates(keyboardState, sdlMods, System.nanoTime());
             }
         }
     }
@@ -602,7 +609,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 return;
             }
             if (active) {
-                SDLKeyboard.SDL_StopTextInput(win);
+                ensureTextInputDisabledNow(win, false);
             } else if (inputState.isTextInputEnabled()) {
                 applyTextInputEnabledNow(win, true);
             }
@@ -706,8 +713,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
 
     private static String resolveImeImplementedUiHint() {
         // SDL3 Windows 后端仅经 IMM32 获取候选词；声明 candidates 会隐藏 Windows 11 新版微软拼音的原生候选框且无法收到候选词事件。
-        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        return osName.contains("win") ? "composition" : "composition,candidates";
+        return IS_WINDOWS ? "composition" : "composition,candidates";
     }
 
     private static boolean isRenderThread(Thread thread) {
@@ -784,6 +790,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             }
             String imeUiHint = resolveImeImplementedUiHint();
             SDLHints.SDL_SetHint(SDLHints.SDL_HINT_IME_IMPLEMENTED_UI, imeUiHint);
+            SDLHints.SDL_SetHint(SDLHints.SDL_HINT_WINDOWS_ENABLE_MENU_MNEMONICS, "0");
             if (!SDLInit.SDL_Init(SDLInit.SDL_INIT_VIDEO | SDLInit.SDL_INIT_EVENTS)) {
                 String error = SDLError.SDL_GetError();
                 LOG.error("SDL_Init 失败: {}", error);
@@ -900,8 +907,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (!fullscreen && !resizable) {
                 syncFixedLogicalSize(win);
             }
-            if (inputState.isTextInputEnabled()) {
+            if (inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
                 applyTextInputEnabledNow(win, true);
+            } else {
+                ensureTextInputDisabledNow(win, IS_WINDOWS);
             }
             TextInputArea area = pendingTextInputArea;
             if (area != null) {
@@ -1105,13 +1114,33 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         if (win == 0L) {
             return;
         }
-        if (enabled && inputState.isExternalImeActive()) {
-            SDLKeyboard.SDL_StopTextInput(win);
+        if (!enabled || inputState.isExternalImeActive()) {
+            ensureTextInputDisabledNow(win, false);
             return;
         }
-        boolean ok = enabled ? SDLKeyboard.SDL_StartTextInput(win) : SDLKeyboard.SDL_StopTextInput(win);
-        if (!ok) {
-            LOG.warn("切换 SDL 文本输入状态 {} 失败: {}", enabled, SDLError.SDL_GetError());
+        if (!SDLKeyboard.SDL_StartTextInput(win)) {
+            LOG.warn("启用 SDL 文本输入失败: {}", SDLError.SDL_GetError());
+        }
+    }
+
+    private void ensureTextInputDisabledNow(long win, boolean forceWindowsFlush) {
+        if (win == 0L) {
+            return;
+        }
+        if (SDLKeyboard.SDL_TextInputActive(win)) {
+            SDLKeyboard.SDL_ClearComposition(win);
+            if (!SDLKeyboard.SDL_StopTextInput(win)) {
+                LOG.warn("关闭 SDL 文本输入失败: {}", SDLError.SDL_GetError());
+            }
+            return;
+        }
+        // Windows 新窗或切回焦点时系统可能仍保持默认 IME 关联；SDL_StopTextInput 在非激活态会直接返回，需先启再停强制解绑。
+        if (forceWindowsFlush && IS_WINDOWS) {
+            SDLKeyboard.SDL_StartTextInput(win);
+            SDLKeyboard.SDL_ClearComposition(win);
+            if (!SDLKeyboard.SDL_StopTextInput(win)) {
+                LOG.warn("刷新关闭 Windows SDL 文本输入失败: {}", SDLError.SDL_GetError());
+            }
         }
     }
 
@@ -1284,6 +1313,9 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 if (matchesWindow(event.window().windowID())) {
                     focused = true;
                     inputState.onFocusChanged(true);
+                    if (!inputState.isTextInputEnabled() || inputState.isExternalImeActive()) {
+                        ensureTextInputDisabledNow(windowHandle, IS_WINDOWS);
+                    }
                 }
             }
             case SDLEvents.SDL_EVENT_WINDOW_FOCUS_LOST -> {
@@ -1412,13 +1444,13 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             }
             case SDLEvents.SDL_EVENT_TEXT_EDITING -> {
                 SDL_TextEditingEvent edit = event.edit();
-                if (matchesWindow(edit.windowID()) && !inputState.isExternalImeActive()) {
+                if (matchesWindow(edit.windowID()) && inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
                     inputState.onTextEditing(edit.textString(), edit.start());
                 }
             }
             case SDLEvents.SDL_EVENT_TEXT_EDITING_CANDIDATES -> {
                 SDL_TextEditingCandidatesEvent candEvent = event.edit_candidates();
-                if (matchesWindow(candEvent.windowID()) && !inputState.isExternalImeActive()) {
+                if (matchesWindow(candEvent.windowID()) && inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
                     int count = candEvent.num_candidates();
                     PointerBuffer ptrs = candEvent.candidates();
                     List<String> list = List.of();
@@ -1434,7 +1466,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 }
             }
             case SDLEvents.SDL_EVENT_TEXT_INPUT -> {
-                if (matchesWindow(event.text().windowID()) && !inputState.isExternalImeActive()) {
+                if (matchesWindow(event.text().windowID()) && inputState.isTextInputEnabled() && !inputState.isExternalImeActive()) {
                     inputState.onTextInput(event.text().textString());
                 }
             }
@@ -1452,7 +1484,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                     if (filter != null && inputState.isExternalImeActive() && inputState.isTextInputEnabled()) {
                         long timestampMs = Long.divideUnsigned(keyEvent.timestamp(), 1_000_000L);
                         if (filter.onKeyEvent(scancode, keycode, unsignedMods, down, repeat, timestampMs)) {
-                            inputState.onKeyConsumedByExternalIme(scancode, down);
+                            inputState.onKeyConsumedByExternalIme(scancode, keycode, unsignedMods, down, keyEvent.timestamp());
                             break;
                         }
                     }

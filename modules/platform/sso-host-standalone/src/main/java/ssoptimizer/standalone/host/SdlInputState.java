@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import org.lwjgl.sdl.SDLKeycode;
 import org.lwjgl.sdl.SDLScancode;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,6 +16,22 @@ final class SdlInputState {
     static final int MAX_MOUSE_EVENTS = 4096;
     private static final int MAX_COMMITTED_TEXTS = 1024;
     private static final int MAX_FOCUS_CHANGES = 64;
+    private static final int[] RECONCILED_MODIFIER_SCANCODES = {
+            SDLScancode.SDL_SCANCODE_LALT,
+            SDLScancode.SDL_SCANCODE_RALT,
+            SDLScancode.SDL_SCANCODE_LCTRL,
+            SDLScancode.SDL_SCANCODE_RCTRL,
+            SDLScancode.SDL_SCANCODE_LSHIFT,
+            SDLScancode.SDL_SCANCODE_RSHIFT
+    };
+    private static final int[] RECONCILED_MODIFIER_KEYCODES = {
+            SDLKeycode.SDLK_LALT,
+            SDLKeycode.SDLK_RALT,
+            SDLKeycode.SDLK_LCTRL,
+            SDLKeycode.SDLK_RCTRL,
+            SDLKeycode.SDLK_LSHIFT,
+            SDLKeycode.SDLK_RSHIFT
+    };
 
     private final AtomicIntegerArray keyDown = new AtomicIntegerArray(SDLScancode.SDL_SCANCODE_COUNT);
     private final AtomicInteger mouseButtonMask = new AtomicInteger();
@@ -35,6 +52,8 @@ final class SdlInputState {
 
     private final Object focusChangesLock = new Object();
     private final ArrayDeque<Boolean> focusChanges = new ArrayDeque<>(8);
+
+    private final Object imeStateLock = new Object();
 
     private volatile float mouseX;
     private volatile float mouseY;
@@ -129,9 +148,11 @@ final class SdlInputState {
     }
 
     void setTextInputEnabled(boolean enabled) {
-        textInputEnabled = enabled;
-        if (!enabled) {
-            clearComposition();
+        synchronized (imeStateLock) {
+            textInputEnabled = enabled;
+            if (!enabled) {
+                clearCompositionLocked();
+            }
         }
     }
 
@@ -140,9 +161,11 @@ final class SdlInputState {
     }
 
     void setExternalImeActive(boolean active) {
-        externalImeActive = active;
-        if (active) {
-            clearComposition();
+        synchronized (imeStateLock) {
+            externalImeActive = active;
+            if (active) {
+                clearCompositionLocked();
+            }
         }
     }
 
@@ -151,33 +174,59 @@ final class SdlInputState {
     }
 
     void clearComposition() {
+        synchronized (imeStateLock) {
+            clearCompositionLocked();
+        }
+    }
+
+    private void clearCompositionLocked() {
         preeditText = "";
         preeditCursor = 0;
         composing = false;
         candidateState = ImeCandidateState.EMPTY;
     }
 
+    static boolean isModifierScancode(int scancode) {
+        return switch (scancode) {
+            case SDLScancode.SDL_SCANCODE_LCTRL,
+                 SDLScancode.SDL_SCANCODE_RCTRL,
+                 SDLScancode.SDL_SCANCODE_LSHIFT,
+                 SDLScancode.SDL_SCANCODE_RSHIFT,
+                 SDLScancode.SDL_SCANCODE_LALT,
+                 SDLScancode.SDL_SCANCODE_RALT,
+                 SDLScancode.SDL_SCANCODE_LGUI,
+                 SDLScancode.SDL_SCANCODE_RGUI -> true;
+            default -> false;
+        };
+    }
+
     void onTextEditing(String text, int cursor) {
-        String normalized = text == null ? "" : text;
-        preeditText = normalized;
-        preeditCursor = Math.max(0, Math.min(cursor, normalized.length()));
-        composing = !normalized.isEmpty();
-        if (!composing) {
-            candidateState = ImeCandidateState.EMPTY;
-        } else {
-            ImeCandidateState current = candidateState;
-            candidateState = new ImeCandidateState(
-                    normalized,
-                    preeditCursor,
-                    current.auxUp(),
-                    current.auxDown(),
-                    current.labels(),
-                    current.candidates(),
-                    current.selectedIndex(),
-                    current.vertical(),
-                    current.hasPrev(),
-                    current.hasNext()
-            );
+        synchronized (imeStateLock) {
+            if (!textInputEnabled || externalImeActive) {
+                clearCompositionLocked();
+                return;
+            }
+            String normalized = text == null ? "" : text;
+            preeditText = normalized;
+            preeditCursor = Math.max(0, Math.min(cursor, normalized.length()));
+            composing = !normalized.isEmpty();
+            if (!composing) {
+                candidateState = ImeCandidateState.EMPTY;
+            } else {
+                ImeCandidateState current = candidateState;
+                candidateState = new ImeCandidateState(
+                        normalized,
+                        preeditCursor,
+                        current.auxUp(),
+                        current.auxDown(),
+                        current.labels(),
+                        current.candidates(),
+                        current.selectedIndex(),
+                        current.vertical(),
+                        current.hasPrev(),
+                        current.hasNext()
+                );
+            }
         }
     }
 
@@ -186,27 +235,33 @@ final class SdlInputState {
     }
 
     void onTextEditingCandidates(List<String> candidates, int selectedIndex, boolean horizontal) {
-        if (candidates == null || candidates.isEmpty()) {
-            candidateState = ImeCandidateState.EMPTY;
-            return;
+        synchronized (imeStateLock) {
+            if (!textInputEnabled || externalImeActive || candidates == null || candidates.isEmpty()) {
+                candidateState = ImeCandidateState.EMPTY;
+                return;
+            }
+            candidateState = new ImeCandidateState(
+                    preeditText,
+                    preeditCursor,
+                    "",
+                    "",
+                    List.of(),
+                    candidates,
+                    selectedIndex,
+                    !horizontal,
+                    false,
+                    false
+            );
         }
-        candidateState = new ImeCandidateState(
-                preeditText,
-                preeditCursor,
-                "",
-                "",
-                List.of(),
-                candidates,
-                selectedIndex,
-                !horizontal,
-                false,
-                false
-        );
     }
 
     void onTextInput(String text) {
-        clearComposition();
-        if (!textInputEnabled || externalImeActive || text == null || text.isEmpty()) {
+        boolean accept;
+        synchronized (imeStateLock) {
+            clearCompositionLocked();
+            accept = textInputEnabled && !externalImeActive && text != null && !text.isEmpty();
+        }
+        if (!accept) {
             return;
         }
         synchronized (committedTextsLock) {
@@ -217,9 +272,21 @@ final class SdlInputState {
         }
     }
 
-    void onKeyConsumedByExternalIme(int scancode, boolean pressed) {
-        if (!pressed && scancode >= 0 && scancode < keyDown.length()) {
-            keyDown.set(scancode, 0);
+    void onKeyConsumedByExternalIme(int scancode, int keycode, int sdlMods, boolean pressed, long timestampNs) {
+        if (pressed || scancode < 0 || scancode >= keyDown.length()) {
+            return;
+        }
+        boolean wasPressed = keyDown.getAndSet(scancode, 0) != 0;
+        if (wasPressed && isModifierScancode(scancode)) {
+            enqueueKeyEvent(new WindowBridge.KeyEvent(
+                    scancode,
+                    keycode,
+                    false,
+                    false,
+                    '\0',
+                    timestampNs,
+                    sdlMods & 0xFFFF
+            ));
         }
     }
 
@@ -228,12 +295,13 @@ final class SdlInputState {
         if (scancode >= 0 && scancode < keyDown.length()) {
             keyDown.set(scancode, pressed ? 1 : 0);
         }
-        if (composing) {
+        if (composing && textInputEnabled && !externalImeActive
+                && (pressed || !isModifierScancode(scancode))) {
             return;
         }
         boolean suppressSdlChar = textInputEnabled && !externalImeActive;
         char character = resolveKeyCharacter(keycode, translatedKeycode, sdlMods, pressed, suppressSdlChar);
-        WindowBridge.KeyEvent event = new WindowBridge.KeyEvent(
+        enqueueKeyEvent(new WindowBridge.KeyEvent(
                 scancode,
                 keycode,
                 pressed,
@@ -241,7 +309,46 @@ final class SdlInputState {
                 character,
                 timestampNs,
                 sdlMods & 0xFFFF
-        );
+        ));
+    }
+
+    void reconcileModifierStates(ByteBuffer keyboardState, int sdlMods, long timestampNs) {
+        if (keyboardState == null) {
+            return;
+        }
+        int limit = keyboardState.limit();
+        boolean externalCapturing = externalImeActive && textInputEnabled;
+        boolean localComposing = composing && textInputEnabled && !externalImeActive;
+        for (int i = 0; i < RECONCILED_MODIFIER_SCANCODES.length; i++) {
+            int scancode = RECONCILED_MODIFIER_SCANCODES[i];
+            if (scancode >= limit || scancode >= keyDown.length()) {
+                continue;
+            }
+            boolean osPressed = keyboardState.get(scancode) != 0;
+            boolean trackedPressed = keyDown.get(scancode) != 0;
+            if (osPressed == trackedPressed) {
+                continue;
+            }
+            if (osPressed && externalCapturing) {
+                continue;
+            }
+            keyDown.set(scancode, osPressed ? 1 : 0);
+            if (osPressed && localComposing) {
+                continue;
+            }
+            enqueueKeyEvent(new WindowBridge.KeyEvent(
+                    scancode,
+                    RECONCILED_MODIFIER_KEYCODES[i],
+                    osPressed,
+                    false,
+                    '\0',
+                    timestampNs,
+                    sdlMods & 0xFFFF
+            ));
+        }
+    }
+
+    private void enqueueKeyEvent(WindowBridge.KeyEvent event) {
         synchronized (keyEventsLock) {
             if (keyEvents.size() >= MAX_KEY_EVENTS) {
                 keyEvents.pollFirst();
@@ -459,9 +566,7 @@ final class SdlInputState {
         }
     }
 
-    /**
-     * 同进程销毁旧窗口并准备创建新窗口时重置全部输入状态，保留外部输入法激活标记。
-     */
+    /** 保留 externalImeActive，由外部输入法后端自行管理其生命周期。 */
     void resetForNewWindow() {
         clearPressedStates();
         synchronized (keyEventsLock) {
@@ -484,8 +589,10 @@ final class SdlInputState {
         mouseX = 0.0f;
         mouseY = 0.0f;
         mouseInside = false;
-        textInputEnabled = false;
-        clearComposition();
+        synchronized (imeStateLock) {
+            textInputEnabled = false;
+            clearCompositionLocked();
+        }
     }
 
     private void clearPressedStates() {

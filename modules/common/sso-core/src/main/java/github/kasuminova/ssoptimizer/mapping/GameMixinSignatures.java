@@ -291,6 +291,15 @@ public final class GameMixinSignatures {
         public static final String RELEASE_FOCUS = "releaseFocus";
         public static final String RELEASE_FOCUS_DESC = "(Lcom/fs/starfarer/util/InputEvent;)V";
         public static final String TEXT_FIELD_FOCUS_HOOK_DESC = "(Lcom/fs/starfarer/api/ui/TextFieldAPI;)V";
+        public static final String FOCUSED_COMPONENT_DESC = "(Lcom/fs/starfarer/ui/FocusedComponent;)V";
+        public static final String ADD_FOCUSED_COMPONENT = "addFocusedComponent" + FOCUSED_COMPONENT_DESC;
+        public static final String SET_FOCUSED_COMPONENT = "setFocusedComponent" + FOCUSED_COMPONENT_DESC;
+        public static final String RELEASE_FOCUS_WITH_OWNER_CHECK =
+                "releaseFocusWithOwnerCheck" + FOCUSED_COMPONENT_DESC;
+        public static final String RELEASE_FOCUS_IF_CURRENT = "releaseFocusIfCurrent" + FOCUSED_COMPONENT_DESC;
+        public static final String REMOVE_FOCUSED_COMPONENT = "removeFocusedComponent" + FOCUSED_COMPONENT_DESC;
+        public static final String CLEAR_FOCUSED_COMPONENTS = "clearFocusedComponents()V";
+        public static final String SET_FOCUSED_COMPONENTS = "setFocusedComponents(Ljava/util/List;)V";
 
         private TextFieldIme() {
         }

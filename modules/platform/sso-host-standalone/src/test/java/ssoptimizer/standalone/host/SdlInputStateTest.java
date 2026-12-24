@@ -6,6 +6,9 @@ import org.lwjgl.sdl.SDLKeycode;
 import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.sdl.SDLScancode;
 
+import java.nio.ByteBuffer;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -233,5 +236,79 @@ class SdlInputStateTest {
         assertEquals(0.0f, state.takeMouseWheel());
         assertNull(state.pollCommittedText());
         assertNull(state.pollWindowFocusChange());
+    }
+
+    @Test
+    void ignoresEditingEventsWhileTextInputDisabledAndReleasesModifiersDuringComposition() {
+        SdlInputState state = new SdlInputState();
+        state.onTextEditing("wo");
+        state.onTextEditingCandidates(List.of("我", "握"), 0, true);
+        assertFalse(state.isComposing());
+        assertEquals("", state.currentPreeditText());
+        assertFalse(state.currentCandidateState().isPanelVisible());
+
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_LALT, SDLKeycode.SDLK_LALT,
+                SDLKeycode.SDLK_LALT, SDLKeycode.SDL_KMOD_LALT, true, false, 10L);
+        WindowBridge.KeyEvent altDown = state.nextKeyEvent();
+        assertNotNull(altDown);
+        assertEquals(SDLScancode.SDL_SCANCODE_LALT, altDown.scancode());
+        assertTrue(altDown.pressed());
+
+        state.setTextInputEnabled(true);
+        state.onTextEditing("ni");
+        assertTrue(state.isComposing());
+
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_LALT, SDLKeycode.SDLK_LALT,
+                SDLKeycode.SDLK_LALT, 0, false, false, 20L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_LALT));
+        WindowBridge.KeyEvent altUp = state.nextKeyEvent();
+        assertNotNull(altUp);
+        assertEquals(SDLScancode.SDL_SCANCODE_LALT, altUp.scancode());
+        assertFalse(altUp.pressed());
+    }
+
+    @Test
+    void reconcilesModifierStatesAgainstOsKeyboardSnapshot() {
+        SdlInputState state = new SdlInputState();
+        ByteBuffer snapshot = ByteBuffer.allocate(SDLScancode.SDL_SCANCODE_COUNT);
+        snapshot.put(SDLScancode.SDL_SCANCODE_LALT, (byte) 1);
+
+        state.reconcileModifierStates(snapshot, SDLKeycode.SDL_KMOD_LALT, 100L);
+        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_LALT));
+        WindowBridge.KeyEvent synthDown = state.nextKeyEvent();
+        assertNotNull(synthDown);
+        assertEquals(SDLScancode.SDL_SCANCODE_LALT, synthDown.scancode());
+        assertTrue(synthDown.pressed());
+        assertNull(state.nextKeyEvent());
+
+        state.reconcileModifierStates(snapshot, SDLKeycode.SDL_KMOD_LALT, 110L);
+        assertNull(state.nextKeyEvent());
+
+        snapshot.put(SDLScancode.SDL_SCANCODE_LALT, (byte) 0);
+        state.reconcileModifierStates(snapshot, 0, 120L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_LALT));
+        WindowBridge.KeyEvent synthUp = state.nextKeyEvent();
+        assertNotNull(synthUp);
+        assertEquals(SDLScancode.SDL_SCANCODE_LALT, synthUp.scancode());
+        assertFalse(synthUp.pressed());
+        assertNull(state.nextKeyEvent());
+
+        // 外部输入法接管文本输入时，不补发被其消费的修饰键按下事件，但若游戏侧已收到按下则放行释放事件。
+        state.setExternalImeActive(true);
+        state.setTextInputEnabled(true);
+        snapshot.put(SDLScancode.SDL_SCANCODE_LSHIFT, (byte) 1);
+        state.reconcileModifierStates(snapshot, SDLKeycode.SDL_KMOD_LSHIFT, 130L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_LSHIFT));
+        assertNull(state.nextKeyEvent());
+
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_LALT, SDLKeycode.SDLK_LALT,
+                SDLKeycode.SDLK_LALT, SDLKeycode.SDL_KMOD_LALT, true, false, 140L);
+        assertNotNull(state.nextKeyEvent());
+        state.onKeyConsumedByExternalIme(SDLScancode.SDL_SCANCODE_LALT, SDLKeycode.SDLK_LALT, 0, false, 150L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_LALT));
+        WindowBridge.KeyEvent releasedAfterExternal = state.nextKeyEvent();
+        assertNotNull(releasedAfterExternal);
+        assertEquals(SDLScancode.SDL_SCANCODE_LALT, releasedAfterExternal.scancode());
+        assertFalse(releasedAfterExternal.pressed());
     }
 }

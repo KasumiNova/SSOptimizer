@@ -4,6 +4,7 @@ final class ImeBackendSession {
     private final Object       stateLock     = new Object();
     private final ImeBackend   backend;
     private volatile boolean   windowFocused = true;
+    private volatile boolean   imeActive;
     private       ImeCaretRect lastSentSpot;
 
     ImeBackendSession(final ImeBackend backend) {
@@ -18,14 +19,22 @@ final class ImeBackendSession {
         return windowFocused;
     }
 
+    boolean isImeActive() {
+        return imeActive;
+    }
+
     void focusIn(final ImeCaretRect initialSpot) {
         synchronized (stateLock) {
             if (!windowFocused) {
                 return;
             }
-            lastSentSpot = null;
-            backend.focusIn();
-            if (initialSpot != null) {
+            final boolean newlyActivated = !imeActive;
+            if (newlyActivated) {
+                imeActive = true;
+                lastSentSpot = null;
+                backend.focusIn();
+            }
+            if (initialSpot != null && (newlyActivated || !initialSpot.equals(lastSentSpot))) {
                 lastSentSpot = initialSpot;
                 backend.updateSpot(initialSpot);
             }
@@ -34,6 +43,10 @@ final class ImeBackendSession {
 
     void focusOut() {
         synchronized (stateLock) {
+            if (!imeActive) {
+                return;
+            }
+            imeActive = false;
             lastSentSpot = null;
             backend.focusOut();
         }
@@ -43,7 +56,10 @@ final class ImeBackendSession {
         synchronized (stateLock) {
             windowFocused = false;
             lastSentSpot = null;
-            backend.focusOut();
+            if (imeActive) {
+                imeActive = false;
+                backend.focusOut();
+            }
         }
     }
 
@@ -52,8 +68,13 @@ final class ImeBackendSession {
             windowFocused = true;
             lastSentSpot = null;
             if (!hasFocusedField) {
+                if (imeActive) {
+                    imeActive = false;
+                    backend.focusOut();
+                }
                 return;
             }
+            imeActive = true;
             backend.focusIn();
             if (initialSpot != null) {
                 lastSentSpot = initialSpot;
@@ -71,7 +92,7 @@ final class ImeBackendSession {
             return;
         }
         synchronized (stateLock) {
-            if (!windowFocused) {
+            if (!windowFocused || !imeActive) {
                 return;
             }
             if (!force && rect.equals(lastSentSpot)) {

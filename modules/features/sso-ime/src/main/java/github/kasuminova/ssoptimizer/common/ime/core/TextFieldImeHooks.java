@@ -28,7 +28,12 @@ public final class TextFieldImeHooks {
         }
     }
 
+    public static void onFocusedComponentChanged() {
+        ImeCoordinator.getInstance().onFocusedComponentChanged();
+    }
+
     public static void renderPreeditOverlay(final TextFieldAPI textField, final float alphaMult) {
+        ImeCoordinator.getInstance().onTextFieldRendered(textField);
         PREEDIT_OVERLAY_RENDERER.render(textField, alphaMult);
     }
 

@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "core.AppDriverMixin",
+    "core.InputStateModifierSyncMixin",
     "core.MiscNormalizeAngleMixin",
     "core.SettingsDialogMixin",
     "core.UtilsNormalizeAngleMixin"

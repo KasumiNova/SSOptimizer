@@ -6,6 +6,7 @@
   "mixins": [
     "ime.BaseGameStateImeOverlayMixin",
     "ime.CombatStateImeOverlayMixin",
+    "ime.FocusedComponentTrackerImeMixin",
     "ime.InputStateImeMixin",
     "ime.SettingsTextFieldFactoryMixin",
     "ime.TextFieldImplementationMixin",
