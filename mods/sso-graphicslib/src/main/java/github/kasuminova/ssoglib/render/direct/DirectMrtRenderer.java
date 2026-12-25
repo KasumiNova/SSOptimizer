@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
+import github.kasuminova.ssoglib.pipeline.MrtFrameBatch;
 import github.kasuminova.ssoglib.pipeline.MrtFrameData;
 import github.kasuminova.ssoglib.pipeline.SlotBatchPlanner;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
@@ -63,6 +64,7 @@ public final class DirectMrtRenderer {
 
     private final RenderThreadExecutor executor;
     private final MrtFrameData.Pool framePool;
+    private final MrtFrameBatch.Pool batchPool;
     private final GlStateTracker stateTracker;
     private final GlBackend fallbackBackend;
     private final StreamingRingBuffer instanceRingBuffer;
@@ -89,6 +91,7 @@ public final class DirectMrtRenderer {
 
     private int[] bindlessLoScratch = new int[INITIAL_BINDLESS_SCRATCH];
     private int[] bindlessHiScratch = new int[INITIAL_BINDLESS_SCRATCH];
+    private int[] partBindlessOffsetScratch = new int[16];
     private final int[] boundSlots = new int[SlotBatchPlanner.MAX_SUPPORTED_SLOTS];
     private int frameMaxTouchedSlot;
 
@@ -155,13 +158,19 @@ public final class DirectMrtRenderer {
     private AutoCloseable hostDeleteSubscription;
     private AutoCloseable localDeleteSubscription;
 
-    public DirectMrtRenderer(RenderThreadExecutor executor, MrtFrameData.Pool framePool) {
-        this(executor, framePool, GlibRuntimeBridge.flareDevice());
+    public DirectMrtRenderer(RenderThreadExecutor executor,
+                             MrtFrameData.Pool framePool,
+                             MrtFrameBatch.Pool batchPool) {
+        this(executor, framePool, batchPool, GlibRuntimeBridge.flareDevice());
     }
 
-    public DirectMrtRenderer(RenderThreadExecutor executor, MrtFrameData.Pool framePool, FlareDevice flareDevice) {
+    public DirectMrtRenderer(RenderThreadExecutor executor,
+                             MrtFrameData.Pool framePool,
+                             MrtFrameBatch.Pool batchPool,
+                             FlareDevice flareDevice) {
         this.executor = executor;
         this.framePool = framePool;
+        this.batchPool = batchPool;
         if (flareDevice != null) {
             this.stateTracker = flareDevice.stateTracker();
             this.fallbackBackend = null;
@@ -332,8 +341,8 @@ public final class DirectMrtRenderer {
                 + ", flareTracker=" + (stateTracker != null) + ")";
     }
 
-    public void renderFrameAndRecycle(MrtFrameData data) {
-        if (data == null) {
+    public void renderBatchAndRecycle(MrtFrameBatch batch) {
+        if (batch == null) {
             return;
         }
         boolean useTracker = stateTracker != null;
@@ -361,7 +370,7 @@ public final class DirectMrtRenderer {
         frameSsboBound = false;
         prevGenericSsbo = 0;
         try {
-            if (!ready || (data.isEmpty() && !data.clearBeforeRender())) {
+            if (!ready || (batch.isEmpty() && !batch.clearBeforeRender())) {
                 return;
             }
             stateEntered = true;
@@ -384,7 +393,7 @@ public final class DirectMrtRenderer {
 
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboId);
             GL20.glDrawBuffers(drawBuffers3);
-            GL11.glViewport(0, 0, data.viewportWidth(), data.viewportHeight());
+            GL11.glViewport(0, 0, batch.viewportWidth(), batch.viewportHeight());
             if (useTracker) {
                 if (GL11.glIsEnabled(GL11.GL_DEPTH_TEST)) {
                     GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -410,7 +419,7 @@ public final class DirectMrtRenderer {
             GL30.glColorMaski(2, true, true, true, true);
             colorMaskModified = true;
 
-            if (data.clearBeforeRender()) {
+            if (batch.clearBeforeRender()) {
                 if (useTracker) {
                     clearColorScratch.clear();
                     GL11.glGetFloat(GL11.GL_COLOR_CLEAR_VALUE, clearColorScratch);
@@ -424,26 +433,32 @@ public final class DirectMrtRenderer {
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
             }
 
-            if (!data.isEmpty()) {
-                renderSegments(data, useTracker);
+            if (!batch.isEmpty()) {
+                renderBatchParts(batch, useTracker);
             }
         } catch (RuntimeException | Error failure) {
             LOGGER.error("[SSO-GraphicsLib] 现代 MRT 管线渲染帧异常", failure);
             throw failure;
         } finally {
-            if (stateEntered) {
-                if (useTracker) {
-                    restoreTrackedGlState(
-                            fboSaved, prevDrawFbo, prevReadFbo,
-                            viewportSaved, prevVpX, prevVpY, prevVpW, prevVpH,
-                            disabledDepthTest, disabledScissorTest, disabledCullFace,
-                            clearColorSaved, prevClearR, prevClearG, prevClearB, prevClearA,
-                            colorMaskModified);
-                } else {
-                    restoreFallbackGlState(pushedAttrib);
+            try {
+                if (stateEntered) {
+                    if (useTracker) {
+                        restoreTrackedGlState(
+                                fboSaved, prevDrawFbo, prevReadFbo,
+                                viewportSaved, prevVpX, prevVpY, prevVpW, prevVpH,
+                                disabledDepthTest, disabledScissorTest, disabledCullFace,
+                                clearColorSaved, prevClearR, prevClearG, prevClearB, prevClearA,
+                                colorMaskModified);
+                    } else {
+                        restoreFallbackGlState(pushedAttrib);
+                    }
+                }
+            } finally {
+                batch.recyclePartsAndReset(framePool);
+                if (batchPool != null) {
+                    batchPool.recycle(batch);
                 }
             }
-            framePool.recycle(data);
         }
     }
 
@@ -659,17 +674,19 @@ public final class DirectMrtRenderer {
         }
     }
 
-    private void renderSegments(MrtFrameData data, boolean useTracker) {
-        float orthoX = data.llx();
-        float orthoY = data.lly();
-        float orthoScaleX = 2.0f / data.visibleWidth();
-        float orthoScaleY = 2.0f / data.visibleHeight();
+    private void renderBatchParts(MrtFrameBatch batch, boolean useTracker) {
+        float orthoX = batch.llx();
+        float orthoY = batch.lly();
+        float orthoScaleX = 2.0f / batch.visibleWidth();
+        float orthoScaleY = 2.0f / batch.visibleHeight();
 
-        boolean wholeFrameBindless = bindlessActive && tryPrepareBindlessRange(data, 0, data.instanceCount());
+        int partCount = batch.partCount();
+        boolean wholeFrameBindless = bindlessActive
+                && tryPrepareBindlessBatch(batch, batch.totalInstanceCount());
         if (wholeFrameBindless) {
             saveGenericSsboIfNeeded(useTracker);
             // 同帧因 MapObjectAPI 二次提交时先孤立旧 SSBO，避免覆盖 GPU 尚未读完的句柄表。
-            uploadSsboHandles(!data.clearBeforeRender());
+            uploadSsboHandles(!batch.clearBeforeRender());
             GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, ssboId);
         }
 
@@ -688,211 +705,218 @@ public final class DirectMrtRenderer {
         int currentBlendDst = -1;
         boolean currentWriteNormSurf = true;
 
-        int segCount = data.segmentCount();
-        for (int s = 0; s < segCount; s++) {
-            int start = data.segStart(s);
-            int count = data.segCount(s);
-            if (count <= 0) {
+        for (int p = 0; p < partCount; p++) {
+            MrtFrameData data = batch.part(p);
+            if (data == null || data.isEmpty()) {
                 continue;
             }
-
-            int stencilIdx = data.segStencilIndex(s);
-            boolean writeNormSurf = data.segWriteNormSurf(s);
-            int blendSrc = data.segBlendSrc(s);
-            int blendDst = data.segBlendDst(s);
-
-            if (stencilIdx >= 0) {
-                float[] tris = data.stencilTrisXy(stencilIdx);
-                if (tris == null || tris.length < 6) {
+            int partBaseOffset = wholeFrameBindless ? partBindlessOffsetScratch[p] : 0;
+            int segCount = data.segmentCount();
+            for (int s = 0; s < segCount; s++) {
+                int start = data.segStart(s);
+                int count = data.segCount(s);
+                if (count <= 0) {
                     continue;
                 }
-                if (useTracker) {
-                    saveStencilParamsIfNeeded();
-                }
-                if (!stencilClearedOnce || nextStencilRef > 255) {
-                    GL11.glStencilMask(0xFF);
-                    GL11.glClearStencil(0);
-                    GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
-                    stencilClearedOnce = true;
-                    nextStencilRef = 1;
-                }
-                int ref = nextStencilRef++;
 
-                if (useTracker) {
-                    stateTracker.enterModern(
-                            stencilProgram,
-                            stencilVaoId,
-                            BlendMode.DISABLED,
-                            StencilMode.ENABLED,
-                            AlphaTestMode.INHERIT,
-                            null,
-                            0);
-                } else {
-                    GL11.glEnable(GL11.GL_STENCIL_TEST);
-                }
-                try {
-                    if (!useTracker) {
-                        GL11.glDisable(GL11.GL_BLEND);
-                        if (activeProgram != stencilProgram) {
-                            GL20.glUseProgram(stencilProgram);
-                            activeProgram = stencilProgram;
+                int stencilIdx = data.segStencilIndex(s);
+                boolean writeNormSurf = data.segWriteNormSurf(s);
+                int blendSrc = data.segBlendSrc(s);
+                int blendDst = data.segBlendDst(s);
+
+                if (stencilIdx >= 0) {
+                    float[] tris = data.stencilTrisXy(stencilIdx);
+                    if (tris == null || tris.length < 6) {
+                        continue;
+                    }
+                    if (useTracker) {
+                        saveStencilParamsIfNeeded();
+                    }
+                    if (!stencilClearedOnce || nextStencilRef > 255) {
+                        GL11.glStencilMask(0xFF);
+                        GL11.glClearStencil(0);
+                        GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
+                        stencilClearedOnce = true;
+                        nextStencilRef = 1;
+                    }
+                    int ref = nextStencilRef++;
+
+                    if (useTracker) {
+                        stateTracker.enterModern(
+                                stencilProgram,
+                                stencilVaoId,
+                                BlendMode.DISABLED,
+                                StencilMode.ENABLED,
+                                AlphaTestMode.INHERIT,
+                                null,
+                                0);
+                    } else {
+                        GL11.glEnable(GL11.GL_STENCIL_TEST);
+                    }
+                    try {
+                        if (!useTracker) {
+                            GL11.glDisable(GL11.GL_BLEND);
+                            if (activeProgram != stencilProgram) {
+                                GL20.glUseProgram(stencilProgram);
+                                activeProgram = stencilProgram;
+                            }
+                        }
+                        if (!stencilOrthoUploaded) {
+                            GL20.glUniform4f(uStencilOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                            stencilOrthoUploaded = true;
+                        }
+                        GL30.glColorMaski(0, false, false, false, false);
+                        GL30.glColorMaski(1, false, false, false, false);
+                        GL30.glColorMaski(2, false, false, false, false);
+                        GL11.glStencilMask(0xFF);
+                        GL11.glStencilFunc(GL11.GL_ALWAYS, ref, 0xFF);
+                        GL11.glStencilOp(GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE);
+
+                        float rad = data.stencilShipFacingRad(stencilIdx);
+                        GL20.glUniform4f(uStencilShipXform,
+                                data.stencilShipX(stencilIdx),
+                                data.stencilShipY(stencilIdx),
+                                (float) Math.cos(rad),
+                                (float) Math.sin(rad));
+                        drawStencilTriangles(tris, useTracker);
+
+                        GL11.glStencilMask(0);
+                        GL11.glStencilFunc(GL11.GL_EQUAL, ref, 0xFF);
+                        GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+                        GL30.glColorMaski(0, true, true, true, true);
+                        GL30.glColorMaski(1, writeNormSurf, writeNormSurf, writeNormSurf, writeNormSurf);
+                        GL30.glColorMaski(2, writeNormSurf, writeNormSurf, writeNormSurf, writeNormSurf);
+                        currentWriteNormSurf = writeNormSurf;
+                        if (!useTracker) {
+                            GL11.glEnable(GL11.GL_BLEND);
+                            GL30.glBindVertexArray(vaoId);
+                            if (blendSrc != currentBlendSrc || blendDst != currentBlendDst) {
+                                GL11.glBlendFunc(blendSrc, blendDst);
+                                currentBlendSrc = blendSrc;
+                                currentBlendDst = blendDst;
+                            }
+                        }
+
+                        if (wholeFrameBindless) {
+                            if (useTracker) {
+                                stateTracker.enterModern(
+                                        bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
+                                        StencilMode.ENABLED, AlphaTestMode.INHERIT, null, 0);
+                            } else if (activeProgram != bindlessProgram) {
+                                GL20.glUseProgram(bindlessProgram);
+                                activeProgram = bindlessProgram;
+                            }
+                            if (!bindlessOrthoUploaded) {
+                                GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                                bindlessOrthoUploaded = true;
+                            }
+                            drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, partBaseOffset + start);
+                        } else if (bindlessActive && tryPrepareBindlessRange(data, start, count)) {
+                            if (useTracker) {
+                                stateTracker.enterModern(
+                                        bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
+                                        StencilMode.ENABLED, AlphaTestMode.INHERIT, null, 0);
+                            } else if (activeProgram != bindlessProgram) {
+                                GL20.glUseProgram(bindlessProgram);
+                                activeProgram = bindlessProgram;
+                            }
+                            if (!bindlessOrthoUploaded) {
+                                GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                                bindlessOrthoUploaded = true;
+                            }
+                            saveGenericSsboIfNeeded(useTracker);
+                            uploadSsboHandles(true);
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, ssboId);
+                            drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, 0);
+                        } else {
+                            if (useTracker) {
+                                slottedOrthoUploaded = drawSlottedSegmentTracked(
+                                        data, start, count, resolveBlendMode(blendSrc, blendDst),
+                                        StencilMode.ENABLED,
+                                        orthoX, orthoY, orthoScaleX, orthoScaleY, slottedOrthoUploaded);
+                            } else {
+                                if (activeProgram != slottedProgram) {
+                                    GL20.glUseProgram(slottedProgram);
+                                    activeProgram = slottedProgram;
+                                }
+                                if (!slottedOrthoUploaded) {
+                                    GL20.glUniform4f(uSlottedOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                                    slottedOrthoUploaded = true;
+                                }
+                                drawSlottedSegmentFallback(data, start, count);
+                            }
+                        }
+                    } finally {
+                        if (!useTracker) {
+                            GL11.glDisable(GL11.GL_STENCIL_TEST);
+                            GL11.glStencilMask(0xFF);
+                            GL11.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF);
+                            GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
                         }
                     }
-                    if (!stencilOrthoUploaded) {
-                        GL20.glUniform4f(uStencilOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                        stencilOrthoUploaded = true;
-                    }
-                    GL30.glColorMaski(0, false, false, false, false);
-                    GL30.glColorMaski(1, false, false, false, false);
-                    GL30.glColorMaski(2, false, false, false, false);
-                    GL11.glStencilMask(0xFF);
-                    GL11.glStencilFunc(GL11.GL_ALWAYS, ref, 0xFF);
-                    GL11.glStencilOp(GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE);
+                    continue;
+                }
 
-                    float rad = data.stencilShipFacingRad(stencilIdx);
-                    GL20.glUniform4f(uStencilShipXform,
-                            data.stencilShipX(stencilIdx),
-                            data.stencilShipY(stencilIdx),
-                            (float) Math.cos(rad),
-                            (float) Math.sin(rad));
-                    drawStencilTriangles(tris, useTracker);
-
-                    GL11.glStencilMask(0);
-                    GL11.glStencilFunc(GL11.GL_EQUAL, ref, 0xFF);
-                    GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
-                    GL30.glColorMaski(0, true, true, true, true);
+                if (writeNormSurf != currentWriteNormSurf) {
                     GL30.glColorMaski(1, writeNormSurf, writeNormSurf, writeNormSurf, writeNormSurf);
                     GL30.glColorMaski(2, writeNormSurf, writeNormSurf, writeNormSurf, writeNormSurf);
                     currentWriteNormSurf = writeNormSurf;
-                    if (!useTracker) {
-                        GL11.glEnable(GL11.GL_BLEND);
-                        GL30.glBindVertexArray(vaoId);
-                        if (blendSrc != currentBlendSrc || blendDst != currentBlendDst) {
-                            GL11.glBlendFunc(blendSrc, blendDst);
-                            currentBlendSrc = blendSrc;
-                            currentBlendDst = blendDst;
-                        }
+                }
+
+                if (!useTracker && (blendSrc != currentBlendSrc || blendDst != currentBlendDst)) {
+                    GL11.glBlendFunc(blendSrc, blendDst);
+                    currentBlendSrc = blendSrc;
+                    currentBlendDst = blendDst;
+                }
+
+                if (wholeFrameBindless) {
+                    if (useTracker) {
+                        stateTracker.enterModern(
+                                bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
+                                StencilMode.DISABLED, AlphaTestMode.INHERIT, null, 0);
+                    } else if (activeProgram != bindlessProgram) {
+                        GL20.glUseProgram(bindlessProgram);
+                        activeProgram = bindlessProgram;
                     }
-
-                    if (wholeFrameBindless) {
-                        if (useTracker) {
-                            stateTracker.enterModern(
-                                    bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
-                                    StencilMode.ENABLED, AlphaTestMode.INHERIT, null, 0);
-                        } else if (activeProgram != bindlessProgram) {
-                            GL20.glUseProgram(bindlessProgram);
-                            activeProgram = bindlessProgram;
-                        }
-                        if (!bindlessOrthoUploaded) {
-                            GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                            bindlessOrthoUploaded = true;
-                        }
-                        drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, start);
-                    } else if (bindlessActive && tryPrepareBindlessRange(data, start, count)) {
-                        if (useTracker) {
-                            stateTracker.enterModern(
-                                    bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
-                                    StencilMode.ENABLED, AlphaTestMode.INHERIT, null, 0);
-                        } else if (activeProgram != bindlessProgram) {
-                            GL20.glUseProgram(bindlessProgram);
-                            activeProgram = bindlessProgram;
-                        }
-                        if (!bindlessOrthoUploaded) {
-                            GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                            bindlessOrthoUploaded = true;
-                        }
-                        saveGenericSsboIfNeeded(useTracker);
-                        uploadSsboHandles(true);
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, ssboId);
-                        drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, 0);
-                    } else {
-                        if (useTracker) {
-                            slottedOrthoUploaded = drawSlottedSegmentTracked(
-                                    data, start, count, resolveBlendMode(blendSrc, blendDst),
-                                    StencilMode.ENABLED,
-                                    orthoX, orthoY, orthoScaleX, orthoScaleY, slottedOrthoUploaded);
-                        } else {
-                            if (activeProgram != slottedProgram) {
-                                GL20.glUseProgram(slottedProgram);
-                                activeProgram = slottedProgram;
-                            }
-                            if (!slottedOrthoUploaded) {
-                                GL20.glUniform4f(uSlottedOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                                slottedOrthoUploaded = true;
-                            }
-                            drawSlottedSegmentFallback(data, start, count);
-                        }
+                    if (!bindlessOrthoUploaded) {
+                        GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                        bindlessOrthoUploaded = true;
                     }
-                } finally {
-                    if (!useTracker) {
-                        GL11.glDisable(GL11.GL_STENCIL_TEST);
-                        GL11.glStencilMask(0xFF);
-                        GL11.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF);
-                        GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+                    drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, partBaseOffset + start);
+                } else if (bindlessActive && tryPrepareBindlessRange(data, start, count)) {
+                    if (useTracker) {
+                        stateTracker.enterModern(
+                                bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
+                                StencilMode.DISABLED, AlphaTestMode.INHERIT, null, 0);
+                    } else if (activeProgram != bindlessProgram) {
+                        GL20.glUseProgram(bindlessProgram);
+                        activeProgram = bindlessProgram;
                     }
-                }
-                continue;
-            }
-
-            if (writeNormSurf != currentWriteNormSurf) {
-                GL30.glColorMaski(1, writeNormSurf, writeNormSurf, writeNormSurf, writeNormSurf);
-                GL30.glColorMaski(2, writeNormSurf, writeNormSurf, writeNormSurf, writeNormSurf);
-                currentWriteNormSurf = writeNormSurf;
-            }
-
-            if (!useTracker && (blendSrc != currentBlendSrc || blendDst != currentBlendDst)) {
-                GL11.glBlendFunc(blendSrc, blendDst);
-                currentBlendSrc = blendSrc;
-                currentBlendDst = blendDst;
-            }
-
-            if (wholeFrameBindless) {
-                if (useTracker) {
-                    stateTracker.enterModern(
-                            bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
-                            StencilMode.DISABLED, AlphaTestMode.INHERIT, null, 0);
-                } else if (activeProgram != bindlessProgram) {
-                    GL20.glUseProgram(bindlessProgram);
-                    activeProgram = bindlessProgram;
-                }
-                if (!bindlessOrthoUploaded) {
-                    GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                    bindlessOrthoUploaded = true;
-                }
-                drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, start);
-            } else if (bindlessActive && tryPrepareBindlessRange(data, start, count)) {
-                if (useTracker) {
-                    stateTracker.enterModern(
-                            bindlessProgram, vaoId, resolveBlendMode(blendSrc, blendDst),
-                            StencilMode.DISABLED, AlphaTestMode.INHERIT, null, 0);
-                } else if (activeProgram != bindlessProgram) {
-                    GL20.glUseProgram(bindlessProgram);
-                    activeProgram = bindlessProgram;
-                }
-                if (!bindlessOrthoUploaded) {
-                    GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                    bindlessOrthoUploaded = true;
-                }
-                saveGenericSsboIfNeeded(useTracker);
-                uploadSsboHandles(true);
-                GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, ssboId);
-                drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, 0);
-            } else {
-                if (useTracker) {
-                    slottedOrthoUploaded = drawSlottedSegmentTracked(
-                            data, start, count, resolveBlendMode(blendSrc, blendDst),
-                            StencilMode.DISABLED,
-                            orthoX, orthoY, orthoScaleX, orthoScaleY, slottedOrthoUploaded);
+                    if (!bindlessOrthoUploaded) {
+                        GL20.glUniform4f(uBindlessOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                        bindlessOrthoUploaded = true;
+                    }
+                    saveGenericSsboIfNeeded(useTracker);
+                    uploadSsboHandles(true);
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, ssboId);
+                    drawChunkedRange(data, start, count, bindlessLoScratch, bindlessHiScratch, 0);
                 } else {
-                    if (activeProgram != slottedProgram) {
-                        GL20.glUseProgram(slottedProgram);
-                        activeProgram = slottedProgram;
+                    if (useTracker) {
+                        slottedOrthoUploaded = drawSlottedSegmentTracked(
+                                data, start, count, resolveBlendMode(blendSrc, blendDst),
+                                StencilMode.DISABLED,
+                                orthoX, orthoY, orthoScaleX, orthoScaleY, slottedOrthoUploaded);
+                    } else {
+                        if (activeProgram != slottedProgram) {
+                            GL20.glUseProgram(slottedProgram);
+                            activeProgram = slottedProgram;
+                        }
+                        if (!slottedOrthoUploaded) {
+                            GL20.glUniform4f(uSlottedOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
+                            slottedOrthoUploaded = true;
+                        }
+                        drawSlottedSegmentFallback(data, start, count);
                     }
-                    if (!slottedOrthoUploaded) {
-                        GL20.glUniform4f(uSlottedOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                        slottedOrthoUploaded = true;
-                    }
-                    drawSlottedSegmentFallback(data, start, count);
                 }
             }
         }
@@ -940,9 +964,43 @@ public final class DirectMrtRenderer {
         GL11.glDrawArrays(GL11.GL_TRIANGLES, firstVertex, vertexCount);
     }
 
+    private boolean tryPrepareBindlessBatch(MrtFrameBatch batch, int totalInstances) {
+        if (totalInstances <= 0) {
+            return false;
+        }
+        int partCount = batch.partCount();
+        ensureBindlessScratchCapacity(totalInstances);
+        if (partCount > partBindlessOffsetScratch.length) {
+            int next = partBindlessOffsetScratch.length;
+            while (next < partCount) {
+                next <<= 1;
+            }
+            partBindlessOffsetScratch = new int[next];
+        }
+        frameHandles.reset();
+        int cursor = 0;
+        for (int p = 0; p < partCount; p++) {
+            partBindlessOffsetScratch[p] = cursor;
+            MrtFrameData data = batch.part(p);
+            if (data == null || data.isEmpty()) {
+                continue;
+            }
+            int count = data.instanceCount();
+            if (!appendBindlessRange(data, 0, count, cursor)) {
+                return false;
+            }
+            cursor += count;
+        }
+        return frameHandles.count() > 0;
+    }
+
     private boolean tryPrepareBindlessRange(MrtFrameData data, int rangeStart, int rangeCount) {
         ensureBindlessScratchCapacity(rangeCount);
         frameHandles.reset();
+        return appendBindlessRange(data, rangeStart, rangeCount, 0) && frameHandles.count() > 0;
+    }
+
+    private boolean appendBindlessRange(MrtFrameData data, int rangeStart, int rangeCount, int dstBaseOffset) {
         for (int local = 0; local < rangeCount; local++) {
             int i = rangeStart + local;
             int idx0 = resolveBindlessIndex(data.baseTex(i));
@@ -973,10 +1031,10 @@ public final class DirectMrtRenderer {
                     return false;
                 }
             }
-            bindlessLoScratch[local] = SlotBatchPlanner.packIndexPair(idx0, idx1);
-            bindlessHiScratch[local] = SlotBatchPlanner.packIndexPair(idx2, idx3);
+            bindlessLoScratch[dstBaseOffset + local] = SlotBatchPlanner.packIndexPair(idx0, idx1);
+            bindlessHiScratch[dstBaseOffset + local] = SlotBatchPlanner.packIndexPair(idx2, idx3);
         }
-        return frameHandles.count() > 0;
+        return true;
     }
 
     private int resolveBindlessIndex(int textureId) {

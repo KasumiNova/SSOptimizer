@@ -20,6 +20,7 @@ import java.util.List;
 
 public final class ShipGlibCache<T> {
     private static final int MAX_ENTRIES = 2048;
+    private static final int LINEAR_LOOKAHEAD = 6;
     public static final int MAX_CACHED_ANIM_FRAMES = 64;
     private static final WeaponAPI[] EMPTY_WEAPONS = new WeaponAPI[0];
     private static final float[] EMPTY_TRIS = new float[0];
@@ -76,6 +77,18 @@ public final class ShipGlibCache<T> {
             this.texHeight = current.getTexHeight();
         }
 
+        public boolean matchesGeometry(SpriteAPI current) {
+            return baseTexId > 0
+                    && current.getWidth() == width
+                    && current.getHeight() == height
+                    && current.getTexX() == texX
+                    && current.getTexY() == texY;
+        }
+
+        public boolean matchesInstanceAndGeometry(SpriteAPI current) {
+            return current == sprite && matchesGeometry(current);
+        }
+
         public void clear() {
             this.sprite = null;
             this.baseTexId = 0;
@@ -92,6 +105,7 @@ public final class ShipGlibCache<T> {
         public int surfTexId;
         public float normMagnitude = 1.0f;
         public boolean allLoaded;
+        public final SpriteMeta defaultSpriteMeta = new SpriteMeta();
     }
 
     public static final class WeaponCacheEntry<T> {
@@ -100,6 +114,7 @@ public final class ShipGlibCache<T> {
         public boolean isHardpoint;
         public boolean isDecoBeam;
         public boolean canHaveMissiles;
+        public boolean usesAmmo;
 
         public boolean spritesInitialized;
         public boolean hasBarrel;
@@ -156,6 +171,11 @@ public final class ShipGlibCache<T> {
         public String cachedMissileSpecId;
         public ChannelTexEntry<T> cachedMissileTex;
         public final SpriteMeta cachedMissileMeta = new SpriteMeta();
+        public int missilePreparedMask = -1;
+        public boolean missileUniformReady;
+        public boolean missileCheckedEmpty;
+        public boolean missileStaticEmpty;
+        public boolean missileNeedsMainPrepare;
         public List<MissileRenderDataAPI> frameMissileData;
         public ChannelTexEntry<T>[] frameMissileMultiTex;
         public SpriteMeta[] frameMissileMultiMeta;
@@ -215,10 +235,15 @@ public final class ShipGlibCache<T> {
 
         public boolean hullMetaInitialized;
         public String hullId = "";
+        public long hullSortPrefix;
         public String hullStyleId;
         public boolean underParent;
 
         public final SpriteMeta shipSpriteMeta = new SpriteMeta();
+        public boolean dynamicShipSprite;
+        public boolean shipSpriteRecheck;
+        public int spriteVerifyCountdown;
+
         public T shipMat;
         public T shipNorm;
         public T shipSurf;
@@ -243,6 +268,8 @@ public final class ShipGlibCache<T> {
         public WeaponAPI lastLastWeapon;
         public WeaponAPI[] visibleWeapons = EMPTY_WEAPONS;
         public WeaponCacheEntry<T>[] weaponEntries;
+        public WeaponCacheEntry<T>[] animatedWeapons;
+        public int allWeaponsReadyMask = -1;
 
         public EmptySlotCache.CoverSlots coverSlots;
         public int coverSlotsWeaponCount = -1;
@@ -259,9 +286,9 @@ public final class ShipGlibCache<T> {
         public boolean frameSkipNormSurf;
         public boolean frameRenderSprite;
         public boolean frameRenderWeapons;
+        public int frameWpnMask;
         public BoundsAPI frameBounds;
         public SpriteAPI frameShipSprite;
-        public float[] frameStencilTris;
 
         ShipCacheEntry(int entryId) {
             this.entryId = entryId;
@@ -274,9 +301,37 @@ public final class ShipGlibCache<T> {
             ShipHullSpecAPI hullSpec = ship.getHullSpec();
             String id = hullSpec != null ? hullSpec.getHullId() : null;
             this.hullId = id != null ? id : "";
+            this.hullSortPrefix = ShipSortBuffer.computeHullPrefix(this.hullId);
             this.underParent = hullSpec != null && hullSpec.getHints().contains(ShipTypeHints.UNDER_PARENT);
             this.hullStyleId = ship.getHullStyleId();
             this.hullMetaInitialized = true;
+        }
+
+        @SuppressWarnings("unchecked")
+        public void rebuildAnimatedWeaponsList() {
+            WeaponCacheEntry<T>[] all = weaponEntries;
+            if (all == null || all.length == 0) {
+                animatedWeapons = null;
+                return;
+            }
+            int animCount = 0;
+            for (int i = 0; i < all.length; i++) {
+                if (all[i].hasAnimation) {
+                    animCount++;
+                }
+            }
+            if (animCount == 0) {
+                animatedWeapons = null;
+                return;
+            }
+            WeaponCacheEntry<T>[] compacted = (WeaponCacheEntry<T>[]) new WeaponCacheEntry<?>[animCount];
+            int dst = 0;
+            for (int i = 0; i < all.length; i++) {
+                if (all[i].hasAnimation) {
+                    compacted[dst++] = all[i];
+                }
+            }
+            animatedWeapons = compacted;
         }
 
         public SpriteMeta getOrCreateCoverMeta(int coverIdx) {
@@ -289,31 +344,125 @@ public final class ShipGlibCache<T> {
         }
     }
 
-    private final IdentityHashMap<ShipAPI, ShipCacheEntry<T>> shipMap = new IdentityHashMap<>(256);
+    private final IdentityHashMap<Object, ShipCacheEntry<T>> shipMap = new IdentityHashMap<>(256);
+    private Object[] prevShips = new Object[128];
+    @SuppressWarnings("unchecked")
+    private ShipCacheEntry<T>[] prevEntries = (ShipCacheEntry<T>[]) new ShipCacheEntry<?>[128];
+    private int prevCount;
+    private int prevCursor;
+
+    private Object[] currShips = new Object[128];
+    @SuppressWarnings("unchecked")
+    private ShipCacheEntry<T>[] currEntries = (ShipCacheEntry<T>[]) new ShipCacheEntry<?>[128];
+    private int currCount;
+
     private int cachedEpoch = -1;
     private int nextEntryId;
 
     public void syncEpoch(int textureEpoch) {
         if (cachedEpoch != textureEpoch) {
-            shipMap.clear();
+            clear();
             cachedEpoch = textureEpoch;
         }
     }
 
     public void clear() {
         shipMap.clear();
+        if (prevCount > 0) {
+            Arrays.fill(prevShips, 0, prevCount, null);
+            Arrays.fill(prevEntries, 0, prevCount, null);
+            prevCount = 0;
+        }
+        if (currCount > 0) {
+            Arrays.fill(currShips, 0, currCount, null);
+            Arrays.fill(currEntries, 0, currCount, null);
+            currCount = 0;
+        }
+        prevCursor = 0;
+    }
+
+    public void beginFrame() {
+        prevCursor = 0;
+        if (currCount > 0) {
+            Arrays.fill(currShips, 0, currCount, null);
+            Arrays.fill(currEntries, 0, currCount, null);
+            currCount = 0;
+        }
+    }
+
+    public void endFrame() {
+        if (shipMap.size() > MAX_ENTRIES) {
+            // 仅保留本帧活跃可见舰船，避免整表清空引起缓存重建卡顿。
+            shipMap.clear();
+            for (int i = 0; i < currCount; i++) {
+                shipMap.put(currShips[i], currEntries[i]);
+            }
+        }
+        if (prevCount > 0) {
+            Arrays.fill(prevShips, 0, prevCount, null);
+            Arrays.fill(prevEntries, 0, prevCount, null);
+        }
+        Object[] tmpShips = prevShips;
+        prevShips = currShips;
+        currShips = tmpShips;
+
+        ShipCacheEntry<T>[] tmpEntries = prevEntries;
+        prevEntries = currEntries;
+        currEntries = tmpEntries;
+
+        prevCount = currCount;
+        currCount = 0;
+        prevCursor = 0;
     }
 
     public ShipCacheEntry<T> getOrCreate(ShipAPI ship) {
-        if (shipMap.size() > MAX_ENTRIES) {
-            shipMap.clear();
+        return getOrCreateByKey(ship);
+    }
+
+    ShipCacheEntry<T> getOrCreateByKey(Object ship) {
+        ShipCacheEntry<T> entry = null;
+        int cursor = prevCursor;
+        int pCount = prevCount;
+        if (cursor < pCount) {
+            if (prevShips[cursor] == ship) {
+                entry = prevEntries[cursor];
+                prevCursor = cursor + 1;
+            } else {
+                int scanLimit = Math.min(cursor + LINEAR_LOOKAHEAD, pCount);
+                for (int k = cursor + 1; k < scanLimit; k++) {
+                    if (prevShips[k] == ship) {
+                        entry = prevEntries[k];
+                        prevCursor = k + 1;
+                        break;
+                    }
+                }
+            }
         }
-        ShipCacheEntry<T> entry = shipMap.get(ship);
         if (entry == null) {
-            entry = new ShipCacheEntry<>(nextEntryId++);
-            shipMap.put(ship, entry);
+            entry = shipMap.get(ship);
+            if (entry == null) {
+                entry = new ShipCacheEntry<>(nextEntryId++);
+                shipMap.put(ship, entry);
+            }
         }
+        recordCurrentFrameShip(ship, entry);
         return entry;
+    }
+
+    private void recordCurrentFrameShip(Object ship, ShipCacheEntry<T> entry) {
+        int idx = currCount;
+        if (idx == currShips.length) {
+            int nextLen = currShips.length << 1;
+            currShips = Arrays.copyOf(currShips, nextLen);
+            currEntries = Arrays.copyOf(currEntries, nextLen);
+        }
+        currShips[idx] = ship;
+        currEntries[idx] = entry;
+        currCount = idx + 1;
+    }
+
+    public int mapSize() {
+        return shipMap.size();
     }
 
     public static float[] resolveStencilTriangles(ShipCacheEntry<?> entry,
@@ -405,6 +554,7 @@ public final class ShipGlibCache<T> {
                 we.isDecoBeam = weapon.isDecorative() && weapon.isBeam();
                 WeaponSpecAPI spec = weapon.getSpec();
                 we.canHaveMissiles = spec != null && spec.getProjectileSpec() instanceof MissileSpecAPI;
+                we.usesAmmo = we.canHaveMissiles && weapon.usesAmmo();
             }
             entries[dst] = we;
             dst++;
@@ -415,6 +565,8 @@ public final class ShipGlibCache<T> {
         entry.lastLastWeapon = last;
         entry.visibleWeapons = visible;
         entry.weaponEntries = entries;
+        entry.allWeaponsReadyMask = -1;
+        entry.animatedWeapons = null;
         return true;
     }
 }

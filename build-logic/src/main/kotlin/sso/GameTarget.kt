@@ -23,6 +23,13 @@ internal object OfficialModDists {
     const val GRAPHICS_LIB_JAR_ENTRY = "GraphicsLib/jars/Graphics.jar"
     const val GRAPHICS_LIB_JAR_SHA256 = "b67494c21ec81a26fcaad2543b7b576d8d5867f1ac78baa5fc73174679c78bc1"
     const val GRAPHICS_LIB_FOSSIC_JAR_SHA256 = "c63c8d9373767735d287b9f9ec7b36dd1feea538d0ef2a3e83b789c2ae1a7a9f"
+
+    const val MAGIC_LIB_MOD_ID = "MagicLib"
+    const val MAGIC_LIB_VERSION = "1.5.6"
+    const val MAGIC_LIB_URL = "https://github.com/MagicLibStarsector/MagicLib/releases/download/1.5.6/MagicLib.zip"
+    const val MAGIC_LIB_JAR_ENTRY = "MagicLib/jars/MagicLib.jar"
+    const val MAGIC_LIB_JAR_SHA256 = "af028fcd67dd537024eab0082d3e78cac8508355dbd5f8731b6c243c60dae0d5"
+    const val MAGIC_LIB_FOSSIC_JAR_SHA256 = "af028fcd67dd537024eab0082d3e78cac8508355dbd5f8731b6c243c60dae0d5"
 }
 
 internal data class GameTarget(

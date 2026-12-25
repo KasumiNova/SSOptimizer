@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "sso-magiclib",
+  "name": "SSOptimizer - MagicLib Accelerator",
+  "version": "${version}",
+  "description": "优化 MagicLib 拖尾特效的推进与批量渲染性能。",
+  "authors": [
+    "SSOptimizer Team"
+  ],
+  "apiVersion": 1,
+  "ssoVersion": ">=0.4.0",
+  "gameVersions": [
+    "0.98a",
+    "0.98.5a"
+  ],
+  "targetNamespace": "any",
+  "requiresGameMods": [
+    {
+      "id": "MagicLib",
+      "version": ">=1.4.0 <2.0.0"
+    }
+  ],
+  "entrypoint": "github.kasuminova.ssomagiclib.init.MagicLibModInitializer",
+  "modMixins": [
+    "mixins.sso-magiclib.mod.json"
+  ],
+  "transformerExclusions": [
+    "github.kasuminova.ssomagiclib.init.",
+    "github.kasuminova.ssomagiclib.render.direct."
+  ]
+}

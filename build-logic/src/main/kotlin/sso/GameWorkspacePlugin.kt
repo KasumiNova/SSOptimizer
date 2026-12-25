@@ -93,6 +93,7 @@ class GameWorkspacePlugin : Plugin<Project> {
             localProperties = listOf("ssoptimizer.downloadMirror")
         ) ?: "auto"
         val (fetchGraphicsLibTask, graphicsLibJar) = configureGraphicsLibDependency(project, cacheRoot, downloadMirror)
+        val (fetchMagicLibTask, magicLibJar) = configureMagicLibDependency(project, cacheRoot, downloadMirror)
 
         val primaryAbi = mappingExt.gameAbi.get()
         val selectedTargets = GameTargets.resolveSelected(project, primaryAbi)
@@ -117,6 +118,7 @@ class GameWorkspacePlugin : Plugin<Project> {
 
         ext.fetchTask = primary.fetchTask
         ext.fetchGraphicsLibTask = fetchGraphicsLibTask
+        ext.fetchMagicLibTask = fetchMagicLibTask
         ext.prepareTask = primary.prepareTask
         ext.prepareLwjglyTask = prepareLwjglyTask
         ext.gameDir = primary.installDir
@@ -130,6 +132,7 @@ class GameWorkspacePlugin : Plugin<Project> {
         ext.lwjglLibraryFiles = lwjglyCompileJar
         ext.lwjglRuntimeFiles = lwjglRuntimeFiles
         ext.graphicsLibJar = graphicsLibJar
+        ext.magicLibJar = magicLibJar
 
         // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
         project.extensions.extraProperties["ssoGameWorkspace.prepareTask"] = primary.prepareTask
@@ -216,6 +219,43 @@ class GameWorkspacePlugin : Plugin<Project> {
             jarEntryPath.set(OfficialModDists.GRAPHICS_LIB_JAR_ENTRY)
             jarSha256.set(OfficialModDists.GRAPHICS_LIB_JAR_SHA256)
             fossicJarSha256.set(OfficialModDists.GRAPHICS_LIB_FOSSIC_JAR_SHA256)
+            this.downloadMirror.set(downloadMirror)
+            offlineMode.set(offline)
+            outputJar.set(cachedJar)
+        }
+        return fetchTask to project.files(fetchTask.flatMap { it.outputJar })
+    }
+
+    private fun configureMagicLibDependency(
+        project: Project,
+        cacheRoot: File,
+        downloadMirror: String
+    ): Pair<TaskProvider<FetchMagicLibJarTask>?, FileCollection> {
+        val explicit = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.magicLibJar"),
+            envVariables = listOf("SSOPTIMIZER_MAGICLIB_JAR"),
+            localProperties = listOf("ssoptimizer.magicLibJar")
+        )
+        if (explicit != null) {
+            val jarFile = LocalProperties.resolvePath(project.rootDir, explicit)
+            if (!jarFile.isFile) {
+                throw GradleException("指定的 MagicLib JAR 不存在：${jarFile.absolutePath}")
+            }
+            return null to project.files(jarFile)
+        }
+
+        val offline = project.gradle.startParameter.isOffline
+        val cachedJar = cacheRoot.resolve("mods/magiclib-${OfficialModDists.MAGIC_LIB_VERSION}/MagicLib.jar")
+        val fetchTask = project.tasks.register("fetchMagicLibJar", FetchMagicLibJarTask::class.java) {
+            group = "game workspace"
+            description = "提取并缓存 MagicLib ${OfficialModDists.MAGIC_LIB_VERSION} 的 MagicLib.jar（支持官方与 FOSSIC 镜像）"
+            modId.set(OfficialModDists.MAGIC_LIB_MOD_ID)
+            modVersion.set(OfficialModDists.MAGIC_LIB_VERSION)
+            archiveUrl.set(OfficialModDists.MAGIC_LIB_URL)
+            jarEntryPath.set(OfficialModDists.MAGIC_LIB_JAR_ENTRY)
+            jarSha256.set(OfficialModDists.MAGIC_LIB_JAR_SHA256)
+            fossicJarSha256.set(OfficialModDists.MAGIC_LIB_FOSSIC_JAR_SHA256)
             this.downloadMirror.set(downloadMirror)
             offlineMode.set(offline)
             outputJar.set(cachedJar)

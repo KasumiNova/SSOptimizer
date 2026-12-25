@@ -104,6 +104,10 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     var fetchGraphicsLibTask: TaskProvider<FetchGraphicsLibJarTask>? = null
         internal set
 
+    /** 自动提取 MagicLib 编译依赖 JAR 的任务（显式指定 magicLibJar 时为 null）。 */
+    var fetchMagicLibTask: TaskProvider<FetchMagicLibJarTask>? = null
+        internal set
+
     /** 增量生成 4 个 named 核心 JAR 的任务。 */
     lateinit var prepareTask: TaskProvider<PrepareNamedGameJarsTask>
         internal set
@@ -154,6 +158,10 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
 
     /** GraphicsLib 编译期 JAR（默认自动提取缓存，可用 -Pssoptimizer.graphicsLibJar 覆盖）。 */
     lateinit var graphicsLibJar: FileCollection
+        internal set
+
+    /** MagicLib 编译期 JAR（默认自动提取缓存，可用 -Pssoptimizer.magicLibJar 覆盖）。 */
+    lateinit var magicLibJar: FileCollection
         internal set
 
     /**

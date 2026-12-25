@@ -6,51 +6,155 @@ import java.util.Arrays;
 
 public final class MrtSliceWorkspace {
     public static final int PARALLEL_SHIP_THRESHOLD = 12;
-    public static final int MIN_SHIPS_PER_SLICE = 4;
+    public static final int PARALLEL_WEIGHT_THRESHOLD = 48;
+    public static final int MIN_WEIGHT_PER_SLICE = 24;
+    public static final int MAX_SLICES = 16;
 
-    private MrtFrameData[] frames = new MrtFrameData[0];
+    private int[] shipWeights = new int[128];
+    private int[] sliceEnds = new int[MAX_SLICES];
+    private MrtFrameData[] sliceFrames = new MrtFrameData[0];
     private BarrelCaptureSprite[] barrelCaptures = new BarrelCaptureSprite[0];
     private Vector2f[] scratchPositions = new Vector2f[0];
+    private boolean[] sliceFallbackNeeded = new boolean[0];
+    private int plannedSliceCount;
 
-    public static int computeSliceCount(int itemCount, int workerCount) {
+    public int[] ensureShipWeightBuffer(int shipCount) {
+        if (shipCount > shipWeights.length) {
+            int next = shipWeights.length;
+            while (next < shipCount) {
+                next <<= 1;
+            }
+            shipWeights = new int[next];
+        }
+        return shipWeights;
+    }
+
+    public int planWeightedSlices(int itemCount, int workerCount) {
+        if (itemCount <= 0) {
+            plannedSliceCount = 0;
+            return 0;
+        }
         if (itemCount < PARALLEL_SHIP_THRESHOLD || workerCount <= 1) {
+            sliceEnds[0] = itemCount;
+            plannedSliceCount = 1;
             return 1;
         }
-        int targetByItems = Math.max(2, itemCount / MIN_SHIPS_PER_SLICE);
-        return Math.min(workerCount + 1, Math.min(itemCount, targetByItems));
-    }
-
-    public static int sliceStart(int itemCount, int sliceCount, int sliceIndex) {
-        if (itemCount <= 0 || sliceCount <= 0) {
-            return 0;
+        int totalWeight = 0;
+        for (int i = 0; i < itemCount; i++) {
+            int w = shipWeights[i];
+            totalWeight += w > 0 ? w : 1;
         }
-        return (int) (((long) sliceIndex * itemCount) / sliceCount);
-    }
-
-    public static int sliceEnd(int itemCount, int sliceCount, int sliceIndex) {
-        if (itemCount <= 0 || sliceCount <= 0) {
-            return 0;
+        if (totalWeight < PARALLEL_WEIGHT_THRESHOLD) {
+            sliceEnds[0] = itemCount;
+            plannedSliceCount = 1;
+            return 1;
         }
-        return (int) (((long) (sliceIndex + 1) * itemCount) / sliceCount);
+        int maxByWorkers = Math.min(MAX_SLICES, workerCount * 2);
+        int targetByWeight = Math.max(2, totalWeight / MIN_WEIGHT_PER_SLICE);
+        int desiredSlices = Math.min(maxByWorkers, Math.min(itemCount, targetByWeight));
+        if (desiredSlices <= 1) {
+            sliceEnds[0] = itemCount;
+            plannedSliceCount = 1;
+            return 1;
+        }
+
+        int remainingWeight = totalWeight;
+        int idx = 0;
+        int actualSlices = 0;
+        while (idx < itemCount) {
+            int remSlices = desiredSlices - actualSlices;
+            int end;
+            if (remSlices <= 1) {
+                end = itemCount;
+            } else {
+                int target = Math.max(1, remainingWeight / remSlices);
+                int maxEnd = itemCount - (remSlices - 1);
+                int firstW = shipWeights[idx];
+                int acc = firstW > 0 ? firstW : 1;
+                end = idx + 1;
+                while (end < maxEnd && acc < target) {
+                    int nextRaw = shipWeights[end];
+                    int nextW = nextRaw > 0 ? nextRaw : 1;
+                    if ((acc + nextW) - target > target - acc) {
+                        break;
+                    }
+                    acc += nextW;
+                    end++;
+                }
+                remainingWeight -= acc;
+            }
+            sliceEnds[actualSlices++] = end;
+            idx = end;
+        }
+        plannedSliceCount = actualSlices;
+        return actualSlices;
     }
 
-    public void ensureCapacity(int sliceCount) {
-        if (sliceCount <= frames.length) {
+    public int sliceStart(int sliceIndex) {
+        return sliceIndex <= 0 ? 0 : sliceEnds[sliceIndex - 1];
+    }
+
+    public int sliceEnd(int sliceIndex) {
+        return sliceEnds[sliceIndex];
+    }
+
+    public int plannedSliceCount() {
+        return plannedSliceCount;
+    }
+
+    public void ensureSliceCapacity(int sliceCount) {
+        if (sliceCount <= barrelCaptures.length) {
             return;
         }
-        int oldLen = frames.length;
-        frames = Arrays.copyOf(frames, sliceCount);
+        int oldLen = barrelCaptures.length;
+        sliceFrames = Arrays.copyOf(sliceFrames, sliceCount);
         barrelCaptures = Arrays.copyOf(barrelCaptures, sliceCount);
         scratchPositions = Arrays.copyOf(scratchPositions, sliceCount);
+        sliceFallbackNeeded = Arrays.copyOf(sliceFallbackNeeded, sliceCount);
         for (int i = oldLen; i < sliceCount; i++) {
-            frames[i] = new MrtFrameData();
             barrelCaptures[i] = new BarrelCaptureSprite();
             scratchPositions[i] = new Vector2f();
         }
     }
 
-    public MrtFrameData frame(int sliceIndex) {
-        return frames[sliceIndex];
+    public void acquireSliceFrames(MrtFrameData.Pool pool, int sliceCount) {
+        ensureSliceCapacity(sliceCount);
+        for (int i = 0; i < sliceCount; i++) {
+            sliceFrames[i] = pool.acquire();
+            sliceFallbackNeeded[i] = false;
+        }
+    }
+
+    public MrtFrameData sliceFrame(int sliceIndex) {
+        return sliceFrames[sliceIndex];
+    }
+
+    public void detachSliceFramesInto(MrtFrameBatch batch, MrtFrameData.Pool pool, int sliceCount) {
+        for (int i = 0; i < sliceCount; i++) {
+            MrtFrameData slice = sliceFrames[i];
+            sliceFrames[i] = null;
+            sliceFallbackNeeded[i] = false;
+            if (slice == null) {
+                continue;
+            }
+            if (!slice.isEmpty()) {
+                batch.addPart(slice);
+            } else {
+                pool.recycle(slice);
+            }
+        }
+    }
+
+    public void recycleUnattachedSliceFrames(MrtFrameData.Pool pool, int sliceCount) {
+        int limit = Math.min(sliceCount, sliceFrames.length);
+        for (int i = 0; i < limit; i++) {
+            MrtFrameData slice = sliceFrames[i];
+            if (slice != null) {
+                sliceFrames[i] = null;
+                pool.recycle(slice);
+            }
+            sliceFallbackNeeded[i] = false;
+        }
     }
 
     public BarrelCaptureSprite barrelCapture(int sliceIndex) {
@@ -61,28 +165,20 @@ public final class MrtSliceWorkspace {
         return scratchPositions[sliceIndex];
     }
 
-    public void mergeIntoAndReset(MrtFrameData target, int sliceCount) {
-        int addInstances = 0;
-        int addSegments = 0;
-        int addStencils = 0;
-        for (int i = 0; i < sliceCount; i++) {
-            MrtFrameData slice = frames[i];
-            addInstances += slice.instanceCount();
-            addSegments += slice.segmentCount();
-            addStencils += slice.stencilCount();
-        }
-        target.reserveAdditional(addInstances, addSegments, addStencils);
-        for (int i = 0; i < sliceCount; i++) {
-            MrtFrameData slice = frames[i];
-            target.appendFrom(slice);
-            slice.reset();
-        }
+    public void markSliceFallbackNeeded(int sliceIndex) {
+        sliceFallbackNeeded[sliceIndex] = true;
+    }
+
+    public boolean isSliceFallbackNeeded(int sliceIndex) {
+        return sliceFallbackNeeded[sliceIndex];
     }
 
     public void resetAll() {
-        for (int i = 0; i < frames.length; i++) {
-            frames[i].reset();
+        for (int i = 0; i < barrelCaptures.length; i++) {
+            sliceFrames[i] = null;
+            sliceFallbackNeeded[i] = false;
             barrelCaptures[i].endCapture();
         }
+        plannedSliceCount = 0;
     }
 }

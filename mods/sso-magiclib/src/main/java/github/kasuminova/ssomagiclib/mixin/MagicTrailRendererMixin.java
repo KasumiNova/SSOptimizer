@@ -1,0 +1,49 @@
+package github.kasuminova.ssomagiclib.mixin;
+
+import com.fs.starfarer.api.combat.CombatEngineLayers;
+import github.kasuminova.ssomagiclib.pipeline.TrailPluginAccess;
+import com.fs.starfarer.api.combat.ViewportAPI;
+import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
+import github.kasuminova.ssomagiclib.render.MagicLibRuntimeBridge;
+import org.magiclib.plugins.MagicTrailPlugin;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(targets = "org.magiclib.plugins.MagicTrailRenderer", remap = false)
+public abstract class MagicTrailRendererMixin {
+    @Shadow private MagicTrailPlugin parentPlugin;
+
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
+    private void ssoOnRender(CombatEngineLayers layer, ViewportAPI viewport, CallbackInfo ci) {
+        if (parentPlugin == null || viewport == null) {
+            return;
+        }
+        TrailPluginAccess pluginAccess = (TrailPluginAccess) (Object) parentPlugin;
+        if (!pluginAccess.ssoHasLayerEntries(layer)) {
+            ci.cancel();
+            return;
+        }
+        if (!MagicLibRuntimeBridge.ensureRendererReady()) {
+            return;
+        }
+
+        float llx = viewport.getLLX();
+        float lly = viewport.getLLY();
+        float vw = viewport.getVisibleWidth();
+        float vh = viewport.getVisibleHeight();
+        boolean everythingNear = viewport.isEverythingNearViewport();
+
+        TrailFrameData frame = MagicLibRuntimeBridge.acquireFrame(llx, lly, vw, vh, everythingNear);
+        try {
+            pluginAccess.ssoCollectLayer(layer, frame, llx, lly, llx + vw, lly + vh, everythingNear);
+        } catch (RuntimeException | Error failure) {
+            MagicLibRuntimeBridge.releaseFrame(frame);
+            throw failure;
+        }
+        MagicLibRuntimeBridge.planExpandAndSubmit(frame);
+        ci.cancel();
+    }
+}
