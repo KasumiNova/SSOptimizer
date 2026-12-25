@@ -391,7 +391,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            m == "glDeleteVertexArrays" && params == listOf("int") -> """
+            (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("int") -> """
                 |    $sig {
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
@@ -400,7 +400,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            m == "glDeleteVertexArrays" && params == listOf("java.nio.IntBuffer") -> """
+            (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
@@ -487,6 +487,93 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
                 |            BridgeSupport.onExecutedUseProgram(p0);
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glBlendEquationSeparate" || m == "glBlendEquationSeparateEXT") && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1);
+                |            BridgeSupport.onExecutedBlendEquationSeparate(p0, p1);
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glBlendEquationEXT" || m == "glBlendEquation") && params == listOf("int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBlendEquation(p0);
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0);
+                |            BridgeSupport.onExecutedBlendEquation(p0);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glBindMultiTextureEXT" && params == listOf("int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.invalidateStateTex2d();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2);
+                |            if (p1 == org.lwjgl.opengl.GL11.GL_TEXTURE_2D) {
+                |                BridgeSupport.onExecutedBindTextureUnit(p0 - org.lwjgl.opengl.GL13.GL_TEXTURE0, p2);
+                |            }
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glBlendFuncSeparateEXT" && params == listOf("int", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.invalidateStateBlend();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2, p3);
+                |            BridgeSupport.onExecutedBlendFuncSeparate(p0, p1, p2, p3);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m in setOf(
+                "glBlendFunciARB", "glBlendFuncSeparateiARB",
+                "glBlendFuncIndexedAMD", "glBlendFuncSeparateIndexedAMD"
+            ) -> """
+                |    $sig {
+                |        BridgeSupport.invalidateStateBlend();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real($args);
+                |            BridgeSupport.onExecutedBlendFuncUnknown();
+                |        });
+                |    }
+            """.trimMargin()
+
+            m in setOf(
+                "glBlendEquationi", "glBlendEquationSeparatei",
+                "glBlendEquationiARB", "glBlendEquationSeparateiARB",
+                "glBlendEquationIndexedAMD", "glBlendEquationSeparateIndexedAMD"
+            ) -> """
+                |    $sig {
+                |        BridgeSupport.enqueue(() -> {
+                |            $real($args);
+                |            BridgeSupport.onExecutedBlendEquationUnknown();
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glColorMaskIndexedEXT" && params == listOf("int", "boolean", "boolean", "boolean", "boolean") -> """
+                |    $sig {
+                |        BridgeSupport.invalidateStateColorMask();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real($args);
+                |            BridgeSupport.onExecutedColorMaskUnknown();
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glEnableIndexedEXT" || m == "glDisableIndexedEXT") && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.invalidateStateCap(p0);
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1);
+                |            BridgeSupport.onExecutedCapUnknown(p0);
                 |        });
                 |    }
             """.trimMargin()

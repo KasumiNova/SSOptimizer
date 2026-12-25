@@ -16,8 +16,8 @@ import java.util.List;
  * <p>线程模型约束：
  * <ul>
  *     <li>{@link #createCommandList()} 与 {@link #registerPipeline(RenderPipelineDescriptor)} 可在初始化或录制阶段调用；</li>
- *     <li>{@link #capabilities()}、{@link #execute(CommandList)}、{@link #executeAll}、{@link #onContextRecreated()}
- *     与 {@link #close()} 仅限持有 OpenGL 上下文的渲染线程调用。</li>
+ *     <li>{@link #capabilities()}、{@link #unregisterPipeline(RenderPipeline)}、{@link #execute(CommandList)}、
+ *     {@link #executeAll}、{@link #onContextRecreated()} 与 {@link #close()} 仅限持有 OpenGL 上下文的渲染线程调用。</li>
  * </ul>
  */
 @ExperimentalFlareApi
@@ -40,6 +40,12 @@ public interface FlareDevice extends AutoCloseable {
      * 着色器编译与 VAO 创建推迟至渲染线程首次绘制该管线时按上下文纪元懒执行。
      */
     RenderPipeline registerPipeline(RenderPipelineDescriptor descriptor);
+
+    /**
+     * 从设备注销一条已注册管线并释放其在当前上下文中的着色器与 VAO 资源。
+     * 仅限持有 OpenGL 上下文的渲染线程调用。
+     */
+    void unregisterPipeline(RenderPipeline pipeline);
 
     /** 创建可供录制线程独占复用的命令列表。 */
     CommandList createCommandList();

@@ -13,6 +13,7 @@ import org.lwjgl.opengl.GL15;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GlStateTrackerTest {
@@ -266,5 +267,115 @@ final class GlStateTrackerTest {
         assertTrue(backend.colorMaskG);
         assertTrue(backend.colorMaskB);
         assertTrue(backend.colorMaskA);
+    }
+
+    @Test
+    void inheritsBlendEquationRestoresVao0EboAndCommitsModernLegacyUpdates() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        // 建立兼容域基线：自定义混合方程 REVERSE_SUBTRACT、非 0 VAO、VAO 0 上的旧 EBO、TEXTURE0=100、TEXTURE1=101、GL_BLEND 开启。
+        tracker.onLegacyBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 77);
+        backend.currentVao0ElementArrayBuffer = 77;
+        tracker.onLegacyBindVao(9);
+        backend.currentVao = 9;
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE1);
+        tracker.onLegacyBindTexture2d(101);
+        backend.boundTex2d[1] = 101;
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE0);
+        tracker.onLegacyBindTexture2d(100);
+        backend.boundTex2d[0] = 100;
+        tracker.onLegacyEnable(GL11.GL_BLEND);
+        backend.blendEnabled = true;
+        tracker.onLegacyBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        backend.blendSrcRgb = GL11.GL_SRC_ALPHA;
+        backend.blendDstRgb = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        backend.blendSrcAlpha = GL11.GL_SRC_ALPHA;
+        backend.blendDstAlpha = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        tracker.onLegacyBlendEquation(GL14.GL_FUNC_REVERSE_SUBTRACT);
+        backend.blendEqRgb = GL14.GL_FUNC_REVERSE_SUBTRACT;
+        backend.blendEqAlpha = GL14.GL_FUNC_REVERSE_SUBTRACT;
+        backend.clearCallLog();
+
+        // 现代域使用继承混合方程的模式，且仅槽位 0 与原值相同、槽位 1 绑定新纹理 201。
+        tracker.enterModern(
+                20,
+                11,
+                BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE),
+                StencilMode.INHERIT,
+                AlphaTestMode.INHERIT,
+                new int[]{100, 201},
+                2
+        );
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("blendEquationSeparate:")));
+        assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
+        assertEquals(201, backend.boundTex2d[1]);
+
+        // 现代域提交退出后的兼容基线：TEXTURE0 变为 201、GL_BLEND 关闭、blendFunc 保留 (SRC_ALPHA, ONE)。
+        tracker.onLegacyBindTexture2dUnit(0, 201);
+        tracker.onLegacyDisable(GL11.GL_BLEND);
+        tracker.onLegacyBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        backend.clearCallLog();
+
+        tracker.ensureLegacy();
+        assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
+        assertEquals(201, backend.boundTex2d[0]);
+        assertEquals(101, backend.boundTex2d[1]);
+        assertEquals(GL13.GL_TEXTURE0, backend.currentActiveTextureUnit);
+        assertFalse(backend.blendEnabled);
+        assertEquals(GL11.GL_SRC_ALPHA, backend.blendSrcRgb);
+        assertEquals(GL11.GL_ONE, backend.blendDstRgb);
+        assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("blendFuncSeparate:")));
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("blendEquationSeparate:")));
+        assertEquals(9, backend.currentVao);
+
+        // 验证 VAO 0 的 EBO 恢复顺序：切回 VAO 0 恢复 EBO 77 后，再切回外部 VAO 9。
+        backend.clearCallLog();
+        tracker.onModernVaoBound(0);
+        backend.currentVao = 0;
+        tracker.onModernVao0ElementArrayBufferBound(555);
+        backend.currentVao0ElementArrayBuffer = 555;
+        tracker.ensureLegacy();
+        assertEquals(77, backend.currentVao0ElementArrayBuffer);
+        assertEquals(9, backend.currentVao);
+        final int eboRestoreIdx = backend.calls.indexOf("bindBuffer:" + GL15.GL_ELEMENT_ARRAY_BUFFER + ":77");
+        final int vaoRestoreIdx = backend.calls.indexOf("bindVertexArray:9");
+        assertTrue(eboRestoreIdx >= 0 && vaoRestoreIdx > eboRestoreIdx);
+
+        // 细粒度单单元失效与删除纹理/VAO/Buffer 状态机验证。
+        tracker.invalidateLegacyTexture2dUnit(2);
+        assertEquals(2, tracker.availableTextureSlots(8));
+        tracker.onLegacyBindTexture2dUnit(2, 300);
+        assertEquals(8, tracker.availableTextureSlots(8));
+        tracker.onLegacyDeleteTexture2d(300);
+        assertEquals(0, tracker.legacyBoundTexture2d(2));
+        tracker.onLegacyDeleteVao(9);
+        assertEquals(0, tracker.legacyVao());
+        tracker.onLegacyDeleteBuffer(77);
+        assertEquals(0, tracker.legacyVao0ElementArrayBuffer());
+
+        // BlendMode 禁止仅单侧使用 INHERIT_EQUATION。
+        assertThrows(IllegalArgumentException.class, () -> new BlendMode(
+                true, GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                BlendMode.INHERIT_EQUATION, GL14.GL_FUNC_ADD));
+        assertThrows(IllegalArgumentException.class, () -> new BlendMode(
+                true, GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                GL14.GL_FUNC_ADD, BlendMode.INHERIT_EQUATION));
+
+        // invalidateModernBindings 强制还原已被前序现代调用绑定的非零 program/vao/arrayBuffer。
+        tracker.onLegacyUseProgram(0);
+        backend.currentProgram = 0;
+        tracker.onLegacyBindVao(0);
+        backend.currentVao = 0;
+        tracker.onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        backend.currentArrayBuffer = 0;
+        tracker.enterModern(40, 15, null, StencilMode.INHERIT, AlphaTestMode.INHERIT, null, 0);
+        backend.currentArrayBuffer = 888;
+        tracker.invalidateModernBindings();
+        tracker.ensureLegacy();
+        assertEquals(0, backend.currentProgram);
+        assertEquals(0, backend.currentVao);
+        assertEquals(0, backend.currentArrayBuffer);
     }
 }

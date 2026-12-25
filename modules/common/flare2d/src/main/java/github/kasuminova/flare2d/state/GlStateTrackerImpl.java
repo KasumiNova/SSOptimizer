@@ -23,6 +23,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private static final int DIRTY_ALPHA_TEST_ENABLE = 1 << 8;
     private static final int DIRTY_ALPHA_TEST_FUNC = 1 << 9;
     private static final int DIRTY_COLOR_MASK = 1 << 10;
+    private static final int DIRTY_VAO0_ELEMENT_ARRAY_BUFFER = 1 << 11;
 
     private final GlBackend backend;
 
@@ -77,6 +78,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean modernVaoKnown;
     private int modernArrayBuffer;
     private boolean modernArrayBufferKnown;
+    private int modernVao0ElementArrayBuffer;
+    private boolean modernVao0ElementArrayBufferKnown;
     private int modernActiveTextureUnit = GL13.GL_TEXTURE0;
     private boolean modernActiveTextureUnitKnown;
     private final int[] modernBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
@@ -219,9 +222,11 @@ final class GlStateTrackerImpl implements GlStateTracker {
             modernBlendFuncKnown = true;
             dirtyMask |= DIRTY_BLEND_FUNC;
         }
-        if (!modernBlendEquationKnown
+        if (blend.equationRgb() != BlendMode.INHERIT_EQUATION
+                && blend.equationAlpha() != BlendMode.INHERIT_EQUATION
+                && (!modernBlendEquationKnown
                 || modernBlendEqRgb != blend.equationRgb()
-                || modernBlendEqAlpha != blend.equationAlpha()) {
+                || modernBlendEqAlpha != blend.equationAlpha())) {
             backend.blendEquationSeparate(blend.equationRgb(), blend.equationAlpha());
             modernBlendEqRgb = blend.equationRgb();
             modernBlendEqAlpha = blend.equationAlpha();
@@ -364,6 +369,25 @@ final class GlStateTrackerImpl implements GlStateTracker {
             if (legacyActiveTextureUnitUnknown) {
                 legacyActiveTextureUnit = restoreActiveUnit;
                 legacyActiveTextureUnitUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_VAO0_ELEMENT_ARRAY_BUFFER) != 0) {
+            final int restoreElementBuffer = legacyVao0ElementArrayBufferUnknown ? 0 : legacyVao0ElementArrayBuffer;
+            if (!modernVao0ElementArrayBufferKnown || modernVao0ElementArrayBuffer != restoreElementBuffer) {
+                if (!modernVaoKnown || modernVao != 0) {
+                    backend.bindVertexArray(0);
+                    modernVao = 0;
+                    modernVaoKnown = true;
+                    dirtyMask |= DIRTY_VAO;
+                }
+                backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, restoreElementBuffer);
+                modernVao0ElementArrayBuffer = restoreElementBuffer;
+                modernVao0ElementArrayBufferKnown = true;
+            }
+            if (legacyVao0ElementArrayBufferUnknown) {
+                legacyVao0ElementArrayBuffer = restoreElementBuffer;
+                legacyVao0ElementArrayBufferUnknown = false;
             }
         }
 
@@ -558,6 +582,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernVaoKnown = !legacyVaoUnknown;
         modernArrayBuffer = legacyArrayBuffer;
         modernArrayBufferKnown = !legacyArrayBufferUnknown;
+        modernVao0ElementArrayBuffer = legacyVao0ElementArrayBuffer;
+        modernVao0ElementArrayBufferKnown = !legacyVao0ElementArrayBufferUnknown;
         modernActiveTextureUnit = legacyActiveTextureUnit;
         modernActiveTextureUnitKnown = !legacyActiveTextureUnitUnknown;
         System.arraycopy(legacyBoundTex2d, 0, modernBoundTex2d, 0, MAX_TRACKED_TEX_UNITS);
@@ -619,6 +645,23 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void onModernVao0ElementArrayBufferBound(final int buffer) {
+        transitionToModernIfNeeded();
+        modernVao0ElementArrayBuffer = buffer;
+        modernVao0ElementArrayBufferKnown = true;
+        dirtyMask |= DIRTY_VAO0_ELEMENT_ARRAY_BUFFER;
+    }
+
+    @Override
+    public void invalidateModernBindings() {
+        transitionToModernIfNeeded();
+        modernProgramKnown = false;
+        modernVaoKnown = false;
+        modernArrayBufferKnown = false;
+        dirtyMask |= DIRTY_PROGRAM | DIRTY_VAO | DIRTY_ARRAY_BUFFER;
+    }
+
+    @Override
     public void onModernColorMaskChanged(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
         transitionToModernIfNeeded();
         modernColorMaskRed = red;
@@ -647,6 +690,13 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void onLegacyDeleteVao(final int vao) {
+        if (vao != 0 && !legacyVaoUnknown && legacyVao == vao) {
+            legacyVao = 0;
+        }
+    }
+
+    @Override
     public void onLegacyBindBuffer(final int target, final int buffer) {
         if (target == GL15.GL_ARRAY_BUFFER) {
             legacyArrayBuffer = buffer;
@@ -654,6 +704,19 @@ final class GlStateTrackerImpl implements GlStateTracker {
         } else if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && !legacyVaoUnknown && legacyVao == 0) {
             legacyVao0ElementArrayBuffer = buffer;
             legacyVao0ElementArrayBufferUnknown = false;
+        }
+    }
+
+    @Override
+    public void onLegacyDeleteBuffer(final int buffer) {
+        if (buffer == 0) {
+            return;
+        }
+        if (!legacyArrayBufferUnknown && legacyArrayBuffer == buffer) {
+            legacyArrayBuffer = 0;
+        }
+        if (!legacyVao0ElementArrayBufferUnknown && legacyVao0ElementArrayBuffer == buffer) {
+            legacyVao0ElementArrayBuffer = 0;
         }
     }
 
@@ -671,16 +734,38 @@ final class GlStateTrackerImpl implements GlStateTracker {
         }
         final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
         if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
-            legacyBoundTex2d[unit] = textureId;
-            legacyBoundTex2dKnownMask |= (1 << unit);
+            onLegacyBindTexture2dUnit(unit, textureId);
         }
     }
 
     @Override
     public void onLegacyBindTexture2dUnit(final int unit, final int textureId) {
         if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+            final int bit = 1 << unit;
             legacyBoundTex2d[unit] = textureId;
-            legacyBoundTex2dKnownMask |= (1 << unit);
+            legacyBoundTex2dKnownMask |= bit;
+            if (domain == GlExecutionDomain.MODERN
+                    && ((modernBoundTex2dKnownMask & bit) == 0 || modernBoundTex2d[unit] != textureId)) {
+                dirtyTexUnitMask |= bit;
+            }
+        }
+    }
+
+    @Override
+    public void onLegacyDeleteTexture2d(final int textureId) {
+        if (textureId <= 0) {
+            return;
+        }
+        for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+            final int bit = 1 << unit;
+            if ((legacyBoundTex2dKnownMask & bit) != 0 && legacyBoundTex2d[unit] == textureId) {
+                legacyBoundTex2d[unit] = 0;
+            }
+            if (domain == GlExecutionDomain.MODERN
+                    && (modernBoundTex2dKnownMask & bit) != 0
+                    && modernBoundTex2d[unit] == textureId) {
+                modernBoundTex2d[unit] = 0;
+            }
         }
     }
 
@@ -696,6 +781,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyBlendSrcAlpha = srcAlpha;
         legacyBlendDstAlpha = dstAlpha;
         legacyBlendFuncUnknown = false;
+        if (domain == GlExecutionDomain.MODERN
+                && (!modernBlendFuncKnown
+                || modernBlendSrcRgb != srcRgb
+                || modernBlendDstRgb != dstRgb
+                || modernBlendSrcAlpha != srcAlpha
+                || modernBlendDstAlpha != dstAlpha)) {
+            dirtyMask |= DIRTY_BLEND_FUNC;
+        }
     }
 
     @Override
@@ -708,6 +801,12 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyBlendEqRgb = modeRgb;
         legacyBlendEqAlpha = modeAlpha;
         legacyBlendEquationUnknown = false;
+        if (domain == GlExecutionDomain.MODERN
+                && (!modernBlendEquationKnown
+                || modernBlendEqRgb != modeRgb
+                || modernBlendEqAlpha != modeAlpha)) {
+            dirtyMask |= DIRTY_BLEND_EQUATION;
+        }
     }
 
     @Override
@@ -715,12 +814,21 @@ final class GlStateTrackerImpl implements GlStateTracker {
         if (capability == GL11.GL_BLEND) {
             legacyBlendEnabled = true;
             legacyBlendEnableUnknown = false;
+            if (domain == GlExecutionDomain.MODERN && (!modernBlendEnableKnown || !modernBlendEnabled)) {
+                dirtyMask |= DIRTY_BLEND_ENABLE;
+            }
         } else if (capability == GL11.GL_ALPHA_TEST) {
             legacyAlphaTestEnabled = true;
             legacyAlphaTestEnableUnknown = false;
+            if (domain == GlExecutionDomain.MODERN && (!modernAlphaTestEnableKnown || !modernAlphaTestEnabled)) {
+                dirtyMask |= DIRTY_ALPHA_TEST_ENABLE;
+            }
         } else if (capability == GL11.GL_STENCIL_TEST) {
             legacyStencilEnabled = true;
             legacyStencilEnableUnknown = false;
+            if (domain == GlExecutionDomain.MODERN && (!modernStencilEnableKnown || !modernStencilEnabled)) {
+                dirtyMask |= DIRTY_STENCIL_ENABLE;
+            }
         } else if (capability == GL11.GL_FOG) {
             legacyFogEnabled = true;
         }
@@ -731,12 +839,21 @@ final class GlStateTrackerImpl implements GlStateTracker {
         if (capability == GL11.GL_BLEND) {
             legacyBlendEnabled = false;
             legacyBlendEnableUnknown = false;
+            if (domain == GlExecutionDomain.MODERN && (!modernBlendEnableKnown || modernBlendEnabled)) {
+                dirtyMask |= DIRTY_BLEND_ENABLE;
+            }
         } else if (capability == GL11.GL_ALPHA_TEST) {
             legacyAlphaTestEnabled = false;
             legacyAlphaTestEnableUnknown = false;
+            if (domain == GlExecutionDomain.MODERN && (!modernAlphaTestEnableKnown || modernAlphaTestEnabled)) {
+                dirtyMask |= DIRTY_ALPHA_TEST_ENABLE;
+            }
         } else if (capability == GL11.GL_STENCIL_TEST) {
             legacyStencilEnabled = false;
             legacyStencilEnableUnknown = false;
+            if (domain == GlExecutionDomain.MODERN && (!modernStencilEnableKnown || modernStencilEnabled)) {
+                dirtyMask |= DIRTY_STENCIL_ENABLE;
+            }
         } else if (capability == GL11.GL_FOG) {
             legacyFogEnabled = false;
         }
@@ -772,6 +889,59 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void invalidateLegacyTexture2dUnit(final int unit) {
+        if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+            legacyBoundTex2dKnownMask &= ~(1 << unit);
+        }
+    }
+
+    @Override
+    public void invalidateLegacyNonZeroTexture2dUnits() {
+        legacyBoundTex2dKnownMask &= 1;
+    }
+
+    @Override
+    public void invalidateLegacyProgram() {
+        legacyProgramUnknown = true;
+    }
+
+    @Override
+    public void invalidateLegacyActiveTextureUnit() {
+        legacyActiveTextureUnitUnknown = true;
+    }
+
+    @Override
+    public void invalidateLegacyBlendFunc() {
+        legacyBlendFuncUnknown = true;
+    }
+
+    @Override
+    public void invalidateLegacyBlendEquation() {
+        legacyBlendEquationUnknown = true;
+    }
+
+    @Override
+    public void invalidateLegacyColorMask() {
+        legacyColorMaskUnknown = true;
+    }
+
+    @Override
+    public void invalidateLegacyCapability(final int capability) {
+        if (capability == GL11.GL_BLEND) {
+            legacyBlendEnableUnknown = true;
+        } else if (capability == GL11.GL_ALPHA_TEST) {
+            legacyAlphaTestEnableUnknown = true;
+        } else if (capability == GL11.GL_STENCIL_TEST) {
+            legacyStencilEnableUnknown = true;
+        }
+    }
+
+    @Override
+    public void invalidateLegacyAlphaFunc() {
+        legacyAlphaFuncUnknown = true;
+    }
+
+    @Override
     public void invalidateLegacyUnknown() {
         legacyProgramUnknown = true;
         legacyVaoUnknown = true;
@@ -793,6 +963,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             modernProgramKnown = false;
             modernVaoKnown = false;
             modernArrayBufferKnown = false;
+            modernVao0ElementArrayBufferKnown = false;
             modernActiveTextureUnitKnown = false;
             modernBoundTex2dKnownMask = 0;
             modernBlendEnableKnown = false;
@@ -857,6 +1028,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernVaoKnown = false;
         modernArrayBuffer = 0;
         modernArrayBufferKnown = false;
+        modernVao0ElementArrayBuffer = 0;
+        modernVao0ElementArrayBufferKnown = false;
         modernActiveTextureUnit = GL13.GL_TEXTURE0;
         modernActiveTextureUnitKnown = false;
         Arrays.fill(modernBoundTex2d, 0);

@@ -61,6 +61,16 @@ public interface GlStateTracker {
     /** 记录现代域内部上传或配置属性时已修改 {@code GL_ARRAY_BUFFER} 绑定。 */
     void onModernArrayBufferBound(int buffer);
 
+    /** 记录现代域内部在默认 VAO 0 上已修改 {@code GL_ELEMENT_ARRAY_BUFFER} 绑定。 */
+    void onModernVao0ElementArrayBufferBound(int buffer);
+
+    /**
+     * 将现代域的着色器程序、VAO 与 {@code GL_ARRAY_BUFFER} 绑定缓存全部标记为未知并置脏位，
+     * 强制后续 {@link #ensureLegacy()} 无条件向后端下发还原调用。
+     * 用于着色器编译或 VAO 初始化中途抛异常时避免误判当前绑定状态。
+     */
+    void invalidateModernBindings();
+
     /** 记录现代域内部修改了颜色写入掩码。 */
     void onModernColorMaskChanged(boolean red, boolean green, boolean blue, boolean alpha);
 
@@ -71,13 +81,19 @@ public interface GlStateTracker {
 
     void onLegacyBindVao(int vao);
 
+    void onLegacyDeleteVao(int vao);
+
     void onLegacyBindBuffer(int target, int buffer);
+
+    void onLegacyDeleteBuffer(int buffer);
 
     void onLegacyActiveTexture(int textureUnit);
 
     void onLegacyBindTexture2d(int textureId);
 
     void onLegacyBindTexture2dUnit(int unit, int textureId);
+
+    void onLegacyDeleteTexture2d(int textureId);
 
     void onLegacyBlendFunc(int sfactor, int dfactor);
 
@@ -98,6 +114,33 @@ public interface GlStateTracker {
     void onLegacyTexEnv(int target, int pname, int param);
 
     void onLegacyMatrixMode(int mode);
+
+    /** 仅将指定纹理单元的兼容域 2D 绑定标记为未知。 */
+    void invalidateLegacyTexture2dUnit(int unit);
+
+    /** 仅将非零纹理单元（{@code GL_TEXTURE1..GL_TEXTURE15}）的兼容域 2D 绑定标记为未知。 */
+    void invalidateLegacyNonZeroTexture2dUnits();
+
+    /** 将兼容域着色器程序绑定标记为未知。 */
+    void invalidateLegacyProgram();
+
+    /** 将兼容域活跃纹理单元标记为未知。 */
+    void invalidateLegacyActiveTextureUnit();
+
+    /** 将兼容域混合因子标记为未知。 */
+    void invalidateLegacyBlendFunc();
+
+    /** 将兼容域混合方程标记为未知。 */
+    void invalidateLegacyBlendEquation();
+
+    /** 将兼容域颜色写入掩码标记为未知。 */
+    void invalidateLegacyColorMask();
+
+    /** 将兼容域指定开关能力（如 {@code GL_BLEND}、{@code GL_ALPHA_TEST}、{@code GL_STENCIL_TEST}）标记为未知。 */
+    void invalidateLegacyCapability(int capability);
+
+    /** 将兼容域 Alpha Test 比较函数标记为未知。 */
+    void invalidateLegacyAlphaFunc();
 
     /** 将兼容域所有跟踪项标记为未知，强制后续现代域切换显式下发状态。 */
     void invalidateLegacyUnknown();

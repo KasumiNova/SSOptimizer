@@ -1,38 +1,38 @@
 package github.kasuminova.ssoptimizer.bridge.sprite;
 
+import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.pipeline.ShaderSource;
+import github.kasuminova.flare2d.pipeline.VertexLayout;
+import github.kasuminova.flare2d.state.AlphaTestMode;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlStateTracker;
+import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDriverProfile;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
-import github.kasuminova.ssoptimizer.bridge.memory.RingBufferAllocator;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ARBBaseInstance;
-import org.lwjgl.opengl.ARBBufferStorage;
-import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL31;
-import org.lwjgl.opengl.GL32;
-import org.lwjgl.opengl.GL33;
-import org.lwjgl.opengl.GL42;
-import org.lwjgl.opengl.GL44;
-import org.lwjgl.opengl.GLContext;
-import org.lwjgl.opengl.GLSync;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 渲染线程统一现代 Sprite GPU 后端：支持 2D 仿射矩阵折叠、持久化环形缓冲、
- * 16 纹理槽位 Instanced Shader 以及通用 VBO + 静态 Quad EBO 回退路径。
+ * 渲染线程 Sprite GPU 后端：基于 Flare2D 双域状态跟踪器、声明式管线与持久化环形流缓冲，
+ * 支持 2D 仿射矩阵折叠、16 纹理槽位 Instanced Shader 以及通用 VBO + 静态 Quad EBO 回退路径。
  */
 public final class ModernSpriteBackend {
     private static final Logger LOGGER = Logger.getLogger(ModernSpriteBackend.class);
@@ -54,7 +54,6 @@ public final class ModernSpriteBackend {
     private static final int VBO_SEGMENT_BYTES = 26214 * QUAD_STRIDE; // 2,097,120 B
     private static final int INITIAL_STAGING_SPRITES = 4096;
     private static final long STATS_INTERVAL_NANOS = 10_000_000_000L;
-    private static final long FENCE_WAIT_TIMEOUT_NANOS = 1_000_000_000L;
 
     private static final String VERTEX_SHADER_SOURCE = """
             #version 330 compatibility
@@ -80,6 +79,20 @@ public final class ModernSpriteBackend {
             }
             """;
 
+    private static final VertexLayout SPRITE_INSTANCE_LAYOUT = VertexLayout.builder(INSTANCE_STRIDE)
+            .floatAttribute(0, 2, 0, 1)
+            .floatAttribute(1, 2, 8, 1)
+            .floatAttribute(2, 2, 16, 1)
+            .floatAttribute(3, 4, 24, 1)
+            .attribute(4, 4, GL11.GL_UNSIGNED_BYTE, true, 40, 1)
+            .floatAttribute(5, 1, 44, 1)
+            .build();
+
+    private static final BlendMode BLEND_ALPHA_INHERIT_EQ =
+            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    private static final BlendMode BLEND_ADDITIVE_INHERIT_EQ =
+            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+
     private static volatile boolean statsEnabled = SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS);
 
     static {
@@ -89,67 +102,57 @@ public final class ModernSpriteBackend {
     private final boolean instancedConfigured =
             SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED);
 
+    private final FlareDevice device;
+    private final StreamingRingBuffer instanceRingBuffer;
+    private final StreamingRingBuffer vboRingBuffer;
+
     private final AtomicInteger contextEpoch = new AtomicInteger(1);
     private int initializedContextEpoch;
 
     private final SpriteMatrixStack matrixStack = new SpriteMatrixStack();
     private final SpriteBatchPlanner.PlanResult planResult = new SpriteBatchPlanner.PlanResult();
     private final float[] basisScratch = new float[6];
+    private final int[] texSlotScratch = new int[SpriteBatchPlanner.MAX_TEXTURE_SLOTS];
     private final FloatBuffer matrixUploadBuf = ByteBuffer.allocateDirect(16 * Float.BYTES)
             .order(ByteOrder.nativeOrder()).asFloatBuffer();
+    private final StreamingRingBuffer.BufferWriter vboQuadWriter = this::expandPendingInstancesToQuads;
 
     private SpriteBatchPlanner planner = new SpriteBatchPlanner(16, MAX_INSTANCED_BATCH, MAX_VBO_QUADS);
-    private final RingBufferAllocator<GLSync> instanceRing =
-            new RingBufferAllocator<>(INSTANCE_SEGMENT_BYTES, RING_SEGMENTS, INSTANCE_STRIDE);
-    private final RingBufferAllocator<GLSync> vboRing =
-            new RingBufferAllocator<>(VBO_SEGMENT_BYTES, RING_SEGMENTS, QUAD_STRIDE);
 
-    private boolean gl42BaseInstance;
-    private boolean arbBaseInstance;
-    private boolean gl44BufferStorage;
-    private boolean arbBufferStorage;
+    private RenderPipeline spriteInstancedPipeline;
+    private RenderPipeline spriteAlphaTestPipeline;
+    private int registeredSlotCount;
 
+    private boolean useBaseInstance;
     private boolean instancedAvailable;
-    private boolean persistentInstanceActive;
-    private boolean persistentVboActive;
+    private boolean alphaTestInstancedAvailable;
     private int maxTextureSlots = 1;
-
-    private int spriteProgram;
-    private int alphaTestSpriteProgram;
-    private int spriteVao;
-    private int instanceVbo;
-    private ByteBuffer instanceMapped;
-
-    private int quadVbo;
     private int quadEbo;
-    private ByteBuffer vboMapped;
 
     private ByteBuffer stagingBuffer = ByteBuffer.allocateDirect(INITIAL_STAGING_SPRITES * INSTANCE_STRIDE)
             .order(ByteOrder.nativeOrder());
     private int stagingCapacitySprites = INITIAL_STAGING_SPRITES;
-    private ByteBuffer vboExpandBuffer;
-    private int vboExpandCapacitySprites;
     private int batchCount;
+    private int pendingVboExpandCount;
     private byte lastR;
     private byte lastG;
     private byte lastB;
     private byte lastA;
 
     private SessionMode sessionMode = SessionMode.NONE;
-    private int sessionProgram;
-    private int savedPrevVao;
-    private int savedPrevArrayBuffer;
-    private int savedPrevVao0ElementBuffer;
-    private boolean sessionTouchedArrayBuffer;
+    private int sessionVboBoundBuffer;
     private boolean sessionBlendKnown;
     private int sessionBlendSrc;
     private int sessionBlendDest;
-    private boolean sessionTex0Known;
-    private int sessionTex0;
-    private int sessionMaxTouchedSlot;
+    private boolean sessionVboTex0Known;
+    private int sessionVboTex0;
     private boolean sessionHasLastBoundTex;
     private int sessionLastBoundTex;
     private boolean sessionHasColor;
+
+    private int cachedBlendSrc = -1;
+    private int cachedBlendDest = -1;
+    private BlendMode cachedBlendMode;
 
     private long statSprites;
     private long statDrawCalls;
@@ -170,14 +173,23 @@ public final class ModernSpriteBackend {
     private boolean instancedFirstDrawLogged;
 
     public ModernSpriteBackend() {
+        this(BridgeSupport.flareDevice());
+    }
+
+    ModernSpriteBackend(final FlareDevice device) {
+        this.device = Objects.requireNonNull(device, "device");
+        this.instanceRingBuffer = StreamingRingBuffer.create(
+                device.backend(), this::effectiveCapabilities, INSTANCE_SEGMENT_BYTES * RING_SEGMENTS, RING_SEGMENTS);
+        this.vboRingBuffer = StreamingRingBuffer.create(
+                device.backend(), this::effectiveCapabilities, VBO_SEGMENT_BYTES * RING_SEGMENTS, RING_SEGMENTS);
     }
 
     public static boolean shouldDowngradeToSmallBatchVbo(final SpriteBatchPlanner.Mode plannedMode,
-                                                  final boolean inInstancedSession,
-                                                  final int slotCount,
-                                                  final int count,
-                                                  final int instancedMinBatch,
-                                                  final boolean vboAvailable) {
+                                                         final boolean inInstancedSession,
+                                                         final int slotCount,
+                                                         final int count,
+                                                         final int instancedMinBatch,
+                                                         final boolean vboAvailable) {
         return plannedMode == SpriteBatchPlanner.Mode.INSTANCED
                 && !inInstancedSession
                 && vboAvailable
@@ -236,7 +248,7 @@ public final class ModernSpriteBackend {
     }
 
     public boolean tryFoldRotate(final RenderExecutionState state, final float angleDeg,
-                          final float x, final float y, final float z) {
+                                 final float x, final float y, final float z) {
         if (!state.canFold2dMatrix()) {
             return false;
         }
@@ -259,16 +271,16 @@ public final class ModernSpriteBackend {
     }
 
     public void submitSprite(final RenderExecutionState state,
-                      final boolean bindTexture, final boolean clamp, final int textureId,
-                      final int rgba, final int blendSrc, final int blendDest,
-                      final float x, final float y, final float width, final float height,
-                      final float centerX, final float centerY, final float angleDeg,
-                      final float u, final float v, final float texWidth, final float texHeight) {
+                             final boolean bindTexture, final boolean clamp, final int textureId,
+                             final int rgba, final int blendSrc, final int blendDest,
+                             final float x, final float y, final float width, final float height,
+                             final float centerX, final float centerY, final float angleDeg,
+                             final float u, final float v, final float texWidth, final float texHeight) {
         ensureInitialized();
 
         final boolean canUseInstanced = instancedAvailable
                 && state.canUseInstancedShader()
-                && (!state.isAlphaTestEnabled() || alphaTestSpriteProgram != 0);
+                && (!state.isAlphaTestEnabled() || alphaTestInstancedAvailable);
         final SpriteBatchPlanner.Mode requestedMode = canUseInstanced
                 ? SpriteBatchPlanner.Mode.INSTANCED
                 : SpriteBatchPlanner.Mode.VBO;
@@ -302,7 +314,7 @@ public final class ModernSpriteBackend {
                                    final float u, final float v, final float texWidth, final float texHeight) {
         endSpriteSession(state);
         if (bindTexture) {
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
+            device.backend().bindTexture2d(textureId);
             state.onBindTexture(GL11.GL_TEXTURE_2D, textureId);
         }
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
@@ -362,8 +374,9 @@ public final class ModernSpriteBackend {
         batchCount++;
     }
 
-    private void expandInstancesToQuads(final int count, final ByteBuffer dst, final int dstBase) {
+    private void expandPendingInstancesToQuads(final ByteBuffer dst, final int dstBase) {
         final ByteBuffer src = stagingBuffer;
+        final int count = pendingVboExpandCount;
         for (int i = 0; i < count; i++) {
             final int sb = i * INSTANCE_STRIDE;
             final float ox = src.getFloat(sb);
@@ -472,79 +485,57 @@ public final class ModernSpriteBackend {
         }
         final SessionMode mode = sessionMode;
         sessionMode = SessionMode.NONE;
+        final GlStateTracker tracker = device.stateTracker();
         try {
             if (mode == SessionMode.INSTANCED) {
-                GL20.glUseProgram(0);
-                GL30.glBindVertexArray(savedPrevVao);
-                if (sessionTouchedArrayBuffer) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedPrevArrayBuffer);
-                }
-                if (sessionMaxTouchedSlot > 1) {
-                    for (int slot = 1; slot < sessionMaxTouchedSlot; slot++) {
-                        GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
-                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, state.boundTex2d(slot));
-                    }
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0);
-                }
+                // 提交 Sprite 绘制约定保留给兼容域的基线，再由 ensureLegacy 一次性还原受污染的现代域状态。
                 if (sessionHasLastBoundTex) {
-                    if (!sessionTex0Known || sessionTex0 != sessionLastBoundTex) {
-                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, sessionLastBoundTex);
-                    }
                     state.onBindTexture(GL11.GL_TEXTURE_2D, sessionLastBoundTex);
                 }
+                if (sessionBlendKnown) {
+                    state.onBlendFunc(sessionBlendSrc, sessionBlendDest);
+                }
+                state.onDisable(GL11.GL_BLEND);
+                tracker.ensureLegacy();
             } else {
                 GL11.glDisableClientState(GL11.GL_COLOR_ARRAY);
                 GL11.glDisableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
                 GL11.glDisableClientState(GL11.GL_VERTEX_ARRAY);
-                GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, savedPrevVao0ElementBuffer);
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, savedPrevArrayBuffer);
-                if (savedPrevVao != 0) {
-                    GL30.glBindVertexArray(savedPrevVao);
-                }
+                tracker.ensureLegacy();
                 if (sessionHasLastBoundTex) {
                     state.onBindTexture(GL11.GL_TEXTURE_2D, sessionLastBoundTex);
                 }
+                if (sessionBlendKnown) {
+                    state.onBlendFunc(sessionBlendSrc, sessionBlendDest);
+                }
+                device.backend().disable(GL11.GL_BLEND);
+                state.onDisable(GL11.GL_BLEND);
             }
-            GL11.glDisable(GL11.GL_BLEND);
             if (sessionHasColor) {
                 GL11.glColor4ub(lastR, lastG, lastB, lastA);
             }
         } finally {
-            sessionProgram = 0;
-            sessionTouchedArrayBuffer = false;
+            sessionVboBoundBuffer = 0;
             sessionBlendKnown = false;
-            sessionTex0Known = false;
-            sessionMaxTouchedSlot = 0;
+            sessionVboTex0Known = false;
             sessionHasLastBoundTex = false;
             sessionHasColor = false;
         }
     }
 
-    private void beginInstancedSession(final RenderExecutionState state, final int targetProgram) {
+    private void beginInstancedSession(final RenderExecutionState state) {
         if (sessionMode == SessionMode.INSTANCED) {
-            if (sessionProgram != targetProgram) {
-                GL20.glUseProgram(targetProgram);
-                sessionProgram = targetProgram;
-            }
             return;
         }
         if (sessionMode != SessionMode.NONE) {
             endSpriteSession(state);
         }
-        savedPrevVao = state.boundVao();
-        savedPrevArrayBuffer = BridgeSupport.executedArrayBufferBinding();
-        sessionTouchedArrayBuffer = false;
         sessionBlendKnown = false;
-        sessionTex0Known = false;
-        sessionMaxTouchedSlot = 0;
         sessionHasLastBoundTex = false;
         sessionHasColor = false;
 
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL30.glBindVertexArray(spriteVao);
-        GL20.glUseProgram(targetProgram);
-        sessionProgram = targetProgram;
+        device.backend().enable(GL11.GL_TEXTURE_2D);
+        state.onEnable(GL11.GL_TEXTURE_2D);
         sessionMode = SessionMode.INSTANCED;
     }
 
@@ -555,21 +546,23 @@ public final class ModernSpriteBackend {
         if (sessionMode != SessionMode.NONE) {
             endSpriteSession(state);
         }
-        savedPrevVao = state.boundVao();
-        savedPrevArrayBuffer = BridgeSupport.executedArrayBufferBinding();
-        savedPrevVao0ElementBuffer = state.vao0ElementArrayBufferBinding();
+        final GlBackend backend = device.backend();
+        final GlStateTracker tracker = device.stateTracker();
+        sessionVboBoundBuffer = 0;
         sessionBlendKnown = false;
-        sessionTex0Known = false;
+        sessionVboTex0Known = false;
         sessionHasLastBoundTex = false;
         sessionHasColor = false;
 
-        if (savedPrevVao != 0) {
-            GL30.glBindVertexArray(0);
+        if (state.boundVao() != 0) {
+            backend.bindVertexArray(0);
+            tracker.onModernVaoBound(0);
         }
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
-        GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, quadEbo);
+        backend.enable(GL11.GL_TEXTURE_2D);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        backend.enable(GL11.GL_BLEND);
+        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, quadEbo);
+        tracker.onModernVao0ElementArrayBufferBound(quadEbo);
         GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
         GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
         GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
@@ -604,118 +597,78 @@ public final class ModernSpriteBackend {
                     + ", instances=" + count + "）");
         }
 
-        final int targetProgram = state.isAlphaTestEnabled() ? alphaTestSpriteProgram : spriteProgram;
-        beginInstancedSession(state, targetProgram);
+        beginInstancedSession(state);
+
+        final GlBackend backend = device.backend();
+        final GlStateTracker tracker = device.stateTracker();
+        final RenderPipeline pipeline = state.isAlphaTestEnabled()
+                ? spriteAlphaTestPipeline
+                : spriteInstancedPipeline;
+
+        final RingSlice slice = instanceRingBuffer.upload(stagingBuffer, 0, bytes, INSTANCE_STRIDE);
+        if (instanceRingBuffer.lastUploadBoundArrayBuffer()) {
+            tracker.onModernArrayBufferBound(slice.bufferId());
+        }
+
+        final boolean drawWithBaseInstance = useBaseInstance && slice.persistent();
+        final long vaoBaseOffset = drawWithBaseInstance ? 0L : slice.byteOffset();
+        final int epoch = device.contextEpoch();
+        final boolean willCompile = !pipeline.isReady() || pipeline.preparedContextEpoch() != epoch;
+        final boolean pipelineTouched;
+        try {
+            pipelineTouched = pipeline.prepare(slice.bufferId(), vaoBaseOffset, epoch);
+        } catch (RuntimeException | Error e) {
+            tracker.invalidateModernBindings();
+            throw e;
+        }
+        if (willCompile) {
+            tracker.onModernProgramBound(pipeline.programId());
+        }
+        if (pipelineTouched) {
+            tracker.onModernVaoBound(pipeline.vaoId());
+            tracker.onModernArrayBufferBound(slice.bufferId());
+        }
 
         final int blendSrc = planner.activeBlendSrc();
         final int blendDest = planner.activeBlendDest();
-        if (!sessionBlendKnown || sessionBlendSrc != blendSrc || sessionBlendDest != blendDest) {
-            GL11.glBlendFunc(blendSrc, blendDest);
-            sessionBlendSrc = blendSrc;
-            sessionBlendDest = blendDest;
-            sessionBlendKnown = true;
-        }
+        sessionBlendSrc = blendSrc;
+        sessionBlendDest = blendDest;
+        sessionBlendKnown = true;
 
+        final int texCount;
         if (bindTexture && slotCount > 0) {
-            if (slotCount == 1) {
-                final int tex0 = planner.slotTexture(0);
-                if (!sessionTex0Known || sessionTex0 != tex0) {
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex0);
-                    sessionTex0 = tex0;
-                    sessionTex0Known = true;
-                }
-            } else {
-                boolean unitDirty = false;
-                try {
-                    for (int slot = 0; slot < slotCount; slot++) {
-                        final int tex = planner.slotTexture(slot);
-                        if (slot == 0) {
-                            if (!sessionTex0Known || sessionTex0 != tex) {
-                                GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
-                                sessionTex0 = tex;
-                                sessionTex0Known = true;
-                            }
-                        } else {
-                            GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
-                            unitDirty = true;
-                            if (slot + 1 > sessionMaxTouchedSlot) {
-                                sessionMaxTouchedSlot = slot + 1;
-                            }
-                            GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
-                        }
-                    }
-                } finally {
-                    if (unitDirty) {
-                        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-                    }
-                }
+            for (int slot = 0; slot < slotCount; slot++) {
+                texSlotScratch[slot] = planner.slotTexture(slot);
             }
+            texCount = slotCount;
             if (planner.hasLastBoundTexture()) {
                 sessionLastBoundTex = planner.lastBoundTexture();
                 sessionHasLastBoundTex = true;
             }
-        } else if (!bindTexture && sessionHasLastBoundTex
-                && (!sessionTex0Known || sessionTex0 != sessionLastBoundTex)) {
+        } else if (!bindTexture && sessionHasLastBoundTex) {
             // 同会话内 renderNoBind 必须采样前批最后一次逻辑绑定的纹理，而非停留在槽位 0 的旧纹理。
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, sessionLastBoundTex);
-            sessionTex0 = sessionLastBoundTex;
-            sessionTex0Known = true;
+            texSlotScratch[0] = sessionLastBoundTex;
+            texCount = 1;
+        } else {
+            texCount = 0;
         }
 
-        try {
-            int byteOffset = 0;
-            boolean usedPersistent = false;
-            if (persistentInstanceActive && instanceMapped != null) {
-                final int ringOffset = instanceRing.allocate(
-                        bytes, this::createFence, this::waitAndDeleteFence);
-                if (ringOffset != RingBufferAllocator.OVERFLOW) {
-                    copyToMapped(stagingBuffer, bytes, instanceMapped, ringOffset);
-                    byteOffset = ringOffset;
-                    usedPersistent = true;
-                }
-            }
+        tracker.enterModern(
+                pipeline.programId(),
+                pipeline.vaoId(),
+                blendModeFor(blendSrc, blendDest),
+                StencilMode.INHERIT,
+                AlphaTestMode.INHERIT,
+                texSlotScratch,
+                texCount
+        );
 
-            if (!usedPersistent) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
-                sessionTouchedArrayBuffer = true;
-                if (persistentInstanceActive) {
-                    // 单批超出持久环单段时降级一次性暂存上传，不修改持久存储对象。
-                    final int tempVbo = GL15.glGenBuffers();
-                    try {
-                        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, tempVbo);
-                        stagingBuffer.position(0).limit(bytes);
-                        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, stagingBuffer, GL15.GL_STREAM_DRAW);
-                        configureInstanceAttribs(0L);
-                        GL31.glDrawArraysInstanced(GL11.GL_TRIANGLE_STRIP, 0, 4, count);
-                    } finally {
-                        GL15.glDeleteBuffers(tempVbo);
-                        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
-                        configureInstanceAttribs(0L);
-                    }
-                    sessionHasColor = true;
-                    return;
-                }
-                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, bytes, GL15.GL_STREAM_DRAW);
-                stagingBuffer.position(0).limit(bytes);
-                GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, stagingBuffer);
-                configureInstanceAttribs(0L);
-                GL31.glDrawArraysInstanced(GL11.GL_TRIANGLE_STRIP, 0, 4, count);
-                sessionHasColor = true;
-                return;
-            }
-
-            if (gl42BaseInstance || arbBaseInstance) {
-                drawArraysInstancedBaseInstance(count, byteOffset / INSTANCE_STRIDE);
-            } else {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
-                sessionTouchedArrayBuffer = true;
-                configureInstanceAttribs(byteOffset);
-                GL31.glDrawArraysInstanced(GL11.GL_TRIANGLE_STRIP, 0, 4, count);
-            }
-            sessionHasColor = true;
-        } finally {
-            stagingBuffer.clear();
+        if (drawWithBaseInstance) {
+            backend.drawArraysInstancedBaseInstance(GL11.GL_TRIANGLE_STRIP, 0, 4, count, slice.baseElement());
+        } else {
+            backend.drawArraysInstanced(GL11.GL_TRIANGLE_STRIP, 0, 4, count);
         }
+        sessionHasColor = true;
     }
 
     private void flushVboFromInstances(final RenderExecutionState state, final int count) {
@@ -724,12 +677,15 @@ public final class ModernSpriteBackend {
 
         beginVboSession(state);
 
+        final GlBackend backend = device.backend();
+        final GlStateTracker tracker = device.stateTracker();
+
         if (bindTexture && planner.slotCount() > 0) {
             final int tex = planner.slotTexture(0);
-            if (!sessionTex0Known || sessionTex0 != tex) {
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
-                sessionTex0 = tex;
-                sessionTex0Known = true;
+            if (!sessionVboTex0Known || sessionVboTex0 != tex) {
+                backend.bindTexture2d(tex);
+                sessionVboTex0 = tex;
+                sessionVboTex0Known = true;
             }
             sessionLastBoundTex = tex;
             sessionHasLastBoundTex = true;
@@ -744,54 +700,61 @@ public final class ModernSpriteBackend {
             sessionBlendKnown = true;
         }
 
-        try {
-            if (persistentVboActive && vboMapped != null) {
-                final int ringOffset = vboRing.allocate(
-                        bytes, this::createFence, this::waitAndDeleteFence);
-                if (ringOffset != RingBufferAllocator.OVERFLOW) {
-                    expandInstancesToQuads(count, vboMapped, ringOffset);
-                    drawVboQuadsPointersOnly(count, ringOffset);
-                    sessionHasColor = true;
-                    return;
-                }
-                final ByteBuffer expanded = ensureVboExpandCapacity(count);
-                expandInstancesToQuads(count, expanded, 0);
-                expanded.position(0).limit(bytes);
-                final int tempVbo = GL15.glGenBuffers();
-                try {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, tempVbo);
-                    GL15.glBufferData(GL15.GL_ARRAY_BUFFER, expanded, GL15.GL_STREAM_DRAW);
-                    drawVboQuadsPointersOnly(count, 0L);
-                } finally {
-                    GL15.glDeleteBuffers(tempVbo);
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
-                    expanded.clear();
-                }
-                sessionHasColor = true;
-                return;
-            }
-
-            final ByteBuffer expanded = ensureVboExpandCapacity(count);
-            expandInstancesToQuads(count, expanded, 0);
-            expanded.position(0).limit(bytes);
-            try {
-                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, bytes, GL15.GL_STREAM_DRAW);
-                GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, expanded);
-                drawVboQuadsPointersOnly(count, 0L);
-            } finally {
-                expanded.clear();
-            }
-            sessionHasColor = true;
-        } finally {
-            stagingBuffer.clear();
+        pendingVboExpandCount = count;
+        final RingSlice slice = vboRingBuffer.write(bytes, QUAD_STRIDE, vboQuadWriter);
+        if (vboRingBuffer.lastUploadBoundArrayBuffer()) {
+            sessionVboBoundBuffer = slice.bufferId();
+            tracker.onModernArrayBufferBound(slice.bufferId());
+        } else if (sessionVboBoundBuffer != slice.bufferId()) {
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, slice.bufferId());
+            sessionVboBoundBuffer = slice.bufferId();
+            tracker.onModernArrayBufferBound(slice.bufferId());
         }
+
+        drawVboQuadsPointersOnly(count, slice.byteOffset());
+        sessionHasColor = true;
     }
 
     private void drawVboQuadsPointersOnly(final int quadCount, final long baseOffset) {
         GL11.glVertexPointer(2, GL11.GL_FLOAT, VERTEX_STRIDE, baseOffset);
         GL11.glTexCoordPointer(2, GL11.GL_FLOAT, VERTEX_STRIDE, baseOffset + 8L);
         GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, VERTEX_STRIDE, baseOffset + 16L);
-        GL11.glDrawElements(GL11.GL_TRIANGLES, quadCount * 6, GL11.GL_UNSIGNED_SHORT, 0L);
+        device.backend().drawElements(GL11.GL_TRIANGLES, quadCount * 6, GL11.GL_UNSIGNED_SHORT, 0L);
+    }
+
+    private BlendMode blendModeFor(final int src, final int dst) {
+        if (src == GL11.GL_SRC_ALPHA && dst == GL11.GL_ONE_MINUS_SRC_ALPHA) {
+            return BLEND_ALPHA_INHERIT_EQ;
+        }
+        if (src == GL11.GL_SRC_ALPHA && dst == GL11.GL_ONE) {
+            return BLEND_ADDITIVE_INHERIT_EQ;
+        }
+        if (cachedBlendMode == null || cachedBlendSrc != src || cachedBlendDest != dst) {
+            cachedBlendSrc = src;
+            cachedBlendDest = dst;
+            cachedBlendMode = BlendMode.ofInheritingEquation(src, dst);
+        }
+        return cachedBlendMode;
+    }
+
+    private GlCapabilitiesProfile effectiveCapabilities() {
+        final GlCapabilitiesProfile caps = device.capabilities();
+        if (!caps.bufferStorage() || !BridgeSupport.driverProfile().avoidPersistentBufferMapping()) {
+            return caps;
+        }
+        return new GlCapabilitiesProfile(
+                caps.gl33(),
+                caps.baseInstance(),
+                false,
+                caps.directStateAccess(),
+                caps.bindlessTexture(),
+                caps.maxTextureImageUnits(),
+                caps.maxCombinedTextureImageUnits(),
+                caps.maxAttribStackDepth(),
+                caps.maxTextureStackDepth(),
+                caps.vendor(),
+                caps.renderer()
+        );
     }
 
     private void ensureInitialized() {
@@ -800,67 +763,49 @@ public final class ModernSpriteBackend {
             return;
         }
         resetHandles();
-        initializedContextEpoch = epoch;
         initializeResources();
+        initializedContextEpoch = epoch;
     }
 
     private void resetHandles() {
-        spriteProgram = 0;
-        alphaTestSpriteProgram = 0;
-        spriteVao = 0;
-        instanceVbo = 0;
-        instanceMapped = null;
-        quadVbo = 0;
         quadEbo = 0;
-        vboMapped = null;
         instancedAvailable = false;
-        persistentInstanceActive = false;
-        persistentVboActive = false;
-        instanceRing.reset();
-        vboRing.reset();
+        alphaTestInstancedAvailable = false;
+        instanceRingBuffer.onContextRecreated();
+        vboRingBuffer.onContextRecreated();
         matrixStack.reset();
         planner.resetBatch();
         batchCount = 0;
         sessionMode = SessionMode.NONE;
-        sessionProgram = 0;
-        sessionTouchedArrayBuffer = false;
+        sessionVboBoundBuffer = 0;
         sessionBlendKnown = false;
-        sessionTex0Known = false;
-        sessionMaxTouchedSlot = 0;
+        sessionVboTex0Known = false;
         sessionHasLastBoundTex = false;
         sessionHasColor = false;
         instancedFirstDrawLogged = false;
     }
 
     private void initializeResources() {
-        final ContextCapabilities caps = GLContext.getCapabilities();
+        final GlCapabilitiesProfile caps = device.capabilities();
         BridgeSupport.executionState().configureStackLimits(
-                GL11.glGetInteger(GL11.GL_MAX_TEXTURE_STACK_DEPTH),
-                GL11.glGetInteger(GL11.GL_MAX_ATTRIB_STACK_DEPTH));
-        gl42BaseInstance = caps.OpenGL42;
-        arbBaseInstance = caps.GL_ARB_base_instance;
-        gl44BufferStorage = caps.OpenGL44;
-        arbBufferStorage = caps.GL_ARB_buffer_storage;
+                caps.maxTextureStackDepth(),
+                caps.maxAttribStackDepth());
+        useBaseInstance = caps.baseInstance();
+        maxTextureSlots = Math.min(SpriteBatchPlanner.MAX_TEXTURE_SLOTS, Math.max(1, caps.maxTextureImageUnits()));
 
         final GlDriverProfile driverProfile = BridgeSupport.driverProfile();
-        final boolean persistentSupported = !driverProfile.avoidPersistentBufferMapping()
-                && caps.OpenGL32
-                && (gl44BufferStorage || arbBufferStorage);
+        final GlStateTracker tracker = device.stateTracker();
+        try {
+            initVboResources(tracker);
 
-        final int prevVao = BridgeSupport.executionState().boundVao();
-        final int prevArrayBuffer = BridgeSupport.executedArrayBufferBinding();
-        final int prevVao0ElementBuffer = BridgeSupport.executionState().vao0ElementArrayBufferBinding();
-
-        initVboResources(persistentSupported, prevVao, prevArrayBuffer, prevVao0ElementBuffer);
-
-        final int maxUnits = GL11.glGetInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
-        maxTextureSlots = Math.min(SpriteBatchPlanner.MAX_TEXTURE_SLOTS, Math.max(1, maxUnits));
-
-        if (instancedConfigured
-                && !driverProfile.avoidInstancedSpriteShader()
-                && caps.OpenGL33
-                && maxTextureSlots >= 8) {
-            initInstancedResources(persistentSupported, prevVao, prevArrayBuffer);
+            if (instancedConfigured
+                    && !driverProfile.avoidInstancedSpriteShader()
+                    && caps.gl33()
+                    && maxTextureSlots >= 8) {
+                initInstancedResources(tracker);
+            }
+        } finally {
+            tracker.ensureLegacy();
         }
 
         planner = new SpriteBatchPlanner(
@@ -869,174 +814,107 @@ public final class ModernSpriteBackend {
                 MAX_VBO_QUADS);
 
         LOGGER.info("[SSOptimizer] Sprite 现代渲染管线已初始化：instanced=" + instancedAvailable
-                + " (slots=" + maxTextureSlots + ", baseInstance=" + (gl42BaseInstance || arbBaseInstance)
-                + ", persistent=" + persistentInstanceActive + ")"
-                + ", vbo=true (persistent=" + persistentVboActive + ")");
+                + " (slots=" + maxTextureSlots + ", baseInstance=" + useBaseInstance
+                + ", persistent=" + instanceRingBuffer.isPersistent() + ")"
+                + ", vbo=true (persistent=" + vboRingBuffer.isPersistent() + ")");
     }
 
-    private void initVboResources(final boolean persistentSupported,
-                                  final int prevVao, final int prevArrayBuffer, final int prevVao0ElementBuffer) {
-        if (prevVao != 0) {
-            GL30.glBindVertexArray(0);
+    private void initVboResources(final GlStateTracker tracker) {
+        final GlBackend backend = device.backend();
+        backend.bindVertexArray(0);
+        tracker.onModernVaoBound(0);
+        quadEbo = backend.createBuffer();
+        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, quadEbo);
+        tracker.onModernVao0ElementArrayBufferBound(quadEbo);
+
+        final ByteBuffer idxBytes = ByteBuffer.allocateDirect(MAX_VBO_QUADS * 6 * Short.BYTES)
+                .order(ByteOrder.nativeOrder());
+        final ShortBuffer idxBuf = idxBytes.asShortBuffer();
+        for (int q = 0; q < MAX_VBO_QUADS; q++) {
+            final short base = (short) (q * 4);
+            idxBuf.put(base);
+            idxBuf.put((short) (base + 1));
+            idxBuf.put((short) (base + 2));
+            idxBuf.put(base);
+            idxBuf.put((short) (base + 2));
+            idxBuf.put((short) (base + 3));
         }
+        idxBytes.position(0).limit(MAX_VBO_QUADS * 6 * Short.BYTES);
+        backend.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, idxBytes.remaining(), GL15.GL_STATIC_DRAW);
+        backend.bufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0L, idxBytes);
+
+        final int vboId = vboRingBuffer.ensureInitialized();
+        if (vboRingBuffer.lastUploadBoundArrayBuffer()) {
+            tracker.onModernArrayBufferBound(vboId);
+        }
+    }
+
+    private void initInstancedResources(final GlStateTracker tracker) {
+        ensurePipelinesRegistered(maxTextureSlots);
+        final int vboId = instanceRingBuffer.ensureInitialized();
+        if (instanceRingBuffer.lastUploadBoundArrayBuffer()) {
+            tracker.onModernArrayBufferBound(vboId);
+        }
+
+        final int epoch = device.contextEpoch();
         try {
-            quadEbo = GL15.glGenBuffers();
-            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, quadEbo);
-            final ByteBuffer idxBytes = ByteBuffer.allocateDirect(MAX_VBO_QUADS * 6 * Short.BYTES)
-                    .order(ByteOrder.nativeOrder());
-            final ShortBuffer idxBuf = idxBytes.asShortBuffer();
-            for (int q = 0; q < MAX_VBO_QUADS; q++) {
-                final short base = (short) (q * 4);
-                idxBuf.put(base);
-                idxBuf.put((short) (base + 1));
-                idxBuf.put((short) (base + 2));
-                idxBuf.put(base);
-                idxBuf.put((short) (base + 2));
-                idxBuf.put((short) (base + 3));
-            }
-            idxBytes.position(0).limit(MAX_VBO_QUADS * 6 * Short.BYTES);
-            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, idxBytes, GL15.GL_STATIC_DRAW);
-
-            quadVbo = GL15.glGenBuffers();
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
-            if (persistentSupported) {
-                vboMapped = allocatePersistentRing(GL15.GL_ARRAY_BUFFER, vboRing.totalBytes());
-                persistentVboActive = vboMapped != null;
-                if (!persistentVboActive) {
-                    // glBufferStorage 创建的缓冲不可变，映射失败后必须销毁并重建可变 VBO 才能使用 glBufferData。
-                    GL15.glDeleteBuffers(quadVbo);
-                    quadVbo = GL15.glGenBuffers();
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
-                }
-            }
-            if (!persistentVboActive) {
-                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, INITIAL_STAGING_SPRITES * QUAD_STRIDE, GL15.GL_STREAM_DRAW);
-            }
-        } finally {
-            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, prevVao0ElementBuffer);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, prevArrayBuffer);
-            if (prevVao != 0) {
-                GL30.glBindVertexArray(prevVao);
-            }
-        }
-    }
-
-    private void initInstancedResources(final boolean persistentSupported,
-                                        final int prevVao, final int prevArrayBuffer) {
-        final int program = compileSpriteShader(maxTextureSlots, false);
-        if (program == 0) {
-            LOGGER.error("[SSOptimizer] Sprite Instanced Shader 初始化失败，自动回退通用 VBO 后端");
+            spriteInstancedPipeline.prepare(vboId, 0L, epoch);
+            tracker.onModernProgramBound(spriteInstancedPipeline.programId());
+            tracker.onModernVaoBound(spriteInstancedPipeline.vaoId());
+            tracker.onModernArrayBufferBound(vboId);
+            instancedAvailable = true;
+        } catch (RuntimeException e) {
+            tracker.invalidateModernBindings();
+            LOGGER.error("[SSOptimizer] Sprite Instanced Shader 初始化失败，自动回退通用 VBO 后端", e);
             return;
         }
-        spriteProgram = program;
-        alphaTestSpriteProgram = compileSpriteShader(maxTextureSlots, true);
-        if (alphaTestSpriteProgram == 0) {
-            LOGGER.warn("[SSOptimizer] Sprite AlphaTest Instanced Shader 初始化失败，AlphaTest 路径将回退 VBO 后端");
-        }
-        spriteVao = GL30.glGenVertexArrays();
-        instanceVbo = GL15.glGenBuffers();
 
         try {
-            GL30.glBindVertexArray(spriteVao);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
-            if (persistentSupported) {
-                instanceMapped = allocatePersistentRing(GL15.GL_ARRAY_BUFFER, instanceRing.totalBytes());
-                persistentInstanceActive = instanceMapped != null;
-                if (!persistentInstanceActive) {
-                    GL15.glDeleteBuffers(instanceVbo);
-                    instanceVbo = GL15.glGenBuffers();
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
-                }
-            }
-            if (!persistentInstanceActive) {
-                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, INITIAL_STAGING_SPRITES * INSTANCE_STRIDE, GL15.GL_STREAM_DRAW);
-            }
-            configureInstanceAttribs(0L);
-            for (int loc = 0; loc <= 5; loc++) {
-                GL20.glEnableVertexAttribArray(loc);
-                GL33.glVertexAttribDivisor(loc, 1);
-            }
-            instancedAvailable = true;
-        } finally {
-            GL30.glBindVertexArray(prevVao);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, prevArrayBuffer);
+            spriteAlphaTestPipeline.prepare(vboId, 0L, epoch);
+            tracker.onModernProgramBound(spriteAlphaTestPipeline.programId());
+            tracker.onModernVaoBound(spriteAlphaTestPipeline.vaoId());
+            tracker.onModernArrayBufferBound(vboId);
+            alphaTestInstancedAvailable = true;
+        } catch (RuntimeException e) {
+            tracker.invalidateModernBindings();
+            LOGGER.warn("[SSOptimizer] Sprite AlphaTest Instanced Shader 初始化失败，AlphaTest 路径将回退 VBO 后端", e);
         }
     }
 
-    private void configureInstanceAttribs(final long baseOffset) {
-        GL20.glVertexAttribPointer(0, 2, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset);
-        GL20.glVertexAttribPointer(1, 2, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + 8L);
-        GL20.glVertexAttribPointer(2, 2, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + 16L);
-        GL20.glVertexAttribPointer(3, 4, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + 24L);
-        GL20.glVertexAttribPointer(4, 4, GL11.GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, baseOffset + 40L);
-        GL20.glVertexAttribPointer(5, 1, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + 44L);
+    private void ensurePipelinesRegistered(final int slotCount) {
+        if (spriteInstancedPipeline != null && spriteAlphaTestPipeline != null && registeredSlotCount == slotCount) {
+            return;
+        }
+        if (spriteInstancedPipeline != null) {
+            device.unregisterPipeline(spriteInstancedPipeline);
+            spriteInstancedPipeline = null;
+        }
+        if (spriteAlphaTestPipeline != null) {
+            device.unregisterPipeline(spriteAlphaTestPipeline);
+            spriteAlphaTestPipeline = null;
+        }
+        spriteInstancedPipeline = device.registerPipeline(buildSpritePipelineDescriptor(
+                "sprite_instanced", slotCount, false));
+        spriteAlphaTestPipeline = device.registerPipeline(buildSpritePipelineDescriptor(
+                "sprite_instanced_alpha_test", slotCount, true));
+        registeredSlotCount = slotCount;
     }
 
-    private ByteBuffer allocatePersistentRing(final int target, final int totalBytes) {
-        final int storageFlags = GL30.GL_MAP_WRITE_BIT | GL44.GL_MAP_PERSISTENT_BIT | GL44.GL_MAP_COHERENT_BIT;
-        if (gl44BufferStorage) {
-            GL44.glBufferStorage(target, totalBytes, storageFlags);
-        } else {
-            ARBBufferStorage.glBufferStorage(target, totalBytes, storageFlags);
-        }
-        final ByteBuffer mapped = GL30.glMapBufferRange(target, 0L, totalBytes, storageFlags, null);
-        if (mapped == null) {
-            LOGGER.warn("[SSOptimizer] glMapBufferRange 持久映射返回 null（bytes=" + totalBytes
-                    + "），销毁不可变 VBO 并回退 glBufferData orphaning");
-            return null;
-        }
-        return mapped.order(ByteOrder.nativeOrder());
-    }
-
-    private int compileSpriteShader(final int slotCount, final boolean discardZeroAlpha) {
-        final String fragmentSource = buildFragmentShaderSource(slotCount, discardZeroAlpha);
-        final int vs = compileShaderStage(GL20.GL_VERTEX_SHADER, VERTEX_SHADER_SOURCE);
-        if (vs == 0) {
-            return 0;
-        }
-        final int fs = compileShaderStage(GL20.GL_FRAGMENT_SHADER, fragmentSource);
-        if (fs == 0) {
-            GL20.glDeleteShader(vs);
-            return 0;
-        }
-        final int program = GL20.glCreateProgram();
-        GL20.glAttachShader(program, vs);
-        GL20.glAttachShader(program, fs);
-        GL20.glLinkProgram(program);
-        GL20.glDeleteShader(vs);
-        GL20.glDeleteShader(fs);
-
-        if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            final String log = GL20.glGetProgramInfoLog(program, 4096);
-            LOGGER.error("[SSOptimizer] Sprite Instanced Shader 链接失败:\n" + log);
-            GL20.glDeleteProgram(program);
-            return 0;
-        }
-
-        final int prevProgram = BridgeSupport.executionState().activeProgram();
-        GL20.glUseProgram(program);
-        for (int i = 0; i < slotCount; i++) {
-            final int loc = GL20.glGetUniformLocation(program, "uTextures[" + i + "]");
-            if (loc >= 0) {
-                GL20.glUniform1i(loc, i);
-            }
-        }
-        GL20.glUseProgram(prevProgram);
-        return program;
-    }
-
-    private static int compileShaderStage(final int type, final String source) {
-        final int shader = GL20.glCreateShader(type);
-        GL20.glShaderSource(shader, source);
-        GL20.glCompileShader(shader);
-        if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            final String log = GL20.glGetShaderInfoLog(shader, 4096);
-            LOGGER.error("[SSOptimizer] Sprite Shader 编译失败 (type=0x"
-                    + Integer.toHexString(type) + "):\n" + log);
-            GL20.glDeleteShader(shader);
-            return 0;
-        }
-        return shader;
+    private static RenderPipelineDescriptor buildSpritePipelineDescriptor(final String name,
+                                                                          final int slotCount,
+                                                                          final boolean discardZeroAlpha) {
+        return RenderPipelineDescriptor.builder(name)
+                .shader(ShaderSource.of(name, VERTEX_SHADER_SOURCE, buildFragmentShaderSource(slotCount, discardZeroAlpha)))
+                .vertexLayout(SPRITE_INSTANCE_LAYOUT)
+                .primitiveMode(GL11.GL_TRIANGLE_STRIP)
+                .verticesPerInstance(4)
+                .blendMode(BLEND_ALPHA_INHERIT_EQ)
+                .dynamicBlend(true)
+                .stencilMode(StencilMode.INHERIT)
+                .alphaTestMode(AlphaTestMode.INHERIT)
+                .textureSlotCount(slotCount)
+                .texSlotAttributeByteOffset(44)
+                .build();
     }
 
     public static String buildFragmentShaderSource(final int slotCount) {
@@ -1087,57 +965,6 @@ public final class ModernSpriteBackend {
         stagingCapacitySprites = next;
     }
 
-    private ByteBuffer ensureVboExpandCapacity(final int requiredSprites) {
-        if (vboExpandBuffer != null && requiredSprites <= vboExpandCapacitySprites) {
-            return vboExpandBuffer;
-        }
-        int next = Math.max(INITIAL_STAGING_SPRITES, vboExpandCapacitySprites * 2);
-        while (next < requiredSprites) {
-            next *= 2;
-        }
-        vboExpandBuffer = ByteBuffer.allocateDirect(next * QUAD_STRIDE).order(ByteOrder.nativeOrder());
-        vboExpandCapacitySprites = next;
-        return vboExpandBuffer;
-    }
-
-    private static void copyToMapped(final ByteBuffer src, final int bytes,
-                                     final ByteBuffer mapped, final int mappedOffset) {
-        src.position(0).limit(bytes);
-        final ByteBuffer dst = mapped.duplicate();
-        dst.position(mappedOffset).limit(mappedOffset + bytes);
-        dst.put(src);
-        src.clear();
-    }
-
-    private GLSync createFence() {
-        final long handle = org.lwjgl.opengl.GL32C.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        return handle == 0L ? null : org.lwjgl.opengl.GLSyncBridge.wrap(handle);
-    }
-
-    private void waitAndDeleteFence(final GLSync fence) {
-        if (fence == null) {
-            return;
-        }
-        try {
-            final int result = GL32.glClientWaitSync(
-                    fence, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, FENCE_WAIT_TIMEOUT_NANOS);
-            if (result != GL32.GL_ALREADY_SIGNALED && result != GL32.GL_CONDITION_SATISFIED) {
-                LOGGER.warn("[SSOptimizer] Sprite 持久环缓冲等待 GPU fence 返回非完成状态: 0x"
-                        + Integer.toHexString(result));
-            }
-        } finally {
-            GL32.glDeleteSync(fence);
-        }
-    }
-
-    private void drawArraysInstancedBaseInstance(final int instanceCount, final int baseInstance) {
-        if (gl42BaseInstance) {
-            GL42.glDrawArraysInstancedBaseInstance(GL11.GL_TRIANGLE_STRIP, 0, 4, instanceCount, baseInstance);
-        } else {
-            ARBBaseInstance.glDrawArraysInstancedBaseInstance(GL11.GL_TRIANGLE_STRIP, 0, 4, instanceCount, baseInstance);
-        }
-    }
-
     private void recordVboFallbackReason(final RenderExecutionState state) {
         if (state.isProgramBlocking()) {
             statVboReasonProg++;
@@ -1155,7 +982,7 @@ public final class ModernSpriteBackend {
             statVboReasonTexMat++;
         }
         if (state.isAlphaTestBlockingInstanced()
-                || (state.isAlphaTestEnabled() && alphaTestSpriteProgram == 0)) {
+                || (state.isAlphaTestEnabled() && !alphaTestInstancedAvailable)) {
             statVboReasonAlpha++;
         }
         if (state.isFogEnabled()) {

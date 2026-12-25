@@ -92,6 +92,18 @@ final class FlareDeviceImpl implements FlareDevice {
     }
 
     @Override
+    public void unregisterPipeline(final RenderPipeline pipeline) {
+        if (pipeline == null) {
+            return;
+        }
+        registeredPipelines.remove(pipeline);
+        if (activePipeline == pipeline) {
+            clearActiveBatch();
+        }
+        pipeline.close();
+    }
+
+    @Override
     public CommandList createCommandList() {
         return CommandList.create();
     }
@@ -326,12 +338,8 @@ final class FlareDeviceImpl implements FlareDevice {
             try {
                 pipelineTouchedGl = pipeline.prepare(slice.bufferId(), vaoBaseOffset, contextEpoch);
             } catch (RuntimeException | Error e) {
-                // 编译或 VAO 配置中途失败时标记对应脏位，交由外层 finally 的 ensureLegacy 统一还原兼容域状态。
-                if (willCompile) {
-                    stateTracker.onModernProgramBound(0);
-                }
-                stateTracker.onModernVaoBound(willCompile ? 0 : pipeline.vaoId());
-                stateTracker.onModernArrayBufferBound(slice.bufferId());
+                // 编译或 VAO 配置中途失败时使现代绑定缓存失效，交由外层 finally 的 ensureLegacy 强制还原兼容域状态。
+                stateTracker.invalidateModernBindings();
                 throw e;
             }
             if (willCompile) {

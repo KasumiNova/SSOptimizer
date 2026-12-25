@@ -278,6 +278,78 @@ final class FlareDeviceBatchingTest {
             assertEquals(66, backend.currentArrayBuffer);
             assertEquals(512, backend.boundTex2d[0]);
             assertTrue(backend.stencilEnabled);
+
+            // 同一次 execute 内第 1 条管线成功绘制后，第 2 条管线编译失败抛异常时，
+            // 必须将第 1 条管线留下的非零 program 与 vao 完整还原回兼容域基线（即使兼容域为 0）。
+            backend.failOnVertexAttribPointer = false;
+            device.stateTracker().onLegacyUseProgram(0);
+            backend.currentProgram = 0;
+            device.stateTracker().onLegacyBindVao(0);
+            backend.currentVao = 0;
+
+            final RenderPipeline secondPipeline = device.registerPipeline(multiTexPipelineDescriptor(2));
+            final CommandList mixedList = device.createCommandList();
+            mixedList.drawInstanced(okPipeline, BlendMode.ALPHA, 300, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
+            mixedList.drawInstanced(secondPipeline, BlendMode.ALPHA, 302, encodeInstance(2f, 3f, 1f), 0, INSTANCE_STRIDE, 1);
+
+            backend.failOnCompileShader = true;
+            assertThrows(IllegalStateException.class, () -> device.execute(mixedList));
+            assertEquals(GlExecutionDomain.LEGACY, device.stateTracker().domain());
+            assertEquals(0, backend.currentProgram);
+            assertEquals(0, backend.currentVao);
+            assertEquals(66, backend.currentArrayBuffer);
+            assertEquals(512, backend.boundTex2d[0]);
+        }
+    }
+
+    @Test
+    void streamingRingBufferSupportsDirectByteBufferUploadAndZeroCopyWriter() {
+        final FakeGlBackend persistentBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (var ring = github.kasuminova.flare2d.memory.StreamingRingBuffer.create(
+                persistentBackend, persistentBackend::probeCapabilities, 3 * 192, 3)) {
+            final int id = ring.ensureInitialized();
+            assertTrue(id > 0);
+            assertTrue(ring.isPersistent());
+            assertTrue(ring.lastUploadBoundArrayBuffer());
+
+            final ByteBuffer src = ByteBuffer.allocateDirect(96).order(ByteOrder.nativeOrder());
+            src.putFloat(0, 12.5f);
+            src.putFloat(44, 3.0f);
+            src.position(8).limit(64);
+
+            final var slice1 = ring.upload(src, 0, 48, 48);
+            assertEquals(8, src.position());
+            assertEquals(64, src.limit());
+            assertTrue(slice1.persistent());
+            assertEquals(0, slice1.byteOffset());
+            assertEquals(0, slice1.baseElement());
+            assertFalse(ring.lastUploadBoundArrayBuffer());
+
+            final var slice2 = ring.write(48, 48, (dst, off) -> {
+                dst.putFloat(off, 99.25f);
+                dst.putFloat(off + 44, 7.0f);
+            });
+            assertTrue(slice2.persistent());
+            assertEquals(48, slice2.byteOffset());
+            assertEquals(1, slice2.baseElement());
+
+            final ByteBuffer mapped = persistentBackend.buffers.get(id);
+            assertEquals(12.5f, mapped.getFloat(0));
+            assertEquals(3.0f, mapped.getFloat(44));
+            assertEquals(99.25f, mapped.getFloat(48));
+            assertEquals(7.0f, mapped.getFloat(92));
+        }
+
+        // 非持久模式应按当次长度 orphan 并正确上传 ByteBuffer 与 BufferWriter 数据。
+        final FakeGlBackend fallbackBackend = new FakeGlBackend(FakeGlBackend.gl33OnlyCapabilities());
+        try (var ring = github.kasuminova.flare2d.memory.StreamingRingBuffer.create(
+                fallbackBackend, fallbackBackend::probeCapabilities, 3 * 192, 3)) {
+            final var slice = ring.write(80, 80, (dst, off) -> dst.putFloat(off, 42.0f));
+            assertFalse(slice.persistent());
+            assertTrue(ring.lastUploadBoundArrayBuffer());
+            assertEquals(0, slice.byteOffset());
+            assertEquals(80, fallbackBackend.buffers.get(slice.bufferId()).capacity());
+            assertEquals(42.0f, fallbackBackend.buffers.get(slice.bufferId()).getFloat(0));
         }
     }
 }

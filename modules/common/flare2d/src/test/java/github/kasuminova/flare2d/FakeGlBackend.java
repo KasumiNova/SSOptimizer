@@ -46,6 +46,7 @@ final class FakeGlBackend implements GlBackend {
     final List<Long> deletedSyncs = new ArrayList<>();
     int programLinkCount;
     boolean failOnVertexAttribPointer;
+    boolean failOnCompileShader;
 
     int currentProgram;
     int currentVao;
@@ -240,6 +241,9 @@ final class FakeGlBackend implements GlBackend {
 
     @Override
     public int compileShader(final int shaderType, final String source) {
+        if (failOnCompileShader) {
+            throw new IllegalStateException("模拟着色器编译失败");
+        }
         final int id = nextShaderId++;
         calls.add("compileShader:" + shaderType + ":" + id);
         return id;

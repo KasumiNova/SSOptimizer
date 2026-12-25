@@ -1,9 +1,13 @@
 package github.kasuminova.ssoptimizer.bridge.sprite;
 
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -409,5 +413,74 @@ class SpriteBatchPlannerTest {
         slotPlanner.accept(SpriteBatchPlanner.Mode.INSTANCED, true, 11, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         slotPlanner.plan(SpriteBatchPlanner.Mode.INSTANCED, true, false, 12, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
         assertEquals(SpriteBatchPlanner.FlushReason.SLOT_FULL, res.flushReason);
+    }
+
+    @Test
+    void executionStateSynchronizesBlendAttribStackAndDisplayListsToFlareStateTracker() {
+        final GlStateTracker tracker = GlStateTracker.create(GlBackend.lwjgl3());
+        final RenderExecutionState state = new RenderExecutionState(tracker);
+
+        state.onUseProgram(7);
+        state.onBindVertexArray(3);
+        state.onBindElementArrayBuffer(99);
+        assertEquals(7, tracker.legacyProgram());
+        assertEquals(3, tracker.legacyVao());
+        assertEquals(0, tracker.legacyVao0ElementArrayBuffer());
+
+        state.onBindVertexArray(0);
+        state.onBindElementArrayBuffer(44);
+        assertEquals(44, tracker.legacyVao0ElementArrayBuffer());
+
+        state.onEnable(GL11.GL_BLEND);
+        state.onBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO);
+        state.onBlendEquationSeparate(GL14.GL_FUNC_REVERSE_SUBTRACT, GL14.GL_FUNC_ADD);
+        state.onEnable(GL11.GL_STENCIL_TEST);
+        final BlendMode expectedBlend = new BlendMode(
+                true,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO,
+                GL14.GL_FUNC_REVERSE_SUBTRACT, GL14.GL_FUNC_ADD);
+        assertEquals(expectedBlend, tracker.legacyBlendMode());
+        assertTrue(tracker.isLegacyStencilEnabled());
+
+        // 显示列表 GL_COMPILE 期间不得污染实时跟踪器，执行 glCallList 后才按副作用更新。
+        state.onNewList(5, GL11.GL_COMPILE);
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 502);
+        state.onBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
+        state.onEndList();
+        assertEquals(GL13.GL_TEXTURE0, tracker.legacyActiveTextureUnit());
+        assertEquals(16, tracker.availableTextureSlots(16));
+        assertEquals(expectedBlend, tracker.legacyBlendMode());
+
+        // pushAttrib / popAttrib 精确还原混合、模板与多纹理单元绑定到跟踪器。
+        state.onPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+        state.onDisable(GL11.GL_BLEND);
+        state.onBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
+        state.onBlendEquation(GL14.GL_FUNC_ADD);
+        state.onDisable(GL11.GL_STENCIL_TEST);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 801);
+        assertEquals(801, tracker.legacyBoundTexture2d(1));
+        assertFalse(tracker.legacyBlendMode().enabled());
+
+        state.onPopAttrib();
+        assertEquals(expectedBlend, tracker.legacyBlendMode());
+        assertTrue(tracker.isLegacyStencilEnabled());
+        assertEquals(GL13.GL_TEXTURE0, tracker.legacyActiveTextureUnit());
+        assertEquals(0, tracker.legacyBoundTexture2d(1));
+
+        // 未登记的 DSA 纹理绑定仅收紧对应槽位，不误伤更低槽位。
+        state.onBindTextureUnit(3, 999);
+        assertEquals(3, tracker.availableTextureSlots(16));
+        state.onBindTextureUnit(3, 0);
+        assertEquals(16, tracker.availableTextureSlots(16));
+
+        // 删除已绑定纹理、VAO、缓冲时同步归零。
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 333);
+        assertEquals(333, tracker.legacyBoundTexture2d(0));
+        state.onDeleteTexture(333);
+        assertEquals(0, tracker.legacyBoundTexture2d(0));
+        state.onDeleteBuffer(44);
+        assertEquals(0, tracker.legacyVao0ElementArrayBuffer());
     }
 }

@@ -9,12 +9,17 @@ public final class GL14 extends GL14Gen {
 
     public static void glBlendEquation(int mode) {
         BridgeSupport.simulatedState().onBlendEquation(mode);
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL14.glBlendEquation(mode));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL14.glBlendEquation(mode);
+            BridgeSupport.onExecutedBlendEquation(mode);
+        });
     }
 
     public static void glBlendFuncSeparate(int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {
-        BridgeSupport.enqueueState(StateDedup.TYPE_BLEND_FUNC_SEPARATE, srcRGB, dstRGB, srcAlpha, dstAlpha,
-                () -> org.lwjgl.opengl.GL14.glBlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha));
+        BridgeSupport.enqueueState(StateDedup.TYPE_BLEND_FUNC_SEPARATE, srcRGB, dstRGB, srcAlpha, dstAlpha, () -> {
+            org.lwjgl.opengl.GL14.glBlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha);
+            BridgeSupport.onExecutedBlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha);
+        });
     }
 
     public static void glMultiDrawArrays(int mode, java.nio.IntBuffer firsts, java.nio.IntBuffer counts) {

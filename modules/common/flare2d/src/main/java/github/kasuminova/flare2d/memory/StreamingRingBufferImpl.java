@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL44;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -28,6 +29,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     private boolean persistent;
     private int bufferId;
     private ByteBuffer mappedBuffer;
+    private ByteBuffer fallbackScratch;
     private boolean lastUploadBoundArrayBuffer;
 
     StreamingRingBufferImpl(final GlBackend backend,
@@ -64,30 +66,115 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         }
 
         lastUploadBoundArrayBuffer = false;
-        ensureInitialized();
+        ensureInitializedInternal();
 
         if (persistent) {
-            final int byteOffset = allocator.allocate(length, elementStride, backend::fenceSync, this::waitAndDeleteSync);
-            if (byteOffset == RingOffsetAllocator.OVERFLOW) {
-                throw new IllegalArgumentException(
-                        "单次上传长度超过持久环形缓冲单段容量: length=" + length
-                                + ", stride=" + elementStride
-                                + ", segmentSize=" + allocator.segmentSizeBytes()
-                );
-            }
+            final int byteOffset = allocatePersistentOffset(length, elementStride);
             mappedBuffer.put(byteOffset, data, offset, length);
             return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
         }
 
         backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
         lastUploadBoundArrayBuffer = true;
-        final long allocSize = Math.max(allocator.totalSizeBytes(), length);
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, allocSize, GL15.GL_STREAM_DRAW);
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, length, GL15.GL_STREAM_DRAW);
         backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data, offset, length);
         return new RingSlice(bufferId, 0, length, 0, false);
     }
 
-    private void ensureInitialized() {
+    @Override
+    public RingSlice upload(final ByteBuffer data, final int srcOffset, final int length, final int elementStride) {
+        Objects.requireNonNull(data, "data");
+        if (srcOffset < 0 || length <= 0 || srcOffset > data.capacity() - length) {
+            throw new IndexOutOfBoundsException(
+                    "srcOffset=" + srcOffset + ", length=" + length + ", capacity=" + data.capacity()
+            );
+        }
+        if (elementStride < 1) {
+            throw new IllegalArgumentException("elementStride 必须大于等于 1: " + elementStride);
+        }
+
+        lastUploadBoundArrayBuffer = false;
+        ensureInitializedInternal();
+
+        if (persistent) {
+            final int byteOffset = allocatePersistentOffset(length, elementStride);
+            mappedBuffer.put(byteOffset, data, srcOffset, length);
+            return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
+        }
+
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+        lastUploadBoundArrayBuffer = true;
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, length, GL15.GL_STREAM_DRAW);
+        backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data.slice(srcOffset, length));
+        return new RingSlice(bufferId, 0, length, 0, false);
+    }
+
+    @Override
+    public RingSlice write(final int length, final int elementStride, final BufferWriter writer) {
+        Objects.requireNonNull(writer, "writer");
+        if (length <= 0) {
+            throw new IllegalArgumentException("length 必须大于 0: " + length);
+        }
+        if (elementStride < 1) {
+            throw new IllegalArgumentException("elementStride 必须大于等于 1: " + elementStride);
+        }
+
+        lastUploadBoundArrayBuffer = false;
+        ensureInitializedInternal();
+
+        if (persistent) {
+            final int byteOffset = allocatePersistentOffset(length, elementStride);
+            writer.write(mappedBuffer, byteOffset);
+            return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
+        }
+
+        final ByteBuffer scratch = ensureFallbackScratch(length);
+        writer.write(scratch, 0);
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+        lastUploadBoundArrayBuffer = true;
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, length, GL15.GL_STREAM_DRAW);
+        scratch.position(0).limit(length);
+        try {
+            backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, scratch);
+        } finally {
+            scratch.clear();
+        }
+        return new RingSlice(bufferId, 0, length, 0, false);
+    }
+
+    @Override
+    public int ensureInitialized() {
+        lastUploadBoundArrayBuffer = false;
+        ensureInitializedInternal();
+        return bufferId;
+    }
+
+    private int allocatePersistentOffset(final int length, final int elementStride) {
+        final int byteOffset = allocator.allocate(length, elementStride, backend::fenceSync, this::waitAndDeleteSync);
+        if (byteOffset == RingOffsetAllocator.OVERFLOW) {
+            throw new IllegalArgumentException(
+                    "单次上传长度超过持久环形缓冲单段容量: length=" + length
+                            + ", stride=" + elementStride
+                            + ", segmentSize=" + allocator.segmentSizeBytes()
+            );
+        }
+        return byteOffset;
+    }
+
+    private ByteBuffer ensureFallbackScratch(final int requiredBytes) {
+        if (fallbackScratch != null && fallbackScratch.capacity() >= requiredBytes) {
+            return fallbackScratch;
+        }
+        int next = fallbackScratch == null ? Math.max(4096, requiredBytes) : fallbackScratch.capacity() * 2;
+        while (next < requiredBytes) {
+            final int doubled = next << 1;
+            next = doubled > next ? doubled : requiredBytes;
+        }
+        fallbackScratch = ByteBuffer.allocateDirect(next).order(ByteOrder.nativeOrder());
+        return fallbackScratch;
+    }
+
+    private void ensureInitializedInternal() {
         if (initialized) {
             return;
         }
@@ -107,7 +194,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             }
             if (mapped != null) {
                 bufferId = created;
-                mappedBuffer = mapped;
+                mappedBuffer = mapped.order(ByteOrder.nativeOrder());
                 persistent = true;
                 initialized = true;
                 return;

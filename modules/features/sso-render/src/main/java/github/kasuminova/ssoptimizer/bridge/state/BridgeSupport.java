@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
+import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.ssoptimizer.bridge.batch.ClientPointerState;
 import github.kasuminova.ssoptimizer.bridge.batch.DrawCommand;
 import github.kasuminova.ssoptimizer.bridge.batch.ImmediateVertexSink;
@@ -77,7 +78,9 @@ public final class BridgeSupport {
             () -> ByteBuffer.allocateDirect(TEXTURE_ID_STASH_BATCH * Integer.BYTES)
                     .order(ByteOrder.nativeOrder()).asIntBuffer());
     private static volatile int executedArrayBufferBinding;
-    private static final RenderExecutionState EXECUTION_STATE = new RenderExecutionState();
+    private static final FlareDevice FLARE_DEVICE = FlareDevice.createLwjgl3();
+    private static final RenderExecutionState EXECUTION_STATE =
+            new RenderExecutionState(FLARE_DEVICE.stateTracker());
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
     private static final int[] clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
     private static final int[] clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
@@ -158,6 +161,7 @@ public final class BridgeSupport {
         mainRecordingContext = null;
         executedArrayBufferBinding = 0;
         EXECUTION_STATE.onContextRecreated();
+        FLARE_DEVICE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         clientAttribDepth = 0;
         BIND_TRACE_SEQ.set(0);
@@ -1029,7 +1033,11 @@ public final class BridgeSupport {
         }
     }
 
-    /** 上下文重建后复位状态仿真并清空旧上下文的 VBO id stash，再通知全部监听器。 */
+    /**
+     * 上下文重建后复位状态仿真、清空旧上下文的 id stash、重置渲染线程执行态与 FlareDevice，再通知全部监听器。
+     * 调用方须先通过阻塞屏障（如 {@code Display.create} / {@code changeWindow} 中的 {@code blockingWaitLwjgl}）
+     * 排干渲染队列，保证渲染线程处于空闲无并发访问状态；随后下一帧队列提交建立内存可见性。
+     */
     public static void onContextRecreated() {
         simulatedState().onContextRecreated();
         final RecordingContext ctx = recordingContext();
@@ -1042,6 +1050,7 @@ public final class BridgeSupport {
         textureIdStashCount = new AtomicInteger();
         textureIdRefillQueued = new AtomicBoolean();
         EXECUTION_STATE.onContextRecreated();
+        FLARE_DEVICE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         // 单个监听器失败不得阻止其他资源持有者清理旧上下文状态
         for (final Runnable listener : CONTEXT_RECREATED_LISTENERS) {
@@ -1074,6 +1083,10 @@ public final class BridgeSupport {
         return EXECUTION_STATE;
     }
 
+    public static FlareDevice flareDevice() {
+        return FLARE_DEVICE;
+    }
+
     public static void onExecutedUseProgram(final int program) { if (isBookkeepingThread()) EXECUTION_STATE.onUseProgram(program); }
     public static void onExecutedBindProgramPipeline(final int pipeline) { if (isBookkeepingThread()) EXECUTION_STATE.onBindProgramPipeline(pipeline); }
     public static void onExecutedActiveTexture(final int textureUnit) { if (isBookkeepingThread()) EXECUTION_STATE.onActiveTexture(textureUnit); }
@@ -1084,6 +1097,15 @@ public final class BridgeSupport {
     public static void onExecutedPopMatrix() { if (isBookkeepingThread()) EXECUTION_STATE.onPopMatrix(); }
     public static void onExecutedEnable(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onEnable(cap); }
     public static void onExecutedDisable(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onDisable(cap); }
+    public static void onExecutedCapUnknown(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onCapUnknown(cap); }
+    public static void onExecutedBlendFunc(final int sfactor, final int dfactor) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendFunc(sfactor, dfactor); }
+    public static void onExecutedBlendFuncSeparate(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha); }
+    public static void onExecutedBlendFuncUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onBlendFuncUnknown(); }
+    public static void onExecutedBlendEquation(final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquation(mode); }
+    public static void onExecutedBlendEquationSeparate(final int modeRgb, final int modeAlpha) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquationSeparate(modeRgb, modeAlpha); }
+    public static void onExecutedBlendEquationUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquationUnknown(); }
+    public static void onExecutedColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) { if (isBookkeepingThread()) EXECUTION_STATE.onColorMask(red, green, blue, alpha); }
+    public static void onExecutedColorMaskUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onColorMaskUnknown(); }
     public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
     public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }
     public static void onExecutedTexEnvBuffer(final int target, final int pname) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnvBuffer(target, pname); }
@@ -1114,6 +1136,7 @@ public final class BridgeSupport {
             return;
         }
         executedArrayBufferBinding = buffer;
+        FLARE_DEVICE.stateTracker().onLegacyBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, buffer);
         final long seq = BIND_TRACE_SEQ.incrementAndGet();
         final BindTraceEvent event = BIND_TRACE[(int) (seq & BIND_TRACE_MASK)];
         event.seq = seq;
@@ -1156,6 +1179,7 @@ public final class BridgeSupport {
             return false;
         }
         executedArrayBufferBinding = real;
+        FLARE_DEVICE.stateTracker().onLegacyBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, real);
         final StringBuilder dump = new StringBuilder(512);
         dump.append("[SSOptimizer] GL_ARRAY_BUFFER 簿记失真：簿记=").append(booked)
                 .append(" 真实=").append(real)

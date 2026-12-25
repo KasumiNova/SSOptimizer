@@ -1071,7 +1071,10 @@ public final class VertexArrayBatch implements VertexSink {
                             break;
                         }
                         spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
-                        GL11.glBlendFunc(ops[base + 1], ops[base + 2]);
+                        final int src = ops[base + 1];
+                        final int dst = ops[base + 2];
+                        GL11.glBlendFunc(src, dst);
+                        execState.onBlendFunc(src, dst);
                     }
                     case OP_BIND_TEXTURE -> {
                         if (canSkipSpriteRedundantStateOp(i)) {
@@ -1181,11 +1184,12 @@ public final class VertexArrayBatch implements VertexSink {
                     case OP_COLOR_MASK -> {
                         spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
                         final int bits = ops[base + 1];
-                        GL11.glColorMask(
-                                (bits & 1) != 0,
-                                (bits & 2) != 0,
-                                (bits & 4) != 0,
-                                (bits & 8) != 0);
+                        final boolean red = (bits & 1) != 0;
+                        final boolean green = (bits & 2) != 0;
+                        final boolean blue = (bits & 4) != 0;
+                        final boolean alpha = (bits & 8) != 0;
+                        GL11.glColorMask(red, green, blue, alpha);
+                        execState.onColorMask(red, green, blue, alpha);
                     }
                     case OP_ALPHA_FUNC -> {
                         spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);

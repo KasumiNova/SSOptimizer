@@ -446,8 +446,10 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_BLEND_FUNC, sfactor, dfactor);
             return;
         }
-        BridgeSupport.enqueueState(StateDedup.TYPE_BLEND_FUNC, sfactor, dfactor, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glBlendFunc(sfactor, dfactor));
+        BridgeSupport.enqueueState(StateDedup.TYPE_BLEND_FUNC, sfactor, dfactor, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glBlendFunc(sfactor, dfactor);
+            BridgeSupport.onExecutedBlendFunc(sfactor, dfactor);
+        });
     }
 
     public static void glAlphaFunc(int func, float ref) {
@@ -528,8 +530,10 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_COLOR_MASK, r, g, b, a);
             return;
         }
-        BridgeSupport.enqueueState(StateDedup.TYPE_COLOR_MASK, r, g, b, a,
-                () -> org.lwjgl.opengl.GL11.glColorMask(red, green, blue, alpha));
+        BridgeSupport.enqueueState(StateDedup.TYPE_COLOR_MASK, r, g, b, a, () -> {
+            org.lwjgl.opengl.GL11.glColorMask(red, green, blue, alpha);
+            BridgeSupport.onExecutedColorMask(red, green, blue, alpha);
+        });
     }
 
     public static void glStencilFunc(int func, int ref, int mask) {

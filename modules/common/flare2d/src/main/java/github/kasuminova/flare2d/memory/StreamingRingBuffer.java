@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 
+import java.nio.ByteBuffer;
 import java.util.function.Supplier;
 
 /**
@@ -17,6 +18,15 @@ import java.util.function.Supplier;
 public interface StreamingRingBuffer extends AutoCloseable {
 
     /**
+     * 直接向持久映射缓冲或内部暂存直缓写入字节数据的回调。
+     */
+    @ExperimentalFlareApi
+    @FunctionalInterface
+    interface BufferWriter {
+        void write(ByteBuffer dst, int dstOffset);
+    }
+
+    /**
      * 按 1 字节对齐上传指定字节区间并返回切片位置。
      */
     RingSlice upload(byte[] data, int offset, int length);
@@ -25,6 +35,24 @@ public interface StreamingRingBuffer extends AutoCloseable {
      * 按 {@code elementStride} 字节对齐上传指定字节区间，并计算 {@link RingSlice#baseElement()}。
      */
     RingSlice upload(byte[] data, int offset, int length, int elementStride);
+
+    /**
+     * 按 {@code elementStride} 字节对齐直接上传 {@link ByteBuffer} 中的 {@code [srcOffset, srcOffset + length)} 字节，
+     * 不修改调用方缓冲的 {@code position} 与 {@code limit}。
+     */
+    RingSlice upload(ByteBuffer data, int srcOffset, int length, int elementStride);
+
+    /**
+     * 按 {@code elementStride} 字节对齐预留 {@code length} 字节空间并回调 {@code writer} 零拷贝写入。
+     * 持久模式下直接写入原生字节序映射缓冲；非持久模式下写入内部复用直缓后再提交至 GPU。
+     */
+    RingSlice write(int length, int elementStride, BufferWriter writer);
+
+    /**
+     * 若当前 OpenGL 上下文尚未创建底层 VBO 则立即初始化，并返回其对象 ID。
+     * 若本次调用触发了初始化，{@link #lastUploadBoundArrayBuffer()} 会返回 {@code true}。
+     */
+    int ensureInitialized();
 
     /** 返回当前底层 VBO ID；尚未初始化或已释放时返回 0。 */
     int bufferId();

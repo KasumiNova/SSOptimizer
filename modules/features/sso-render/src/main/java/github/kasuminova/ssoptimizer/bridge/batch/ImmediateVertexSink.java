@@ -94,6 +94,7 @@ public enum ImmediateVertexSink implements VertexSink {
     @Override
     public void blendFunc(int src, int dst) {
         org.lwjgl.opengl.GL11.glBlendFunc(src, dst);
+        BridgeSupport.onExecutedBlendFunc(src, dst);
     }
 
     @Override
@@ -181,11 +182,12 @@ public enum ImmediateVertexSink implements VertexSink {
 
     @Override
     public void colorMask(int maskBits) {
-        org.lwjgl.opengl.GL11.glColorMask(
-                (maskBits & 1) != 0,
-                (maskBits & 2) != 0,
-                (maskBits & 4) != 0,
-                (maskBits & 8) != 0);
+        final boolean red = (maskBits & 1) != 0;
+        final boolean green = (maskBits & 2) != 0;
+        final boolean blue = (maskBits & 4) != 0;
+        final boolean alpha = (maskBits & 8) != 0;
+        org.lwjgl.opengl.GL11.glColorMask(red, green, blue, alpha);
+        BridgeSupport.onExecutedColorMask(red, green, blue, alpha);
     }
 
     @Override
@@ -215,10 +217,13 @@ public enum ImmediateVertexSink implements VertexSink {
             org.lwjgl.opengl.GL11.glColor4ub(
                     (byte) (rgba >>> 24), (byte) (rgba >>> 16), (byte) (rgba >>> 8), (byte) rgba);
             org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+            BridgeSupport.onExecutedEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
             org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
             org.lwjgl.opengl.GL11.glBlendFunc(blendSrc, blendDest);
+            BridgeSupport.onExecutedBlendFunc(blendSrc, blendDest);
             emitImmediateQuad(x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
             org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
+            BridgeSupport.onExecutedDisable(org.lwjgl.opengl.GL11.GL_BLEND);
         } finally {
             if (clamp) {
                 org.lwjgl.opengl.GL11.glTexParameteri(
