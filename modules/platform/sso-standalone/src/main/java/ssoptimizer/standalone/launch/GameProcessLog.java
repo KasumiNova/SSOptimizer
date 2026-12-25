@@ -40,6 +40,18 @@ final class GameProcessLog implements AutoCloseable {
         if (writer.checkError()) System.err.println("无法记录启动异常：" + path);
     }
 
+    static Path writeDiagnosticReport(Path dataRoot, String report) throws IOException {
+        Path logs = dataRoot.resolve("logs");
+        Files.createDirectories(logs);
+        Path path = Files.createTempFile(logs, "launcher-" + System.currentTimeMillis() + "-", ".log");
+        String nl = System.lineSeparator();
+        String normalizedReport = report.replace("\r\n", "\n").replace("\n", nl);
+        String content = "[Standalone " + Instant.now() + "]" + nl + normalizedReport + nl;
+        Files.writeString(path, content, StandardCharsets.UTF_8,
+                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+        return path;
+    }
+
     int run(ProcessBuilder builder) throws IOException {
         Process child = builder.redirectInput(ProcessBuilder.Redirect.INHERIT).redirectErrorStream(true).start();
         Thread shutdown = new Thread(() -> terminate(child), "standalone-exit");

@@ -14,6 +14,7 @@ public final class Main {
     private static final String USAGE = "用法：launch|prepare|config --home <启动器目录> [--game <游戏目录>] [--no-sso] [--direct] [-- <游戏参数>]";
     private static final int MAX_LAUNCHER_RESTARTS = 16;
     private static final int MAX_UNACTIVATED_RETRIES = 8;
+    private static final int INCOMPATIBLE_GAME_BUILD_EXIT_CODE = 3;
 
     private Main() {}
 
@@ -71,6 +72,10 @@ public final class Main {
             throw e;
         }
         GameInstall game = GameInstall.inspect(realGameDir);
+        int compatibilityExit = checkGameBuildCompatibility(game, command, enableOptimizer);
+        if (compatibilityExit != 0) {
+            return compatibilityExit;
+        }
         Path work = Files.createDirectories(home.resolve("work"));
         RuntimeLibraryManifest manifest = RuntimeLibraryManifest.loadFromAgentClassLoader().orElse(null);
         if (manifest != null) {
@@ -176,6 +181,40 @@ public final class Main {
                         return 0;
                     }
                 }
+            }
+        }
+    }
+
+    private static int checkGameBuildCompatibility(GameInstall game, String command, boolean enableOptimizer) {
+        if ("config".equals(command)) {
+            return 0;
+        }
+        GameBuildCheck.Result result = GameBuildCheck.inspect(game);
+        switch (result) {
+            case GameBuildCheck.Compatible compatible -> {
+                if (!compatible.leftoverArtifacts().isEmpty()) {
+                    System.out.println("[Standalone] 检测到游戏目录存在旧版优化测试版残留文件（核心 JAR 正常，不影响启动，可按需清理）："
+                            + String.join(", ", compatible.leftoverArtifacts()));
+                }
+                return 0;
+            }
+            case GameBuildCheck.IncompatibleOptimizationEdition issue -> {
+                if (!enableOptimizer) {
+                    System.out.println("[Standalone] 检测到优化测试版游戏本体，当前已指定 --no-sso，按原版模式继续启动。");
+                    return 0;
+                }
+                String report = GameBuildCheck.formatConsoleReport(issue);
+                System.err.println(report);
+                if ("launch".equals(command)) {
+                    try {
+                        Path logFile = GameProcessLog.writeDiagnosticReport(game.root(), report);
+                        System.err.println("[Standalone] 诊断记录已写入：" + logFile);
+                    } catch (IOException e) {
+                        System.err.println("[Standalone] 写入不兼容诊断日志失败：" + e.getMessage());
+                    }
+                    GameBuildCheck.showIncompatibleDialogIfInteractive(issue);
+                }
+                return INCOMPATIBLE_GAME_BUILD_EXIT_CODE;
             }
         }
     }
