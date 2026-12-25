@@ -197,6 +197,16 @@ public enum ImmediateVertexSink implements VertexSink {
     }
 
     @Override
+    public void lineWidth(float width) {
+        org.lwjgl.opengl.GL11.glLineWidth(width);
+    }
+
+    @Override
+    public void hint(int target, int mode) {
+        org.lwjgl.opengl.GL11.glHint(target, mode);
+    }
+
+    @Override
     public void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
                        float x, float y, float width, float height,
                        float centerX, float centerY, float angle,

@@ -156,6 +156,28 @@ class RetainedListManagerTest {
     }
 
     @Test
+    void capturesLineWidthAndHintWithoutInvalidatingRetainedList() {
+        final RecordingContext ctx = BridgeSupport.recordingContext();
+        final GLListToken token = RetainedListManager.beginList();
+        assertNotNull(token);
+
+        GL11.glHint(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH_HINT, org.lwjgl.opengl.GL11.GL_NICEST);
+        GL11.glLineWidth(2.0f);
+        GL11.glBegin(org.lwjgl.opengl.GL11.GL_LINES);
+        GL11.glVertex2f(0.0f, 0.0f);
+        GL11.glVertex2f(10.0f, 10.0f);
+        GL11.glEnd();
+        final int capturedBytes = ctx.vertexStream.length();
+        assertFalse(ctx.vertexStream.hasPendingUntrackedStateOps());
+        RetainedListManager.endList();
+
+        assertTrue(capturedBytes > 0);
+        assertTrue(RetainedListManager.callList(token));
+        assertEquals(capturedBytes * 2, ctx.vertexStream.length());
+        assertTrue(ctx.vertexStream.hasPendingUntrackedStateOps());
+    }
+
+    @Test
     void marksUncacheableWhenNonStreamCommandFlushesMidCapture() {
         final GLListToken token = RetainedListManager.beginList();
         GL11.glBegin(org.lwjgl.opengl.GL11.GL_TRIANGLES);

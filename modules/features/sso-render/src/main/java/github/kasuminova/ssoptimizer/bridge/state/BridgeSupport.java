@@ -11,6 +11,7 @@ import github.kasuminova.ssoptimizer.bridge.memory.RealSyncOpsImpl;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStreamBufferPool;
+import github.kasuminova.ssoptimizer.bridge.draw.GluSphereMeshCache;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
@@ -171,6 +172,7 @@ public final class BridgeSupport {
         EXECUTION_STATE.onContextRecreated();
         FLARE_DEVICE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
+        GluSphereMeshCache.onContextRecreated();
         RetainedListManager.reset();
         clientAttribDepth = 0;
         BIND_TRACE_SEQ.set(0);
@@ -613,6 +615,8 @@ public final class BridgeSupport {
                 case StateDedup.TYPE_STENCIL_OP -> dedup.recordStreamStencilOp(frame, a, b, c);
                 case StateDedup.TYPE_COLOR_MASK -> dedup.recordStreamColorMask(frame, colorMaskBits);
                 case StateDedup.TYPE_ALPHA_FUNC -> dedup.recordStreamAlphaFunc(frame, a, b);
+                case StateDedup.TYPE_LINE_WIDTH -> dedup.recordStreamLineWidth(frame, a);
+                case StateDedup.TYPE_HINT -> dedup.recordStreamHint(frame, a, b);
                 default -> dedup.invalidate();
             }
         } else {
@@ -627,6 +631,8 @@ public final class BridgeSupport {
             case StateDedup.TYPE_STENCIL_OP -> ctx.vertexStream.stencilOp(a, b, c);
             case StateDedup.TYPE_COLOR_MASK -> ctx.vertexStream.colorMask(colorMaskBits);
             case StateDedup.TYPE_ALPHA_FUNC -> ctx.vertexStream.alphaFunc(a, Float.intBitsToFloat(b));
+            case StateDedup.TYPE_LINE_WIDTH -> ctx.vertexStream.lineWidth(Float.intBitsToFloat(a));
+            case StateDedup.TYPE_HINT -> ctx.vertexStream.hint(a, b);
             default -> throw new IllegalArgumentException("不支持流式编码的状态类型: " + type);
         }
         if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
@@ -1189,6 +1195,7 @@ public final class BridgeSupport {
         EXECUTION_STATE.onContextRecreated();
         FLARE_DEVICE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
+        GluSphereMeshCache.onContextRecreated();
         RetainedListManager.reset();
         // 单个监听器失败不得阻止其他资源持有者清理旧上下文状态
         for (final Runnable listener : CONTEXT_RECREATED_LISTENERS) {

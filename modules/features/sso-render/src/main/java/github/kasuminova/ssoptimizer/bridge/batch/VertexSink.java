@@ -132,6 +132,14 @@ public interface VertexSink {
         throw new UnsupportedOperationException("sink 不支持流内状态指令 alphaFunc");
     }
 
+    default void lineWidth(float width) {
+        throw new UnsupportedOperationException("sink 不支持流内状态指令 lineWidth");
+    }
+
+    default void hint(int target, int mode) {
+        throw new UnsupportedOperationException("sink 不支持流内状态指令 hint");
+    }
+
     default void appendTextQuads(
             float[] coords8PerQuad, int quadOffset, int quadCount,
             float offsetX, float offsetY, float scale,

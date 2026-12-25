@@ -4,6 +4,8 @@ import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
+import java.util.Arrays;
+
 /**
  * 录制侧状态去重器；实例按生产者线程隔离。
  * 开启 shadow-state 模式时追踪核心 GL 状态并在无冲突/无外部插队时跨命令去重；
@@ -89,6 +91,11 @@ public final class StateDedup {
     private boolean depthMaskValue;
     private boolean matrixModeKnown;
     private int matrixModeValue;
+    private boolean lineWidthKnown;
+    private int lineWidthBits;
+    private int[] hintTargets = new int[4];
+    private int[] hintModes = new int[4];
+    private int hintEntryCount;
 
     public boolean shouldSkip(RenderFrame frame, int type, int a, int b, int c, int d) {
         return shouldSkip(frame, type, a, b, c, d, BridgeSupport.shadowStateDedupEnabled);
@@ -187,6 +194,17 @@ public final class StateDedup {
                 }
                 case TYPE_MATRIX_MODE -> {
                     return matrixModeKnown && matrixModeValue == a;
+                }
+                case TYPE_LINE_WIDTH -> {
+                    return lineWidthKnown && lineWidthBits == a;
+                }
+                case TYPE_HINT -> {
+                    for (int i = 0; i < hintEntryCount; i++) {
+                        if (hintTargets[i] == a) {
+                            return hintModes[i] == b;
+                        }
+                    }
+                    return false;
                 }
                 default -> {
                     // 未纳入 shadow-state 的命令走下方相邻去重。
@@ -293,6 +311,11 @@ public final class StateDedup {
                 matrixModeKnown = true;
                 matrixModeValue = a;
             }
+            case TYPE_LINE_WIDTH -> {
+                lineWidthKnown = true;
+                lineWidthBits = a;
+            }
+            case TYPE_HINT -> recordHintEntry(a, b);
             default -> {
                 // 仅由单槽相邻缓存记录。
             }
@@ -540,6 +563,36 @@ public final class StateDedup {
         lastType = UNKNOWN;
     }
 
+    public void recordStreamLineWidth(RenderFrame frame, int widthBits) {
+        ensureSyncedToFrame(frame);
+        lineWidthKnown = true;
+        lineWidthBits = widthBits;
+        lastType = UNKNOWN;
+    }
+
+    public void recordStreamHint(RenderFrame frame, int target, int mode) {
+        ensureSyncedToFrame(frame);
+        recordHintEntry(target, mode);
+        lastType = UNKNOWN;
+    }
+
+    private void recordHintEntry(int target, int mode) {
+        for (int i = 0; i < hintEntryCount; i++) {
+            if (hintTargets[i] == target) {
+                hintModes[i] = mode;
+                return;
+            }
+        }
+        if (hintEntryCount == hintTargets.length) {
+            int grown = hintTargets.length * 2;
+            hintTargets = Arrays.copyOf(hintTargets, grown);
+            hintModes = Arrays.copyOf(hintModes, grown);
+        }
+        hintTargets[hintEntryCount] = target;
+        hintModes[hintEntryCount] = mode;
+        hintEntryCount++;
+    }
+
     public void recordFontTextState(RenderFrame frame, boolean atlas, boolean hasTexture, int lastTextureId,
                              int blendSrc, int blendDest) {
         ensureSyncedToFrame(frame);
@@ -632,6 +685,8 @@ public final class StateDedup {
         alphaFuncKnown = false;
         depthMaskKnown = false;
         matrixModeKnown = false;
+        lineWidthKnown = false;
+        hintEntryCount = 0;
     }
 
     private static int capBit(int cap) {

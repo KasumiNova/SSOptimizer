@@ -60,6 +60,7 @@ import java.nio.IntBuffer;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -77,7 +78,14 @@ public abstract class LightShaderMixin {
     private static final int ssoGlib$WEAPON_RESYNC_BASE_FRAMES = 64;
 
     @Unique
-    private static final int ssoGlib$SPRITE_VERIFY_BASE_FRAMES = 16;
+    private static final int ssoGlib$SPRITE_VERIFY_BASE_FRAMES = 32;
+
+    @Unique
+    private static final int ssoGlib$WPN_OVD_SCAN_LIMIT = 64;
+
+    @Unique
+    private static final ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$SKIP_MISSILE =
+            new ShipGlibCache.ChannelTexEntry<>();
 
     @Shadow
     private boolean enabled;
@@ -175,30 +183,20 @@ public abstract class LightShaderMixin {
     private int ssoGlib$cachedAuxTexEpoch = -1;
 
     @Unique
+    private int ssoGlib$frameSeq;
+
+    @Unique
     private final HashMap<String, ShipGlibCache.ChannelTexEntry<TextureEntry>> ssoGlib$missileTexCache = new HashMap<>(256);
+
+    @Unique
+    private final IdentityHashMap<MissileSpecAPI, ShipGlibCache.ChannelTexEntry<TextureEntry>> ssoGlib$missileSpecCache =
+            new IdentityHashMap<>(128);
 
     @Unique
     private final HashMap<Integer, ShipGlibCache.ChannelTexEntry<TextureEntry>> ssoGlib$asteroidTexCache = new HashMap<>(64);
 
     @Unique
     private final HashMap<String, ShipGlibCache.ChannelTexEntry<TextureEntry>[]> ssoGlib$coverTexCache = new HashMap<>(64);
-
-    @Unique
-    private String ssoGlib$mslMruSpec0;
-    @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$mslMruTex0;
-    @Unique
-    private String ssoGlib$mslMruSpec1;
-    @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$mslMruTex1;
-    @Unique
-    private String ssoGlib$mslMruSpec2;
-    @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$mslMruTex2;
-    @Unique
-    private String ssoGlib$mslMruSpec3;
-    @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$mslMruTex3;
 
     @Unique
     private int ssoGlib$lastAsteroidTexId = -1;
@@ -414,10 +412,12 @@ public abstract class LightShaderMixin {
             ssoGlib$sliceWorkspace.resetAll();
         }
         ssoGlib$missileTexCache.clear();
+        ssoGlib$missileSpecCache.clear();
         ssoGlib$asteroidTexCache.clear();
         ssoGlib$coverTexCache.clear();
         ssoGlib$clearAuxMruCaches();
         ssoGlib$cachedAuxTexEpoch = -1;
+        ssoGlib$frameSeq = 0;
         ssoGlib$currentLights = null;
     }
 
@@ -425,6 +425,7 @@ public abstract class LightShaderMixin {
     private void ssoGlib$syncAuxTexCachesEpoch(int textureEpoch) {
         if (ssoGlib$cachedAuxTexEpoch != textureEpoch) {
             ssoGlib$missileTexCache.clear();
+            ssoGlib$missileSpecCache.clear();
             ssoGlib$asteroidTexCache.clear();
             ssoGlib$coverTexCache.clear();
             ssoGlib$clearAuxMruCaches();
@@ -434,14 +435,6 @@ public abstract class LightShaderMixin {
 
     @Unique
     private void ssoGlib$clearAuxMruCaches() {
-        ssoGlib$mslMruSpec0 = null;
-        ssoGlib$mslMruTex0 = null;
-        ssoGlib$mslMruSpec1 = null;
-        ssoGlib$mslMruTex1 = null;
-        ssoGlib$mslMruSpec2 = null;
-        ssoGlib$mslMruTex2 = null;
-        ssoGlib$mslMruSpec3 = null;
-        ssoGlib$mslMruTex3 = null;
         ssoGlib$lastAsteroidTexId = -1;
         ssoGlib$lastAsteroidTex = null;
     }
@@ -472,6 +465,10 @@ public abstract class LightShaderMixin {
         int textureEpoch = GlibRuntimeBridge.textureEpoch();
         shipCache.syncEpoch(textureEpoch);
         ssoGlib$syncAuxTexCachesEpoch(textureEpoch);
+        int frameSeq = ++ssoGlib$frameSeq;
+        if (frameSeq == 0) {
+            frameSeq = ++ssoGlib$frameSeq;
+        }
 
         MrtFrameBatch batch = ssoGlib$batchPool.acquire();
         MrtFrameData activeAuxFrame = null;
@@ -513,7 +510,7 @@ public abstract class LightShaderMixin {
                         tex = ssoGlib$lastAsteroidTex;
                     } else {
                         tex = ssoGlib$resolveAsteroidTextures(
-                                asteroid, asteroidTexId, loadMaterial, loadNormal, loadSurface, autoGenNormals);
+                                asteroid, asteroidTexId, fullMask, loadMaterial, loadNormal, loadSurface, autoGenNormals);
                         ssoGlib$lastAsteroidTexId = asteroidTexId;
                         ssoGlib$lastAsteroidTex = tex;
                     }
@@ -566,7 +563,10 @@ public abstract class LightShaderMixin {
                     continue;
                 }
                 ShipGlibCache.ShipCacheEntry<TextureEntry> shipEntry = shipCache.getOrCreate(ship);
-                shipEntry.ensureHullMeta(ship);
+                shipEntry.lastVisibleFrameSeq = frameSeq;
+                if (!shipEntry.hullMetaInitialized) {
+                    shipEntry.ensureHullMeta(ship);
+                }
                 sortBuf.add(ship, shipEntry, shipEntry.hullId, shipEntry.hullSortPrefix, shipEntry.underParent);
             }
             shipCache.endFrame();
@@ -588,12 +588,54 @@ public abstract class LightShaderMixin {
                     }
                 }
 
+                boolean shipOvdFallbackAll = false;
+                if (shipOvdMap != null) {
+                    if (shipOvdMap.size() <= shipCount) {
+                        for (Map.Entry<ShipAPI, String> ovdEntry : shipOvdMap.entrySet()) {
+                            ShipAPI ovdShip = ovdEntry.getKey();
+                            if (ovdShip == null) {
+                                continue;
+                            }
+                            ShipGlibCache.ShipCacheEntry<TextureEntry> entry = shipCache.getExisting(ovdShip);
+                            if (entry != null && entry.lastVisibleFrameSeq == frameSeq) {
+                                entry.frameShipOvd = ovdEntry.getValue();
+                                entry.shipOvdFrameSeq = frameSeq;
+                            }
+                        }
+                    } else {
+                        shipOvdFallbackAll = true;
+                    }
+                }
+
+                boolean wpnOvdFallbackAll = false;
+                if (wpnOvdMap != null) {
+                    if (wpnOvdMap.size() <= ssoGlib$WPN_OVD_SCAN_LIMIT) {
+                        for (Map.Entry<WeaponAPI, String> ovdEntry : wpnOvdMap.entrySet()) {
+                            WeaponAPI ovdWeapon = ovdEntry.getKey();
+                            if (ovdWeapon == null || ovdEntry.getValue() == null) {
+                                continue;
+                            }
+                            ShipAPI owner = ovdWeapon.getShip();
+                            if (owner == null) {
+                                wpnOvdFallbackAll = true;
+                                break;
+                            }
+                            ShipGlibCache.ShipCacheEntry<TextureEntry> entry = shipCache.getExisting(owner);
+                            if (entry != null) {
+                                entry.wpnOvdFrameSeq = frameSeq;
+                            }
+                        }
+                    } else {
+                        wpnOvdFallbackAll = true;
+                    }
+                }
+
                 MrtSliceWorkspace workspace = ssoGlib$sliceWorkspace;
                 int[] shipWeights = workspace.ensureShipWeightBuffer(shipCount);
                 ssoGlib$prepareVisibleShips(
                         sortBuf, shipCount, shipCache, shipWeights,
-                        shipOvdMap, wpnOvdMap,
-                        optimizeNormals, loadMaterial, loadNormal, loadSurface, autoGenNormals);
+                        frameSeq, shipOvdMap, shipOvdFallbackAll, wpnOvdMap, wpnOvdFallbackAll,
+                        fullMask, optimizeNormals, loadMaterial, loadNormal, loadSurface, autoGenNormals);
 
                 PolygonTriangulator triangulator = GlibRuntimeBridge.polygonTriangulator();
                 FrameRangeScheduler scheduler = GlibRuntimeBridge.frameRangeScheduler();
@@ -697,67 +739,9 @@ public abstract class LightShaderMixin {
             List<MissileAPI> missiles = engine.getMissiles();
             int missileCount = missiles.size();
             if (missileCount > 0) {
-                for (int i = 0; i < missileCount; i++) {
-                    MissileAPI missile = missiles.get(i);
-                    Vector2f mLoc = missile.getLocation();
-                    if (!ShaderLib.isOnScreen(mLoc, 1.25f * missile.getCollisionRadius())) {
-                        continue;
-                    }
-                    Map<String, Object> missileData = missile.getCustomData();
-                    if (missileData != null && !missileData.isEmpty() && missileData.containsKey(LightShader.DO_NOT_RENDER)) {
-                        continue;
-                    }
-                    MissileSpecAPI spec = missile.getSpec();
-                    String typeStr = spec != null ? spec.getTypeString() : null;
-                    if (typeStr != null && (typeStr.equals("MOTE") || typeStr.startsWith("FLARE"))) {
-                        continue;
-                    }
-                    String specId = missile.getProjectileSpecId();
-                    if (specId == null) {
-                        continue;
-                    }
-                    SpriteAPI origMsl = missile.getSpriteAPI();
-                    if (origMsl == null) {
-                        continue;
-                    }
-                    ShipGlibCache.ChannelTexEntry<TextureEntry> tex = ssoGlib$lookupMissileTexturesFast(
-                            specId, fullMask, missile, loadMaterial, loadNormal, loadSurface, autoGenNormals);
-                    if (activeAuxFrame == null) {
-                        activeAuxFrame = ssoGlib$framePool.acquire();
-                    }
-                    ShipGlibCache.SpriteMeta mslMeta = tex.defaultSpriteMeta;
-                    if (mslMeta.baseTexId <= 0) {
-                        mslMeta.capture(origMsl);
-                        if (mslMeta.baseTexId > 0) {
-                            ssoGlib$recordSpriteDirectCached(activeAuxFrame, origMsl, mslMeta,
-                                    tex.matTexId, tex.normTexId, tex.surfTexId, tex.normMagnitude,
-                                    mslMeta.blendSrc, mslMeta.blendDst,
-                                    mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
-                                    1.0f, false, true, normalFlatness);
-                        }
-                    } else if (mslMeta.matchesGeometry(origMsl)) {
-                        ssoGlib$recordSpriteDirectCached(activeAuxFrame, origMsl, mslMeta,
-                                tex.matTexId, tex.normTexId, tex.surfTexId, tex.normMagnitude,
-                                mslMeta.blendSrc, mslMeta.blendDst,
-                                mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
-                                1.0f, false, true, normalFlatness);
-                    } else {
-                        ssoGlib$recordSpriteDirect(activeAuxFrame, origMsl,
-                                tex.matTexId, tex.normTexId, tex.surfTexId, tex.normMagnitude,
-                                origMsl.getBlendSrc(), origMsl.getBlendDest(),
-                                mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
-                                1.0f, false, true, normalFlatness);
-                    }
-                    objectCount++;
-                }
-                if (activeAuxFrame != null) {
-                    if (!activeAuxFrame.isEmpty()) {
-                        batch.addPart(activeAuxFrame);
-                    } else {
-                        ssoGlib$framePool.recycle(activeAuxFrame);
-                    }
-                    activeAuxFrame = null;
-                }
+                objectCount += ssoGlib$packVisibleMissiles(
+                        missiles, missileCount, batch, fullMask,
+                        loadMaterial, loadNormal, loadSurface, autoGenNormals, normalFlatness);
             }
 
             if (objectCount > 0 && (!batch.isEmpty() || !cleared)) {
@@ -878,17 +862,147 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
+    private int ssoGlib$packVisibleMissiles(List<MissileAPI> missiles,
+                                            int missileCount,
+                                            MrtFrameBatch batch,
+                                            int fullMask,
+                                            boolean loadMaterial,
+                                            boolean loadNormal,
+                                            boolean loadSurface,
+                                            boolean autoGenNormals,
+                                            float normalFlatness) {
+        MrtFrameData missileFrame = null;
+        int count = 0;
+        MissileSpecAPI lastSpec = null;
+        ShipGlibCache.ChannelTexEntry<TextureEntry> lastTex = null;
+        try {
+            for (int i = 0; i < missileCount; i++) {
+                MissileAPI missile = missiles.get(i);
+                Vector2f mLoc = missile.getLocation();
+                if (!ShaderLib.isOnScreen(mLoc, 1.25f * missile.getCollisionRadius())) {
+                    continue;
+                }
+                MissileSpecAPI spec = missile.getSpec();
+                ShipGlibCache.ChannelTexEntry<TextureEntry> tex = null;
+                if (spec != null) {
+                    if (spec == lastSpec) {
+                        tex = lastTex;
+                        if (tex == ssoGlib$SKIP_MISSILE) {
+                            continue;
+                        }
+                    } else {
+                        tex = ssoGlib$missileSpecCache.get(spec);
+                        if (tex == ssoGlib$SKIP_MISSILE) {
+                            lastSpec = spec;
+                            lastTex = tex;
+                            continue;
+                        }
+                        if (tex == null) {
+                            String typeStr = spec.getTypeString();
+                            if (typeStr != null && (typeStr.equals("MOTE") || typeStr.startsWith("FLARE"))) {
+                                ssoGlib$missileSpecCache.put(spec, ssoGlib$SKIP_MISSILE);
+                                lastSpec = spec;
+                                lastTex = ssoGlib$SKIP_MISSILE;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                Map<String, Object> missileData = missile.getCustomData();
+                if (missileData != null && !missileData.isEmpty() && missileData.containsKey(LightShader.DO_NOT_RENDER)) {
+                    continue;
+                }
+                SpriteAPI origMsl = missile.getSpriteAPI();
+                if (origMsl == null) {
+                    continue;
+                }
+                if (tex == null || tex.mask != fullMask || !tex.allLoaded) {
+                    String specId = missile.getProjectileSpecId();
+                    if (specId == null) {
+                        continue;
+                    }
+                    tex = ssoGlib$resolveMissileTextures(
+                            specId, fullMask, missile, loadMaterial, loadNormal, loadSurface, autoGenNormals);
+                    if (spec != null && tex.mask == fullMask && tex.allLoaded) {
+                        ssoGlib$missileSpecCache.put(spec, tex);
+                        lastSpec = spec;
+                        lastTex = tex;
+                    }
+                } else if (spec != null && spec != lastSpec) {
+                    lastSpec = spec;
+                    lastTex = tex;
+                }
+                if (missileFrame == null) {
+                    missileFrame = ssoGlib$framePool.acquire();
+                }
+                ShipGlibCache.SpriteMeta mslMeta = tex.defaultSpriteMeta;
+                if (mslMeta.baseTexId <= 0) {
+                    mslMeta.capture(origMsl);
+                    if (mslMeta.baseTexId > 0) {
+                        ssoGlib$recordSpriteDirectCached(missileFrame, origMsl, mslMeta,
+                                tex.matTexId, tex.normTexId, tex.surfTexId, tex.normMagnitude,
+                                mslMeta.blendSrc, mslMeta.blendDst,
+                                mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
+                                1.0f, false, true, normalFlatness);
+                    }
+                } else {
+                    float w = origMsl.getWidth();
+                    float h = origMsl.getHeight();
+                    if (w == mslMeta.width && h == mslMeta.height
+                            && origMsl.getTexX() == mslMeta.texX && origMsl.getTexY() == mslMeta.texY) {
+                        ssoGlib$recordSpriteDirectCached(missileFrame, origMsl, mslMeta,
+                                tex.matTexId, tex.normTexId, tex.surfTexId, tex.normMagnitude,
+                                mslMeta.blendSrc, mslMeta.blendDst,
+                                mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
+                                1.0f, false, true, normalFlatness);
+                    } else {
+                        int baseTex = origMsl.getTextureId();
+                        if (baseTex > 0) {
+                            ssoGlib$recordSpriteDirectWithTexIdAndDims(
+                                    missileFrame, MrtFrameData.NO_STENCIL, origMsl, baseTex, w, h,
+                                    tex.matTexId, tex.normTexId, tex.surfTexId, tex.normMagnitude,
+                                    origMsl.getBlendSrc(), origMsl.getBlendDest(),
+                                    mLoc.x, mLoc.y, origMsl.getAngle(), origMsl.getAlphaMult(),
+                                    1.0f, false, true, normalFlatness);
+                        }
+                    }
+                }
+                count++;
+            }
+            if (missileFrame != null) {
+                if (!missileFrame.isEmpty()) {
+                    batch.addPart(missileFrame);
+                } else {
+                    ssoGlib$framePool.recycle(missileFrame);
+                }
+                missileFrame = null;
+            }
+            return count;
+        } finally {
+            if (missileFrame != null) {
+                ssoGlib$framePool.recycle(missileFrame);
+            }
+        }
+    }
+
+    @Unique
     private void ssoGlib$prepareVisibleShips(ShipSortBuffer<ShipGlibCache.ShipCacheEntry<TextureEntry>> sortBuf,
                                              int shipCount,
                                              ShipGlibCache<TextureEntry> shipCache,
                                              int[] shipWeights,
+                                             int frameSeq,
                                              Map<ShipAPI, String> shipOvdMap,
+                                             boolean shipOvdFallbackAll,
                                              Map<WeaponAPI, String> wpnOvdMap,
+                                             boolean wpnOvdFallbackAll,
+                                             int fullMask,
                                              boolean optimizeNormals,
                                              boolean loadMaterial,
                                              boolean loadNormal,
                                              boolean loadSurface,
                                              boolean autoGenNormals) {
+        int hulkShipMask = ssoGlib$channelMask(loadMaterial, !optimizeNormals && loadNormal, false, autoGenNormals);
+        int hulkWpnMask = ssoGlib$channelMask(loadMaterial, !optimizeNormals && loadNormal, !optimizeNormals && loadSurface, autoGenNormals);
         for (int i = 0; i < shipCount; i++) {
             ShipAPI ship = sortBuf.get(i);
             ShipGlibCache.ShipCacheEntry<TextureEntry> shipEntry = sortBuf.getCacheEntry(i);
@@ -908,15 +1022,28 @@ public abstract class LightShaderMixin {
             if (renderSprite) {
                 boolean sLoadNorm = !skipNormSurf && loadNormal;
                 boolean sLoadSurf = !skipNormSurf && !isHulk && loadSurface;
-                int shipMask = ssoGlib$channelMask(loadMaterial, sLoadNorm, sLoadSurf, autoGenNormals);
-                if (shipOvdMap != null || shipEntry.lastShipMask != shipMask || !shipEntry.shipAllLoaded || shipEntry.lastShipOvd != null) {
+                int shipMask = isHulk ? hulkShipMask : fullMask;
+                String currentShipOvd;
+                if (shipOvdFallbackAll) {
+                    currentShipOvd = shipOvdMap.get(ship);
+                } else if (shipEntry.shipOvdFrameSeq == frameSeq) {
+                    currentShipOvd = shipEntry.frameShipOvd;
+                    shipEntry.frameShipOvd = null;
+                } else {
+                    currentShipOvd = null;
+                }
+                if (currentShipOvd != null
+                        || shipEntry.lastShipOvd != null
+                        || shipEntry.lastShipMask != shipMask
+                        || !shipEntry.shipAllLoaded) {
                     ssoGlib$resolveShipTexturesCached(
-                            ship, shipEntry, shipOvdMap, shipMask,
+                            ship, shipEntry, currentShipOvd, shipMask,
                             loadMaterial, sLoadNorm, sLoadSurf, autoGenNormals);
                 }
 
                 ShipGlibCache.SpriteMeta shipMeta = shipEntry.shipSpriteMeta;
-                boolean needSpriteCheck = shipMeta.baseTexId <= 0
+                boolean needSpriteCheck = shipMeta.sprite == null
+                        || (shipMeta.baseTexId <= 0 && !shipEntry.shipSpriteEmptyConfirmed)
                         || shipEntry.dynamicShipSprite
                         || hulkChanged
                         || shipEntry.shipSpriteRecheck
@@ -930,22 +1057,37 @@ public abstract class LightShaderMixin {
                         if (shipMeta.baseTexId > 0 && shipTexId > 0 && shipTexId != shipMeta.baseTexId && !hulkChanged) {
                             shipEntry.dynamicShipSprite = true;
                         }
-                        if (shipTexId <= 0
-                                || shipTexId != shipMeta.baseTexId
-                                || origShip.getWidth() != shipMeta.width
-                                || origShip.getHeight() != shipMeta.height
-                                || origShip.getTexX() != shipMeta.texX
-                                || origShip.getTexY() != shipMeta.texY) {
-                            shipMeta.captureWithTexId(origShip, shipTexId);
+                        if (shipTexId <= 0) {
+                            if (origShip == shipMeta.sprite && shipMeta.baseTexId <= 0 && !hulkChanged) {
+                                shipEntry.shipSpriteEmptyConfirmed = true;
+                            } else {
+                                shipMeta.captureWithTexId(origShip, 0);
+                                shipEntry.shipSpriteEmptyConfirmed = false;
+                            }
+                        } else {
+                            shipEntry.shipSpriteEmptyConfirmed = false;
+                            boolean spriteChanged = origShip != shipMeta.sprite
+                                    || shipTexId != shipMeta.baseTexId
+                                    || origShip.getWidth() != shipMeta.width
+                                    || origShip.getHeight() != shipMeta.height
+                                    || origShip.getTexX() != shipMeta.texX
+                                    || origShip.getTexY() != shipMeta.texY;
+                            if (spriteChanged) {
+                                shipMeta.captureWithTexId(origShip, shipTexId);
+                            }
                         }
+                    } else if (shipMeta.sprite != null) {
+                        shipMeta.clear();
+                        shipEntry.shipSpriteEmptyConfirmed = false;
                     }
-                    shipEntry.spriteVerifyCountdown = ssoGlib$SPRITE_VERIFY_BASE_FRAMES + (shipEntry.entryId & 15);
+                    shipEntry.spriteVerifyCountdown = ssoGlib$SPRITE_VERIFY_BASE_FRAMES + (shipEntry.entryId & 31);
                 } else {
                     shipEntry.frameShipSprite = null;
                     shipEntry.spriteVerifyCountdown--;
                 }
             } else {
                 shipEntry.frameShipSprite = null;
+                shipEntry.frameShipOvd = null;
             }
 
             if (!renderWeapons) {
@@ -967,14 +1109,41 @@ public abstract class LightShaderMixin {
                 shipEntry.weaponsResyncCountdown = firstSync
                         ? 1
                         : (ssoGlib$WEAPON_RESYNC_BASE_FRAMES + (shipEntry.entryId & 31));
-                if (!changed && shipEntry.weaponEntries != null) {
+                if (shipEntry.weaponEntries != null) {
                     ShipGlibCache.WeaponCacheEntry<TextureEntry>[] wEntries = shipEntry.weaponEntries;
                     for (int w = 0, wn = wEntries.length; w < wn; w++) {
                         ShipGlibCache.WeaponCacheEntry<TextureEntry> we = wEntries[w];
-                        if (we.canHaveMissiles) {
+                        if (!changed && we.canHaveMissiles) {
                             we.usesAmmo = we.weapon.usesAmmo();
                             if (we.missileStaticEmpty) {
                                 we.missileStaticEmpty = false;
+                            }
+                        }
+                        if (we.emptySpriteMask != 0) {
+                            boolean recovered = false;
+                            if ((we.emptySpriteMask & 1) != 0 && we.underSprite != null) {
+                                we.underMeta.capture(we.underSprite);
+                                if (we.underMeta.baseTexId > 0) {
+                                    we.emptySpriteMask &= ~1;
+                                    recovered = true;
+                                }
+                            }
+                            if ((we.emptySpriteMask & 2) != 0 && we.barrelSprite != null) {
+                                we.barrelMeta.capture(we.barrelSprite);
+                                if (we.barrelMeta.baseTexId > 0) {
+                                    we.emptySpriteMask &= ~2;
+                                    recovered = true;
+                                }
+                            }
+                            if ((we.emptySpriteMask & 4) != 0 && !we.hasAnimation && we.mainSprite != null) {
+                                we.mainMeta.capture(we.mainSprite);
+                                if (we.mainMeta.baseTexId > 0) {
+                                    we.emptySpriteMask &= ~4;
+                                    recovered = true;
+                                }
+                            }
+                            if (recovered) {
+                                shipEntry.allWeaponsReadyMask = -1;
                             }
                         }
                     }
@@ -996,7 +1165,7 @@ public abstract class LightShaderMixin {
 
             boolean wLoadNorm = !skipNormSurf && loadNormal;
             boolean wLoadSurf = !skipNormSurf && loadSurface;
-            int wpnMask = ssoGlib$channelMask(loadMaterial, wLoadNorm, wLoadSurf, autoGenNormals);
+            int wpnMask = isHulk ? hulkWpnMask : fullMask;
             shipEntry.frameWpnMask = wpnMask;
 
             int coverCount = 0;
@@ -1007,9 +1176,12 @@ public abstract class LightShaderMixin {
                 }
             }
 
-            if (wpnOvdMap == null && shipEntry.allWeaponsReadyMask == wpnMask) {
+            boolean shipNeedsWpnOvd = wpnOvdFallbackAll
+                    || shipEntry.wpnOvdFrameSeq == frameSeq
+                    || shipEntry.hadWpnOvd;
+            if (!shipNeedsWpnOvd && shipEntry.allWeaponsReadyMask == wpnMask) {
                 ShipGlibCache.WeaponCacheEntry<TextureEntry>[] animWeapons = shipEntry.animatedWeapons;
-                if (animWeapons != null) {
+                if (animWeapons != null && animWeapons.length > 0) {
                     for (int a = 0, an = animWeapons.length; a < an; a++) {
                         ssoGlib$prepareAnimatedWeaponFrame(
                                 animWeapons[a], wpnMask, loadMaterial, wLoadNorm, wLoadSurf, autoGenNormals);
@@ -1017,7 +1189,8 @@ public abstract class LightShaderMixin {
                 }
             } else {
                 ssoGlib$prepareAllShipWeapons(
-                        shipEntry, wpnOvdMap, wpnMask, loadMaterial, wLoadNorm, wLoadSurf, autoGenNormals);
+                        shipEntry, shipNeedsWpnOvd ? wpnOvdMap : null, wpnOvdFallbackAll,
+                        wpnMask, loadMaterial, wLoadNorm, wLoadSurf, autoGenNormals);
             }
 
             shipWeights[i] = 1 + (shipEntry.visibleWeapons.length << 1) + coverCount + (bounds != null ? 2 : 0);
@@ -1065,6 +1238,7 @@ public abstract class LightShaderMixin {
     @Unique
     private void ssoGlib$prepareAllShipWeapons(ShipGlibCache.ShipCacheEntry<TextureEntry> shipEntry,
                                                Map<WeaponAPI, String> wpnOvdMap,
+                                               boolean wpnOvdFallbackAll,
                                                int wpnMask,
                                                boolean loadMaterial,
                                                boolean wLoadNorm,
@@ -1072,11 +1246,13 @@ public abstract class LightShaderMixin {
                                                boolean autoGenNormals) {
         WeaponAPI[] visibleWeapons = shipEntry.visibleWeapons;
         ShipGlibCache.WeaponCacheEntry<TextureEntry>[] weaponEntries = shipEntry.weaponEntries;
-        boolean allReady = (wpnOvdMap == null);
+        boolean allReady = !wpnOvdFallbackAll;
+        boolean anyWpnOvdActive = false;
         boolean anyNewlyInitialized = false;
         for (int w = 0, wn = visibleWeapons.length; w < wn; w++) {
             WeaponAPI weapon = visibleWeapons[w];
             ShipGlibCache.WeaponCacheEntry<TextureEntry> we = weaponEntries[w];
+            boolean justInitialized = false;
             if (!we.spritesInitialized) {
                 SpriteAPI under = weapon.getUnderSpriteAPI();
                 if (under != null) {
@@ -1093,21 +1269,23 @@ public abstract class LightShaderMixin {
                 }
                 we.animation = weapon.getAnimation();
                 we.hasAnimation = we.animation != null;
-                SpriteAPI main = weapon.getSprite();
-                if (main != null) {
-                    we.mainSprite = main;
-                    if (!we.hasAnimation) {
-                        we.mainMeta.capture(main);
-                    }
-                }
+                we.mainSprite = weapon.getSprite();
+                we.emptySpriteMask = 0;
                 we.spritesInitialized = true;
+                justInitialized = true;
                 anyNewlyInitialized = true;
             } else {
-                if (we.underSprite != null && we.underMeta.baseTexId <= 0) {
+                if (we.underSprite != null && we.underMeta.baseTexId <= 0 && (we.emptySpriteMask & 1) == 0) {
                     we.underMeta.capture(we.underSprite);
+                    if (we.underMeta.baseTexId <= 0) {
+                        we.emptySpriteMask |= 1;
+                    }
                 }
-                if (we.barrelSprite != null && we.barrelMeta.baseTexId <= 0) {
+                if (we.barrelSprite != null && we.barrelMeta.baseTexId <= 0 && (we.emptySpriteMask & 2) == 0) {
                     we.barrelMeta.capture(we.barrelSprite);
+                    if (we.barrelMeta.baseTexId <= 0) {
+                        we.emptySpriteMask |= 2;
+                    }
                 }
             }
 
@@ -1135,8 +1313,11 @@ public abstract class LightShaderMixin {
                 }
             } else {
                 we.frameMainSprite = we.mainSprite;
-                if (we.mainSprite != null && we.mainMeta.baseTexId <= 0) {
+                if (we.mainSprite != null && we.mainMeta.baseTexId <= 0 && (we.emptySpriteMask & 4) == 0) {
                     we.mainMeta.capture(we.mainSprite);
+                    if (!justInitialized && we.mainMeta.baseTexId <= 0) {
+                        we.emptySpriteMask |= 4;
+                    }
                 }
                 we.frameMainMeta = we.mainMeta;
             }
@@ -1146,6 +1327,9 @@ public abstract class LightShaderMixin {
                     weapon, we, wpnOvdMap, animFrame, wpnMask,
                     loadMaterial, wLoadNorm, wLoadSurf, autoGenNormals,
                     we.hasUnder, we.hasBarrel, hasMainNow);
+            if (we.lastWpnOvd != null) {
+                anyWpnOvdActive = true;
+            }
 
             if (we.canHaveMissiles) {
                 if (we.missileNeedsMainPrepare || we.missilePreparedMask != wpnMask
@@ -1163,9 +1347,9 @@ public abstract class LightShaderMixin {
             if (allReady) {
                 if (!we.staticAllLoaded || (!we.hasAnimation && !we.mainAllLoaded)) {
                     allReady = false;
-                } else if ((we.underSprite != null && we.underMeta.baseTexId <= 0)
-                        || (we.barrelSprite != null && we.barrelMeta.baseTexId <= 0)
-                        || (!we.hasAnimation && we.mainSprite != null && we.mainMeta.baseTexId <= 0)) {
+                } else if ((we.underSprite != null && we.underMeta.baseTexId <= 0 && (we.emptySpriteMask & 1) == 0)
+                        || (we.barrelSprite != null && we.barrelMeta.baseTexId <= 0 && (we.emptySpriteMask & 2) == 0)
+                        || (!we.hasAnimation && we.mainSprite != null && we.mainMeta.baseTexId <= 0 && (we.emptySpriteMask & 4) == 0)) {
                     allReady = false;
                 }
             }
@@ -1173,7 +1357,8 @@ public abstract class LightShaderMixin {
         if (anyNewlyInitialized || shipEntry.animatedWeapons == null) {
             shipEntry.rebuildAnimatedWeaponsList();
         }
-        shipEntry.allWeaponsReadyMask = allReady ? wpnMask : -1;
+        shipEntry.hadWpnOvd = anyWpnOvdActive;
+        shipEntry.allWeaponsReadyMask = (!anyWpnOvdActive && allReady) ? wpnMask : -1;
     }
 
     @Unique
@@ -1222,7 +1407,7 @@ public abstract class LightShaderMixin {
                 continue;
             }
             ShipGlibCache.ChannelTexEntry<TextureEntry> tex = ssoGlib$resolveCoverTextures(
-                    hullStyleId, coverIdx, ship, loadMaterial, loadNormal, loadSurface, autoGenNormals);
+                    hullStyleId, coverIdx, coverMask, ship, loadMaterial, loadNormal, loadSurface, autoGenNormals);
             shipEntry.coverTypeTexEntries[coverIdx] = tex;
             if (!tex.allLoaded) {
                 allLoaded = false;
@@ -1290,7 +1475,7 @@ public abstract class LightShaderMixin {
                     || we.cachedMissileTex.mask != wpnMask
                     || !we.cachedMissileTex.allLoaded) {
                 we.cachedMissileTex = ssoGlib$resolveMissileTextures(
-                        firstSpecId, weapon, loadMaterial, loadNormal, loadSurface, autoGenNormals);
+                        firstSpecId, wpnMask, weapon, loadMaterial, loadNormal, loadSurface, autoGenNormals);
             }
             if (!sameSpec || we.cachedMissileMeta.baseTexId <= 0) {
                 SpriteAPI sampleSprite = mslList.get(0).getSprite();
@@ -1335,7 +1520,7 @@ public abstract class LightShaderMixin {
                 continue;
             }
             we.frameMissileMultiTex[m] = ssoGlib$resolveMissileTextures(
-                    specId, weapon, loadMaterial, loadNormal, loadSurface, autoGenNormals);
+                    specId, wpnMask, weapon, loadMaterial, loadNormal, loadSurface, autoGenNormals);
             we.frameMissileMultiMeta[m].capture(origMsl);
         }
         we.frameMissileData = mslList;
@@ -1361,32 +1546,38 @@ public abstract class LightShaderMixin {
         if (shipEntry.frameRenderSprite) {
             ShipGlibCache.SpriteMeta shipMeta = shipEntry.shipSpriteMeta;
             SpriteAPI origShip = shipEntry.frameShipSprite != null ? shipEntry.frameShipSprite : ship.getSpriteAPI();
-            if (origShip != null && shipMeta.baseTexId > 0) {
-                if (shipEntry.frameShipSprite == null && !shipMeta.matchesInstanceAndGeometry(origShip)) {
+            if (origShip != null) {
+                if (shipEntry.frameShipSprite == null
+                        && (shipMeta.baseTexId > 0
+                                ? !shipMeta.matchesInstanceAndGeometry(origShip)
+                                : shipMeta.sprite != origShip)) {
                     shipEntry.shipSpriteRecheck = true;
                     shipEntry.dynamicShipSprite = true;
+                    shipEntry.shipSpriteEmptyConfirmed = false;
                     return false;
                 }
-                int surfTexId = isHulk ? 0 : shipEntry.shipSurfTexId;
-                float alphaMult = Math.min(shipAlpha, origShip.getAlphaMult());
-                BoundsAPI bounds = shipEntry.frameBounds;
-                if (bounds != null) {
-                    float[] stencilTris = ShipGlibCache.resolveStencilTriangles(shipEntry, bounds, triangulator);
-                    if (stencilTris != null && stencilTris.length >= 6) {
-                        int stencilIdx = frame.addStencilMask(
-                                stencilTris, shipLoc.x, shipLoc.y, shipFacing * DEG_TO_RAD);
-                        ssoGlib$recordSpriteDirectCachedWithStencil(frame, stencilIdx, origShip, shipMeta,
+                if (shipMeta.baseTexId > 0) {
+                    int surfTexId = isHulk ? 0 : shipEntry.shipSurfTexId;
+                    float alphaMult = Math.min(shipAlpha, origShip.getAlphaMult());
+                    BoundsAPI bounds = shipEntry.frameBounds;
+                    if (bounds != null) {
+                        float[] stencilTris = ShipGlibCache.resolveStencilTriangles(shipEntry, bounds, triangulator);
+                        if (stencilTris != null && stencilTris.length >= 6) {
+                            int stencilIdx = frame.addStencilMask(
+                                    stencilTris, shipLoc.x, shipLoc.y, shipFacing * DEG_TO_RAD);
+                            ssoGlib$recordSpriteDirectCachedWithStencil(frame, stencilIdx, origShip, shipMeta,
+                                    shipEntry.shipMatTexId, shipEntry.shipNormTexId, surfTexId, shipEntry.shipNormMagnitude,
+                                    GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                                    shipLoc.x, shipLoc.y, origShip.getAngle(), alphaMult,
+                                    defaultMatBrightness, true, true, normalFlatness);
+                        }
+                    } else {
+                        ssoGlib$recordSpriteDirectCached(frame, origShip, shipMeta,
                                 shipEntry.shipMatTexId, shipEntry.shipNormTexId, surfTexId, shipEntry.shipNormMagnitude,
-                                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                                shipMeta.blendSrc, shipMeta.blendDst,
                                 shipLoc.x, shipLoc.y, origShip.getAngle(), alphaMult,
                                 defaultMatBrightness, true, true, normalFlatness);
                     }
-                } else {
-                    ssoGlib$recordSpriteDirectCached(frame, origShip, shipMeta,
-                            shipEntry.shipMatTexId, shipEntry.shipNormTexId, surfTexId, shipEntry.shipNormMagnitude,
-                            shipMeta.blendSrc, shipMeta.blendDst,
-                            shipLoc.x, shipLoc.y, origShip.getAngle(), alphaMult,
-                            defaultMatBrightness, true, true, normalFlatness);
                 }
             }
         }
@@ -1494,12 +1685,17 @@ public abstract class LightShaderMixin {
             ShipGlibCache.SpriteMeta shipMeta = shipEntry.shipSpriteMeta;
             SpriteAPI origShip = shipEntry.frameShipSprite != null ? shipEntry.frameShipSprite : ship.getSpriteAPI();
             if (origShip != null) {
-                if (shipEntry.shipSpriteRecheck || !shipMeta.matchesInstanceAndGeometry(origShip)) {
+                if (shipEntry.frameShipSprite == null
+                        && (shipEntry.shipSpriteRecheck
+                                || (shipMeta.baseTexId > 0
+                                        ? !shipMeta.matchesInstanceAndGeometry(origShip)
+                                        : shipMeta.sprite != origShip))) {
                     int shipTexId = origShip.getTextureId();
                     if (shipMeta.baseTexId > 0 && shipTexId > 0 && shipTexId != shipMeta.baseTexId) {
                         shipEntry.dynamicShipSprite = true;
                     }
                     shipMeta.captureWithTexId(origShip, shipTexId);
+                    shipEntry.shipSpriteEmptyConfirmed = false;
                     shipEntry.shipSpriteRecheck = false;
                 }
                 if (shipMeta.baseTexId > 0) {
@@ -1922,17 +2118,17 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
-    private static void ssoGlib$recordSpriteDirect(MrtFrameData frame, SpriteAPI orig,
-                                                   int matTexId, int normTexId, int surfTexId, float normMagnitude,
-                                                   int blendSrc, int blendDst,
-                                                   float pivotX, float pivotY, float angleDeg, float alphaMult,
-                                                   float defaultMatBrightness, boolean darkenMissingMat,
-                                                   boolean tintPresentMatWithOrigColor, float normalFlatness) {
-        int baseTex = orig.getTextureId();
+    private static void ssoGlib$recordSpriteDirectWithTexId(MrtFrameData frame, int stencilIndex, SpriteAPI orig, int baseTex,
+                                                            int matTexId, int normTexId, int surfTexId, float normMagnitude,
+                                                            int blendSrc, int blendDst,
+                                                            float pivotX, float pivotY, float angleDeg, float alphaMult,
+                                                            float defaultMatBrightness, boolean darkenMissingMat,
+                                                            boolean tintPresentMatWithOrigColor, float normalFlatness) {
         if (baseTex <= 0) {
             return;
         }
-        ssoGlib$recordSpriteDirectWithTexId(frame, MrtFrameData.NO_STENCIL, orig, baseTex,
+        ssoGlib$recordSpriteDirectWithTexIdAndDims(
+                frame, stencilIndex, orig, baseTex, orig.getWidth(), orig.getHeight(),
                 matTexId, normTexId, surfTexId, normMagnitude,
                 blendSrc, blendDst,
                 pivotX, pivotY, angleDeg, alphaMult,
@@ -1940,12 +2136,13 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
-    private static void ssoGlib$recordSpriteDirectWithTexId(MrtFrameData frame, int stencilIndex, SpriteAPI orig, int baseTex,
-                                                            int matTexId, int normTexId, int surfTexId, float normMagnitude,
-                                                            int blendSrc, int blendDst,
-                                                            float pivotX, float pivotY, float angleDeg, float alphaMult,
-                                                            float defaultMatBrightness, boolean darkenMissingMat,
-                                                            boolean tintPresentMatWithOrigColor, float normalFlatness) {
+    private static void ssoGlib$recordSpriteDirectWithTexIdAndDims(MrtFrameData frame, int stencilIndex,
+                                                                   SpriteAPI orig, int baseTex, float w, float h,
+                                                                   int matTexId, int normTexId, int surfTexId, float normMagnitude,
+                                                                   int blendSrc, int blendDst,
+                                                                   float pivotX, float pivotY, float angleDeg, float alphaMult,
+                                                                   float defaultMatBrightness, boolean darkenMissingMat,
+                                                                   boolean tintPresentMatWithOrigColor, float normalFlatness) {
         if (baseTex <= 0) {
             return;
         }
@@ -1986,8 +2183,6 @@ public abstract class LightShaderMixin {
 
         float oneMinusFlat = normTexId > 0 ? (1.0f - normalFlatness) * normMagnitude : -1.0f;
         float normSurfAlpha = ca * alphaMult;
-        float w = orig.getWidth();
-        float h = orig.getHeight();
         float rawCx = orig.getCenterX();
         float rawCy = orig.getCenterY();
         float effCx = MrtFrameData.resolveCenterX(rawCx, rawCy, w);
@@ -2208,9 +2403,8 @@ public abstract class LightShaderMixin {
 
     @Unique
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveAsteroidTextures(
-            CombatAsteroidAPI asteroid, int key,
+            CombatAsteroidAPI asteroid, int key, int mask,
             boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        int mask = ssoGlib$channelMask(loadMat, loadNorm, loadSurf, autoGenNormals);
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$asteroidTexCache.get(key);
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;
@@ -2230,11 +2424,10 @@ public abstract class LightShaderMixin {
     @Unique
     private void ssoGlib$resolveShipTexturesCached(ShipAPI ship,
                                                    ShipGlibCache.ShipCacheEntry<TextureEntry> entry,
-                                                   Map<ShipAPI, String> ovdMap,
+                                                   String currentOvd,
                                                    int mask,
                                                    boolean loadMat, boolean loadNorm, boolean loadSurf,
                                                    boolean autoGenNormals) {
-        String currentOvd = ovdMap != null ? ovdMap.get(ship) : null;
         if (entry.lastShipMask == mask && entry.shipAllLoaded && Objects.equals(entry.lastShipOvd, currentOvd)) {
             return;
         }
@@ -2261,9 +2454,8 @@ public abstract class LightShaderMixin {
     @Unique
     @SuppressWarnings("unchecked")
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveCoverTextures(
-            String hullStyleId, int coverSlotIndex, ShipAPI ship,
+            String hullStyleId, int coverSlotIndex, int mask, ShipAPI ship,
             boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        int mask = ssoGlib$channelMask(loadMat, loadNorm, loadSurf, autoGenNormals);
         ShipGlibCache.ChannelTexEntry<TextureEntry>[] bucket = ssoGlib$coverTexCache.get(hullStyleId);
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = bucket != null ? bucket[coverSlotIndex] : null;
         if (cached != null && cached.mask == mask && cached.allLoaded) {
@@ -2464,43 +2656,9 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$lookupMissileTexturesFast(
+    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveMissileTextures(
             String specId, int mask, Object object,
             boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        if (specId == ssoGlib$mslMruSpec0 && ssoGlib$mslMruTex0 != null
-                && ssoGlib$mslMruTex0.mask == mask && ssoGlib$mslMruTex0.allLoaded) {
-            return ssoGlib$mslMruTex0;
-        }
-        if (specId == ssoGlib$mslMruSpec1 && ssoGlib$mslMruTex1 != null
-                && ssoGlib$mslMruTex1.mask == mask && ssoGlib$mslMruTex1.allLoaded) {
-            return ssoGlib$mslMruTex1;
-        }
-        if (specId == ssoGlib$mslMruSpec2 && ssoGlib$mslMruTex2 != null
-                && ssoGlib$mslMruTex2.mask == mask && ssoGlib$mslMruTex2.allLoaded) {
-            return ssoGlib$mslMruTex2;
-        }
-        if (specId == ssoGlib$mslMruSpec3 && ssoGlib$mslMruTex3 != null
-                && ssoGlib$mslMruTex3.mask == mask && ssoGlib$mslMruTex3.allLoaded) {
-            return ssoGlib$mslMruTex3;
-        }
-        ShipGlibCache.ChannelTexEntry<TextureEntry> resolved = ssoGlib$resolveMissileTextures(
-                specId, object, loadMat, loadNorm, loadSurf, autoGenNormals);
-        ssoGlib$mslMruSpec3 = ssoGlib$mslMruSpec2;
-        ssoGlib$mslMruTex3 = ssoGlib$mslMruTex2;
-        ssoGlib$mslMruSpec2 = ssoGlib$mslMruSpec1;
-        ssoGlib$mslMruTex2 = ssoGlib$mslMruTex1;
-        ssoGlib$mslMruSpec1 = ssoGlib$mslMruSpec0;
-        ssoGlib$mslMruTex1 = ssoGlib$mslMruTex0;
-        ssoGlib$mslMruSpec0 = specId;
-        ssoGlib$mslMruTex0 = resolved;
-        return resolved;
-    }
-
-    @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveMissileTextures(
-            String specId, Object object,
-            boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        int mask = ssoGlib$channelMask(loadMat, loadNorm, loadSurf, autoGenNormals);
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$missileTexCache.get(specId);
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;

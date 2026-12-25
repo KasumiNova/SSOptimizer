@@ -22,6 +22,9 @@ class VertexStreamStencilOpsTest {
         stream.stencilOp(GL11.GL_KEEP, GL11.GL_REPLACE, GL11.GL_INCR);
         stream.colorMask(0b0111);
         stream.alphaFunc(GL11.GL_NOTEQUAL, 0.25f);
+        stream.lineWidth(2.5f);
+        stream.hint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        stream.hint(GL11.GL_POLYGON_SMOOTH_HINT, GL11.GL_FASTEST);
 
         assertTrue(stream.hasPendingMatrixOps());
         assertFalse(stream.hasPendingUntrackedStateOps());
@@ -36,7 +39,10 @@ class VertexStreamStencilOpsTest {
                 "stencilFunc:" + GL11.GL_EQUAL + ":1:255",
                 "stencilOp:" + GL11.GL_KEEP + ":" + GL11.GL_REPLACE + ":" + GL11.GL_INCR,
                 "colorMask:7",
-                "alphaFunc:" + GL11.GL_NOTEQUAL + ":0.25"
+                "alphaFunc:" + GL11.GL_NOTEQUAL + ":0.25",
+                "lineWidth:2.5",
+                "hint:" + GL11.GL_LINE_SMOOTH_HINT + ":" + GL11.GL_NICEST,
+                "hint:" + GL11.GL_POLYGON_SMOOTH_HINT + ":" + GL11.GL_FASTEST
         ), calls);
     }
 
@@ -54,6 +60,13 @@ class VertexStreamStencilOpsTest {
         batch.colorMask(0b1111);
         batch.alphaFunc(GL11.GL_GREATER, 0.5f);
         batch.alphaFunc(GL11.GL_NOTEQUAL, 0.0f);
+        batch.lineWidth(1.0f);
+        batch.lineWidth(3.0f);
+        batch.lineWidth(3.0f);
+        batch.hint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_FASTEST);
+        batch.hint(GL11.GL_POLYGON_SMOOTH_HINT, GL11.GL_DONT_CARE);
+        batch.hint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        batch.hint(GL11.GL_POLYGON_SMOOTH_HINT, GL11.GL_DONT_CARE);
 
         batch.sprite(VertexStream.SPRITE_FLAG_BIND_TEXTURE, 10, 0xFFFFFFFF,
                 GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
@@ -64,9 +77,13 @@ class VertexStreamStencilOpsTest {
         batch.stencilFunc(GL11.GL_NEVER, 0, 1);
         batch.colorMask(0b1111);
         batch.colorMask(0b0000);
+        batch.lineWidth(3.0f);
+        batch.lineWidth(1.5f);
+        batch.hint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        batch.hint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_FASTEST);
         batch.finishReplay();
 
-        assertEquals(7, batch.opCount());
+        assertEquals(12, batch.opCount());
         assertEquals(VertexArrayBatch.OP_STENCIL_FUNC, batch.opKind(0));
         assertEquals(GL11.GL_EQUAL, batch.opArg(0, 0));
         assertEquals(1, batch.opArg(0, 1));
@@ -82,18 +99,39 @@ class VertexStreamStencilOpsTest {
         assertEquals(GL11.GL_NOTEQUAL, batch.opArg(3, 0));
         assertEquals(0.0f, Float.intBitsToFloat(batch.opArg(3, 1)));
 
-        assertEquals(VertexArrayBatch.OP_SPRITE, batch.opKind(4));
+        assertEquals(VertexArrayBatch.OP_LINE_WIDTH, batch.opKind(4));
+        assertEquals(3.0f, Float.intBitsToFloat(batch.opArg(4, 0)));
 
-        assertEquals(VertexArrayBatch.OP_STENCIL_FUNC, batch.opKind(5));
-        assertEquals(GL11.GL_NEVER, batch.opArg(5, 0));
+        assertEquals(VertexArrayBatch.OP_HINT, batch.opKind(5));
+        assertEquals(GL11.GL_LINE_SMOOTH_HINT, batch.opArg(5, 0));
+        assertEquals(GL11.GL_NICEST, batch.opArg(5, 1));
 
-        assertEquals(VertexArrayBatch.OP_COLOR_MASK, batch.opKind(6));
-        assertEquals(0b0000, batch.opArg(6, 0));
+        assertEquals(VertexArrayBatch.OP_HINT, batch.opKind(6));
+        assertEquals(GL11.GL_POLYGON_SMOOTH_HINT, batch.opArg(6, 0));
+        assertEquals(GL11.GL_DONT_CARE, batch.opArg(6, 1));
+
+        assertEquals(VertexArrayBatch.OP_SPRITE, batch.opKind(7));
+
+        assertEquals(VertexArrayBatch.OP_STENCIL_FUNC, batch.opKind(8));
+        assertEquals(GL11.GL_NEVER, batch.opArg(8, 0));
+
+        assertEquals(VertexArrayBatch.OP_COLOR_MASK, batch.opKind(9));
+        assertEquals(0b0000, batch.opArg(9, 0));
+
+        assertEquals(VertexArrayBatch.OP_LINE_WIDTH, batch.opKind(10));
+        assertEquals(1.5f, Float.intBitsToFloat(batch.opArg(10, 0)));
+
+        assertEquals(VertexArrayBatch.OP_HINT, batch.opKind(11));
+        assertEquals(GL11.GL_LINE_SMOOTH_HINT, batch.opArg(11, 0));
+        assertEquals(GL11.GL_FASTEST, batch.opArg(11, 1));
 
         assertFalse(batch.canSkipSpriteRedundantStateOp(0));
         assertFalse(batch.canSkipSpriteRedundantStateOp(1));
         assertFalse(batch.canSkipSpriteRedundantStateOp(2));
         assertFalse(batch.canSkipSpriteRedundantStateOp(3));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(4));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(5));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(6));
     }
 
     @Test
@@ -177,11 +215,26 @@ class VertexStreamStencilOpsTest {
         assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_ALPHA_FUNC, GL11.GL_NOTEQUAL, zeroBits, 0, 0, true));
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ALPHA_FUNC, GL11.GL_NOTEQUAL, halfBits, 0, 0, true));
 
+        int widthTwoBits = Float.floatToRawIntBits(2.0f);
+        int widthOneBits = Float.floatToRawIntBits(1.0f);
+        dedup.recordStreamLineWidth(frame, widthTwoBits);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_LINE_WIDTH, widthTwoBits, 0, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_LINE_WIDTH, widthOneBits, 0, 0, 0, true));
+
+        dedup.recordStreamHint(frame, GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        dedup.recordStreamHint(frame, GL11.GL_POLYGON_SMOOTH_HINT, GL11.GL_FASTEST);
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_HINT, GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST, 0, 0, true));
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_HINT, GL11.GL_POLYGON_SMOOTH_HINT, GL11.GL_FASTEST, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_HINT, GL11.GL_LINE_SMOOTH_HINT, GL11.GL_FASTEST, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_HINT, GL11.GL_FOG_HINT, GL11.GL_NICEST, 0, 0, true));
+
         dedup.invalidate();
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_STENCIL_FUNC, GL11.GL_EQUAL, 1, 1, 0, true));
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_STENCIL_OP, GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE, 0, true));
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_COLOR_MASK, 1, 1, 1, 0, true));
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ALPHA_FUNC, GL11.GL_NOTEQUAL, zeroBits, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_LINE_WIDTH, widthTwoBits, 0, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_HINT, GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST, 0, 0, true));
     }
 
     @Test
@@ -263,6 +316,16 @@ class VertexStreamStencilOpsTest {
         @Override
         public void alphaFunc(int func, float ref) {
             out.add("alphaFunc:" + func + ":" + ref);
+        }
+
+        @Override
+        public void lineWidth(float width) {
+            out.add("lineWidth:" + width);
+        }
+
+        @Override
+        public void hint(int target, int mode) {
+            out.add("hint:" + target + ":" + mode);
         }
     }
 }

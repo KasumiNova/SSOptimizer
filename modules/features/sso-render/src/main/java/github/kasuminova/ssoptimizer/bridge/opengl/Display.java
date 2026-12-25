@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
+import github.kasuminova.ssoptimizer.bridge.draw.GluSphereMeshCache;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.DisplayDrawable;
 import github.kasuminova.ssoptimizer.bridge.state.DisplayPresentationGuard;
@@ -91,7 +92,7 @@ public final class Display {
         });
         BridgeSupport.swapFramesAndSync();
         if ((syncBeforeSwap || PRESENTATION_GUARD.shouldSyncCurrentFrame()) && !q.isRenderThread()) {
-            // 最小化恢复收敛期等待本帧呈递完成后再录制下一帧，防止 DWM 多缓冲表面竞态。
+            // 窗口从最小化恢复后的过渡期内等待本帧呈递完成再录制下一帧，防止 DWM 多缓冲表面竞态。
             q.waitUncounted(() -> {});
         }
     }
@@ -363,6 +364,7 @@ public final class Display {
         BridgeSupport.blockingWait(() -> {
             PRESENTATION_GUARD.reset();
             UniformLookup.clear();
+            GluSphereMeshCache.releaseAllOnRenderThread();
             org.lwjgl.opengl.Display.destroy();
             WindowPlatformBridge platformBridge = WindowPlatformBridges.currentOrNull();
             if (platformBridge != null) {
@@ -487,6 +489,7 @@ public final class Display {
             PRESENTATION_GUARD.reset();
             if (org.lwjgl.opengl.Display.isCreated()) {
                 clearIfDisplayNotCurrent();
+                GluSphereMeshCache.releaseAllOnRenderThread();
             }
             try {
                 change.run();

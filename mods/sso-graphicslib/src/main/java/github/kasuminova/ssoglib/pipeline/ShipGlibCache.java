@@ -23,6 +23,7 @@ public final class ShipGlibCache<T> {
     private static final int LINEAR_LOOKAHEAD = 6;
     public static final int MAX_CACHED_ANIM_FRAMES = 64;
     private static final WeaponAPI[] EMPTY_WEAPONS = new WeaponAPI[0];
+    private static final WeaponCacheEntry<?>[] EMPTY_WEAPON_ENTRIES = new WeaponCacheEntry<?>[0];
     private static final float[] EMPTY_TRIS = new float[0];
 
     public static final class SpriteMeta {
@@ -164,6 +165,8 @@ public final class ShipGlibCache<T> {
 
         public boolean staticAllLoaded;
         public boolean mainAllLoaded;
+        // bit0=under, bit1=barrel, bit2=main，记录连续两次捕获均无有效纹理 ID 的静态精灵，避免每帧重复调用 getTextureId。
+        public byte emptySpriteMask;
 
         public SpriteAPI frameMainSprite;
         public SpriteMeta frameMainMeta;
@@ -241,8 +244,15 @@ public final class ShipGlibCache<T> {
 
         public final SpriteMeta shipSpriteMeta = new SpriteMeta();
         public boolean dynamicShipSprite;
+        public boolean shipSpriteEmptyConfirmed;
         public boolean shipSpriteRecheck;
         public int spriteVerifyCountdown;
+
+        public int lastVisibleFrameSeq;
+        public int shipOvdFrameSeq;
+        public String frameShipOvd;
+        public int wpnOvdFrameSeq;
+        public boolean hadWpnOvd;
 
         public T shipMat;
         public T shipNorm;
@@ -311,7 +321,7 @@ public final class ShipGlibCache<T> {
         public void rebuildAnimatedWeaponsList() {
             WeaponCacheEntry<T>[] all = weaponEntries;
             if (all == null || all.length == 0) {
-                animatedWeapons = null;
+                animatedWeapons = (WeaponCacheEntry<T>[]) EMPTY_WEAPON_ENTRIES;
                 return;
             }
             int animCount = 0;
@@ -321,7 +331,7 @@ public final class ShipGlibCache<T> {
                 }
             }
             if (animCount == 0) {
-                animatedWeapons = null;
+                animatedWeapons = (WeaponCacheEntry<T>[]) EMPTY_WEAPON_ENTRIES;
                 return;
             }
             WeaponCacheEntry<T>[] compacted = (WeaponCacheEntry<T>[]) new WeaponCacheEntry<?>[animCount];
@@ -417,6 +427,14 @@ public final class ShipGlibCache<T> {
 
     public ShipCacheEntry<T> getOrCreate(ShipAPI ship) {
         return getOrCreateByKey(ship);
+    }
+
+    public ShipCacheEntry<T> getExisting(ShipAPI ship) {
+        return getExistingByKey(ship);
+    }
+
+    ShipCacheEntry<T> getExistingByKey(Object ship) {
+        return ship != null ? shipMap.get(ship) : null;
     }
 
     ShipCacheEntry<T> getOrCreateByKey(Object ship) {

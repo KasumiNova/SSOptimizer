@@ -476,7 +476,13 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glLineWidth(float width) {
-        BridgeSupport.enqueueState(StateDedup.TYPE_LINE_WIDTH, Float.floatToRawIntBits(width), 0, 0, 0,
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        final int widthBits = Float.floatToRawIntBits(width);
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_LINE_WIDTH, widthBits, 0);
+            return;
+        }
+        BridgeSupport.enqueueState(StateDedup.TYPE_LINE_WIDTH, widthBits, 0, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glLineWidth(width));
     }
 
@@ -491,6 +497,11 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glHint(int target, int mode) {
+        RecordingContext ctx = BridgeSupport.recordingContext();
+        if (BridgeSupport.shouldStreamStateOps(ctx)) {
+            BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_HINT, target, mode);
+            return;
+        }
         BridgeSupport.enqueueState(StateDedup.TYPE_HINT, target, mode, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glHint(target, mode));
     }

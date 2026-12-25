@@ -51,6 +51,8 @@ public final class VertexArrayBatch implements VertexSink {
     public static final int OP_STENCIL_OP   = 19; // a=fail, b=zfail, c=zpass
     public static final int OP_COLOR_MASK   = 20; // a=maskBits
     public static final int OP_ALPHA_FUNC   = 21; // a=func, b=ref 的 float 位模式
+    public static final int OP_LINE_WIDTH   = 22; // a=width 的 float 位模式
+    public static final int OP_HINT         = 23; // a=target, b=mode
     static final int OP_NOOP         = -1;
 
     private static final int SEG_STRIDE = 4; // mode, first, count, flags
@@ -120,6 +122,15 @@ public final class VertexArrayBatch implements VertexSink {
     private int     lastAlphaRefBits;
     private int     lastAlphaFuncOp;
     private int     lastAlphaFuncDrawStamp;
+    private boolean lineWidthKnown;
+    private int     lastLineWidthBits;
+    private int     lastLineWidthOp;
+    private int     lastLineWidthDrawStamp;
+    private int[]   hintTargets   = new int[4];
+    private int[]   hintModes     = new int[4];
+    private int[]   hintOpIndex   = new int[4];
+    private int[]   hintDrawStamp = new int[4];
+    private int     hintEntryCount;
 
     private float curS;
     private float curT;
@@ -194,6 +205,8 @@ public final class VertexArrayBatch implements VertexSink {
         stencilOpKnown = false;
         colorMaskKnown = false;
         alphaFuncKnown = false;
+        lineWidthKnown = false;
+        hintEntryCount = 0;
     }
 
     /** 回放结束：排出残余图元段（由 {@link VertexStream#replay} 回调）。 */
@@ -568,6 +581,62 @@ public final class VertexArrayBatch implements VertexSink {
         lastAlphaRefBits = refBits;
         lastAlphaFuncOp = opCount - 1;
         lastAlphaFuncDrawStamp = drawStamp;
+    }
+
+    @Override
+    public void lineWidth(final float width) {
+        flushSegmentsToOps();
+        final int widthBits = Float.floatToRawIntBits(width);
+        if (lineWidthKnown) {
+            if (lastLineWidthBits == widthBits) {
+                return;
+            }
+            if (lastLineWidthDrawStamp == drawStamp) {
+                ops[lastLineWidthOp * OP_STRIDE + 1] = widthBits;
+                lastLineWidthBits = widthBits;
+                return;
+            }
+        }
+        addOp(OP_LINE_WIDTH, widthBits, 0, 0, 0, 0);
+        lineWidthKnown = true;
+        lastLineWidthBits = widthBits;
+        lastLineWidthOp = opCount - 1;
+        lastLineWidthDrawStamp = drawStamp;
+    }
+
+    @Override
+    public void hint(final int target, final int mode) {
+        flushSegmentsToOps();
+        for (int i = 0; i < hintEntryCount; i++) {
+            if (hintTargets[i] == target) {
+                if (hintModes[i] == mode) {
+                    return;
+                }
+                if (hintDrawStamp[i] == drawStamp) {
+                    ops[hintOpIndex[i] * OP_STRIDE + 2] = mode;
+                    hintModes[i] = mode;
+                    return;
+                }
+                addOp(OP_HINT, target, mode, 0, 0, 0);
+                hintModes[i] = mode;
+                hintOpIndex[i] = opCount - 1;
+                hintDrawStamp[i] = drawStamp;
+                return;
+            }
+        }
+        addOp(OP_HINT, target, mode, 0, 0, 0);
+        if (hintEntryCount == hintTargets.length) {
+            final int grown = hintTargets.length * 2;
+            hintTargets = Arrays.copyOf(hintTargets, grown);
+            hintModes = Arrays.copyOf(hintModes, grown);
+            hintOpIndex = Arrays.copyOf(hintOpIndex, grown);
+            hintDrawStamp = Arrays.copyOf(hintDrawStamp, grown);
+        }
+        hintTargets[hintEntryCount] = target;
+        hintModes[hintEntryCount] = mode;
+        hintOpIndex[hintEntryCount] = opCount - 1;
+        hintDrawStamp[hintEntryCount] = drawStamp;
+        hintEntryCount++;
     }
 
     @Override
@@ -1198,6 +1267,14 @@ public final class VertexArrayBatch implements VertexSink {
                         GL11.glAlphaFunc(func, ref);
                         execState.onAlphaFunc(func, ref);
                     }
+                    case OP_LINE_WIDTH -> {
+                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        GL11.glLineWidth(Float.intBitsToFloat(ops[base + 1]));
+                    }
+                    case OP_HINT -> {
+                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        GL11.glHint(ops[base + 1], ops[base + 2]);
+                    }
                     case OP_NOOP -> {
                     }
                     default -> throw new IllegalStateException("[SSOptimizer] 顶点数组批次损坏：未知操作种类 " + ops[base]);
@@ -1318,6 +1395,8 @@ public final class VertexArrayBatch implements VertexSink {
         stencilOpKnown = false;
         colorMaskKnown = false;
         alphaFuncKnown = false;
+        lineWidthKnown = false;
+        hintEntryCount = 0;
         definedFlags = 0;
     }
 

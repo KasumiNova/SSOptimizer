@@ -42,6 +42,8 @@ public final class VertexStream {
     private static final byte OP_STENCIL_OP = 34;
     private static final byte OP_COLOR_MASK = 35;
     private static final byte OP_ALPHA_FUNC = 36;
+    private static final byte OP_LINE_WIDTH = 37;
+    private static final byte OP_HINT = 38;
 
     public static final int SPRITE_FLAG_BIND_TEXTURE = 1;
     public static final int SPRITE_FLAG_CLAMP = 2;
@@ -270,6 +272,29 @@ public final class VertexStream {
         buf[p] = OP_ALPHA_FUNC;
         writeIntUnchecked(buf, p + 1, func);
         writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(ref));
+        pos = p + 9;
+        pendingMatrixOps = true;
+        stateOpSeq++;
+    }
+
+    public void lineWidth(float width) {
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_LINE_WIDTH;
+        writeIntUnchecked(buf, p + 1, Float.floatToRawIntBits(width));
+        pos = p + 5;
+        pendingMatrixOps = true;
+        stateOpSeq++;
+    }
+
+    public void hint(int target, int mode) {
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_HINT;
+        writeIntUnchecked(buf, p + 1, target);
+        writeIntUnchecked(buf, p + 5, mode);
         pos = p + 9;
         pendingMatrixOps = true;
         stateOpSeq++;
@@ -731,6 +756,14 @@ public final class VertexStream {
                 }
                 case OP_ALPHA_FUNC -> {
                     sink.alphaFunc(readInt(data, p), readFloat(data, p + 4));
+                    p += 8;
+                }
+                case OP_LINE_WIDTH -> {
+                    sink.lineWidth(readFloat(data, p));
+                    p += 4;
+                }
+                case OP_HINT -> {
+                    sink.hint(readInt(data, p), readInt(data, p + 4));
                     p += 8;
                 }
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");

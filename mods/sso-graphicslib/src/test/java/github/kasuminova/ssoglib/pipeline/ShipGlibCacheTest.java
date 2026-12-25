@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ShipGlibCacheTest {
@@ -76,5 +77,47 @@ class ShipGlibCacheTest {
         assertSame(entryA, cache.getOrCreateByKey(liveA));
         assertSame(entryB, cache.getOrCreateByKey(liveB));
         cache.endFrame();
+    }
+
+    @Test
+    void getExistingIsReadOnlyAndRespectsEpochAndPruning() {
+        ShipGlibCache<String> cache = new ShipGlibCache<>();
+        cache.syncEpoch(1);
+
+        Object known = new Object();
+        Object unseen = new Object();
+        Object stale = new Object();
+
+        assertNull(cache.getExistingByKey(null));
+        assertNull(cache.getExistingByKey(known));
+        assertEquals(0, cache.mapSize());
+
+        cache.beginFrame();
+        ShipGlibCache.ShipCacheEntry<String> knownEntry = cache.getOrCreateByKey(known);
+        ShipGlibCache.ShipCacheEntry<String> staleEntry = cache.getOrCreateByKey(stale);
+        cache.endFrame();
+
+        assertSame(knownEntry, cache.getExistingByKey(known));
+        assertSame(staleEntry, cache.getExistingByKey(stale));
+        assertNull(cache.getExistingByKey(unseen));
+        assertEquals(2, cache.mapSize());
+
+        cache.beginFrame();
+        assertSame(knownEntry, cache.getOrCreateByKey(known));
+        for (int i = 0; i < 2050; i++) {
+            cache.getOrCreateByKey(new Object());
+        }
+        cache.endFrame();
+
+        // 溢出裁剪仅保留下一帧活跃舰船，stale 不在下一帧活跃集合中会被清理。
+        cache.beginFrame();
+        assertSame(knownEntry, cache.getOrCreateByKey(known));
+        cache.endFrame();
+
+        assertSame(knownEntry, cache.getExistingByKey(known));
+        assertNull(cache.getExistingByKey(stale));
+
+        cache.syncEpoch(2);
+        assertNull(cache.getExistingByKey(known));
     }
 }
