@@ -1,10 +1,10 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import com.fs.starfarer.combat.entities.ContrailEngine;
-import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.stride.JobScheduler;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
 import org.lwjgl.util.vector.Vector2f;
@@ -35,9 +35,9 @@ public final class ContrailAdvanceHelper {
         if (size >= PARALLEL_THRESHOLD
                 && SsoConfig.getBoolean(SsoConfigSchema.RENDER_COMBAT_CONTRAIL_PARALLEL)
                 && !SharedFrameWorkers.isWorkerThread()) {
-            FrameParallelExecutor executor = SharedFrameWorkers.get();
-            if (executor.threadCount() > 1) {
-                advanceParallel(groups, amount, executor);
+            final JobScheduler scheduler = SharedFrameWorkers.get();
+            if (scheduler.parallelism() > 1) {
+                advanceParallel(groups, amount, scheduler);
                 return;
             }
         }
@@ -60,27 +60,25 @@ public final class ContrailAdvanceHelper {
         }
     }
 
-    static void advanceParallel(Map<?, ?> groups, float amount, FrameParallelExecutor executor) {
-        int size = groups.size();
+    static void advanceParallel(final Map<?, ?> groups, final float amount, final JobScheduler scheduler) {
+        final int size = groups.size();
         ContrailGroupAccessor[] snapshot = SCRATCH_SNAPSHOT.get();
         if (snapshot.length < size) {
-            int newCap = Math.max(size, snapshot.length << 1);
+            final int newCap = Math.max(size, snapshot.length << 1);
             snapshot = new ContrailGroupAccessor[newCap];
             SCRATCH_SNAPSHOT.set(snapshot);
         }
 
         int count = 0;
-        for (Object groupObject : groups.values()) {
+        for (final Object groupObject : groups.values()) {
             snapshot[count++] = (ContrailGroupAccessor) groupObject;
         }
         if (count == 0) {
             return;
         }
 
-        int maxChunks = Math.max(1, (count + MIN_PARALLEL_CHUNK - 1) / MIN_PARALLEL_CHUNK);
-        int chunks = Math.min(executor.threadCount() + 1, maxChunks);
-        if (chunks <= 1) {
-            ArrayList<Object> removals = SCRATCH_REMOVALS.get();
+        if (count <= MIN_PARALLEL_CHUNK) {
+            final ArrayList<Object> removals = SCRATCH_REMOVALS.get();
             removals.clear();
             try {
                 for (int i = 0; i < count; i++) {
@@ -96,43 +94,28 @@ public final class ContrailAdvanceHelper {
             return;
         }
 
+        final ArrayList<Object> collectedRemovals = new ArrayList<>(8);
         final ContrailGroupAccessor[] groupsRef = snapshot;
-        final int chunkSize = (count + chunks - 1) / chunks;
-        @SuppressWarnings("unchecked")
-        final ArrayList<Object>[] chunkRemovals = new ArrayList[chunks];
-        for (int c = 0; c < chunks; c++) {
-            chunkRemovals[c] = new ArrayList<>(8);
-        }
-
         try {
-            for (int c = 1; c < chunks; c++) {
-                final int start = c * chunkSize;
-                if (start >= count) {
-                    break;
-                }
-                final int end = Math.min(count, start + chunkSize);
-                final ArrayList<Object> localRemovals = chunkRemovals[c];
-                executor.submit(() -> {
-                    localRemovals.clear();
+            scheduler.executeRanges(count, MIN_PARALLEL_CHUNK, (start, end) -> {
+                final ArrayList<Object> localRemovals = SCRATCH_REMOVALS.get();
+                localRemovals.clear();
+                try {
                     for (int i = start; i < end; i++) {
                         advanceGroup(groupsRef[i], amount, localRemovals);
                     }
-                }, null);
-            }
-
-            final int firstEnd = Math.min(count, chunkSize);
-            final ArrayList<Object> mainRemovals = chunkRemovals[0];
-            for (int i = 0; i < firstEnd; i++) {
-                advanceGroup(groupsRef[i], amount, mainRemovals);
-            }
-
-            executor.awaitAll();
-
-            for (int c = 0; c < chunks; c++) {
-                ArrayList<Object> local = chunkRemovals[c];
-                for (int i = 0, n = local.size(); i < n; i++) {
-                    groups.remove(local.get(i));
+                    if (!localRemovals.isEmpty()) {
+                        synchronized (collectedRemovals) {
+                            collectedRemovals.addAll(localRemovals);
+                        }
+                    }
+                } finally {
+                    localRemovals.clear();
                 }
+            });
+
+            for (int i = 0, n = collectedRemovals.size(); i < n; i++) {
+                groups.remove(collectedRemovals.get(i));
             }
         } finally {
             Arrays.fill(snapshot, 0, count, null);

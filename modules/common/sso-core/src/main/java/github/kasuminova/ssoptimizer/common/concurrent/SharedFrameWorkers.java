@@ -2,23 +2,65 @@ package github.kasuminova.ssoptimizer.common.concurrent;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.stride.FailureObserver;
+import github.kasuminova.stride.FailurePolicy;
+import github.kasuminova.stride.IdlePolicy;
+import github.kasuminova.stride.JobScheduler;
+import github.kasuminova.stride.JobSchedulerBuilder;
 import org.apache.log4j.Logger;
 
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
- * 全局共享的帧内 CPU 任务工作池，主线程必须在同帧调用屏障等待任务完成。
+ * 全局共享的帧内 CPU 任务调度池，主线程必须在同帧等待批次完成。
  * 禁止提交阻塞或长耗时任务；IO 与一次性批任务使用 {@link github.kasuminova.ssoptimizer.util.concurrent.VtWorkers}。
- * 相同 stripeKey 的任务按身份哈希分配到同一工作线程串行执行。
  */
 public final class SharedFrameWorkers {
     private static final Logger LOGGER = Logger.getLogger(SharedFrameWorkers.class);
+    private static final long RERUN_WARN_INTERVAL_MS = 5_000L;
+    private static final int MAX_DEFAULT_THREADS = 12;
 
-    private static volatile FrameParallelExecutor instance;
+    private static final AtomicLong LAST_RERUN_WARN_MS = new AtomicLong();
+
+    private static final FailureObserver LOGGING_OBSERVER = new FailureObserver() {
+        @Override
+        public void onTaskFailure(final String schedulerName,
+                                  final boolean onWorker,
+                                  final int taskIndex,
+                                  final Throwable error) {
+            LOGGER.error("[SSOptimizer] " + schedulerName
+                    + (onWorker ? " worker" : " caller")
+                    + " batch task failed at index " + taskIndex, error);
+        }
+
+        @Override
+        public void onRecycleFailure(final String schedulerName,
+                                     final int taskIndex,
+                                     final Throwable error) {
+            LOGGER.error("[SSOptimizer] " + schedulerName
+                    + " recyclable task cleanup failed at index " + taskIndex, error);
+        }
+
+        @Override
+        public void onRerunRecovered(final String schedulerName,
+                                     final int recoveredCount,
+                                     final Throwable firstError) {
+            final long now = System.currentTimeMillis();
+            final long last = LAST_RERUN_WARN_MS.get();
+            if (now - last >= RERUN_WARN_INTERVAL_MS && LAST_RERUN_WARN_MS.compareAndSet(last, now)) {
+                LOGGER.warn("[SSOptimizer] " + recoveredCount + " 个并行 " + schedulerName
+                        + " 任务失败，主线程串行重跑成功（降级；首个异常摘要: " + firstError + "）");
+            }
+        }
+    };
+
+    private static volatile JobScheduler instance;
 
     private SharedFrameWorkers() {
     }
 
-    public static FrameParallelExecutor get() {
-        FrameParallelExecutor local = instance;
+    public static JobScheduler get() {
+        JobScheduler local = instance;
         if (local == null) {
             synchronized (SharedFrameWorkers.class) {
                 local = instance;
@@ -26,7 +68,14 @@ public final class SharedFrameWorkers {
                     final int configured = SsoConfig.getInt(SsoConfigSchema.RUNTIME_WORKER_THREADS);
                     final int threads = resolveThreadCount(configured);
                     LOGGER.debug("[SSOptimizer] Shared frame workers created with " + threads + " thread(s)");
-                    local = new FrameParallelExecutor("Shared", threads);
+                    local = JobScheduler.builder()
+                            .name("SSOptimizer-Shared")
+                            .workerCount(threads)
+                            .daemon(true)
+                            .idlePolicy(IdlePolicy.ADAPTIVE)
+                            .failurePolicy(FailurePolicy.RERUN_ON_CALLER_ONCE)
+                            .failureObserver(LOGGING_OBSERVER)
+                            .build();
                     instance = local;
                 }
             }
@@ -34,17 +83,22 @@ public final class SharedFrameWorkers {
         return local;
     }
 
+    public static void quiesce() {
+        final JobScheduler local = instance;
+        if (local != null) {
+            local.quiesce();
+        }
+    }
+
     public static boolean isBatchActive() {
-        final FrameParallelExecutor local = instance;
+        final JobScheduler local = instance;
         return local != null && local.isBatchActive();
     }
 
     public static boolean isWorkerThread() {
-        final FrameParallelExecutor local = instance;
+        final JobScheduler local = instance;
         return local != null && local.isWorkerThread();
     }
-
-    private static final int MAX_DEFAULT_THREADS = 12;
 
     static int resolveThreadCount(final int configured) {
         return resolveThreadCount(configured, Runtime.getRuntime().availableProcessors());
@@ -52,7 +106,7 @@ public final class SharedFrameWorkers {
 
     static int resolveThreadCount(final int configured, final int availableProcessors) {
         if (configured > 0) {
-            return configured;
+            return Math.min(JobSchedulerBuilder.MAX_WORKERS, configured);
         }
         return Math.min(MAX_DEFAULT_THREADS, Math.max(1, availableProcessors - 2));
     }

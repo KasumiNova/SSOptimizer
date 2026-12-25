@@ -11,13 +11,13 @@ import com.fs.starfarer.combat.ai.missile.RocketAI;
 import com.fs.starfarer.combat.ai.system.drones.DroneAI;
 import com.fs.starfarer.combat.entities.Missile;
 import com.fs.starfarer.combat.entities.Ship;
-import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.BasicShipAIAccessor;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.DroneAIAccessor;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.FighterAIAccessor;
+import github.kasuminova.stride.JobScheduler;
 
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -41,7 +41,7 @@ public final class ParallelAiDispatcher {
     };
 
     private static final boolean ENABLED = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
-    private static final FrameParallelExecutor EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
+    private static final JobScheduler EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
 
     /** 并行 AI 阶段执行模组系统脚本时的互斥锁。 */
     public static final ReentrantLock MOD_SCRIPT_LOCK = ModAiParallelBridge.modScriptLock();
@@ -59,7 +59,7 @@ public final class ParallelAiDispatcher {
     }
 
     public static void dispatch(final AI ai, final float amount) {
-        final FrameParallelExecutor executor = EXECUTOR;
+        final JobScheduler executor = EXECUTOR;
         if (executor == null || parallelPhaseActive || executor.isWorkerThread()) {
             ai.advance(amount);
             return;
@@ -68,7 +68,7 @@ public final class ParallelAiDispatcher {
     }
 
     public static void awaitAll() {
-        final FrameParallelExecutor executor = EXECUTOR;
+        final JobScheduler executor = EXECUTOR;
         if (executor == null) {
             return;
         }
@@ -105,7 +105,7 @@ public final class ParallelAiDispatcher {
      * 返回共享执行器，AI 并行关闭时为 {@code null}。
      * 直接调用其执行方法不会推进 {@link AiThreadLocals} 的帧号。
      */
-    static FrameParallelExecutor executor() {
+    static JobScheduler executor() {
         return EXECUTOR;
     }
 

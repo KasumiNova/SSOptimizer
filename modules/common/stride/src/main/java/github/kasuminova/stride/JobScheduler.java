@@ -1,0 +1,62 @@
+package github.kasuminova.stride;
+
+import java.util.function.IntConsumer;
+
+/**
+ * 面向同步屏障与帧内并行计算的高性能调度器。
+ *
+ * <p>线程模型约束：同一实例不支持多个外部线程并发发起批次（并发调用会抛出 {@link IllegalStateException}）；
+ * 工作线程内部重入调用自动退化为当前线程原地串行执行。所有批次方法在 {@code count <= 0} 时为空操作。
+ */
+public interface JobScheduler extends AutoCloseable {
+    /**
+     * 按单个下标动态并发执行区间 {@code [0, count)}。
+     * 适合按预计耗时降序（LPT）排列的异构任务。
+     *
+     * @throws NullPointerException  {@code count > 0} 且 {@code task == null}
+     * @throws IllegalStateException 调度器已关闭、存在并发外部派发或等待期间线程被中断
+     */
+    void executeIndexed(int count, IntConsumer task);
+
+    /**
+     * 按动态引导块大小并发切分并执行区间 {@code [0, count)}。
+     * 当 {@code count <= minGrain} 或在工作线程内重入时，直接在当前线程执行整个区间。
+     *
+     * @throws IllegalArgumentException {@code count > 0} 且 {@code minGrain < 1}
+     * @throws NullPointerException     {@code count > 0} 且 {@code task == null}
+     * @throws IllegalStateException    调度器已关闭、存在并发外部派发或等待期间线程被中断
+     */
+    void executeRanges(int count, int minGrain, RangeConsumer task);
+
+    /**
+     * 动态并发执行 {@code tasks[0..count-1]}。
+     * 实现 {@link Recyclable} 的任务仅在执行成功后自动回收。
+     *
+     * @throws IllegalArgumentException {@code count > tasks.length}
+     * @throws NullPointerException     {@code count > 0} 且 {@code tasks == null}
+     * @throws IllegalStateException    调度器已关闭、存在并发外部派发或等待期间线程被中断
+     */
+    void executeBatch(Runnable[] tasks, int count);
+
+    /**
+     * 提示当前帧或当前突发计算阶段已结束，让空闲工作线程跳过短自旋并立即休眠。
+     */
+    void quiesce();
+
+    boolean isWorkerThread();
+
+    boolean isBatchActive();
+
+    int parallelism();
+
+    /**
+     * 非阻塞关闭调度器并唤醒全部工作线程使其退出，不等待工作线程终止。
+     * 重复调用为幂等空操作；关闭后再次发起批次会抛出 {@link IllegalStateException}。
+     */
+    @Override
+    void close();
+
+    static JobSchedulerBuilder builder() {
+        return new JobSchedulerBuilder();
+    }
+}

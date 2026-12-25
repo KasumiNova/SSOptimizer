@@ -7,10 +7,10 @@ import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.systems.Weapon;
 import com.fs.starfarer.combat.systems.WeaponGroup;
-import github.kasuminova.ssoptimizer.common.concurrent.FrameParallelExecutor;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -155,7 +155,7 @@ public final class AutofireBatchRunner {
      */
     public static void collectAndCompute(final CombatEngine engine, final float amount) {
         final Mode currentMode = mode;
-        final FrameParallelExecutor executor = ParallelAiDispatcher.executor();
+        final JobScheduler executor = ParallelAiDispatcher.executor();
         if (currentMode == Mode.OFF || executor == null) {
             return;
         }
@@ -197,7 +197,7 @@ public final class AutofireBatchRunner {
                                                final float[] amounts,
                                                final int count) {
         final Mode currentMode = mode;
-        final FrameParallelExecutor executor = ParallelAiDispatcher.executor();
+        final JobScheduler executor = ParallelAiDispatcher.executor();
         if (currentMode == Mode.OFF || executor == null || count <= 0) {
             return;
         }
@@ -267,7 +267,7 @@ public final class AutofireBatchRunner {
         return false;
     }
 
-    private static void runCollectedBatches(final FrameParallelExecutor executor, final long epoch) {
+    private static void runCollectedBatches(final JobScheduler executor, final long epoch) {
         final int batchCount = DISPATCH_ORDER.size();
         if (batchCount == 0) {
             return;

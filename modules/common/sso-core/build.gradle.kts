@@ -4,9 +4,9 @@ plugins {
 
 dependencies {
     api(project(":modules:common:sso-util"))
+    api(project(":modules:common:stride"))
     api(project(":modules:api:sso-api"))
     compileOnly(libs.rfb) { isTransitive = false }
-    implementation(libs.jctools.core)
     implementation(libs.gson)
     implementation(libs.async.profiler)
 

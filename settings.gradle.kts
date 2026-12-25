@@ -19,6 +19,7 @@ plugins {
 rootProject.name = "SSOptimizer"
 
 include(":modules:common:sso-util")
+include(":modules:common:stride")
 include(":modules:common:sso-core")
 include(":modules:api:sso-api")
 
@@ -41,6 +42,7 @@ include(":modules:platform:sso-standalone")
 include(":tools:reobf")
 include(":tools:mapping-subset")
 include(":tools:benchmark-mod")
+include(":tools:bench-job")
 include(":mods:sso-graphicslib")
 include(":mods:sso-fwlib")
 

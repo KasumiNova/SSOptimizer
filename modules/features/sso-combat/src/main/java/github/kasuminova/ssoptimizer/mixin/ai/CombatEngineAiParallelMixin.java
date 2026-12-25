@@ -25,6 +25,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.CombatEngineAiGridAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.ModAiParallelBridge;
 import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
+import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -213,6 +214,13 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         this.ssoptimizer$playerBlockedCommands = null;
         this.ssoptimizer$playerCommands = null;
         this.ssoptimizer$fastTimePass = 1.0f;
+    }
+
+    @Inject(method = "advanceInner", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$quiesceWorkersAfterAdvance(final float amount,
+                                                        final InputEventList inputEvents,
+                                                        final CallbackInfo ci) {
+        SharedFrameWorkers.quiesce();
     }
 
     @Redirect(method = "advanceInner",
