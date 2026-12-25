@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.draw.ParticleBatchGl;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Vertices;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
@@ -56,8 +56,18 @@ public final class ParticleBatchHelper {
         if (color == null || !Float.isFinite(brightness) || brightness <= 0) {
             return 0;
         }
-        return ParticleParameters.rgba(scale(color.getRed(), brightness), scale(color.getGreen(), brightness),
-                scale(color.getBlue(), brightness), scale(color.getAlpha(), brightness));
+        return brightnessRgbaFromArgb(color.getRGB(), brightness);
+    }
+
+    public static int brightnessRgbaFromArgb(int argb, float brightness) {
+        if (!Float.isFinite(brightness) || brightness <= 0) {
+            return 0;
+        }
+        int r = scale((argb >>> 16) & 255, brightness);
+        int g = scale((argb >>> 8) & 255, brightness);
+        int b = scale(argb & 255, brightness);
+        int a = scale((argb >>> 24) & 255, brightness);
+        return ParticleParameters.rgba(r, g, b, a);
     }
 
     private static int scale(int component, float brightness) {
@@ -81,21 +91,36 @@ public final class ParticleBatchHelper {
 
     public static void addNegativeParticle(int r, int g, int b, int a, float x, float y,
                                            float offsetX, float offsetY, float size) {
-        currentBatches().negative.writable().axis(ParticleParameters.rgba(r, g, b, a), x + offsetX, y + offsetY, size);
+        addNegativeParticle(ParticleParameters.rgba(r, g, b, a), x, y, offsetX, offsetY, size);
+    }
+
+    public static void addNegativeParticle(int color, float x, float y, float offsetX, float offsetY, float size) {
+        currentBatches().negative.writable().axis(color, x + offsetX, y + offsetY, size);
     }
 
     public static void addSmokeParticle(int r, int g, int b, int a, float x, float y, float angle,
                                         float offsetX, float offsetY, float size) {
-        currentBatches().smoke.writable().smoke(ParticleParameters.rgba(r, g, b, a), x, y, angle, offsetX, offsetY, size);
+        addSmokeParticle(ParticleParameters.rgba(r, g, b, a), x, y, angle, offsetX, offsetY, size);
+    }
+
+    public static void addSmokeParticle(int color, float x, float y, float angle,
+                                        float offsetX, float offsetY, float size) {
+        currentBatches().smoke.writable().smoke(color, x, y, angle, offsetX, offsetY, size);
     }
 
     public static void addGenericTextureParticle(int r, int g, int b, int a, int blendSrc, int blendDst,
                                                  float x, float y, float angle, float offsetX, float offsetY,
                                                  float width, float height, float tw, float th, int renderCount) {
+        addGenericTextureParticle(ParticleParameters.rgba(r, g, b, a), blendSrc, blendDst,
+                x, y, angle, offsetX, offsetY, width, height, tw, th, renderCount);
+    }
+
+    public static void addGenericTextureParticle(int color, int blendSrc, int blendDst,
+                                                 float x, float y, float angle, float offsetX, float offsetY,
+                                                 float width, float height, float tw, float th, int renderCount) {
         Batch batch = currentBatches().generic;
         batch.blend(blendSrc, blendDst);
-        int color = ParticleParameters.rgba(r, g, b, a);
-        for (int first = 0; first < renderCount;) {
+        for (int first = 0; first < renderCount; ) {
             ParticleParameters params = batch.writable();
             int count = Math.min(renderCount - first, MAX_PARTICLES - params.quadCount());
             params.generic(color, x, y, angle, offsetX, offsetY, width, height, tw, th, first, count);
@@ -106,10 +131,16 @@ public final class ParticleBatchHelper {
     public static void addNebulaParticle(int r, int g, int b, int a, int blendSrc, int blendDst,
                                          float x, float y, float angle, float offsetX, float offsetY,
                                          float width, float height, float u0, float v0, float u1, float v1) {
+        addNebulaParticle(ParticleParameters.rgba(r, g, b, a), blendSrc, blendDst,
+                x, y, angle, offsetX, offsetY, width, height, u0, v0, u1, v1);
+    }
+
+    public static void addNebulaParticle(int color, int blendSrc, int blendDst,
+                                         float x, float y, float angle, float offsetX, float offsetY,
+                                         float width, float height, float u0, float v0, float u1, float v1) {
         Batch batch = currentBatches().nebula;
         batch.blend(blendSrc, blendDst);
-        batch.writable().nebula(ParticleParameters.rgba(r, g, b, a), x, y, angle, offsetX, offsetY,
-                width, height, u0, v0, u1, v1);
+        batch.writable().nebula(color, x, y, angle, offsetX, offsetY, width, height, u0, v0, u1, v1);
     }
 
     public static void flushSmoothBatch() { currentBatches().smooth.flush(); }
@@ -117,6 +148,18 @@ public final class ParticleBatchHelper {
     public static void flushSmokeBatch() { currentBatches().smoke.flush(); }
     public static void flushGenericTextureBatch() { currentBatches().generic.flush(); }
     public static void flushNebulaBatch() { currentBatches().nebula.flush(); }
+
+    static void submitPacked(ParticleParameters params) {
+        if (GlDispatch.canSubmitOwnedDraw()) {
+            ParticleBatchGl.submit(params);
+            return;
+        }
+        try {
+            drawOnCallingThread(params);
+        } finally {
+            params.release();
+        }
+    }
 
     private record PrimaryOwner(Thread thread, BatchSet batches) {
     }
@@ -171,18 +214,9 @@ public final class ParticleBatchHelper {
             if (pending == null) {
                 return;
             }
-            boolean queued = GlDispatch.canSubmitOwnedDraw();
             ParticleParameters params = pending;
             pending = null;
-            if (queued) {
-                ParticleBatchGl.submit(params);
-            } else {
-                try {
-                    drawOnCallingThread(params);
-                } finally {
-                    params.release();
-                }
-            }
+            submitPacked(params);
         }
     }
 

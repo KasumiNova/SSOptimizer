@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.font;
 
 import com.fs.graphics.font.BitmapFont;
+import com.fs.graphics.util.GLListManager;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.AnimatedFontSize;
 import github.kasuminova.ssoptimizer.common.font.FloatingTextFont;
@@ -53,6 +54,19 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     @Unique private int ssoptimizer$layoutShadowScaleBits;
     @Unique private int ssoptimizer$layoutShearBits;
 
+    @Unique private boolean ssoptimizer$metricsBaseValid;
+    @Unique private BitmapFont ssoptimizer$metricsBaseFont;
+    @Unique private int ssoptimizer$metricsBaseRevision = -1;
+    @Unique private String ssoptimizer$metricsBaseText;
+    @Unique private float ssoptimizer$metricsBaseFontSize;
+    @Unique private float ssoptimizer$metricsBaseWidth;
+
+    @Unique private boolean ssoptimizer$alphaValid;
+    @Unique private int ssoptimizer$alphaShadowCopies;
+    @Unique private Color ssoptimizer$alphaTextColor;
+    @Unique private Color ssoptimizer$alphaOutlineColor;
+    @Unique private Color ssoptimizer$alphaHighlightColor;
+
     @Override
     public void ssoptimizer$useFloatingGlyphs() {
         ssoptimizer$floatingGlyphs = true;
@@ -63,7 +77,12 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
     @Shadow(remap = false) private BitmapFont font;
     @Shadow(remap = false) private float requestedFontSize;
+    @Shadow(remap = false) private String text;
     @Shadow(remap = false) private String renderText;
+    @Shadow(remap = false) private float alpha;
+    @Shadow(remap = false) private float textWidth;
+    @Shadow(remap = false) private float textHeight;
+    @Shadow(remap = false) private GLListManager.GLListToken displayListToken;
     @Shadow(remap = false) private float drawX;
     @Shadow(remap = false) private float drawY;
     @Shadow(remap = false) private Color textColor;
@@ -94,6 +113,100 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
     @Shadow(remap = false)
     protected abstract void updateCompactFontFlag();
+
+    @Shadow(remap = false)
+    public abstract float getTextWidth(String value);
+
+    @Shadow(remap = false)
+    public abstract float getTextHeight(String value);
+
+    @Inject(method = "setFontSize(F)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$fastSetFontSize(final float rawSize, final CallbackInfo ci) {
+        final float size = Math.abs(rawSize);
+        if (this.requestedFontSize == size) {
+            ci.cancel();
+            return;
+        }
+        if (this.displayListToken != null
+                || (!RenderThreadMode.isEnabled() && !FontGlyphSources.isTtfManaged(this.font))) {
+            return;
+        }
+        ci.cancel();
+        this.requestedFontSize = size;
+        final String currentText = this.text == null ? "" : this.text;
+        this.text = currentText;
+        final boolean wasUnwrapped = currentText.equals(this.renderText);
+        this.renderText = currentText;
+        if (this.font == null) {
+            this.textHeight = 100.0f;
+            this.textWidth = 100.0f;
+            this.ssoptimizer$metricsBaseValid = false;
+            return;
+        }
+        if (currentText.isEmpty()) {
+            final float scale = size / (float) this.font.getNominalFontSize();
+            this.textHeight = (int) (scale * (float) this.font.getLineHeight());
+            this.textWidth = 0.0f;
+            this.ssoptimizer$metricsBaseValid = false;
+            return;
+        }
+        if (currentText.indexOf('\n') < 0) {
+            final float scale = size / (float) this.font.getNominalFontSize();
+            this.textHeight = (int) (scale * (float) this.font.getLineHeight());
+        } else {
+            this.textHeight = getTextHeight(currentText);
+        }
+        final int sourceRev = FontGlyphSources.sourceRevision();
+        if (wasUnwrapped
+                && this.ssoptimizer$metricsBaseValid
+                && this.ssoptimizer$metricsBaseFont == this.font
+                && this.ssoptimizer$metricsBaseRevision == sourceRev
+                && currentText.equals(this.ssoptimizer$metricsBaseText)
+                && this.ssoptimizer$metricsBaseFontSize > 0.0f) {
+            this.textWidth = this.ssoptimizer$metricsBaseWidth * (size / this.ssoptimizer$metricsBaseFontSize);
+        } else {
+            final float computedWidth = getTextWidth(currentText);
+            this.textWidth = computedWidth;
+            if (size > 0.0f) {
+                this.ssoptimizer$metricsBaseValid = true;
+                this.ssoptimizer$metricsBaseFont = this.font;
+                this.ssoptimizer$metricsBaseRevision = sourceRev;
+                this.ssoptimizer$metricsBaseText = currentText;
+                this.ssoptimizer$metricsBaseFontSize = size;
+                this.ssoptimizer$metricsBaseWidth = computedWidth;
+            } else {
+                this.ssoptimizer$metricsBaseValid = false;
+            }
+        }
+    }
+
+    @Inject(method = "setAlpha(FZ)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$skipUnchangedAlpha(final float nextAlpha, final boolean force, final CallbackInfo ci) {
+        if (!force
+                && this.ssoptimizer$alphaValid
+                && this.wordColors == null
+                && !Float.isNaN(nextAlpha)
+                && Float.floatToRawIntBits(this.alpha) == Float.floatToRawIntBits(nextAlpha)
+                && this.shadowCopies == this.ssoptimizer$alphaShadowCopies
+                && this.textColor == this.ssoptimizer$alphaTextColor
+                && this.outlineColor == this.ssoptimizer$alphaOutlineColor
+                && this.highlightColor == this.ssoptimizer$alphaHighlightColor) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setAlpha(FZ)V", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$recordAlphaInputs(final float nextAlpha, final boolean force, final CallbackInfo ci) {
+        if (this.wordColors == null) {
+            this.ssoptimizer$alphaValid = true;
+            this.ssoptimizer$alphaShadowCopies = this.shadowCopies;
+            this.ssoptimizer$alphaTextColor = this.textColor;
+            this.ssoptimizer$alphaOutlineColor = this.outlineColor;
+            this.ssoptimizer$alphaHighlightColor = this.highlightColor;
+        } else {
+            this.ssoptimizer$alphaValid = false;
+        }
+    }
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$renderWithLayoutEngine(final CallbackInfo ci) {

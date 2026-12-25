@@ -1,17 +1,22 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
+import com.fs.graphics.particle.BaseParticle;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import java.awt.Color;
 
 @Mixin(targets = GameClassNames.GENERIC_TEXTURE_PARTICLE_DOTTED)
-public abstract class GenericTextureParticleMixin {
+public abstract class GenericTextureParticleMixin implements ParticlePackable {
 
     @Shadow(remap = false, aliases = "texture")
     private TextureObject ssoptimizer$texture;
@@ -52,6 +57,15 @@ public abstract class GenericTextureParticleMixin {
     @Shadow(remap = false, aliases = "fullBrightnessFraction")
     private float ssoptimizer$fullBrightnessFraction;
 
+    @Unique
+    private transient Color ssoptimizer$cachedColor;
+
+    @Unique
+    private transient int ssoptimizer$cachedRgb;
+
+    @Unique
+    private transient int ssoptimizer$cachedAlpha;
+
     @Overwrite(remap = false)
     public void preBatch() {
         GL11.glEnable(GL11.GL_TEXTURE_2D);
@@ -62,7 +76,50 @@ public abstract class GenericTextureParticleMixin {
 
     @Overwrite(remap = false)
     public void render() {
-        com.fs.graphics.particle.BaseParticle base = (com.fs.graphics.particle.BaseParticle) (Object) this;
+        BaseParticle base = (BaseParticle) (Object) this;
+        float brightness = ssoptimizer$computeBrightness(base);
+        ParticleBatchHelper.addGenericTextureParticle(
+                ssoptimizer$packedRgba(brightness),
+                ssoptimizer$src, ssoptimizer$dst,
+                base.getX(), base.getY(), base.getAngle(),
+                ssoptimizer$offsetX, ssoptimizer$offsetY,
+                ssoptimizer$width, ssoptimizer$height,
+                ssoptimizer$tw, ssoptimizer$th,
+                ssoptimizer$renderCount);
+    }
+
+    @Overwrite(remap = false)
+    public void postBatch() {
+        ParticleBatchHelper.flushGenericTextureBatch();
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+    }
+
+    @Override
+    public Kind ssoptimizer$particleKind() {
+        return Kind.GENERIC;
+    }
+
+    @Override
+    public boolean ssoptimizer$isAdditiveBlend() {
+        return ssoptimizer$dst == GL11.GL_ONE;
+    }
+
+    @Override
+    public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
+        BaseParticle base = (BaseParticle) (Object) this;
+        float brightness = ssoptimizer$computeBrightness(base);
+        sink.addGeneric(
+                ssoptimizer$packedRgba(brightness),
+                ssoptimizer$src, ssoptimizer$dst,
+                base.getX(), base.getY(), base.getAngle(),
+                ssoptimizer$offsetX, ssoptimizer$offsetY,
+                ssoptimizer$width, ssoptimizer$height,
+                ssoptimizer$tw, ssoptimizer$th,
+                ssoptimizer$renderCount);
+    }
+
+    @Unique
+    private float ssoptimizer$computeBrightness(BaseParticle base) {
         float brightness = base.getBrightness();
         if (brightness >= 1.0f) {
             fullyFadedIn = true;
@@ -76,20 +133,18 @@ public abstract class GenericTextureParticleMixin {
                 brightness = 1.0f;
             }
         }
-        ParticleBatchHelper.addGenericTextureParticle(
-                ssoptimizer$color.getRed(), ssoptimizer$color.getGreen(), ssoptimizer$color.getBlue(),
-                (int) (ssoptimizer$color.getAlpha() * brightness),
-                ssoptimizer$src, ssoptimizer$dst,
-                base.getX(), base.getY(), base.getAngle(),
-                ssoptimizer$offsetX, ssoptimizer$offsetY,
-                ssoptimizer$width, ssoptimizer$height,
-                ssoptimizer$tw, ssoptimizer$th,
-                ssoptimizer$renderCount);
+        return brightness;
     }
 
-    @Overwrite(remap = false)
-    public void postBatch() {
-        ParticleBatchHelper.flushGenericTextureBatch();
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
+    @Unique
+    private int ssoptimizer$packedRgba(float brightness) {
+        Color current = this.ssoptimizer$color;
+        if (current != this.ssoptimizer$cachedColor) {
+            int argb = current.getRGB();
+            this.ssoptimizer$cachedRgb = (argb & 0x00FFFFFF) << 8;
+            this.ssoptimizer$cachedAlpha = (argb >>> 24) & 255;
+            this.ssoptimizer$cachedColor = current;
+        }
+        return this.ssoptimizer$cachedRgb | (((int) (this.ssoptimizer$cachedAlpha * brightness)) & 255);
     }
 }

@@ -4,6 +4,7 @@
   "plugin": "github.kasuminova.ssoptimizer.mixin.FontMixinConfigPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
+    "font.BitmapFontSourceCacheMixin",
     "font.BitmapFontRendererMixin",
     "font.FloatingTextFontMixin",
     "font.BitmapFontMetricsMixin",

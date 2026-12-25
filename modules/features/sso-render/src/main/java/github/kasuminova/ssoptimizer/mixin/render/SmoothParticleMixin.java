@@ -4,6 +4,9 @@ import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.SmokeParticle;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,7 +17,7 @@ import org.spongepowered.asm.mixin.Unique;
 import java.awt.Color;
 
 @Mixin(targets = GameClassNames.SMOOTH_PARTICLE_DOTTED)
-public abstract class SmoothParticleMixin {
+public abstract class SmoothParticleMixin implements ParticlePackable {
 
     @Shadow(remap = false, aliases = "color")
     private Color ssoptimizer$color;
@@ -34,6 +37,12 @@ public abstract class SmoothParticleMixin {
     @Shadow(remap = false, aliases = "texture")
     private static TextureObject ssoptimizer$texture;
 
+    @Unique
+    private transient Color ssoptimizer$cachedColor;
+
+    @Unique
+    private transient int ssoptimizer$cachedArgb;
+
     @Overwrite(remap = false)
     public void preBatch() {
         ssoptimizer$configureBatch();
@@ -47,7 +56,7 @@ public abstract class SmoothParticleMixin {
             return;
         }
         ParticleBatchHelper.addSmoothParticle(
-                ParticleBatchHelper.brightnessRgba(ssoptimizer$color, base.getBrightness()),
+                ssoptimizer$packedBrightnessRgba(base.getBrightness()),
                 base.getX(), base.getY(), ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
     }
 
@@ -56,6 +65,35 @@ public abstract class SmoothParticleMixin {
         ssoptimizer$configureBatch();
         ParticleBatchHelper.flushSmoothBatch();
         GL11.glDisable(GL11.GL_TEXTURE_2D);
+    }
+
+    @Override
+    public Kind ssoptimizer$particleKind() {
+        return Kind.SMOOTH;
+    }
+
+    @Override
+    public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
+        BaseParticle base = (BaseParticle) (Object) this;
+        if (base.getBrightnessOverride() == 0.0f || base.getBrightnessMult() == 0.0f) {
+            return;
+        }
+        sink.addSmooth(
+                ssoptimizer$packedBrightnessRgba(base.getBrightness()),
+                base.getX() + ssoptimizer$offsetX, base.getY() + ssoptimizer$offsetY, ssoptimizer$size);
+    }
+
+    @Unique
+    private int ssoptimizer$packedBrightnessRgba(float brightness) {
+        Color current = this.ssoptimizer$color;
+        if (current == null) {
+            return 0;
+        }
+        if (current != this.ssoptimizer$cachedColor) {
+            this.ssoptimizer$cachedArgb = current.getRGB();
+            this.ssoptimizer$cachedColor = current;
+        }
+        return ParticleBatchHelper.brightnessRgbaFromArgb(this.ssoptimizer$cachedArgb, brightness);
     }
 
     @Unique

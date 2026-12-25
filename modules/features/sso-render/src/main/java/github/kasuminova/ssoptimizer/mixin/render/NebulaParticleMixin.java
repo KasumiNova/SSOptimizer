@@ -1,18 +1,23 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
+import com.fs.graphics.particle.BaseParticle;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import java.awt.Color;
 
 @Mixin(targets = GameClassNames.NEBULA_PARTICLE_DOTTED)
-public abstract class NebulaParticleMixin {
+public abstract class NebulaParticleMixin implements ParticlePackable {
 
     @Shadow(remap = false, aliases = "texture")
     private TextureObject ssoptimizer$texture;
@@ -56,6 +61,15 @@ public abstract class NebulaParticleMixin {
     @Shadow(remap = false, aliases = "fullBrightnessFraction")
     private float ssoptimizer$fullBrightnessFraction;
 
+    @Unique
+    private transient Color ssoptimizer$cachedColor;
+
+    @Unique
+    private transient int ssoptimizer$cachedRgb;
+
+    @Unique
+    private transient int ssoptimizer$cachedAlpha;
+
     @Overwrite(remap = false)
     public void preBatch() {
         if (ssoptimizer$negative) {
@@ -69,28 +83,14 @@ public abstract class NebulaParticleMixin {
 
     @Overwrite(remap = false)
     public void render() {
-        com.fs.graphics.particle.BaseParticle base = (com.fs.graphics.particle.BaseParticle) (Object) this;
-        float brightness = base.getBrightness();
-        if (brightness >= 1.0f) {
-            fullyFadedIn = true;
-        }
-        if (fullyFadedIn && ssoptimizer$fullBrightnessFraction > 0.0f) {
-            brightness = base.getAge() / base.getMaxAge();
-            if (brightness <= ssoptimizer$fullBrightnessFraction) {
-                brightness = 1.0f;
-            } else {
-                brightness = 1.0f - (brightness - ssoptimizer$fullBrightnessFraction)
-                        / (1.0f - ssoptimizer$fullBrightnessFraction);
-            }
-        }
-
+        BaseParticle base = (BaseParticle) (Object) this;
+        float brightness = ssoptimizer$computeBrightness(base);
         final float tileFrac = ssoptimizer$tileCols == 2 ? 0.5f : 0.25f;
         final float u0 = ssoptimizer$tileX * tileFrac;
         final float v0 = ssoptimizer$tileY * tileFrac;
 
         ParticleBatchHelper.addNebulaParticle(
-                ssoptimizer$color.getRed(), ssoptimizer$color.getGreen(), ssoptimizer$color.getBlue(),
-                (int) (ssoptimizer$color.getAlpha() * brightness),
+                ssoptimizer$packedRgba(brightness),
                 ssoptimizer$src, ssoptimizer$dst,
                 base.getX(), base.getY(), base.getAngle(),
                 ssoptimizer$offsetX, ssoptimizer$offsetY,
@@ -105,5 +105,57 @@ public abstract class NebulaParticleMixin {
         if (ssoptimizer$negative) {
             GL14.glBlendEquation(GL14.GL_FUNC_ADD);
         }
+    }
+
+    @Override
+    public Kind ssoptimizer$particleKind() {
+        return Kind.NEBULA;
+    }
+
+    @Override
+    public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
+        BaseParticle base = (BaseParticle) (Object) this;
+        float brightness = ssoptimizer$computeBrightness(base);
+        final float tileFrac = ssoptimizer$tileCols == 2 ? 0.5f : 0.25f;
+        final float u0 = ssoptimizer$tileX * tileFrac;
+        final float v0 = ssoptimizer$tileY * tileFrac;
+
+        sink.addNebula(
+                ssoptimizer$packedRgba(brightness),
+                ssoptimizer$src, ssoptimizer$dst,
+                base.getX(), base.getY(), base.getAngle(),
+                ssoptimizer$offsetX, ssoptimizer$offsetY,
+                ssoptimizer$width, ssoptimizer$height,
+                u0, v0, u0 + tileFrac, v0 + tileFrac);
+    }
+
+    @Unique
+    private float ssoptimizer$computeBrightness(BaseParticle base) {
+        float brightness = base.getBrightness();
+        if (brightness >= 1.0f) {
+            fullyFadedIn = true;
+        }
+        if (fullyFadedIn && ssoptimizer$fullBrightnessFraction > 0.0f) {
+            brightness = base.getAge() / base.getMaxAge();
+            if (brightness <= ssoptimizer$fullBrightnessFraction) {
+                brightness = 1.0f;
+            } else {
+                brightness = 1.0f - (brightness - ssoptimizer$fullBrightnessFraction)
+                        / (1.0f - ssoptimizer$fullBrightnessFraction);
+            }
+        }
+        return brightness;
+    }
+
+    @Unique
+    private int ssoptimizer$packedRgba(float brightness) {
+        Color current = this.ssoptimizer$color;
+        if (current != this.ssoptimizer$cachedColor) {
+            int argb = current.getRGB();
+            this.ssoptimizer$cachedRgb = (argb & 0x00FFFFFF) << 8;
+            this.ssoptimizer$cachedAlpha = (argb >>> 24) & 255;
+            this.ssoptimizer$cachedColor = current;
+        }
+        return this.ssoptimizer$cachedRgb | (((int) (this.ssoptimizer$cachedAlpha * brightness)) & 255);
     }
 }

@@ -1,27 +1,40 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import github.kasuminova.ssoptimizer.util.math.MathBits;
+import org.jctools.queues.MpmcArrayQueue;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
-import java.util.concurrent.ArrayBlockingQueue;
 
 public final class ParticleParameters {
-    enum Kind {
+    static final int INITIAL_PARTICLES = 128;
+    static final int MAX_POOLED_PARTICLES = 4096;
+    static final int POOL_CAPACITY = 64;
+
+    public enum Kind {
         SMOOTH(4), NEGATIVE(4), SMOKE(7), GENERIC(12), NEBULA(12);
 
         final int words;
-        final ArrayBlockingQueue<ParticleParameters> idle = new ArrayBlockingQueue<>(16);
+        final int maxPooledWords;
+        final MpmcArrayQueue<ParticleParameters> idle = new MpmcArrayQueue<>(POOL_CAPACITY);
 
         Kind(int words) {
             this.words = words;
+            this.maxPooledWords = MAX_POOLED_PARTICLES * words;
         }
 
         ParticleParameters acquire() {
-            ParticleParameters batch = idle.poll();
+            ParticleParameters batch = idle.relaxedPoll();
+            if (batch == null) {
+                batch = idle.poll();
+            }
             return batch == null ? new ParticleParameters(this) : batch;
+        }
+
+        int pooledCount() {
+            return idle.size();
         }
     }
 
@@ -47,7 +60,7 @@ public final class ParticleParameters {
 
     private ParticleParameters(Kind kind) {
         this.kind = kind;
-        words = new int[16 * kind.words];
+        this.words = new int[INITIAL_PARTICLES * kind.words];
     }
 
     static int rgba(int r, int g, int b, int a) {
@@ -57,22 +70,63 @@ public final class ParticleParameters {
     public void release() {
         used = 0;
         quads = 0;
-        kind.idle.offer(this);
+        if (words.length <= kind.maxPooledWords) {
+            kind.idle.offer(this);
+        }
     }
 
     public boolean smooth() {
         return kind == Kind.SMOOTH;
     }
 
+    Kind kind() {
+        return kind;
+    }
+
+    boolean isEmpty() {
+        return used == 0;
+    }
+
     int quadCount() {
         return quads;
+    }
+
+    int wordCapacity() {
+        return words.length;
+    }
+
+    void appendFrom(ParticleParameters other) {
+        if (other == null || other.used == 0) {
+            return;
+        }
+        int required = used + other.used;
+        ensureWordCapacity(required);
+        System.arraycopy(other.words, 0, words, used, other.used);
+        used = required;
+        quads += other.quads;
+    }
+
+    private void ensureWordCapacity(int required) {
+        if (required <= words.length) {
+            return;
+        }
+        int next = words.length;
+        while (next < required) {
+            int doubled = next << 1;
+            if (doubled < 0) {
+                next = required;
+                break;
+            }
+            next = doubled;
+        }
+        words = Arrays.copyOf(words, next);
     }
 
     private int append(int color, int count) {
         int start = used;
         int end = start + kind.words;
         if (end > words.length) {
-            words = Arrays.copyOf(words, words.length * 2);
+            ensureWordCapacity(end);
         }
         words[start] = color;
         used = end;

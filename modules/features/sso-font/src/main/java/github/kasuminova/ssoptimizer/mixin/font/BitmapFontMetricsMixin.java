@@ -4,6 +4,7 @@ import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import com.fs.graphics.font.FontGlyph;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
+import github.kasuminova.ssoptimizer.common.font.TtfGlyphProvider;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -27,8 +28,9 @@ public abstract class BitmapFontMetricsMixin {
             "drawTextWrappedCjk(FF)V"
     }, at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getGlyph(I)Lcom/fs/graphics/font/BitmapGlyph;"), remap = false)
     private BitmapGlyph ssoptimizer$resolveLayoutGlyph(final BitmapFont source, final int codePoint) {
-        if (FontGlyphSources.isTtfManaged(source)) {
-            return FontGlyphSources.layoutGlyph(source, codePoint);
+        final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(source);
+        if (ttf != null) {
+            return ttf.layoutGlyph(codePoint);
         }
         return source.getGlyph(codePoint);
     }
@@ -42,8 +44,9 @@ public abstract class BitmapFontMetricsMixin {
     private FontGlyph ssoptimizer$resolveLayoutKerning(final BitmapFont source,
                                                        final int prevCodePoint,
                                                        final int codePoint) {
-        if (FontGlyphSources.isTtfManaged(source)) {
-            return FontGlyphSources.layoutKerning(source, prevCodePoint, codePoint);
+        final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(source);
+        if (ttf != null) {
+            return ttf.layoutKerning(prevCodePoint, codePoint);
         }
         return source.getKerning(prevCodePoint, codePoint);
     }
@@ -51,7 +54,10 @@ public abstract class BitmapFontMetricsMixin {
     @Inject(method = "hasGlyph(I)Z", at = @At("RETURN"), cancellable = true, remap = false)
     private void ssoptimizer$hasDynamicGlyph(final int codePoint, final CallbackInfoReturnable<Boolean> cir) {
         if (!cir.getReturnValueZ() && font != null) {
-            cir.setReturnValue(FontGlyphSources.layoutGlyph(font, codePoint) != null);
+            final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(font);
+            if (ttf != null) {
+                cir.setReturnValue(ttf.layoutGlyph(codePoint) != null);
+            }
         }
     }
 }

@@ -16,7 +16,7 @@ import java.util.LinkedList;
  * {@code RenderThreadRedirectTransformer} 对 GL11 调用的自动重定向。
  */
 public final class DynamicParticleGroupRenderHelper {
-    private static final float CULL_MARGIN = 1024.0f;
+    static final float CULL_MARGIN = 1024.0f;
 
     private DynamicParticleGroupRenderHelper() {
     }
@@ -26,15 +26,33 @@ public final class DynamicParticleGroupRenderHelper {
         if (size == 0) {
             return;
         }
-
         ViewportAPI viewport = resolveCombatCullViewport(dx, dy);
+        if (ParticleParallelCoordinator.tryRenderSingleGroupParallel(ring, dx, dy, viewport)) {
+            return;
+        }
+        renderRingSerial(ring, dx, dy, viewport);
+    }
+
+    static void renderRingSerial(ParticleRingBuffer ring, float dx, float dy, ViewportAPI viewport) {
+        int size = ring.size();
+        if (size == 0) {
+            return;
+        }
+        BaseParticle[] arr = ring.rawElements();
+        int head = ring.rawHead();
+        int firstEnd = Math.min(arr.length, head + size);
+        int secondEnd = size - (firstEnd - head);
+
         if (viewport == null) {
-            BaseParticle first = ring.get(0);
+            BaseParticle first = arr[head];
             GL11.glPushMatrix();
             GL11.glTranslatef(dx, dy, 0.0f);
             first.preBatch();
-            for (int i = 0; i < size; i++) {
-                ring.get(i).render();
+            for (int i = head; i < firstEnd; i++) {
+                arr[i].render();
+            }
+            for (int i = 0; i < secondEnd; i++) {
+                arr[i].render();
             }
             first.postBatch();
             GL11.glTranslatef(-dx, -dy, 0.0f);
@@ -49,15 +67,30 @@ public final class DynamicParticleGroupRenderHelper {
         float margin = CULL_MARGIN;
 
         BaseParticle batchAnchor = null;
-        for (int i = 0; i < size; i++) {
-            BaseParticle particle = ring.get(i);
+        for (int i = head; i < firstEnd; i++) {
+            BaseParticle particle = arr[i];
             if (!ParticleRingBuffer.isParticleVisible(
                     particle.getX(), particle.getY(), dx, dy,
                     viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
                 continue;
             }
             if (batchAnchor == null) {
-                batchAnchor = ring.get(0);
+                batchAnchor = arr[head];
+                GL11.glPushMatrix();
+                GL11.glTranslatef(dx, dy, 0.0f);
+                batchAnchor.preBatch();
+            }
+            particle.render();
+        }
+        for (int i = 0; i < secondEnd; i++) {
+            BaseParticle particle = arr[i];
+            if (!ParticleRingBuffer.isParticleVisible(
+                    particle.getX(), particle.getY(), dx, dy,
+                    viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
+                continue;
+            }
+            if (batchAnchor == null) {
+                batchAnchor = arr[head];
                 GL11.glPushMatrix();
                 GL11.glTranslatef(dx, dy, 0.0f);
                 batchAnchor.preBatch();
@@ -101,7 +134,7 @@ public final class DynamicParticleGroupRenderHelper {
         }
     }
 
-    private static ViewportAPI resolveCombatCullViewport(float dx, float dy) {
+    static ViewportAPI resolveCombatCullViewport(float dx, float dy) {
         if (dx != 0.0f || dy != 0.0f || RetainedListManager.isRecordingList()) {
             return null;
         }

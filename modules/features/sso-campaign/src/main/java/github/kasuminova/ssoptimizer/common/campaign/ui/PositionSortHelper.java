@@ -1,14 +1,14 @@
 package github.kasuminova.ssoptimizer.common.campaign.ui;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * 按兄弟锚点稳定拓扑排序，使用恒等语义判断成员资格。
- * 非兄弟锚点与循环依赖沿用原版异常；小列表使用线性查找以避免集合分配。
+ * 按兄弟锚点做稳定拓扑排序。
+ * 非兄弟锚点与循环依赖保持原版异常；输入已有序时跳过列表重建。
  */
 public final class PositionSortHelper {
     static final int SMALL_SET_THRESHOLD = 16;
@@ -21,38 +21,107 @@ public final class PositionSortHelper {
         if (count == 0) {
             return;
         }
-        final boolean large = count >= SMALL_SET_THRESHOLD;
-        final Set<T> itemSet = large ? new HashSet<>(items) : null;
-        final Set<T> placedSet = large ? new HashSet<>(count * 2) : null;
-        final List<T> sorted = new ArrayList<>(count);
+        if (count == 1) {
+            final T only = items.get(0);
+            final T anchor = anchorOf.apply(only);
+            if (anchor != null) {
+                if (Objects.equals(anchor, only)) {
+                    throw new RuntimeException("Circular dependency of sibling positions detected");
+                }
+                throw new RuntimeException("May only anchor on siblings");
+            }
+            return;
+        }
 
-        int passes = 0;
-        while (sorted.size() < count) {
-            for (final T item : items) {
-                if (contains(placedSet, sorted, item)) {
-                    continue;
+        @SuppressWarnings("unchecked")
+        final T[] snapshot = (T[]) items.toArray();
+        final int[] anchorIndex = new int[count];
+        boolean alreadySorted = true;
+        boolean hasDuplicate = false;
+
+        if (count < SMALL_SET_THRESHOLD) {
+            for (int i = 0; i < count; i++) {
+                final T item = snapshot[i];
+                if (!hasDuplicate) {
+                    for (int j = 0; j < i; j++) {
+                        if (Objects.equals(snapshot[j], item)) {
+                            hasDuplicate = true;
+                            break;
+                        }
+                    }
                 }
                 final T anchor = anchorOf.apply(item);
-                if (anchor != null && !contains(itemSet, items, anchor)) {
-                    throw new RuntimeException("May only anchor on siblings");
-                }
-                if (anchor == null || contains(placedSet, sorted, anchor)) {
-                    sorted.add(item);
-                    if (placedSet != null) {
-                        placedSet.add(item);
+                if (anchor == null) {
+                    anchorIndex[i] = -1;
+                } else {
+                    int found = -1;
+                    for (int j = 0; j < count; j++) {
+                        if (Objects.equals(snapshot[j], anchor)) {
+                            found = j;
+                            break;
+                        }
+                    }
+                    if (found < 0) {
+                        throw new RuntimeException("May only anchor on siblings");
+                    }
+                    anchorIndex[i] = found;
+                    if (found >= i) {
+                        alreadySorted = false;
                     }
                 }
             }
-            if (++passes > count) {
+        } else {
+            final HashMap<T, Integer> indexMap = new HashMap<>(count * 2);
+            for (int i = 0; i < count; i++) {
+                if (indexMap.putIfAbsent(snapshot[i], i) != null) {
+                    hasDuplicate = true;
+                }
+            }
+            for (int i = 0; i < count; i++) {
+                final T anchor = anchorOf.apply(snapshot[i]);
+                if (anchor == null) {
+                    anchorIndex[i] = -1;
+                } else {
+                    final Integer found = indexMap.get(anchor);
+                    if (found == null) {
+                        throw new RuntimeException("May only anchor on siblings");
+                    }
+                    anchorIndex[i] = found;
+                    if (found >= i) {
+                        alreadySorted = false;
+                    }
+                }
+            }
+        }
+
+        if (hasDuplicate) {
+            throw new RuntimeException("Circular dependency of sibling positions detected");
+        }
+        if (alreadySorted) {
+            return;
+        }
+
+        final boolean[] placed = new boolean[count];
+        final List<T> sorted = new ArrayList<>(count);
+        while (sorted.size() < count) {
+            boolean progressed = false;
+            for (int i = 0; i < count; i++) {
+                if (placed[i]) {
+                    continue;
+                }
+                final int dep = anchorIndex[i];
+                if (dep < 0 || placed[dep]) {
+                    placed[i] = true;
+                    sorted.add(snapshot[i]);
+                    progressed = true;
+                }
+            }
+            if (!progressed) {
                 throw new RuntimeException("Circular dependency of sibling positions detected");
             }
         }
 
         items.clear();
         items.addAll(sorted);
-    }
-
-    private static <T> boolean contains(final Set<T> set, final List<T> list, final T item) {
-        return set != null ? set.contains(item) : list.contains(item);
     }
 }

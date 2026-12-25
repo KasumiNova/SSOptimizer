@@ -32,12 +32,21 @@ public final class OriginalGameFontOverrides {
     private static final List<String> DEFAULT_FALLBACK = List.of("MiSans-Regular.ttf", "font.ttf");
 
     private static final Map<String, FontOverrideSpec> OVERRIDES = createOverrideSpecs();
+    private static volatile boolean ttfEnabled = SsoConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
+
+    static {
+        SsoConfig.addChangeListener(next -> ttfEnabled = next.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE));
+    }
 
     private OriginalGameFontOverrides() {
     }
 
     public static boolean isEnabled() {
-        return SsoConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
+        return ttfEnabled;
+    }
+
+    static void syncEnabledFromConfig() {
+        ttfEnabled = SsoConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
     }
 
     public static boolean isOverriddenPath(final String resourcePath) {

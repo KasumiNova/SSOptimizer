@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.DynamicParticleGroup;
 import github.kasuminova.ssoptimizer.common.render.particle.DynamicParticleGroupRenderHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleGroupAccess;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleRingBuffer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -18,7 +19,7 @@ import java.util.List;
  * 并在战斗世界空间渲染中启用保守视口 AABB 裁剪。
  */
 @Mixin(DynamicParticleGroup.class)
-public abstract class DynamicParticleGroupMixin {
+public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
 
     @Shadow(remap = false)
     private LinkedList<BaseParticle> particles;
@@ -152,5 +153,21 @@ public abstract class DynamicParticleGroupMixin {
         }
         this.ssoptimizer$pendingRestoreFromList = !this.particles.isEmpty();
         return this;
+    }
+
+    @Override
+    public ParticleRingBuffer ssoptimizer$getRingForParallel() {
+        if (this.ssoptimizer$externalListExposed) {
+            return null;
+        }
+        if (this.ssoptimizer$pendingRestoreFromList) {
+            ssoptimizer$ensureRing();
+        }
+        return this.ssoptimizer$ring;
+    }
+
+    @Override
+    public boolean ssoptimizer$isExternalListExposed() {
+        return this.ssoptimizer$externalListExposed;
     }
 }

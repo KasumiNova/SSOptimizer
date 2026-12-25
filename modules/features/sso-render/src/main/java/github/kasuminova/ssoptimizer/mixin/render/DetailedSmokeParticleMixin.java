@@ -1,17 +1,22 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
+import com.fs.graphics.particle.BaseParticle;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
+import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import java.awt.Color;
 
 @Mixin(targets = GameClassNames.DETAILED_SMOKE_PARTICLE_DOTTED)
-public abstract class DetailedSmokeParticleMixin {
+public abstract class DetailedSmokeParticleMixin implements ParticlePackable {
 
     @Shadow(remap = false, aliases = "color")
     private Color ssoptimizer$color;
@@ -28,6 +33,15 @@ public abstract class DetailedSmokeParticleMixin {
     @Shadow(remap = false, aliases = "texture")
     private static TextureObject ssoptimizer$texture;
 
+    @Unique
+    private transient Color ssoptimizer$cachedColor;
+
+    @Unique
+    private transient int ssoptimizer$cachedRgb;
+
+    @Unique
+    private transient int ssoptimizer$cachedAlpha;
+
     @Overwrite(remap = false)
     public void preBatch() {
         GL11.glEnable(GL11.GL_TEXTURE_2D);
@@ -39,10 +53,9 @@ public abstract class DetailedSmokeParticleMixin {
 
     @Overwrite(remap = false)
     public void render() {
-        com.fs.graphics.particle.BaseParticle base = (com.fs.graphics.particle.BaseParticle) (Object) this;
+        BaseParticle base = (BaseParticle) (Object) this;
         ParticleBatchHelper.addSmokeParticle(
-                ssoptimizer$color.getRed(), ssoptimizer$color.getGreen(), ssoptimizer$color.getBlue(),
-                (int) (ssoptimizer$color.getAlpha() * base.getBrightness()),
+                ssoptimizer$packedRgba(base.getBrightness()),
                 base.getX(), base.getY(), base.getAngle(),
                 ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
     }
@@ -51,5 +64,31 @@ public abstract class DetailedSmokeParticleMixin {
     public void postBatch() {
         ParticleBatchHelper.flushSmokeBatch();
         GL11.glDisable(GL11.GL_TEXTURE_2D);
+    }
+
+    @Override
+    public Kind ssoptimizer$particleKind() {
+        return Kind.SMOKE;
+    }
+
+    @Override
+    public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
+        BaseParticle base = (BaseParticle) (Object) this;
+        sink.addSmoke(
+                ssoptimizer$packedRgba(base.getBrightness()),
+                base.getX(), base.getY(), base.getAngle(),
+                ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
+    }
+
+    @Unique
+    private int ssoptimizer$packedRgba(float brightness) {
+        Color current = this.ssoptimizer$color;
+        if (current != this.ssoptimizer$cachedColor) {
+            int argb = current.getRGB();
+            this.ssoptimizer$cachedRgb = (argb & 0x00FFFFFF) << 8;
+            this.ssoptimizer$cachedAlpha = (argb >>> 24) & 255;
+            this.ssoptimizer$cachedColor = current;
+        }
+        return this.ssoptimizer$cachedRgb | (((int) (this.ssoptimizer$cachedAlpha * brightness)) & 255);
     }
 }
