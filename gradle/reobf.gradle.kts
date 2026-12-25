@@ -28,6 +28,8 @@ val app = project(":modules:platform:sso-app")
 val host = project(":modules:platform:sso-host-standalone")
 val util = project(":modules:common:sso-util")
 val utilJar = provider { util.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
+val stride = project(":modules:common:stride")
+val strideJar = provider { stride.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 
 val allJobs = mutableListOf<TaskProvider<JavaExec>>()
 
@@ -59,14 +61,14 @@ for (target in targets) {
                     val lower = file.name.lowercase()
                     lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
                 } + configurations.getByName("standaloneObfGameLibraries").files
-            (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get())
+            (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get() + strideJar.get())
                 .distinct()
                 .sortedBy { it.name }
         }
         tasks.register<JavaExec>("reobf$kind$suffix") {
             group = "distribution"
             description = "将 $kind 重混淆为 Starsector $targetVersion ($targetAbi)"
-            dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar")
+            dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar", "${stride.path}:jar")
             if (fetchTask != null) {
                 dependsOn(fetchTask)
             }

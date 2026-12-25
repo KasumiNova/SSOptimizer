@@ -142,6 +142,7 @@ class MappingPlugin : Plugin<Project> {
                 ":modules:platform:sso-app:standalonePayload",
                 ":modules:platform:sso-host-standalone:obfJar",
                 ":modules:common:sso-util:jar",
+                ":modules:common:stride:jar",
                 ":tools:mapping-subset:jar",
                 ":prepareNamedGameJars",
                 ":prepareLwjglyCompileJar"
@@ -167,6 +168,8 @@ class MappingPlugin : Plugin<Project> {
                 val subsetToolFiles = subsetToolClasspath.files
                 val utilJar = project.project(":modules:common:sso-util")
                     .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
+                val strideJar = project.project(":modules:common:stride")
+                    .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
                 val payloadInput = project.project(":modules:platform:sso-app")
                     .tasks.named("standalonePayload", Jar::class.java).get().archiveFile.get().asFile
                 val hostInput = project.project(":modules:platform:sso-host-standalone")
@@ -183,7 +186,8 @@ class MappingPlugin : Plugin<Project> {
                     workspace.lwjglyCompileJar.files +
                     hostLibraries +
                     workspace.xstreamLibraryFiles.files +
-                    utilJar).distinct().sortedBy { it.name }
+                    utilJar +
+                    strideJar).distinct().sortedBy { it.name }
 
                 val workDir = project.layout.buildDirectory.dir("verify-subset-reobf").get().asFile
                 val fullDir = File(workDir, "full").apply { mkdirs() }

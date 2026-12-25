@@ -47,6 +47,7 @@ public final class StandaloneTweaker implements ITweaker {
             optimizerEnabled = plan.payload != null;
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
             loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);
+            loader.addClassLoaderExclusion(LaunchPlan.STRIDE_PACKAGE);
             loader.addClassLoaderExclusion("com.cleanroommc.lwjgly.");
             loader.addClassLoaderExclusion("org.apache.log4j.");
             loader.addClassLoaderExclusion("com.google.gson.");
@@ -56,7 +57,6 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addClassLoaderExclusion("one.profiler.");
             loader.addTransformerExclusion("org.spongepowered.");
             loader.addTransformerExclusion("com.llamalad7.mixinextras.");
-            loader.addTransformerExclusion("github.kasuminova.stride.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "asm.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.config.");
