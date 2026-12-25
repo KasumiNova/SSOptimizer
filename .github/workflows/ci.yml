@@ -58,8 +58,11 @@ jobs:
         run: |
           ./gradlew \
             test \
+            :mods:sso-graphicslib:test \
+            :mods:sso-magiclib:test \
             stageStandaloneLinuxObf \
             :mods:sso-graphicslib:stageSsoMod \
+            :mods:sso-magiclib:stageSsoMod \
             :mods:sso-fwlib:stageSsoMod \
             --no-daemon --console=plain
 
