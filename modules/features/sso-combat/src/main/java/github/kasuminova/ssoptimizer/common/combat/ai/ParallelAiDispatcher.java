@@ -19,6 +19,8 @@ import github.kasuminova.ssoptimizer.mixin.combat.accessor.BasicShipAIAccessor;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.DroneAIAccessor;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.FighterAIAccessor;
 
+import java.util.concurrent.locks.ReentrantLock;
+
 public final class ParallelAiDispatcher {
     private static final String VANILLA_PACKAGE_PREFIX = "com.fs.starfarer.";
 
@@ -41,15 +43,14 @@ public final class ParallelAiDispatcher {
     private static final boolean ENABLED = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
     private static final FrameParallelExecutor EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
 
-    /** 并行 AI 阶段中多个工作线程（及协同消费任务的主线程）执行模组系统脚本时的互斥锁。 */
-    public static final Object MOD_SCRIPT_LOCK = new Object();
+    /** 并行 AI 阶段执行模组系统脚本时的互斥锁。 */
+    public static final ReentrantLock MOD_SCRIPT_LOCK = ModAiParallelBridge.modScriptLock();
 
     /**
      * 并行访问窗口中调用模组 {@code ShipAIPlugin} 委托方法时的互斥锁。
-     * 与 {@link #MOD_SCRIPT_LOCK} 拆分，避免耗时模组系统脚本阻塞高频状态查询；
      * 同时持有两把锁时必须先获取 {@link #MOD_SCRIPT_LOCK} 再获取本锁。
      */
-    public static final Object MOD_SHIP_AI_LOCK = new Object();
+    public static final ReentrantLock MOD_SHIP_AI_LOCK = ModAiParallelBridge.modShipAiLock();
 
     private static final AiTaskBatchPlanner PLANNER = new AiTaskBatchPlanner();
     private static volatile boolean parallelPhaseActive;
@@ -145,9 +146,30 @@ public final class ParallelAiDispatcher {
                         ? accessor.ssoptimizer$getWing() : null;
                 PLANNER.addFighterTask(wing, wrapper, amount);
             }
-            case CAT_MOD_AI -> PLANNER.addDeferredSerial(wrapper, amount);
+            case CAT_MOD_AI -> enqueueModWrappedShipAi(wrapper, inner.getClass(), amount);
             default -> wrapper.advance(amount);
         }
+    }
+
+    private static void enqueueModWrappedShipAi(final Ship.ShipAIWrapper wrapper,
+                                                final Class<?> innerClass,
+                                                final float amount) {
+        final ModAiParallelClassifier.State state = ModAiParallelBridge.classify(innerClass);
+        if (state == ModAiParallelClassifier.State.WRAPPER_PARALLEL) {
+            final Ship ownerShip = wrapper instanceof ShipAiWrapperOwnerAccess access
+                    ? access.ssoptimizer$getOwnerShip()
+                    : null;
+            if (ownerShip != null) {
+                if (ownerShip.isFighter()) {
+                    PLANNER.addFighterTask(ownerShip.getWing(), wrapper, amount);
+                } else {
+                    PLANNER.addShipTask(wrapper, amount, estimateShipComplexity(ownerShip));
+                }
+                return;
+            }
+        }
+        PLANNER.addDeferredSerial(wrapper, amount,
+                state == ModAiParallelClassifier.State.PROBING ? innerClass : null);
     }
 
     private static void enqueueWrappedMissileAi(final AI wrapper, final float amount) {

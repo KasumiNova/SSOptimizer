@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.asm.combat.CollisionImpulseClampProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.CompactStatMapProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipStatsLazyInitProcessor;
+import github.kasuminova.ssoptimizer.asm.combat.VanillaAiPassThroughProcessor;
 import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
@@ -172,6 +173,12 @@ public final class SharedBootstrap {
         registrator.accept(GameClassNames.STAT_BONUS, compactStatMapProcessor);
         registrator.accept(GameClassNames.MUTABLE_STAT_WITH_TEMP_MODS, compactStatMapProcessor);
         registrator.accept(GameClassNames.SHIP_STATS, new ShipStatsLazyInitProcessor());
+        if (SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL)) {
+            final VanillaAiPassThroughProcessor vanillaAiPassThroughProcessor = new VanillaAiPassThroughProcessor();
+            registrator.accept(GameClassNames.BASIC_SHIP_AI, vanillaAiPassThroughProcessor);
+            registrator.accept(GameClassNames.FIGHTER_AI, vanillaAiPassThroughProcessor);
+            registrator.accept(GameClassNames.DRONE_AI, vanillaAiPassThroughProcessor);
+        }
     }
 
     private static void registerGlobalProcessors() {

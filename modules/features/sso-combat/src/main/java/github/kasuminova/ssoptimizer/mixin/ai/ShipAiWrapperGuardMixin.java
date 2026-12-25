@@ -3,7 +3,10 @@ package github.kasuminova.ssoptimizer.mixin.ai;
 import com.fs.starfarer.api.combat.ShipAIConfig;
 import com.fs.starfarer.api.combat.ShipAIPlugin;
 import com.fs.starfarer.api.combat.ShipwideAIFlags;
+import com.fs.starfarer.combat.entities.Ship;
+import github.kasuminova.ssoptimizer.common.combat.ai.ModAiParallelBridge;
 import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
+import github.kasuminova.ssoptimizer.common.combat.ai.ShipAiWrapperOwnerAccess;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,15 +17,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 并行访问窗口中调用模组 {@link ShipAIPlugin} 委托方法时加锁串行化，
- * 防止多个工作线程或协同消费任务的主线程跨船并发访问非线程安全的模组舰船 AI 状态；原版 AI 不加锁。
- *
- * <p>锁序约束：全局统一先获取 {@link ParallelAiDispatcher#MOD_SCRIPT_LOCK} 再获取
- * {@link ParallelAiDispatcher#MOD_SHIP_AI_LOCK}。本类中 6 个状态查询与控制方法不触发舰船系统脚本，
- * 仅持有 {@code MOD_SHIP_AI_LOCK}；{@code advance(float)} 可能触发系统脚本，按上述固定顺序同时持有两把锁。
+ * 并行访问窗口中调用模组 {@link ShipAIPlugin} 委托方法时加锁串行化，原版 AI 不加锁。
+ * 同时记录该包装器所属的 {@link Ship}，供包装器并行调度时按联队分组或估算舰船复杂度。
+ * 全局锁序固定为先获取 {@link ParallelAiDispatcher#MOD_SCRIPT_LOCK} 再获取
+ * {@link ParallelAiDispatcher#MOD_SHIP_AI_LOCK}。
  */
 @Mixin(targets = GameClassNames.SHIP_AI_WRAPPER_DOTTED)
-public abstract class ShipAiWrapperGuardMixin {
+public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAccess {
     @Unique
     private static final ClassValue<Boolean> ssoptimizer$IS_MOD_SHIP_AI = new ClassValue<>() {
         @Override
@@ -31,8 +32,21 @@ public abstract class ShipAiWrapperGuardMixin {
         }
     };
 
+    @Unique
+    private Ship ssoptimizer$ownerShip;
+
     @Shadow(remap = false)
     public abstract ShipAIPlugin getAI();
+
+    @Override
+    public Ship ssoptimizer$getOwnerShip() {
+        return this.ssoptimizer$ownerShip;
+    }
+
+    @Override
+    public void ssoptimizer$setOwnerShip(final Ship ship) {
+        this.ssoptimizer$ownerShip = ship;
+    }
 
     @Unique
     private ShipAIPlugin ssoptimizer$guardedModAiOrNull() {
@@ -53,8 +67,11 @@ public abstract class ShipAiWrapperGuardMixin {
             return;
         }
         final ShipwideAIFlags flags;
-        synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
+        ModAiParallelBridge.lockShipAi();
+        try {
             flags = ai.getAIFlags();
+        } finally {
+            ModAiParallelBridge.unlockShipAi();
         }
         cir.setReturnValue(flags);
     }
@@ -66,8 +83,11 @@ public abstract class ShipAiWrapperGuardMixin {
             return;
         }
         final ShipAIConfig config;
-        synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
+        ModAiParallelBridge.lockShipAi();
+        try {
             config = ai.getConfig();
+        } finally {
+            ModAiParallelBridge.unlockShipAi();
         }
         cir.setReturnValue(config);
     }
@@ -79,8 +99,11 @@ public abstract class ShipAiWrapperGuardMixin {
             return;
         }
         final boolean refit;
-        synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
+        ModAiParallelBridge.lockShipAi();
+        try {
             refit = ai.needsRefit();
+        } finally {
+            ModAiParallelBridge.unlockShipAi();
         }
         cir.setReturnValue(refit);
     }
@@ -91,8 +114,11 @@ public abstract class ShipAiWrapperGuardMixin {
         if (ai == null) {
             return;
         }
-        synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
+        ModAiParallelBridge.lockShipAi();
+        try {
             ai.forceCircumstanceEvaluation();
+        } finally {
+            ModAiParallelBridge.unlockShipAi();
         }
         ci.cancel();
     }
@@ -103,8 +129,11 @@ public abstract class ShipAiWrapperGuardMixin {
         if (ai == null) {
             return;
         }
-        synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
+        ModAiParallelBridge.lockShipAi();
+        try {
             ai.setDoNotFireDelay(amount);
+        } finally {
+            ModAiParallelBridge.unlockShipAi();
         }
         ci.cancel();
     }
@@ -115,8 +144,11 @@ public abstract class ShipAiWrapperGuardMixin {
         if (ai == null) {
             return;
         }
-        synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
+        ModAiParallelBridge.lockShipAi();
+        try {
             ai.cancelCurrentManeuver();
+        } finally {
+            ModAiParallelBridge.unlockShipAi();
         }
         ci.cancel();
     }
@@ -127,11 +159,15 @@ public abstract class ShipAiWrapperGuardMixin {
         if (ai == null) {
             return;
         }
-        // 模组 advance 内部可能触发舰船系统脚本，因此先持有 MOD_SCRIPT_LOCK 再持有 MOD_SHIP_AI_LOCK，保持全局唯一锁序。
-        synchronized (ParallelAiDispatcher.MOD_SCRIPT_LOCK) {
-            synchronized (ParallelAiDispatcher.MOD_SHIP_AI_LOCK) {
-                ai.advance(amount);
-            }
+        final boolean allowPassThrough = ModAiParallelBridge.isWrapperParallel(ai.getClass());
+        ModAiParallelBridge.enterModShipAiAdvance(allowPassThrough);
+        try {
+            ai.advance(amount);
+        } catch (final Throwable t) {
+            ModAiParallelBridge.demoteToSerial(ai.getClass(), t);
+            throw t;
+        } finally {
+            ModAiParallelBridge.exitModShipAiAdvance(allowPassThrough);
         }
         ci.cancel();
     }

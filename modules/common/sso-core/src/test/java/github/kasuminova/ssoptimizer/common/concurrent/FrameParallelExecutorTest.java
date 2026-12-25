@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.common.concurrent;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -15,6 +17,97 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FrameParallelExecutorTest {
     private static final FrameParallelExecutor EXECUTOR = new FrameParallelExecutor("TestBatch", 2);
+
+    @Test
+    void workerSpinGateSkipsSpinUntilWorkExecutedAndBacksOffAfterTimeout() {
+        final FrameParallelExecutor.WorkerSpinGate gate = new FrameParallelExecutor.WorkerSpinGate();
+
+        assertFalse(gate.beginWaitAndShouldSpin(), "初始尚未执行任务时应直接休眠");
+
+        gate.recordWorkExecuted();
+        assertTrue(gate.beginWaitAndShouldSpin(), "执行任务且上轮未自旋超时时允许短自旋");
+        gate.recordSpinFoundWork();
+
+        assertFalse(gate.beginWaitAndShouldSpin(), "醒来后若未抢到任务，下次应直接休眠");
+
+        gate.recordWorkExecuted();
+        assertTrue(gate.beginWaitAndShouldSpin(), "再次执行任务后恢复短自旋资格");
+        gate.recordSpinTimedOut();
+
+        gate.recordWorkExecuted();
+        assertFalse(gate.beginWaitAndShouldSpin(), "上轮自旋超时后，本轮即使执行任务也应跳过自旋直接休眠");
+
+        gate.recordWorkExecuted();
+        assertTrue(gate.beginWaitAndShouldSpin(), "跳过自旋直接休眠且下一轮执行任务后恢复短自旋资格");
+    }
+
+    @Test
+    void wakeBudgetCountsRunningAndSpinningWorkersWithoutOverwaking() {
+        assertEquals(0, FrameParallelExecutor.computeWakeBudget(0, 4, 0));
+        assertEquals(0, FrameParallelExecutor.computeWakeBudget(3, 4, 2));
+        assertEquals(0, FrameParallelExecutor.computeWakeBudget(4, 4, 8));
+        assertEquals(1, FrameParallelExecutor.computeWakeBudget(2, 4, 3));
+        assertEquals(2, FrameParallelExecutor.computeWakeBudget(2, 4, 8));
+        assertEquals(4, FrameParallelExecutor.computeWakeBudget(0, 4, 10));
+    }
+
+    @Test
+    void executeIndexedAndStripedSubmitPreserveSemanticsAcrossRepeatedBatches() {
+        final FrameParallelExecutor executor = new FrameParallelExecutor("StateMachine", 3);
+        for (int round = 0; round < 8; round++) {
+            final int count = 24;
+            final AtomicInteger[] hits = new AtomicInteger[count];
+            for (int i = 0; i < count; i++) {
+                hits[i] = new AtomicInteger();
+            }
+            executor.executeIndexed(count, idx -> hits[idx].incrementAndGet());
+            assertFalse(executor.isBatchActive());
+            for (int i = 0; i < count; i++) {
+                assertEquals(1, hits[i].get(), "round " + round + " index " + i);
+            }
+        }
+
+        final Object stripeA = new Object();
+        final List<Integer> orderA = new ArrayList<>();
+        final AtomicBoolean sawWorkerThread = new AtomicBoolean(false);
+        for (int i = 0; i < 32; i++) {
+            final int value = i;
+            executor.submit(() -> {
+                if (executor.isWorkerThread()) {
+                    sawWorkerThread.set(true);
+                }
+                orderA.add(value);
+            }, stripeA);
+        }
+        executor.awaitAll();
+        assertTrue(sawWorkerThread.get());
+        assertEquals(32, orderA.size());
+        for (int i = 0; i < 32; i++) {
+            assertEquals(i, orderA.get(i));
+        }
+    }
+
+    @Test
+    void pooledTaskRecycleFailureDoesNotHangBarrier() {
+        final AtomicInteger ran = new AtomicInteger();
+        final Runnable[] tasks = new Runnable[6];
+        for (int i = 0; i < tasks.length; i++) {
+            tasks[i] = new PooledRunnable() {
+                @Override
+                public void run() {
+                    ran.incrementAndGet();
+                }
+
+                @Override
+                public void recycle() {
+                    throw new IllegalStateException("recycle error");
+                }
+            };
+        }
+        EXECUTOR.executeBatch(tasks, tasks.length);
+        assertFalse(EXECUTOR.isBatchActive());
+        assertEquals(tasks.length, ran.get());
+    }
 
     @Test
     void callerAndWorkerTransientFailuresAreRetriedSeriallyAfterBatchCompletes() {

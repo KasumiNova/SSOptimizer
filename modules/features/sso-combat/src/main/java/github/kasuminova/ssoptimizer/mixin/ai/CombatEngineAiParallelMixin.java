@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.ai;
 
+import com.fs.starfarer.api.combat.CombatEntityAPI;
+import com.fs.starfarer.api.combat.DamagingProjectileAPI;
+import com.fs.starfarer.api.combat.EmpArcEntityAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.combat.Bounds;
 import com.fs.starfarer.combat.CollisionEngine;
@@ -19,6 +22,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.common.combat.ai.AutofireBatchRunner;
 import github.kasuminova.ssoptimizer.common.combat.ai.BlockingShipsSnapshot;
 import github.kasuminova.ssoptimizer.common.combat.ai.CombatEngineAiGridAccess;
+import github.kasuminova.ssoptimizer.common.combat.ai.ModAiParallelBridge;
 import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -31,6 +35,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -479,6 +484,54 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
                     targetCmds.add(item);
                 }
             }
+        }
+    }
+
+    @Inject(method = {
+            "addObject(Ljava/lang/Object;)V",
+            "removeObject(Ljava/lang/Object;)V",
+            "addEntity(Lcom/fs/starfarer/api/combat/CombatEntityAPI;)V",
+            "addPlugin(Lcom/fs/starfarer/api/combat/EveryFrameCombatPlugin;)V",
+            "spawnExplosion(Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;Ljava/awt/Color;FF)V"
+    }, at = @At("HEAD"), remap = false)
+    private void ssoptimizer$probeUnsafeVoidMutation(final CallbackInfo ci) {
+        if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
+            ModAiParallelBridge.markProbeUnsafe();
+        }
+    }
+
+    @Inject(method = {
+            "addLayeredRenderingPlugin(Lcom/fs/starfarer/api/combat/CombatLayeredRenderingPlugin;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;",
+            "spawnProjectile(Lcom/fs/starfarer/api/combat/ShipAPI;Lcom/fs/starfarer/api/combat/WeaponAPI;Ljava/lang/String;Lorg/lwjgl/util/vector/Vector2f;FLorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;",
+            "spawnProjectile(Lcom/fs/starfarer/api/combat/ShipAPI;Lcom/fs/starfarer/api/combat/WeaponAPI;Ljava/lang/String;Ljava/lang/String;Lorg/lwjgl/util/vector/Vector2f;FLorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;"
+    }, at = @At("HEAD"), remap = false)
+    private void ssoptimizer$probeUnsafeEntityMutation(final CallbackInfoReturnable<CombatEntityAPI> cir) {
+        if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
+            ModAiParallelBridge.markProbeUnsafe();
+        }
+    }
+
+    @Inject(method = {
+            "spawnEmpArc(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+            "spawnEmpArc(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+            "spawnEmpArcPierceShields(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+            "spawnEmpArcPierceShields(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+            "spawnEmpArcVisual(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+            "spawnEmpArcVisual(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;"
+    }, at = @At("HEAD"), remap = false)
+    private void ssoptimizer$probeUnsafeEmpArcMutation(final CallbackInfoReturnable<EmpArcEntityAPI> cir) {
+        if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
+            ModAiParallelBridge.markProbeUnsafe();
+        }
+    }
+
+    @Inject(method = {
+            "spawnDamagingExplosion(Lcom/fs/starfarer/api/loading/DamagingExplosionSpec;Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/DamagingProjectileAPI;",
+            "spawnDamagingExplosion(Lcom/fs/starfarer/api/loading/DamagingExplosionSpec;Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Z)Lcom/fs/starfarer/api/combat/DamagingProjectileAPI;"
+    }, at = @At("HEAD"), remap = false)
+    private void ssoptimizer$probeUnsafeExplosionMutation(final CallbackInfoReturnable<DamagingProjectileAPI> cir) {
+        if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
+            ModAiParallelBridge.markProbeUnsafe();
         }
     }
 }

@@ -29,6 +29,7 @@ final class AiTaskBatchPlanner {
 
     private AI[] deferredAis = new AI[32];
     private float[] deferredAmounts = new float[32];
+    private Class<?>[] deferredProbeClasses = new Class<?>[32];
     private int deferredCount;
 
     private Runnable[] dispatchBuffer = new Runnable[128];
@@ -60,13 +61,19 @@ final class AiTaskBatchPlanner {
     }
 
     void addDeferredSerial(final AI ai, final float amount) {
+        addDeferredSerial(ai, amount, null);
+    }
+
+    void addDeferredSerial(final AI ai, final float amount, final Class<?> probeClass) {
         if (deferredCount == deferredAis.length) {
             final int nextCap = deferredAis.length * 2;
             deferredAis = Arrays.copyOf(deferredAis, nextCap);
             deferredAmounts = Arrays.copyOf(deferredAmounts, nextCap);
+            deferredProbeClasses = Arrays.copyOf(deferredProbeClasses, nextCap);
         }
         deferredAis[deferredCount] = ai;
         deferredAmounts[deferredCount] = amount;
+        deferredProbeClasses[deferredCount] = probeClass;
         deferredCount++;
     }
 
@@ -111,8 +118,14 @@ final class AiTaskBatchPlanner {
         for (int i = 0; i < deferredCount; i++) {
             final AI ai = deferredAis[i];
             final float amount = deferredAmounts[i];
+            final Class<?> probeClass = deferredProbeClasses[i];
             deferredAis[i] = null;
-            ai.advance(amount);
+            deferredProbeClasses[i] = null;
+            if (probeClass != null && ModAiParallelBridge.isProbing(probeClass)) {
+                ModAiParallelBridge.runWithProbe(probeClass, ai, amount);
+            } else {
+                ai.advance(amount);
+            }
         }
         deferredCount = 0;
     }
@@ -142,6 +155,7 @@ final class AiTaskBatchPlanner {
 
         for (int i = 0; i < deferredCount; i++) {
             deferredAis[i] = null;
+            deferredProbeClasses[i] = null;
         }
         deferredCount = 0;
     }

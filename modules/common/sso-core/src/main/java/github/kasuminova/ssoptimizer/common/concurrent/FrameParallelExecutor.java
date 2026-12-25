@@ -17,19 +17,20 @@ import java.util.function.IntConsumer;
  *    基于共享原子下标的动态领取，主线程在等待全部完成之前与工作线程共同消费任务；
  * 2. {@link #submit(Runnable, Object)} 与 {@link #awaitAll()}：
  *    按工作线程 MPSC 队列投递，相同 {@code stripeKey} 在同一工作线程串行执行。
- * 工作线程空闲时短自旋以覆盖帧内多屏障间隔，仅当从休眠态通过 CAS 转为运行态时调用 {@link LockSupport#unpark}。
+ * 工作线程仅在上一轮确实执行了任务且未经历自旋超时时进行极短自旋，其余情况直接进入休眠，
+ * 仅当活跃线程不足目标数量时通过 CAS 将休眠线程转为运行态并调用 {@link LockSupport#unpark}。
  * 并行阶段失败的任务保留现场，等待屏障结束后由主线程串行重跑一次后汇总异常。
  */
 public final class FrameParallelExecutor {
     private static final Logger LOGGER = Logger.getLogger(FrameParallelExecutor.class);
     private static final long RERUN_WARN_INTERVAL_MS = 5_000L;
-    private static final long WORKER_SPIN_NANOS = 250_000L;
-    private static final long CALLER_SPIN_NANOS = 100_000L;
+    private static final long WORKER_SPIN_NANOS = 12_000L;
+    private static final long CALLER_SPIN_NANOS = 30_000L;
     private static final long CALLER_PARK_NANOS = 1_000_000L;
 
-    private static final int STATE_RUNNING = 0;
-    private static final int STATE_SPINNING = 1;
-    private static final int STATE_PARKED = 2;
+    static final int STATE_RUNNING = 0;
+    static final int STATE_SPINNING = 1;
+    static final int STATE_PARKED = 2;
 
     private final String poolName;
     private final WorkerThread[] workers;
@@ -154,25 +155,42 @@ public final class FrameParallelExecutor {
         if (desiredWorkers <= 0) {
             return;
         }
-        final int target = Math.min(workers.length, desiredWorkers);
-        int awake = 0;
-        for (int i = 0; i < workers.length && awake < target; i++) {
+        int toWake = computeWakeBudget(countActiveWorkers(workers), workers.length, desiredWorkers);
+        for (int i = 0; i < workers.length && toWake > 0; i++) {
             final WorkerThread worker = workers[i];
-            final int s = worker.state.get();
-            if (s == STATE_SPINNING) {
-                awake++;
-            } else if (s == STATE_PARKED && worker.wakeUp()) {
-                awake++;
+            if (worker.state.get() == STATE_PARKED && worker.wakeUp()) {
+                toWake--;
             }
         }
     }
 
-    private void drainBatch(final BatchState batch, final boolean onWorker) {
+    private static int countActiveWorkers(final WorkerThread[] workers) {
+        int active = 0;
+        for (int i = 0; i < workers.length; i++) {
+            final int s = workers[i].state.get();
+            if (s == STATE_RUNNING || s == STATE_SPINNING) {
+                active++;
+            }
+        }
+        return active;
+    }
+
+    static int computeWakeBudget(final int activeWorkers, final int totalWorkers, final int desiredWorkers) {
+        if (desiredWorkers <= 0 || totalWorkers <= 0) {
+            return 0;
+        }
+        final int target = Math.min(totalWorkers, desiredWorkers);
+        return Math.max(0, target - activeWorkers);
+    }
+
+    private boolean drainBatch(final BatchState batch, final boolean onWorker) {
+        boolean executedAny = false;
         while (true) {
             final int idx = batch.nextIndex.getAndIncrement();
             if (idx >= batch.count) {
-                return;
+                return executedAny;
             }
+            executedAny = true;
             boolean success = false;
             final Runnable runnable = batch.tasks != null ? batch.tasks[idx] : null;
             try {
@@ -377,9 +395,36 @@ public final class FrameParallelExecutor {
         }
     }
 
+    static final class WorkerSpinGate {
+        private boolean executedWorkSinceLastWait;
+        private boolean lastWaitTimedOutSpin;
+
+        void recordWorkExecuted() {
+            executedWorkSinceLastWait = true;
+        }
+
+        boolean beginWaitAndShouldSpin() {
+            final boolean shouldSpin = executedWorkSinceLastWait && !lastWaitTimedOutSpin;
+            executedWorkSinceLastWait = false;
+            if (!shouldSpin) {
+                lastWaitTimedOutSpin = false;
+            }
+            return shouldSpin;
+        }
+
+        void recordSpinFoundWork() {
+            lastWaitTimedOutSpin = false;
+        }
+
+        void recordSpinTimedOut() {
+            lastWaitTimedOutSpin = true;
+        }
+    }
+
     private final class WorkerThread extends Thread {
         private final MpscUnboundedArrayQueue<Runnable> queue = new MpscUnboundedArrayQueue<>(64);
         private final AtomicInteger state = new AtomicInteger(STATE_RUNNING);
+        private final WorkerSpinGate spinGate = new WorkerSpinGate();
 
         WorkerThread(final String name) {
             super(name);
@@ -403,18 +448,15 @@ public final class FrameParallelExecutor {
             while (true) {
                 final BatchState batch = activeBatch;
                 if (batch != null && batch.hasClaimable()) {
-                    if (state.get() != STATE_RUNNING) {
-                        state.lazySet(STATE_RUNNING);
+                    if (drainBatch(batch, true)) {
+                        spinGate.recordWorkExecuted();
                     }
-                    drainBatch(batch, true);
                     continue;
                 }
                 final Runnable task = queue.poll();
                 if (task != null) {
-                    if (state.get() != STATE_RUNNING) {
-                        state.lazySet(STATE_RUNNING);
-                    }
                     executeQueued(task);
+                    spinGate.recordWorkExecuted();
                     continue;
                 }
                 awaitWork();
@@ -422,27 +464,38 @@ public final class FrameParallelExecutor {
         }
 
         private void awaitWork() {
-            state.lazySet(STATE_SPINNING);
-            final long spinStart = System.nanoTime();
-            int spins = 0;
-            while (true) {
-                if (hasWork()) {
-                    state.lazySet(STATE_RUNNING);
-                    return;
+            if (spinGate.beginWaitAndShouldSpin()) {
+                state.set(STATE_SPINNING);
+                final long spinStart = System.nanoTime();
+                int spins = 0;
+                while (true) {
+                    if (hasWork()) {
+                        spinGate.recordSpinFoundWork();
+                        state.set(STATE_RUNNING);
+                        return;
+                    }
+                    if ((++spins & 31) == 0 && System.nanoTime() - spinStart >= WORKER_SPIN_NANOS) {
+                        break;
+                    }
+                    Thread.onSpinWait();
                 }
-                if ((++spins & 31) == 0 && System.nanoTime() - spinStart >= WORKER_SPIN_NANOS) {
-                    break;
+                spinGate.recordSpinTimedOut();
+                if (state.compareAndSet(STATE_SPINNING, STATE_PARKED)) {
+                    parkIfIdle();
                 }
-                Thread.onSpinWait();
+                return;
             }
-            if (state.compareAndSet(STATE_SPINNING, STATE_PARKED)) {
-                if (hasWork()) {
-                    state.compareAndSet(STATE_PARKED, STATE_RUNNING);
-                    return;
-                }
-                LockSupport.park();
-                state.set(STATE_RUNNING);
+            state.set(STATE_PARKED);
+            parkIfIdle();
+        }
+
+        private void parkIfIdle() {
+            if (hasWork()) {
+                state.compareAndSet(STATE_PARKED, STATE_RUNNING);
+                return;
             }
+            LockSupport.park();
+            state.set(STATE_RUNNING);
         }
 
         private void executeQueued(final Runnable task) {

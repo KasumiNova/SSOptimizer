@@ -46,6 +46,7 @@ public final class AutofireBatchRunner {
 
     /** 并行阶段抛出异常的插件类自动降级为主线程串行执行。 */
     private static final Set<Class<?>> SERIAL_FALLBACK_CLASSES = ConcurrentHashMap.newKeySet();
+    private static volatile boolean hasSerialFallback;
 
     /** 仅主线程在 collectAndCompute 期间复用的舰船批次池与排序视图。 */
     private static final ArrayList<ShipAutofireBatch> SHIP_BATCH_POOL = new ArrayList<>();
@@ -365,13 +366,20 @@ public final class AutofireBatchRunner {
         if (mode == Mode.OFF || pluginClass == null) {
             return false;
         }
-        if (serialFallbackClasses.contains(pluginClass)) {
+        if (isSerialFallback(pluginClass, serialFallbackClasses)) {
             return false;
         }
         if (mode == Mode.VANILLA) {
             return IS_VANILLA_PLUGIN.get(pluginClass);
         }
         return true;
+    }
+
+    private static boolean isSerialFallback(final Class<?> pluginClass, final Set<Class<?>> serialFallbackClasses) {
+        if (serialFallbackClasses == SERIAL_FALLBACK_CLASSES && !hasSerialFallback) {
+            return false;
+        }
+        return !serialFallbackClasses.isEmpty() && serialFallbackClasses.contains(pluginClass);
     }
 
     static <T extends SizedBatch> void sortByLoadDescending(final List<T> batches) {
@@ -401,7 +409,7 @@ public final class AutofireBatchRunner {
         for (int i = 0, n = batch.size(); i < n; i++) {
             final AutofireAIPlugin plugin = batch.get(i);
             final Class<?> pluginClass = plugin.getClass();
-            if (serialFallbackClasses.contains(pluginClass)) {
+            if (isSerialFallback(pluginClass, serialFallbackClasses)) {
                 continue;
             }
             DecisionSlot slot = null;
@@ -421,6 +429,9 @@ public final class AutofireBatchRunner {
                     slot.markAdvancedOnly(epoch);
                 }
                 if (serialFallbackClasses.add(pluginClass)) {
+                    if (serialFallbackClasses == SERIAL_FALLBACK_CLASSES) {
+                        hasSerialFallback = true;
+                    }
                     LOGGER.warn("[SSOptimizer] AutofireAIPlugin 并行推进异常，已按类降级为主线程串行执行: "
                             + pluginClass.getName(), t);
                 }

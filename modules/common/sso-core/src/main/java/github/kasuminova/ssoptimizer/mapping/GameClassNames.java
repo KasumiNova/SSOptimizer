@@ -69,6 +69,8 @@ public final class GameClassNames {
     public static final String BASIC_SHIP_AI                       = "com/fs/starfarer/combat/ai/BasicShipAI";
     public static final String FIGHTER_AI                          = "com/fs/starfarer/combat/ai/FighterAI";
     public static final String FIGHTER_AI_DOTTED                   = "com.fs.starfarer.combat.ai.FighterAI";
+    public static final String DRONE_AI                            = "com/fs/starfarer/combat/ai/system/drones/DroneAI";
+    public static final String DRONE_AI_DOTTED                     = "com.fs.starfarer.combat.ai.system.drones.DroneAI";
     public static final String ATTACK_AI_MODULE_DOTTED             = "com.fs.starfarer.combat.ai.attack.AttackAIModule";
     public static final String SHIPWIDE_AI_FLAGS_DOTTED            = "com.fs.starfarer.api.combat.ShipwideAIFlags";
     public static final String TIMEOUT_TRACKER_MAP_DOTTED          = "com.fs.starfarer.api.util.TimeoutTrackerMap";
