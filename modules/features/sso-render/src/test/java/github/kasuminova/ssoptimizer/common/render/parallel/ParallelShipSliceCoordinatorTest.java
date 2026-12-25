@@ -211,6 +211,53 @@ class ParallelShipSliceCoordinatorTest {
         assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7), order);
     }
 
+    @Test
+    void chunkedScatterGatherPreservesOrderAcrossInterleavedSerialItemsAndReplaysFailedChunk() {
+        // 布局：[0..3] 微块 0，[4] 串行，[5..7] 微块 1（其中 6 触发回退），[8..9] 微块 2
+        final int totalItems = 10;
+        final int[] itemToTaskSlot = {0, -1, -1, -1, -1, 1, -1, -1, 2, -1};
+        final int[] chunkLengths = {4, 0, 0, 0, 1, 3, 0, 0, 2, 0};
+        final int[] taskStarts = {0, 5, 8};
+        final int[] taskCounts = {4, 3, 2};
+        final AtomicInteger discardedCount = new AtomicInteger();
+        final AtomicInteger executedPartialCount = new AtomicInteger();
+        final List<String> executed = new ArrayList<>();
+
+        ParallelShipSliceCoordinator.executeChunkedScatterGather(
+                totalItems,
+                itemToTaskSlot,
+                chunkLengths,
+                taskStarts,
+                taskCounts,
+                2,
+                queue,
+                scheduler,
+                null,
+                idx -> {
+                    final boolean inSlice = BridgeSupport.isRecordingSecondarySlice();
+                    if (inSlice && idx == 5) {
+                        BridgeSupport.enqueue(new TrackingDiscardableCommand(executedPartialCount, discardedCount));
+                        return;
+                    }
+                    if (inSlice && idx == 6) {
+                        throw ParallelRecordFallbackException.TEXTURE_NOT_READY;
+                    }
+                    BridgeSupport.enqueue(() -> executed.add("item-" + idx + "-" + (inSlice ? "P" : "S")));
+                });
+        BridgeSupport.flushVertexStream();
+
+        assertEquals(1, discardedCount.get());
+        assertEquals(0, executedPartialCount.get());
+        queue.executeAll();
+        assertEquals(
+                List.of(
+                        "item-0-P", "item-1-P", "item-2-P", "item-3-P",
+                        "item-4-S",
+                        "item-5-S", "item-6-S", "item-7-S",
+                        "item-8-P", "item-9-P"),
+                executed);
+    }
+
     private static final class TrackingDiscardableCommand implements DiscardableGlCommand {
         private final AtomicInteger executed;
         private final AtomicInteger discarded;

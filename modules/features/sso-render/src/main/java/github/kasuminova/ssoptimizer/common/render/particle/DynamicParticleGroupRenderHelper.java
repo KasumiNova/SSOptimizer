@@ -1,11 +1,11 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import com.fs.graphics.particle.BaseParticle;
-import com.fs.graphics.util.GLListManager;
 import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
+import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Iterator;
@@ -102,7 +102,7 @@ public final class DynamicParticleGroupRenderHelper {
     }
 
     private static ViewportAPI resolveCombatCullViewport(float dx, float dy) {
-        if (dx != 0.0f || dy != 0.0f || GLListManager.buildingList) {
+        if (dx != 0.0f || dy != 0.0f || RetainedListManager.isRecordingList()) {
             return null;
         }
         if (Global.getCurrentState() != GameState.COMBAT) {

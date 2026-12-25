@@ -1,12 +1,12 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import com.fs.graphics.TextureObject;
-import com.fs.graphics.util.GLListManager;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import org.lwjgl.opengl.GL11;
@@ -22,7 +22,7 @@ public final class ContrailBatchHelper {
 
     public static boolean renderContrails(Map<?, ?> groups, float alphaScale) {
         boolean queued = RenderThreadMode.isEnabled();
-        if (queued ? !GlDispatch.canSubmitOwnedDraw() : GLListManager.buildingList) {
+        if (queued ? !GlDispatch.canSubmitOwnedDraw() : RetainedListManager.isRecordingList()) {
             return false;
         }
 

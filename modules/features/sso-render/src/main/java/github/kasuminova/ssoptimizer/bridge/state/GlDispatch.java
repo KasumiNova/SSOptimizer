@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
-import com.fs.graphics.util.GLListManager;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
@@ -62,7 +61,7 @@ public final class GlDispatch {
             return false;
         }
         return !context.auxNative && !context.isRecordingDisplayList() && !context.vertexStream.hasOpenSegment()
-                && !GLListManager.buildingList;
+                && !context.recordingRetainedList;
     }
 
     /** 归还当前绘制引用的资源前，将已录制顶点加入渲染队列。 */

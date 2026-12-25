@@ -52,7 +52,7 @@
     "render.DecalRendererMixin",
     "render.LayeredRendererParallelMixin",
     "render.CombatListenerUtilMixin",
-    "render.ShipJitterMixin"
+    "render.GLListManagerMixin"
   ],
   "client": [],
   "injectors": {

@@ -2,11 +2,11 @@ package github.kasuminova.ssoptimizer.common.render.engine;
 
 import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureObject;
-import com.fs.graphics.util.GLListManager;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.combat.entities.Engine.EngineGlowType;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
@@ -52,10 +52,10 @@ public final class EngineBatch {
         if (!enabled || !RenderThreadMode.isEnabled()) {
             return false;
         }
-        if (GLListManager.buildingList) {
+        if (RetainedListManager.isRecordingList()) {
             if (!buildingListLogged) {
                 buildingListLogged = true;
-                LOGGER.debug("[SSOptimizer] 检测到 display list 编译，引擎渲染交回原版执行");
+                LOGGER.debug("[SSOptimizer] 检测到软件列表捕获，引擎渲染交回流式路径执行");
             }
             return false;
         }

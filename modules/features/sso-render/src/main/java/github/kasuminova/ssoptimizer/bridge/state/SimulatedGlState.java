@@ -1245,6 +1245,17 @@ public final class SimulatedGlState {
         alphaRefValid = false;
     }
 
+    /** 软件列表原始字节重放后使易变状态失效；若列表包含矩阵或矩阵模式指令，同步使矩阵栈与矩阵模式失效。 */
+    public void invalidateAfterRetainedListReplay(final boolean mutatesMatrices) {
+        invalidateAfterParallelRender();
+        if (mutatesMatrices) {
+            matrixModeValid = false;
+            for (int mode = 0; mode < MODE_COUNT; mode++) {
+                matrixValidMask[mode] = 0L;
+            }
+        }
+    }
+
     /** 复位次级切片独占上下文的矩阵/属性栈深度与易变状态，避免中止切片的未配对压栈残留到后续切片。 */
     public void resetForSecondarySlice() {
         matrixMode = GL11.GL_MODELVIEW;

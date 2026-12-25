@@ -1,6 +1,8 @@
 package github.kasuminova.ssoptimizer.common.render.parallel;
 
 import com.fs.starfarer.api.combat.CombatEngineLayers;
+import com.fs.starfarer.combat.entities.BallisticProjectile;
+import com.fs.starfarer.combat.entities.Missile;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.entities.ship.BeamWeapon;
 import com.fs.starfarer.combat.entities.ship.FighterBay;
@@ -16,18 +18,27 @@ import java.util.EnumSet;
 import java.util.List;
 
 /**
- * 判定战斗图层与单个渲染实体是否满足无跨船写竞争、无外部自定义渲染钩子的跨层并行录制准入条件。
+ * 判定战斗图层与单个渲染实体是否满足无跨实体写竞争、无外部自定义渲染钩子的跨层并行录制准入条件。
  */
 public final class ShipRenderClassifier {
-    /** 按舰船平均绘制耗时从重到轻排列（LPT），使主力舰在并行批次起始即被各核心领走。 */
+    public enum ParallelItemKind {
+        NONE,
+        SINGLE_SHIP,
+        LIGHTWEIGHT_BATCHABLE
+    }
+
+    /** 按平均绘制耗时从重到轻排列（LPT），主力舰最先被各核心领走，轻量导弹与弹丸填补尾部空隙。 */
     public static final CombatEngineLayers[] LPT_PARALLEL_LAYERS = {
             CombatEngineLayers.CAPITAL_SHIPS_LAYER,
             CombatEngineLayers.CRUISERS_LAYER,
             CombatEngineLayers.UNDER_SHIPS_LAYER,
+            CombatEngineLayers.BELOW_SHIPS_LAYER,
             CombatEngineLayers.DESTROYERS_LAYER,
             CombatEngineLayers.PHASED_SHIPS_LAYER,
             CombatEngineLayers.FRIGATES_LAYER,
-            CombatEngineLayers.FIGHTERS_LAYER
+            CombatEngineLayers.STATION_WEAPONS_LAYER,
+            CombatEngineLayers.FIGHTERS_LAYER,
+            CombatEngineLayers.ABOVE_SHIPS_LAYER
     };
 
     private static final int[] LAYER_ORDINAL_TO_PLAN_SLOT = buildLayerPlanSlotTable();
@@ -69,8 +80,21 @@ public final class ShipRenderClassifier {
     }
 
     public static boolean isParallelEligibleItem(final Object item, final CombatEngineLayers layer) {
-        if (item == null || item.getClass() != Ship.class) {
-            return false;
+        return classifyItem(item, layer) != ParallelItemKind.NONE;
+    }
+
+    public static ParallelItemKind classifyItem(final Object item, final CombatEngineLayers layer) {
+        if (item == null) {
+            return ParallelItemKind.NONE;
+        }
+        final Class<?> type = item.getClass();
+        if (type == Missile.class || type == BallisticProjectile.class) {
+            return layer == CombatEngineLayers.ABOVE_SHIPS_LAYER
+                    ? ParallelItemKind.LIGHTWEIGHT_BATCHABLE
+                    : ParallelItemKind.NONE;
+        }
+        if (type != Ship.class) {
+            return ParallelItemKind.NONE;
         }
         final Ship ship = (Ship) item;
         // 仅在起飞前 4 秒或降落动画期间 renderShadow 会调用 launchingShip.clipToShip，其余飞行期可安全并行。
@@ -78,26 +102,26 @@ public final class ShipRenderClassifier {
                 && (ship.isLanding()
                 || (ship.isAnimatedLaunch()
                 && ((ShipAccessor) (Object) ship).ssoptimizer$getSinceLaunch() < 4.0f))) {
-            return false;
+            return ParallelItemKind.NONE;
         }
         if (ParallelShipSliceCoordinator.hasShipRenderListener(ship)) {
-            return false;
+            return ParallelItemKind.NONE;
         }
         if (isSystemActiveOnLayer(ship.getSystem(), layer)
                 || isSystemActiveOnLayer(ship.getPhaseCloak(), layer)
                 || isSystemActiveOnLayer(ship.getTravelDrive(), layer)) {
-            return false;
+            return ParallelItemKind.NONE;
         }
         final List<ShipSlotEntity> modules = ship.getModules();
         if (modules != null) {
             for (int i = 0, size = modules.size(); i < size; i++) {
                 final ShipSlotEntity module = modules.get(i);
                 if (module != null && !SAFE_SLOT_ENTITY.get(module.getClass())) {
-                    return false;
+                    return ParallelItemKind.NONE;
                 }
             }
         }
-        return true;
+        return ParallelItemKind.SINGLE_SHIP;
     }
 
     private static boolean isSystemActiveOnLayer(final ShipSystemBase system, final CombatEngineLayers layer) {

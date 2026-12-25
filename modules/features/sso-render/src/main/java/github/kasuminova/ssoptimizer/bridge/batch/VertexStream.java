@@ -55,6 +55,9 @@ public final class VertexStream {
     private int pos;
     private int beginDepth;
     private int spriteCount;
+    private int stateOpSeq;
+    private int matrixOpSeq;
+    private int textureOpSeq;
     /** 挂起流含矩阵操作或已同步至 shadow-state 的状态指令时，仅打断相邻单槽去重。 */
     private boolean pendingMatrixOps;
     /** 挂起流含未同步至 shadow-state 的状态指令时，必须使 shadow-state 失效。 */
@@ -197,12 +200,14 @@ public final class VertexStream {
         putOp(OP_ENABLE);
         putInt(cap);
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void disable(int cap) {
         putOp(OP_DISABLE);
         putInt(cap);
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void blendFunc(int src, int dst) {
@@ -210,12 +215,15 @@ public final class VertexStream {
         putInt(src);
         putInt(dst);
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void bindTexture(int texture) {
         putOp(OP_BIND_TEXTURE);
         putInt(texture);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        textureOpSeq++;
     }
 
     public void stencilFunc(int func, int ref, int mask) {
@@ -228,6 +236,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 9, mask);
         pos = p + 13;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void stencilOp(int fail, int zfail, int zpass) {
@@ -240,6 +249,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 9, zpass);
         pos = p + 13;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void colorMask(int maskBits) {
@@ -250,6 +260,7 @@ public final class VertexStream {
         buf[p + 1] = (byte) (maskBits & 0xF);
         pos = p + 2;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void alphaFunc(int func, float ref) {
@@ -261,21 +272,28 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(ref));
         pos = p + 9;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void pushMatrix() {
         putOp(OP_PUSH_MATRIX);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void popMatrix() {
         putOp(OP_POP_MATRIX);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void loadIdentity() {
         putOp(OP_LOAD_IDENTITY);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void translatef(float x, float y, float z) {
@@ -284,6 +302,8 @@ public final class VertexStream {
         putFloat(y);
         putFloat(z);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void rotatef(float angle, float x, float y, float z) {
@@ -293,6 +313,8 @@ public final class VertexStream {
         putFloat(y);
         putFloat(z);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void scalef(float x, float y, float z) {
@@ -301,12 +323,16 @@ public final class VertexStream {
         putFloat(y);
         putFloat(z);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void matrixMode(int mode) {
         putOp(OP_MATRIX_MODE);
         putInt(mode);
         pendingMatrixOps = true;
+        stateOpSeq++;
+        matrixOpSeq++;
     }
 
     public void uniform1i(int location, int v0) {
@@ -318,6 +344,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 5, v0);
         pos = p + 9;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void uniform1f(int location, float v0) {
@@ -329,6 +356,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 5, Float.floatToRawIntBits(v0));
         pos = p + 9;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void uniform2f(int location, float v0, float v1) {
@@ -341,6 +369,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 9, Float.floatToRawIntBits(v1));
         pos = p + 13;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void uniform3f(int location, float v0, float v1, float v2) {
@@ -354,6 +383,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 13, Float.floatToRawIntBits(v2));
         pos = p + 17;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void uniform4f(int location, float v0, float v1, float v2, float v3) {
@@ -368,6 +398,7 @@ public final class VertexStream {
         writeIntUnchecked(buf, p + 17, Float.floatToRawIntBits(v3));
         pos = p + 21;
         pendingMatrixOps = true;
+        stateOpSeq++;
     }
 
     public void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
@@ -397,10 +428,24 @@ public final class VertexStream {
         pos = p + OP_SPRITE_BYTES;
         spriteCount++;
         pendingMatrixOps = true;
+        stateOpSeq++;
+        textureOpSeq++;
     }
 
     public int spriteCount() {
         return spriteCount;
+    }
+
+    public int stateOpSeq() {
+        return stateOpSeq;
+    }
+
+    public int matrixOpSeq() {
+        return matrixOpSeq;
+    }
+
+    public int textureOpSeq() {
+        return textureOpSeq;
     }
 
     public void spriteQuad(
@@ -435,7 +480,7 @@ public final class VertexStream {
         System.arraycopy(buffer, 0, dst, 0, pos);
     }
 
-    /** 拷贝 [startPos, endPos) 已录制的原始指令字节，用于同线程 jitter 片段重放。 */
+    /** 拷贝 [startPos, endPos) 已录制的原始指令字节，用于软件列表重放。 */
     public byte[] copyRange(final int startPos, final int endPos) {
         if (startPos < 0 || endPos < startPos || endPos > pos) {
             throw new IllegalArgumentException(
@@ -444,16 +489,34 @@ public final class VertexStream {
         return Arrays.copyOfRange(buffer, startPos, endPos);
     }
 
-    /** 追加已录制完成的原始指令字节段，并保守标记状态已变更以防后续错误去重。 */
-    public void appendRawBytes(final byte[] src, final int len) {
+    /** 追加已录制完成的原始指令字节段；按片段元数据精确传递状态、矩阵与纹理变更序列。 */
+    public void appendRawBytes(final byte[] src,
+                               final int len,
+                               final boolean mutatesState,
+                               final boolean mutatesMatrices,
+                               final boolean embedsTextures,
+                               final int addedSpriteCount) {
         if (len <= 0) {
             return;
         }
         ensure(len);
         System.arraycopy(src, 0, buffer, pos, len);
         pos += len;
-        pendingMatrixOps = true;
-        pendingUntrackedStateOps = true;
+        if (addedSpriteCount > 0) {
+            spriteCount += addedSpriteCount;
+        }
+        if (mutatesState) {
+            pendingMatrixOps = true;
+            pendingUntrackedStateOps = true;
+            stateOpSeq++;
+        }
+        if (mutatesMatrices) {
+            pendingMatrixOps = true;
+            matrixOpSeq++;
+        }
+        if (embedsTextures) {
+            textureOpSeq++;
+        }
     }
 
     /** 移交当前缓冲所有权，调用方负责最终归还池。 */

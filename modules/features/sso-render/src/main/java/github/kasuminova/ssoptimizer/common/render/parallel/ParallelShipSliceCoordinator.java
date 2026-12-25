@@ -2,7 +2,6 @@ package github.kasuminova.ssoptimizer.common.render.parallel;
 
 import com.fs.graphics.FrameBufferObject;
 import com.fs.graphics.LayeredRenderable;
-import com.fs.graphics.util.GLListManager;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.listeners.CombatListenerManagerAPI;
 import com.fs.starfarer.combat.CombatEngine;
@@ -11,10 +10,12 @@ import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
+import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import github.kasuminova.ssoptimizer.bridge.state.SecondarySliceRecorder;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.render.parallel.ShipRenderClassifier.ParallelItemKind;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import github.kasuminova.ssoptimizer.common.runtime.LayerDirtyFlusher;
@@ -34,12 +35,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntConsumer;
 
 /**
- * 协调跨 7 个舰体主图层的单屏障去连续化并行录制、单船受控回退与主线程保序拼接。
+ * 协调跨舰体与导弹/弹丸图层的单屏障去连续化并行录制、单船或轻量微块受控回退与主线程保序拼接。
  * 所有主线程复用数组仅在主渲染线程访问；工作线程只写入各自独占下标的 {@link SecondarySliceRecorder}。
  */
 public final class ParallelShipSliceCoordinator {
     private static final Logger LOGGER = Logger.getLogger(ParallelShipSliceCoordinator.class);
     public static final int MIN_PARALLEL_SHIPS = 2;
+    /** 连续导弹与弹丸按微块共享一个切片与 StateDedup，避免导弹海场景产生过多小批缓冲。 */
+    public static final int LIGHTWEIGHT_CHUNK_SIZE = 16;
     private static final long UNEXPECTED_LOG_INTERVAL_NANOS = 5_000_000_000L;
     private static final CombatEngineLayers[] ALL_COMBAT_LAYERS = CombatEngineLayers.values();
 
@@ -50,9 +53,10 @@ public final class ParallelShipSliceCoordinator {
     private static final AtomicLong LAST_UNEXPECTED_LOG_NANOS = new AtomicLong();
 
     private static final LayerPlan[] LAYER_PLANS = createLayerPlans();
-    private static final Set<Object> SEEN_PARALLEL_SHIPS = Collections.newSetFromMap(new IdentityHashMap<>(256));
-    private static Object[] parallelItems = new Object[128];
-    private static CombatEngineLayers[] parallelLayers = new CombatEngineLayers[128];
+    private static final Set<Object> SEEN_PARALLEL_ITEMS = Collections.newSetFromMap(new IdentityHashMap<>(512));
+    private static int[] parallelLayerSlots = new int[128];
+    private static int[] parallelStartIndices = new int[128];
+    private static int[] parallelCounts = new int[128];
     private static SecondarySliceRecorder[] slicePool = new SecondarySliceRecorder[128];
 
     static {
@@ -115,7 +119,7 @@ public final class ParallelShipSliceCoordinator {
             return false;
         }
         if (ProfilerStateTracker.isProfilerEnabled()
-                || GLListManager.buildingList
+                || RetainedListManager.isRecordingList()
                 || BridgeSupport.isCompilingDisplayList()
                 || WarroomTaskLineBatch.isCollecting()
                 || FrameBufferObject.renderingToFbo
@@ -140,7 +144,7 @@ public final class ParallelShipSliceCoordinator {
     }
 
     /**
-     * 跨 7 个舰体主层一次性收集并按 LPT 顺序并行录制全部可并行舰船，再严格按枚举顺序拼接全部战斗图层。
+     * 跨全部可并行战斗图层一次性收集并按 LPT 顺序并行录制舰船、导弹与弹丸，再严格按枚举顺序拼接全部图层。
      */
     @SuppressWarnings("unchecked")
     public static <T extends Enum<T>, V> void renderCombatLayers(
@@ -155,8 +159,8 @@ public final class ParallelShipSliceCoordinator {
             return;
         }
 
-        int totalParallel = 0;
-        SEEN_PARALLEL_SHIPS.clear();
+        int totalParallelTasks = 0;
+        SEEN_PARALLEL_ITEMS.clear();
         try {
             for (int slot = 0; slot < ShipRenderClassifier.LPT_PARALLEL_LAYERS.length; slot++) {
                 final LayerPlan plan = LAYER_PLANS[slot];
@@ -173,29 +177,10 @@ public final class ParallelShipSliceCoordinator {
                 if (items == null || items.isEmpty()) {
                     continue;
                 }
-                plan.ensureCapacity(items.size());
-                int count = 0;
-                for (final LayeredRenderable<T, V> item : items) {
-                    if (count >= plan.items.length) {
-                        plan.ensureCapacity(count + 1);
-                    }
-                    plan.items[count] = item;
-                    if (ShipRenderClassifier.isParallelEligibleItem(item, layer) && SEEN_PARALLEL_SHIPS.add(item)) {
-                        ensureParallelTaskCapacity(totalParallel + 1);
-                        parallelItems[totalParallel] = item;
-                        parallelLayers[totalParallel] = layer;
-                        plan.sliceSlots[count] = totalParallel;
-                        totalParallel++;
-                    } else {
-                        plan.sliceSlots[count] = -1;
-                    }
-                    count++;
-                }
-                plan.itemCount = count;
-                plan.prepared = true;
+                totalParallelTasks = collectLayerPlan(slot, plan, layer, items, totalParallelTasks, SEEN_PARALLEL_ITEMS);
             }
         } finally {
-            SEEN_PARALLEL_SHIPS.clear();
+            SEEN_PARALLEL_ITEMS.clear();
         }
 
         final RenderQueue queue = BridgeSupport.queue();
@@ -210,13 +195,12 @@ public final class ParallelShipSliceCoordinator {
         boolean parallelDispatched = false;
         boolean submittedParallel = false;
         try {
-            if (totalParallel >= MIN_PARALLEL_SHIPS) {
+            if (totalParallelTasks >= MIN_PARALLEL_SHIPS) {
                 dispatchParallelRecord(
-                        totalParallel,
+                        totalParallelTasks,
                         scheduler,
                         verifiedManager,
-                        taskIdx -> ((LayeredRenderable<T, V>) parallelItems[taskIdx])
-                                .render((T) parallelLayers[taskIdx], typedViewport));
+                        taskIdx -> renderParallelTask(taskIdx, typedViewport));
                 parallelDispatched = true;
             }
 
@@ -247,40 +231,18 @@ public final class ParallelShipSliceCoordinator {
                 if (!plan.prepared) {
                     continue;
                 }
-                for (int i = 0; i < plan.itemCount; i++) {
-                    final int sliceIdx = parallelDispatched ? plan.sliceSlots[i] : -1;
-                    if (sliceIdx >= 0) {
-                        final SecondarySliceRecorder slice = slicePool[sliceIdx];
-                        if (!slice.isFallback()) {
-                            if (!slice.commands().isEmpty()) {
-                                if (!submittedParallel) {
-                                    BridgeSupport.flushVertexStream();
-                                    submittedParallel = true;
-                                }
-                                queue.submitBatch(slice.commands());
-                            }
-                            slice.clearAfterSubmit();
-                            continue;
-                        }
-                    }
-                    if (submittedParallel) {
-                        BridgeSupport.invalidateMainContextAfterParallelRender();
-                        submittedParallel = false;
-                    }
-                    renderSerialItem((LayeredRenderable<T, V>) plan.items[i], typedLayer, typedViewport);
-                }
+                submittedParallel = spliceLayerPlan(
+                        plan, typedLayer, typedViewport, queue, parallelDispatched, submittedParallel);
             }
         } finally {
             if (parallelDispatched) {
-                for (int i = 0; i < totalParallel; i++) {
+                for (int i = 0; i < totalParallelTasks; i++) {
                     slicePool[i].discardRecordedCommands();
                 }
             }
             if (submittedParallel) {
                 BridgeSupport.invalidateMainContextAfterParallelRender();
             }
-            Arrays.fill(parallelItems, 0, totalParallel, null);
-            Arrays.fill(parallelLayers, 0, totalParallel, null);
             for (final LayerPlan plan : LAYER_PLANS) {
                 plan.clearReferences();
             }
@@ -311,27 +273,7 @@ public final class ParallelShipSliceCoordinator {
         }
 
         final LayerPlan plan = LAYER_PLANS[planSlot];
-        plan.ensureCapacity(items.size());
-        int count = 0;
-        int totalParallel = 0;
-        for (final LayeredRenderable<T, V> item : items) {
-            if (count >= plan.items.length) {
-                plan.ensureCapacity(count + 1);
-            }
-            plan.items[count] = item;
-            if (ShipRenderClassifier.isParallelEligibleItem(item, layer)) {
-                ensureParallelTaskCapacity(totalParallel + 1);
-                parallelItems[totalParallel] = item;
-                parallelLayers[totalParallel] = layer;
-                plan.sliceSlots[count] = totalParallel;
-                totalParallel++;
-            } else {
-                plan.sliceSlots[count] = -1;
-            }
-            count++;
-        }
-        plan.itemCount = count;
-        plan.prepared = true;
+        final int totalParallelTasks = collectLayerPlan(planSlot, plan, layer, items, 0, null);
 
         final RenderQueue queue = BridgeSupport.queue();
         final JobScheduler scheduler = SharedFrameWorkers.get();
@@ -344,55 +286,140 @@ public final class ParallelShipSliceCoordinator {
         boolean parallelDispatched = false;
         boolean submittedParallel = false;
         try {
-            if (totalParallel >= MIN_PARALLEL_SHIPS) {
+            if (totalParallelTasks >= MIN_PARALLEL_SHIPS) {
                 dispatchParallelRecord(
-                        totalParallel,
+                        totalParallelTasks,
                         scheduler,
                         verifiedManager,
-                        taskIdx -> ((LayeredRenderable<T, V>) parallelItems[taskIdx])
-                                .render(typedLayer, typedViewport));
+                        taskIdx -> renderParallelTask(taskIdx, typedViewport));
                 parallelDispatched = true;
             }
-            for (int i = 0; i < plan.itemCount; i++) {
-                final int sliceIdx = parallelDispatched ? plan.sliceSlots[i] : -1;
-                if (sliceIdx >= 0) {
-                    final SecondarySliceRecorder slice = slicePool[sliceIdx];
-                    if (!slice.isFallback()) {
-                        if (!slice.commands().isEmpty()) {
-                            if (!submittedParallel) {
-                                BridgeSupport.flushVertexStream();
-                                submittedParallel = true;
-                            }
-                            queue.submitBatch(slice.commands());
-                        }
-                        slice.clearAfterSubmit();
-                        continue;
-                    }
-                }
-                if (submittedParallel) {
-                    BridgeSupport.invalidateMainContextAfterParallelRender();
-                    submittedParallel = false;
-                }
-                renderSerialItem((LayeredRenderable<T, V>) plan.items[i], typedLayer, typedViewport);
-            }
+            submittedParallel = spliceLayerPlan(
+                    plan, typedLayer, typedViewport, queue, parallelDispatched, submittedParallel);
         } finally {
             if (parallelDispatched) {
-                for (int i = 0; i < totalParallel; i++) {
+                for (int i = 0; i < totalParallelTasks; i++) {
                     slicePool[i].discardRecordedCommands();
                 }
             }
             if (submittedParallel) {
                 BridgeSupport.invalidateMainContextAfterParallelRender();
             }
-            Arrays.fill(parallelItems, 0, totalParallel, null);
-            Arrays.fill(parallelLayers, 0, totalParallel, null);
             plan.clearReferences();
         }
     }
 
+    private static <T extends Enum<T>, V> int collectLayerPlan(
+            final int slot,
+            final LayerPlan plan,
+            final CombatEngineLayers layer,
+            final Collection<LayeredRenderable<T, V>> items,
+            int totalParallelTasks,
+            final Set<Object> dedupSet) {
+        plan.ensureCapacity(items.size());
+        int count = 0;
+        int openChunkTask = -1;
+        int openChunkHead = -1;
+        for (final LayeredRenderable<T, V> item : items) {
+            if (count >= plan.items.length) {
+                plan.ensureCapacity(count + 1);
+            }
+            plan.items[count] = item;
+            final ParallelItemKind kind = ShipRenderClassifier.classifyItem(item, layer);
+            if (kind == ParallelItemKind.SINGLE_SHIP && (dedupSet == null || dedupSet.add(item))) {
+                openChunkTask = -1;
+                openChunkHead = -1;
+                ensureParallelTaskCapacity(totalParallelTasks + 1);
+                parallelLayerSlots[totalParallelTasks] = slot;
+                parallelStartIndices[totalParallelTasks] = count;
+                parallelCounts[totalParallelTasks] = 1;
+                plan.sliceSlots[count] = totalParallelTasks;
+                plan.chunkLengths[count] = 1;
+                totalParallelTasks++;
+            } else if (kind == ParallelItemKind.LIGHTWEIGHT_BATCHABLE && (dedupSet == null || dedupSet.add(item))) {
+                if (openChunkTask >= 0 && parallelCounts[openChunkTask] < LIGHTWEIGHT_CHUNK_SIZE) {
+                    parallelCounts[openChunkTask]++;
+                    plan.chunkLengths[openChunkHead]++;
+                    plan.sliceSlots[count] = -1;
+                    plan.chunkLengths[count] = 0;
+                } else {
+                    ensureParallelTaskCapacity(totalParallelTasks + 1);
+                    parallelLayerSlots[totalParallelTasks] = slot;
+                    parallelStartIndices[totalParallelTasks] = count;
+                    parallelCounts[totalParallelTasks] = 1;
+                    plan.sliceSlots[count] = totalParallelTasks;
+                    plan.chunkLengths[count] = 1;
+                    openChunkTask = totalParallelTasks;
+                    openChunkHead = count;
+                    totalParallelTasks++;
+                }
+            } else {
+                // 遇到串行实体立即封口前一个轻量微块，保证拼接时严格维持原始绘制次序。
+                openChunkTask = -1;
+                openChunkHead = -1;
+                plan.sliceSlots[count] = -1;
+                plan.chunkLengths[count] = 1;
+            }
+            count++;
+        }
+        plan.itemCount = count;
+        plan.prepared = true;
+        return totalParallelTasks;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Enum<T>, V> void renderParallelTask(final int taskIdx, final V typedViewport) {
+        final int slot = parallelLayerSlots[taskIdx];
+        final LayerPlan plan = LAYER_PLANS[slot];
+        final T typedLayer = (T) ShipRenderClassifier.LPT_PARALLEL_LAYERS[slot];
+        final int start = parallelStartIndices[taskIdx];
+        final int end = start + parallelCounts[taskIdx];
+        for (int idx = start; idx < end; idx++) {
+            ((LayeredRenderable<T, V>) plan.items[idx]).render(typedLayer, typedViewport);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Enum<T>, V> boolean spliceLayerPlan(
+            final LayerPlan plan,
+            final T typedLayer,
+            final V typedViewport,
+            final RenderQueue queue,
+            final boolean parallelDispatched,
+            boolean submittedParallel) {
+        for (int i = 0; i < plan.itemCount; ) {
+            final int chunkLen = Math.max(1, plan.chunkLengths[i]);
+            final int sliceIdx = parallelDispatched ? plan.sliceSlots[i] : -1;
+            if (sliceIdx >= 0) {
+                final SecondarySliceRecorder slice = slicePool[sliceIdx];
+                if (!slice.isFallback()) {
+                    if (!slice.commands().isEmpty()) {
+                        if (!submittedParallel) {
+                            BridgeSupport.flushVertexStream();
+                            submittedParallel = true;
+                        }
+                        queue.submitBatch(slice.commands());
+                    }
+                    slice.clearAfterSubmit();
+                    i += chunkLen;
+                    continue;
+                }
+            }
+            if (submittedParallel) {
+                BridgeSupport.invalidateMainContextAfterParallelRender();
+                submittedParallel = false;
+            }
+            final int serialEnd = Math.min(plan.itemCount, i + chunkLen);
+            for (int k = i; k < serialEnd; k++) {
+                renderSerialItem((LayeredRenderable<T, V>) plan.items[k], typedLayer, typedViewport);
+            }
+            i = serialEnd;
+        }
+        return submittedParallel;
+    }
+
     /**
-     * 可测试的去连续化 Scatter-Gather 并行录制与保序拼接引擎：
-     * {@code dispatchOrder} 按自定义顺序（如 LPT）列出所有参与并行的项下标，回放阶段严格按 {@code 0..totalItems-1} 拼接。
+     * 可测试的去连续化 Scatter-Gather 并行录制与保序拼接引擎（单实体粒度）。
      */
     static void executeScatterGather(final int totalItems,
                                      final int[] itemToTaskSlot,
@@ -402,19 +429,58 @@ public final class ParallelShipSliceCoordinator {
                                      final JobScheduler scheduler,
                                      final CombatListenerManagerAPI verifiedEmptyListenerManager,
                                      final IntConsumer itemRenderer) {
-        final int totalParallel = dispatchOrder.length;
+        final int[] chunkLengths = new int[totalItems];
+        Arrays.fill(chunkLengths, 1);
+        final int[] taskCounts = new int[dispatchOrder.length];
+        Arrays.fill(taskCounts, 1);
+        executeChunkedScatterGather(
+                totalItems,
+                itemToTaskSlot,
+                chunkLengths,
+                dispatchOrder,
+                taskCounts,
+                minParallelShips,
+                queue,
+                scheduler,
+                verifiedEmptyListenerManager,
+                itemRenderer);
+    }
+
+    /**
+     * 可测试的分块 Scatter-Gather 并行录制与保序拼接引擎：
+     * 每个任务覆盖 {@code [taskStarts[t], taskStarts[t] + taskCounts[t])} 连续区间，
+     * 并在回放阶段严格按 {@code 0..totalItems-1} 拼接，单块回退时原位按序重录整个块。
+     */
+    static void executeChunkedScatterGather(final int totalItems,
+                                            final int[] itemToTaskSlot,
+                                            final int[] chunkLengths,
+                                            final int[] taskStarts,
+                                            final int[] taskCounts,
+                                            final int minParallelTasks,
+                                            final RenderQueue queue,
+                                            final JobScheduler scheduler,
+                                            final CombatListenerManagerAPI verifiedEmptyListenerManager,
+                                            final IntConsumer itemRenderer) {
+        final int totalParallel = taskStarts.length;
         boolean parallelDispatched = false;
         boolean submittedParallel = false;
         try {
-            if (totalParallel >= minParallelShips) {
+            if (totalParallel >= minParallelTasks) {
                 dispatchParallelRecord(
                         totalParallel,
                         scheduler,
                         verifiedEmptyListenerManager,
-                        taskIdx -> itemRenderer.accept(dispatchOrder[taskIdx]));
+                        taskIdx -> {
+                            final int start = taskStarts[taskIdx];
+                            final int end = start + taskCounts[taskIdx];
+                            for (int idx = start; idx < end; idx++) {
+                                itemRenderer.accept(idx);
+                            }
+                        });
                 parallelDispatched = true;
             }
-            for (int itemIdx = 0; itemIdx < totalItems; itemIdx++) {
+            for (int itemIdx = 0; itemIdx < totalItems; ) {
+                final int chunkLen = Math.max(1, chunkLengths[itemIdx]);
                 final int sliceIdx = parallelDispatched ? itemToTaskSlot[itemIdx] : -1;
                 if (sliceIdx >= 0) {
                     final SecondarySliceRecorder slice = slicePool[sliceIdx];
@@ -427,6 +493,7 @@ public final class ParallelShipSliceCoordinator {
                             queue.submitBatch(slice.commands());
                         }
                         slice.clearAfterSubmit();
+                        itemIdx += chunkLen;
                         continue;
                     }
                 }
@@ -434,7 +501,11 @@ public final class ParallelShipSliceCoordinator {
                     BridgeSupport.invalidateMainContextAfterParallelRender();
                     submittedParallel = false;
                 }
-                itemRenderer.accept(itemIdx);
+                final int serialEnd = Math.min(totalItems, itemIdx + chunkLen);
+                for (int k = itemIdx; k < serialEnd; k++) {
+                    itemRenderer.accept(k);
+                }
+                itemIdx = serialEnd;
             }
         } finally {
             if (parallelDispatched) {
@@ -522,7 +593,7 @@ public final class ParallelShipSliceCoordinator {
         try {
             renderable.render(layer, viewport);
         } catch (Throwable failure) {
-            ShipJitterReplay.clearIncompleteCaptureIfActive();
+            RetainedListManager.clearIncompleteCaptureIfActive();
             throw failure;
         }
     }
@@ -552,20 +623,21 @@ public final class ParallelShipSliceCoordinator {
         final long last = LAST_UNEXPECTED_LOG_NANOS.get();
         if (now - last >= UNEXPECTED_LOG_INTERVAL_NANOS
                 && LAST_UNEXPECTED_LOG_NANOS.compareAndSet(last, now)) {
-            LOGGER.warn("[SSOptimizer] 并行舰船切片录制发生未预期异常，已丢弃该船切片并交回主线程串行重录", unexpected);
+            LOGGER.warn("[SSOptimizer] 并行渲染切片录制发生未预期异常，已丢弃该切片并交回主线程串行重录", unexpected);
         }
     }
 
     private static void ensureParallelTaskCapacity(final int required) {
-        if (required <= parallelItems.length) {
+        if (required <= parallelLayerSlots.length) {
             return;
         }
-        int next = parallelItems.length;
+        int next = parallelLayerSlots.length;
         while (next < required) {
             next <<= 1;
         }
-        parallelItems = Arrays.copyOf(parallelItems, next);
-        parallelLayers = Arrays.copyOf(parallelLayers, next);
+        parallelLayerSlots = Arrays.copyOf(parallelLayerSlots, next);
+        parallelStartIndices = Arrays.copyOf(parallelStartIndices, next);
+        parallelCounts = Arrays.copyOf(parallelCounts, next);
     }
 
     private static void ensureSlicePoolCapacity(final int required) {
@@ -589,6 +661,7 @@ public final class ParallelShipSliceCoordinator {
         int itemCount;
         Object[] items = new Object[32];
         int[] sliceSlots = new int[32];
+        int[] chunkLengths = new int[32];
 
         void ensureCapacity(final int required) {
             if (required <= items.length) {
@@ -600,6 +673,7 @@ public final class ParallelShipSliceCoordinator {
             }
             items = Arrays.copyOf(items, next);
             sliceSlots = Arrays.copyOf(sliceSlots, next);
+            chunkLengths = Arrays.copyOf(chunkLengths, next);
         }
 
         void clearReferences() {

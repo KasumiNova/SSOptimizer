@@ -171,6 +171,7 @@ public final class BridgeSupport {
         EXECUTION_STATE.onContextRecreated();
         FLARE_DEVICE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
+        RetainedListManager.reset();
         clientAttribDepth = 0;
         BIND_TRACE_SEQ.set(0);
         for (final BindTraceEvent event : BIND_TRACE) {
@@ -273,10 +274,14 @@ public final class BridgeSupport {
         sliceCtx.pointerState.resetForSecondarySlice();
         sliceCtx.framebufferBinding[0] = 0;
         sliceCtx.simulatedState.resetForSecondarySlice();
-        sliceCtx.recordingJitterCapture = false;
-        sliceCtx.jitterCaptureStartPos = 0;
-        sliceCtx.jitterCaptureUncacheable = false;
-        sliceCtx.activeJitterToken = null;
+        sliceCtx.recordingRetainedList = false;
+        sliceCtx.retainedListStartPos = 0;
+        sliceCtx.retainedListStartStateSeq = 0;
+        sliceCtx.retainedListStartMatrixSeq = 0;
+        sliceCtx.retainedListStartTexSeq = 0;
+        sliceCtx.retainedListStartSpriteCount = 0;
+        sliceCtx.retainedListUncacheable = false;
+        sliceCtx.activeRetainedListToken = null;
     }
 
     public static boolean isRecordingSecondarySlice() {
@@ -324,6 +329,7 @@ public final class BridgeSupport {
 
     public static void onDeleteTexture(int textureId) {
         recordingContext().stateDedup.onDeleteTexture(textureId);
+        RetainedListManager.invalidateTexturedLists();
     }
 
     public static void onDeleteTextures(IntBuffer textures) {
@@ -331,6 +337,7 @@ public final class BridgeSupport {
         for (int i = textures.position(); i < textures.limit(); i++) {
             dedup.onDeleteTexture(textures.get(i));
         }
+        RetainedListManager.invalidateTexturedLists();
     }
 
     public static void invalidateStateTex2d() {
@@ -377,8 +384,8 @@ public final class BridgeSupport {
 
     public static void submitWithStateImpact(GlCommand command, int stateInvalidationMask) {
         final RecordingContext ctx = recordingContext();
-        if (ctx.recordingJitterCapture) {
-            ctx.jitterCaptureUncacheable = true;
+        if (ctx.recordingRetainedList) {
+            ctx.retainedListUncacheable = true;
         }
         flushVertexStream(ctx);
         if (ctx.sliceRecorder != null) {
@@ -426,8 +433,8 @@ public final class BridgeSupport {
     }
 
     private static int enqueueReturningSeq(RecordingContext ctx, GlCommand command) {
-        if (ctx.recordingJitterCapture) {
-            ctx.jitterCaptureUncacheable = true;
+        if (ctx.recordingRetainedList) {
+            ctx.retainedListUncacheable = true;
         }
         flushVertexStream(ctx);
         if (ctx.sliceRecorder != null) {
@@ -632,8 +639,8 @@ public final class BridgeSupport {
         if (stream.isEmpty()) {
             return;
         }
-        if (ctx.recordingJitterCapture) {
-            ctx.jitterCaptureUncacheable = true;
+        if (ctx.recordingRetainedList) {
+            ctx.retainedListUncacheable = true;
         }
         int length = stream.length();
         // 跨批次开放的 begin/end 段必须逐指令回放，不能走数组合并
@@ -1182,6 +1189,7 @@ public final class BridgeSupport {
         EXECUTION_STATE.onContextRecreated();
         FLARE_DEVICE.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
+        RetainedListManager.reset();
         // 单个监听器失败不得阻止其他资源持有者清理旧上下文状态
         for (final Runnable listener : CONTEXT_RECREATED_LISTENERS) {
             try {

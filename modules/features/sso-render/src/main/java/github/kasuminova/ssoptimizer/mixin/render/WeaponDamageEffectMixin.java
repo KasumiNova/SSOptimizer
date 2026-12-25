@@ -6,9 +6,9 @@ import com.fs.starfarer.renderers.damage.DamageDecal;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.sprite.SpriteStreamEmitter;
 import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
+import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
-import github.kasuminova.ssoptimizer.common.render.parallel.ShipJitterReplay;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,17 +31,17 @@ public abstract class WeaponDamageEffectMixin {
     private float decalSize;
 
     @Inject(method = "beginDamageRender(FFF)V", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$skipBeginDamageDuringJitter(
+    private void ssoptimizer$skipBeginDamageDuringListCapture(
             final float x, final float y, final float alphaMult, final CallbackInfo ci) {
-        if (ShipJitterReplay.isRecordingJitter()) {
+        if (RetainedListManager.isRecordingList()) {
             ci.cancel();
         }
     }
 
     @Inject(method = "renderDamageDecals(FFFF)V", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$skipRenderDecalsDuringJitter(
+    private void ssoptimizer$skipRenderDecalsDuringListCapture(
             final float facing, final float x, final float y, final float alphaMult, final CallbackInfo ci) {
-        if (ShipJitterReplay.isRecordingJitter()) {
+        if (RetainedListManager.isRecordingList()) {
             ci.cancel();
         }
     }

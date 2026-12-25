@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.Sprite;
-import com.fs.graphics.util.GLListManager;
 import com.fs.profiler.Profiler;
+import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.renderers.ShipPortraitRenderer;
@@ -104,7 +104,7 @@ public abstract class RadarIconSpriteMixin {
     private void ssoptimizer$renderComposite(final float x, final float y, final float h,
                                              final boolean isMember) {
         final RadarCompositeCache cache = RadarCompositeCache.getInstance();
-        if (!cache.isAvailable() || GLListManager.buildingList) {
+        if (!cache.isAvailable() || RetainedListManager.isRecordingList()) {
             this.renderer.render(this.sprite, x, y, h, isMember);
             return;
         }
