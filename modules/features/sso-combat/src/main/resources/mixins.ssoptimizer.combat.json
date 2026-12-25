@@ -18,6 +18,7 @@
     "ai.HullVariantSpecOpCostMixin",
     "ai.MissileAiTargetSnapshotMixin",
     "ai.ProfilerWorkerGuardMixin",
+    "ai.ShipAiWrapperGuardMixin",
     "ai.ShipSystemScriptGuardMixin",
     "ai.ShipwideAiFlagsConcurrentMixin",
     "ai.TimeoutTrackerMapConcurrentMixin",

@@ -34,6 +34,11 @@ public final class SharedFrameWorkers {
         return local;
     }
 
+    public static boolean isBatchActive() {
+        final FrameParallelExecutor local = instance;
+        return local != null && local.isBatchActive();
+    }
+
     public static boolean isWorkerThread() {
         final FrameParallelExecutor local = instance;
         return local != null && local.isWorkerThread();

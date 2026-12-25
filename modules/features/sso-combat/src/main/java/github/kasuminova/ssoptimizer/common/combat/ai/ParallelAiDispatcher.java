@@ -44,6 +44,13 @@ public final class ParallelAiDispatcher {
     /** 并行 AI 阶段中多个工作线程（及协同消费任务的主线程）执行模组系统脚本时的互斥锁。 */
     public static final Object MOD_SCRIPT_LOCK = new Object();
 
+    /**
+     * 并行访问窗口中调用模组 {@code ShipAIPlugin} 委托方法时的互斥锁。
+     * 与 {@link #MOD_SCRIPT_LOCK} 拆分，避免耗时模组系统脚本阻塞高频状态查询；
+     * 同时持有两把锁时必须先获取 {@link #MOD_SCRIPT_LOCK} 再获取本锁。
+     */
+    public static final Object MOD_SHIP_AI_LOCK = new Object();
+
     private static final AiTaskBatchPlanner PLANNER = new AiTaskBatchPlanner();
     private static volatile boolean parallelPhaseActive;
 
@@ -84,9 +91,9 @@ public final class ParallelAiDispatcher {
         }
     }
 
-    /** 仅在主线程调用，指示当前是否正处于并行 AI 执行窗口（含主线程协同消费阶段）。 */
-    public static boolean isParallelPhaseActive() {
-        return parallelPhaseActive;
+    /** 当前是否处于并行 AI、共享帧内并行批次或工作线程访问窗口中。 */
+    public static boolean isParallelAccessActive() {
+        return parallelPhaseActive || SharedFrameWorkers.isBatchActive() || SharedFrameWorkers.isWorkerThread();
     }
 
     static boolean isEnabled() {

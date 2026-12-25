@@ -33,7 +33,7 @@ public abstract class ShipSystemScriptGuardMixin {
     private void ssoptimizer$guardModScript(final float amount, final Vector2f missileDangerDir,
                                             final Vector2f collisionDangerDir, final Ship ship,
                                             final CallbackInfo ci) {
-        if (!ParallelAiDispatcher.isParallelPhaseActive() && !ParallelAiDispatcher.isWorkerThread()) {
+        if (!ParallelAiDispatcher.isParallelAccessActive()) {
             return;
         }
         final ShipSystemAIScript script = this.aiScript;

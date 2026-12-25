@@ -311,6 +311,10 @@ public final class FrameParallelExecutor {
         }
     }
 
+    public boolean isBatchActive() {
+        return this.activeBatch != null;
+    }
+
     public boolean isWorkerThread() {
         return Thread.currentThread() instanceof WorkerThread;
     }
