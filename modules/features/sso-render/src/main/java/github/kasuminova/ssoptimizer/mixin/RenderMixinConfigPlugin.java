@@ -9,6 +9,7 @@ public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin 
             "render.SpriteMixin",
             "render.CombatStateTraversalMixin",
             "render.DecalRendererMixin",
+            "render.WeaponDamageEffectMixin",
             "render.ShieldRenderMixin",
             "render.EngineRenderMixin"
     );

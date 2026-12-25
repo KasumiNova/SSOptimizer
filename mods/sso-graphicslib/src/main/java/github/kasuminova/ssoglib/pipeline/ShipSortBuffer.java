@@ -8,9 +8,10 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-public final class ShipSortBuffer {
-    public static final class Entry {
+public final class ShipSortBuffer<T> {
+    public static final class Entry<T> {
         public ShipAPI ship;
+        public T cacheEntry;
         ShipAPI parent;
         boolean underParent;
         int childIndex;
@@ -18,7 +19,7 @@ public final class ShipSortBuffer {
         String hullId;
     }
 
-    private static final Comparator<Entry> ENTRY_COMPARATOR = (a, b) -> {
+    private static final Comparator<Entry<?>> ENTRY_COMPARATOR = (a, b) -> {
         if (a.parent == b.ship) {
             return a.underParent ? -1 : 1;
         }
@@ -35,22 +36,27 @@ public final class ShipSortBuffer {
         if (layerCmp != 0) {
             return layerCmp;
         }
+        if (a.hullId == b.hullId) {
+            return 0;
+        }
         return a.hullId.compareTo(b.hullId);
     };
 
-    private Entry[] entries = new Entry[128];
+    @SuppressWarnings("unchecked")
+    private Entry<T>[] entries = (Entry<T>[]) new Entry<?>[128];
     private int count;
     private final IdentityHashMap<ShipAPI, List<ShipAPI>> parentChildrenScratch = new IdentityHashMap<>(32);
 
     public ShipSortBuffer() {
         for (int i = 0; i < entries.length; i++) {
-            entries[i] = new Entry();
+            entries[i] = new Entry<>();
         }
     }
 
     public void reset() {
         for (int i = 0; i < count; i++) {
             entries[i].ship = null;
+            entries[i].cacheEntry = null;
             entries[i].parent = null;
             entries[i].hullId = null;
         }
@@ -59,18 +65,25 @@ public final class ShipSortBuffer {
     }
 
     public void add(ShipAPI ship) {
+        String hullId = ship.getHullSpec().getHullId();
+        boolean underParent = ship.getHullSpec().getHints().contains(ShipTypeHints.UNDER_PARENT);
+        add(ship, null, hullId != null ? hullId : "", underParent);
+    }
+
+    public void add(ShipAPI ship, T cacheEntry, String hullId, boolean underParent) {
         if (count == entries.length) {
             int oldLen = entries.length;
             entries = Arrays.copyOf(entries, oldLen << 1);
             for (int i = oldLen; i < entries.length; i++) {
-                entries[i] = new Entry();
+                entries[i] = new Entry<>();
             }
         }
-        Entry entry = entries[count++];
+        Entry<T> entry = entries[count++];
         entry.ship = ship;
+        entry.cacheEntry = cacheEntry;
         ShipAPI parent = ship.getParentStation();
         entry.parent = parent;
-        entry.underParent = ship.getHullSpec().getHints().contains(ShipTypeHints.UNDER_PARENT);
+        entry.underParent = underParent;
         if (parent != null) {
             List<ShipAPI> children = parentChildrenScratch.get(parent);
             if (children == null) {
@@ -82,7 +95,6 @@ public final class ShipSortBuffer {
             entry.childIndex = -1;
         }
         entry.layerOrdinal = ship.getLayer().ordinal();
-        String hullId = ship.getHullSpec().getHullId();
         entry.hullId = hullId != null ? hullId : "";
     }
 
@@ -98,5 +110,9 @@ public final class ShipSortBuffer {
 
     public ShipAPI get(int index) {
         return entries[index].ship;
+    }
+
+    public T getCacheEntry(int index) {
+        return entries[index].cacheEntry;
     }
 }

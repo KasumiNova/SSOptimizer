@@ -95,6 +95,104 @@ public final class MrtFrameData {
         clearBeforeRender = false;
     }
 
+    public void reserveAdditional(int additionalInstances, int additionalSegments, int additionalStencils) {
+        if (additionalInstances > 0) {
+            ensureInstanceCapacity(instanceCount + additionalInstances);
+        }
+        if (additionalSegments > 0) {
+            ensureSegmentCapacity(segmentCount + additionalSegments);
+        }
+        if (additionalStencils > 0) {
+            ensureStencilCapacity(stencilCount + additionalStencils);
+        }
+    }
+
+    public void appendFrom(MrtFrameData src) {
+        if (src == null) {
+            return;
+        }
+        if (src == this) {
+            throw new IllegalArgumentException("Cannot append MrtFrameData to itself");
+        }
+        int srcInstances = src.instanceCount;
+        int srcStencils = src.stencilCount;
+        int srcSegments = src.segmentCount;
+        if (srcInstances == 0 && srcStencils == 0) {
+            this.currentWriteNormSurf = src.currentWriteNormSurf;
+            return;
+        }
+
+        int baseInstance = this.instanceCount;
+        int baseStencil = this.stencilCount;
+
+        if (srcStencils > 0) {
+            ensureStencilCapacity(baseStencil + srcStencils);
+            System.arraycopy(src.stencilTrisXy, 0, this.stencilTrisXy, baseStencil, srcStencils);
+            System.arraycopy(src.stencilShipX, 0, this.stencilShipX, baseStencil, srcStencils);
+            System.arraycopy(src.stencilShipY, 0, this.stencilShipY, baseStencil, srcStencils);
+            System.arraycopy(src.stencilShipFacingRad, 0, this.stencilShipFacingRad, baseStencil, srcStencils);
+            this.stencilCount = baseStencil + srcStencils;
+        }
+
+        if (srcInstances > 0) {
+            ensureInstanceCapacity(baseInstance + srcInstances);
+            System.arraycopy(src.pivotX, 0, this.pivotX, baseInstance, srcInstances);
+            System.arraycopy(src.pivotY, 0, this.pivotY, baseInstance, srcInstances);
+            System.arraycopy(src.width, 0, this.width, baseInstance, srcInstances);
+            System.arraycopy(src.height, 0, this.height, baseInstance, srcInstances);
+            System.arraycopy(src.centerX, 0, this.centerX, baseInstance, srcInstances);
+            System.arraycopy(src.centerY, 0, this.centerY, baseInstance, srcInstances);
+            System.arraycopy(src.spriteAngleDeg, 0, this.spriteAngleDeg, baseInstance, srcInstances);
+            System.arraycopy(src.normAngleDeg, 0, this.normAngleDeg, baseInstance, srcInstances);
+            System.arraycopy(src.texX, 0, this.texX, baseInstance, srcInstances);
+            System.arraycopy(src.texY, 0, this.texY, baseInstance, srcInstances);
+            System.arraycopy(src.texW, 0, this.texW, baseInstance, srcInstances);
+            System.arraycopy(src.texH, 0, this.texH, baseInstance, srcInstances);
+            System.arraycopy(src.packedMatRgba, 0, this.packedMatRgba, baseInstance, srcInstances);
+            System.arraycopy(src.oneMinusFlatness, 0, this.oneMinusFlatness, baseInstance, srcInstances);
+            System.arraycopy(src.normSurfAlpha, 0, this.normSurfAlpha, baseInstance, srcInstances);
+            System.arraycopy(src.baseTex, 0, this.baseTex, baseInstance, srcInstances);
+            System.arraycopy(src.matTex, 0, this.matTex, baseInstance, srcInstances);
+            System.arraycopy(src.normTex, 0, this.normTex, baseInstance, srcInstances);
+            System.arraycopy(src.surfTex, 0, this.surfTex, baseInstance, srcInstances);
+            this.instanceCount = baseInstance + srcInstances;
+        }
+
+        if (srcSegments > 0) {
+            int srcSegStart = 0;
+            if (this.segmentCount > 0) {
+                int lastDst = this.segmentCount - 1;
+                int firstSrcStencil = src.segStencilIndex[0];
+                int mappedFirstStencil = firstSrcStencil >= 0 ? (baseStencil + firstSrcStencil) : NO_STENCIL;
+                if (this.segBlendSrc[lastDst] == src.segBlendSrc[0]
+                        && this.segBlendDst[lastDst] == src.segBlendDst[0]
+                        && this.segWriteNormSurf[lastDst] == src.segWriteNormSurf[0]
+                        && this.segStencilIndex[lastDst] == mappedFirstStencil) {
+                    this.segCount[lastDst] += src.segCount[0];
+                    srcSegStart = 1;
+                }
+            }
+            int remainingSegs = srcSegments - srcSegStart;
+            if (remainingSegs > 0) {
+                ensureSegmentCapacity(this.segmentCount + remainingSegs);
+                int dstSeg = this.segmentCount;
+                for (int s = srcSegStart; s < srcSegments; s++) {
+                    int srcStencil = src.segStencilIndex[s];
+                    this.segStart[dstSeg] = baseInstance + src.segStart[s];
+                    this.segCount[dstSeg] = src.segCount[s];
+                    this.segBlendSrc[dstSeg] = src.segBlendSrc[s];
+                    this.segBlendDst[dstSeg] = src.segBlendDst[s];
+                    this.segWriteNormSurf[dstSeg] = src.segWriteNormSurf[s];
+                    this.segStencilIndex[dstSeg] = srcStencil >= 0 ? (baseStencil + srcStencil) : NO_STENCIL;
+                    dstSeg++;
+                }
+                this.segmentCount = dstSeg;
+            }
+        }
+
+        this.currentWriteNormSurf = src.currentWriteNormSurf;
+    }
+
     public void configureFrame(float llx, float lly, float visibleWidth, float visibleHeight,
                                int viewportWidth, int viewportHeight, boolean clearBeforeRender) {
         this.llx = llx;

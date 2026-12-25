@@ -3,7 +3,11 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.Sprite;
 import com.fs.starfarer.combat.entities.ship.WeaponDamageEffect;
 import com.fs.starfarer.renderers.damage.DamageDecal;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.sprite.SpriteStreamEmitter;
+import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
+import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,8 +28,8 @@ public abstract class WeaponDamageEffectMixin {
     private float decalSize;
 
     /**
-     * 拦截 renderDamageDecals 循环条件处对 decals 的读取：先集中绘制全部 baseSprite，
-     * 再仅对活跃辉光贴花绘制 glowSprite，最后返回空数组跳过原版交替切换 BlendFunc 的循环。
+     * 拦截 renderDamageDecals 循环条件处对 decals 的读取：先集中流式提交全部 baseSprite，
+     * 再仅对活跃辉光贴花流式提交 glowSprite，最后返回空数组跳过原版交替切换 BlendFunc 的循环。
      */
     @Redirect(
             method = "renderDamageDecals(FFFF)V",
@@ -45,19 +49,25 @@ public abstract class WeaponDamageEffectMixin {
         }
         final float stepX = this.decalSize / 3.0f;
         final float stepY = this.decalSize * 1.75f;
+        final RecordingContext batchCtx = GL11.tryBeginSpriteBatch();
 
         float xOff = -stepX;
         float yOff = 0.0f;
         int activeGlowMask = 0;
         boolean hasOverflowActiveGlow = false;
+        int lastBaseTexId = SpriteStreamEmitter.UNTRACKED_TEX_ID;
         for (int i = 0; i < len; i++) {
-            final DamageDecal decal = arr[i];
-            final Sprite base = decal.getBaseSprite(alphaMult);
-            base.setAlphaMult(base.getAlphaMult() * 0.75f);
-            base.setBlendFunc(770, 771);
-            base.renderAtCenter(xOff, yOff);
+            final DamageDecalState state = (DamageDecalState) arr[i];
+            final Sprite base = state.ssoptimizer$getBaseSprite();
+            if (base != null) {
+                final float baseAlpha = state.ssoptimizer$getInverseAlpha() * DecalMath.INV_255 * alphaMult * 0.75f;
+                lastBaseTexId = ((SpriteStreamEmitter) base).ssoptimizer$emitCenterWithAlpha(
+                        batchCtx, baseAlpha,
+                        org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA,
+                        xOff, yOff, lastBaseTexId);
+            }
 
-            final int glowLevel = ((DamageDecalState) decal).ssoptimizer$computeGlowLevel(alphaMult);
+            final int glowLevel = state.ssoptimizer$computeGlowLevel(alphaMult);
             if (glowLevel > 0) {
                 if (i < 32) {
                     activeGlowMask |= (1 << i);
@@ -77,6 +87,7 @@ public abstract class WeaponDamageEffectMixin {
         if (activeGlowMask != 0 || hasOverflowActiveGlow) {
             xOff = -stepX;
             yOff = 0.0f;
+            int lastGlowTexId = SpriteStreamEmitter.UNTRACKED_TEX_ID;
             for (int i = 0; i < len; i++) {
                 final boolean active = i < 32
                         ? (activeGlowMask & (1 << i)) != 0
@@ -85,9 +96,13 @@ public abstract class WeaponDamageEffectMixin {
                     final DamageDecalState state = (DamageDecalState) arr[i];
                     final int glowLevel = state.ssoptimizer$computeGlowLevel(alphaMult);
                     if (glowLevel > 0) {
-                        final Sprite glow = state.ssoptimizer$prepareGlowSprite(glowLevel);
-                        glow.setBlendFunc(770, 1);
-                        glow.renderAtCenter(xOff, yOff);
+                        final Sprite glow = state.ssoptimizer$getGlowSprite();
+                        if (glow != null) {
+                            lastGlowTexId = ((SpriteStreamEmitter) glow).ssoptimizer$emitCenterWithGlow(
+                                    batchCtx, glowLevel,
+                                    org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE,
+                                    xOff, yOff, lastGlowTexId);
+                        }
                     }
                 }
                 if ((i & 1) == 0) {

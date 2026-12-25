@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.bootstrap;
 
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
+import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
+import github.kasuminova.ssoptimizer.api.concurrent.IntRangeConsumer;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
@@ -17,6 +19,7 @@ import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
+import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
@@ -46,6 +49,7 @@ import org.apache.log4j.Logger;
 import java.lang.invoke.MethodHandle;
 import java.net.URL;
 import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -131,6 +135,21 @@ public final class SharedBootstrap {
         ServiceRegistry.register(FrameCaptureHook.class, DebugFrameCapture::onDisplayUpdate);
         RenderThreadExecutorImpl.registerPendingUpgradePredicate(TextureResidency::isTexturePendingUpgrade);
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
+        ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
+            @Override
+            public int workerCount() {
+                return SharedFrameWorkers.get().parallelism();
+            }
+
+            @Override
+            public void executeRanges(final int count, final int minGrain, final IntRangeConsumer consumer) {
+                if (count <= 0) {
+                    return;
+                }
+                Objects.requireNonNull(consumer, "consumer");
+                SharedFrameWorkers.get().executeRanges(count, minGrain, consumer::accept);
+            }
+        });
         ServiceRegistry.register(PolygonTriangulator.class, new EarClippingTriangulator()::triangulate);
         ServiceRegistry.register(AtlasTextureCompressionService.class, AtlasTextureCompressionServiceImpl.shared());
         ServiceRegistry.register(FontLibrary.class, FontLibraryImpl.shared());

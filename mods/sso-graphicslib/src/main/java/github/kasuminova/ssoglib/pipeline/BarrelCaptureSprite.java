@@ -61,6 +61,35 @@ public final class BarrelCaptureSprite implements SpriteAPI {
         this.texClamp = false;
     }
 
+    public void beginCaptureCached(MrtFrameData frameData, SpriteAPI origBarrel,
+                                   ShipGlibCache.SpriteMeta meta,
+                                   int matTexId, int normTexId, int surfTexId,
+                                   float angle, Color color, float alphaMult,
+                                   float oneMinusFlatness) {
+        this.target = frameData;
+        this.source = origBarrel;
+        this.baseTexId = meta.baseTexId;
+        this.matTexId = matTexId;
+        this.normTexId = normTexId;
+        this.surfTexId = surfTexId;
+        this.oneMinusFlatness = oneMinusFlatness;
+
+        this.width = meta.width;
+        this.height = meta.height;
+        this.centerX = meta.rawCenterX;
+        this.centerY = meta.rawCenterY;
+        this.angle = angle;
+        this.texX = meta.texX;
+        this.texY = meta.texY;
+        this.texWidth = meta.texWidth;
+        this.texHeight = meta.texHeight;
+        this.color = color != null ? color : Color.WHITE;
+        this.alphaMult = alphaMult;
+        this.blendSrc = meta.blendSrc;
+        this.blendDst = meta.blendDst;
+        this.texClamp = false;
+    }
+
     public void beginCaptureRaw(MrtFrameData frameData,
                                 int baseTexId, int matTexId, int normTexId, int surfTexId,
                                 float width, float height, float centerX, float centerY, float angle,

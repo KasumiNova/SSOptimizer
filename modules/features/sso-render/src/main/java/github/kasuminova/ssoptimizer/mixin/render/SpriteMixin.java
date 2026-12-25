@@ -1,8 +1,12 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
+import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.sprite.SpriteStreamEmitter;
+import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
+import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -12,7 +16,7 @@ import org.spongepowered.asm.mixin.Unique;
 import java.awt.Color;
 
 @Mixin(targets = GameClassNames.SPRITE_DOTTED)
-public abstract class SpriteMixin {
+public abstract class SpriteMixin implements SpriteStreamEmitter {
 
     @Shadow(remap = false)
     protected TextureObject texture;
@@ -64,6 +68,18 @@ public abstract class SpriteMixin {
 
     @Shadow(remap = false)
     protected float texHeight;
+
+    @Shadow(remap = false)
+    public abstract void setAlphaMult(float alphaMult);
+
+    @Shadow(remap = false)
+    public abstract void setColor(Color color);
+
+    @Shadow(remap = false)
+    public abstract void setBlendFunc(int src, int dest);
+
+    @Shadow(remap = false)
+    public abstract void renderAtCenter(float x, float y);
 
     @Overwrite(remap = false)
     public void render(float x, float y) {
@@ -172,5 +188,74 @@ public abstract class SpriteMixin {
                 | ((int) (drawColor.getAlpha() * alphaMult) & 0xFF);
         GL11.streamSprite(textureId, bindTexture, clamp, rgba, blendSrc, blendDest,
                 x, y, w, h, cx, cy, angle, u, v, tw, th);
+    }
+
+    @Override
+    public int ssoptimizer$emitCenterWithAlpha(
+            final RecordingContext batchCtx, final float alphaMultOverride,
+            final int blendSrcOverride, final int blendDestOverride,
+            final float xOff, final float yOff, final int lastTexId) {
+        if (texture == null) {
+            return lastTexId;
+        }
+        if (batchCtx == null || texture.getClass() != TextureObject.class) {
+            setAlphaMult(alphaMultOverride);
+            setBlendFunc(blendSrcOverride, blendDestOverride);
+            renderAtCenter(xOff, yOff);
+            return UNTRACKED_TEX_ID;
+        }
+        final Color drawColor = color;
+        final int rgba = (drawColor.getRed() << 24)
+                | (drawColor.getGreen() << 16)
+                | (drawColor.getBlue() << 8)
+                | ((int) (drawColor.getAlpha() * alphaMultOverride) & 0xFF);
+        return ssoptimizer$appendCenterToBatch(batchCtx, rgba, blendSrcOverride, blendDestOverride,
+                xOff, yOff, lastTexId);
+    }
+
+    @Override
+    public int ssoptimizer$emitCenterWithGlow(
+            final RecordingContext batchCtx, final int glowLevel,
+            final int blendSrcOverride, final int blendDestOverride,
+            final float xOff, final float yOff, final int lastTexId) {
+        if (texture == null) {
+            return lastTexId;
+        }
+        if (batchCtx == null || texture.getClass() != TextureObject.class) {
+            setColor(DecalMath.glowColor(glowLevel));
+            setBlendFunc(blendSrcOverride, blendDestOverride);
+            renderAtCenter(xOff, yOff);
+            return UNTRACKED_TEX_ID;
+        }
+        final int baseRgba = DecalMath.glowRgba(glowLevel);
+        final int rgba = alphaMult == 1.0f
+                ? baseRgba
+                : (baseRgba & 0xFFFFFF00) | ((int) (glowLevel * alphaMult) & 0xFF);
+        return ssoptimizer$appendCenterToBatch(batchCtx, rgba, blendSrcOverride, blendDestOverride,
+                xOff, yOff, lastTexId);
+    }
+
+    @Unique
+    private int ssoptimizer$appendCenterToBatch(
+            final RecordingContext batchCtx, final int rgba,
+            final int blendSrcOverride, final int blendDestOverride,
+            final float xOff, final float yOff, final int lastTexId) {
+        final int texId = ((AtlasUvState) this).ssoptimizer$resolveSpriteTextureId();
+        int nextLastTexId = lastTexId;
+        if (nextLastTexId != texId) {
+            GL11.recordSpriteBatchState(batchCtx, true, texId, blendSrcOverride, blendDestOverride);
+            nextLastTexId = texId;
+        }
+        final int flags = VertexStream.SPRITE_FLAG_BIND_TEXTURE
+                | (texClamp ? VertexStream.SPRITE_FLAG_CLAMP : 0);
+        final float w = width;
+        final float h = height;
+        final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
+        GL11.appendSpriteBatchItem(batchCtx, flags, texId, rgba, blendSrcOverride, blendDestOverride,
+                xOff - w * 0.5f + offsetX, yOff - h * 0.5f + offsetY, w, h,
+                hasCenter ? centerX : w * 0.5f,
+                hasCenter ? centerY : h * 0.5f,
+                angle, texX, texY, texWidth, texHeight);
+        return nextLastTexId;
     }
 }

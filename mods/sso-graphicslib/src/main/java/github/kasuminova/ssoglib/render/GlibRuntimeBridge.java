@@ -1,5 +1,7 @@
 package github.kasuminova.ssoglib.render;
 
+import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
+import github.kasuminova.ssoptimizer.api.concurrent.IntRangeConsumer;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
@@ -72,7 +74,26 @@ public final class GlibRuntimeBridge {
         }
     };
 
+    private static final FrameRangeScheduler FALLBACK_RANGE_SCHEDULER = new FrameRangeScheduler() {
+        @Override
+        public int workerCount() {
+            return 1;
+        }
+
+        @Override
+        public void executeRanges(int count, int minGrain, IntRangeConsumer consumer) {
+            if (count <= 0) {
+                return;
+            }
+            if (minGrain < 1) {
+                throw new IllegalArgumentException("minGrain must be >= 1, got " + minGrain);
+            }
+            Objects.requireNonNull(consumer, "consumer").accept(0, count);
+        }
+    };
+
     private static volatile RenderThreadExecutor renderThreadExecutor = FALLBACK_EXECUTOR;
+    private static volatile FrameRangeScheduler frameRangeScheduler = FALLBACK_RANGE_SCHEDULER;
     private static volatile PolygonTriangulator polygonTriangulator;
     private static volatile BooleanSupplier shadersEnabledGetter;
     private static volatile BooleanSupplier foregroundRenderedGetter;
@@ -95,6 +116,14 @@ public final class GlibRuntimeBridge {
 
     public static RenderThreadExecutor renderThreadExecutor() {
         return renderThreadExecutor;
+    }
+
+    public static void setFrameRangeScheduler(FrameRangeScheduler scheduler) {
+        frameRangeScheduler = scheduler != null ? scheduler : FALLBACK_RANGE_SCHEDULER;
+    }
+
+    public static FrameRangeScheduler frameRangeScheduler() {
+        return frameRangeScheduler;
     }
 
     public static void setPolygonTriangulator(PolygonTriangulator triangulator) {

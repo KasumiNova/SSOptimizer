@@ -154,7 +154,7 @@ public final class SimulatedGlState {
 
     private final java.util.Set<Integer> programNames = new java.util.HashSet<>();
     private final java.util.Set<Integer> pendingDeletePrograms = new java.util.HashSet<>();
-    private final java.util.BitSet textureNameBits = new java.util.BitSet(1024);
+    private final long[] textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
     private java.util.Set<Integer> overflowTextureNames;
     private final java.util.Map<Integer, int[]> texLevel0Params = new java.util.HashMap<>();
     /** GL_MAX_* 常量缓存，在上下文重建时清空。 */
@@ -179,7 +179,7 @@ public final class SimulatedGlState {
 
     public boolean isTexture(final int texture) {
         if (texture >= 0 && texture < FAST_TEXTURE_ID_LIMIT) {
-            return textureNameBits.get(texture);
+            return (textureNameWords[texture >>> 6] & (1L << texture)) != 0L;
         }
         return overflowTextureNames != null && overflowTextureNames.contains(texture);
     }
@@ -190,7 +190,11 @@ public final class SimulatedGlState {
 
     private void addTextureName(final int texture) {
         if (texture >= 0 && texture < FAST_TEXTURE_ID_LIMIT) {
-            textureNameBits.set(texture);
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            if ((textureNameWords[idx] & bit) == 0L) {
+                textureNameWords[idx] |= bit;
+            }
             return;
         }
         if (overflowTextureNames == null) {
@@ -201,7 +205,11 @@ public final class SimulatedGlState {
 
     private void removeTextureName(final int texture) {
         if (texture >= 0 && texture < FAST_TEXTURE_ID_LIMIT) {
-            textureNameBits.clear(texture);
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            if ((textureNameWords[idx] & bit) != 0L) {
+                textureNameWords[idx] &= ~bit;
+            }
             return;
         }
         if (overflowTextureNames != null) {
@@ -210,7 +218,7 @@ public final class SimulatedGlState {
     }
 
     private void clearTextureNames() {
-        textureNameBits.clear();
+        java.util.Arrays.fill(textureNameWords, 0L);
         if (overflowTextureNames != null) {
             overflowTextureNames.clear();
         }

@@ -96,17 +96,26 @@ public abstract class DamageDecalMixin implements DamageDecalState {
     }
 
     @Override
+    public Sprite ssoptimizer$getBaseSprite() {
+        return this.baseSprite;
+    }
+
+    @Override
+    public Sprite ssoptimizer$getGlowSprite() {
+        return this.glowSprite;
+    }
+
+    @Override
+    public float ssoptimizer$getInverseAlpha() {
+        return this.inverseAlpha;
+    }
+
+    @Override
     public int ssoptimizer$computeGlowLevel(final float alphaMult) {
         final float flicker = 0.9f + 0.1f * this.sinRotation;
         if (flicker < 0.0f) {
             return 0;
         }
         return DecalMath.glowLevel((this.flashAmount + this.damageRegion.getIntensity()) * flicker * alphaMult);
-    }
-
-    @Override
-    public Sprite ssoptimizer$prepareGlowSprite(final int glowLevel) {
-        this.glowSprite.setColor(DecalMath.glowColor(glowLevel));
-        return this.glowSprite;
     }
 }

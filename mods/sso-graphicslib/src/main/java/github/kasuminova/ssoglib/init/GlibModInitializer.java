@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.init;
 
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
+import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
 import github.kasuminova.ssoptimizer.api.mod.SsoModContext;
 import github.kasuminova.ssoptimizer.api.mod.SsoModInitializer;
@@ -25,6 +26,8 @@ public final class GlibModInitializer implements SsoModInitializer {
         gameRootDir = context.gameRootDir();
         RenderThreadExecutor executor = context.findService(RenderThreadExecutor.class).orElse(null);
         GlibRuntimeBridge.setRenderThreadExecutor(executor);
+        FrameRangeScheduler rangeScheduler = context.findService(FrameRangeScheduler.class).orElse(null);
+        GlibRuntimeBridge.setFrameRangeScheduler(rangeScheduler);
         PolygonTriangulator triangulator = context.findService(PolygonTriangulator.class).orElse(null);
         GlibRuntimeBridge.setPolygonTriangulator(triangulator);
         LOGGER.info("[SSO-GraphicsLib] 已激活专项加速模块 v" + context.self().version()
@@ -32,6 +35,7 @@ public final class GlibModInitializer implements SsoModInitializer {
                 + ", sso=" + context.ssoVersion()
                 + ", renderThread=" + renderThreadEnabled
                 + ", directExecutor=" + (executor != null)
+                + ", rangeWorkers=" + GlibRuntimeBridge.frameRangeScheduler().workerCount()
                 + ", triangulator=" + (triangulator != null) + "）");
     }
 

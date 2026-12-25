@@ -7,7 +7,9 @@ import com.fs.graphics.TextureObject;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.renderers.ShapeRenderer;
 import com.fs.starfarer.renderers.damage.ShipDamageDecal;
+import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
@@ -117,6 +119,9 @@ public abstract class DecalRendererMixin {
             bindTexture = false;
         }
 
+        final RecordingContext batchCtx = GL11.tryBeginSpriteBatch();
+        final int flags = bindTexture ? VertexStream.SPRITE_FLAG_BIND_TEXTURE : 0;
+        boolean stateRecorded = false;
         boolean hasActiveGlow = false;
         for (int i = 0; i < count; i++) {
             final ShipDamageDecal decal = decals.get(i);
@@ -136,12 +141,25 @@ public abstract class DecalRendererMixin {
             final float cx = qa.ssoptimizer$getCenterX();
             final float cy = qa.ssoptimizer$getCenterY();
             final int rgba = DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha);
-            GL11.streamSprite(
-                    texId, bindTexture, false, rgba, blendSrc, blendDst,
-                    cx - qw * 0.5f, cy - qh * 0.5f, qw, qh,
-                    qw * 0.5f, qh * 0.5f, qa.ssoptimizer$getRotation(),
-                    qa.ssoptimizer$getU(), qa.ssoptimizer$getV(),
-                    qa.ssoptimizer$getUWidth(), qa.ssoptimizer$getVHeight());
+            if (batchCtx != null) {
+                if (!stateRecorded) {
+                    GL11.recordSpriteBatchState(batchCtx, bindTexture, texId, blendSrc, blendDst);
+                    stateRecorded = true;
+                }
+                GL11.appendSpriteBatchItem(
+                        batchCtx, flags, texId, rgba, blendSrc, blendDst,
+                        cx - qw * 0.5f, cy - qh * 0.5f, qw, qh,
+                        qw * 0.5f, qh * 0.5f, qa.ssoptimizer$getRotation(),
+                        qa.ssoptimizer$getU(), qa.ssoptimizer$getV(),
+                        qa.ssoptimizer$getUWidth(), qa.ssoptimizer$getVHeight());
+            } else {
+                GL11.streamSprite(
+                        texId, bindTexture, false, rgba, blendSrc, blendDst,
+                        cx - qw * 0.5f, cy - qh * 0.5f, qw, qh,
+                        qw * 0.5f, qh * 0.5f, qa.ssoptimizer$getRotation(),
+                        qa.ssoptimizer$getU(), qa.ssoptimizer$getV(),
+                        qa.ssoptimizer$getUWidth(), qa.ssoptimizer$getVHeight());
+            }
 
             if (checkGlow) {
                 final int glowLevel = ds.ssoptimizer$computeGlowLevel(alphaMult, flicker);
@@ -172,6 +190,9 @@ public abstract class DecalRendererMixin {
             bindTexture = false;
         }
 
+        final RecordingContext batchCtx = GL11.tryBeginSpriteBatch();
+        final int flags = bindTexture ? VertexStream.SPRITE_FLAG_BIND_TEXTURE : 0;
+        boolean stateRecorded = false;
         for (int i = 0; i < count; i++) {
             final ShipDamageDecal decal = decals.get(i);
             final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
@@ -189,13 +210,28 @@ public abstract class DecalRendererMixin {
             final float cx = qa.ssoptimizer$getCenterX();
             final float cy = qa.ssoptimizer$getCenterY();
             final int rgba = DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha());
-            GL11.streamSprite(
-                    texId, bindTexture, false, rgba,
-                    org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE,
-                    cx - qw * 0.5f, cy - qh * 0.5f, qw, qh,
-                    qw * 0.5f, qh * 0.5f, qa.ssoptimizer$getRotation(),
-                    qa.ssoptimizer$getU(), qa.ssoptimizer$getV(),
-                    qa.ssoptimizer$getUWidth(), qa.ssoptimizer$getVHeight());
+            if (batchCtx != null) {
+                if (!stateRecorded) {
+                    GL11.recordSpriteBatchState(batchCtx, bindTexture, texId,
+                            org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE);
+                    stateRecorded = true;
+                }
+                GL11.appendSpriteBatchItem(
+                        batchCtx, flags, texId, rgba,
+                        org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE,
+                        cx - qw * 0.5f, cy - qh * 0.5f, qw, qh,
+                        qw * 0.5f, qh * 0.5f, qa.ssoptimizer$getRotation(),
+                        qa.ssoptimizer$getU(), qa.ssoptimizer$getV(),
+                        qa.ssoptimizer$getUWidth(), qa.ssoptimizer$getVHeight());
+            } else {
+                GL11.streamSprite(
+                        texId, bindTexture, false, rgba,
+                        org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE,
+                        cx - qw * 0.5f, cy - qh * 0.5f, qw, qh,
+                        qw * 0.5f, qh * 0.5f, qa.ssoptimizer$getRotation(),
+                        qa.ssoptimizer$getU(), qa.ssoptimizer$getV(),
+                        qa.ssoptimizer$getUWidth(), qa.ssoptimizer$getVHeight());
+            }
         }
     }
 }

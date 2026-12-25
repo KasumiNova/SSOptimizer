@@ -96,6 +96,62 @@ public final class GL11 extends GL11Gen {
         ctx.vertexStream.bindTexture(texture);
     }
 
+    /**
+     * 尝试获取可用于批量直写 {@link VertexStream#sprite} 的录制上下文；
+     * 渲染线程、直连模式或 aux 原生线程返回 {@code null}，调用方应回退到逐条 {@link #streamSprite}。
+     */
+    public static RecordingContext tryBeginSpriteBatch() {
+        final RenderQueue q = BridgeSupport.installedQueue();
+        if (q == null || q.isRenderThread()) {
+            return null;
+        }
+        final RecordingContext ctx = BridgeSupport.recordingContext();
+        return ctx.auxNative ? null : ctx;
+    }
+
+    /**
+     * 在主录制线程批量写入共享状态的 sprite 前同步一次 {@link SimulatedGlState} 与 {@link StateDedup}。
+     * 调用方应在确认至少写入一条 sprite 时再调用，避免空批次或全部被跳过时误改状态簿记。
+     */
+    public static void recordSpriteBatchState(
+            final RecordingContext ctx, final boolean bindTexture, final int textureId,
+            final int blendSrc, final int blendDest) {
+        final SimulatedGlState sim = ctx.simulatedState;
+        if (bindTexture) {
+            sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
+        }
+        sim.onEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        sim.onDisable(org.lwjgl.opengl.GL11.GL_BLEND);
+
+        if (!ctx.isRecordingDisplayList()
+                && !ctx.vertexStream.hasOpenSegment()
+                && BridgeSupport.canTrackStreamShadowState(ctx)) {
+            ctx.stateDedup.recordStreamSpriteState(
+                    BridgeSupport.currentDedupFrame(ctx), bindTexture, textureId, blendSrc, blendDest);
+        } else {
+            ctx.stateDedup.invalidate();
+        }
+    }
+
+    /**
+     * 向已同步状态的 {@link RecordingContext} 追加一条 sprite，超出刷出阈值时自动刷出并重新同步状态。
+     */
+    public static void appendSpriteBatchItem(
+            final RecordingContext ctx,
+            final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
+            final float x, final float y, final float width, final float height,
+            final float centerX, final float centerY, final float angle,
+            final float u, final float v, final float texWidth, final float texHeight) {
+        final VertexStream stream = ctx.vertexStream;
+        stream.sprite(flags, textureId, rgba, blendSrc, blendDest,
+                x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
+        if (stream.length() >= BridgeSupport.deferredGlEndThresholdBytes) {
+            BridgeSupport.flushVertexStream(ctx);
+            recordSpriteBatchState(ctx, (flags & VertexStream.SPRITE_FLAG_BIND_TEXTURE) != 0,
+                    textureId, blendSrc, blendDest);
+        }
+    }
+
     public static void streamSprite(
             int textureId, boolean bindTexture, boolean clamp, int rgba, int blendSrc, int blendDest,
             float x, float y, float width, float height,
@@ -117,21 +173,7 @@ public final class GL11 extends GL11Gen {
                     x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight));
             return;
         }
-        final SimulatedGlState sim = ctx.simulatedState;
-        if (bindTexture) {
-            sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
-        }
-        sim.onEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        sim.onDisable(org.lwjgl.opengl.GL11.GL_BLEND);
-
-        if (!ctx.isRecordingDisplayList()
-                && !ctx.vertexStream.hasOpenSegment()
-                && BridgeSupport.canTrackStreamShadowState(ctx)) {
-            ctx.stateDedup.recordStreamSpriteState(
-                    BridgeSupport.currentDedupFrame(ctx), bindTexture, textureId, blendSrc, blendDest);
-        } else {
-            ctx.stateDedup.invalidate();
-        }
+        recordSpriteBatchState(ctx, bindTexture, textureId, blendSrc, blendDest);
         ctx.vertexStream.sprite(flags, textureId, rgba, blendSrc, blendDest,
                 x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
         if (ctx.vertexStream.length() >= BridgeSupport.deferredGlEndThresholdBytes) {

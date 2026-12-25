@@ -242,6 +242,33 @@ final class SimulatedGlStateBufferTest {
         assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_2D));
     }
 
+    @Test
+    void textureNameBitArrayTracksAddRemoveClearAndOverflow() {
+        final SimulatedGlState state = new SimulatedGlState();
+        final int[] ids = {1, 63, 64, 1025, 65535, 65536, 131072};
+        for (final int id : ids) {
+            assertFalse(state.isTexture(id));
+            state.onBindTexture(GL11.GL_TEXTURE_2D, id);
+            assertTrue(state.isTexture(id));
+        }
+        assertFalse(state.isTexture(0));
+        assertFalse(state.isTexture(-1));
+
+        state.onDeleteTexture(64);
+        state.onDeleteTexture(65535);
+        state.onDeleteTexture(65536);
+        assertFalse(state.isTexture(64));
+        assertFalse(state.isTexture(65535));
+        assertFalse(state.isTexture(65536));
+        assertTrue(state.isTexture(63));
+        assertTrue(state.isTexture(131072));
+
+        state.onContextRecreated();
+        for (final int id : ids) {
+            assertFalse(state.isTexture(id));
+        }
+    }
+
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,
                                          final float[] expected, final boolean direct, final int offset) {
         final int total = offset + 16 + 2;

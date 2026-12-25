@@ -15,12 +15,12 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class VertexStreamBufferPool {
     public static final int MIN_CAPACITY = 512;
     public static final int MAX_CAPACITY = 4 * 1024 * 1024;
-    public static final int RETURN_INBOX_CAPACITY = 1024;
+    public static final int RETURN_INBOX_CAPACITY = 2048;
     public static final int RETENTION_SLACK = 256;
     public static final long MAX_TOTAL_POOLED_BYTES = 128L * 1024 * 1024;
 
     private static final int PER_BUCKET_INITIAL_CAPACITY = 256;
-    private static final int MAX_REFILL_BATCH = 128;
+    private static final int MAX_REFILL_BATCH = 256;
     private static final long PEAK_DECAY_INTERVAL_NANOS = 10_000_000_000L;
     private static final int PEAK_DECAY_FACTOR_NUM = 7;
     private static final int PEAK_DECAY_FACTOR_DEN = 8;
@@ -36,8 +36,8 @@ public final class VertexStreamBufferPool {
     // 大桶（>= 64KB，桶 7..13）总保留上限合计精确 16 MiB，避免挤占 512B..32KB 主力工作集；
     // 全池总占用严格受 MAX_TOTAL_POOLED_BYTES（128 MiB）上限约束。
     private static final int[] LOCAL_CAPACITIES = {
-            256, 256, 256, 256,
-            128, 128, 64,
+            512, 512, 512, 512,
+            256, 256, 64,
             16, 8, 4,
             2, 2, 1, 1
     };
@@ -128,24 +128,9 @@ public final class VertexStreamBufferPool {
             }
         }
 
-        // L3：仅从全局目标桶批量补货，不向更小桶或更大桶借调。
-        final byte[] globalHit = pollFromGlobalBucket(bucket);
+        // L3：仅从全局目标桶批量补货，整批合并扣减全局计数以减少跨核原子竞争。
+        final byte[] globalHit = pollFromGlobalBucketBatch(bucket, targetCapacity, localCache);
         if (globalHit != null) {
-            int borrowed = 1;
-            final int refillTarget = Math.max(1, Math.min(LOCAL_CAPACITIES[bucket] >>> 1, MAX_REFILL_BATCH));
-            while (borrowed < refillTarget) {
-                final byte[] extra = pollFromGlobalBucket(bucket);
-                if (extra == null) {
-                    break;
-                }
-                if (localCache.push(bucket, extra)) {
-                    borrowed++;
-                } else {
-                    release(extra);
-                    break;
-                }
-            }
-            trackBorrowBatch(bucket, borrowed);
             return globalHit;
         }
 
@@ -320,6 +305,44 @@ public final class VertexStreamBufferPool {
                 return true;
             }
         }
+    }
+
+    private byte[] pollFromGlobalBucketBatch(final int bucket, final int targetCapacity,
+                                             final LocalBucketCache localCache) {
+        final AtomicInteger bucketCount = pooledCounts[bucket];
+        if (bucketCount.get() == 0) {
+            return null;
+        }
+        final MpmcUnboundedXaddArrayQueue<byte[]> queue = buckets[bucket];
+        final byte[] first = queue.poll();
+        if (first == null) {
+            return null;
+        }
+        int polled = 1;
+        int borrowed = 1;
+        byte[] overflow = null;
+        final int refillTarget = Math.max(1, Math.min(LOCAL_CAPACITIES[bucket] >>> 1, MAX_REFILL_BATCH));
+        while (borrowed < refillTarget) {
+            final byte[] extra = queue.poll();
+            if (extra == null) {
+                break;
+            }
+            polled++;
+            if (localCache.push(bucket, extra)) {
+                borrowed++;
+            } else {
+                overflow = extra;
+                break;
+            }
+        }
+        bucketCount.addAndGet(-polled);
+        totalPooledBytes.addAndGet(-(long) polled * targetCapacity);
+        trackBorrowBatch(bucket, borrowed);
+        if (overflow != null) {
+            inFlight[bucket].incrementAndGet();
+            release(overflow);
+        }
+        return first;
     }
 
     private byte[] pollFromGlobalBucket(final int bucket) {
