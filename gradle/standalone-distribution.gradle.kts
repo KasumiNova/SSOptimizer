@@ -150,6 +150,7 @@ val rfbPatchLibraries = configurations.create("standaloneRfbPatchLibraries") {
 }
 dependencies.add(rfbPatchLibraries.name, "com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap:1.0.12@jar")
 dependencies.add(rfbPatchLibraries.name, "org.ow2.asm:asm-tree:9.10.1")
+dependencies.add(rfbPatchLibraries.name, "org.apache.logging.log4j:log4j-api:2.25.2")
 val upstreamRfb = provider { rfbPatchLibraries.single { it.name == rfbName } }
 val patchedRfb = base.map { it.file("prepared/rfb/$rfbName") }
 val patchRfb = tasks.register<JavaExec>("patchStandaloneRfb") {
@@ -158,7 +159,13 @@ val patchRfb = tasks.register<JavaExec>("patchStandaloneRfb") {
     classpath(rfbPatchLibraries)
     inputs.file(rfbPatchSource)
     outputs.file(patchedRfb)
-    doFirst { args(upstreamRfb.get().absolutePath, patchedRfb.get().asFile.absolutePath) }
+    doFirst {
+        args(
+            upstreamRfb.get().absolutePath,
+            patchedRfb.get().asFile.absolutePath,
+            rfbPatchSource.absolutePath,
+        )
+    }
 }
 
 val utilJar = provider {
