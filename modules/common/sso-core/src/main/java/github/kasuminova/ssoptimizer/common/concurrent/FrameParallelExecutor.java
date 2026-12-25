@@ -18,7 +18,7 @@ import java.util.function.IntConsumer;
  * 2. {@link #submit(Runnable, Object)} 与 {@link #awaitAll()}：
  *    按工作线程 MPSC 队列投递，相同 {@code stripeKey} 在同一工作线程串行执行。
  * 工作线程空闲时短自旋以覆盖帧内多屏障间隔，仅当从休眠态通过 CAS 转为运行态时调用 {@link LockSupport#unpark}。
- * 工作线程上失败的任务保留现场，由主线程串行重跑一次后汇总异常。
+ * 并行阶段失败的任务保留现场，等待屏障结束后由主线程串行重跑一次后汇总异常。
  */
 public final class FrameParallelExecutor {
     private static final Logger LOGGER = Logger.getLogger(FrameParallelExecutor.class);
@@ -185,18 +185,21 @@ public final class FrameParallelExecutor {
                 }
                 success = true;
             } catch (final Throwable t) {
-                if (onWorker) {
-                    LOGGER.error("[SSOptimizer] " + poolName + " batch task failed at index " + idx, t);
-                    batch.recordWorkerFailure(idx, t);
-                } else {
-                    batch.recordCallerFailure(t);
-                }
+                LOGGER.error("[SSOptimizer] " + poolName
+                        + (onWorker ? " worker" : " caller")
+                        + " batch task failed at index " + idx, t);
+                batch.recordFailure(idx, t);
             } finally {
-                if (success && runnable instanceof PooledTask pooled) {
-                    pooled.recycle();
-                }
-                if (batch.remaining.decrementAndGet() == 0) {
-                    LockSupport.unpark(batch.callerThread);
+                try {
+                    if (success && runnable instanceof PooledTask pooled) {
+                        pooled.recycle();
+                    }
+                } catch (final Throwable recycleError) {
+                    LOGGER.error("[SSOptimizer] " + poolName + " pooled task recycle failed at index " + idx, recycleError);
+                } finally {
+                    if (batch.remaining.decrementAndGet() == 0) {
+                        LockSupport.unpark(batch.callerThread);
+                    }
                 }
             }
         }
@@ -224,42 +227,36 @@ public final class FrameParallelExecutor {
     }
 
     private void handleBatchFailures(final BatchState batch) {
-        final List<BatchFailure> workerFailures;
-        final List<Throwable> callerFailures;
+        final List<BatchFailure> failedTasks;
         synchronized (batch.failureLock) {
-            workerFailures = batch.workerFailures;
-            callerFailures = batch.callerFailures;
+            failedTasks = batch.failures;
         }
-        if ((workerFailures == null || workerFailures.isEmpty())
-                && (callerFailures == null || callerFailures.isEmpty())) {
+        if (failedTasks == null || failedTasks.isEmpty()) {
             return;
         }
-        final int workerFailureCount = workerFailures != null ? workerFailures.size() : 0;
-        final int callerFailureCount = callerFailures != null ? callerFailures.size() : 0;
-        final List<Throwable> rerunFailures = new ArrayList<>(workerFailureCount + callerFailureCount);
-        if (workerFailures != null) {
-            for (final BatchFailure failure : workerFailures) {
-                try {
-                    if (batch.tasks != null) {
-                        final Runnable task = batch.tasks[failure.index];
-                        if (task != null) {
-                            task.run();
+        final int failureCount = failedTasks.size();
+        final List<Throwable> rerunFailures = new ArrayList<>(failureCount);
+        for (final BatchFailure failure : failedTasks) {
+            try {
+                if (batch.tasks != null) {
+                    final Runnable task = batch.tasks[failure.index];
+                    if (task != null) {
+                        task.run();
+                        if (task instanceof PooledTask pooled) {
+                            pooled.recycle();
                         }
-                    } else {
-                        batch.indexedTask.accept(failure.index);
                     }
-                } catch (final Throwable t) {
-                    rerunFailures.add(t);
+                } else {
+                    batch.indexedTask.accept(failure.index);
                 }
+            } catch (final Throwable t) {
+                rerunFailures.add(t);
             }
         }
-        if (callerFailures != null) {
-            rerunFailures.addAll(callerFailures);
-        }
         if (!rerunFailures.isEmpty()) {
-            throw buildPropagatedFailure(workerFailureCount + callerFailureCount, rerunFailures);
+            throw buildPropagatedFailure(failureCount, rerunFailures);
         }
-        logRerunWarn(workerFailureCount, workerFailures.get(0).error);
+        logRerunWarn(failureCount, failedTasks.get(0).error);
     }
 
     private void waitForPendingZero() {
@@ -356,8 +353,7 @@ public final class FrameParallelExecutor {
         final AtomicInteger remaining;
         final Thread callerThread;
         final Object failureLock = new Object();
-        List<BatchFailure> workerFailures;
-        List<Throwable> callerFailures;
+        List<BatchFailure> failures;
 
         BatchState(final Runnable[] tasks, final IntConsumer indexedTask, final int count, final Thread callerThread) {
             this.tasks = tasks;
@@ -371,21 +367,12 @@ public final class FrameParallelExecutor {
             return nextIndex.get() < count;
         }
 
-        void recordWorkerFailure(final int index, final Throwable error) {
+        void recordFailure(final int index, final Throwable error) {
             synchronized (failureLock) {
-                if (workerFailures == null) {
-                    workerFailures = new ArrayList<>(4);
+                if (failures == null) {
+                    failures = new ArrayList<>(4);
                 }
-                workerFailures.add(new BatchFailure(index, error));
-            }
-        }
-
-        void recordCallerFailure(final Throwable error) {
-            synchronized (failureLock) {
-                if (callerFailures == null) {
-                    callerFailures = new ArrayList<>(2);
-                }
-                callerFailures.add(error);
+                failures.add(new BatchFailure(index, error));
             }
         }
     }
@@ -470,13 +457,18 @@ public final class FrameParallelExecutor {
                 }
             } finally {
                 // 回收必须先于屏障计数递减，且失败任务不能回收，以免主线程重跑前字段被复用任务覆写。
-                if (success && task instanceof PooledTask pooled) {
-                    pooled.recycle();
-                }
-                if (pending.decrementAndGet() == 0) {
-                    final Thread awaiter = awaitingThread;
-                    if (awaiter != null) {
-                        LockSupport.unpark(awaiter);
+                try {
+                    if (success && task instanceof PooledTask pooled) {
+                        pooled.recycle();
+                    }
+                } catch (final Throwable recycleError) {
+                    LOGGER.error("[SSOptimizer] " + poolName + " pooled task recycle failed", recycleError);
+                } finally {
+                    if (pending.decrementAndGet() == 0) {
+                        final Thread awaiter = awaitingThread;
+                        if (awaiter != null) {
+                            LockSupport.unpark(awaiter);
+                        }
                     }
                 }
             }
