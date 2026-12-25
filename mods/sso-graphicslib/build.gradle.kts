@@ -25,6 +25,7 @@ java {
 
 dependencies {
     compileOnly(project(":modules:api:sso-api"))
+    compileOnly(project(":modules:common:flare2d"))
     compileOnly(libs.sponge.mixin)
     compileOnly(libs.mixinextras.common)
     compileOnly(gameWorkspace.vanillaCoreJar("starfarer.api.jar"))
@@ -35,6 +36,7 @@ dependencies {
     compileOnly(gameWorkspace.graphicsLibJar)
 
     testImplementation(project(":modules:api:sso-api"))
+    testImplementation(project(":modules:common:flare2d"))
     testImplementation(gameWorkspace.vanillaCoreJar("starfarer.api.jar"))
     testImplementation(gameWorkspace.vanillaCoreJar("lwjgl_util.jar"))
     testRuntimeOnly(gameWorkspace.vanillaCoreJar("log4j-1.2.9.jar"))

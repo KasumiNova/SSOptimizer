@@ -36,6 +36,7 @@ public final class RenderExecutionState {
     public static final int SIDE_BLEND_EQUATION = 1 << 12;
     public static final int SIDE_STENCIL_ENABLE = 1 << 13;
     public static final int SIDE_COLOR_MASK = 1 << 14;
+    public static final int SIDE_TEX2D_ENABLE = 1 << 15;
 
     private final GlStateTracker syncedTracker;
 
@@ -78,6 +79,8 @@ public final class RenderExecutionState {
     private int vao0ElementArrayBufferBinding;
     private final int[] boundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private int boundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
+    private int tex2dEnabledMask;
+    private int tex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
     private final BitSet knownTex2dIds = new BitSet();
     private final BitSet knownNon2dTexIds = new BitSet();
 
@@ -113,6 +116,8 @@ public final class RenderExecutionState {
     private final int[] attribListBase = new int[MAX_ATTRIB_STACK];
     private final int[][] attribBoundTex2d = new int[MAX_ATTRIB_STACK][MAX_TRACKED_TEX_UNITS];
     private final int[] attribBoundTex2dKnownMask = new int[MAX_ATTRIB_STACK];
+    private final int[] attribTex2dEnabledMask = new int[MAX_ATTRIB_STACK];
+    private final int[] attribTex2dEnableKnownMask = new int[MAX_ATTRIB_STACK];
     private int attribDepth;
     private int maxAttribStackDepth = DEFAULT_MAX_ATTRIB_STACK;
 
@@ -243,6 +248,47 @@ public final class RenderExecutionState {
 
     public boolean isTex2dKnown(final int unit) {
         return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (boundTex2dKnownMask & (1 << unit)) != 0;
+    }
+
+    public boolean isTex2dEnabled(final int unit) {
+        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (tex2dEnabledMask & (1 << unit)) != 0;
+    }
+
+    public boolean isTex2dEnableKnown(final int unit) {
+        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (tex2dEnableKnownMask & (1 << unit)) != 0;
+    }
+
+    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 启用态，并同步至关联的状态跟踪器。 */
+    public void onTexture2dEnabledUnit(final int unit, final boolean enabled) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            return;
+        }
+        final int bit = 1 << unit;
+        if (enabled) {
+            tex2dEnabledMask |= bit;
+        } else {
+            tex2dEnabledMask &= ~bit;
+        }
+        tex2dEnableKnownMask |= bit;
+        if (syncedTracker != null) {
+            syncedTracker.onLegacyTexture2dEnabled(unit, enabled);
+        }
+    }
+
+    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 绑定，并同步至关联的状态跟踪器。 */
+    public void onTexture2dBoundUnit(final int unit, final int texture) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS || texture < 0) {
+            return;
+        }
+        boundTex2d[unit] = texture;
+        boundTex2dKnownMask |= (1 << unit);
+        if (texture > 0) {
+            knownTex2dIds.set(texture);
+            knownNon2dTexIds.clear(texture);
+        }
+        if (syncedTracker != null) {
+            syncedTracker.onLegacyBindTexture2dUnit(unit, texture);
+        }
     }
 
     public int activeProgram() {
@@ -415,6 +461,9 @@ public final class RenderExecutionState {
         if ((childEffects & SIDE_COLOR_MASK) != 0) {
             displayLists.recordSideEffect(SIDE_COLOR_MASK, GL11.GL_COLOR_BUFFER_BIT);
         }
+        if ((childEffects & SIDE_TEX2D_ENABLE) != 0) {
+            displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+        }
     }
 
     private void applyDisplayListSideEffects(final int effects) {
@@ -501,6 +550,14 @@ public final class RenderExecutionState {
             colorMaskUnknown = true;
             if (syncedTracker != null) {
                 syncedTracker.invalidateLegacyColorMask();
+            }
+        }
+        if ((effects & SIDE_TEX2D_ENABLE) != 0) {
+            tex2dEnableKnownMask = 0;
+            if (syncedTracker != null) {
+                for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+                    syncedTracker.invalidateLegacyTexture2dEnable(unit);
+                }
             }
         }
     }
@@ -658,6 +715,8 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_BLEND_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             } else if (cap == GL11.GL_STENCIL_TEST) {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+            } else if (cap == GL11.GL_TEXTURE_2D) {
+                displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
                 return;
@@ -674,6 +733,17 @@ public final class RenderExecutionState {
         } else if (cap == GL11.GL_STENCIL_TEST) {
             stencilEnabled = true;
             stencilEnableUnknown = false;
+        } else if (cap == GL11.GL_TEXTURE_2D) {
+            if (activeTextureUnitUnknown) {
+                tex2dEnableKnownMask = 0;
+            } else {
+                final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    final int bit = 1 << unit;
+                    tex2dEnabledMask |= bit;
+                    tex2dEnableKnownMask |= bit;
+                }
+            }
         }
         if (syncedTracker != null) {
             syncedTracker.onLegacyEnable(cap);
@@ -691,6 +761,8 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_BLEND_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             } else if (cap == GL11.GL_STENCIL_TEST) {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+            } else if (cap == GL11.GL_TEXTURE_2D) {
+                displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
                 return;
@@ -707,6 +779,17 @@ public final class RenderExecutionState {
         } else if (cap == GL11.GL_STENCIL_TEST) {
             stencilEnabled = false;
             stencilEnableUnknown = false;
+        } else if (cap == GL11.GL_TEXTURE_2D) {
+            if (activeTextureUnitUnknown) {
+                tex2dEnableKnownMask = 0;
+            } else {
+                final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    final int bit = 1 << unit;
+                    tex2dEnabledMask &= ~bit;
+                    tex2dEnableKnownMask |= bit;
+                }
+            }
         }
         if (syncedTracker != null) {
             syncedTracker.onLegacyDisable(cap);
@@ -721,6 +804,8 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_ALPHA_TEST, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             } else if (cap == GL11.GL_STENCIL_TEST) {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+            } else if (cap == GL11.GL_TEXTURE_2D) {
+                displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
                 return;
@@ -732,6 +817,15 @@ public final class RenderExecutionState {
             alphaTestEnableUnknown = true;
         } else if (cap == GL11.GL_STENCIL_TEST) {
             stencilEnableUnknown = true;
+        } else if (cap == GL11.GL_TEXTURE_2D) {
+            if (activeTextureUnitUnknown) {
+                tex2dEnableKnownMask = 0;
+            } else {
+                final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    tex2dEnableKnownMask &= ~(1 << unit);
+                }
+            }
         }
         if (syncedTracker != null) {
             syncedTracker.invalidateLegacyCapability(cap);
@@ -1072,6 +1166,8 @@ public final class RenderExecutionState {
         attribListBase[attribDepth] = displayLists.listBase();
         System.arraycopy(boundTex2d, 0, attribBoundTex2d[attribDepth], 0, MAX_TRACKED_TEX_UNITS);
         attribBoundTex2dKnownMask[attribDepth] = boundTex2dKnownMask;
+        attribTex2dEnabledMask[attribDepth] = tex2dEnabledMask;
+        attribTex2dEnableKnownMask[attribDepth] = tex2dEnableKnownMask;
         attribDepth++;
     }
 
@@ -1191,6 +1287,20 @@ public final class RenderExecutionState {
         if ((mask & GL11.GL_LIST_BIT) != 0) {
             displayLists.restoreListBase(attribListBase[idx]);
         }
+        if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT)) != 0) {
+            tex2dEnabledMask = attribTex2dEnabledMask[idx];
+            tex2dEnableKnownMask = attribTex2dEnableKnownMask[idx];
+            if (syncedTracker != null) {
+                for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+                    final int bit = 1 << unit;
+                    if ((tex2dEnableKnownMask & bit) != 0) {
+                        syncedTracker.onLegacyTexture2dEnabled(unit, (tex2dEnabledMask & bit) != 0);
+                    } else {
+                        syncedTracker.invalidateLegacyTexture2dEnable(unit);
+                    }
+                }
+            }
+        }
         if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
             texEnvDefault = attribTexEnvDefault[idx];
             activeTextureUnit = attribActiveTextureUnit[idx];
@@ -1232,6 +1342,7 @@ public final class RenderExecutionState {
         texEnvDefault = false;
         textureMatrixIdentity = false;
         boundTex2dKnownMask &= 1;
+        tex2dEnableKnownMask = 0;
         if (syncedTracker != null) {
             syncedTracker.invalidateLegacyUnknown();
         }
@@ -1277,6 +1388,8 @@ public final class RenderExecutionState {
         vao0ElementArrayBufferBinding = 0;
         Arrays.fill(boundTex2d, 0);
         boundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
+        tex2dEnabledMask = 0;
+        tex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
         knownTex2dIds.clear();
         knownNon2dTexIds.clear();
         attribDepth = 0;

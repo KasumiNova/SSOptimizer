@@ -1,5 +1,6 @@
 package github.kasuminova.ssoglib.init;
 
+import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
@@ -30,11 +31,16 @@ public final class GlibModInitializer implements SsoModInitializer {
         GlibRuntimeBridge.setFrameRangeScheduler(rangeScheduler);
         PolygonTriangulator triangulator = context.findService(PolygonTriangulator.class).orElse(null);
         GlibRuntimeBridge.setPolygonTriangulator(triangulator);
+        FlareDevice flareDevice = renderThreadEnabled
+                ? context.findService(FlareDevice.class).orElse(null)
+                : null;
+        GlibRuntimeBridge.setFlareDevice(flareDevice);
         LOGGER.info("[SSO-GraphicsLib] 已激活专项加速模块 v" + context.self().version()
                 + "（目标 shaderLib=" + graphicsLibVersion
                 + ", sso=" + context.ssoVersion()
                 + ", renderThread=" + renderThreadEnabled
                 + ", directExecutor=" + (executor != null)
+                + ", flareDevice=" + (flareDevice != null)
                 + ", rangeWorkers=" + GlibRuntimeBridge.frameRangeScheduler().workerCount()
                 + ", triangulator=" + (triangulator != null) + "）");
     }

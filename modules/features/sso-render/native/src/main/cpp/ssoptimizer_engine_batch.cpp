@@ -199,17 +199,10 @@ JNIEXPORT jlong JNICALL Java_github_kasuminova_ssoptimizer_common_render_engine_
                 | (static_cast<jlong>(indexWriteOffset) & 0xFFFFFFFFL);
     }
 
-    GLint prevArrayBuffer = 0;
-    GLint prevElementBuffer = 0;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevArrayBuffer);
-    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prevElementBuffer);
-
-    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT);
+    // 纹理启用态、混合状态、VAO 以及 VBO/EBO 绑定还原已由 Java 侧 GlStateTracker 统一管理，
+    // 原生层仅隔离客户端顶点数组开关与指针。
     glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
 
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
@@ -307,9 +300,6 @@ JNIEXPORT jlong JNICALL Java_github_kasuminova_ssoptimizer_common_render_engine_
     }
 
     glPopClientAttrib();
-    glPopAttrib();
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prevElementBuffer));
-    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevArrayBuffer));
 
     return (static_cast<jlong>(vertexOffset) << 32)
             | (static_cast<jlong>(indexOffset) & 0xFFFFFFFFL);

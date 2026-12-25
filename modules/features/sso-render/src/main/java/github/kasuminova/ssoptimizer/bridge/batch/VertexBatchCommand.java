@@ -61,6 +61,7 @@ public final class VertexBatchCommand implements MergedBatchCommand {
                     VERTEX_ARRAYS.finishReplay();
                     VERTEX_ARRAYS.executeGl();
                 }
+                BridgeSupport.flareDevice().stateTracker().ensureLegacy();
                 replay(ImmediateVertexSink.INSTANCE);
                 if (runTail) {
                     VERTEX_ARRAYS.onExternalStateChange();

@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
+import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
@@ -18,6 +19,7 @@ import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
@@ -135,6 +137,9 @@ public final class SharedBootstrap {
         ServiceRegistry.register(FrameCaptureHook.class, DebugFrameCapture::onDisplayUpdate);
         RenderThreadExecutorImpl.registerPendingUpgradePredicate(TextureResidency::isTexturePendingUpgrade);
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
+        if (RenderThreadMode.isEnabled()) {
+            ServiceRegistry.register(FlareDevice.class, BridgeSupport.flareDevice());
+        }
         ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
             @Override
             public int workerCount() {

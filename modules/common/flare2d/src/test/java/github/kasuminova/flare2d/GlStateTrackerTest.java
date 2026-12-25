@@ -378,4 +378,133 @@ final class GlStateTrackerTest {
         assertEquals(0, backend.currentVao);
         assertEquals(0, backend.currentArrayBuffer);
     }
+
+    @Test
+    void tracksPerUnitTexture2dEnableAndFixedPipelineModernScopeWithoutRedundantCalls() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        // 兼容域初始状态：TEXTURE0 已开启 TEXTURE_2D、绑纹理 100，BLEND 已开启为 ADDITIVE，VAO 0，VBO 0，EBO 0。
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE0);
+        tracker.onLegacyEnable(GL11.GL_TEXTURE_2D);
+        backend.tex2dEnabled[0] = true;
+        tracker.onLegacyBindTexture2d(100);
+        backend.boundTex2d[0] = 100;
+        tracker.onLegacyEnable(GL11.GL_BLEND);
+        backend.blendEnabled = true;
+        tracker.onLegacyBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        backend.blendSrcRgb = GL11.GL_SRC_ALPHA;
+        backend.blendDstRgb = GL11.GL_ONE;
+        backend.blendSrcAlpha = GL11.GL_SRC_ALPHA;
+        backend.blendDstAlpha = GL11.GL_ONE;
+        backend.clearCallLog();
+
+        // 热路径：目标状态与兼容域完全一致时，不应发出任何多余 GL 调用。
+        tracker.setModernVao(0);
+        tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
+        tracker.setModernTexture2dEnabled(0, true);
+        tracker.setModernBlend(BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE));
+        assertTrue(backend.calls.isEmpty());
+        assertFalse(tracker.hasDirtyModernState());
+
+        // 若原生侧最后绑定的纹理与兼容域一致，且标脏后更新为同值，则 ensureLegacy 只还原缓冲不重绑纹理。
+        tracker.invalidateModernTexture2d(0);
+        tracker.invalidateModernVao0Buffers();
+        tracker.onModernTexture2dBound(0, 100);
+        tracker.ensureLegacy();
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("bindTexture2d:")));
+        assertTrue(backend.calls.contains("bindBuffer:" + GL15.GL_ARRAY_BUFFER + ":0"));
+        assertTrue(backend.calls.contains("bindBuffer:" + GL15.GL_ELEMENT_ARRAY_BUFFER + ":0"));
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("useProgram:")));
+
+        // 切至非默认兼容基线：非 0 VAO、非 0 VBO/EBO、活跃单元 TEXTURE2、TEXTURE0 关闭 TEXTURE_2D、自定义混合方程。
+        tracker.onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 33);
+        backend.currentArrayBuffer = 33;
+        tracker.onLegacyBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 44);
+        backend.currentVao0ElementArrayBuffer = 44;
+        tracker.onLegacyBindVao(7);
+        backend.currentVao = 7;
+        tracker.onLegacyDisable(GL11.GL_TEXTURE_2D);
+        backend.tex2dEnabled[0] = false;
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE2);
+        backend.currentActiveTextureUnit = GL13.GL_TEXTURE2;
+        tracker.onLegacyEnable(GL11.GL_TEXTURE_2D);
+        backend.tex2dEnabled[2] = true;
+        tracker.onLegacyDisable(GL11.GL_BLEND);
+        backend.blendEnabled = false;
+        tracker.onLegacyBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        backend.blendSrcRgb = GL11.GL_SRC_ALPHA;
+        backend.blendDstRgb = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        backend.blendSrcAlpha = GL11.GL_SRC_ALPHA;
+        backend.blendDstAlpha = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        tracker.onLegacyBlendEquation(GL14.GL_FUNC_SUBTRACT);
+        backend.blendEqRgb = GL14.GL_FUNC_SUBTRACT;
+        backend.blendEqAlpha = GL14.GL_FUNC_SUBTRACT;
+        backend.clearCallLog();
+
+        tracker.setModernVao(0);
+        tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
+        tracker.setModernTexture2dEnabled(0, true);
+        tracker.setModernBlend(BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE));
+        tracker.invalidateModernTexture2d(0);
+        tracker.invalidateModernVao0Buffers();
+        backend.boundTex2d[0] = 250;
+        backend.currentArrayBuffer = 900;
+        backend.currentVao0ElementArrayBuffer = 901;
+
+        assertTrue(backend.tex2dEnabled[0]);
+        assertTrue(backend.tex2dEnabled[2]);
+        assertTrue(backend.blendEnabled);
+        assertEquals(GL11.GL_SRC_ALPHA, backend.blendSrcRgb);
+        assertEquals(GL11.GL_ONE, backend.blendDstRgb);
+        assertEquals(GL14.GL_FUNC_SUBTRACT, backend.blendEqRgb);
+        assertEquals(0, backend.currentVao);
+
+        backend.clearCallLog();
+        tracker.ensureLegacy();
+        assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
+        assertFalse(tracker.hasDirtyModernState());
+        assertFalse(backend.tex2dEnabled[0]);
+        assertTrue(backend.tex2dEnabled[2]);
+        assertEquals(100, backend.boundTex2d[0]);
+        assertEquals(GL13.GL_TEXTURE2, backend.currentActiveTextureUnit);
+        assertEquals(44, backend.currentVao0ElementArrayBuffer);
+        assertEquals(7, backend.currentVao);
+        assertEquals(33, backend.currentArrayBuffer);
+        assertFalse(backend.blendEnabled);
+        assertEquals(GL11.GL_SRC_ALPHA, backend.blendSrcRgb);
+        assertEquals(GL11.GL_ONE_MINUS_SRC_ALPHA, backend.blendDstRgb);
+        assertEquals(GL14.GL_FUNC_SUBTRACT, backend.blendEqRgb);
+
+        // 未知态与单单元失效验证。
+        tracker.invalidateLegacyTexture2dEnable(0);
+        assertFalse(tracker.isLegacyTexture2dEnableKnown(0));
+        assertTrue(tracker.isLegacyTexture2dEnableKnown(2));
+        tracker.onLegacyTexture2dEnabled(0, true);
+        assertTrue(tracker.isLegacyTexture2dEnableKnown(0));
+        assertTrue(tracker.isLegacyTexture2dEnabled(0));
+        tracker.invalidateLegacyActiveTextureUnit();
+        tracker.onLegacyBindTexture2d(555);
+        assertFalse(tracker.isLegacyTexture2dKnown(0));
+        assertTrue(tracker.isLegacyTexture2dEnableKnown(0));
+        assertTrue(tracker.isLegacyTexture2dEnableKnown(2));
+
+        tracker.onLegacyEnable(GL11.GL_TEXTURE_2D);
+        assertFalse(tracker.isLegacyTexture2dEnableKnown(0));
+        assertFalse(tracker.isLegacyTexture2dEnableKnown(2));
+        tracker.onContextRecreated();
+        assertTrue(tracker.isLegacyTexture2dEnableKnown(0));
+        assertFalse(tracker.isLegacyTexture2dEnabled(0));
+
+        // StencilMode.ENABLED 在现代域开启模板测试并在切回兼容域时精确还原。
+        tracker.onLegacyDisable(GL11.GL_STENCIL_TEST);
+        tracker.enterModern(10, 2, BlendMode.DISABLED, StencilMode.ENABLED, AlphaTestMode.INHERIT, null, 0);
+        assertTrue(backend.stencilEnabled);
+        tracker.enterModern(10, 2, BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.INHERIT, null, 0);
+        assertFalse(backend.stencilEnabled);
+        tracker.enterModern(10, 2, BlendMode.DISABLED, StencilMode.ENABLED, AlphaTestMode.INHERIT, null, 0);
+        assertTrue(backend.stencilEnabled);
+        tracker.ensureLegacy();
+        assertFalse(backend.stencilEnabled);
+    }
 }

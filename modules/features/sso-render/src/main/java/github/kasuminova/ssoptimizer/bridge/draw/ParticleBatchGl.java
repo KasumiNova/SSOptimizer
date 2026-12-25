@@ -9,10 +9,7 @@ import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.V
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.lwjgl.opengl.ContextCapabilities;
-import org.lwjgl.opengl.EXTDirectStateAccess;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GLContext;
 
@@ -37,6 +34,7 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
     @Override
     public void execute() {
         try {
+            ClientArrayScratch.ensureLegacyDomain();
             Vertices vertices = params.expand();
             boolean smooth = params.smooth();
             boolean compiling = BridgeSupport.isCompilingDisplayList();
@@ -78,24 +76,16 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
     private void drawArrays(Vertices vertices, boolean smooth, boolean compiling) {
         ByteBuffer colors = vertices.colors();
         int count = vertices.positions().remaining() / 2;
-        int initialBinding = BridgeSupport.executedArrayBufferBinding();
-        int binding = initialBinding;
+        int restoreBinding = -1;
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            if (smooth) {
-                EXTDirectStateAccess.glClientAttribDefaultEXT(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-                GL13.glClientActiveTexture(GL13.GL_TEXTURE0);
-                binding = 0;
-            }
-            binding = ClientArrayScratch.prepareArrayBufferForClientPointers(binding, normal);
+            restoreBinding = ClientArrayScratch.prepareClientArrayBuffer(true, smooth, normal);
             ClientArrayScratch.enableColorVertexTexCoordArrays();
             ClientArrayScratch.bindSeparatePointers(colors, vertices.positions(), vertices.texCoords());
             ClientArrayScratch.drawArrays(GL11.GL_QUADS, count, compiling);
         } finally {
             try {
-                if (binding != initialBinding) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
-                }
+                ClientArrayScratch.restoreClientArrayBuffer(restoreBinding);
             } finally {
                 GL11.glPopClientAttrib();
             }

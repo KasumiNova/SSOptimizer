@@ -1,5 +1,9 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
+
 import java.nio.ByteBuffer;
 import java.util.List;
 
@@ -45,6 +49,9 @@ public final class FontAtlasGl {
     }
 
     public static int createAlphaTexture(final int size, final boolean nearest) {
+        if (GlDispatch.isRenderThread()) {
+            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        }
         final int previousBinding = org.lwjgl.opengl.GL11.glGetInteger(
                 org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
         final int unpackBuffer = unbindUnpackBuffer();
@@ -64,6 +71,7 @@ public final class FontAtlasGl {
                     org.lwjgl.opengl.GL11.GL_ALPHA8, size, size, 0,
                     org.lwjgl.opengl.GL11.GL_ALPHA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE,
                     (ByteBuffer) null);
+            BridgeSupport.onExecutedCreateTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, id);
             return id;
         } finally {
             if (unpackBuffer != 0) bindUnpackBuffer(unpackBuffer);
@@ -107,6 +115,9 @@ public final class FontAtlasGl {
     }
 
     private static void withUnpackState(final int textureId, final int rowLength, final Runnable upload) {
+        if (GlDispatch.isRenderThread()) {
+            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        }
         final int previousBinding = org.lwjgl.opengl.GL11.glGetInteger(
                 org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
         final int previousAlignment = org.lwjgl.opengl.GL11.glGetInteger(
@@ -135,7 +146,9 @@ public final class FontAtlasGl {
 
     public static void deleteTexture(final int textureId) {
         if (textureId != 0) {
+            TextureDeleteNotifier.notifyBeforeDelete(textureId);
             org.lwjgl.opengl.GL11.glDeleteTextures(textureId);
+            BridgeSupport.onExecutedDeleteTexture(textureId);
         }
     }
 }

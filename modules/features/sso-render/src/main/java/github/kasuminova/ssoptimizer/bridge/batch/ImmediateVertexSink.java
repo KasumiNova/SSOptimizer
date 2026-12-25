@@ -219,6 +219,7 @@ public enum ImmediateVertexSink implements VertexSink {
             org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
             BridgeSupport.onExecutedEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
             org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+            BridgeSupport.onExecutedEnable(org.lwjgl.opengl.GL11.GL_BLEND);
             org.lwjgl.opengl.GL11.glBlendFunc(blendSrc, blendDest);
             BridgeSupport.onExecutedBlendFunc(blendSrc, blendDest);
             emitImmediateQuad(x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);

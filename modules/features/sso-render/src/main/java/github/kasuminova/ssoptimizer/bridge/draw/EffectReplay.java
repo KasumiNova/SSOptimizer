@@ -9,7 +9,8 @@ public final class EffectReplay {
     private EffectReplay() {}
 
     public static void submit(EffectVertices.Mesh mesh) {
-        GlDispatch.submit(VertexBatchCommand.owned(sink -> mesh.emit(new Output(sink))));
+        GlDispatch.submit(VertexBatchCommand.owned(sink -> mesh.emit(new Output(sink))),
+                GlDispatch.STATE_IMPACT_NONE);
     }
 
     private record Output(VertexSink sink) implements EffectVertices {

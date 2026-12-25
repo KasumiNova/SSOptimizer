@@ -41,6 +41,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean legacyActiveTextureUnitUnknown;
     private final int[] legacyBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private int legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
+    private int legacyTex2dEnabledMask;
+    private int legacyTex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
 
     private boolean legacyBlendEnabled;
     private boolean legacyBlendEnableUnknown;
@@ -84,6 +86,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean modernActiveTextureUnitKnown;
     private final int[] modernBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private int modernBoundTex2dKnownMask;
+    private int modernTex2dEnabledMask;
+    private int modernTex2dEnableKnownMask;
 
     private boolean modernBlendEnabled;
     private boolean modernBlendEnableKnown;
@@ -113,6 +117,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     private int dirtyMask;
     private int dirtyTexUnitMask;
+    private int dirtyTex2dEnableMask;
 
     GlStateTrackerImpl(final GlBackend backend) {
         this.backend = Objects.requireNonNull(backend, "backend");
@@ -245,6 +250,15 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
             return;
         }
+        if (stencil == StencilMode.ENABLED) {
+            if (!modernStencilEnableKnown || !modernStencilEnabled) {
+                backend.enable(GL11.GL_STENCIL_TEST);
+                modernStencilEnabled = true;
+                modernStencilEnableKnown = true;
+                dirtyMask |= DIRTY_STENCIL_ENABLE;
+            }
+            return;
+        }
         if ((dirtyMask & DIRTY_STENCIL_ENABLE) != 0) {
             final boolean targetStencil = !legacyStencilEnableUnknown && legacyStencilEnabled;
             if (!modernStencilEnableKnown || modernStencilEnabled != targetStencil) {
@@ -333,7 +347,43 @@ final class GlStateTrackerImpl implements GlStateTracker {
             return;
         }
 
-        // 先还原受影响的纹理单元与活跃纹理单元，再还原 VAO、缓冲、着色器与管线状态。
+        // 先还原受影响的纹理单元启用态、纹理绑定与活跃纹理单元，再还原 VAO、缓冲、着色器与管线状态。
+        int remainingTex2dEnableUnits = dirtyTex2dEnableMask;
+        while (remainingTex2dEnableUnits != 0) {
+            final int unit = Integer.numberOfTrailingZeros(remainingTex2dEnableUnits);
+            remainingTex2dEnableUnits &= (remainingTex2dEnableUnits - 1);
+            final int bit = 1 << unit;
+            final boolean legacyKnown = (legacyTex2dEnableKnownMask & bit) != 0;
+            final boolean restoreEnabled = legacyKnown && (legacyTex2dEnabledMask & bit) != 0;
+            final boolean modernKnown = (modernTex2dEnableKnownMask & bit) != 0;
+            final boolean modernEnabled = (modernTex2dEnabledMask & bit) != 0;
+            if (!modernKnown || modernEnabled != restoreEnabled) {
+                final int glUnit = GL13.GL_TEXTURE0 + unit;
+                if (!modernActiveTextureUnitKnown || modernActiveTextureUnit != glUnit) {
+                    backend.activeTexture(glUnit);
+                    modernActiveTextureUnit = glUnit;
+                    modernActiveTextureUnitKnown = true;
+                    dirtyMask |= DIRTY_ACTIVE_TEX_UNIT;
+                }
+                if (restoreEnabled) {
+                    backend.enable(GL11.GL_TEXTURE_2D);
+                    modernTex2dEnabledMask |= bit;
+                } else {
+                    backend.disable(GL11.GL_TEXTURE_2D);
+                    modernTex2dEnabledMask &= ~bit;
+                }
+                modernTex2dEnableKnownMask |= bit;
+            }
+            if (!legacyKnown) {
+                if (restoreEnabled) {
+                    legacyTex2dEnabledMask |= bit;
+                } else {
+                    legacyTex2dEnabledMask &= ~bit;
+                }
+                legacyTex2dEnableKnownMask |= bit;
+            }
+        }
+
         int remainingTexUnits = dirtyTexUnitMask;
         while (remainingTexUnits != 0) {
             final int unit = Integer.numberOfTrailingZeros(remainingTexUnits);
@@ -569,6 +619,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
         dirtyMask = 0;
         dirtyTexUnitMask = 0;
+        dirtyTex2dEnableMask = 0;
         domain = GlExecutionDomain.LEGACY;
     }
 
@@ -588,6 +639,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernActiveTextureUnitKnown = !legacyActiveTextureUnitUnknown;
         System.arraycopy(legacyBoundTex2d, 0, modernBoundTex2d, 0, MAX_TRACKED_TEX_UNITS);
         modernBoundTex2dKnownMask = legacyBoundTex2dKnownMask;
+        modernTex2dEnabledMask = legacyTex2dEnabledMask;
+        modernTex2dEnableKnownMask = legacyTex2dEnableKnownMask;
 
         modernBlendEnabled = legacyBlendEnabled;
         modernBlendEnableKnown = !legacyBlendEnableUnknown;
@@ -617,6 +670,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
         dirtyMask = 0;
         dirtyTexUnitMask = 0;
+        dirtyTex2dEnableMask = 0;
         domain = GlExecutionDomain.MODERN;
     }
 
@@ -653,6 +707,95 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void setModernVao(final int vao) {
+        transitionToModernIfNeeded();
+        if (!modernVaoKnown || modernVao != vao) {
+            backend.bindVertexArray(vao);
+            modernVao = vao;
+            modernVaoKnown = true;
+            dirtyMask |= DIRTY_VAO;
+        }
+    }
+
+    @Override
+    public void setModernActiveTextureUnit(final int textureUnit) {
+        transitionToModernIfNeeded();
+        if (!modernActiveTextureUnitKnown || modernActiveTextureUnit != textureUnit) {
+            backend.activeTexture(textureUnit);
+            modernActiveTextureUnit = textureUnit;
+            modernActiveTextureUnitKnown = true;
+            dirtyMask |= DIRTY_ACTIVE_TEX_UNIT;
+        }
+    }
+
+    @Override
+    public void setModernTexture2dEnabled(final int unit, final boolean enabled) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            throw new IndexOutOfBoundsException("纹理单元越界: " + unit);
+        }
+        transitionToModernIfNeeded();
+        final int bit = 1 << unit;
+        final boolean known = (modernTex2dEnableKnownMask & bit) != 0;
+        final boolean current = (modernTex2dEnabledMask & bit) != 0;
+        if (!known || current != enabled) {
+            final int glUnit = GL13.GL_TEXTURE0 + unit;
+            if (!modernActiveTextureUnitKnown || modernActiveTextureUnit != glUnit) {
+                backend.activeTexture(glUnit);
+                modernActiveTextureUnit = glUnit;
+                modernActiveTextureUnitKnown = true;
+                dirtyMask |= DIRTY_ACTIVE_TEX_UNIT;
+            }
+            if (enabled) {
+                backend.enable(GL11.GL_TEXTURE_2D);
+                modernTex2dEnabledMask |= bit;
+            } else {
+                backend.disable(GL11.GL_TEXTURE_2D);
+                modernTex2dEnabledMask &= ~bit;
+            }
+            modernTex2dEnableKnownMask |= bit;
+            dirtyTex2dEnableMask |= bit;
+        }
+    }
+
+    @Override
+    public void setModernBlend(final BlendMode blend) {
+        Objects.requireNonNull(blend, "blend");
+        transitionToModernIfNeeded();
+        applyModernBlend(blend);
+    }
+
+    @Override
+    public void onModernTexture2dBound(final int unit, final int textureId) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            throw new IndexOutOfBoundsException("纹理单元越界: " + unit);
+        }
+        transitionToModernIfNeeded();
+        final int bit = 1 << unit;
+        modernBoundTex2d[unit] = textureId;
+        modernBoundTex2dKnownMask |= bit;
+        dirtyTexUnitMask |= bit;
+    }
+
+    @Override
+    public void invalidateModernTexture2d(final int unit) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            throw new IndexOutOfBoundsException("纹理单元越界: " + unit);
+        }
+        transitionToModernIfNeeded();
+        final int bit = 1 << unit;
+        modernBoundTex2dKnownMask &= ~bit;
+        dirtyTexUnitMask |= bit;
+    }
+
+    @Override
+    public void invalidateModernVao0Buffers() {
+        transitionToModernIfNeeded();
+        modernArrayBufferKnown = false;
+        modernVao0ElementArrayBufferKnown = false;
+        dirtyMask |= DIRTY_ARRAY_BUFFER | DIRTY_VAO0_ELEMENT_ARRAY_BUFFER;
+    }
+
+    @Override
     public void invalidateModernBindings() {
         transitionToModernIfNeeded();
         modernProgramKnown = false;
@@ -674,7 +817,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     @Override
     public boolean hasDirtyModernState() {
-        return dirtyMask != 0 || dirtyTexUnitMask != 0;
+        return dirtyMask != 0 || dirtyTexUnitMask != 0 || dirtyTex2dEnableMask != 0;
     }
 
     @Override
@@ -831,6 +974,15 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
         } else if (capability == GL11.GL_FOG) {
             legacyFogEnabled = true;
+        } else if (capability == GL11.GL_TEXTURE_2D) {
+            if (legacyActiveTextureUnitUnknown) {
+                legacyTex2dEnableKnownMask = 0;
+                return;
+            }
+            final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
+            if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                onLegacyTexture2dEnabled(unit, true);
+            }
         }
     }
 
@@ -856,6 +1008,41 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
         } else if (capability == GL11.GL_FOG) {
             legacyFogEnabled = false;
+        } else if (capability == GL11.GL_TEXTURE_2D) {
+            if (legacyActiveTextureUnitUnknown) {
+                legacyTex2dEnableKnownMask = 0;
+                return;
+            }
+            final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
+            if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                onLegacyTexture2dEnabled(unit, false);
+            }
+        }
+    }
+
+    @Override
+    public void onLegacyTexture2dEnabled(final int unit, final boolean enabled) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            return;
+        }
+        final int bit = 1 << unit;
+        if (enabled) {
+            legacyTex2dEnabledMask |= bit;
+        } else {
+            legacyTex2dEnabledMask &= ~bit;
+        }
+        legacyTex2dEnableKnownMask |= bit;
+        if (domain == GlExecutionDomain.MODERN
+                && ((modernTex2dEnableKnownMask & bit) == 0
+                || ((modernTex2dEnabledMask & bit) != 0) != enabled)) {
+            dirtyTex2dEnableMask |= bit;
+        }
+    }
+
+    @Override
+    public void invalidateLegacyTexture2dEnable(final int unit) {
+        if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+            legacyTex2dEnableKnownMask &= ~(1 << unit);
         }
     }
 
@@ -933,6 +1120,15 @@ final class GlStateTrackerImpl implements GlStateTracker {
             legacyAlphaTestEnableUnknown = true;
         } else if (capability == GL11.GL_STENCIL_TEST) {
             legacyStencilEnableUnknown = true;
+        } else if (capability == GL11.GL_TEXTURE_2D) {
+            if (legacyActiveTextureUnitUnknown) {
+                legacyTex2dEnableKnownMask = 0;
+            } else {
+                final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    legacyTex2dEnableKnownMask &= ~(1 << unit);
+                }
+            }
         }
     }
 
@@ -949,6 +1145,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyVao0ElementArrayBufferUnknown = true;
         legacyActiveTextureUnitUnknown = true;
         legacyBoundTex2dKnownMask = 0;
+        legacyTex2dEnableKnownMask = 0;
         legacyBlendEnableUnknown = true;
         legacyBlendFuncUnknown = true;
         legacyBlendEquationUnknown = true;
@@ -966,6 +1163,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             modernVao0ElementArrayBufferKnown = false;
             modernActiveTextureUnitKnown = false;
             modernBoundTex2dKnownMask = 0;
+            modernTex2dEnableKnownMask = 0;
             modernBlendEnableKnown = false;
             modernBlendFuncKnown = false;
             modernBlendEquationKnown = false;
@@ -991,6 +1189,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyActiveTextureUnitUnknown = false;
         Arrays.fill(legacyBoundTex2d, 0);
         legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
+        legacyTex2dEnabledMask = 0;
+        legacyTex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
 
         legacyBlendEnabled = false;
         legacyBlendEnableUnknown = false;
@@ -1034,6 +1234,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernActiveTextureUnitKnown = false;
         Arrays.fill(modernBoundTex2d, 0);
         modernBoundTex2dKnownMask = 0;
+        modernTex2dEnabledMask = 0;
+        modernTex2dEnableKnownMask = 0;
         modernBlendEnabled = false;
         modernBlendEnableKnown = false;
         modernBlendSrcRgb = GL11.GL_ONE;
@@ -1058,6 +1260,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernColorMaskKnown = false;
         dirtyMask = 0;
         dirtyTexUnitMask = 0;
+        dirtyTex2dEnableMask = 0;
     }
 
     @Override
@@ -1096,6 +1299,19 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public boolean isLegacyTexture2dKnown(final int unit) {
         return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (legacyBoundTex2dKnownMask & (1 << unit)) != 0;
+    }
+
+    @Override
+    public boolean isLegacyTexture2dEnabled(final int unit) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            throw new IndexOutOfBoundsException("纹理单元越界: " + unit);
+        }
+        return (legacyTex2dEnabledMask & (1 << unit)) != 0;
+    }
+
+    @Override
+    public boolean isLegacyTexture2dEnableKnown(final int unit) {
+        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (legacyTex2dEnableKnownMask & (1 << unit)) != 0;
     }
 
     @Override

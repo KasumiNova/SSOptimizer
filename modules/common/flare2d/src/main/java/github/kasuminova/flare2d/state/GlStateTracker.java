@@ -65,6 +65,47 @@ public interface GlStateTracker {
     void onModernVao0ElementArrayBufferBound(int buffer);
 
     /**
+     * 进入或保持在现代域，按最小差异绑定目标 VAO 并标记脏位，不修改着色器程序。
+     */
+    void setModernVao(int vao);
+
+    /**
+     * 进入或保持在现代域，按最小差异切换当前活跃纹理单元并标记脏位。
+     */
+    void setModernActiveTextureUnit(int textureUnit);
+
+    /**
+     * 进入或保持在现代域，按最小差异设置指定纹理单元的 {@code GL_TEXTURE_2D} 启用态并标记脏位。
+     *
+     * @param unit    纹理单元下标，范围 {@code [0, MAX_TRACKED_TEX_UNITS)}
+     * @param enabled 目标启用态
+     */
+    void setModernTexture2dEnabled(int unit, boolean enabled);
+
+    /**
+     * 进入或保持在现代域，按最小差异应用混合模式并标记脏位，不修改着色器程序与 VAO。
+     */
+    void setModernBlend(BlendMode blend);
+
+    /**
+     * 记录现代域外部代码（例如原生绘制函数）已在指定纹理单元上绑定 {@code GL_TEXTURE_2D} 纹理，
+     * 并在返回兼容域时自动还原该单元的兼容域绑定。
+     */
+    void onModernTexture2dBound(int unit, int textureId);
+
+    /**
+     * 将现代域中指定纹理单元的 2D 纹理绑定缓存标记为未知并置脏位，
+     * 强制后续 {@link #ensureLegacy()} 无条件还原该纹理单元。
+     */
+    void invalidateModernTexture2d(int unit);
+
+    /**
+     * 将现代域的 {@code GL_ARRAY_BUFFER} 与默认 VAO 0 上的 {@code GL_ELEMENT_ARRAY_BUFFER}
+     * 绑定缓存标记为未知并置脏位，强制后续 {@link #ensureLegacy()} 无条件还原两者，不触发着色器切换。
+     */
+    void invalidateModernVao0Buffers();
+
+    /**
      * 将现代域的着色器程序、VAO 与 {@code GL_ARRAY_BUFFER} 绑定缓存全部标记为未知并置脏位，
      * 强制后续 {@link #ensureLegacy()} 无条件向后端下发还原调用。
      * 用于着色器编译或 VAO 初始化中途抛异常时避免误判当前绑定状态。
@@ -106,6 +147,12 @@ public interface GlStateTracker {
     void onLegacyEnable(int capability);
 
     void onLegacyDisable(int capability);
+
+    /** 显式同步指定纹理单元在兼容域中的 {@code GL_TEXTURE_2D} 启用态。 */
+    void onLegacyTexture2dEnabled(int unit, boolean enabled);
+
+    /** 仅将指定纹理单元的兼容域 {@code GL_TEXTURE_2D} 启用态标记为未知。 */
+    void invalidateLegacyTexture2dEnable(int unit);
 
     void onLegacyAlphaFunc(int func, float ref);
 
@@ -161,6 +208,10 @@ public interface GlStateTracker {
     int legacyBoundTexture2d(int unit);
 
     boolean isLegacyTexture2dKnown(int unit);
+
+    boolean isLegacyTexture2dEnabled(int unit);
+
+    boolean isLegacyTexture2dEnableKnown(int unit);
 
     BlendMode legacyBlendMode();
 

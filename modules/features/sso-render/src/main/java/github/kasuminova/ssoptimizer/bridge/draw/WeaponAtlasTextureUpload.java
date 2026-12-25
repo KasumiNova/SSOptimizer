@@ -171,6 +171,7 @@ public final class WeaponAtlasTextureUpload {
                     ShipWeaponAtlas.clearPendingUpgrade(texture);
                     TextureDeleteNotifier.notifyBeforeDelete(texture);
                     GL11.glDeleteTextures(texture);
+                    BridgeSupport.onExecutedDeleteTexture(texture);
                 }
             }
             return null;
@@ -224,6 +225,9 @@ public final class WeaponAtlasTextureUpload {
     }
 
     private static int uploadPage(int size, ByteBuffer pixels) {
+        if (GlDispatch.isRenderThread()) {
+            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        }
         int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
         int previousRowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
@@ -267,9 +271,11 @@ public final class WeaponAtlasTextureUpload {
                     throw new WeaponAtlasUploadException("glGenerateMipmap", size, mipmapError);
                 }
             }
+            BridgeSupport.onExecutedCreateTexture(GL11.GL_TEXTURE_2D, texture);
             return texture;
         } catch (RuntimeException | Error failure) {
             GL11.glDeleteTextures(texture);
+            BridgeSupport.onExecutedDeleteTexture(texture);
             throw failure;
         } finally {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
@@ -284,6 +290,9 @@ public final class WeaponAtlasTextureUpload {
     }
 
     private static int uploadCompressedPage(int size, CompressedPageData compressed) {
+        if (GlDispatch.isRenderThread()) {
+            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        }
         int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         ContextCapabilities caps = GLContext.getCapabilities();
         int unpackBuffer = caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object || caps.GL_EXT_pixel_buffer_object
@@ -298,9 +307,11 @@ public final class WeaponAtlasTextureUpload {
                 bindUnpackBuffer(caps, 0);
             }
             uploadCompressedLevelsToBound(texture, size, compressed, caps);
+            BridgeSupport.onExecutedCreateTexture(GL11.GL_TEXTURE_2D, texture);
             return texture;
         } catch (RuntimeException | Error failure) {
             GL11.glDeleteTextures(texture);
+            BridgeSupport.onExecutedDeleteTexture(texture);
             throw failure;
         } finally {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
@@ -314,6 +325,9 @@ public final class WeaponAtlasTextureUpload {
                                                      int size,
                                                      String pageLabel,
                                                      CompressedPageData compressed) {
+        if (GlDispatch.isRenderThread()) {
+            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        }
         if (!GL11.glIsTexture(textureId)) {
             LOGGER.debug("[SSOptimizer] 图集页纹理已失效，跳过原地 BC 升级: textureId=" + textureId);
             return;

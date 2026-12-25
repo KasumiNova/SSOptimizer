@@ -6,7 +6,6 @@ import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
 
@@ -77,14 +76,13 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
     }
 
     private void drawArrays(ByteBuffer vertices, boolean queued) {
-        int initialBinding = queued ? BridgeSupport.executedArrayBufferBinding() : 0;
-        int binding = initialBinding;
+        if (queued) {
+            ClientArrayScratch.ensureLegacyDomain();
+        }
+        int restoreBinding = -1;
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            if (!queued) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            }
-            binding = ClientArrayScratch.prepareArrayBufferForClientPointers(binding, normal);
+            restoreBinding = ClientArrayScratch.prepareClientArrayBuffer(queued, false, normal);
             ClientArrayScratch.enableColorVertexTexCoordArrays();
             ClientArrayScratch.bindInterleavedPointers(vertices, VERTEX_BYTES);
             int count = vertices.limit() / VERTEX_BYTES;
@@ -96,9 +94,7 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
             currentColor.a = vertices.get(color + 3);
         } finally {
             try {
-                if (queued && binding != initialBinding) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
-                }
+                ClientArrayScratch.restoreClientArrayBuffer(restoreBinding);
             } finally {
                 GL11.glPopClientAttrib();
             }

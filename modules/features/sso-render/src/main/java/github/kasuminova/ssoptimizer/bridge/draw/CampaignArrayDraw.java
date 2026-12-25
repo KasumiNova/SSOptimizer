@@ -6,7 +6,6 @@ import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.campaign.CampaignArrayMesh;
 import github.kasuminova.ssoptimizer.common.render.campaign.CampaignMeshBuffers;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
-import org.lwjgl.opengl.GL15;
 
 /** 渲染线程独占展开缓冲。调用点已按原顺序设置客户端数组开关与混合状态。 */
 public final class CampaignArrayDraw {
@@ -44,16 +43,13 @@ public final class CampaignArrayDraw {
     }
 
     private static void draw(int mode, int count, PointerSnapshot normal) {
-        int previous = BridgeSupport.executedArrayBufferBinding();
-        int binding = previous;
+        int restoreBinding = -1;
         try {
-            binding = ClientArrayScratch.prepareArrayBufferForClientPointers(previous, normal);
+            restoreBinding = ClientArrayScratch.prepareClientArrayBuffer(normal);
             ClientArrayScratch.bindSeparatePointers(SCRATCH.colors(), SCRATCH.xy(), SCRATCH.uv());
             ClientArrayScratch.drawArrays(mode, count, BridgeSupport.isCompilingDisplayList());
         } finally {
-            if (binding != previous) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, previous);
-            }
+            ClientArrayScratch.restoreClientArrayBuffer(restoreBinding);
         }
     }
 }

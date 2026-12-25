@@ -54,6 +54,7 @@ final class FakeGlBackend implements GlBackend {
     int currentVao0ElementArrayBuffer;
     int currentActiveTextureUnit = GL13.GL_TEXTURE0;
     final int[] boundTex2d = new int[16];
+    final boolean[] tex2dEnabled = new boolean[16];
     boolean blendEnabled;
     int blendSrcRgb = GL11.GL_ONE;
     int blendDstRgb = GL11.GL_ZERO;
@@ -310,6 +311,11 @@ final class FakeGlBackend implements GlBackend {
             alphaTestEnabled = true;
         } else if (capability == GL11.GL_STENCIL_TEST) {
             stencilEnabled = true;
+        } else if (capability == GL11.GL_TEXTURE_2D) {
+            final int unit = currentActiveTextureUnit - GL13.GL_TEXTURE0;
+            if (unit >= 0 && unit < tex2dEnabled.length) {
+                tex2dEnabled[unit] = true;
+            }
         }
         calls.add("enable:" + capability);
     }
@@ -322,6 +328,11 @@ final class FakeGlBackend implements GlBackend {
             alphaTestEnabled = false;
         } else if (capability == GL11.GL_STENCIL_TEST) {
             stencilEnabled = false;
+        } else if (capability == GL11.GL_TEXTURE_2D) {
+            final int unit = currentActiveTextureUnit - GL13.GL_TEXTURE0;
+            if (unit >= 0 && unit < tex2dEnabled.length) {
+                tex2dEnabled[unit] = false;
+            }
         }
         calls.add("disable:" + capability);
     }
