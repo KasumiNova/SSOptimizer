@@ -365,8 +365,8 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             try {
                 rangeTask.accept(start, end);
             } catch (final Throwable t) {
-                failureObserver.onTaskFailure(name, onWorker, start, t);
                 slot.recordFailure(start, end, t);
+                notifyTaskFailureSafely(onWorker, start, t);
             }
             return;
         }
@@ -375,8 +375,8 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 try {
                     indexedTask.accept(idx);
                 } catch (final Throwable t) {
-                    failureObserver.onTaskFailure(name, onWorker, idx, t);
                     slot.recordFailure(idx, idx + 1, t);
+                    notifyTaskFailureSafely(onWorker, idx, t);
                 }
             }
             return;
@@ -391,17 +391,35 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 runnable.run();
                 success = true;
             } catch (final Throwable t) {
-                failureObserver.onTaskFailure(name, onWorker, idx, t);
                 slot.recordFailure(idx, idx + 1, t);
+                notifyTaskFailureSafely(onWorker, idx, t);
             } finally {
                 if (success && runnable instanceof Recyclable recyclable) {
                     try {
                         recyclable.recycle();
                     } catch (final Throwable recycleError) {
-                        failureObserver.onRecycleFailure(name, idx, recycleError);
+                        notifyRecycleFailureSafely(idx, recycleError);
                     }
                 }
             }
+        }
+    }
+
+    private void notifyTaskFailureSafely(final boolean onWorker, final int taskIndex, final Throwable error) {
+        try {
+            failureObserver.onTaskFailure(name, onWorker, taskIndex, error);
+        } catch (final Throwable observerError) {
+            error.addSuppressed(observerError);
+        }
+    }
+
+    private void notifyRecycleFailureSafely(final int taskIndex, final Throwable recycleError) {
+        try {
+            failureObserver.onRecycleFailure(name, taskIndex, recycleError);
+        } catch (final Throwable observerError) {
+            recycleError.addSuppressed(observerError);
+            System.err.println("[Stride][" + name + "] FailureObserver.onRecycleFailure threw for task "
+                    + taskIndex + ": " + observerError);
         }
     }
 

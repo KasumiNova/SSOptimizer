@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicIntegerArray;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -233,19 +234,22 @@ class StrideSchedulerTest {
                 .failurePolicy(FailurePolicy.FAIL_FAST)
                 .failureObserver(throwingObserver)
                 .build()) {
-            // 观察器抛异常时 remaining 仍必须归零，不会导致主线程永久挂起。
-            final AtomicInteger completed = new AtomicInteger();
-            try {
-                scheduler.executeIndexed(8, idx -> {
-                    if (idx == 1) {
-                        throw new RuntimeException("task-boom");
-                    }
-                    completed.incrementAndGet();
-                });
-            } catch (final RuntimeException ignored) {
-                // 正常吞并或向上抛出取决于哪个线程触发观察器异常，核心是屏障不得挂死。
+            // 观察器抛异常时既不能打断剩余任务与屏障等待，也不能丢失原任务异常。
+            for (int round = 0; round < 32; round++) {
+                final AtomicInteger completed = new AtomicInteger();
+                final RuntimeException propagated = assertThrows(RuntimeException.class, () ->
+                        scheduler.executeIndexed(8, idx -> {
+                            if (idx == 1) {
+                                throw new RuntimeException("task-boom");
+                            }
+                            completed.incrementAndGet();
+                        }));
+                assertEquals(7, completed.get());
+                assertNotNull(propagated.getCause());
+                assertEquals("task-boom", propagated.getCause().getMessage());
+                assertEquals(1, propagated.getCause().getSuppressed().length);
+                assertEquals("observer-boom", propagated.getCause().getSuppressed()[0].getMessage());
             }
-            assertEquals(7, completed.get());
 
             final java.util.concurrent.CountDownLatch insideBatch = new java.util.concurrent.CountDownLatch(1);
             final java.util.concurrent.CountDownLatch releaseBatch = new java.util.concurrent.CountDownLatch(1);
