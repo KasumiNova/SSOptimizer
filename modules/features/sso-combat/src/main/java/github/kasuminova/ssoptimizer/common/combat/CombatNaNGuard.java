@@ -122,12 +122,17 @@ public final class CombatNaNGuard {
                 "NaN/Inf 护盾伤害事件已整单丢弃", "护盾伤害守卫");
     }
 
-    /** 在装甲与结构结算首次副作用前调用，返回 true 时取消整个伤害事件。 */
+    /**
+     * 在装甲与结构结算首次副作用前调用，返回 true 时取消整个伤害事件。
+     * 原版对纯 EMP 光束（dealt == 0 且 emp > 0）会在计算 takenMultRatio 时执行 0.0f / 0.0f，
+     * 使 armorDealt 为 NaN，但后续 ArmorGrid.applyDamageToCell 在 dealt == 0 时直接返回空结果，
+     * 不会读取 armorDealt；此时仅当 dealt 或 emp 非法才拒绝，避免误丢正常的纯 EMP 光束伤害。
+     */
     public static boolean shouldDiscardArmorDamage(final float dealt, final float armorDealt,
                                                    final float emp,
                                                    final Damage damage, final float damageMult,
                                                    final Object source, final Object ship) {
-        if (!isBad(dealt) && !isBad(armorDealt) && !isBad(emp)) {
+        if (!isBad(dealt) && !isBad(emp) && (dealt == 0.0F || !isBad(armorDealt))) {
             return false;
         }
         final String sample = "dealt=" + dealt + " armorDealt=" + armorDealt + " emp=" + emp
