@@ -61,9 +61,6 @@ public final class SaveProgressOverlayCoordinator {
                                         final long expectedBytes,
                                         final float phaseStart,
                                         final float phaseEnd) {
-        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_PROGRESS_OVERLAY)) {
-            return;
-        }
         attachStreamDialog(progressDialog);
         active = true;
         completed = false;
@@ -114,8 +111,7 @@ public final class SaveProgressOverlayCoordinator {
     public static void reportProgress(final CampaignSaveProgressDialog progressDialog,
                                       final String text,
                                       final float progressValue) {
-        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_PROGRESS_OVERLAY)
-                || !isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
+        if (!isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
             return;
         }
 
@@ -136,8 +132,7 @@ public final class SaveProgressOverlayCoordinator {
 
     public static void reportProgress(final CampaignSaveProgressDialog progressDialog,
                                       final float progressValue) {
-        if (!SsoConfig.getBoolean(SsoConfigSchema.SAVE_PROGRESS_OVERLAY)
-                || !isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
+        if (!isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
             return;
         }
 

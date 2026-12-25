@@ -1,6 +1,11 @@
 package github.kasuminova.ssoptimizer.common.config;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,7 +17,7 @@ class SsoConfigTest {
     void parseJsonFillsMissingFieldsAndIgnoresUnknownKeys() {
         final String json = """
                 {
-                  "schemaVersion": 2,
+                  "schemaVersion": 3,
                   "values": {
                     "render.shieldOpt": false,
                     "combat.autofireMode": "VANILLA",
@@ -40,7 +45,7 @@ class SsoConfigTest {
     void parseJsonFallsBackInvalidValuesIndividuallyAndHandlesCorruptJson() {
         final String invalidFieldsJson = """
                 {
-                  "schemaVersion": 2,
+                  "schemaVersion": 3,
                   "values": {
                     "render.shieldOpt": "not-a-bool",
                     "combat.autofireMode": "unsupported",
@@ -65,5 +70,78 @@ class SsoConfigTest {
 
         final SsoConfigData empty = SsoConfig.parseJson("   ", "test-empty");
         assertEquals(SsoConfigData.defaults(), empty);
+    }
+
+    @Test
+    void migratesLegacyV2FontDefaultsWhilePreservingUserCustomValues() {
+        final String legacyDefaultJson = """
+                {
+                  "schemaVersion": 2,
+                  "values": {
+                    "font.sizeScale": 95,
+                    "font.cjkSizeScale": 95,
+                    "font.smallSizeScale": 100,
+                    "font.verticalOffset": 2
+                  }
+                }
+                """;
+        final SsoConfigData migrated = SsoConfig.parseJson(legacyDefaultJson, "test-v2-defaults");
+        assertEquals(100, migrated.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
+        assertEquals(95, migrated.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
+        assertEquals(100, migrated.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(3, migrated.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+
+        final String legacyCustomJson = """
+                {
+                  "schemaVersion": 2,
+                  "values": {
+                    "font.sizeScale": 85,
+                    "font.verticalOffset": -4
+                  }
+                }
+                """;
+        final SsoConfigData preserved = SsoConfig.parseJson(legacyCustomJson, "test-v2-custom");
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
+        assertEquals(-4, preserved.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+
+        final String v3ExplicitJson = """
+                {
+                  "schemaVersion": 3,
+                  "values": {
+                    "font.sizeScale": 95,
+                    "font.verticalOffset": 2
+                  }
+                }
+                """;
+        final SsoConfigData v3Kept = SsoConfig.parseJson(v3ExplicitJson, "test-v3-explicit");
+        assertEquals(95, v3Kept.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
+        assertEquals(2, v3Kept.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+    }
+
+    @Test
+    void reloadFromPersistsMigratedSchemaVersionToDisk(@TempDir final Path tempDir) throws Exception {
+        final Path configFile = tempDir.resolve("ssoptimizer.json");
+        Files.writeString(configFile, """
+                {
+                  "schemaVersion": 2,
+                  "values": {
+                    "font.sizeScale": 95,
+                    "font.verticalOffset": 2
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+
+        try {
+            SsoConfig.reloadFrom(configFile);
+            assertEquals(100, SsoConfig.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
+            assertEquals(3, SsoConfig.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+
+            final String rewritten = Files.readString(configFile, StandardCharsets.UTF_8);
+            assertTrue(rewritten.contains("\"schemaVersion\": 3"));
+            assertTrue(rewritten.contains("\"font.sizeScale\": 100"));
+            assertTrue(rewritten.contains("\"font.verticalOffset\": 3"));
+        } finally {
+            SsoConfig.resetForTests();
+        }
     }
 }

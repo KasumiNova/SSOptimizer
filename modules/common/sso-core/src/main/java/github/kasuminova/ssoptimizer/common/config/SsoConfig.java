@@ -30,7 +30,10 @@ import java.util.function.Consumer;
  */
 public final class SsoConfig {
     public static final String CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
+    private static final int SCHEMA_VERSION_FONT_DEFAULTS_V3 = 3;
+    private static final int LEGACY_V2_FONT_SIZE_SCALE = 95;
+    private static final int LEGACY_V2_FONT_VERTICAL_OFFSET = 2;
     private static final String DEFAULT_FILE_NAME = "ssoptimizer.json";
 
     private static final Logger LOGGER = Logger.getLogger(SsoConfig.class);
@@ -182,40 +185,50 @@ public final class SsoConfig {
     }
 
     static SsoConfigData parseJson(final String rawJson, final String sourceLabel) {
+        return parseJsonWithMigration(rawJson, sourceLabel).data();
+    }
+
+    private static ParseResult parseJsonWithMigration(final String rawJson, final String sourceLabel) {
         if (rawJson == null || rawJson.isBlank()) {
             LOGGER.warn("[SSOptimizer] 配置文件为空（" + sourceLabel + "），已回退默认配置");
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false);
         }
         final JsonElement parsed;
         try {
             parsed = JsonParser.parseString(rawJson);
         } catch (final JsonParseException e) {
             LOGGER.warn("[SSOptimizer] 配置文件 JSON 语法损坏（" + sourceLabel + "），已回退默认配置", e);
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false);
         }
         if (!parsed.isJsonObject()) {
             LOGGER.warn("[SSOptimizer] 配置文件根节点不是 JSON 对象（" + sourceLabel + "），已回退默认配置");
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false);
         }
 
         final JsonObject root = parsed.getAsJsonObject();
+        final int sourceVersion;
         final JsonElement versionElement = root.get("schemaVersion");
         if (versionElement == null || !versionElement.isJsonPrimitive()) {
             LOGGER.warn("[SSOptimizer] 配置文件缺少 schemaVersion（" + sourceLabel + "），继续尝试读取有效配置项");
+            sourceVersion = 0;
         } else {
             final Integer parsedVersion = parseExactInt(versionElement.getAsJsonPrimitive());
             if (parsedVersion == null) {
                 LOGGER.warn("[SSOptimizer] 配置文件 schemaVersion 非整数（" + versionElement + "），继续尝试读取有效配置项");
-            } else if (parsedVersion > SCHEMA_VERSION) {
-                LOGGER.warn("[SSOptimizer] 配置文件 schemaVersion=" + parsedVersion
-                        + " 高于当前版本 " + SCHEMA_VERSION + "（" + sourceLabel + "），将按已知字段兼容读取");
+                sourceVersion = 0;
+            } else {
+                if (parsedVersion > SCHEMA_VERSION) {
+                    LOGGER.warn("[SSOptimizer] 配置文件 schemaVersion=" + parsedVersion
+                            + " 高于当前版本 " + SCHEMA_VERSION + "（" + sourceLabel + "），将按已知字段兼容读取");
+                }
+                sourceVersion = parsedVersion;
             }
         }
 
         final JsonElement valuesElement = root.get("values");
         if (valuesElement == null || !valuesElement.isJsonObject()) {
             LOGGER.warn("[SSOptimizer] 配置文件缺少 values 对象（" + sourceLabel + "），已回退默认配置");
-            return SsoConfigData.defaults();
+            return new ParseResult(SsoConfigData.defaults(), false);
         }
 
         final Map<String, Object> resolved = new LinkedHashMap<>(SsoConfigSchema.allOptions().size() * 2);
@@ -239,7 +252,24 @@ public final class SsoConfig {
             resolved.put(key, value);
         }
 
-        return SsoConfigData.fromNormalizedMap(resolved);
+        final boolean needsMigration = sourceVersion < SCHEMA_VERSION;
+        if (sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V3) {
+            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_SIZE_SCALE, LEGACY_V2_FONT_SIZE_SCALE);
+            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_VERTICAL_OFFSET, LEGACY_V2_FONT_VERTICAL_OFFSET);
+        }
+
+        return new ParseResult(SsoConfigData.fromNormalizedMap(resolved), needsMigration);
+    }
+
+    private static void migrateLegacyDefault(final Map<String, Object> resolved,
+                                             final ConfigOption option,
+                                             final Object legacyDefault) {
+        if (Objects.equals(resolved.get(option.key()), legacyDefault)) {
+            resolved.put(option.key(), option.defaultValue());
+        }
+    }
+
+    private record ParseResult(SsoConfigData data, boolean migrated) {
     }
 
     private static void initializeFromEnvironment() {
@@ -272,7 +302,17 @@ public final class SsoConfig {
             return defaults;
         }
         try {
-            return parseJson(Files.readString(path, StandardCharsets.UTF_8), path.toString());
+            final ParseResult result = parseJsonWithMigration(
+                    Files.readString(path, StandardCharsets.UTF_8), path.toString());
+            if (result.migrated()) {
+                try {
+                    AtomicFileWriter.write(path, serializeJson(result.data()), false);
+                    LOGGER.info("[SSOptimizer] 已将配置文件迁移至 schemaVersion=" + SCHEMA_VERSION + ": " + path);
+                } catch (final IOException e) {
+                    LOGGER.warn("[SSOptimizer] 写回迁移后的配置文件失败，本次仍按迁移值运行: " + path, e);
+                }
+            }
+            return result.data();
         } catch (final IOException e) {
             LOGGER.warn("[SSOptimizer] 读取配置文件失败，已回退默认配置: " + path, e);
             return SsoConfigData.defaults();

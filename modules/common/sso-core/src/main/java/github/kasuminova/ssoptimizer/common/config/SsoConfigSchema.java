@@ -40,10 +40,10 @@ public final class SsoConfigSchema {
             "战术界面命令连线合批", "在战术视图中合并舰队命令连线的条带绘制调用。").asAdvanced();
     public static final ConfigOption RENDER_CONTRAIL_LOD = boolOpt(
             "render.contrailLod", RENDER, LIVE, true,
-            "星系尾迹视距分级", "对远离视口的星系舰队尾迹降低更新与渲染频率，提升大地图帧率。");
+            "星系尾迹视距分级", "对远离视口的星系舰队尾迹降低更新与渲染频率，提升大地图帧率。").asAdvanced();
     public static final ConfigOption RENDER_CONTRAIL_MAX_POINTS = intOpt(
             "render.contrailMaxPoints", RENDER, LIVE, 256, 64, 1024, 32,
-            "星系尾迹最大点数", "限制单条星系舰队尾迹保留的最大顶点数量，兼顾尾迹长度与绘制开销。");
+            "星系尾迹最大点数", "限制单条星系舰队尾迹保留的最大顶点数量，兼顾尾迹长度与绘制开销。").asAdvanced();
     public static final ConfigOption RENDER_COMBAT_CONTRAIL_PARALLEL = boolOpt(
             "render.combatContrailParallel", RENDER, LIVE, true,
             "战斗尾迹并行推进", "在工作线程池中并行更新战斗场景中的大量尾迹段。").asAdvanced();
@@ -75,7 +75,7 @@ public final class SsoConfigSchema {
             "市场经济推进间隔", "合并市场经济推进的帧间隔；1 为原版每帧推进，默认每 2 帧合并推进一次。").asAdvanced();
     public static final ConfigOption RUNTIME_WORKER_THREADS = intOpt(
             "runtime.workerThreads", CAMPAIGN_COMBAT, RESTART_REQUIRED, 0, 0, 32, 1,
-            "帧内并行工作线程数", "设置共享帧内任务池的线程数量；0 表示按 CPU 核心数自动决定。");
+            "帧内并行工作线程数", "设置共享帧内任务池的线程数量；0 表示按 CPU 核心数自动决定。").asAdvanced();
     public static final ConfigOption RUNTIME_SUPPRESS_EXPLICIT_GC = boolOpt(
             "runtime.suppressExplicitGc", CAMPAIGN_COMBAT, LIVE, true,
             "屏蔽游戏主动 GC", "拦截游戏与模组主动调用的 System.gc()/Runtime.gc()，避免主线程在 ZGC 下同步阻塞，同时保留 JDK 堆外内存回收路径。").asAdvanced();
@@ -98,7 +98,7 @@ public final class SsoConfigSchema {
             "纹理压缩工作线程数", "设置后台 BC 纹理压缩使用的线程数量；0 表示自动使用设备逻辑核心数的一半。").asAdvanced();
     public static final ConfigOption LOADING_LAZY_TEXTURE = boolOpt(
             "loading.lazyTexture", LOADING, RESTART_REQUIRED, true,
-            "纹理按需驻留与懒加载", "推迟非关键贴图的显存上传时机，加快游戏启动并降低初始显存占用。");
+            "纹理按需驻留与懒加载", "推迟非关键贴图的显存上传时机，加快游戏启动并降低初始显存占用。").asAdvanced();
     public static final ConfigOption LOADING_SCRIPT_CACHE = boolOpt(
             "loading.scriptCache", LOADING, RESTART_REQUIRED, true,
             "脚本编译磁盘缓存", "缓存 Janino 动态编译生成的模组脚本字节码，加快二次启动速度。").asAdvanced();
@@ -144,20 +144,20 @@ public final class SsoConfigSchema {
             "font.weight", FONT_IME, LIVE, 0, 0, 100, 5,
             "字形笔画加粗补偿", "通过 FreeType 轮廓微加粗增强细字重字体在小字号下的可读性（0.00 - 1.00 px）。").asAdvanced();
     public static final ConfigOption FONT_SIZE_SCALE = intOpt(
-            "font.sizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
-            "全局字号缩放", "微调常规与标题 TTF 字体的整体字号比例（75% - 135%，不影响小字家族）。").asAdvanced();
+            "font.sizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
+            "全局字号缩放", "微调常规与标题 TTF 字体的整体字号比例（75% - 135%，不影响小字家族）。");
     public static final ConfigOption FONT_CJK_SIZE_SCALE = intOpt(
             "font.cjkSizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
-            "中文字体相对缩放", "在全局字号缩放基础上单独调整常规中文/回退字体的视觉大小（75% - 135%）。").asAdvanced();
+            "中文字体相对缩放", "在全局字号缩放基础上单独调整常规中文/回退字体的视觉大小（75% - 135%）。");
     public static final ConfigOption FONT_SMALL_SIZE_SCALE = intOpt(
             "font.smallSizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
-            "小字字体独立缩放", "独立控制 Victor/像素 小字家族的字号比例（75% - 135%），不受全局与中文缩放连带影响。").asAdvanced();
+            "小字字体独立缩放", "独立控制 Victor/像素 小字家族的字号比例（75% - 135%），不受全局与中文缩放连带影响。");
     public static final ConfigOption FONT_LETTER_SPACING = intOpt(
             "font.letterSpacing", FONT_IME, LIVE, 0, -2, 6, 1,
             "字形水平间距微调", "按整数像素增量微调相邻字形的水平间距（-2 - +6 px），保证排版换行、光标定位与绘制严格一致。").asAdvanced();
     public static final ConfigOption FONT_VERTICAL_OFFSET = intOpt(
-            "font.verticalOffset", FONT_IME, LIVE, 2, -20, 20, 1,
-            "字形垂直基线偏移", "微调字形相对于基线的垂直偏移量（-4.0 - +4.0 px），用于适配基线偏高或偏低的第三方字体。").asAdvanced();
+            "font.verticalOffset", FONT_IME, LIVE, 3, -20, 20, 1,
+            "字形垂直基线偏移", "微调字形相对于基线的垂直偏移量（-4.0 - +4.0 px），用于适配基线偏高或偏低的第三方字体。");
     public static final ConfigOption FONT_HINTING = enumOpt(
             "font.hinting", FONT_IME, LIVE, "auto", List.of("auto", "light", "normal", "mono", "none"),
             "TTF 字体微调策略", "控制 FreeType 字形微调方式：auto 在小字号自动强化对齐，或显式指定 light / normal / mono / none。").asAdvanced();
@@ -180,10 +180,7 @@ public final class SsoConfigSchema {
             "地形瓦片 Zstd 压缩", "在 dev 环境下使用 Zstd 加速存档内星云与地形瓦片编解码（obf 模式自动使用原版格式）。").asAdvanced();
     public static final ConfigOption SAVE_QUEUED_XML_WRITER = boolOpt(
             "save.queuedXmlWriter", SAVE, LIVE, true,
-            "存档 XML 异步写入", "使用后台缓冲队列异步写出存档 XML 流，降低保存时的主线程等待。");
-    public static final ConfigOption SAVE_PROGRESS_OVERLAY = boolOpt(
-            "save.progressOverlay", SAVE, LIVE, true,
-            "轻量存读档进度条", "在存读档期间使用低开销进度条更新机制，减少 UI 重绘阻塞。");
+            "存档 XML 异步写入", "使用后台缓冲队列异步写出存档 XML 流，降低保存时的主线程等待。").asAdvanced();
     public static final ConfigOption SAVE_PROGRESS_FPS = intOpt(
             "save.progressFps", SAVE, LIVE, 0, 0, 240, 5,
             "存档进度弹窗刷新帧率", "限制存读档进度界面的最高重绘帧率；0 表示自动跟随游戏刷新率设置。").asAdvanced();
@@ -235,7 +232,7 @@ public final class SsoConfigSchema {
             FONT_SIZE_SCALE, FONT_CJK_SIZE_SCALE, FONT_SMALL_SIZE_SCALE,
             FONT_LETTER_SPACING, FONT_VERTICAL_OFFSET, FONT_HINTING, FONT_FILTER_MODE, FONT_RASTERIZER,
             IME_ENABLE, IME_BACKEND,
-            SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_OVERLAY, SAVE_PROGRESS_FPS,
+            SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_FPS,
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
             PROFILER_EVENT, PROFILER_INTERVAL_MS, PROFILER_FORMAT,
             LOG_VERBOSE, LOG_SPRITE_STATS, LOG_BIND_STATS

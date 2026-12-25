@@ -35,6 +35,8 @@ import org.apache.log4j.Logger;
 
 import java.awt.Color;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -73,6 +75,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float ENUM_BUTTON_WIDTH = 140.0f;
     private static final float STRING_BUTTON_WIDTH = 228.0f;
     private static final float ACTION_BUTTON_WIDTH = 156.0f;
+    private static final float PROFILER_OPEN_DIR_BUTTON_WIDTH = 112.0f;
+    private static final float PROFILER_BUTTON_GAP = 8.0f;
     private static final float CONTROL_HEIGHT = 24.0f;
     private static final float ACTION_BUTTON_HEIGHT = 26.0f;
     private static final float PROFILER_REFRESH_INTERVAL_SECONDS = 0.25f;
@@ -83,7 +87,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float TEXT_CONTROL_GAP = 24.0f;
     private static final float RIGHT_MARGIN = 14.0f;
     private static final float LEFT_MARGIN = 12.0f;
-    private static final float PROFILER_TEXT_COLUMN_WIDTH = 790.0f;
+    private static final float ADVANCED_TEXT_COLUMN_WIDTH =
+            ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN - ACTION_BUTTON_WIDTH - TEXT_CONTROL_GAP;
+    private static final float PROFILER_TEXT_COLUMN_WIDTH =
+            ADVANCED_TEXT_COLUMN_WIDTH - PROFILER_BUTTON_GAP - PROFILER_OPEN_DIR_BUTTON_WIDTH;
 
     private final SettingsDialog settingsDialog;
     private final List<OptionControl> controls = new ArrayList<>();
@@ -95,6 +102,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private LabelImpl profilerStatusLabel;
     private LabelImpl profilerDetailLabel;
     private Button profilerActionButton;
+    private Button profilerOpenDirButton;
     private LabelImpl advancedSummaryLabel;
     private Button advancedToggleButton;
     private boolean advancedExpanded;
@@ -130,6 +138,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         profilerStatusLabel = null;
         profilerDetailLabel = null;
         profilerActionButton = null;
+        profilerOpenDirButton = null;
         advancedSummaryLabel = null;
         advancedToggleButton = null;
         profilerRefreshAccumulator = 0.0f;
@@ -260,11 +269,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private OptionRow createAdvancedToggleRow() {
         final LabelImpl titleLabel = createWrappedLabel(
                 advancedExpanded ? "[-] 高级设置" : "[+] 高级设置",
-                CATEGORY_FONT, UISettingsColors.buttonText, PROFILER_TEXT_COLUMN_WIDTH, 22.0f, false);
+                CATEGORY_FONT, UISettingsColors.buttonText, ADVANCED_TEXT_COLUMN_WIDTH, 22.0f, false);
         final String summaryText = formatAdvancedSummary(
                 advancedExpanded, SsoConfigSchema.advancedOptionCount(), countModifiedAdvancedOptions(draft));
         advancedSummaryLabel = createWrappedLabel(
-                summaryText, Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, PROFILER_TEXT_COLUMN_WIDTH, 18.0f, true);
+                summaryText, Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, ADVANCED_TEXT_COLUMN_WIDTH, 18.0f, true);
 
         final OptionRow row = createTwoLineRow(titleLabel, advancedSummaryLabel, ADVANCED_TOGGLE_ROW_HEIGHT, true);
         advancedToggleButton = UIElementFactory.createTextButton(
@@ -307,6 +316,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         final OptionRow row = createTwoLineRow(profilerStatusLabel, profilerDetailLabel, PROFILER_CONTROL_ROW_HEIGHT, true);
         profilerActionButton = UIElementFactory.createTextButton("开始录制", BUTTON_FONT, this);
         row.add(profilerActionButton).setSize(ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT).inRMid(RIGHT_MARGIN);
+        profilerOpenDirButton = UIElementFactory.createTextButton("打开目录", BUTTON_FONT, this);
+        row.add(profilerOpenDirButton)
+                .setSize(PROFILER_OPEN_DIR_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
+                .leftOfMid(profilerActionButton, PROFILER_BUTTON_GAP);
         return row;
     }
 
@@ -323,7 +336,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
         if (!snapshot.available()) {
             statusText = "性能分析不可用: " + snapshot.unavailableReason();
-            detailText = "输出目录: " + snapshot.outputDirectory();
+            detailText = "输出目录: " + formatDirectoryPath(snapshot.outputDirectory());
             buttonText = "当前不可用";
             buttonEnabled = false;
             highlightStatus = true;
@@ -520,6 +533,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             showMessage(result.message());
             profilerRefreshAccumulator = 0.0f;
             refreshProfilerControlRow();
+            return;
+        }
+        if (button == profilerOpenDirButton) {
+            openProfilerOutputDirectory();
             return;
         }
         final String toggledModId = ssoModToggleButtons.get(button);
@@ -785,6 +802,38 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         }
     }
 
+    private void openProfilerOutputDirectory() {
+        final Path outputDir = SsoProfiler.resolveOutputDirectory();
+        try {
+            Files.createDirectories(outputDir);
+            final List<String> command = buildOpenDirectoryCommand(outputDir);
+            final Process process = new ProcessBuilder(command)
+                    .redirectInput(ProcessBuilder.Redirect.PIPE)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            try (OutputStream stdin = process.getOutputStream()) {
+                // 立即关闭父进程侧 stdin 写端，避免外部文件管理器等待输入或延迟释放句柄。
+            }
+            showMessage("已打开性能分析目录: " + outputDir);
+        } catch (final IOException e) {
+            LOGGER.warn("[SSOptimizer] 打开性能分析目录失败: " + outputDir, e);
+            showMessage("无法打开性能分析目录 (" + outputDir + "): " + e.getMessage());
+        }
+    }
+
+    static List<String> buildOpenDirectoryCommand(final Path directory) {
+        final String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        final String pathText = directory.toAbsolutePath().normalize().toString();
+        if (osName.contains("win")) {
+            return List.of("explorer.exe", pathText);
+        }
+        if (osName.contains("mac")) {
+            return List.of("open", pathText);
+        }
+        return List.of("xdg-open", pathText);
+    }
+
     private static void updateToggleButtonText(final Button button, final String text) {
         final ToggleButton renderer = button.getRendererCheckbox();
         if (renderer != null) {
@@ -919,13 +968,24 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static String formatIdleDetail(final ProfilerRecorder.Snapshot snapshot) {
         final ProfilerRecorder.LastExport lastExport = snapshot.lastExport();
         if (lastExport == null) {
-            return "输出目录: " + snapshot.outputDirectory();
+            return "输出目录: " + formatDirectoryPath(snapshot.outputDirectory());
         }
         if (lastExport.isSuccess()) {
             return "最近导出: " + formatSingleFileName(lastExport.exportedFile())
                     + " (耗时 " + formatElapsedDuration(lastExport.durationMillis()) + ")";
         }
         return lastExport.errorMessage();
+    }
+
+    private static String formatDirectoryPath(final Path path) {
+        final String text = path.toString();
+        final int maxChars = 64;
+        if (text.length() <= maxChars) {
+            return text;
+        }
+        final int keepHead = 24;
+        final int keepTail = maxChars - keepHead - 3;
+        return text.substring(0, keepHead) + "..." + text.substring(text.length() - keepTail);
     }
 
     private static String formatBackendTag(final String backendName) {
