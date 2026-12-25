@@ -102,6 +102,94 @@ class CachedTextLayoutTest {
     }
 
     @Test
+    void adjacentMultiColorHighlightsSwitchColorWithoutGap() {
+        final FakeOutlineProvider provider = new FakeOutlineProvider(1.0f, true, 5, 5);
+        final TextRenderState state = TextRenderState.builder("ABCD")
+                .draw(0f, 0f)
+                .fontSize(15f)
+                .textColor(0xCCCCCC, 1.0f)
+                .highlightColor(0xFFFFFF, 1.0f)
+                .wordColors(new int[]{0x00FF00, 0x00AAFF}, new float[]{1.0f, 0.75f})
+                .charSelection(
+                        new boolean[]{true, true, true, false},
+                        new int[]{0, 0, 1, 0}
+                )
+                .build();
+
+        final CachedTextLayout compact = TextLayoutEngine.layoutCompact(state, provider);
+        final PackedText packed = compact.packed();
+        assertEquals(4, packed.quadCount());
+        assertNotNull(packed.perQuadColors());
+
+        final int firstColor = TextLayoutEngine.packColor(0x00FF00, 1.0f);
+        final int secondColor = TextLayoutEngine.packColor(0x00AAFF, 0.75f);
+        final int normalColor = TextLayoutEngine.packColor(0xCCCCCC, 1.0f);
+        assertEquals(firstColor, packed.perQuadColors()[0]);
+        assertEquals(firstColor, packed.perQuadColors()[1]);
+        assertEquals(secondColor, packed.perQuadColors()[2]);
+        assertEquals(normalColor, packed.perQuadColors()[3]);
+    }
+
+    @Test
+    void highlightFallsBackWhenWordIndexesShortOrOutOfRangeAndSwitchesAcrossNewline() {
+        final FakeOutlineProvider provider = new FakeOutlineProvider(1.0f, true, 5, 5);
+        final TextRenderState shortIndexState = TextRenderState.builder("ABCD")
+                .draw(0f, 0f)
+                .fontSize(15f)
+                .textColor(0xCCCCCC, 1.0f)
+                .highlightColor(0xFFAA00, 0.5f)
+                .wordColors(new int[]{0x00FF00}, new float[]{1.0f})
+                .charSelection(
+                        new boolean[]{true, true, true, true},
+                        new int[]{0, 0}
+                )
+                .build();
+
+        final PackedText shortPacked = TextLayoutEngine.layoutCompact(shortIndexState, provider).packed();
+        final int slotZero = TextLayoutEngine.packColor(0x00FF00, 1.0f);
+        final int fallbackHighlight = TextLayoutEngine.packColor(0xFFAA00, 0.5f);
+        assertEquals(slotZero, shortPacked.perQuadColors()[0]);
+        assertEquals(slotZero, shortPacked.perQuadColors()[1]);
+        assertEquals(fallbackHighlight, shortPacked.perQuadColors()[2]);
+        assertEquals(fallbackHighlight, shortPacked.perQuadColors()[3]);
+
+        final TextRenderState invalidSlotState = TextRenderState.builder("ABC")
+                .draw(0f, 0f)
+                .fontSize(15f)
+                .textColor(0xCCCCCC, 1.0f)
+                .highlightColor(0xFFAA00, 0.5f)
+                .wordColors(new int[]{0x00FF00}, new float[]{1.0f})
+                .charSelection(
+                        new boolean[]{true, true, true},
+                        new int[]{0, -1, 5}
+                )
+                .build();
+
+        final PackedText invalidSlotPacked = TextLayoutEngine.layoutCompact(invalidSlotState, provider).packed();
+        assertEquals(slotZero, invalidSlotPacked.perQuadColors()[0]);
+        assertEquals(fallbackHighlight, invalidSlotPacked.perQuadColors()[1]);
+        assertEquals(fallbackHighlight, invalidSlotPacked.perQuadColors()[2]);
+
+        // 换行符位于第二段槽位起点时，换行后的字符仍应切换到新颜色槽位。
+        final TextRenderState newlineSwitchState = TextRenderState.builder("A\nB")
+                .draw(0f, 0f)
+                .fontSize(15f)
+                .textColor(0xCCCCCC, 1.0f)
+                .highlightColor(0xFFAA00, 1.0f)
+                .wordColors(new int[]{0x00FF00, 0x00AAFF}, new float[]{1.0f, 1.0f})
+                .charSelection(
+                        new boolean[]{true, true, true},
+                        new int[]{0, 1, 1}
+                )
+                .build();
+
+        final PackedText newlinePacked = TextLayoutEngine.layoutCompact(newlineSwitchState, provider).packed();
+        assertEquals(2, newlinePacked.quadCount());
+        assertEquals(slotZero, newlinePacked.perQuadColors()[0]);
+        assertEquals(TextLayoutEngine.packColor(0x00AAFF, 1.0f), newlinePacked.perQuadColors()[1]);
+    }
+
+    @Test
     void zeroAtlasTextureMarksLayoutUncacheable() {
         final FakeOutlineProvider zeroTexProvider = new FakeOutlineProvider(1.0f, true, 0, 0);
         final CachedTextLayout layout = TextLayoutEngine.layoutSimple(

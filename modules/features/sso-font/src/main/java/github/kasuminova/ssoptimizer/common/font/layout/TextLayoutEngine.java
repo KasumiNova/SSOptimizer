@@ -221,6 +221,9 @@ public final class TextLayoutEngine {
             final int i = next;
             final int c = text.codePointAt(i);
             next += Character.charCount(c);
+            if (coloring && isHighlightColorStart(selectionState, i)) {
+                currentColor = resolveHighlight(selectionState, i);
+            }
             if (c == '\n') {
                 if (penX == 0f && (fontSize == 18f || fontSize == 15f) && prev == 10) {
                     lineY -= 10f;
@@ -252,10 +255,6 @@ public final class TextLayoutEngine {
                 if (kern != 0) {
                     penX += scale * kern;
                 }
-            }
-
-            if (coloring && isSelectionStart(selectionState, i)) {
-                currentColor = resolveHighlight(selectionState, i);
             }
 
             if (gm.width() != 0f || gm.height() != 0f) {
@@ -396,6 +395,25 @@ public final class TextLayoutEngine {
         return flags[i] && (i == 0 || !flags[i - 1]);
     }
 
+    // 相邻高亮字符切换 wordIndex 或离开 wordIndexes 有效范围时重新取色，避免连续片段沿用上一段颜色。
+    private static boolean isHighlightColorStart(final TextRenderState s, final int i) {
+        if (isSelectionStart(s, i)) {
+            return true;
+        }
+        final boolean[] flags = s.charSelectionFlags();
+        if (flags == null || i <= 0 || flags.length <= i || !flags[i]) {
+            return false;
+        }
+        final int[] wordIndexes = s.charWordIndexes();
+        if (wordIndexes == null || wordIndexes.length == 0) {
+            return false;
+        }
+        if (i < wordIndexes.length) {
+            return wordIndexes[i] != wordIndexes[i - 1];
+        }
+        return i == wordIndexes.length;
+    }
+
     private static boolean isSelectionEnd(final TextRenderState s, final int i) {
         if (i == s.selectionEnd()) {
             return true;
@@ -413,9 +431,9 @@ public final class TextLayoutEngine {
         float alpha = s.highlightAlpha();
         final int[] wordColors = s.wordColorsRgb();
         final int[] wordIndexes = s.charWordIndexes();
-        if (wordColors != null && wordIndexes != null) {
+        if (wordColors != null && wordIndexes != null && i >= 0 && i < wordIndexes.length) {
             final int wordIndex = wordIndexes[i];
-            if (wordColors.length > wordIndex) {
+            if (wordIndex >= 0 && wordColors.length > wordIndex) {
                 rgb = wordColors[wordIndex];
                 final float[] colorAlphas = s.colorAlphas();
                 if (colorAlphas != null && colorAlphas.length > wordIndex) {
