@@ -99,6 +99,22 @@ public final class ClientPointerState {
         }
     }
 
+    /** 释放次级切片期间滞留的全部客户端数组快照并复位属性栈，防止池泄漏或污染后续切片。 */
+    public void resetForSecondarySlice() {
+        releaseHeld(vertex);
+        releaseHeld(color);
+        releaseHeld(texCoord);
+        releaseHeld(normal);
+        releaseHeld(interleaved);
+        vertex = null;
+        color = null;
+        texCoord = null;
+        normal = null;
+        interleaved = null;
+        arrayBufferBinding = 0;
+        attribDepth = 0;
+    }
+
     /**
      * 捕获当前快照组并增加各快照的引用计数；draw 执行完后由
      * {@link PointerSnapshotGroup#release()} 配对归还。

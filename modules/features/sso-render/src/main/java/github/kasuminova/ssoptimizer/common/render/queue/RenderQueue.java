@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.queue;
 
+import java.util.List;
 import java.util.concurrent.Callable;
 
 /** 多录制线程提交命令，单渲染线程按序执行；swapFramesAndSync 只等待上一帧。 */
@@ -14,6 +15,13 @@ public interface RenderQueue {
     default int submitAndGetSeq(GlCommand command) {
         submit(command);
         return currentFrame().commitSeq();
+    }
+
+    /** 线程安全。按顺序一次性追加一批命令，正常返回后由队列持有全部命令。 */
+    default void submitBatch(List<GlCommand> commands) {
+        for (int i = 0; i < commands.size(); i++) {
+            submit(commands.get(i));
+        }
     }
 
     void swapFrames();

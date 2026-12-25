@@ -11,7 +11,10 @@ public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin 
             "render.DecalRendererMixin",
             "render.WeaponDamageEffectMixin",
             "render.ShieldRenderMixin",
-            "render.EngineRenderMixin"
+            "render.EngineRenderMixin",
+            "render.LayeredRendererParallelMixin",
+            "render.CombatListenerUtilMixin",
+            "render.ShipJitterMixin"
     );
 
     private static final Set<String> DIRECT_ONLY_MIXINS = Set.of(

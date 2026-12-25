@@ -2,6 +2,9 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.StateDedup;
+import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
+
+import java.nio.ByteBuffer;
 
 public final class GL14 extends GL14Gen {
     private GL14() {
@@ -23,16 +26,57 @@ public final class GL14 extends GL14Gen {
     }
 
     public static void glMultiDrawArrays(int mode, java.nio.IntBuffer firsts, java.nio.IntBuffer counts) {
-        java.nio.ByteBuffer firstsSnapshot = BridgeSupport.pool().snapshot(firsts);
-        java.nio.ByteBuffer countsSnapshot = BridgeSupport.pool().snapshot(counts);
-        BridgeSupport.enqueue(() -> {
-            try {
-                org.lwjgl.opengl.GL14.glMultiDrawArrays(mode, firstsSnapshot.asIntBuffer(),
-                        countsSnapshot.asIntBuffer());
-            } finally {
-                BridgeSupport.releaseSnapshot(firstsSnapshot);
-                BridgeSupport.releaseSnapshot(countsSnapshot);
+        ByteBuffer firstsSnapshot = BridgeSupport.pool().snapshot(firsts);
+        ByteBuffer countsSnapshot = BridgeSupport.pool().snapshot(counts);
+        BridgeSupport.enqueue(new MultiDrawArraysCommand(mode, firstsSnapshot, countsSnapshot));
+    }
+
+    private static final class MultiDrawArraysCommand implements DiscardableGlCommand {
+        private final int mode;
+        private ByteBuffer firstsSnapshot;
+        private ByteBuffer countsSnapshot;
+
+        private MultiDrawArraysCommand(final int mode,
+                                       final ByteBuffer firstsSnapshot,
+                                       final ByteBuffer countsSnapshot) {
+            this.mode = mode;
+            this.firstsSnapshot = firstsSnapshot;
+            this.countsSnapshot = countsSnapshot;
+        }
+
+        @Override
+        public void execute() {
+            final ByteBuffer firsts = this.firstsSnapshot;
+            final ByteBuffer counts = this.countsSnapshot;
+            this.firstsSnapshot = null;
+            this.countsSnapshot = null;
+            if (firsts == null || counts == null) {
+                releaseIfPresent(firsts);
+                releaseIfPresent(counts);
+                return;
             }
-        });
+            try {
+                org.lwjgl.opengl.GL14.glMultiDrawArrays(mode, firsts.asIntBuffer(), counts.asIntBuffer());
+            } finally {
+                BridgeSupport.releaseSnapshot(firsts);
+                BridgeSupport.releaseSnapshot(counts);
+            }
+        }
+
+        @Override
+        public void discard() {
+            final ByteBuffer firsts = this.firstsSnapshot;
+            final ByteBuffer counts = this.countsSnapshot;
+            this.firstsSnapshot = null;
+            this.countsSnapshot = null;
+            releaseIfPresent(firsts);
+            releaseIfPresent(counts);
+        }
+
+        private static void releaseIfPresent(final ByteBuffer buf) {
+            if (buf != null) {
+                BridgeSupport.releaseSnapshot(buf);
+            }
+        }
     }
 }

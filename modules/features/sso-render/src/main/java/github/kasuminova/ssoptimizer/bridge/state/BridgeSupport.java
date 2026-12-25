@@ -11,6 +11,7 @@ import github.kasuminova.ssoptimizer.bridge.memory.RealSyncOpsImpl;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexStreamBufferPool;
+import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
@@ -60,6 +61,10 @@ public final class BridgeSupport {
     private static volatile CommandPool<PointerSnapshotGroup> snapshotGroups = new CommandPool<>(PointerSnapshotGroup::new);
     private static volatile VertexStreamBufferPool vertexStreamBuffers = new VertexStreamBufferPool();
     private static final ThreadLocal<RecordingContext> RECORDING_CONTEXT = ThreadLocal.withInitial(RecordingContext::new);
+    /** 并行次级切片录制期间专用上下文，彻底隔离主录制线程的仿真状态与未闭合流。 */
+    private static final ThreadLocal<RecordingContext> SLICE_RECORDING_CONTEXT = ThreadLocal.withInitial(RecordingContext::new);
+    private static volatile boolean parallelRenderActive;
+    private static int parallelRenderDepth;
     /** 仅主录制线程在帧边界写入，其他线程仅在 owner 匹配时读取。 */
     private static volatile RecordingContext mainRecordingContext;
     public static final int BUFFER_ID_STASH_BATCH = 512;
@@ -158,6 +163,9 @@ public final class BridgeSupport {
         queue = null;
         CONTEXT_RECREATED_LISTENERS.clear();
         RECORDING_CONTEXT.remove();
+        SLICE_RECORDING_CONTEXT.remove();
+        parallelRenderActive = false;
+        parallelRenderDepth = 0;
         mainRecordingContext = null;
         executedArrayBufferBinding = 0;
         EXECUTION_STATE.onContextRecreated();
@@ -200,6 +208,7 @@ public final class BridgeSupport {
 
     /** 提交前必须先刷出挂起的顶点流，避免本帧内容越过帧边界。 */
     public static void swapFrames() {
+        rejectBlockingInSecondarySlice();
         flushVertexStream();
         queue().swapFrames();
         frameSubmitSeq++;
@@ -208,6 +217,7 @@ public final class BridgeSupport {
 
     /** 将当前已录制命令立即派发给渲染线程，不覆盖帧尾 swapFramesAndSync 等待的上一帧完成锚点。 */
     public static void flushFrameSegment() {
+        rejectBlockingInSecondarySlice();
         flushVertexStream();
         queue().flushFrameSegment();
         frameSubmitSeq++;
@@ -215,10 +225,74 @@ public final class BridgeSupport {
     }
 
     public static void swapFramesAndSync() {
+        rejectBlockingInSecondarySlice();
         flushVertexStream();
         queue().swapFramesAndSync();
         frameSubmitSeq++;
         refreshMainRecordingContext();
+    }
+
+    public static void enterParallelRenderPhase() {
+        parallelRenderDepth++;
+        parallelRenderActive = true;
+    }
+
+    public static void exitParallelRenderPhase() {
+        if (parallelRenderDepth > 0) {
+            parallelRenderDepth--;
+        }
+        if (parallelRenderDepth == 0) {
+            parallelRenderActive = false;
+        }
+    }
+
+    /** 绑定当前线程的次级切片录制上下文；必须与 {@link #endSecondarySlice()} 成对调用。 */
+    public static void beginSecondarySlice(final SecondarySliceRecorder recorder) {
+        final RecordingContext sliceCtx = SLICE_RECORDING_CONTEXT.get();
+        resetSecondarySliceContext(sliceCtx);
+        sliceCtx.sliceRecorder = recorder;
+    }
+
+    public static void endSecondarySlice() {
+        final RecordingContext sliceCtx = SLICE_RECORDING_CONTEXT.get();
+        sliceCtx.sliceRecorder = null;
+        resetSecondarySliceContext(sliceCtx);
+    }
+
+    public static void abortSecondarySlice(final SecondarySliceRecorder recorder, final String reason) {
+        final RecordingContext sliceCtx = SLICE_RECORDING_CONTEXT.get();
+        resetSecondarySliceContext(sliceCtx);
+        recorder.discardRecordedCommands();
+        recorder.markFallback(reason);
+    }
+
+    private static void resetSecondarySliceContext(final RecordingContext sliceCtx) {
+        sliceCtx.vertexStream.discardPending();
+        sliceCtx.vertexStreamStartsOpen = false;
+        sliceCtx.stateDedup.invalidate();
+        sliceCtx.pointerState.resetForSecondarySlice();
+        sliceCtx.framebufferBinding[0] = 0;
+        sliceCtx.simulatedState.resetForSecondarySlice();
+        sliceCtx.recordingJitterCapture = false;
+        sliceCtx.jitterCaptureStartPos = 0;
+        sliceCtx.jitterCaptureUncacheable = false;
+        sliceCtx.activeJitterToken = null;
+    }
+
+    public static boolean isRecordingSecondarySlice() {
+        return parallelRenderActive && SLICE_RECORDING_CONTEXT.get().sliceRecorder != null;
+    }
+
+    public static void invalidateMainContextAfterParallelRender() {
+        final RecordingContext ctx = recordingContext();
+        ctx.stateDedup.invalidate();
+        ctx.simulatedState.invalidateAfterParallelRender();
+    }
+
+    private static void rejectBlockingInSecondarySlice() {
+        if (isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
+        }
     }
 
     /** 帧边界重置去重缓存，状态命令不得跨帧去重。 */
@@ -280,6 +354,9 @@ public final class BridgeSupport {
     }
 
     public static RenderFrame currentDedupFrame(RecordingContext ctx) {
+        if (ctx.sliceRecorder != null) {
+            return ctx.sliceRecorder.dedupFrame();
+        }
         RenderFrame frame = ctx.dedupFrame;
         if (frame == null) {
             frame = queue().currentFrame();
@@ -300,7 +377,24 @@ public final class BridgeSupport {
 
     public static void submitWithStateImpact(GlCommand command, int stateInvalidationMask) {
         final RecordingContext ctx = recordingContext();
+        if (ctx.recordingJitterCapture) {
+            ctx.jitterCaptureUncacheable = true;
+        }
         flushVertexStream(ctx);
+        if (ctx.sliceRecorder != null) {
+            final SecondarySliceRecorder recorder = ctx.sliceRecorder;
+            if (stateInvalidationMask == GlDispatch.STATE_IMPACT_ALL || !stateDedupEnabled) {
+                recorder.submitAndGetSeq(command);
+                ctx.stateDedup.invalidate();
+                return;
+            }
+            final RenderFrame frame = recorder.dedupFrame();
+            final int seqBefore = frame.commitSeq();
+            final int committedSeq = recorder.submitAndGetSeq(command);
+            ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+            ctx.stateDedup.applyStateImpact(stateInvalidationMask);
+            return;
+        }
         if (ctx.auxNative) {
             runWithSharedContextLock(command::execute);
             ctx.stateDedup.invalidate();
@@ -332,7 +426,18 @@ public final class BridgeSupport {
     }
 
     private static int enqueueReturningSeq(RecordingContext ctx, GlCommand command) {
+        if (ctx.recordingJitterCapture) {
+            ctx.jitterCaptureUncacheable = true;
+        }
         flushVertexStream(ctx);
+        if (ctx.sliceRecorder != null) {
+            final SecondarySliceRecorder recorder = ctx.sliceRecorder;
+            final RenderFrame frame = recorder.dedupFrame();
+            final int seqBefore = frame.commitSeq();
+            final int committedSeq = recorder.submitAndGetSeq(command);
+            ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+            return committedSeq;
+        }
         if (ctx.auxNative) {
             runWithSharedContextLock(command::execute);
             return -1;
@@ -373,6 +478,12 @@ public final class BridgeSupport {
     }
 
     public static RecordingContext recordingContext() {
+        if (parallelRenderActive) {
+            final RecordingContext sliceCtx = SLICE_RECORDING_CONTEXT.get();
+            if (sliceCtx.sliceRecorder != null) {
+                return sliceCtx;
+            }
+        }
         RecordingContext cached = mainRecordingContext;
         if (cached != null && cached.owner == Thread.currentThread()) {
             return cached;
@@ -521,6 +632,9 @@ public final class BridgeSupport {
         if (stream.isEmpty()) {
             return;
         }
+        if (ctx.recordingJitterCapture) {
+            ctx.jitterCaptureUncacheable = true;
+        }
         int length = stream.length();
         // 跨批次开放的 begin/end 段必须逐指令回放，不能走数组合并
         final boolean startsOpen = ctx.vertexStreamStartsOpen;
@@ -538,6 +652,14 @@ public final class BridgeSupport {
         }
         VertexBatchCommand batch = vertexBatches.acquire();
         batch.setData(data, length, startsOpen || endsOpen, ctx.returnedVertexBuffers);
+        if (ctx.sliceRecorder != null) {
+            final SecondarySliceRecorder recorder = ctx.sliceRecorder;
+            final RenderFrame frame = recorder.dedupFrame();
+            final int seqBefore = frame.commitSeq();
+            final int committedSeq = recorder.submitAndGetSeq(batch);
+            ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+            return;
+        }
         RenderFrame frame = currentDedupFrame(ctx);
         int seqBefore = frame.commitSeq();
         int committedSeq = queue().submitAndGetSeq(batch);
@@ -546,6 +668,7 @@ public final class BridgeSupport {
 
     /** 非渲染线程先刷出顶点流并提交当前帧，保证 getter 读取此前全部命令执行后的状态。 */
     public static <T> T blockingGet(Callable<T> getter) {
+        rejectBlockingInSecondarySlice();
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
@@ -566,6 +689,7 @@ public final class BridgeSupport {
     }
 
     public static void blockingWait(Runnable task) {
+        rejectBlockingInSecondarySlice();
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
@@ -579,6 +703,7 @@ public final class BridgeSupport {
     }
 
     public static <T> T blockingGetResource(Callable<T> getter) {
+        rejectBlockingInSecondarySlice();
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
@@ -591,6 +716,7 @@ public final class BridgeSupport {
     }
 
     public static void blockingWaitResource(Runnable task) {
+        rejectBlockingInSecondarySlice();
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
@@ -605,6 +731,7 @@ public final class BridgeSupport {
 
     /** fence 等待前提交当前帧；实际等待由调用线程执行，避免渲染线程自旋造成跨帧死锁。 */
     public static void flushForFenceWait() {
+        rejectBlockingInSecondarySlice();
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             if (recordingContext().auxNative) {
@@ -617,6 +744,7 @@ public final class BridgeSupport {
 
     /** stash 空时由渲染线程批量生成，id 唯一性由真实 glGenBuffers 保证。 */
     public static int acquireBufferId() {
+        rejectBlockingInSecondarySlice();
         if (recordingContext().auxNative) {
             return callWithSharedContextLock(org.lwjgl.opengl.GL15::glGenBuffers);
         }
@@ -663,6 +791,7 @@ public final class BridgeSupport {
 
     /** stash 空时由渲染线程批量生成纹理名，避免每张贴图逐次跨线程同步等待驱动返回。 */
     public static int acquireTextureId() {
+        rejectBlockingInSecondarySlice();
         if (recordingContext().auxNative) {
             return callWithSharedContextLock(org.lwjgl.opengl.GL11::glGenTextures);
         }
@@ -685,6 +814,7 @@ public final class BridgeSupport {
 
     /** 绝对写入 textures[base .. base + count)，保持 LWJGL2 不推进 position 的语义。 */
     public static void acquireTextureIds(IntBuffer textures, int base, int count) {
+        rejectBlockingInSecondarySlice();
         if (count <= 0) {
             return;
         }
@@ -1322,12 +1452,39 @@ public final class BridgeSupport {
     }
 
     private static void enqueueSnapshotCommand(ByteBuffer snapshot, SnapshotCommand command) {
-        enqueue(() -> {
-            try {
-                command.execute(snapshot);
-            } finally {
-                pool.release(snapshot);
+        enqueue(new SnapshotGlCommand(snapshot, command));
+    }
+
+    private static final class SnapshotGlCommand implements DiscardableGlCommand {
+        private ByteBuffer snapshot;
+        private final SnapshotCommand command;
+
+        private SnapshotGlCommand(final ByteBuffer snapshot, final SnapshotCommand command) {
+            this.snapshot = snapshot;
+            this.command = command;
+        }
+
+        @Override
+        public void execute() {
+            final ByteBuffer buf = this.snapshot;
+            this.snapshot = null;
+            if (buf == null) {
+                return;
             }
-        });
+            try {
+                command.execute(buf);
+            } finally {
+                pool.release(buf);
+            }
+        }
+
+        @Override
+        public void discard() {
+            final ByteBuffer buf = this.snapshot;
+            this.snapshot = null;
+            if (buf != null) {
+                pool.release(buf);
+            }
+        }
     }
 }

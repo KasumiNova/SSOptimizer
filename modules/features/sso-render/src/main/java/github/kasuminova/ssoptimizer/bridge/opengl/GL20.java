@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
 
 import java.nio.IntBuffer;
 
@@ -135,6 +136,9 @@ public final class GL20 extends GL20Gen {
     }
 
     public static boolean glIsProgram(int program) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.GL_GET_QUERY;
+        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             return BridgeSupport.simulatedState().isProgram(program);

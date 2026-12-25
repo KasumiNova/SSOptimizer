@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.combat;
 import com.fs.graphics.LayeredRenderable;
 import github.kasuminova.ssoptimizer.common.combat.BatchRemovable;
 import github.kasuminova.ssoptimizer.common.combat.LayeredRendererIndex;
+import github.kasuminova.ssoptimizer.common.runtime.LayerDirtyFlusher;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -21,7 +22,7 @@ import java.util.Map;
  * 避免 {@code add} 中的 O(N) 重复扫描与 {@code remove} 中的全层线性扫描。
  */
 @Mixin(targets = GameClassNames.LAYERED_RENDERER_DOTTED, remap = false)
-public abstract class LayeredRendererFastMixin<T extends Enum<T>, V> implements BatchRemovable {
+public abstract class LayeredRendererFastMixin<T extends Enum<T>, V> implements BatchRemovable, LayerDirtyFlusher {
 
     @Shadow
     private Map<T, List<LayeredRenderable<T, V>>> layers;
@@ -86,6 +87,15 @@ public abstract class LayeredRendererFastMixin<T extends Enum<T>, V> implements 
         final LayeredRendererIndex<T, LayeredRenderable<T, V>> index = this.ssoptimizer$index;
         if (index != null) {
             index.endBatchRemove(this.layers);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void ssoptimizer$flushLayerIfDirty(final Enum<?> layer) {
+        final LayeredRendererIndex<T, LayeredRenderable<T, V>> index = this.ssoptimizer$index;
+        if (index != null && this.layerEnumClass.isInstance(layer)) {
+            index.flushLayerIfDirty((T) layer, this.layers);
         }
     }
 }

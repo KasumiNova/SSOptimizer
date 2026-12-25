@@ -1,11 +1,12 @@
 package github.kasuminova.ssoptimizer.bridge.batch;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.render.queue.MergedBatchCommand;
 
 import java.util.function.Consumer;
 
-public final class VertexBatchCommand implements MergedBatchCommand {
+public final class VertexBatchCommand implements MergedBatchCommand, DiscardableGlCommand {
     private static final VertexArrayBatch VERTEX_ARRAYS = new VertexArrayBatch();
 
     public static void onExternalGlStateChange() {
@@ -54,6 +55,11 @@ public final class VertexBatchCommand implements MergedBatchCommand {
     }
 
     @Override
+    public void execute() {
+        executeMerged(true, true);
+    }
+
+    @Override
     public void executeMerged(final boolean runHead, final boolean runTail) {
         try {
             if (requiresImmediateReplay(immediate)) {
@@ -87,9 +93,28 @@ public final class VertexBatchCommand implements MergedBatchCommand {
                 BridgeSupport.releaseVertexStreamBuffer(data, returnTo);
                 data = null;
                 returnTo = null;
+                length = 0;
+                immediate = false;
                 BridgeSupport.releaseVertexBatch(this);
             }
         }
+    }
+
+    @Override
+    public void discard() {
+        if (owned != null) {
+            return;
+        }
+        final byte[] buf = this.data;
+        this.data = null;
+        this.returnTo = null;
+        this.length = 0;
+        this.immediate = false;
+        if (buf != null) {
+            // 丢弃路径可能发生在非所属录制线程，必须归还全局池，不得跨线程写入 SpscArrayQueue。
+            BridgeSupport.releaseVertexStreamBuffer(buf, null);
+        }
+        BridgeSupport.releaseVertexBatch(this);
     }
 
     private void replay(final VertexSink sink) {

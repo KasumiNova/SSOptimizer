@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
@@ -42,12 +44,18 @@ public final class TextureBinding {
 
     public static boolean canUseGetTextureIdFastPath() {
         if (TextureContextTracker.anyContextReloadInProgress()
-                || TextureResidency.hasPendingCompressionUpgrades()
                 || TextureResidency.requiresStrictTracking()
                 || !TextureContextTracker.isCurrentContextTokenMatching()) {
             return false;
         }
-        if (((++fastPathPeriodicCounter) & PERIODIC_SAMPLE_MASK) == 0) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            return !TextureResidency.hasPendingCompressionUpgrades();
+        }
+        if (TextureResidency.hasPendingCompressionUpgrades()) {
+            return false;
+        }
+        if (BridgeSupport.isMainRecordingThread()
+                && ((++fastPathPeriodicCounter) & PERIODIC_SAMPLE_MASK) == 0) {
             TextureResidency.refreshStrictTrackingMode();
             return false;
         }
@@ -59,15 +67,25 @@ public final class TextureBinding {
         if (texture == null) {
             return;
         }
-        BIND_STATS_CALLS.incrementAndGet();
+        final boolean secondarySlice = BridgeSupport.isRecordingSecondarySlice();
+        if (!secondarySlice) {
+            BIND_STATS_CALLS.incrementAndGet();
+        }
         final ShipWeaponAtlas.Region atlasRegion = texture.getClass() == com.fs.graphics.TextureObject.class
                 ? ShipWeaponAtlas.lookup(texture.getTexturePath())
                 : null;
         if (atlasRegion != null) {
-            bindTextureDeduped(target, atlasRegion.textureId());
-            noteCurrentBoundTexture(texture);
-            BIND_STATS_ATLAS.incrementAndGet();
-            maybeLogBindStats();
+            bindTextureDeduped(target, atlasRegion.textureId(), !secondarySlice);
+            if (!secondarySlice) {
+                noteCurrentBoundTexture(texture);
+                BIND_STATS_ATLAS.incrementAndGet();
+                maybeLogBindStats();
+            }
+            return;
+        }
+        if (secondarySlice) {
+            final int readyId = resolveReadyTextureIdForSlice(texture);
+            bindTextureDeduped(target, readyId, false);
             return;
         }
         if (!TextureResidency.requiresStrictTracking()
@@ -103,18 +121,28 @@ public final class TextureBinding {
 
     // 渲染分离下 glGetInteger 会 drain 全管线，必须直接录制 bind。
     private static void bindTextureDeduped(final int target, final int textureId) {
+        bindTextureDeduped(target, textureId, true);
+    }
+
+    private static void bindTextureDeduped(final int target, final int textureId, final boolean countStats) {
         if (RenderThreadMode.isEnabled()) {
             GL11.glBindTexture(target, textureId);
-            BIND_STATS_REAL.incrementAndGet();
+            if (countStats) {
+                BIND_STATS_REAL.incrementAndGet();
+            }
             return;
         }
         if (target == GL11.GL_TEXTURE_2D
                 && GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D) == textureId) {
-            BIND_STATS_DEDUPED.incrementAndGet();
+            if (countStats) {
+                BIND_STATS_DEDUPED.incrementAndGet();
+            }
             return;
         }
         GL11.glBindTexture(target, textureId);
-        BIND_STATS_REAL.incrementAndGet();
+        if (countStats) {
+            BIND_STATS_REAL.incrementAndGet();
+        }
     }
 
     static boolean isCurrentBoundVictorPixelFontTexture() {
@@ -131,6 +159,9 @@ public final class TextureBinding {
                                    final int currentTextureId) {
         if (texture == null) {
             return currentTextureId;
+        }
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            return resolveReadyTextureIdForSlice(texture, currentTextureId);
         }
         if (TextureContextTracker.isContextReloadInProgress(texture)) {
             return currentTextureId;
@@ -236,6 +267,32 @@ public final class TextureBinding {
 
     public static boolean isFontAtlasWithoutMipmaps(final String resourcePath) {
         return isManagedVictorFontTexture(resourcePath) || isSharpenedUiFontTexture(resourcePath);
+    }
+
+    private static int resolveReadyTextureIdForSlice(final com.fs.graphics.TextureObject texture) {
+        return resolveReadyTextureIdForSlice(texture, TextureResidency.readTextureId(texture, -1));
+    }
+
+    /** 并行切片内严禁触发延迟上传、驱逐或热压缩升级，只读验证纹理已就绪，否则中止切片退回主线程。 */
+    private static int resolveReadyTextureIdForSlice(final com.fs.graphics.TextureObject texture,
+                                                     final int currentTextureId) {
+        if (currentTextureId <= 0
+                || TextureContextTracker.anyContextReloadInProgress()
+                || !TextureContextTracker.isCurrentContextTokenMatching()) {
+            throw ParallelRecordFallbackException.TEXTURE_NOT_READY;
+        }
+        final long contextGen = TextureContextTracker.fastContextGeneration();
+        if (texture instanceof TextureFastState fast
+                && fast.ssoptimizer$getFastReadyContextGen() == contextGen
+                && !TextureResidency.requiresStrictTracking()
+                && !TextureResidency.hasPendingCompressionUpgrades()) {
+            return currentTextureId;
+        }
+        if (TextureResidency.isPendingOrUpgrading(texture)
+                || TextureContextTracker.requiresContextReload(texture, contextGen)) {
+            throw ParallelRecordFallbackException.TEXTURE_NOT_READY;
+        }
+        return currentTextureId;
     }
 
     static void clearCurrentBoundTexture() {

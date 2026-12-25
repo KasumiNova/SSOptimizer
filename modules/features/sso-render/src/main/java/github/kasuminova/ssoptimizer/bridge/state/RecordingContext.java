@@ -25,6 +25,13 @@ public final class RecordingContext {
     public Object displayListContextToken;
     /** 置位后当前线程的 bridge GL 调用直接原生执行，不再进入渲染队列。 */
     public boolean auxNative;
+    /** 非空时当前线程处于并行次级切片录制模式，所有命令写入该切片而非主渲染队列。 */
+    public SecondarySliceRecorder sliceRecorder;
+    /** 置位时当前线程正在捕获 Ship jitter 片段，武器伤害贴花跳过渲染并记录流式可复用区间。 */
+    public boolean recordingJitterCapture;
+    public int jitterCaptureStartPos;
+    public boolean jitterCaptureUncacheable;
+    public Object activeJitterToken;
 
     public boolean isRecordingDisplayList() {
         Object token = displayListContextToken;

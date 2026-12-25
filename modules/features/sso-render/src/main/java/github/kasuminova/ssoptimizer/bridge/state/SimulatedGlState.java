@@ -1232,6 +1232,35 @@ public final class SimulatedGlState {
         }
     }
 
+    /** 并行舰船录制段拼接完成后，仅使舰船渲染可能改写的易变状态失效，保留视口、矩阵栈与对象名簿记。 */
+    public void invalidateAfterParallelRender() {
+        activeTextureValid = false;
+        texture2dBindingValidMask = 0;
+        tex2dEnabledValidMask = 0;
+        for (int slot = 1; slot < CAP_COUNT; slot++) {
+            capValid[slot] = false;
+        }
+        blendEquationValid = false;
+        alphaFuncValid = false;
+        alphaRefValid = false;
+    }
+
+    /** 复位次级切片独占上下文的矩阵/属性栈深度与易变状态，避免中止切片的未配对压栈残留到后续切片。 */
+    public void resetForSecondarySlice() {
+        matrixMode = GL11.GL_MODELVIEW;
+        matrixModeValid = true;
+        for (int mode = 0; mode < MODE_COUNT; mode++) {
+            matrixDepths[mode] = 1;
+            matrixValidMask[mode] = 0L;
+        }
+        attribDepth = 0;
+        clientDepth = 0;
+        arrayBufferBinding = 0;
+        arrayBufferBindingValid = false;
+        elementArrayBufferBinding = 0;
+        invalidateAfterParallelRender();
+    }
+
     /** glGetInteger(GL_VIEWPORT, buf) 回退读回后采入（4 值），语义同 {@link #adoptBoolean}。 */
     public void adoptViewport(final int x, final int y, final int width, final int height) {
         viewport[0] = x;

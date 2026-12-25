@@ -33,8 +33,8 @@ public final class EngineBatch {
     private static final EngineBatch INSTANCE = new EngineBatch();
 
     private final boolean enabled;
-    private boolean buildingListLogged;
-    private boolean firstBatchLogged;
+    private volatile boolean buildingListLogged;
+    private volatile boolean firstBatchLogged;
 
     private EngineBatch() {
         boolean enable = ShipEngineRenderToggle.isEnabled();

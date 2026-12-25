@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.batch;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import java.util.Arrays;
 import org.jctools.queues.SpscArrayQueue;
 
 /** 每个生产者线程独占的 immediate 字节流；状态与矩阵指令也按录制位置编码。 */
@@ -434,6 +435,27 @@ public final class VertexStream {
         System.arraycopy(buffer, 0, dst, 0, pos);
     }
 
+    /** 拷贝 [startPos, endPos) 已录制的原始指令字节，用于同线程 jitter 片段重放。 */
+    public byte[] copyRange(final int startPos, final int endPos) {
+        if (startPos < 0 || endPos < startPos || endPos > pos) {
+            throw new IllegalArgumentException(
+                    "非法顶点流拷贝区间: [" + startPos + ", " + endPos + "), pos=" + pos);
+        }
+        return Arrays.copyOfRange(buffer, startPos, endPos);
+    }
+
+    /** 追加已录制完成的原始指令字节段，并保守标记状态已变更以防后续错误去重。 */
+    public void appendRawBytes(final byte[] src, final int len) {
+        if (len <= 0) {
+            return;
+        }
+        ensure(len);
+        System.arraycopy(src, 0, buffer, pos, len);
+        pos += len;
+        pendingMatrixOps = true;
+        pendingUntrackedStateOps = true;
+    }
+
     /** 移交当前缓冲所有权，调用方负责最终归还池。 */
     public byte[] transferBuffer() {
         byte[] out = buffer;
@@ -465,6 +487,15 @@ public final class VertexStream {
 
     public void reset() {
         pos = 0;
+        spriteCount = 0;
+        pendingMatrixOps = false;
+        pendingUntrackedStateOps = false;
+    }
+
+    /** 中止未完成的次级切片录制时复位全部挂起内容（含未闭合 begin/end 深度），复用当前缓冲。 */
+    public void discardPending() {
+        pos = 0;
+        beginDepth = 0;
         spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;

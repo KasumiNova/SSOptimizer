@@ -49,7 +49,10 @@
     "render.DamageDecalMixin",
     "render.WeaponDamageEffectMixin",
     "render.DecalRendererCommonMixin",
-    "render.DecalRendererMixin"
+    "render.DecalRendererMixin",
+    "render.LayeredRendererParallelMixin",
+    "render.CombatListenerUtilMixin",
+    "render.ShipJitterMixin"
   ],
   "client": [],
   "injectors": {

@@ -127,6 +127,31 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     @Override
+    public void submitBatch(final List<GlCommand> commands) {
+        if (commands.isEmpty()) {
+            return;
+        }
+        final Thread producer = Thread.currentThread();
+        synchronized (frameLock) {
+            ensureRunning();
+            if (producer != mainThread && producer != renderThread) {
+                AUX_SUBMISSION_EPOCH.incrementAndGet();
+            }
+            if (glErrorProbe == GlErrorProbe.COMMAND) {
+                for (int i = 0; i < commands.size(); i++) {
+                    GlCommand command = commands.get(i);
+                    if (command instanceof DiscardableGlCommand && !(command instanceof MergedBatchCommand)) {
+                        command = new ProbeSiteCommand(command);
+                    }
+                    currentFrame.addUnlocked(command);
+                }
+            } else {
+                currentFrame.addAllUnlocked(commands);
+            }
+        }
+    }
+
+    @Override
     public void swapFrames() {
         RejectedFrame rejected;
         synchronized (frameLock) {

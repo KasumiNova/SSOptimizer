@@ -8,13 +8,16 @@ import github.kasuminova.ssoptimizer.bridge.sprite.SpriteStreamEmitter;
 import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
+import github.kasuminova.ssoptimizer.common.render.parallel.ShipJitterReplay;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.WEAPON_DAMAGE_EFFECT_DOTTED)
 public abstract class WeaponDamageEffectMixin {
@@ -26,6 +29,22 @@ public abstract class WeaponDamageEffectMixin {
 
     @Shadow(remap = false)
     private float decalSize;
+
+    @Inject(method = "beginDamageRender(FFF)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$skipBeginDamageDuringJitter(
+            final float x, final float y, final float alphaMult, final CallbackInfo ci) {
+        if (ShipJitterReplay.isRecordingJitter()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "renderDamageDecals(FFFF)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$skipRenderDecalsDuringJitter(
+            final float facing, final float x, final float y, final float alphaMult, final CallbackInfo ci) {
+        if (ShipJitterReplay.isRecordingJitter()) {
+            ci.cancel();
+        }
+    }
 
     /**
      * 拦截 renderDamageDecals 循环条件处对 decals 的读取：先集中流式提交全部 baseSprite，

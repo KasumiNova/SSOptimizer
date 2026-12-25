@@ -50,6 +50,9 @@ public final class SsoConfigSchema {
     public static final ConfigOption RENDER_WEAPON_ATLAS = boolOpt(
             "render.weaponAtlas", RENDER, RESTART_REQUIRED, true,
             "舰船与武器纹理图集", "将舰船和武器贴图打包为大图集，显著减少纹理切换与批次打断。");
+    public static final ConfigOption RENDER_PARALLEL_SHIP_RECORD = boolOpt(
+            "render.parallelShipRecord", RENDER, LIVE, true,
+            "舰船渲染并行录制", "在工作线程池中并行录制舰船绘制命令并按原序拼接提交，降低大规模舰队战的主线程渲染开销。").asAdvanced();
 
     // 战役与战斗
     public static final ConfigOption COMBAT_AI_PARALLEL = boolOpt(
@@ -219,7 +222,8 @@ public final class SsoConfigSchema {
     private static final List<ConfigOption> ALL_OPTIONS = List.of(
             RENDER_THREAD_SEPARATION, RENDER_SPRITE_INSTANCED, RENDER_SHIP_ENGINE_BATCH,
             RENDER_SHIELD_OPT, RENDER_SHIP_MASK_TESS, RENDER_WARROOM_TASKS,
-            RENDER_CONTRAIL_LOD, RENDER_CONTRAIL_MAX_POINTS, RENDER_COMBAT_CONTRAIL_PARALLEL, RENDER_WEAPON_ATLAS,
+            RENDER_CONTRAIL_LOD, RENDER_CONTRAIL_MAX_POINTS, RENDER_COMBAT_CONTRAIL_PARALLEL,
+            RENDER_WEAPON_ATLAS, RENDER_PARALLEL_SHIP_RECORD,
             COMBAT_AI_PARALLEL, COMBAT_AUTOFIRE_BATCH, COMBAT_AUTOFIRE_MODE, COMBAT_COLLISION_BVH,
             CAMPAIGN_COMBAT_PAIRING, CAMPAIGN_TACTICAL_PREFILTER, CAMPAIGN_MARKET_ADVANCE_INTERVAL,
             RUNTIME_WORKER_THREADS, RUNTIME_SUPPRESS_EXPLICIT_GC,

@@ -1,14 +1,14 @@
 package github.kasuminova.ssoptimizer.bridge.batch;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
+import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 
 import java.nio.ByteBuffer;
 
 /**
  * 池化 draw 命令。录制线程设置参数，渲染线程执行后在 finally 中归还快照、快照组与命令对象。
  */
-public final class DrawCommand implements GlCommand {
+public final class DrawCommand implements DiscardableGlCommand {
     public static final int DRAW_ARRAYS = 0;
     public static final int DRAW_ELEMENTS_SNAPSHOT = 1;
     public static final int DRAW_ELEMENTS_OFFSET = 2;
@@ -130,13 +130,24 @@ public final class DrawCommand implements GlCommand {
                 default -> throw new IllegalStateException("[SSOptimizer] 未知 draw 命令变体 " + variant);
             }
         } finally {
-            group.release();
-            if (indexSnapshot != null) {
-                BridgeSupport.releaseSnapshot(indexSnapshot);
-            }
-            clear();
-            BridgeSupport.releaseDrawCommand(this);
+            releaseResources();
         }
+    }
+
+    @Override
+    public void discard() {
+        releaseResources();
+    }
+
+    private void releaseResources() {
+        if (group != null) {
+            group.release();
+        }
+        if (indexSnapshot != null) {
+            BridgeSupport.releaseSnapshot(indexSnapshot);
+        }
+        clear();
+        BridgeSupport.releaseDrawCommand(this);
     }
 
     private void clear() {

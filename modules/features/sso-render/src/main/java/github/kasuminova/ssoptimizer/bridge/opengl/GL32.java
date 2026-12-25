@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
 import github.kasuminova.ssoptimizer.common.render.queue.FrameFence;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.queue.SignalFenceCommand;
@@ -15,6 +16,9 @@ public final class GL32 extends GL32Gen {
 
     /** 真实 sync 在信号序列点附着并刷新命令流，立即提交当前帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
     public static GLSync glFenceSync(int condition, int flags) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
+        }
         if (BridgeSupport.recordingContext().auxNative) {
             final Object real = BridgeSupport.callWithSharedContextLock(() -> {
                 final Object created = BridgeSupport.syncOps().fenceSync(condition, flags);
@@ -49,6 +53,9 @@ public final class GL32 extends GL32Gen {
 
     /** 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程先有界等待主产 fence 附着后再执行服务端等待。 */
     public static void glWaitSync(GLSync sync, int flags, long timeout) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
+        }
         if (BridgeSupport.recordingContext().auxNative) {
             Object real = sync.realSync();
             if (real == null) {
