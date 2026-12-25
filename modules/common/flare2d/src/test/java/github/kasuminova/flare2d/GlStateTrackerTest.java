@@ -1,0 +1,270 @@
+package github.kasuminova.flare2d;
+
+import github.kasuminova.flare2d.state.AlphaTestMode;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlExecutionDomain;
+import github.kasuminova.flare2d.state.GlStateTracker;
+import github.kasuminova.flare2d.state.StencilMode;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL15;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class GlStateTrackerTest {
+
+    @Test
+    void minimalDiffTransitionsAndExactDirtyBitRestoration() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        // 建立兼容域基线，并同步到模拟后端。
+        tracker.onLegacyUseProgram(5);
+        backend.currentProgram = 5;
+        tracker.onLegacyBindVao(0);
+        backend.currentVao = 0;
+        tracker.onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 42);
+        backend.currentArrayBuffer = 42;
+        tracker.onLegacyBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 99);
+        backend.currentVao0ElementArrayBuffer = 99;
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE2);
+        backend.currentActiveTextureUnit = GL13.GL_TEXTURE2;
+        tracker.onLegacyBindTexture2d(302);
+        backend.boundTex2d[2] = 302;
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE0);
+        backend.currentActiveTextureUnit = GL13.GL_TEXTURE0;
+        tracker.onLegacyBindTexture2d(300);
+        backend.boundTex2d[0] = 300;
+        tracker.onLegacyEnable(GL11.GL_BLEND);
+        backend.blendEnabled = true;
+        tracker.onLegacyBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        backend.blendSrcRgb = GL11.GL_SRC_ALPHA;
+        backend.blendDstRgb = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        backend.blendSrcAlpha = GL11.GL_ONE;
+        backend.blendDstAlpha = GL11.GL_ZERO;
+        tracker.onLegacyBlendEquation(GL14.GL_FUNC_ADD);
+        backend.blendEqRgb = GL14.GL_FUNC_ADD;
+        backend.blendEqAlpha = GL14.GL_FUNC_ADD;
+        tracker.onLegacyEnable(GL11.GL_STENCIL_TEST);
+        backend.stencilEnabled = true;
+        tracker.onLegacyEnable(GL11.GL_ALPHA_TEST);
+        backend.alphaTestEnabled = true;
+        tracker.onLegacyAlphaFunc(GL11.GL_GREATER, 0.5f);
+        backend.alphaFunc = GL11.GL_GREATER;
+        backend.alphaRef = 0.5f;
+        tracker.onLegacyColorMask(true, false, true, true);
+        backend.colorMaskR = true;
+        backend.colorMaskG = false;
+        backend.colorMaskB = true;
+        backend.colorMaskA = true;
+        backend.clearCallLog();
+
+        // 已在 LEGACY 时 ensureLegacy 不产生任何 GL 调用。
+        tracker.ensureLegacy();
+        assertTrue(backend.calls.isEmpty());
+        assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
+
+        // 切入 MODERN：修改 program、vao、arrayBuffer、纹理单元 0 与 2、blend、stencil、alphaTest。
+        tracker.onModernArrayBufferBound(777);
+        backend.currentArrayBuffer = 777;
+        tracker.enterModern(
+                20,
+                11,
+                BlendMode.ADDITIVE,
+                StencilMode.DISABLED,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                new int[]{500, 0, 502},
+                3
+        );
+        assertEquals(GlExecutionDomain.MODERN, tracker.domain());
+        assertTrue(tracker.hasDirtyModernState());
+        assertEquals(20, backend.currentProgram);
+        assertEquals(11, backend.currentVao);
+        assertEquals(500, backend.boundTex2d[0]);
+        assertEquals(0, backend.boundTex2d[1]);
+        assertEquals(502, backend.boundTex2d[2]);
+        assertFalse(backend.stencilEnabled);
+        assertTrue(backend.alphaTestEnabled);
+        assertEquals(GL11.GL_NOTEQUAL, backend.alphaFunc);
+        assertEquals(0.0f, backend.alphaRef);
+
+        // 相同参数再次 enterModern 应发出 0 次后端调用（最小差异）。
+        backend.clearCallLog();
+        tracker.enterModern(
+                20,
+                11,
+                BlendMode.ADDITIVE,
+                StencilMode.DISABLED,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                new int[]{500, 0, 502},
+                3
+        );
+        assertTrue(backend.calls.isEmpty());
+
+        // 在同一 MODERN 会话内仅切换纹理单元 2 与混合模式，且切回 Stencil INHERIT。
+        tracker.enterModern(
+                20,
+                11,
+                BlendMode.ALPHA,
+                StencilMode.INHERIT,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                new int[]{500, 0, 602},
+                3
+        );
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("useProgram:")));
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("bindVertexArray:")));
+        assertTrue(backend.stencilEnabled);
+        assertEquals(602, backend.boundTex2d[2]);
+
+        // 还原回 LEGACY：所有被污染的状态必须精确恢复，未触碰的 colorMask 与纹理单元 1 不应被冗余还原。
+        backend.clearCallLog();
+        tracker.ensureLegacy();
+        assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
+        assertFalse(tracker.hasDirtyModernState());
+        assertEquals(5, backend.currentProgram);
+        assertEquals(0, backend.currentVao);
+        assertEquals(42, backend.currentArrayBuffer);
+        assertEquals(GL13.GL_TEXTURE0, backend.currentActiveTextureUnit);
+        assertEquals(300, backend.boundTex2d[0]);
+        assertEquals(0, backend.boundTex2d[1]);
+        assertEquals(302, backend.boundTex2d[2]);
+        assertTrue(backend.blendEnabled);
+        assertEquals(GL11.GL_SRC_ALPHA, backend.blendSrcRgb);
+        assertEquals(GL11.GL_ONE_MINUS_SRC_ALPHA, backend.blendDstRgb);
+        assertEquals(GL11.GL_ONE, backend.blendSrcAlpha);
+        assertEquals(GL11.GL_ZERO, backend.blendDstAlpha);
+        assertTrue(backend.stencilEnabled);
+        assertTrue(backend.alphaTestEnabled);
+        assertEquals(GL11.GL_GREATER, backend.alphaFunc);
+        assertEquals(0.5f, backend.alphaRef);
+        assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("colorMask:")));
+        assertFalse(backend.calls.stream().anyMatch(c -> c.equals("activeTexture:1")));
+
+        // 验证还原顺序：纹理单元先于 VAO 和 Program 还原。
+        final int texRestoreIdx = backend.calls.indexOf("bindTexture2d:300");
+        final int vaoRestoreIdx = backend.calls.indexOf("bindVertexArray:0");
+        final int arrayBufRestoreIdx = backend.calls.indexOf("bindBuffer:" + GL15.GL_ARRAY_BUFFER + ":42");
+        final int progRestoreIdx = backend.calls.indexOf("useProgram:5");
+        assertTrue(texRestoreIdx >= 0 && vaoRestoreIdx > texRestoreIdx);
+        assertTrue(arrayBufRestoreIdx > vaoRestoreIdx);
+        assertTrue(progRestoreIdx > arrayBufRestoreIdx);
+    }
+
+    @Test
+    void invalidateUnknownForcesReemitAndLimitsTextureSlotsUntilContextRecreated() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        assertEquals(8, tracker.availableTextureSlots(8));
+
+        tracker.invalidateLegacyUnknown();
+        assertEquals(1, tracker.availableTextureSlots(8));
+        assertFalse(tracker.isLegacyTexture2dKnown(0));
+        assertFalse(tracker.isLegacyTexture2dKnown(1));
+
+        // 即使目标值为默认值 0 / DISABLED，未知态下也必须显式向后端发调用。
+        tracker.enterModern(0, 0, BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.DISABLED, new int[]{0}, 1);
+        assertTrue(backend.calls.contains("useProgram:0"));
+        assertTrue(backend.calls.contains("bindVertexArray:0"));
+        assertTrue(backend.calls.contains("disable:" + GL11.GL_BLEND));
+        assertTrue(backend.calls.contains("disable:" + GL11.GL_STENCIL_TEST));
+        assertTrue(backend.calls.contains("disable:" + GL11.GL_ALPHA_TEST));
+        assertTrue(backend.calls.contains("bindTexture2d:0"));
+
+        // 上下文重建后应重置为全部已知的初始态。
+        tracker.onContextRecreated();
+        assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
+        assertFalse(tracker.hasDirtyModernState());
+        assertEquals(16, tracker.availableTextureSlots(16));
+        assertTrue(tracker.isLegacyTexture2dKnown(0));
+        assertTrue(tracker.isLegacyTexture2dKnown(15));
+    }
+
+    @Test
+    void unknownActiveTextureClearsUnitZeroAndRestoresStandardDefaultsAfterInvalidate() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        // 先写入一组非默认的兼容域状态。
+        tracker.onLegacyEnable(GL11.GL_BLEND);
+        tracker.onLegacyBlendFuncSeparate(GL11.GL_DST_COLOR, GL11.GL_SRC_COLOR, GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        tracker.onLegacyBlendEquationSeparate(GL14.GL_FUNC_SUBTRACT, GL14.GL_FUNC_REVERSE_SUBTRACT);
+        tracker.onLegacyEnable(GL11.GL_ALPHA_TEST);
+        tracker.onLegacyAlphaFunc(GL11.GL_LESS, 0.25f);
+        tracker.onLegacyEnable(GL11.GL_STENCIL_TEST);
+        tracker.onLegacyColorMask(false, true, false, false);
+        tracker.onLegacyBindTexture2dUnit(0, 77);
+        assertTrue(tracker.isLegacyTexture2dKnown(0));
+
+        // 标为未知后，未知活跃纹理单元上的 onLegacyBindTexture2d 不能保留 bit 0。
+        tracker.invalidateLegacyUnknown();
+        tracker.onLegacyBindTexture2dUnit(0, 88);
+        assertTrue(tracker.isLegacyTexture2dKnown(0));
+        tracker.onLegacyBindTexture2d(99);
+        assertFalse(tracker.isLegacyTexture2dKnown(0));
+
+        // 进入现代域并覆盖混合、模板、Alpha Test 与 ColorMask。
+        tracker.enterModern(
+                30,
+                12,
+                BlendMode.ADDITIVE,
+                StencilMode.DISABLED,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                new int[]{400},
+                1
+        );
+        tracker.onModernColorMaskChanged(false, false, true, true);
+        backend.colorMaskR = false;
+        backend.colorMaskG = false;
+        backend.colorMaskB = true;
+        backend.colorMaskA = true;
+
+        // 未知态下切回 INHERIT 应还原为标准 OpenGL 默认值，而非保留 NOT_EQUAL_ZERO。
+        tracker.enterModern(
+                30,
+                12,
+                BlendMode.ADDITIVE,
+                StencilMode.INHERIT,
+                AlphaTestMode.INHERIT,
+                new int[]{400},
+                1
+        );
+        assertFalse(backend.stencilEnabled);
+        assertFalse(backend.alphaTestEnabled);
+        assertEquals(GL11.GL_ALWAYS, backend.alphaFunc);
+        assertEquals(0.0f, backend.alphaRef);
+
+        // 再次强制开启 NOT_EQUAL_ZERO，然后通过 ensureLegacy 还原全部脏位为标准 OpenGL 默认值。
+        tracker.enterModern(
+                30,
+                12,
+                new BlendMode(true, GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL14.GL_MAX, GL14.GL_MIN),
+                StencilMode.DISABLED,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                new int[]{400},
+                1
+        );
+        tracker.ensureLegacy();
+
+        assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
+        assertFalse(backend.blendEnabled);
+        assertEquals(GL11.GL_ONE, backend.blendSrcRgb);
+        assertEquals(GL11.GL_ZERO, backend.blendDstRgb);
+        assertEquals(GL11.GL_ONE, backend.blendSrcAlpha);
+        assertEquals(GL11.GL_ZERO, backend.blendDstAlpha);
+        assertEquals(GL14.GL_FUNC_ADD, backend.blendEqRgb);
+        assertEquals(GL14.GL_FUNC_ADD, backend.blendEqAlpha);
+        assertFalse(backend.alphaTestEnabled);
+        assertEquals(GL11.GL_ALWAYS, backend.alphaFunc);
+        assertEquals(0.0f, backend.alphaRef);
+        assertFalse(backend.stencilEnabled);
+        assertTrue(backend.colorMaskR);
+        assertTrue(backend.colorMaskG);
+        assertTrue(backend.colorMaskB);
+        assertTrue(backend.colorMaskA);
+    }
+}

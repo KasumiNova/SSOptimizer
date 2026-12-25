@@ -20,6 +20,7 @@ rootProject.name = "SSOptimizer"
 
 include(":modules:common:sso-util")
 include(":modules:common:stride")
+include(":modules:common:flare2d")
 include(":modules:common:sso-core")
 include(":modules:api:sso-api")
 

@@ -1,0 +1,218 @@
+package github.kasuminova.flare2d.memory;
+
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL44;
+
+import java.nio.ByteBuffer;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+final class StreamingRingBufferImpl implements StreamingRingBuffer {
+    private static final Logger LOGGER = LogManager.getLogger(StreamingRingBufferImpl.class);
+    private static final long FENCE_WAIT_SLICE_NANOS = 1_000_000_000L;
+    private static final int MAX_WAIT_ATTEMPTS = 10;
+    private static final int PERSISTENT_MAP_FLAGS =
+            GL30.GL_MAP_WRITE_BIT | GL44.GL_MAP_PERSISTENT_BIT | GL44.GL_MAP_COHERENT_BIT;
+
+    private final GlBackend backend;
+    private final Supplier<GlCapabilitiesProfile> capabilitiesSupplier;
+    private final RingOffsetAllocator<Long> allocator;
+
+    private boolean initialized;
+    private boolean persistent;
+    private int bufferId;
+    private ByteBuffer mappedBuffer;
+    private boolean lastUploadBoundArrayBuffer;
+
+    StreamingRingBufferImpl(final GlBackend backend,
+                            final Supplier<GlCapabilitiesProfile> capabilitiesSupplier,
+                            final int totalCapacityBytes,
+                            final int segmentCount) {
+        this.backend = Objects.requireNonNull(backend, "backend");
+        this.capabilitiesSupplier = Objects.requireNonNull(capabilitiesSupplier, "capabilitiesSupplier");
+        if (segmentCount < 1) {
+            throw new IllegalArgumentException("segmentCount 必须大于等于 1: " + segmentCount);
+        }
+        final int segmentSize = totalCapacityBytes / segmentCount;
+        if (segmentSize <= 0) {
+            throw new IllegalArgumentException(
+                    "totalCapacityBytes 至少应为 segmentCount 字节: total=" + totalCapacityBytes + ", segments=" + segmentCount
+            );
+        }
+        this.allocator = new RingOffsetAllocator<>(segmentSize, segmentCount);
+    }
+
+    @Override
+    public RingSlice upload(final byte[] data, final int offset, final int length) {
+        return upload(data, offset, length, 1);
+    }
+
+    @Override
+    public RingSlice upload(final byte[] data, final int offset, final int length, final int elementStride) {
+        Objects.requireNonNull(data, "data");
+        if (offset < 0 || length <= 0 || offset > data.length - length) {
+            throw new IndexOutOfBoundsException("offset=" + offset + ", length=" + length + ", data.length=" + data.length);
+        }
+        if (elementStride < 1) {
+            throw new IllegalArgumentException("elementStride 必须大于等于 1: " + elementStride);
+        }
+
+        lastUploadBoundArrayBuffer = false;
+        ensureInitialized();
+
+        if (persistent) {
+            final int byteOffset = allocator.allocate(length, elementStride, backend::fenceSync, this::waitAndDeleteSync);
+            if (byteOffset == RingOffsetAllocator.OVERFLOW) {
+                throw new IllegalArgumentException(
+                        "单次上传长度超过持久环形缓冲单段容量: length=" + length
+                                + ", stride=" + elementStride
+                                + ", segmentSize=" + allocator.segmentSizeBytes()
+                );
+            }
+            mappedBuffer.put(byteOffset, data, offset, length);
+            return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
+        }
+
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+        lastUploadBoundArrayBuffer = true;
+        final long allocSize = Math.max(allocator.totalSizeBytes(), length);
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, allocSize, GL15.GL_STREAM_DRAW);
+        backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data, offset, length);
+        return new RingSlice(bufferId, 0, length, 0, false);
+    }
+
+    private void ensureInitialized() {
+        if (initialized) {
+            return;
+        }
+        final GlCapabilitiesProfile caps = Objects.requireNonNullElse(capabilitiesSupplier.get(), GlCapabilitiesProfile.UNKNOWN);
+        final int created = backend.createBuffer();
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, created);
+        lastUploadBoundArrayBuffer = true;
+
+        if (caps.bufferStorage()) {
+            final ByteBuffer mapped;
+            try {
+                backend.bufferStorage(GL15.GL_ARRAY_BUFFER, allocator.totalSizeBytes(), PERSISTENT_MAP_FLAGS);
+                mapped = backend.mapBufferRange(GL15.GL_ARRAY_BUFFER, 0L, allocator.totalSizeBytes(), PERSISTENT_MAP_FLAGS);
+            } catch (RuntimeException | Error e) {
+                backend.deleteBuffer(created);
+                throw e;
+            }
+            if (mapped != null) {
+                bufferId = created;
+                mappedBuffer = mapped;
+                persistent = true;
+                initialized = true;
+                return;
+            }
+            LOGGER.warn("持久映射缓冲返回 null，回退到 orphan + glBufferSubData 路径");
+            // 不可变存储无法调用 glBufferData，销毁后新建可变缓冲用于兼容路径。
+            backend.deleteBuffer(created);
+            final int fallbackBuffer = backend.createBuffer();
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, fallbackBuffer);
+            backend.bufferData(GL15.GL_ARRAY_BUFFER, allocator.totalSizeBytes(), GL15.GL_STREAM_DRAW);
+            bufferId = fallbackBuffer;
+            mappedBuffer = null;
+            persistent = false;
+            initialized = true;
+            return;
+        }
+
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, allocator.totalSizeBytes(), GL15.GL_STREAM_DRAW);
+        bufferId = created;
+        mappedBuffer = null;
+        persistent = false;
+        initialized = true;
+    }
+
+    private void waitAndDeleteSync(final Long sync) {
+        if (sync == null || sync == 0L) {
+            return;
+        }
+        try {
+            int flags = GL32.GL_SYNC_FLUSH_COMMANDS_BIT;
+            for (int attempt = 0; attempt < MAX_WAIT_ATTEMPTS; attempt++) {
+                final int status = backend.clientWaitSync(sync, flags, FENCE_WAIT_SLICE_NANOS);
+                if (status == GL32.GL_ALREADY_SIGNALED || status == GL32.GL_CONDITION_SATISFIED) {
+                    return;
+                }
+                if (status == GL32.GL_WAIT_FAILED) {
+                    LOGGER.warn("glClientWaitSync 返回 GL_WAIT_FAILED (sync={})", sync);
+                    return;
+                }
+                flags = 0;
+            }
+            LOGGER.warn("等待 GPU Fence 超时 (sync={})，放弃继续阻塞", sync);
+        } finally {
+            backend.deleteSync(sync);
+        }
+    }
+
+    @Override
+    public int bufferId() {
+        return bufferId;
+    }
+
+    @Override
+    public boolean isPersistent() {
+        return persistent;
+    }
+
+    @Override
+    public int segmentSizeBytes() {
+        return allocator.segmentSizeBytes();
+    }
+
+    @Override
+    public int segmentCount() {
+        return allocator.segmentCount();
+    }
+
+    @Override
+    public int capacityBytes() {
+        return allocator.totalSizeBytes();
+    }
+
+    @Override
+    public boolean lastUploadBoundArrayBuffer() {
+        return lastUploadBoundArrayBuffer;
+    }
+
+    @Override
+    public void onContextRecreated() {
+        initialized = false;
+        persistent = false;
+        bufferId = 0;
+        mappedBuffer = null;
+        lastUploadBoundArrayBuffer = false;
+        allocator.reset();
+    }
+
+    @Override
+    public void close() {
+        allocator.reset(sync -> {
+            if (sync != null && sync != 0L) {
+                backend.deleteSync(sync);
+            }
+        });
+        if (bufferId != 0) {
+            if (persistent) {
+                backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+                backend.unmapBuffer(GL15.GL_ARRAY_BUFFER);
+            }
+            backend.deleteBuffer(bufferId);
+            bufferId = 0;
+        }
+        mappedBuffer = null;
+        persistent = false;
+        initialized = false;
+        lastUploadBoundArrayBuffer = false;
+    }
+}

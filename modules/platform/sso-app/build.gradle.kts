@@ -141,6 +141,7 @@ tasks.register<Jar>("standalonePayload") {
     archiveFileName.set("SSOptimizer-payload.jar")
     val utilArchive = project(":modules:common:sso-util").tasks.named<Jar>("jar").flatMap { it.archiveFile }
     val strideArchive = project(":modules:common:stride").tasks.named<Jar>("jar").flatMap { it.archiveFile }
+    val flare2dArchive = project(":modules:common:flare2d").tasks.named<Jar>("jar").flatMap { it.archiveFile }
     val projectRuntimeFiles = configurations.runtimeClasspath.map { config ->
         config.incoming.artifactView {
             componentFilter { it is ProjectComponentIdentifier }
@@ -148,11 +149,11 @@ tasks.register<Jar>("standalonePayload") {
     }
     from(sourceSets.main.get().output)
     from(projectRuntimeFiles.map { files ->
-        val excludedJars = setOf(utilArchive.get().asFile, strideArchive.get().asFile)
+        val excludedJars = setOf(utilArchive.get().asFile, strideArchive.get().asFile, flare2dArchive.get().asFile)
         files.filter { it.extension == "jar" && it !in excludedJars }
             .map { zipTree(it) }
     })
-    dependsOn(projectRuntimeFiles, utilArchive, strideArchive)
+    dependsOn(projectRuntimeFiles, utilArchive, strideArchive, flare2dArchive)
     exclude(
         "module-info.class", "META-INF/versions/**",
         "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF"

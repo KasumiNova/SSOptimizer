@@ -143,6 +143,7 @@ class MappingPlugin : Plugin<Project> {
                 ":modules:platform:sso-host-standalone:obfJar",
                 ":modules:common:sso-util:jar",
                 ":modules:common:stride:jar",
+                ":modules:common:flare2d:jar",
                 ":tools:mapping-subset:jar",
                 ":prepareNamedGameJars",
                 ":prepareLwjglyCompileJar"
@@ -170,6 +171,8 @@ class MappingPlugin : Plugin<Project> {
                     .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
                 val strideJar = project.project(":modules:common:stride")
                     .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
+                val flare2dJar = project.project(":modules:common:flare2d")
+                    .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
                 val payloadInput = project.project(":modules:platform:sso-app")
                     .tasks.named("standalonePayload", Jar::class.java).get().archiveFile.get().asFile
                 val hostInput = project.project(":modules:platform:sso-host-standalone")
@@ -187,7 +190,8 @@ class MappingPlugin : Plugin<Project> {
                     hostLibraries +
                     workspace.xstreamLibraryFiles.files +
                     utilJar +
-                    strideJar).distinct().sortedBy { it.name }
+                    strideJar +
+                    flare2dJar).distinct().sortedBy { it.name }
 
                 val workDir = project.layout.buildDirectory.dir("verify-subset-reobf").get().asFile
                 val fullDir = File(workDir, "full").apply { mkdirs() }

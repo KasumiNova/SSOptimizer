@@ -176,6 +176,10 @@ val strideJar = provider {
     val archive = project(":modules:common:stride").tasks.getByName("jar") as AbstractArchiveTask
     archive.archiveFile.get().asFile
 }
+val flare2dJar = provider {
+    val archive = project(":modules:common:flare2d").tasks.getByName("jar") as AbstractArchiveTask
+    archive.archiveFile.get().asFile
+}
 val graphicsLibModJar = provider {
     val archive = project(":mods:sso-graphicslib").tasks.getByName("jar") as AbstractArchiveTask
     archive.archiveFile.get().asFile
@@ -231,6 +235,7 @@ for (flavor in flavors) {
             }
             names += utilJar.get().name
             names += strideJar.get().name
+            names += flare2dJar.get().name
             names += symbolJar.get().name
             names += patchedRfb.get().asFile.name
             names += locked.getValue("lib").files.map { it.name }.filter { it != rfbName }
@@ -278,6 +283,7 @@ for (flavor in flavors) {
                 patchRfb,
                 ":modules:common:sso-util:jar",
                 ":modules:common:stride:jar",
+                ":modules:common:flare2d:jar",
                 ":modules:platform:$symbols:jar"
             )
             if (!obf) {
@@ -331,6 +337,7 @@ for (flavor in flavors) {
                 packagedAgent,
                 ":modules:common:sso-util:jar",
                 ":modules:common:stride:jar",
+                ":modules:common:flare2d:jar",
                 ":modules:platform:sso-standalone:$agentTask",
                 ":modules:platform:$symbols:jar",
                 ":mods:sso-graphicslib:jar",
@@ -415,6 +422,7 @@ for (flavor in flavors) {
             from(packagedAgent) { into("ssoptimizer"); rename { "agent.jar" } }
             from(utilJar) { into("ssoptimizer/lib") }
             from(strideJar) { into("ssoptimizer/lib") }
+            from(flare2dJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
             from(graphicsLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-GraphicsLib.jar" } }
             from(fwLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-FWLib.jar" } }

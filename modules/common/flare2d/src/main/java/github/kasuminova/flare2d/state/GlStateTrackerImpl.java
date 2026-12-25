@@ -1,0 +1,975 @@
+package github.kasuminova.flare2d.state;
+
+import github.kasuminova.flare2d.backend.GlBackend;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL15;
+
+import java.util.Arrays;
+import java.util.Objects;
+
+final class GlStateTrackerImpl implements GlStateTracker {
+    private static final int ALL_UNITS_KNOWN_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
+
+    private static final int DIRTY_PROGRAM = 1;
+    private static final int DIRTY_VAO = 1 << 1;
+    private static final int DIRTY_ARRAY_BUFFER = 1 << 2;
+    private static final int DIRTY_ACTIVE_TEX_UNIT = 1 << 3;
+    private static final int DIRTY_BLEND_ENABLE = 1 << 4;
+    private static final int DIRTY_BLEND_FUNC = 1 << 5;
+    private static final int DIRTY_BLEND_EQUATION = 1 << 6;
+    private static final int DIRTY_STENCIL_ENABLE = 1 << 7;
+    private static final int DIRTY_ALPHA_TEST_ENABLE = 1 << 8;
+    private static final int DIRTY_ALPHA_TEST_FUNC = 1 << 9;
+    private static final int DIRTY_COLOR_MASK = 1 << 10;
+
+    private final GlBackend backend;
+
+    private GlExecutionDomain domain = GlExecutionDomain.LEGACY;
+
+    private int legacyProgram;
+    private boolean legacyProgramUnknown;
+    private int legacyVao;
+    private boolean legacyVaoUnknown;
+    private int legacyArrayBuffer;
+    private boolean legacyArrayBufferUnknown;
+    private int legacyVao0ElementArrayBuffer;
+    private boolean legacyVao0ElementArrayBufferUnknown;
+    private int legacyActiveTextureUnit = GL13.GL_TEXTURE0;
+    private boolean legacyActiveTextureUnitUnknown;
+    private final int[] legacyBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
+    private int legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
+
+    private boolean legacyBlendEnabled;
+    private boolean legacyBlendEnableUnknown;
+    private int legacyBlendSrcRgb = GL11.GL_ONE;
+    private int legacyBlendDstRgb = GL11.GL_ZERO;
+    private int legacyBlendSrcAlpha = GL11.GL_ONE;
+    private int legacyBlendDstAlpha = GL11.GL_ZERO;
+    private boolean legacyBlendFuncUnknown;
+    private int legacyBlendEqRgb = GL14.GL_FUNC_ADD;
+    private int legacyBlendEqAlpha = GL14.GL_FUNC_ADD;
+    private boolean legacyBlendEquationUnknown;
+
+    private boolean legacyAlphaTestEnabled;
+    private boolean legacyAlphaTestEnableUnknown;
+    private int legacyAlphaFunc = GL11.GL_ALWAYS;
+    private float legacyAlphaRef;
+    private boolean legacyAlphaFuncUnknown;
+
+    private boolean legacyStencilEnabled;
+    private boolean legacyStencilEnableUnknown;
+
+    private boolean legacyColorMaskRed = true;
+    private boolean legacyColorMaskGreen = true;
+    private boolean legacyColorMaskBlue = true;
+    private boolean legacyColorMaskAlpha = true;
+    private boolean legacyColorMaskUnknown;
+
+    private boolean legacyFogEnabled;
+    private boolean legacyTexEnvDefault = true;
+    private int legacyMatrixMode = GL11.GL_MODELVIEW;
+
+    private int modernProgram;
+    private boolean modernProgramKnown;
+    private int modernVao;
+    private boolean modernVaoKnown;
+    private int modernArrayBuffer;
+    private boolean modernArrayBufferKnown;
+    private int modernActiveTextureUnit = GL13.GL_TEXTURE0;
+    private boolean modernActiveTextureUnitKnown;
+    private final int[] modernBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
+    private int modernBoundTex2dKnownMask;
+
+    private boolean modernBlendEnabled;
+    private boolean modernBlendEnableKnown;
+    private int modernBlendSrcRgb;
+    private int modernBlendDstRgb;
+    private int modernBlendSrcAlpha;
+    private int modernBlendDstAlpha;
+    private boolean modernBlendFuncKnown;
+    private int modernBlendEqRgb;
+    private int modernBlendEqAlpha;
+    private boolean modernBlendEquationKnown;
+
+    private boolean modernAlphaTestEnabled;
+    private boolean modernAlphaTestEnableKnown;
+    private int modernAlphaFunc;
+    private float modernAlphaRef;
+    private boolean modernAlphaFuncKnown;
+
+    private boolean modernStencilEnabled;
+    private boolean modernStencilEnableKnown;
+
+    private boolean modernColorMaskRed;
+    private boolean modernColorMaskGreen;
+    private boolean modernColorMaskBlue;
+    private boolean modernColorMaskAlpha;
+    private boolean modernColorMaskKnown;
+
+    private int dirtyMask;
+    private int dirtyTexUnitMask;
+
+    GlStateTrackerImpl(final GlBackend backend) {
+        this.backend = Objects.requireNonNull(backend, "backend");
+    }
+
+    @Override
+    public GlExecutionDomain domain() {
+        return domain;
+    }
+
+    @Override
+    public int availableTextureSlots(final int maxHardwareSlots) {
+        final int limit = Math.min(MAX_TRACKED_TEX_UNITS, Math.max(1, maxHardwareSlots));
+        for (int unit = 1; unit < limit; unit++) {
+            if ((legacyBoundTex2dKnownMask & (1 << unit)) == 0) {
+                return unit;
+            }
+        }
+        return limit;
+    }
+
+    @Override
+    public void enterModern(final int program,
+                            final int vao,
+                            final BlendMode blend,
+                            final StencilMode stencil,
+                            final AlphaTestMode alphaTest,
+                            final int[] textures,
+                            final int textureCount) {
+        if (textureCount < 0 || textureCount > MAX_TRACKED_TEX_UNITS) {
+            throw new IllegalArgumentException("textureCount 超出范围 [0, " + MAX_TRACKED_TEX_UNITS + "]: " + textureCount);
+        }
+        if (textureCount > 0) {
+            Objects.requireNonNull(textures, "textures");
+            if (textures.length < textureCount) {
+                throw new IllegalArgumentException("textures 长度不足: " + textures.length + " < " + textureCount);
+            }
+        }
+
+        transitionToModernIfNeeded();
+
+        if (!modernProgramKnown || modernProgram != program) {
+            backend.useProgram(program);
+            modernProgram = program;
+            modernProgramKnown = true;
+            dirtyMask |= DIRTY_PROGRAM;
+        }
+
+        if (!modernVaoKnown || modernVao != vao) {
+            backend.bindVertexArray(vao);
+            modernVao = vao;
+            modernVaoKnown = true;
+            dirtyMask |= DIRTY_VAO;
+        }
+
+        if (blend != null) {
+            applyModernBlend(blend);
+        }
+
+        applyModernStencil(stencil == null ? StencilMode.INHERIT : stencil);
+        applyModernAlphaTest(alphaTest == null ? AlphaTestMode.INHERIT : alphaTest);
+
+        for (int unit = 0; unit < textureCount; unit++) {
+            final int targetTexture = textures[unit];
+            final int bit = 1 << unit;
+            final boolean known = (modernBoundTex2dKnownMask & bit) != 0;
+            if (!known || modernBoundTex2d[unit] != targetTexture) {
+                final int glUnit = GL13.GL_TEXTURE0 + unit;
+                if (!modernActiveTextureUnitKnown || modernActiveTextureUnit != glUnit) {
+                    backend.activeTexture(glUnit);
+                    modernActiveTextureUnit = glUnit;
+                    modernActiveTextureUnitKnown = true;
+                    dirtyMask |= DIRTY_ACTIVE_TEX_UNIT;
+                }
+                backend.bindTexture2d(targetTexture);
+                modernBoundTex2d[unit] = targetTexture;
+                modernBoundTex2dKnownMask |= bit;
+                dirtyTexUnitMask |= bit;
+            }
+        }
+    }
+
+    private void applyModernBlend(final BlendMode blend) {
+        if (!modernBlendEnableKnown || modernBlendEnabled != blend.enabled()) {
+            if (blend.enabled()) {
+                backend.enable(GL11.GL_BLEND);
+            } else {
+                backend.disable(GL11.GL_BLEND);
+            }
+            modernBlendEnabled = blend.enabled();
+            modernBlendEnableKnown = true;
+            dirtyMask |= DIRTY_BLEND_ENABLE;
+        }
+        if (!blend.enabled()) {
+            return;
+        }
+        if (!modernBlendFuncKnown
+                || modernBlendSrcRgb != blend.srcRgb()
+                || modernBlendDstRgb != blend.dstRgb()
+                || modernBlendSrcAlpha != blend.srcAlpha()
+                || modernBlendDstAlpha != blend.dstAlpha()) {
+            backend.blendFuncSeparate(blend.srcRgb(), blend.dstRgb(), blend.srcAlpha(), blend.dstAlpha());
+            modernBlendSrcRgb = blend.srcRgb();
+            modernBlendDstRgb = blend.dstRgb();
+            modernBlendSrcAlpha = blend.srcAlpha();
+            modernBlendDstAlpha = blend.dstAlpha();
+            modernBlendFuncKnown = true;
+            dirtyMask |= DIRTY_BLEND_FUNC;
+        }
+        if (!modernBlendEquationKnown
+                || modernBlendEqRgb != blend.equationRgb()
+                || modernBlendEqAlpha != blend.equationAlpha()) {
+            backend.blendEquationSeparate(blend.equationRgb(), blend.equationAlpha());
+            modernBlendEqRgb = blend.equationRgb();
+            modernBlendEqAlpha = blend.equationAlpha();
+            modernBlendEquationKnown = true;
+            dirtyMask |= DIRTY_BLEND_EQUATION;
+        }
+    }
+
+    private void applyModernStencil(final StencilMode stencil) {
+        if (stencil == StencilMode.DISABLED) {
+            if (!modernStencilEnableKnown || modernStencilEnabled) {
+                backend.disable(GL11.GL_STENCIL_TEST);
+                modernStencilEnabled = false;
+                modernStencilEnableKnown = true;
+                dirtyMask |= DIRTY_STENCIL_ENABLE;
+            }
+            return;
+        }
+        if ((dirtyMask & DIRTY_STENCIL_ENABLE) != 0) {
+            final boolean targetStencil = !legacyStencilEnableUnknown && legacyStencilEnabled;
+            if (!modernStencilEnableKnown || modernStencilEnabled != targetStencil) {
+                if (targetStencil) {
+                    backend.enable(GL11.GL_STENCIL_TEST);
+                } else {
+                    backend.disable(GL11.GL_STENCIL_TEST);
+                }
+                modernStencilEnabled = targetStencil;
+                modernStencilEnableKnown = true;
+            }
+            if (legacyStencilEnableUnknown) {
+                legacyStencilEnabled = targetStencil;
+                legacyStencilEnableUnknown = false;
+            }
+            dirtyMask &= ~DIRTY_STENCIL_ENABLE;
+        }
+    }
+
+    private void applyModernAlphaTest(final AlphaTestMode alphaTest) {
+        switch (alphaTest) {
+            case DISABLED -> {
+                if (!modernAlphaTestEnableKnown || modernAlphaTestEnabled) {
+                    backend.disable(GL11.GL_ALPHA_TEST);
+                    modernAlphaTestEnabled = false;
+                    modernAlphaTestEnableKnown = true;
+                    dirtyMask |= DIRTY_ALPHA_TEST_ENABLE;
+                }
+            }
+            case NOT_EQUAL_ZERO -> {
+                if (!modernAlphaTestEnableKnown || !modernAlphaTestEnabled) {
+                    backend.enable(GL11.GL_ALPHA_TEST);
+                    modernAlphaTestEnabled = true;
+                    modernAlphaTestEnableKnown = true;
+                    dirtyMask |= DIRTY_ALPHA_TEST_ENABLE;
+                }
+                if (!modernAlphaFuncKnown || modernAlphaFunc != GL11.GL_NOTEQUAL || modernAlphaRef != 0.0f) {
+                    backend.alphaFunc(GL11.GL_NOTEQUAL, 0.0f);
+                    modernAlphaFunc = GL11.GL_NOTEQUAL;
+                    modernAlphaRef = 0.0f;
+                    modernAlphaFuncKnown = true;
+                    dirtyMask |= DIRTY_ALPHA_TEST_FUNC;
+                }
+            }
+            case INHERIT -> {
+                if ((dirtyMask & DIRTY_ALPHA_TEST_ENABLE) != 0) {
+                    final boolean targetEnable = !legacyAlphaTestEnableUnknown && legacyAlphaTestEnabled;
+                    if (!modernAlphaTestEnableKnown || modernAlphaTestEnabled != targetEnable) {
+                        if (targetEnable) {
+                            backend.enable(GL11.GL_ALPHA_TEST);
+                        } else {
+                            backend.disable(GL11.GL_ALPHA_TEST);
+                        }
+                        modernAlphaTestEnabled = targetEnable;
+                        modernAlphaTestEnableKnown = true;
+                    }
+                    if (legacyAlphaTestEnableUnknown) {
+                        legacyAlphaTestEnabled = targetEnable;
+                        legacyAlphaTestEnableUnknown = false;
+                    }
+                    dirtyMask &= ~DIRTY_ALPHA_TEST_ENABLE;
+                }
+                if ((dirtyMask & DIRTY_ALPHA_TEST_FUNC) != 0) {
+                    final int targetFunc = legacyAlphaFuncUnknown ? GL11.GL_ALWAYS : legacyAlphaFunc;
+                    final float targetRef = legacyAlphaFuncUnknown ? 0.0f : legacyAlphaRef;
+                    if (!modernAlphaFuncKnown || modernAlphaFunc != targetFunc || modernAlphaRef != targetRef) {
+                        backend.alphaFunc(targetFunc, targetRef);
+                        modernAlphaFunc = targetFunc;
+                        modernAlphaRef = targetRef;
+                        modernAlphaFuncKnown = true;
+                    }
+                    if (legacyAlphaFuncUnknown) {
+                        legacyAlphaFunc = targetFunc;
+                        legacyAlphaRef = targetRef;
+                        legacyAlphaFuncUnknown = false;
+                    }
+                    dirtyMask &= ~DIRTY_ALPHA_TEST_FUNC;
+                }
+            }
+        }
+    }
+
+    @Override
+    public void ensureLegacy() {
+        if (domain == GlExecutionDomain.LEGACY) {
+            return;
+        }
+
+        // 先还原受影响的纹理单元与活跃纹理单元，再还原 VAO、缓冲、着色器与管线状态。
+        int remainingTexUnits = dirtyTexUnitMask;
+        while (remainingTexUnits != 0) {
+            final int unit = Integer.numberOfTrailingZeros(remainingTexUnits);
+            remainingTexUnits &= (remainingTexUnits - 1);
+            final int bit = 1 << unit;
+            final boolean legacyKnown = (legacyBoundTex2dKnownMask & bit) != 0;
+            final int restoreTex = legacyKnown ? legacyBoundTex2d[unit] : 0;
+            if ((modernBoundTex2dKnownMask & bit) == 0 || modernBoundTex2d[unit] != restoreTex) {
+                final int glUnit = GL13.GL_TEXTURE0 + unit;
+                if (!modernActiveTextureUnitKnown || modernActiveTextureUnit != glUnit) {
+                    backend.activeTexture(glUnit);
+                    modernActiveTextureUnit = glUnit;
+                    modernActiveTextureUnitKnown = true;
+                    dirtyMask |= DIRTY_ACTIVE_TEX_UNIT;
+                }
+                backend.bindTexture2d(restoreTex);
+                modernBoundTex2d[unit] = restoreTex;
+                modernBoundTex2dKnownMask |= bit;
+            }
+            if (!legacyKnown) {
+                legacyBoundTex2d[unit] = restoreTex;
+                legacyBoundTex2dKnownMask |= bit;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_ACTIVE_TEX_UNIT) != 0) {
+            final int restoreActiveUnit = legacyActiveTextureUnitUnknown ? GL13.GL_TEXTURE0 : legacyActiveTextureUnit;
+            if (!modernActiveTextureUnitKnown || modernActiveTextureUnit != restoreActiveUnit) {
+                backend.activeTexture(restoreActiveUnit);
+                modernActiveTextureUnit = restoreActiveUnit;
+                modernActiveTextureUnitKnown = true;
+            }
+            if (legacyActiveTextureUnitUnknown) {
+                legacyActiveTextureUnit = restoreActiveUnit;
+                legacyActiveTextureUnitUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_VAO) != 0) {
+            final int restoreVao = legacyVaoUnknown ? 0 : legacyVao;
+            if (!modernVaoKnown || modernVao != restoreVao) {
+                backend.bindVertexArray(restoreVao);
+                modernVao = restoreVao;
+                modernVaoKnown = true;
+            }
+            if (legacyVaoUnknown) {
+                legacyVao = restoreVao;
+                legacyVaoUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_ARRAY_BUFFER) != 0) {
+            final int restoreArrayBuffer = legacyArrayBufferUnknown ? 0 : legacyArrayBuffer;
+            if (!modernArrayBufferKnown || modernArrayBuffer != restoreArrayBuffer) {
+                backend.bindBuffer(GL15.GL_ARRAY_BUFFER, restoreArrayBuffer);
+                modernArrayBuffer = restoreArrayBuffer;
+                modernArrayBufferKnown = true;
+            }
+            if (legacyArrayBufferUnknown) {
+                legacyArrayBuffer = restoreArrayBuffer;
+                legacyArrayBufferUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_PROGRAM) != 0) {
+            final int restoreProgram = legacyProgramUnknown ? 0 : legacyProgram;
+            if (!modernProgramKnown || modernProgram != restoreProgram) {
+                backend.useProgram(restoreProgram);
+                modernProgram = restoreProgram;
+                modernProgramKnown = true;
+            }
+            if (legacyProgramUnknown) {
+                legacyProgram = restoreProgram;
+                legacyProgramUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_BLEND_ENABLE) != 0) {
+            final boolean restoreBlendEnabled = !legacyBlendEnableUnknown && legacyBlendEnabled;
+            if (!modernBlendEnableKnown || modernBlendEnabled != restoreBlendEnabled) {
+                if (restoreBlendEnabled) {
+                    backend.enable(GL11.GL_BLEND);
+                } else {
+                    backend.disable(GL11.GL_BLEND);
+                }
+                modernBlendEnabled = restoreBlendEnabled;
+                modernBlendEnableKnown = true;
+            }
+            if (legacyBlendEnableUnknown) {
+                legacyBlendEnabled = restoreBlendEnabled;
+                legacyBlendEnableUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_BLEND_FUNC) != 0) {
+            final int restoreSrcRgb = legacyBlendFuncUnknown ? GL11.GL_ONE : legacyBlendSrcRgb;
+            final int restoreDstRgb = legacyBlendFuncUnknown ? GL11.GL_ZERO : legacyBlendDstRgb;
+            final int restoreSrcAlpha = legacyBlendFuncUnknown ? GL11.GL_ONE : legacyBlendSrcAlpha;
+            final int restoreDstAlpha = legacyBlendFuncUnknown ? GL11.GL_ZERO : legacyBlendDstAlpha;
+            if (!modernBlendFuncKnown
+                    || modernBlendSrcRgb != restoreSrcRgb
+                    || modernBlendDstRgb != restoreDstRgb
+                    || modernBlendSrcAlpha != restoreSrcAlpha
+                    || modernBlendDstAlpha != restoreDstAlpha) {
+                backend.blendFuncSeparate(restoreSrcRgb, restoreDstRgb, restoreSrcAlpha, restoreDstAlpha);
+                modernBlendSrcRgb = restoreSrcRgb;
+                modernBlendDstRgb = restoreDstRgb;
+                modernBlendSrcAlpha = restoreSrcAlpha;
+                modernBlendDstAlpha = restoreDstAlpha;
+                modernBlendFuncKnown = true;
+            }
+            if (legacyBlendFuncUnknown) {
+                legacyBlendSrcRgb = restoreSrcRgb;
+                legacyBlendDstRgb = restoreDstRgb;
+                legacyBlendSrcAlpha = restoreSrcAlpha;
+                legacyBlendDstAlpha = restoreDstAlpha;
+                legacyBlendFuncUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_BLEND_EQUATION) != 0) {
+            final int restoreEqRgb = legacyBlendEquationUnknown ? GL14.GL_FUNC_ADD : legacyBlendEqRgb;
+            final int restoreEqAlpha = legacyBlendEquationUnknown ? GL14.GL_FUNC_ADD : legacyBlendEqAlpha;
+            if (!modernBlendEquationKnown
+                    || modernBlendEqRgb != restoreEqRgb
+                    || modernBlendEqAlpha != restoreEqAlpha) {
+                backend.blendEquationSeparate(restoreEqRgb, restoreEqAlpha);
+                modernBlendEqRgb = restoreEqRgb;
+                modernBlendEqAlpha = restoreEqAlpha;
+                modernBlendEquationKnown = true;
+            }
+            if (legacyBlendEquationUnknown) {
+                legacyBlendEqRgb = restoreEqRgb;
+                legacyBlendEqAlpha = restoreEqAlpha;
+                legacyBlendEquationUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_STENCIL_ENABLE) != 0) {
+            final boolean restoreStencil = !legacyStencilEnableUnknown && legacyStencilEnabled;
+            if (!modernStencilEnableKnown || modernStencilEnabled != restoreStencil) {
+                if (restoreStencil) {
+                    backend.enable(GL11.GL_STENCIL_TEST);
+                } else {
+                    backend.disable(GL11.GL_STENCIL_TEST);
+                }
+                modernStencilEnabled = restoreStencil;
+                modernStencilEnableKnown = true;
+            }
+            if (legacyStencilEnableUnknown) {
+                legacyStencilEnabled = restoreStencil;
+                legacyStencilEnableUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_ALPHA_TEST_ENABLE) != 0) {
+            final boolean restoreAlphaTest = !legacyAlphaTestEnableUnknown && legacyAlphaTestEnabled;
+            if (!modernAlphaTestEnableKnown || modernAlphaTestEnabled != restoreAlphaTest) {
+                if (restoreAlphaTest) {
+                    backend.enable(GL11.GL_ALPHA_TEST);
+                } else {
+                    backend.disable(GL11.GL_ALPHA_TEST);
+                }
+                modernAlphaTestEnabled = restoreAlphaTest;
+                modernAlphaTestEnableKnown = true;
+            }
+            if (legacyAlphaTestEnableUnknown) {
+                legacyAlphaTestEnabled = restoreAlphaTest;
+                legacyAlphaTestEnableUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_ALPHA_TEST_FUNC) != 0) {
+            final int restoreAlphaFunc = legacyAlphaFuncUnknown ? GL11.GL_ALWAYS : legacyAlphaFunc;
+            final float restoreAlphaRef = legacyAlphaFuncUnknown ? 0.0f : legacyAlphaRef;
+            if (!modernAlphaFuncKnown || modernAlphaFunc != restoreAlphaFunc || modernAlphaRef != restoreAlphaRef) {
+                backend.alphaFunc(restoreAlphaFunc, restoreAlphaRef);
+                modernAlphaFunc = restoreAlphaFunc;
+                modernAlphaRef = restoreAlphaRef;
+                modernAlphaFuncKnown = true;
+            }
+            if (legacyAlphaFuncUnknown) {
+                legacyAlphaFunc = restoreAlphaFunc;
+                legacyAlphaRef = restoreAlphaRef;
+                legacyAlphaFuncUnknown = false;
+            }
+        }
+
+        if ((dirtyMask & DIRTY_COLOR_MASK) != 0) {
+            final boolean restoreRed = legacyColorMaskUnknown || legacyColorMaskRed;
+            final boolean restoreGreen = legacyColorMaskUnknown || legacyColorMaskGreen;
+            final boolean restoreBlue = legacyColorMaskUnknown || legacyColorMaskBlue;
+            final boolean restoreAlpha = legacyColorMaskUnknown || legacyColorMaskAlpha;
+            if (!modernColorMaskKnown
+                    || modernColorMaskRed != restoreRed
+                    || modernColorMaskGreen != restoreGreen
+                    || modernColorMaskBlue != restoreBlue
+                    || modernColorMaskAlpha != restoreAlpha) {
+                backend.colorMask(restoreRed, restoreGreen, restoreBlue, restoreAlpha);
+                modernColorMaskRed = restoreRed;
+                modernColorMaskGreen = restoreGreen;
+                modernColorMaskBlue = restoreBlue;
+                modernColorMaskAlpha = restoreAlpha;
+                modernColorMaskKnown = true;
+            }
+            if (legacyColorMaskUnknown) {
+                legacyColorMaskRed = restoreRed;
+                legacyColorMaskGreen = restoreGreen;
+                legacyColorMaskBlue = restoreBlue;
+                legacyColorMaskAlpha = restoreAlpha;
+                legacyColorMaskUnknown = false;
+            }
+        }
+
+        dirtyMask = 0;
+        dirtyTexUnitMask = 0;
+        domain = GlExecutionDomain.LEGACY;
+    }
+
+    private void transitionToModernIfNeeded() {
+        if (domain == GlExecutionDomain.MODERN) {
+            return;
+        }
+        modernProgram = legacyProgram;
+        modernProgramKnown = !legacyProgramUnknown;
+        modernVao = legacyVao;
+        modernVaoKnown = !legacyVaoUnknown;
+        modernArrayBuffer = legacyArrayBuffer;
+        modernArrayBufferKnown = !legacyArrayBufferUnknown;
+        modernActiveTextureUnit = legacyActiveTextureUnit;
+        modernActiveTextureUnitKnown = !legacyActiveTextureUnitUnknown;
+        System.arraycopy(legacyBoundTex2d, 0, modernBoundTex2d, 0, MAX_TRACKED_TEX_UNITS);
+        modernBoundTex2dKnownMask = legacyBoundTex2dKnownMask;
+
+        modernBlendEnabled = legacyBlendEnabled;
+        modernBlendEnableKnown = !legacyBlendEnableUnknown;
+        modernBlendSrcRgb = legacyBlendSrcRgb;
+        modernBlendDstRgb = legacyBlendDstRgb;
+        modernBlendSrcAlpha = legacyBlendSrcAlpha;
+        modernBlendDstAlpha = legacyBlendDstAlpha;
+        modernBlendFuncKnown = !legacyBlendFuncUnknown;
+        modernBlendEqRgb = legacyBlendEqRgb;
+        modernBlendEqAlpha = legacyBlendEqAlpha;
+        modernBlendEquationKnown = !legacyBlendEquationUnknown;
+
+        modernAlphaTestEnabled = legacyAlphaTestEnabled;
+        modernAlphaTestEnableKnown = !legacyAlphaTestEnableUnknown;
+        modernAlphaFunc = legacyAlphaFunc;
+        modernAlphaRef = legacyAlphaRef;
+        modernAlphaFuncKnown = !legacyAlphaFuncUnknown;
+
+        modernStencilEnabled = legacyStencilEnabled;
+        modernStencilEnableKnown = !legacyStencilEnableUnknown;
+
+        modernColorMaskRed = legacyColorMaskRed;
+        modernColorMaskGreen = legacyColorMaskGreen;
+        modernColorMaskBlue = legacyColorMaskBlue;
+        modernColorMaskAlpha = legacyColorMaskAlpha;
+        modernColorMaskKnown = !legacyColorMaskUnknown;
+
+        dirtyMask = 0;
+        dirtyTexUnitMask = 0;
+        domain = GlExecutionDomain.MODERN;
+    }
+
+    @Override
+    public void onModernProgramBound(final int program) {
+        transitionToModernIfNeeded();
+        modernProgram = program;
+        modernProgramKnown = true;
+        dirtyMask |= DIRTY_PROGRAM;
+    }
+
+    @Override
+    public void onModernVaoBound(final int vao) {
+        transitionToModernIfNeeded();
+        modernVao = vao;
+        modernVaoKnown = true;
+        dirtyMask |= DIRTY_VAO;
+    }
+
+    @Override
+    public void onModernArrayBufferBound(final int buffer) {
+        transitionToModernIfNeeded();
+        modernArrayBuffer = buffer;
+        modernArrayBufferKnown = true;
+        dirtyMask |= DIRTY_ARRAY_BUFFER;
+    }
+
+    @Override
+    public void onModernColorMaskChanged(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
+        transitionToModernIfNeeded();
+        modernColorMaskRed = red;
+        modernColorMaskGreen = green;
+        modernColorMaskBlue = blue;
+        modernColorMaskAlpha = alpha;
+        modernColorMaskKnown = true;
+        dirtyMask |= DIRTY_COLOR_MASK;
+    }
+
+    @Override
+    public boolean hasDirtyModernState() {
+        return dirtyMask != 0 || dirtyTexUnitMask != 0;
+    }
+
+    @Override
+    public void onLegacyUseProgram(final int program) {
+        legacyProgram = program;
+        legacyProgramUnknown = false;
+    }
+
+    @Override
+    public void onLegacyBindVao(final int vao) {
+        legacyVao = vao;
+        legacyVaoUnknown = false;
+    }
+
+    @Override
+    public void onLegacyBindBuffer(final int target, final int buffer) {
+        if (target == GL15.GL_ARRAY_BUFFER) {
+            legacyArrayBuffer = buffer;
+            legacyArrayBufferUnknown = false;
+        } else if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && !legacyVaoUnknown && legacyVao == 0) {
+            legacyVao0ElementArrayBuffer = buffer;
+            legacyVao0ElementArrayBufferUnknown = false;
+        }
+    }
+
+    @Override
+    public void onLegacyActiveTexture(final int textureUnit) {
+        legacyActiveTextureUnit = textureUnit;
+        legacyActiveTextureUnitUnknown = false;
+    }
+
+    @Override
+    public void onLegacyBindTexture2d(final int textureId) {
+        if (legacyActiveTextureUnitUnknown) {
+            legacyBoundTex2dKnownMask = 0;
+            return;
+        }
+        final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
+        if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+            legacyBoundTex2d[unit] = textureId;
+            legacyBoundTex2dKnownMask |= (1 << unit);
+        }
+    }
+
+    @Override
+    public void onLegacyBindTexture2dUnit(final int unit, final int textureId) {
+        if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+            legacyBoundTex2d[unit] = textureId;
+            legacyBoundTex2dKnownMask |= (1 << unit);
+        }
+    }
+
+    @Override
+    public void onLegacyBlendFunc(final int sfactor, final int dfactor) {
+        onLegacyBlendFuncSeparate(sfactor, dfactor, sfactor, dfactor);
+    }
+
+    @Override
+    public void onLegacyBlendFuncSeparate(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) {
+        legacyBlendSrcRgb = srcRgb;
+        legacyBlendDstRgb = dstRgb;
+        legacyBlendSrcAlpha = srcAlpha;
+        legacyBlendDstAlpha = dstAlpha;
+        legacyBlendFuncUnknown = false;
+    }
+
+    @Override
+    public void onLegacyBlendEquation(final int mode) {
+        onLegacyBlendEquationSeparate(mode, mode);
+    }
+
+    @Override
+    public void onLegacyBlendEquationSeparate(final int modeRgb, final int modeAlpha) {
+        legacyBlendEqRgb = modeRgb;
+        legacyBlendEqAlpha = modeAlpha;
+        legacyBlendEquationUnknown = false;
+    }
+
+    @Override
+    public void onLegacyEnable(final int capability) {
+        if (capability == GL11.GL_BLEND) {
+            legacyBlendEnabled = true;
+            legacyBlendEnableUnknown = false;
+        } else if (capability == GL11.GL_ALPHA_TEST) {
+            legacyAlphaTestEnabled = true;
+            legacyAlphaTestEnableUnknown = false;
+        } else if (capability == GL11.GL_STENCIL_TEST) {
+            legacyStencilEnabled = true;
+            legacyStencilEnableUnknown = false;
+        } else if (capability == GL11.GL_FOG) {
+            legacyFogEnabled = true;
+        }
+    }
+
+    @Override
+    public void onLegacyDisable(final int capability) {
+        if (capability == GL11.GL_BLEND) {
+            legacyBlendEnabled = false;
+            legacyBlendEnableUnknown = false;
+        } else if (capability == GL11.GL_ALPHA_TEST) {
+            legacyAlphaTestEnabled = false;
+            legacyAlphaTestEnableUnknown = false;
+        } else if (capability == GL11.GL_STENCIL_TEST) {
+            legacyStencilEnabled = false;
+            legacyStencilEnableUnknown = false;
+        } else if (capability == GL11.GL_FOG) {
+            legacyFogEnabled = false;
+        }
+    }
+
+    @Override
+    public void onLegacyAlphaFunc(final int func, final float ref) {
+        legacyAlphaFunc = func;
+        legacyAlphaRef = ref;
+        legacyAlphaFuncUnknown = false;
+    }
+
+    @Override
+    public void onLegacyColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
+        legacyColorMaskRed = red;
+        legacyColorMaskGreen = green;
+        legacyColorMaskBlue = blue;
+        legacyColorMaskAlpha = alpha;
+        legacyColorMaskUnknown = false;
+    }
+
+    @Override
+    public void onLegacyTexEnv(final int target, final int pname, final int param) {
+        if (target != GL11.GL_TEXTURE_ENV) {
+            return;
+        }
+        legacyTexEnvDefault = (pname == GL11.GL_TEXTURE_ENV_MODE && param == GL11.GL_MODULATE);
+    }
+
+    @Override
+    public void onLegacyMatrixMode(final int mode) {
+        legacyMatrixMode = mode;
+    }
+
+    @Override
+    public void invalidateLegacyUnknown() {
+        legacyProgramUnknown = true;
+        legacyVaoUnknown = true;
+        legacyArrayBufferUnknown = true;
+        legacyVao0ElementArrayBufferUnknown = true;
+        legacyActiveTextureUnitUnknown = true;
+        legacyBoundTex2dKnownMask = 0;
+        legacyBlendEnableUnknown = true;
+        legacyBlendFuncUnknown = true;
+        legacyBlendEquationUnknown = true;
+        legacyAlphaTestEnableUnknown = true;
+        legacyAlphaFuncUnknown = true;
+        legacyStencilEnableUnknown = true;
+        legacyColorMaskUnknown = true;
+        legacyFogEnabled = false;
+        legacyTexEnvDefault = false;
+        legacyMatrixMode = GL11.GL_MODELVIEW;
+        if (domain == GlExecutionDomain.MODERN) {
+            modernProgramKnown = false;
+            modernVaoKnown = false;
+            modernArrayBufferKnown = false;
+            modernActiveTextureUnitKnown = false;
+            modernBoundTex2dKnownMask = 0;
+            modernBlendEnableKnown = false;
+            modernBlendFuncKnown = false;
+            modernBlendEquationKnown = false;
+            modernAlphaTestEnableKnown = false;
+            modernAlphaFuncKnown = false;
+            modernStencilEnableKnown = false;
+            modernColorMaskKnown = false;
+        }
+    }
+
+    @Override
+    public void onContextRecreated() {
+        domain = GlExecutionDomain.LEGACY;
+        legacyProgram = 0;
+        legacyProgramUnknown = false;
+        legacyVao = 0;
+        legacyVaoUnknown = false;
+        legacyArrayBuffer = 0;
+        legacyArrayBufferUnknown = false;
+        legacyVao0ElementArrayBuffer = 0;
+        legacyVao0ElementArrayBufferUnknown = false;
+        legacyActiveTextureUnit = GL13.GL_TEXTURE0;
+        legacyActiveTextureUnitUnknown = false;
+        Arrays.fill(legacyBoundTex2d, 0);
+        legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
+
+        legacyBlendEnabled = false;
+        legacyBlendEnableUnknown = false;
+        legacyBlendSrcRgb = GL11.GL_ONE;
+        legacyBlendDstRgb = GL11.GL_ZERO;
+        legacyBlendSrcAlpha = GL11.GL_ONE;
+        legacyBlendDstAlpha = GL11.GL_ZERO;
+        legacyBlendFuncUnknown = false;
+        legacyBlendEqRgb = GL14.GL_FUNC_ADD;
+        legacyBlendEqAlpha = GL14.GL_FUNC_ADD;
+        legacyBlendEquationUnknown = false;
+
+        legacyAlphaTestEnabled = false;
+        legacyAlphaTestEnableUnknown = false;
+        legacyAlphaFunc = GL11.GL_ALWAYS;
+        legacyAlphaRef = 0.0f;
+        legacyAlphaFuncUnknown = false;
+
+        legacyStencilEnabled = false;
+        legacyStencilEnableUnknown = false;
+
+        legacyColorMaskRed = true;
+        legacyColorMaskGreen = true;
+        legacyColorMaskBlue = true;
+        legacyColorMaskAlpha = true;
+        legacyColorMaskUnknown = false;
+
+        legacyFogEnabled = false;
+        legacyTexEnvDefault = true;
+        legacyMatrixMode = GL11.GL_MODELVIEW;
+
+        modernProgram = 0;
+        modernProgramKnown = false;
+        modernVao = 0;
+        modernVaoKnown = false;
+        modernArrayBuffer = 0;
+        modernArrayBufferKnown = false;
+        modernActiveTextureUnit = GL13.GL_TEXTURE0;
+        modernActiveTextureUnitKnown = false;
+        Arrays.fill(modernBoundTex2d, 0);
+        modernBoundTex2dKnownMask = 0;
+        modernBlendEnabled = false;
+        modernBlendEnableKnown = false;
+        modernBlendSrcRgb = GL11.GL_ONE;
+        modernBlendDstRgb = GL11.GL_ZERO;
+        modernBlendSrcAlpha = GL11.GL_ONE;
+        modernBlendDstAlpha = GL11.GL_ZERO;
+        modernBlendFuncKnown = false;
+        modernBlendEqRgb = GL14.GL_FUNC_ADD;
+        modernBlendEqAlpha = GL14.GL_FUNC_ADD;
+        modernBlendEquationKnown = false;
+        modernAlphaTestEnabled = false;
+        modernAlphaTestEnableKnown = false;
+        modernAlphaFunc = GL11.GL_ALWAYS;
+        modernAlphaRef = 0.0f;
+        modernAlphaFuncKnown = false;
+        modernStencilEnabled = false;
+        modernStencilEnableKnown = false;
+        modernColorMaskRed = true;
+        modernColorMaskGreen = true;
+        modernColorMaskBlue = true;
+        modernColorMaskAlpha = true;
+        modernColorMaskKnown = false;
+        dirtyMask = 0;
+        dirtyTexUnitMask = 0;
+    }
+
+    @Override
+    public int legacyProgram() {
+        return legacyProgram;
+    }
+
+    @Override
+    public int legacyVao() {
+        return legacyVao;
+    }
+
+    @Override
+    public int legacyVao0ArrayBuffer() {
+        return legacyArrayBuffer;
+    }
+
+    @Override
+    public int legacyVao0ElementArrayBuffer() {
+        return legacyVao0ElementArrayBuffer;
+    }
+
+    @Override
+    public int legacyActiveTextureUnit() {
+        return legacyActiveTextureUnit;
+    }
+
+    @Override
+    public int legacyBoundTexture2d(final int unit) {
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            throw new IndexOutOfBoundsException("纹理单元越界: " + unit);
+        }
+        return legacyBoundTex2d[unit];
+    }
+
+    @Override
+    public boolean isLegacyTexture2dKnown(final int unit) {
+        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (legacyBoundTex2dKnownMask & (1 << unit)) != 0;
+    }
+
+    @Override
+    public BlendMode legacyBlendMode() {
+        return new BlendMode(
+                legacyBlendEnabled,
+                legacyBlendSrcRgb,
+                legacyBlendDstRgb,
+                legacyBlendSrcAlpha,
+                legacyBlendDstAlpha,
+                legacyBlendEqRgb,
+                legacyBlendEqAlpha
+        );
+    }
+
+    @Override
+    public boolean isLegacyAlphaTestEnabled() {
+        return legacyAlphaTestEnabled;
+    }
+
+    @Override
+    public int legacyAlphaFunc() {
+        return legacyAlphaFunc;
+    }
+
+    @Override
+    public float legacyAlphaRef() {
+        return legacyAlphaRef;
+    }
+
+    @Override
+    public boolean isLegacyStencilEnabled() {
+        return legacyStencilEnabled;
+    }
+
+    @Override
+    public boolean isLegacyFogEnabled() {
+        return legacyFogEnabled;
+    }
+
+    @Override
+    public boolean isLegacyTexEnvDefault() {
+        return legacyTexEnvDefault;
+    }
+
+    @Override
+    public int legacyMatrixMode() {
+        return legacyMatrixMode;
+    }
+}

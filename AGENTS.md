@@ -7,6 +7,7 @@
 - `:modules:api:sso-api`：对外最小接口层，包含 `api.automation`（`FrameCaptureHook`、`SavePhaseTelemetry`）、`api.debug`（`DebugScript`、`DebugContext`）、`api.mod`（`SsoModInitializer`、`SsoModContext` 等）、`api.render`（`RenderThreadExecutor`）、`api.geometry`（`PolygonTriangulator`）与 `api.symbol`（`RuntimeSymbolTranslator`），零实现、零第三方依赖。
 - `:modules:common:sso-util`：纯 Java 25 零游戏依赖工具库（SHA-256 摘要、原子写文件、位运算、快速数学、数据结构、耳切三角化、虚拟线程、缓冲池、JSON 预处理、`JvmMemberNames`、`ResourcePaths`、`GameVersionReader`），供功能模块与启动/重映射链共同复用。
 - `:modules:common:stride`：纯 Java 25 零依赖高性能帧内调度库（`github.kasuminova.stride`，`JobScheduler` / `StrideSchedulerImpl`），基于 128 字节缓存行隔离、零分配环形槽位、批尾汇总扣减、引导区间切分、64 位休眠位图树状级联唤醒与自适应等待。
+- `:modules:common:flare2d`：零游戏依赖的通用 2D OpenGL 渲染底座（`github.kasuminova.flare2d`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`），提供双域状态跟踪器、声明式管线、持久化环形流缓冲以及跨 `CommandList` 顺序回放与自动合批执行能力。
 - `:modules:common:sso-core`：共享运行时基础设施：ASM/Mixin 基座（`HybridWeaverTransformer`、`AsmCommonSuperClassResolver`、`AbstractSsoMixinConfigPlugin`）、`ServiceRegistry`、统一配置与日志降噪、`NativeRuntime` / `RenderThreadMode`、`SharedFrameWorkers`。
 - `:modules:features:*`（9 个功能优化模块，各自维护独立 `mixins.ssoptimizer.<module>.json`）：
   - `sso-render`（渲染线程分离、构建期生成 LWJGL Bridge、Sprite/引擎/尾迹/粒子/条带/图集/护盾/雷达）
@@ -29,7 +30,7 @@
 ## 模块依赖规则
 
 1. 允许严格单向分层依赖（严禁环路）：
-   - `sso-util` / `stride` / `sso-api` -> `sso-core` -> `sso-combat` -> `sso-campaign` -> `sso-render` -> `sso-loading` / `sso-font` / `sso-save` -> `sso-app`；
+   - `sso-util` / `stride` / `sso-api` -> `sso-core` -> `sso-combat` -> `sso-campaign` -> `sso-render` -> `sso-loading` / `sso-font` / `sso-save` -> `sso-app`；`flare2d` 依赖 `stride` 与 `sso-util`，由 `sso-render` 经 `api` 引入；
    - `sso-ime`、`sso-automation`、`sso-debug` 仅依赖 `sso-core` / `sso-api`；
    - `sso-app` 作为装配模块依赖全部功能模块。
 2. 确需反转依赖的边界（如 `sso-render` 回调 `sso-automation`）经 `:modules:api:sso-api` 定义接口，由 `SharedBootstrap.registerModuleServices()` 注册进 `ServiceRegistry`，调用方经 `ServiceRegistry.require/getOrNull` 解析并在 javadoc 写明缺省语义。

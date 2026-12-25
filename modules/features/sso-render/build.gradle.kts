@@ -35,6 +35,7 @@ configurations.testRuntimeClasspath {
 }
 
 dependencies {
+    api(project(":modules:common:flare2d"))
     implementation(project(":modules:common:sso-core"))
     implementation(project(":modules:features:sso-campaign"))
     compileOnly(libs.rfb) { isTransitive = false }

@@ -1,0 +1,193 @@
+package github.kasuminova.flare2d.pipeline;
+
+import github.kasuminova.flare2d.ExperimentalFlareApi;
+import github.kasuminova.flare2d.state.AlphaTestMode;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlStateTracker;
+import github.kasuminova.flare2d.state.StencilMode;
+import org.lwjgl.opengl.GL11;
+
+import java.util.Objects;
+
+/**
+ * 不可变的渲染管线声明描述，定义着色器、顶点布局、图元拓扑、固定状态及多纹理合批槽位配置。
+ */
+@ExperimentalFlareApi
+public final class RenderPipelineDescriptor {
+    private final String name;
+    private final ShaderSource shader;
+    private final VertexLayout vertexLayout;
+    private final int primitiveMode;
+    private final int verticesPerInstance;
+    private final BlendMode blendMode;
+    private final boolean dynamicBlend;
+    private final StencilMode stencilMode;
+    private final AlphaTestMode alphaTestMode;
+    private final int textureSlotCount;
+    private final int texSlotAttributeByteOffset;
+
+    private RenderPipelineDescriptor(final Builder builder) {
+        this.name = Objects.requireNonNull(builder.name, "name");
+        if (this.name.isBlank()) {
+            throw new IllegalArgumentException("管线名称不能为空白");
+        }
+        this.shader = Objects.requireNonNull(builder.shader, "shader");
+        this.vertexLayout = Objects.requireNonNull(builder.vertexLayout, "vertexLayout");
+        this.primitiveMode = builder.primitiveMode;
+        if (builder.verticesPerInstance < 1) {
+            throw new IllegalArgumentException("verticesPerInstance 必须大于等于 1: " + builder.verticesPerInstance);
+        }
+        this.verticesPerInstance = builder.verticesPerInstance;
+        this.blendMode = Objects.requireNonNull(builder.blendMode, "blendMode");
+        this.dynamicBlend = builder.dynamicBlend;
+        this.stencilMode = Objects.requireNonNull(builder.stencilMode, "stencilMode");
+        this.alphaTestMode = Objects.requireNonNull(builder.alphaTestMode, "alphaTestMode");
+        if (builder.textureSlotCount < 0 || builder.textureSlotCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+            throw new IllegalArgumentException(
+                    "textureSlotCount 必须在 [0, " + GlStateTracker.MAX_TRACKED_TEX_UNITS + "] 范围内: " + builder.textureSlotCount
+            );
+        }
+        this.textureSlotCount = builder.textureSlotCount;
+        if (builder.texSlotAttributeByteOffset < -1) {
+            throw new IllegalArgumentException("texSlotAttributeByteOffset 不能小于 -1: " + builder.texSlotAttributeByteOffset);
+        }
+        if (builder.texSlotAttributeByteOffset >= 0
+                && (long) builder.texSlotAttributeByteOffset + Float.BYTES > this.vertexLayout.strideBytes()) {
+            throw new IllegalArgumentException(
+                    "texSlotAttributeByteOffset 越界: offset=" + builder.texSlotAttributeByteOffset
+                            + ", strideBytes=" + this.vertexLayout.strideBytes()
+            );
+        }
+        this.texSlotAttributeByteOffset = builder.texSlotAttributeByteOffset;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public ShaderSource shader() {
+        return shader;
+    }
+
+    public VertexLayout vertexLayout() {
+        return vertexLayout;
+    }
+
+    public int primitiveMode() {
+        return primitiveMode;
+    }
+
+    public int verticesPerInstance() {
+        return verticesPerInstance;
+    }
+
+    public BlendMode blendMode() {
+        return blendMode;
+    }
+
+    public boolean dynamicBlend() {
+        return dynamicBlend;
+    }
+
+    public StencilMode stencilMode() {
+        return stencilMode;
+    }
+
+    public AlphaTestMode alphaTestMode() {
+        return alphaTestMode;
+    }
+
+    public int textureSlotCount() {
+        return textureSlotCount;
+    }
+
+    /**
+     * 返回每实例字节流中写入 {@code float texSlot} 的字节偏移；返回 {@code -1} 表示不自动写入纹理槽位（单纹理模式）。
+     */
+    public int texSlotAttributeByteOffset() {
+        return texSlotAttributeByteOffset;
+    }
+
+    /** 返回该管线是否启用多纹理槽位自动合批。 */
+    public boolean supportsMultiTextureBatching() {
+        return textureSlotCount > 1 && texSlotAttributeByteOffset >= 0;
+    }
+
+    public static Builder builder(final String name) {
+        return new Builder(name);
+    }
+
+    /** {@link RenderPipelineDescriptor} 的链式构建器。 */
+    @ExperimentalFlareApi
+    public static final class Builder {
+        private final String name;
+        private ShaderSource shader;
+        private VertexLayout vertexLayout;
+        private int primitiveMode = GL11.GL_TRIANGLE_STRIP;
+        private int verticesPerInstance = 4;
+        private BlendMode blendMode = BlendMode.ALPHA;
+        private boolean dynamicBlend;
+        private StencilMode stencilMode = StencilMode.INHERIT;
+        private AlphaTestMode alphaTestMode = AlphaTestMode.INHERIT;
+        private int textureSlotCount = 1;
+        private int texSlotAttributeByteOffset = -1;
+
+        private Builder(final String name) {
+            this.name = Objects.requireNonNull(name, "name");
+        }
+
+        public Builder shader(final ShaderSource shader) {
+            this.shader = shader;
+            return this;
+        }
+
+        public Builder vertexLayout(final VertexLayout vertexLayout) {
+            this.vertexLayout = vertexLayout;
+            return this;
+        }
+
+        public Builder primitiveMode(final int primitiveMode) {
+            this.primitiveMode = primitiveMode;
+            return this;
+        }
+
+        public Builder verticesPerInstance(final int verticesPerInstance) {
+            this.verticesPerInstance = verticesPerInstance;
+            return this;
+        }
+
+        public Builder blendMode(final BlendMode blendMode) {
+            this.blendMode = blendMode;
+            return this;
+        }
+
+        public Builder dynamicBlend(final boolean dynamicBlend) {
+            this.dynamicBlend = dynamicBlend;
+            return this;
+        }
+
+        public Builder stencilMode(final StencilMode stencilMode) {
+            this.stencilMode = stencilMode;
+            return this;
+        }
+
+        public Builder alphaTestMode(final AlphaTestMode alphaTestMode) {
+            this.alphaTestMode = alphaTestMode;
+            return this;
+        }
+
+        public Builder textureSlotCount(final int textureSlotCount) {
+            this.textureSlotCount = textureSlotCount;
+            return this;
+        }
+
+        public Builder texSlotAttributeByteOffset(final int texSlotAttributeByteOffset) {
+            this.texSlotAttributeByteOffset = texSlotAttributeByteOffset;
+            return this;
+        }
+
+        public RenderPipelineDescriptor build() {
+            return new RenderPipelineDescriptor(this);
+        }
+    }
+}

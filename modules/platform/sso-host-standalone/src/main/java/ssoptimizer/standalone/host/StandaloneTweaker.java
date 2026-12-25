@@ -48,6 +48,7 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
             loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);
             loader.addClassLoaderExclusion(LaunchPlan.STRIDE_PACKAGE);
+            loader.addClassLoaderExclusion(LaunchPlan.FLARE2D_PACKAGE);
             loader.addClassLoaderExclusion("com.cleanroommc.lwjgly.");
             loader.addClassLoaderExclusion("org.apache.log4j.");
             loader.addClassLoaderExclusion("com.google.gson.");
