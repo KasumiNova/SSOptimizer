@@ -84,6 +84,11 @@ public final class GameClassNames {
     public static final String LAYERED_RENDERER_DOTTED             = "com.fs.graphics.LayeredRenderer";
     public static final String OBJECT_REPOSITORY_DOTTED            = "com.fs.util.container.repo.ObjectRepository";
     public static final String SHIP_ENGINE_CONTROLLER_DOTTED       = "com.fs.starfarer.combat.entities.ship.ShipEngineController";
+    public static final String SHIP_ENGINE_DOTTED                  = "com.fs.starfarer.combat.entities.ship.ShipEngineController$ShipEngine";
+    public static final String COMPONENT_HEALTH_TRACKER_DOTTED     = "com.fs.starfarer.combat.entities.ship.ComponentHealthTracker";
+    public static final String INTERVAL_TRACKER_DOTTED             = "com.fs.starfarer.util.IntervalTracker";
+    public static final String VALUE_SHIFTER_DOTTED                = "com.fs.starfarer.util.ValueShifter";
+    public static final String COLOR_SHIFTER_DOTTED                = "com.fs.starfarer.util.ColorShifter";
     public static final String RULE_EXPRESSION_DOTTED              = "com.fs.starfarer.campaign.rules.RuleExpression";
     public static final String PROTOTYPE_UTILS_DOTTED              = "com.fs.starfarer.prototype.Utils";
     public static final String MISC_DOTTED                         = "com.fs.starfarer.api.util.Misc";

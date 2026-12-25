@@ -130,60 +130,19 @@ public final class ContrailAdvanceHelper {
         ContrailGroupBoundsBridge bounds =
                 (group instanceof ContrailGroupBoundsBridge b) ? b : null;
 
-        float minX = Float.POSITIVE_INFINITY;
-        float minY = Float.POSITIVE_INFINITY;
-        float maxX = Float.NEGATIVE_INFINITY;
-        float maxY = Float.NEGATIVE_INFINITY;
-        float maxHalfWidth = 0.0f;
-        boolean hasPoint = false;
-        boolean invalidCoord = false;
-
         int segCount = segments.size();
-        if (segments instanceof RandomAccess) {
+        if (segments instanceof ContrailSegmentStore store) {
+            Object[] elements = store.rawElements();
             for (int i = 0; i < segCount; i++) {
-                ContrailSegmentAccessor seg = (ContrailSegmentAccessor) segments.get(i);
-                advanceSegment(seg, amount, ended, widthMode, widthMultiplier);
-                if (bounds != null && !invalidCoord) {
-                    Vector2f pos = seg.ssoptimizer$getPosition();
-                    if (pos != null) {
-                        float px = pos.x;
-                        float py = pos.y;
-                        float hw = Math.abs(seg.ssoptimizer$getWidth()) * 0.5f;
-                        if (!(px == px && py == py && hw == hw)) {
-                            invalidCoord = true;
-                        } else {
-                            if (px < minX) minX = px;
-                            if (px > maxX) maxX = px;
-                            if (py < minY) minY = py;
-                            if (py > maxY) maxY = py;
-                            if (hw > maxHalfWidth) maxHalfWidth = hw;
-                            hasPoint = true;
-                        }
-                    }
-                }
+                advanceSegment((ContrailSegmentAccessor) elements[i], amount, ended, widthMode, widthMultiplier);
+            }
+        } else if (segments instanceof RandomAccess) {
+            for (int i = 0; i < segCount; i++) {
+                advanceSegment((ContrailSegmentAccessor) segments.get(i), amount, ended, widthMode, widthMultiplier);
             }
         } else {
             for (final Object segment : segments) {
-                ContrailSegmentAccessor seg = (ContrailSegmentAccessor) segment;
-                advanceSegment(seg, amount, ended, widthMode, widthMultiplier);
-                if (bounds != null && !invalidCoord) {
-                    Vector2f pos = seg.ssoptimizer$getPosition();
-                    if (pos != null) {
-                        float px = pos.x;
-                        float py = pos.y;
-                        float hw = Math.abs(seg.ssoptimizer$getWidth()) * 0.5f;
-                        if (!(px == px && py == py && hw == hw)) {
-                            invalidCoord = true;
-                        } else {
-                            if (px < minX) minX = px;
-                            if (px > maxX) maxX = px;
-                            if (py < minY) minY = py;
-                            if (py > maxY) maxY = py;
-                            if (hw > maxHalfWidth) maxHalfWidth = hw;
-                            hasPoint = true;
-                        }
-                    }
-                }
+                advanceSegment((ContrailSegmentAccessor) segment, amount, ended, widthMode, widthMultiplier);
             }
         }
 
@@ -199,34 +158,111 @@ public final class ContrailAdvanceHelper {
         }
 
         if (bounds != null) {
-            Vector2f tail = group.ssoptimizer$getTail();
-            if (!invalidCoord && tail != null) {
-                float tx = tail.x;
-                float ty = tail.y;
-                if (!(tx == tx && ty == ty)) {
-                    invalidCoord = true;
-                } else {
-                    if (tx < minX) minX = tx;
-                    if (tx > maxX) maxX = tx;
-                    if (ty < minY) minY = ty;
-                    if (ty > maxY) maxY = ty;
-                    hasPoint = true;
-                }
-            }
-            if (!invalidCoord && hasPoint) {
-                bounds.ssoptimizer$setBounds(minX, minY, maxX, maxY, maxHalfWidth);
-            } else {
-                bounds.ssoptimizer$invalidateBounds();
-            }
+            updateGroupBounds(group, segments, bounds);
         }
     }
 
-    /**
-     * 批量移除头部连续过期段，语义与原版循环调用 {@code ContrailGroup.removeExpiredSegment()} 逐比特等价。
-     */
+    private static void updateGroupBounds(
+            ContrailGroupAccessor group, List<Object> segments, ContrailGroupBoundsBridge bounds
+    ) {
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+        float maxHalfWidth = 0.0f;
+        boolean hasPoint = false;
+
+        int remaining = segments.size();
+        if (segments instanceof ContrailSegmentStore store) {
+            Object[] elements = store.rawElements();
+            for (int i = 0; i < remaining; i++) {
+                ContrailSegmentAccessor seg = (ContrailSegmentAccessor) elements[i];
+                Vector2f pos = seg.ssoptimizer$getPosition();
+                if (pos == null) {
+                    continue;
+                }
+                float px = pos.x;
+                float py = pos.y;
+                float hw = Math.abs(seg.ssoptimizer$getWidth()) * 0.5f;
+                if (!(px == px && py == py && hw == hw)) {
+                    bounds.ssoptimizer$invalidateBounds();
+                    return;
+                }
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+                if (hw > maxHalfWidth) maxHalfWidth = hw;
+                hasPoint = true;
+            }
+        } else {
+            for (final Object segment : segments) {
+                ContrailSegmentAccessor seg = (ContrailSegmentAccessor) segment;
+                Vector2f pos = seg.ssoptimizer$getPosition();
+                if (pos == null) {
+                    continue;
+                }
+                float px = pos.x;
+                float py = pos.y;
+                float hw = Math.abs(seg.ssoptimizer$getWidth()) * 0.5f;
+                if (!(px == px && py == py && hw == hw)) {
+                    bounds.ssoptimizer$invalidateBounds();
+                    return;
+                }
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+                if (hw > maxHalfWidth) maxHalfWidth = hw;
+                hasPoint = true;
+            }
+        }
+
+        Vector2f tail = group.ssoptimizer$getTail();
+        if (tail != null) {
+            float tx = tail.x;
+            float ty = tail.y;
+            if (!(tx == tx && ty == ty)) {
+                bounds.ssoptimizer$invalidateBounds();
+                return;
+            }
+            if (tx < minX) minX = tx;
+            if (tx > maxX) maxX = tx;
+            if (ty < minY) minY = ty;
+            if (ty > maxY) maxY = ty;
+            hasPoint = true;
+        }
+        if (hasPoint) {
+            bounds.ssoptimizer$setBounds(minX, minY, maxX, maxY, maxHalfWidth);
+        } else {
+            bounds.ssoptimizer$invalidateBounds();
+        }
+    }
+
     static int removeExpiredSegmentsBatch(ContrailGroupAccessor group, List<Object> segments, int size) {
         int removeCount = 0;
         float totalLength = group.ssoptimizer$getTotalLength();
+        if (segments instanceof ContrailSegmentStore store) {
+            Object[] elements = store.rawElements();
+            while (size - removeCount >= 2) {
+                ContrailSegmentAccessor s0 = (ContrailSegmentAccessor) elements[removeCount];
+                ContrailSegmentAccessor s1 = (ContrailSegmentAccessor) elements[removeCount + 1];
+                if (s0.ssoptimizer$getU() >= s0.ssoptimizer$getMaxAge()
+                        && s1.ssoptimizer$getU() >= s1.ssoptimizer$getMaxAge()) {
+                    totalLength -= s1.ssoptimizer$getLength();
+                    s1.ssoptimizer$setLength(0.0f);
+                    removeCount++;
+                } else {
+                    s0.ssoptimizer$setAlphaMult(0.0f);
+                    break;
+                }
+            }
+            if (removeCount > 0) {
+                group.ssoptimizer$setTotalLength(totalLength);
+                store.removeHead(removeCount);
+            }
+            return removeCount;
+        }
         while (size - removeCount >= 2) {
             ContrailSegmentAccessor s0 = (ContrailSegmentAccessor) segments.get(removeCount);
             ContrailSegmentAccessor s1 = (ContrailSegmentAccessor) segments.get(removeCount + 1);
@@ -242,11 +278,7 @@ public final class ContrailAdvanceHelper {
         }
         if (removeCount > 0) {
             group.ssoptimizer$setTotalLength(totalLength);
-            if (segments instanceof ContrailSegmentStore store) {
-                store.removeHead(removeCount);
-            } else {
-                segments.subList(0, removeCount).clear();
-            }
+            segments.subList(0, removeCount).clear();
         }
         return removeCount;
     }

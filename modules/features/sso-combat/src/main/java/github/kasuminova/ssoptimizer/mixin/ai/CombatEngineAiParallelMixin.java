@@ -321,7 +321,6 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
             this.ssoptimizer$fastTimeSliceAmounts = new float[nextCap];
         }
 
-        // 子阶段 1（主线程）：更新网格、计算本切片时间余量、执行位移/朝向/模块位置更新与 Bounds 预热。
         final CollisionHandlerImpl rtcHandler = this.collisionChecker.getRtcHandler();
         int sliceCount = 0;
         int aiShipCount = 0;
@@ -394,7 +393,6 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
 
         AiPhaseCacheEpoch.invalidate();
 
-        // 子阶段 2：当本切片活跃 fast-time 船数 >= 2 或含多自动开火武器组时走并行 AI + Autofire 预计算。
         final boolean useParallel = sliceCount >= 2 || hasMultiAutofireGroupShip;
         if (useParallel) {
             BlockingShipsSnapshot.prepareForParallelAi(engine);
@@ -422,7 +420,6 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
             }
         }
 
-        // 子阶段 3（主线程）：按原顺序恢复玩家命令、执行 ship.advance 及过期清理。
         final Ship playerShip = this.getPlayerShip();
         for (int i = 0; i < sliceCount; i++) {
             final Ship ship = this.ssoptimizer$fastTimeSliceShips[i];
@@ -445,12 +442,17 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     @Unique
     private void ssoptimizer$refreshShipInAiGrids(final Ship ship) {
         final float size = ship.getCollisionRadius() * 2.0f;
-        final float removeSize = size * 2.0f;
         final Vector2f loc = ship.getLocation();
-        this.allObjectGrid.removeObject(ship, loc, removeSize, removeSize);
-        this.allObjectGrid.addObject(ship, loc, size, size);
-        this.shipGrid.removeObject(ship, loc, removeSize, removeSize);
-        this.shipGrid.addObject(ship, loc, size, size);
+        if (!((CollisionGridBvhAccess) this.allObjectGrid).ssoptimizer$updateObjectIfBvh(ship, loc.x, loc.y, size, size)) {
+            final float removeSize = size * 2.0f;
+            this.allObjectGrid.removeObject(ship, loc, removeSize, removeSize);
+            this.allObjectGrid.addObject(ship, loc, size, size);
+        }
+        if (!((CollisionGridBvhAccess) this.shipGrid).ssoptimizer$updateObjectIfBvh(ship, loc.x, loc.y, size, size)) {
+            final float removeSize = size * 2.0f;
+            this.shipGrid.removeObject(ship, loc, removeSize, removeSize);
+            this.shipGrid.addObject(ship, loc, size, size);
+        }
     }
 
     @Unique

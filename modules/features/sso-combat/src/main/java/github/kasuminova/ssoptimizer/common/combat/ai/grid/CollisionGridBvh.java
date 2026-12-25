@@ -21,6 +21,9 @@ public final class CollisionGridBvh {
 
     private static final int INITIAL_RAW_CAPACITY       = 64;
     private static final int OVERFLOW_REBUILD_THRESHOLD = 32;
+    private static final int MIN_REFIT_REBUILD_LIMIT    = 64;
+    private static final int SLOT_EMPTY                 = -1;
+    private static final int SLOT_DUPLICATE             = -2;
 
     private static final byte LEAF_FLAG_EMPTY       = 1;
     private static final byte LEAF_FLAG_MULTI_RECT  = 2;
@@ -83,8 +86,16 @@ public final class CollisionGridBvh {
 
     private HashMap<Object, IntArrayList> removeIndex;
 
+    private Object[] uniqueSlotKeys;
+    private int[]    uniqueSlotIdx;
+    private int      uniqueSlotMask;
+    private int      uniqueSlotSize;
+
+    private BuildScratch buildScratch;
+
     private volatile Snapshot snapshot;
     private volatile boolean  built;
+    private int               snapshotBuildCount;
 
     public CollisionGridBvh(final int baseX,
                             final int baseY,
@@ -167,12 +178,147 @@ public final class CollisionGridBvh {
         if (removeIndex != null) {
             removeIndex.computeIfAbsent(object, k -> new IntArrayList(1)).add(idx);
         }
+        if (uniqueSlotKeys != null && object != null) {
+            trackUniqueSlotOnAdd(object, idx);
+        }
         rawCount = idx + 1;
 
         final Snapshot snap = snapshot;
         if (built && snap != null && (rawCount - snap.builtRawCount) >= OVERFLOW_REBUILD_THRESHOLD) {
             built = false;
         }
+    }
+
+    /**
+     * 更新对象在网格中的包围盒。对象尚未登记时直接插入，重复出现时回退移除再插入；
+     * 位置未跨格时 O(1) 返回，已构建快照时原地扩展受影响的祖先边界以避免整树重建。
+     * 仅限主线程在并发只读查询前调用。
+     */
+    public void updateObject(final Object object,
+                             final float centerX,
+                             final float centerY,
+                             final float width,
+                             final float height) {
+        if (gridWidth <= 0 || gridHeight <= 0) {
+            return;
+        }
+        if (object == null) {
+            removeObject(null, centerX, centerY, width * 2.0f, height * 2.0f);
+            addObject(null, centerX, centerY, width, height);
+            return;
+        }
+
+        ensureUniqueSlotIndex();
+        final int tableSlot = findUniqueSlot(object);
+        final int existingRawIdx = tableSlot >= 0 ? uniqueSlotIdx[tableSlot] : SLOT_EMPTY;
+        if (existingRawIdx == SLOT_DUPLICATE) {
+            removeObject(object, centerX, centerY, width * 2.0f, height * 2.0f);
+            addObject(object, centerX, centerY, width, height);
+            return;
+        }
+
+        final int nMinX = clampMinX(centerX, width);
+        final int nMinY = clampMinY(centerY, height);
+        final int nMaxX = clampMaxX(centerX, width);
+        final int nMaxY = clampMaxY(centerY, height);
+        final boolean outOfBounds = nMinX > nMaxX || nMinY > nMaxY;
+
+        final boolean hasActiveSlot = existingRawIdx >= 0
+                && (rawEmpty == null || !rawEmpty[existingRawIdx]);
+        if (!hasActiveSlot) {
+            if (!outOfBounds) {
+                addEntry(object, -1, centerX, centerY, width, height);
+            }
+            return;
+        }
+
+        if (outOfBounds) {
+            if (rawEmpty == null) {
+                rawEmpty = new boolean[rawObjects.length];
+            }
+            markRawEmpty(existingRawIdx);
+            return;
+        }
+
+        final int rb = existingRawIdx << 2;
+        final boolean hadMulti = rawMultiAvail != null && rawMultiAvail[existingRawIdx] != null;
+        if (!hadMulti
+                && rawBounds[rb] == nMinX
+                && rawBounds[rb + 1] == nMinY
+                && rawBounds[rb + 2] == nMaxX
+                && rawBounds[rb + 3] == nMaxY) {
+            return;
+        }
+
+        rawBounds[rb] = nMinX;
+        rawBounds[rb + 1] = nMinY;
+        rawBounds[rb + 2] = nMaxX;
+        rawBounds[rb + 3] = nMaxY;
+        if (hadMulti) {
+            rawMultiAvail[existingRawIdx] = null;
+        }
+
+        final Snapshot snap = snapshot;
+        if (!built || snap == null || snap.tree == null) {
+            return;
+        }
+        if (snap.rawToLeaf == null || existingRawIdx >= snap.rawToLeaf.length) {
+            // 位于快照外的溢出区条目，查询路径直读 rawBounds，更新已完成。
+            return;
+        }
+        final int leafPos = snap.rawToLeaf[existingRawIdx];
+        if (leafPos < 0) {
+            built = false;
+            return;
+        }
+
+        final int lb = leafPos << 2;
+        snap.leafBounds[lb] = nMinX;
+        snap.leafBounds[lb + 1] = nMinY;
+        snap.leafBounds[lb + 2] = nMaxX;
+        snap.leafBounds[lb + 3] = nMaxY;
+        if (hadMulti) {
+            snap.leafFlags[leafPos] = (byte) (snap.leafFlags[leafPos] & ~LEAF_FLAG_MULTI_RECT);
+        }
+
+        final int[] nodes = snap.tree.nodes;
+        final int[] parentOff = snap.tree.parentOff;
+        int nodeOff = snap.tree.leafNodeOff[leafPos];
+        boolean expanded = false;
+        while (nodeOff >= 0) {
+            boolean changed = false;
+            if (nMinX < nodes[nodeOff + CollisionGridBvhBuild.OFF_MIN_X]) {
+                nodes[nodeOff + CollisionGridBvhBuild.OFF_MIN_X] = nMinX;
+                changed = true;
+            }
+            if (nMinY < nodes[nodeOff + CollisionGridBvhBuild.OFF_MIN_Y]) {
+                nodes[nodeOff + CollisionGridBvhBuild.OFF_MIN_Y] = nMinY;
+                changed = true;
+            }
+            if (nMaxX > nodes[nodeOff + CollisionGridBvhBuild.OFF_MAX_X]) {
+                nodes[nodeOff + CollisionGridBvhBuild.OFF_MAX_X] = nMaxX;
+                changed = true;
+            }
+            if (nMaxY > nodes[nodeOff + CollisionGridBvhBuild.OFF_MAX_Y]) {
+                nodes[nodeOff + CollisionGridBvhBuild.OFF_MAX_Y] = nMaxY;
+                changed = true;
+            }
+            if (!changed) {
+                break;
+            }
+            expanded = true;
+            nodeOff = parentOff[nodeOff / CollisionGridBvhBuild.NODE_STRIDE];
+        }
+
+        if (expanded) {
+            final int refits = ++snap.refitCount;
+            if (refits > snap.refitRebuildThreshold) {
+                built = false;
+                return;
+            }
+        }
+        // 通过 volatile 写发布原地修改，保证后续调用 ensureBuilt 或并发读取线程看到最新边界。
+        built = true;
     }
 
     public void removeObject(final Object object,
@@ -496,6 +642,7 @@ public final class CollisionGridBvh {
     private synchronized void buildIfNeeded() {
         if (!built) {
             snapshot = buildSnapshot();
+            snapshotBuildCount++;
             built = true;
         }
     }
@@ -513,12 +660,20 @@ public final class CollisionGridBvh {
             }
         }
         if (aliveCount == 0) {
-            return new Snapshot(null, null, null, null, null, null, null, total, true);
+            return new Snapshot(null, null, null, null, null, null, null, total, true, MIN_REFIT_REBUILD_LIMIT);
         }
 
-        final int[] keys = new int[aliveCount];
-        final int[] order = new int[aliveCount];
-        final int[] aliveBounds = new int[aliveCount << 2];
+        BuildScratch scratch = this.buildScratch;
+        if (scratch == null) {
+            scratch = new BuildScratch();
+            this.buildScratch = scratch;
+        }
+        final int tableCap = tableSizeFor(aliveCount);
+        scratch.ensureCapacity(aliveCount, tableCap);
+
+        final int[] keys = scratch.keys;
+        final int[] order = scratch.order;
+        final int[] aliveBounds = scratch.aliveBounds;
         int orKeys = 0;
         int write = 0;
         for (int i = 0; i < total; i++) {
@@ -569,7 +724,7 @@ public final class CollisionGridBvh {
         if (aliveCount == total) {
             aliveToRaw = null;
         } else {
-            aliveToRaw = new int[aliveCount];
+            aliveToRaw = scratch.aliveToRaw;
             int p = 0;
             for (int i = 0; i < total; i++) {
                 if (!rawEmpty[i]) {
@@ -578,7 +733,8 @@ public final class CollisionGridBvh {
             }
         }
 
-        CollisionGridBvhBuild.radixSortByMorton(keys, order, aliveCount, orKeys);
+        CollisionGridBvhBuild.radixSortByMorton(
+                keys, order, aliveCount, orKeys, scratch.dstKeys, scratch.dstOrder, scratch.counts);
 
         final int[] leafBounds = new int[aliveCount << 2];
         final Object[] leafObjects = new Object[aliveCount];
@@ -588,71 +744,75 @@ public final class CollisionGridBvh {
         final int[] rawToLeaf = new int[total];
         Arrays.fill(rawToLeaf, -1);
 
-        final int tableCap = tableSizeFor(aliveCount);
         final int tableMask = tableCap - 1;
-        final Object[] idTable = new Object[tableCap];
-        final int[] idFirstPos = new int[tableCap];
+        final Object[] idTable = scratch.idTable;
+        final int[] idFirstPos = scratch.idFirstPos;
         int firstNullPos = -1;
         boolean fastUnique = true;
 
-        for (int i = 0; i < aliveCount; i++) {
-            final int aliveIdx = order[i];
-            final int rawIdx = aliveToRaw == null ? aliveIdx : aliveToRaw[aliveIdx];
-            leafToRaw[i] = rawIdx;
-            rawToLeaf[rawIdx] = i;
+        try {
+            for (int i = 0; i < aliveCount; i++) {
+                final int aliveIdx = order[i];
+                final int rawIdx = aliveToRaw == null ? aliveIdx : aliveToRaw[aliveIdx];
+                leafToRaw[i] = rawIdx;
+                rawToLeaf[rawIdx] = i;
 
-            final int ab = aliveIdx << 2;
-            final int lb = i << 2;
-            leafBounds[lb] = aliveBounds[ab];
-            leafBounds[lb + 1] = aliveBounds[ab + 1];
-            leafBounds[lb + 2] = aliveBounds[ab + 2];
-            leafBounds[lb + 3] = aliveBounds[ab + 3];
+                final int ab = aliveIdx << 2;
+                final int lb = i << 2;
+                leafBounds[lb] = aliveBounds[ab];
+                leafBounds[lb + 1] = aliveBounds[ab + 1];
+                leafBounds[lb + 2] = aliveBounds[ab + 2];
+                leafBounds[lb + 3] = aliveBounds[ab + 3];
 
-            final Object obj = rawObjects[rawIdx];
-            leafObjects[i] = obj;
-            if (leafEntityIndices != null) {
-                leafEntityIndices[i] = rawEntityIndices[rawIdx];
-            }
+                final Object obj = rawObjects[rawIdx];
+                leafObjects[i] = obj;
+                if (leafEntityIndices != null) {
+                    leafEntityIndices[i] = rawEntityIndices[rawIdx];
+                }
 
-            byte flag = 0;
-            if (rawMultiAvail != null && rawMultiAvail[rawIdx] != null) {
-                flag |= LEAF_FLAG_MULTI_RECT;
-                fastUnique = false;
-            }
-            if (obj == null) {
-                if (firstNullPos < 0) {
-                    firstNullPos = i;
-                } else {
+                byte flag = 0;
+                if (rawMultiAvail != null && rawMultiAvail[rawIdx] != null) {
+                    flag |= LEAF_FLAG_MULTI_RECT;
                     fastUnique = false;
-                    leafFlags[firstNullPos] |= LEAF_FLAG_NEEDS_DEDUP;
-                    flag |= LEAF_FLAG_NEEDS_DEDUP;
                 }
-            } else if (!USES_OBJECT_EQUALITY_AND_HASH.get(obj.getClass())) {
-                fastUnique = false;
-                flag |= LEAF_FLAG_NEEDS_DEDUP;
-            } else {
-                int slot = mixHash(System.identityHashCode(obj)) & tableMask;
-                while (true) {
-                    final Object existing = idTable[slot];
-                    if (existing == null) {
-                        idTable[slot] = obj;
-                        idFirstPos[slot] = i;
-                        break;
-                    }
-                    if (existing == obj) {
+                if (obj == null) {
+                    if (firstNullPos < 0) {
+                        firstNullPos = i;
+                    } else {
                         fastUnique = false;
-                        leafFlags[idFirstPos[slot]] |= LEAF_FLAG_NEEDS_DEDUP;
+                        leafFlags[firstNullPos] |= LEAF_FLAG_NEEDS_DEDUP;
                         flag |= LEAF_FLAG_NEEDS_DEDUP;
-                        break;
                     }
-                    slot = (slot + 1) & tableMask;
+                } else if (!USES_OBJECT_EQUALITY_AND_HASH.get(obj.getClass())) {
+                    fastUnique = false;
+                    flag |= LEAF_FLAG_NEEDS_DEDUP;
+                } else {
+                    int slot = mixHash(System.identityHashCode(obj)) & tableMask;
+                    while (true) {
+                        final Object existing = idTable[slot];
+                        if (existing == null) {
+                            idTable[slot] = obj;
+                            idFirstPos[slot] = i;
+                            break;
+                        }
+                        if (existing == obj) {
+                            fastUnique = false;
+                            leafFlags[idFirstPos[slot]] |= LEAF_FLAG_NEEDS_DEDUP;
+                            flag |= LEAF_FLAG_NEEDS_DEDUP;
+                            break;
+                        }
+                        slot = (slot + 1) & tableMask;
+                    }
                 }
+                leafFlags[i] = flag;
             }
-            leafFlags[i] = flag;
+        } finally {
+            Arrays.fill(idTable, 0, tableCap, null);
         }
 
         final CollisionGridBvhBuild.CompactTree compactTree =
                 CollisionGridBvhBuild.buildCompactFromOrderedBounds(leafBounds, leafToRaw, aliveCount);
+        final int refitLimit = Math.max(MIN_REFIT_REBUILD_LIMIT, aliveCount >> 2);
         return new Snapshot(
                 compactTree,
                 leafBounds,
@@ -662,7 +822,8 @@ public final class CollisionGridBvh {
                 leafToRaw,
                 rawToLeaf,
                 total,
-                fastUnique);
+                fastUnique,
+                refitLimit);
     }
 
     private static void traverseFastUniqueObjects(final Snapshot snap,
@@ -952,6 +1113,105 @@ public final class CollisionGridBvh {
         }
     }
 
+    private void ensureUniqueSlotIndex() {
+        if (uniqueSlotKeys != null) {
+            return;
+        }
+        final int cap = tableSizeFor(Math.max(16, rawCount));
+        uniqueSlotKeys = new Object[cap];
+        uniqueSlotIdx = new int[cap];
+        Arrays.fill(uniqueSlotIdx, SLOT_EMPTY);
+        uniqueSlotMask = cap - 1;
+        uniqueSlotSize = 0;
+        for (int i = 0; i < rawCount; i++) {
+            if (rawEmpty != null && rawEmpty[i]) {
+                continue;
+            }
+            final Object obj = rawObjects[i];
+            if (obj != null) {
+                trackUniqueSlotOnAdd(obj, i);
+            }
+        }
+    }
+
+    private int findUniqueSlot(final Object object) {
+        final Object[] keys = this.uniqueSlotKeys;
+        final int mask = this.uniqueSlotMask;
+        int slot = mixHash(object.hashCode()) & mask;
+        while (true) {
+            final Object existing = keys[slot];
+            if (existing == null) {
+                return -1;
+            }
+            if (existing == object || existing.equals(object)) {
+                return slot;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    private void trackUniqueSlotOnAdd(final Object object, final int rawIdx) {
+        if ((uniqueSlotSize + 1) * 10 >= uniqueSlotKeys.length * 7) {
+            rehashUniqueSlotIndex(uniqueSlotKeys.length << 1);
+        }
+        final Object[] keys = this.uniqueSlotKeys;
+        final int[] vals = this.uniqueSlotIdx;
+        final int mask = this.uniqueSlotMask;
+        int slot = mixHash(object.hashCode()) & mask;
+        while (true) {
+            final Object existing = keys[slot];
+            if (existing == null) {
+                keys[slot] = object;
+                vals[slot] = rawIdx;
+                uniqueSlotSize++;
+                return;
+            }
+            if (existing == object || existing.equals(object)) {
+                final int prev = vals[slot];
+                if (prev >= 0 && rawEmpty != null && rawEmpty[prev]) {
+                    vals[slot] = rawIdx;
+                } else {
+                    vals[slot] = SLOT_DUPLICATE;
+                }
+                return;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    private void rehashUniqueSlotIndex(final int newCap) {
+        final Object[] oldKeys = this.uniqueSlotKeys;
+        final int[] oldVals = this.uniqueSlotIdx;
+        final Object[] newKeys = new Object[newCap];
+        final int[] newVals = new int[newCap];
+        Arrays.fill(newVals, SLOT_EMPTY);
+        final int newMask = newCap - 1;
+        int newSize = 0;
+
+        for (int i = 0; i < oldKeys.length; i++) {
+            final Object key = oldKeys[i];
+            if (key == null) {
+                continue;
+            }
+            final int val = oldVals[i];
+            if (val >= 0 && rawEmpty != null && rawEmpty[val]) {
+                continue;
+            }
+            int slot = mixHash(key.hashCode()) & newMask;
+            while (newKeys[slot] != null) {
+                slot = (slot + 1) & newMask;
+            }
+            newKeys[slot] = key;
+            newVals[slot] = val;
+            newSize++;
+        }
+
+        this.uniqueSlotKeys = newKeys;
+        this.uniqueSlotIdx = newVals;
+        this.uniqueSlotMask = newMask;
+        this.uniqueSlotSize = newSize;
+    }
+
     private void markRawEmpty(final int rawIdx) {
         rawEmpty[rawIdx] = true;
         if (rawMultiAvail != null) {
@@ -1099,6 +1359,47 @@ public final class CollisionGridBvh {
         return snap == null || snap.tree == null ? 0 : snap.tree.nodeCount;
     }
 
+    int snapshotBuildCount() {
+        return snapshotBuildCount;
+    }
+
+    int currentRefitCount() {
+        final Snapshot snap = snapshot;
+        return snap == null ? 0 : snap.refitCount;
+    }
+
+    boolean isRemoveIndexAllocated() {
+        return removeIndex != null;
+    }
+
+    private static final class BuildScratch {
+        int[] keys = new int[0];
+        int[] order = new int[0];
+        int[] aliveBounds = new int[0];
+        int[] aliveToRaw = new int[0];
+        int[] dstKeys = new int[0];
+        int[] dstOrder = new int[0];
+        final int[] counts = new int[256];
+        Object[] idTable = new Object[0];
+        int[] idFirstPos = new int[0];
+
+        void ensureCapacity(final int aliveCount, final int tableCap) {
+            if (keys.length < aliveCount) {
+                final int next = Math.max(aliveCount, keys.length << 1);
+                keys = new int[next];
+                order = new int[next];
+                aliveBounds = new int[next << 2];
+                aliveToRaw = new int[next];
+                dstKeys = new int[next];
+                dstOrder = new int[next];
+            }
+            if (idTable.length < tableCap) {
+                idTable = new Object[tableCap];
+                idFirstPos = new int[tableCap];
+            }
+        }
+    }
+
     private static final class Snapshot {
         final CollisionGridBvhBuild.CompactTree tree;
         final int[]    leafBounds;
@@ -1108,6 +1409,8 @@ public final class CollisionGridBvh {
         final int[]    leafToRaw;
         final int[]    rawToLeaf;
         final int      builtRawCount;
+        final int      refitRebuildThreshold;
+        int            refitCount;
         volatile boolean fastUniqueReadOnly;
 
         Snapshot(final CollisionGridBvhBuild.CompactTree tree,
@@ -1118,7 +1421,8 @@ public final class CollisionGridBvh {
                  final int[] leafToRaw,
                  final int[] rawToLeaf,
                  final int builtRawCount,
-                 final boolean fastUniqueReadOnly) {
+                 final boolean fastUniqueReadOnly,
+                 final int refitRebuildThreshold) {
             this.tree = tree;
             this.leafBounds = leafBounds;
             this.leafObjects = leafObjects;
@@ -1128,6 +1432,7 @@ public final class CollisionGridBvh {
             this.rawToLeaf = rawToLeaf;
             this.builtRawCount = builtRawCount;
             this.fastUniqueReadOnly = fastUniqueReadOnly;
+            this.refitRebuildThreshold = refitRebuildThreshold;
         }
     }
 

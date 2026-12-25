@@ -163,6 +163,20 @@ public final class CollisionGridBvhBuild {
             insertionSortUnsigned(keys, order, count);
             return;
         }
+        radixSortByMorton(keys, order, count, orKeys, new int[count], new int[count], new int[256]);
+    }
+
+    static void radixSortByMorton(final int[] keys,
+                                  final int[] order,
+                                  final int count,
+                                  final int orKeys,
+                                  final int[] scratchKeys,
+                                  final int[] scratchOrder,
+                                  final int[] counts) {
+        if (count <= 16) {
+            insertionSortUnsigned(keys, order, count);
+            return;
+        }
         final int passes;
         if ((orKeys >>> 16) == 0) {
             passes = 2;
@@ -171,11 +185,10 @@ public final class CollisionGridBvhBuild {
         } else {
             passes = 4;
         }
-        final int[] counts = new int[256];
         int[] srcKeys = keys;
         int[] srcOrder = order;
-        int[] dstKeys = new int[count];
-        int[] dstOrder = new int[count];
+        int[] dstKeys = scratchKeys;
+        int[] dstOrder = scratchOrder;
         for (int pass = 0; pass < passes; pass++) {
             final int shift = pass << 3;
             Arrays.fill(counts, 0);
@@ -228,15 +241,21 @@ public final class CollisionGridBvhBuild {
             return null;
         }
         final int[] nodes = new int[count * NODE_STRIDE];
-        final int nextOff = buildCompactNode(nodes, leafBounds, 0, count, 0);
-        return new CompactTree(nextOff / NODE_STRIDE, nodes, leafBounds, entryOrder);
+        final int[] parentOff = new int[count];
+        final int[] leafNodeOff = new int[count];
+        final int nextOff = buildCompactNode(nodes, parentOff, leafNodeOff, leafBounds, 0, count, 0, -1);
+        return new CompactTree(nextOff / NODE_STRIDE, nodes, parentOff, leafNodeOff, leafBounds, entryOrder);
     }
 
     private static int buildCompactNode(final int[] nodes,
+                                        final int[] parentOff,
+                                        final int[] leafNodeOff,
                                         final int[] leafBounds,
                                         final int lo,
                                         final int hi,
-                                        final int off) {
+                                        final int off,
+                                        final int parent) {
+        parentOff[off / NODE_STRIDE] = parent;
         final int len = hi - lo;
         if (len <= LEAF_CAPACITY) {
             int minX = Integer.MAX_VALUE;
@@ -244,6 +263,7 @@ public final class CollisionGridBvhBuild {
             int maxX = Integer.MIN_VALUE;
             int maxY = Integer.MIN_VALUE;
             for (int i = lo, b = lo << 2; i < hi; i++, b += 4) {
+                leafNodeOff[i] = off;
                 final int x0 = leafBounds[b];
                 final int y0 = leafBounds[b + 1];
                 final int x1 = leafBounds[b + 2];
@@ -264,8 +284,8 @@ public final class CollisionGridBvhBuild {
 
         final int mid = (lo + hi) >>> 1;
         final int leftOff = off + NODE_STRIDE;
-        final int rightOff = buildCompactNode(nodes, leafBounds, lo, mid, leftOff);
-        final int nextOff = buildCompactNode(nodes, leafBounds, mid, hi, rightOff);
+        final int rightOff = buildCompactNode(nodes, parentOff, leafNodeOff, leafBounds, lo, mid, leftOff, off);
+        final int nextOff = buildCompactNode(nodes, parentOff, leafNodeOff, leafBounds, mid, hi, rightOff, off);
         nodes[off + OFF_MIN_X] = Math.min(nodes[leftOff + OFF_MIN_X], nodes[rightOff + OFF_MIN_X]);
         nodes[off + OFF_MIN_Y] = Math.min(nodes[leftOff + OFF_MIN_Y], nodes[rightOff + OFF_MIN_Y]);
         nodes[off + OFF_MAX_X] = Math.max(nodes[leftOff + OFF_MAX_X], nodes[rightOff + OFF_MAX_X]);
@@ -338,12 +358,21 @@ public final class CollisionGridBvhBuild {
     public static final class CompactTree {
         final int   nodeCount;
         final int[] nodes;
+        final int[] parentOff;
+        final int[] leafNodeOff;
         final int[] leafBounds;
         final int[] entryOrder;
 
-        CompactTree(final int nodeCount, final int[] nodes, final int[] leafBounds, final int[] entryOrder) {
+        CompactTree(final int nodeCount,
+                    final int[] nodes,
+                    final int[] parentOff,
+                    final int[] leafNodeOff,
+                    final int[] leafBounds,
+                    final int[] entryOrder) {
             this.nodeCount = nodeCount;
             this.nodes = nodes;
+            this.parentOff = parentOff;
+            this.leafNodeOff = leafNodeOff;
             this.leafBounds = leafBounds;
             this.entryOrder = entryOrder;
         }

@@ -96,6 +96,20 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
         }
     }
 
+    @Override
+    @Unique
+    public boolean ssoptimizer$updateObjectIfBvh(final Object object,
+                                                 final float centerX,
+                                                 final float centerY,
+                                                 final float width,
+                                                 final float height) {
+        if (!CollisionGridBvh.isEnabled()) {
+            return false;
+        }
+        ssoptimizer$bvh().updateObject(object, centerX, centerY, width, height);
+        return true;
+    }
+
     @Overwrite(remap = false)
     public void addObject(Object object, Vector2f location, float width, float height) {
         if (CollisionGridBvh.isEnabled()) {

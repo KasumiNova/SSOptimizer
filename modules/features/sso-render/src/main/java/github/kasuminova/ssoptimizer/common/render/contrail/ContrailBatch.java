@@ -1,37 +1,43 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
+import org.jctools.queues.MpmcArrayQueue;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayDeque;
+import java.util.Arrays;
 
 final class ContrailBatch extends ContrailDraw {
-    private static final int SEGMENT_BYTES = 8 * Float.BYTES;
-    private static final int TAIL_FLAG = Integer.MIN_VALUE;
-    private static final int MAX_IDLE_BYTES = 8 << 20;
-    private static final ArrayDeque<ContrailBatch> IDLE = new ArrayDeque<>();
-    private static int idleBytes;
-    private static final ThreadLocal<ByteBuffer> VERTICES = ThreadLocal.withInitial(() ->
-            ByteBuffer.allocateDirect(4096).order(ByteOrder.nativeOrder()));
+    static final int GROUP_HEADER_INTS = 3;
+    static final int SEGMENT_FLOATS = 8;
+    static final int TAIL_FLOATS = 6;
+    static final int INITIAL_GROUPS = 32;
+    static final int INITIAL_FLOATS = 4096;
+    static final int MAX_POOLED_GROUPS = 2048;
+    static final int MAX_POOLED_FLOATS = 65_536;
+    static final int POOL_CAPACITY = 64;
 
-    // 组头保存段数（最高位表示有尾点）、ARGB 和时长；普通段的八个 float 后可跟一个六 float 的尾点。
-    private ByteBuffer raw = ByteBuffer.allocate(1024).order(ByteOrder.nativeOrder());
+    private static final int TAIL_FLAG = Integer.MIN_VALUE;
+    private static final boolean LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
+    private static final MpmcArrayQueue<ContrailBatch> IDLE = new MpmcArrayQueue<>(POOL_CAPACITY);
+    private static final ThreadLocal<ByteBuffer> VERTICES = ThreadLocal.withInitial(() ->
+            ByteBuffer.allocateDirect(65_536).order(ByteOrder.nativeOrder()));
+
+    // 每个组头占 3 个 int：[0] 为段数（最高位标记含尾点），[1] 为 ARGB，[2] 为 duration 的原始位模式。
+    private int[] headers = new int[INITIAL_GROUPS * GROUP_HEADER_INTS];
+    private int headerUsed;
+    private float[] floats = new float[INITIAL_FLOATS];
+    private int floatUsed;
     private int vertexCount;
-    private int header;
-    private int segments;
     private float alphaScale;
 
     private ContrailBatch() {
     }
 
     static ContrailBatch acquire(float alphaScale, CurrentColor currentColor) {
-        ContrailBatch batch;
-        synchronized (IDLE) {
-            batch = IDLE.pollFirst();
-            if (batch != null) {
-                idleBytes -= batch.raw.capacity();
-            }
+        ContrailBatch batch = IDLE.relaxedPoll();
+        if (batch == null) {
+            batch = IDLE.poll();
         }
         if (batch == null) {
             batch = new ContrailBatch();
@@ -41,41 +47,108 @@ final class ContrailBatch extends ContrailDraw {
         return batch;
     }
 
+    static int pooledCount() {
+        return IDLE.size();
+    }
+
+    static void drainPoolForTest() {
+        while (IDLE.poll() != null) {
+            // 清空空闲池以便测试断言容量边界
+        }
+    }
+
     boolean full() {
-        return vertexCount == STRIP_LIMIT;
+        return vertexCount >= STRIP_LIMIT;
     }
 
     boolean empty() {
         return vertexCount == 0;
     }
 
-    void beginGroup(int argb, float duration, int remaining, boolean hasTail) {
+    boolean canFitNewGroup() {
+        return vertexCount == 0 || vertexCount <= STRIP_LIMIT - 4;
+    }
+
+    int remainingSegmentSlotsForNewGroup() {
+        return vertexCount == 0 ? (STRIP_LIMIT >>> 1) : ((STRIP_LIMIT - vertexCount - 2) >>> 1);
+    }
+
+    int floatUsed() {
+        return floatUsed;
+    }
+
+    int vertexCount() {
+        return vertexCount;
+    }
+
+    int groupCount() {
+        return headerUsed / GROUP_HEADER_INTS;
+    }
+
+    int headerCapacity() {
+        return headers.length;
+    }
+
+    int floatCapacity() {
+        return floats.length;
+    }
+
+    float[] prepareGroupFloats(int maxSegments, boolean reserveTail) {
+        int requiredHeaders = headerUsed + GROUP_HEADER_INTS;
+        if (requiredHeaders > headers.length) {
+            headers = Arrays.copyOf(headers, grownCapacity(headers.length, requiredHeaders));
+        }
+        int requiredFloats = Math.addExact(
+                floatUsed,
+                Math.multiplyExact(maxSegments, SEGMENT_FLOATS) + (reserveTail ? TAIL_FLOATS : 0)
+        );
+        if (requiredFloats > floats.length) {
+            floats = Arrays.copyOf(floats, grownCapacity(floats.length, requiredFloats));
+        }
+        return floats;
+    }
+
+    void commitGroup(int newFloatUsed, int segmentCount, boolean hasTail, int argb, float duration) {
+        if (segmentCount == 0 && !hasTail) {
+            return;
+        }
         if (vertexCount != 0) {
             vertexCount += 2;
         }
-        header = raw.position();
-        segments = 0;
-        int space = Math.min(remaining, (STRIP_LIMIT - vertexCount) / 2);
-        int required = Math.addExact(header, 12 + space * SEGMENT_BYTES + (hasTail ? 24 : 0));
-        if (required > raw.capacity()) {
-            ByteBuffer grown = ByteBuffer.allocate(grownCapacity(raw.capacity(), required)).order(raw.order());
-            raw.flip();
-            raw = grown.put(raw);
+        int h = headerUsed;
+        headers[h] = hasTail ? (segmentCount | TAIL_FLAG) : segmentCount;
+        headers[h + 1] = argb;
+        headers[h + 2] = Float.floatToRawIntBits(duration);
+        headerUsed = h + GROUP_HEADER_INTS;
+        floatUsed = newFloatUsed;
+        vertexCount += (segmentCount + (hasTail ? 1 : 0)) << 1;
+    }
+
+    boolean canAppend(ContrailBatch other) {
+        if (other == null || other.vertexCount == 0) {
+            return true;
         }
-        raw.putInt(0).putInt(argb).putFloat(duration);
+        int combined = vertexCount == 0 ? other.vertexCount : vertexCount + 2 + other.vertexCount;
+        return combined <= STRIP_LIMIT;
     }
 
-    void segment(float x, float y, float nx, float ny, float width, float u, float progress, float alphaMult) {
-        raw.putFloat(x).putFloat(y).putFloat(nx).putFloat(ny).putFloat(width).putFloat(u)
-                .putFloat(progress).putFloat(alphaMult);
-        raw.putInt(header, ++segments);
-        vertexCount += 2;
-    }
-
-    void tail(float x, float y, float nx, float ny, float width, float u) {
-        raw.putFloat(x).putFloat(y).putFloat(nx).putFloat(ny).putFloat(width).putFloat(u);
-        raw.putInt(header, segments | TAIL_FLAG);
-        vertexCount += 2;
+    void appendFrom(ContrailBatch other) {
+        if (other == null || other.vertexCount == 0) {
+            return;
+        }
+        int requiredHeaders = Math.addExact(headerUsed, other.headerUsed);
+        if (requiredHeaders > headers.length) {
+            headers = Arrays.copyOf(headers, grownCapacity(headers.length, requiredHeaders));
+        }
+        int requiredFloats = Math.addExact(floatUsed, other.floatUsed);
+        if (requiredFloats > floats.length) {
+            floats = Arrays.copyOf(floats, grownCapacity(floats.length, requiredFloats));
+        }
+        System.arraycopy(other.headers, 0, headers, headerUsed, other.headerUsed);
+        System.arraycopy(other.floats, 0, floats, floatUsed, other.floatUsed);
+        headerUsed = requiredHeaders;
+        floatUsed = requiredFloats;
+        vertexCount = vertexCount == 0 ? other.vertexCount : vertexCount + 2 + other.vertexCount;
     }
 
     void enqueue() {
@@ -88,13 +161,12 @@ final class ContrailBatch extends ContrailDraw {
 
     @Override
     protected void releaseParameters() {
-        raw.clear();
+        headerUsed = 0;
+        floatUsed = 0;
         vertexCount = 0;
-        synchronized (IDLE) {
-            if (raw.capacity() <= MAX_IDLE_BYTES - idleBytes) {
-                IDLE.addFirst(this);
-                idleBytes += raw.capacity();
-            }
+        alphaScale = 0.0f;
+        if (headers.length <= MAX_POOLED_GROUPS * GROUP_HEADER_INTS && floats.length <= MAX_POOLED_FLOATS) {
+            IDLE.offer(this);
         }
     }
 
@@ -107,50 +179,95 @@ final class ContrailBatch extends ContrailDraw {
             VERTICES.set(out);
         }
         out.clear();
-        int offset = 0;
-        while (offset < raw.position()) {
-            int header = raw.getInt(offset);
+
+        final int[] hdrs = this.headers;
+        final float[] data = this.floats;
+        final int hdrEnd = this.headerUsed;
+        final float scale = this.alphaScale;
+
+        int fp = 0;
+        boolean hasWritten = false;
+        float lastX = 0.0f;
+        float lastY = 0.0f;
+        float lastU = 0.0f;
+        int lastPacked = 0;
+
+        for (int h = 0; h < hdrEnd; h += GROUP_HEADER_INTS) {
+            int header = hdrs[h];
             int count = header & ~TAIL_FLAG;
             boolean hasTail = (header & TAIL_FLAG) != 0;
-            int argb = raw.getInt(offset + 4);
-            float duration = raw.getFloat(offset + 8);
-            float fadeWindow = duration <= 0f ? 0.5f : Math.min(0.5f, 0.05f / duration);
-            offset += 12;
-            if (out.position() != 0) {
-                int last = out.position() - VERTEX_BYTES;
-                for (int i = 0; i < 2; i++) {
-                    out.putLong(out.getLong(last)).putLong(out.getLong(last + 8)).putInt(out.getInt(last + 16));
-                }
+            int argb = hdrs[h + 1];
+            float duration = Float.intBitsToFloat(hdrs[h + 2]);
+            float fadeWindow = duration <= 0.0f ? 0.5f : Math.min(0.5f, 0.05f / duration);
+            float invFadeSpan = 1.0f - fadeWindow;
+            int baseAlpha = argb >>> 24;
+            int rgb = argb << 8;
+
+            if (hasWritten) {
+                out.putFloat(lastX).putFloat(lastY).putFloat(lastU).putFloat(0.99f).putInt(lastPacked);
+                out.putFloat(lastX).putFloat(lastY).putFloat(lastU).putFloat(0.99f).putInt(lastPacked);
             }
-            for (int i = 0; i < count; i++, offset += SEGMENT_BYTES) {
-                float progress = raw.getFloat(offset + 24);
-                float brightness = progress < fadeWindow ? progress * 10f : (1f - progress) / (1f - fadeWindow);
-                brightness *= alphaScale;
-                int alpha = Math.clamp((int) ((argb >>> 24) * raw.getFloat(offset + 28) * brightness), 0, 255);
-                putPair(out, offset, 0.5f, argb, alpha);
+
+            for (int i = 0; i < count; i++, fp += SEGMENT_FLOATS) {
+                float x = data[fp];
+                float y = data[fp + 1];
+                float nx = data[fp + 2];
+                float ny = data[fp + 3];
+                float width = data[fp + 4] * 0.5f;
+                float u = data[fp + 5];
+                float progress = data[fp + 6];
+                float alphaMult = data[fp + 7];
+
+                float brightness = progress < fadeWindow ? progress * 10.0f : (1.0f - progress) / invFadeSpan;
+                brightness *= scale;
+                int alpha = Math.clamp((int) (baseAlpha * alphaMult * brightness), 0, 255);
+                int rgba = rgb | alpha;
+                int packed = LITTLE_ENDIAN ? Integer.reverseBytes(rgba) : rgba;
+
+                float dx = nx * width;
+                float dy = ny * width;
+                float rx = x + dx;
+                float ry = y + dy;
+                out.putFloat(x - dx).putFloat(y - dy).putFloat(u).putFloat(0.01f).putInt(packed);
+                out.putFloat(rx).putFloat(ry).putFloat(u).putFloat(0.99f).putInt(packed);
+                lastX = rx;
+                lastY = ry;
+                lastU = u;
+                lastPacked = packed;
+                hasWritten = true;
             }
+
             if (hasTail) {
-                putPair(out, offset, 0.25f, argb, 0);
-                offset += 24;
+                float x = data[fp];
+                float y = data[fp + 1];
+                float nx = data[fp + 2];
+                float ny = data[fp + 3];
+                float width = data[fp + 4] * 0.25f;
+                float u = data[fp + 5];
+                fp += TAIL_FLOATS;
+
+                int packed = LITTLE_ENDIAN ? Integer.reverseBytes(rgb) : rgb;
+                float dx = nx * width;
+                float dy = ny * width;
+                float rx = x + dx;
+                float ry = y + dy;
+                out.putFloat(x - dx).putFloat(y - dy).putFloat(u).putFloat(0.01f).putInt(packed);
+                out.putFloat(rx).putFloat(ry).putFloat(u).putFloat(0.99f).putInt(packed);
+                lastX = rx;
+                lastY = ry;
+                lastU = u;
+                lastPacked = packed;
+                hasWritten = true;
             }
         }
         return out.flip();
     }
 
-    private void putPair(ByteBuffer out, int segment, float widthScale, int argb, int alpha) {
-        float x = raw.getFloat(segment);
-        float y = raw.getFloat(segment + 4);
-        float width = raw.getFloat(segment + 16) * widthScale;
-        float dx = raw.getFloat(segment + 8) * width;
-        float dy = raw.getFloat(segment + 12) * width;
-        float u = raw.getFloat(segment + 20);
-        int rgba = (argb << 8) | alpha;
-        int packed = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? Integer.reverseBytes(rgba) : rgba;
-        out.putFloat(x - dx).putFloat(y - dy).putFloat(u).putFloat(0.01f).putInt(packed);
-        out.putFloat(x + dx).putFloat(y + dy).putFloat(u).putFloat(0.99f).putInt(packed);
-    }
-
     private static int grownCapacity(int oldCapacity, int required) {
-        return (int) Math.max(required, Math.min(Integer.MAX_VALUE, (long) oldCapacity * 2));
+        int doubled = oldCapacity << 1;
+        if (doubled < 0) {
+            return required;
+        }
+        return Math.max(required, doubled);
     }
 }

@@ -10,4 +10,10 @@ public interface CollisionGridBvhAccess {
 
     /** BVH 启用时在当前线程预构建只读树，关闭时无操作。 */
     void ssoptimizer$ensureBuilt();
+
+    /**
+     * BVH 启用时原地更新对象包围盒（不存在时插入）并返回 {@code true}；
+     * BVH 关闭时不执行任何操作并返回 {@code false}。
+     */
+    boolean ssoptimizer$updateObjectIfBvh(Object object, float centerX, float centerY, float width, float height);
 }

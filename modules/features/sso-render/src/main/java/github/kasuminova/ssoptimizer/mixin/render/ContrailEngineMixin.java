@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Map;
@@ -34,24 +35,22 @@ public abstract class ContrailEngineMixin {
     }
 
     /**
-     * addSegment 早退路径（距离小于 minSegmentLength）也会先写入 group.tail，
-     * 因此在各返回路径统一将新位置扩张进已建立的包围盒。
+     * 复用原版 addSegment 唯一一次 groups.get(key) 查找结果扩张包围盒。
+     * 即使后续因距离小于 minSegmentLength 早退，原版也会先写入 group.tail，且不会修改 group.width。
      */
-    @Inject(
+    @Redirect(
             method = "addSegment(Ljava/lang/Object;Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;F)V",
-            at = @At("RETURN"),
+            at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"),
             remap = false
     )
-    private void ssoptimizer$expandBoundsOnAddSegment(
-            Object key, Vector2f pos, Vector2f vel, float alphaMult, CallbackInfo ci
+    private Object ssoptimizer$getGroupAndExpandBounds(
+            Map<?, ?> map, Object mapKey, Object key, Vector2f pos, Vector2f vel, float alphaMult
     ) {
-        if (pos == null || this.ssoptimizer$groups == null) {
-            return;
-        }
-        Object groupObj = this.ssoptimizer$groups.get(key);
-        if (groupObj instanceof ContrailGroupBoundsBridge bounds && bounds.ssoptimizer$isBoundsValid()) {
+        Object groupObj = map.get(mapKey);
+        if (pos != null && groupObj instanceof ContrailGroupBoundsBridge bounds && bounds.ssoptimizer$isBoundsValid()) {
             float halfWidth = Math.abs(((ContrailGroupAccessor) groupObj).ssoptimizer$getWidth()) * 0.5f;
             bounds.ssoptimizer$expandBounds(pos.x, pos.y, halfWidth);
         }
+        return groupObj;
     }
 }

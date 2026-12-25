@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.awt.Color;
 import java.util.List;
 
 @Mixin(targets = GameClassNames.CONTRAIL_GROUP_DOTTED)
@@ -36,6 +37,12 @@ public abstract class ContrailGroupMixin implements ContrailGroupBoundsBridge {
 
     @Unique
     private transient boolean ssoptimizer$boundsValid;
+
+    @Unique
+    private transient Color ssoptimizer$cachedColor;
+
+    @Unique
+    private transient int ssoptimizer$cachedColorArgb;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void ssoptimizer$replaceLinkedListWithArrayStore(CallbackInfo ci) {
@@ -110,5 +117,16 @@ public abstract class ContrailGroupMixin implements ContrailGroupBoundsBridge {
     @Override
     public void ssoptimizer$invalidateBounds() {
         this.ssoptimizer$boundsValid = false;
+    }
+
+    @Override
+    public int ssoptimizer$packColorArgb(Color color) {
+        if (color == this.ssoptimizer$cachedColor) {
+            return this.ssoptimizer$cachedColorArgb;
+        }
+        int argb = (color.getAlpha() << 24) | (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
+        this.ssoptimizer$cachedColor = color;
+        this.ssoptimizer$cachedColorArgb = argb;
+        return argb;
     }
 }

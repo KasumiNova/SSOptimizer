@@ -1,8 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
-/**
- * 战斗尾迹组的增量世界空间包围盒桥接，由 {@code ContrailGroupMixin} 实现。
- */
+import java.awt.Color;
+
 public interface ContrailGroupBoundsBridge {
 
     boolean ssoptimizer$isBoundsValid();
@@ -22,4 +21,8 @@ public interface ContrailGroupBoundsBridge {
     void ssoptimizer$expandBounds(float x, float y, float halfWidth);
 
     void ssoptimizer$invalidateBounds();
+
+    default int ssoptimizer$packColorArgb(Color color) {
+        return (color.getAlpha() << 24) | (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
+    }
 }

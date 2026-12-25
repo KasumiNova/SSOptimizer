@@ -5,7 +5,6 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.RandomAccess;
 
-/** 尾迹段的数组后备列表。 */
 public final class ContrailSegmentStore extends AbstractList<Object> implements RandomAccess {
     private static final int INITIAL_CAPACITY = 8;
 
@@ -34,6 +33,10 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
     @Override
     public int size() {
         return size;
+    }
+
+    Object[] rawElements() {
+        return elements;
     }
 
     @Override

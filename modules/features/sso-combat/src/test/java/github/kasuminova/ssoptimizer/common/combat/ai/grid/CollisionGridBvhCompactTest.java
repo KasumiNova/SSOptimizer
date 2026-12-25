@@ -322,6 +322,122 @@ class CollisionGridBvhCompactTest {
         assertSame(only, objOut.get(0));
     }
 
+    @Test
+    void updateObjectInPlaceRefitAvoidsRebuildAndMatchesReference() {
+        final ReferenceGrid ref = new ReferenceGrid(0, 9000, 0, 9000, CELL);
+        final CollisionGridBvh bvh = newBvh(0, 9000, 0, 9000, CELL);
+        final Random rng = new Random(20261226L);
+
+        final int count = 120;
+        final Object[] ships = new Object[count];
+        final float[] sx = new float[count];
+        final float[] sy = new float[count];
+        final float size = 200.0f;
+        for (int i = 0; i < count; i++) {
+            ships[i] = new Object();
+            sx[i] = 600.0f + rng.nextFloat() * 7800.0f;
+            sy[i] = 600.0f + rng.nextFloat() * 7800.0f;
+            ref.addObject(ships[i], sx[i], sy[i], size, size);
+            bvh.addObject(ships[i], sx[i], sy[i], size, size);
+        }
+        bvh.ensureBuilt();
+        assertEquals(1, bvh.snapshotBuildCount());
+        assertTrue(bvh.isFastUniqueReadOnly());
+
+        for (int i = 0; i < 40; i++) {
+            bvh.updateObject(ships[i], sx[i], sy[i], size, size);
+        }
+        assertEquals(1, bvh.snapshotBuildCount());
+        assertEquals(0, bvh.currentRefitCount());
+        assertFalse(bvh.isRemoveIndexAllocated());
+        assertTrue(bvh.isFastUniqueReadOnly());
+
+        for (int i = 0; i < 30; i++) {
+            final float nx = 600.0f + rng.nextFloat() * 7800.0f;
+            final float ny = 600.0f + rng.nextFloat() * 7800.0f;
+            ref.removeObject(ships[i], sx[i], sy[i], size, size);
+            ref.addObject(ships[i], nx, ny, size, size);
+            bvh.updateObject(ships[i], nx, ny, size, size);
+            sx[i] = nx;
+            sy[i] = ny;
+        }
+        bvh.ensureBuilt();
+        assertEquals(1, bvh.snapshotBuildCount(), "未超过 refit 阈值时不应整树重建");
+        assertTrue(bvh.currentRefitCount() > 0);
+        assertFalse(bvh.isRemoveIndexAllocated(), "唯一对象原地更新不应构建 HashMap removeIndex");
+        assertTrue(bvh.isFastUniqueReadOnly(), "唯一对象原地 refit 后应保持快路径");
+
+        for (int q = 0; q < 80; q++) {
+            final float qx = rng.nextFloat() * 9000.0f;
+            final float qy = rng.nextFloat() * 9000.0f;
+            final float qw = 300.0f + rng.nextFloat() * 2400.0f;
+            final float qh = 300.0f + rng.nextFloat() * 2400.0f;
+            assertEquals(
+                    drainToSet(ref.getCheckIterator(qx, qy, qw, qh)),
+                    drainToSet(bvh.getCheckIterator(qx, qy, qw, qh)),
+                    "原地 refit 阶段查询 #" + q + " 不一致");
+        }
+
+        for (int round = 0; round < 100; round++) {
+            final int i = round % count;
+            final float nx = (round % 2 == 0) ? 450.0f : 8550.0f;
+            final float ny = (round % 3 == 0) ? 450.0f : 8550.0f;
+            ref.removeObject(ships[i], sx[i], sy[i], size, size);
+            ref.addObject(ships[i], nx, ny, size, size);
+            bvh.updateObject(ships[i], nx, ny, size, size);
+            sx[i] = nx;
+            sy[i] = ny;
+        }
+        bvh.ensureBuilt();
+        assertTrue(bvh.snapshotBuildCount() >= 2, "超过 refit 阈值后应触发重建收紧包围盒");
+        assertEquals(0, bvh.currentRefitCount(), "重建后 refit 计数应归零");
+
+        for (int q = 0; q < 80; q++) {
+            final float qx = rng.nextFloat() * 9000.0f;
+            final float qy = rng.nextFloat() * 9000.0f;
+            final float qw = 300.0f + rng.nextFloat() * 2400.0f;
+            final float qh = 300.0f + rng.nextFloat() * 2400.0f;
+            assertEquals(
+                    drainToSet(ref.getCheckIterator(qx, qy, qw, qh)),
+                    drainToSet(bvh.getCheckIterator(qx, qy, qw, qh)),
+                    "超阈值重建后查询 #" + q + " 不一致");
+        }
+    }
+
+    @Test
+    void updateObjectHandlesMissingDuplicateMultiRectAndOutOfBounds() {
+        final CollisionGridBvh bvh = newBvh(0, 9000, 0, 9000, CELL);
+        final Object spawned = new Object();
+        final Object dup = new Object();
+        final Object carved = new Object();
+        final Object leaving = new Object();
+
+        bvh.addObject(dup, 1200, 1200, 300, 300);
+        bvh.addObject(dup, 6000, 6000, 300, 300);
+        bvh.addObject(carved, 3000, 3000, 1800, 1800);
+        bvh.addObject(leaving, 4500, 4500, 300, 300);
+        bvh.ensureBuilt();
+
+        bvh.updateObject(spawned, 900, 900, 200, 200);
+        assertTrue(drainToSet(bvh.getCheckIterator(900, 900, 100, 100)).contains(spawned));
+        bvh.updateObject(spawned, 7500, 7500, 200, 200);
+        assertFalse(drainToSet(bvh.getCheckIterator(900, 900, 100, 100)).contains(spawned));
+        assertTrue(drainToSet(bvh.getCheckIterator(7500, 7500, 100, 100)).contains(spawned));
+
+        bvh.updateObject(dup, 1350, 1350, 300, 300);
+        assertTrue(drainToSet(bvh.getCheckIterator(1350, 1350, 100, 100)).contains(dup));
+        assertTrue(drainToSet(bvh.getCheckIterator(6000, 6000, 100, 100)).contains(dup));
+
+        bvh.removeObject(carved, 3000, 3000, 600, 600);
+        bvh.updateObject(carved, 5400, 2100, 300, 300);
+        assertFalse(drainToSet(bvh.getCheckIterator(2200, 3000, 100, 100)).contains(carved));
+        assertTrue(drainToSet(bvh.getCheckIterator(5400, 2100, 100, 100)).contains(carved));
+
+        bvh.updateObject(leaving, -5000, -5000, 100, 100);
+        assertFalse(drainToSet(bvh.getCheckIterator(4500, 4500, 300, 300)).contains(leaving));
+        assertFalse(drainToSet(bvh.getCheckIterator(0, 0, 9000, 9000)).contains(leaving));
+    }
+
     private static int validateCompactNode(final CollisionGridBvhBuild.CompactTree tree,
                                            final int nodeOff,
                                            final int[] minX, final int[] minY,
