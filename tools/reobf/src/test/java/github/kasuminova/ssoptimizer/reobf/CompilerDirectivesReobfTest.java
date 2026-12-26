@@ -132,8 +132,41 @@ class CompilerDirectivesReobfTest {
 
         String multiBytePrefix = "com/fs/starfarer/ai/" + "Ò".repeat(130);
         String compactedMultiByte = CompilerDirectivesReobf.compactClassPattern(multiBytePrefix);
-        assertTrue(compactedMultiByte.endsWith("*"));
+        assertEquals("com/fs/starfarer/ai/*", compactedMultiByte);
         assertTrue(compactedMultiByte.getBytes(StandardCharsets.UTF_8).length
                 <= CompilerDirectivesReobf.HOTSPOT_PATTERN_MAX_UTF8_BYTES);
+    }
+
+    @Test
+    void convertsNonAsciiObfNamesToWindowsSafeAsciiWildcards() throws IOException {
+        assertEquals("*00000", CompilerDirectivesReobf.compactMethodPattern("ø00000"));
+        assertEquals("*0000", CompilerDirectivesReobf.compactMethodPattern("ØÒ0000"));
+        assertEquals("prefix*", CompilerDirectivesReobf.compactMethodPattern("prefixÔ"));
+        assertEquals("*middle*", CompilerDirectivesReobf.compactMethodPattern("ÒmiddleÔ"));
+        assertEquals("*", CompilerDirectivesReobf.compactMethodPattern("ØÒ"));
+        assertEquals("*/RetreatManeuver",
+                CompilerDirectivesReobf.compactClassPattern("com/fs/Ò/RetreatManeuver"));
+
+        Path mappingPath = tempDir.resolve("non-ascii.tiny");
+        Files.writeString(mappingPath, """
+                tiny\t2\t0\tobf\tnamed
+                c\tcom/fs/starfarer/combat/ai/AttackAIModule\tcom/fs/starfarer/combat/ai/AttackAIModule
+                \tm\t()V\tø00000\tinitWeaponGroupEvaluations
+                c\tcom/fs/starfarer/combat/ai/Ò\tcom/fs/starfarer/combat/ai/NonAsciiArg
+                c\tcom/fs/starfarer/combat/ai/Holder\tcom/fs/starfarer/combat/ai/Holder
+                \tm\t(Lcom/fs/starfarer/combat/ai/Ò;)V\tadvance\tadvance
+                """, StandardCharsets.UTF_8);
+        ReobfMappings mappings = ReobfMappings.read(mappingPath);
+
+        assertEquals(
+                "com/fs/starfarer/combat/ai/AttackAIModule.*00000()V",
+                CompilerDirectivesReobf.reobfuscateMatch(
+                        "com/fs/starfarer/combat/ai/AttackAIModule.initWeaponGroupEvaluations()V", mappings)
+        );
+        assertEquals(
+                "com/fs/starfarer/combat/ai/Holder.advance",
+                CompilerDirectivesReobf.reobfuscateMatch(
+                        "com/fs/starfarer/combat/ai/Holder.advance(Lcom/fs/starfarer/combat/ai/NonAsciiArg;)V", mappings)
+        );
     }
 }

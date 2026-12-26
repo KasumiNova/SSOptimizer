@@ -78,8 +78,9 @@ public final class TextLayoutEngine {
                 && candidate.synthesizesOutline()
                 ? candidate : null;
         final boolean axisAligned = shear == 0f;
+        final float deviceScale = outline != null ? Math.max(0.5f, outline.devicePixelScale()) : 0f;
         final float snapGrid = outline != null && outline.snapToDeviceGrid() && axisAligned
-                ? Math.max(0.5f, outline.currentBucketScale())
+                ? deviceScale
                 : 0f;
         final boolean atlas = sized.usesAtlasTexture();
         final byte mainFillRole = perQuadColors ? PackedText.COLOR_ROLE_PER_QUAD : PackedText.COLOR_ROLE_FILL;
@@ -88,12 +89,11 @@ public final class TextLayoutEngine {
 
         int passCount = 0;
         if (outline != null) {
-            final float bucketScale = Math.max(0.5f, outline.currentBucketScale());
             final float alphaScale = clampUnit(outline.borderAlphaScale());
             final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
             if (!borderEnabled && shadowEnabled) {
-                final float snapX = Math.round(shadowOffsetX * bucketScale) / bucketScale;
-                final float snapY = Math.round(shadowOffsetY * bucketScale) / bucketScale;
+                final float snapX = Math.round(shadowOffsetX * deviceScale) / deviceScale;
+                final float snapY = Math.round(shadowOffsetY * deviceScale) / deviceScale;
                 buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
                         sized, outline, scale, snapX, snapY, snapGrid,
                         PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
@@ -212,8 +212,13 @@ public final class TextLayoutEngine {
                         out.usesAtlas, Math.max(16, text.length()))
                 : out;
 
+        final float baselineLogicalPx = outline != null ? outline.baselineLogicalPx() : Float.NaN;
+        final boolean useBaselineSnap = snapGrid > 0f && Float.isFinite(baselineLogicalPx);
         float penX = 0f;
         float lineY = 0f;
+        float baselineDelta = useBaselineSnap
+                ? resolveBaselineSnapDelta(offY, scale, baselineLogicalPx, snapGrid)
+                : 0f;
         int prev = -1;
         int currentColor = baseRawColor;
 
@@ -231,6 +236,9 @@ public final class TextLayoutEngine {
                     lineY -= scale * g.lineHeight();
                 }
                 penX = 0f;
+                if (useBaselineSnap) {
+                    baselineDelta = resolveBaselineSnapDelta(offY + lineY, scale, baselineLogicalPx, snapGrid);
+                }
                 if (coloring && isSelectionEnd(selectionState, next - 1)) {
                     currentColor = baseRawColor;
                 }
@@ -272,7 +280,9 @@ public final class TextLayoutEngine {
                         float syT = -ssb;
                         if (snapGrid > 0f) {
                             sxL = Math.round((sxL + baseX) * snapGrid) / snapGrid - baseX;
-                            syT = Math.round((syT + baseY) * snapGrid) / snapGrid - baseY;
+                            syT = useBaselineSnap
+                                    ? syT + baselineDelta
+                                    : Math.round((syT + baseY) * snapGrid) / snapGrid - baseY;
                         }
                         out.appendRect(
                                 baseX, baseY, shear,
@@ -315,7 +325,9 @@ public final class TextLayoutEngine {
                 float fyT = -sb;
                 if (snapGrid > 0f) {
                     fxL = Math.round((fxL + baseX) * snapGrid) / snapGrid - baseX;
-                    fyT = Math.round((fyT + baseY) * snapGrid) / snapGrid - baseY;
+                    fyT = useBaselineSnap
+                            ? fyT + baselineDelta
+                            : Math.round((fyT + baseY) * snapGrid) / snapGrid - baseY;
                 }
                 final int fillColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
                         ? (recombineFillAlpha && shadowCopies > 0
@@ -342,9 +354,18 @@ public final class TextLayoutEngine {
                                 ? recombineSplitAlpha(currentColor, shadowCopies + 1)
                                 : currentColor)
                         : 0;
+                final float baseY = offY + lineY;
+                float uxL = penX;
+                float uyT = -2f - sb;
+                if (snapGrid > 0f) {
+                    uxL = Math.round((uxL + offX) * snapGrid) / snapGrid - offX;
+                    uyT = useBaselineSnap
+                            ? Math.round((uyT + baselineDelta + baseY) * snapGrid) / snapGrid - baseY
+                            : Math.round((uyT + baseY) * snapGrid) / snapGrid - baseY;
+                }
                 fillTarget.appendRect(
-                        offX, offY + lineY, shear,
-                        penX, -2f - sb, penX + sw, -2f - sh - sb,
+                        offX, baseY, shear,
+                        uxL, uyT, uxL + sw, uyT - sh,
                         um.texX(), um.texY(), um.texX() + um.texWidth(), um.texY() + um.texHeight(),
                         um.textureId(), fillRole, underlineColor);
             }
@@ -359,6 +380,15 @@ public final class TextLayoutEngine {
         if (hasStroke) {
             out.appendAll(fillTarget);
         }
+    }
+
+    private static float resolveBaselineSnapDelta(final float baseY,
+                                                  final float scale,
+                                                  final float baselineLogicalPx,
+                                                  final float snapGrid) {
+        final float rawLineBaseY = baseY - scale * baselineLogicalPx;
+        final float snappedLineBaseY = Math.round(rawLineBaseY * snapGrid) / snapGrid;
+        return snappedLineBaseY - rawLineBaseY;
     }
 
     private static float clampUnit(final float value) {

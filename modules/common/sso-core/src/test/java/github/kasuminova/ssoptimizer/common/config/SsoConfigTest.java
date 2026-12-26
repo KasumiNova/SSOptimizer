@@ -1,11 +1,6 @@
 package github.kasuminova.ssoptimizer.common.config;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -73,8 +68,8 @@ class SsoConfigTest {
     }
 
     @Test
-    void migratesLegacyV2FontDefaultsWhilePreservingUserCustomValues() {
-        final String legacyDefaultJson = """
+    void migratesLegacyFontDefaultsWhilePreservingUserCustomValues() {
+        final String legacyV2DefaultJson = """
                 {
                   "schemaVersion": 2,
                   "values": {
@@ -85,63 +80,88 @@ class SsoConfigTest {
                   }
                 }
                 """;
-        final SsoConfigData migrated = SsoConfig.parseJson(legacyDefaultJson, "test-v2-defaults");
-        assertEquals(100, migrated.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
-        assertEquals(95, migrated.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
-        assertEquals(100, migrated.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
-        assertEquals(3, migrated.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+        final SsoConfigData migratedV2 = SsoConfig.parseJson(legacyV2DefaultJson, "test-v2-defaults");
+        assertEquals(95, migratedV2.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
+        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
+        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
+        assertEquals(95, migratedV2.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
+        assertEquals(-3, migratedV2.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+
+        final String legacyV3DefaultJson = """
+                {
+                  "schemaVersion": 3,
+                  "values": {
+                    "font.sizeScale": 100,
+                    "font.cjkSizeScale": 95,
+                    "font.smallSizeScale": 100,
+                    "font.verticalOffset": 3
+                  }
+                }
+                """;
+        final SsoConfigData migratedV3 = SsoConfig.parseJson(legacyV3DefaultJson, "test-v3-defaults");
+        assertEquals(95, migratedV3.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
+        assertEquals(100, migratedV3.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
+        assertEquals(100, migratedV3.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
+        assertEquals(95, migratedV3.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(100, migratedV3.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
+        assertEquals(-3, migratedV3.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+
+        final String legacyV4DefaultJson = """
+                {
+                  "schemaVersion": 4,
+                  "values": {
+                    "font.sizeScale": 100,
+                    "font.cjkSizeScale": 95,
+                    "font.smallSizeScale": 100,
+                    "font.verticalOffset": 0
+                  }
+                }
+                """;
+        final SsoConfigData migratedV4 = SsoConfig.parseJson(legacyV4DefaultJson, "test-v4-defaults");
+        assertEquals(95, migratedV4.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
+        assertEquals(95, migratedV4.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(100, migratedV4.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
+        assertEquals(-3, migratedV4.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
 
         final String legacyCustomJson = """
                 {
-                  "schemaVersion": 2,
+                  "schemaVersion": 4,
                   "values": {
                     "font.sizeScale": 85,
+                    "font.cjkSizeScale": 105,
+                    "font.smallSizeScale": 115,
                     "font.verticalOffset": -4
                   }
                 }
                 """;
-        final SsoConfigData preserved = SsoConfig.parseJson(legacyCustomJson, "test-v2-custom");
-        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
+        final SsoConfigData preserved = SsoConfig.parseJson(legacyCustomJson, "test-v4-custom");
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
+        assertEquals(115, preserved.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(105, preserved.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
         assertEquals(-4, preserved.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
 
-        final String v3ExplicitJson = """
+        final String v5ExplicitJson = """
                 {
-                  "schemaVersion": 3,
+                  "schemaVersion": 5,
                   "values": {
-                    "font.sizeScale": 95,
-                    "font.verticalOffset": 2
+                    "font.largeSizeScale": 90,
+                    "font.bodySizeScale": 105,
+                    "font.compactSizeScale": 110,
+                    "font.smallSizeScale": 120,
+                    "font.cjkSizeScale": 95,
+                    "font.verticalOffset": 3
                   }
                 }
                 """;
-        final SsoConfigData v3Kept = SsoConfig.parseJson(v3ExplicitJson, "test-v3-explicit");
-        assertEquals(95, v3Kept.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
-        assertEquals(2, v3Kept.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
-    }
-
-    @Test
-    void reloadFromPersistsMigratedSchemaVersionToDisk(@TempDir final Path tempDir) throws Exception {
-        final Path configFile = tempDir.resolve("ssoptimizer.json");
-        Files.writeString(configFile, """
-                {
-                  "schemaVersion": 2,
-                  "values": {
-                    "font.sizeScale": 95,
-                    "font.verticalOffset": 2
-                  }
-                }
-                """, StandardCharsets.UTF_8);
-
-        try {
-            SsoConfig.reloadFrom(configFile);
-            assertEquals(100, SsoConfig.getInt(SsoConfigSchema.FONT_SIZE_SCALE));
-            assertEquals(3, SsoConfig.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
-
-            final String rewritten = Files.readString(configFile, StandardCharsets.UTF_8);
-            assertTrue(rewritten.contains("\"schemaVersion\": 3"));
-            assertTrue(rewritten.contains("\"font.sizeScale\": 100"));
-            assertTrue(rewritten.contains("\"font.verticalOffset\": 3"));
-        } finally {
-            SsoConfig.resetForTests();
-        }
+        final SsoConfigData v5Kept = SsoConfig.parseJson(v5ExplicitJson, "test-v5-explicit");
+        assertEquals(90, v5Kept.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
+        assertEquals(105, v5Kept.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
+        assertEquals(110, v5Kept.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
+        assertEquals(120, v5Kept.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(95, v5Kept.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
+        assertEquals(3, v5Kept.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
     }
 }

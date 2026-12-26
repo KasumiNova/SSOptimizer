@@ -94,83 +94,118 @@ public final class CompilerDirectivesReobf {
         String obfDescriptor = mappings.descriptor(match.descriptor());
         String mappedMethod = mappings.methodName(match.owner(), match.name(), match.descriptor());
         String sanitizedMethod = compactMethodPattern(JvmMemberNames.sanitize(mappedMethod, true));
-        return obfOwner + "." + sanitizedMethod + obfDescriptor;
+        // Windows 版 HotSpot MethodMatcher::parse_method_pattern 拒绝任何非 ASCII 字节，
+        // 且签名段不支持通配符；若描述符含非 ASCII 类名，只能省略签名段以保证整份指令文件可加载。
+        final String result;
+        if (isPureAscii(obfDescriptor)) {
+            result = obfOwner + "." + sanitizedMethod + obfDescriptor;
+        } else {
+            if ("*".equals(obfOwner) && "*".equals(sanitizedMethod)) {
+                throw new IllegalStateException("无法为包含非 ASCII 字符的条目生成安全匹配模式：" + entry);
+            }
+            System.err.println("[CompilerDirectivesReobf] 描述符含非 ASCII 字符，已省略签名段以兼容 Windows HotSpot："
+                    + entry + " -> " + obfOwner + "." + sanitizedMethod);
+            result = obfOwner + "." + sanitizedMethod;
+        }
+        if (!isPureAscii(result)) {
+            throw new IllegalStateException("生成的 HotSpot 匹配模式仍包含非 ASCII 字符：" + result);
+        }
+        return result;
     }
 
     static String compactClassPattern(String obfOwner) {
-        if (utf8ByteLength(obfOwner) <= HOTSPOT_PATTERN_MAX_UTF8_BYTES) {
+        if (!isPureAscii(obfOwner)) {
+            return toAsciiWildcardPattern(obfOwner, true);
+        }
+        if (obfOwner.length() <= HOTSPOT_PATTERN_MAX_UTF8_BYTES) {
             return obfOwner;
         }
         int maxContentBytes = HOTSPOT_PATTERN_MAX_UTF8_BYTES - 1;
         int lastSlash = obfOwner.lastIndexOf('/');
-        if (lastSlash >= 0 && utf8ByteLength(obfOwner, 0, lastSlash + 1) >= maxContentBytes) {
-            return "*" + truncateUtf8Suffix(obfOwner, maxContentBytes);
+        if (lastSlash >= 0 && lastSlash + 1 >= maxContentBytes) {
+            return "*" + obfOwner.substring(obfOwner.length() - maxContentBytes);
         }
-        return truncateUtf8Prefix(obfOwner, maxContentBytes) + "*";
+        return obfOwner.substring(0, maxContentBytes) + "*";
     }
 
     static String compactMethodPattern(String methodName) {
-        if (utf8ByteLength(methodName) <= HOTSPOT_PATTERN_MAX_UTF8_BYTES) {
+        if (!isPureAscii(methodName)) {
+            return toAsciiWildcardPattern(methodName, false);
+        }
+        if (methodName.length() <= HOTSPOT_PATTERN_MAX_UTF8_BYTES) {
             return methodName;
         }
-        return truncateUtf8Prefix(methodName, HOTSPOT_PATTERN_MAX_UTF8_BYTES - 1) + "*";
+        return methodName.substring(0, HOTSPOT_PATTERN_MAX_UTF8_BYTES - 1) + "*";
     }
 
-    private static int utf8ByteLength(String text) {
-        return utf8ByteLength(text, 0, text.length());
-    }
+    /**
+     * 将含非 ASCII 字符的类名或方法名转为 Windows HotSpot 可解析的纯 ASCII 通配符模式。
+     * HotSpot 仅支持首尾通配符（Prefix/Suffix/Substring/Any），不允许中间出现 '*'，且上限为 255 字节。
+     */
+    private static String toAsciiWildcardPattern(String raw, boolean className) {
+        int bestStart = -1;
+        int bestEnd = -1;
+        int lastSlash = className ? raw.lastIndexOf('/') : -1;
+        int preferredSuffixStart = -1;
+        int preferredSuffixEnd = -1;
 
-    private static int utf8ByteLength(String text, int start, int end) {
-        int bytes = 0;
-        for (int i = start; i < end; ) {
-            int cp = text.codePointAt(i);
-            bytes += utf8CharBytes(cp);
-            i += Character.charCount(cp);
-        }
-        return bytes;
-    }
-
-    private static String truncateUtf8Prefix(String text, int maxBytes) {
-        int bytes = 0;
-        int index = 0;
-        while (index < text.length()) {
-            int cp = text.codePointAt(index);
-            int cpBytes = utf8CharBytes(cp);
-            if (bytes + cpBytes > maxBytes) {
-                break;
+        int i = 0;
+        while (i < raw.length()) {
+            if (!isSafeAsciiPatternChar(raw.charAt(i))) {
+                i++;
+                continue;
             }
-            bytes += cpBytes;
-            index += Character.charCount(cp);
-        }
-        return text.substring(0, index);
-    }
-
-    private static String truncateUtf8Suffix(String text, int maxBytes) {
-        int bytes = 0;
-        int index = text.length();
-        while (index > 0) {
-            int cp = text.codePointBefore(index);
-            int cpBytes = utf8CharBytes(cp);
-            if (bytes + cpBytes > maxBytes) {
-                break;
+            int start = i;
+            while (i < raw.length() && isSafeAsciiPatternChar(raw.charAt(i))) {
+                i++;
             }
-            bytes += cpBytes;
-            index -= Character.charCount(cp);
+            int end = i;
+            if (className && lastSlash >= 0 && start <= lastSlash && end == raw.length() && end > lastSlash + 1) {
+                preferredSuffixStart = start;
+                preferredSuffixEnd = end;
+            }
+            int len = end - start;
+            int bestLen = bestEnd - bestStart;
+            if (len > bestLen || (len == bestLen && end == raw.length())) {
+                bestStart = start;
+                bestEnd = end;
+            }
         }
-        return text.substring(index);
+        if (preferredSuffixStart >= 0) {
+            bestStart = preferredSuffixStart;
+            bestEnd = preferredSuffixEnd;
+        }
+        if (bestStart < 0 || bestStart == bestEnd) {
+            return "*";
+        }
+
+        boolean leadingStar = bestStart > 0;
+        boolean trailingStar = bestEnd < raw.length();
+        String segment = raw.substring(bestStart, bestEnd);
+        int maxSegmentLen = HOTSPOT_PATTERN_MAX_UTF8_BYTES - (leadingStar ? 1 : 0) - (trailingStar ? 1 : 0);
+        if (segment.length() > maxSegmentLen) {
+            if (leadingStar && !trailingStar) {
+                segment = segment.substring(segment.length() - maxSegmentLen);
+            } else {
+                trailingStar = true;
+                maxSegmentLen = HOTSPOT_PATTERN_MAX_UTF8_BYTES - (leadingStar ? 1 : 0) - 1;
+                segment = segment.substring(0, maxSegmentLen);
+            }
+        }
+        return (leadingStar ? "*" : "") + segment + (trailingStar ? "*" : "");
     }
 
-    private static int utf8CharBytes(int codePoint) {
-        if (codePoint <= 0x7F) {
-            return 1;
+    private static boolean isPureAscii(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) > 0x7F) {
+                return false;
+            }
         }
-        if (codePoint <= 0x7FF) {
-            return 2;
-        }
-        if (codePoint <= 0xFFFF) {
-            return 3;
-        }
-        return 4;
+        return true;
+    }
+
+    private static boolean isSafeAsciiPatternChar(char c) {
+        return c >= 0x21 && c <= 0x7E && c != '*';
     }
 
     static MethodMatch parseMethodMatch(String entry) {

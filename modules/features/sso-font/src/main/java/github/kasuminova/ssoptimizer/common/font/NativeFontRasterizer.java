@@ -50,7 +50,7 @@ public final class NativeFontRasterizer {
     }
 
     public static String describeSettings(final boolean antiAlias) {
-        final HintMode hintMode = resolvedHintMode(antiAlias, 16.0f);
+        final HintMode hintMode = resolvedHintMode(antiAlias);
         final boolean forceAutoHint = resolvedForceAutoHint(antiAlias, hintMode);
         return "hint=" + hintMode.configValue()
                 + ", forceAutoHint=" + forceAutoHint
@@ -75,7 +75,7 @@ public final class NativeFontRasterizer {
         }
 
         try {
-            final HintMode hintMode = resolvedHintMode(antiAlias, pixelSize);
+            final HintMode hintMode = resolvedHintMode(antiAlias);
             final boolean forceAutoHint = resolvedForceAutoHint(antiAlias, hintMode);
             final float clampedGamma = Float.isFinite(gamma) ? Math.max(1.0f, Math.min(3.0f, gamma)) : 1.0f;
             final float clampedEmbolden = Float.isFinite(emboldenPx)
@@ -239,7 +239,7 @@ public final class NativeFontRasterizer {
         availabilityChecked = true;
     }
 
-    private static HintMode resolvedHintMode(final boolean antiAlias, final float pixelSize) {
+    private static HintMode resolvedHintMode(final boolean antiAlias) {
         return switch (SsoConfig.getString(SsoConfigSchema.FONT_HINTING)) {
             case "light" -> HintMode.LIGHT;
             case "normal" -> HintMode.NORMAL;
@@ -249,7 +249,7 @@ public final class NativeFontRasterizer {
                 if (!antiAlias) {
                     yield HintMode.MONO;
                 }
-                yield pixelSize <= 18.5f ? HintMode.NORMAL : HintMode.LIGHT;
+                yield HintMode.LIGHT;
             }
         };
     }

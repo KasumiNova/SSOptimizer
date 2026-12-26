@@ -883,7 +883,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             case "loading.specPrefetchMb" -> value <= 0 ? "关闭" : value + " MB";
             case "profiler.intervalMs" -> value + " ms";
             case "font.outlineWidth" -> value <= 0 ? "关闭" : String.format(Locale.ROOT, "%.2f px", value / 100.0f);
-            case "font.outlineAlpha", "font.sizeScale", "font.cjkSizeScale", "font.smallSizeScale" -> value + "%";
+            case "font.outlineAlpha", "font.largeSizeScale", "font.bodySizeScale",
+                 "font.compactSizeScale", "font.smallSizeScale", "font.cjkSizeScale" -> value + "%";
             case "font.gamma" -> String.format(Locale.ROOT, "%.2f", value / 100.0f);
             case "font.weight" -> value <= 0 ? "0.00 px" : String.format(Locale.ROOT, "+%.2f px", value / 100.0f);
             case "font.letterSpacing" -> value == 0 ? "0 px" : String.format(Locale.ROOT, "%+d px", value);
@@ -902,7 +903,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 "选择 " + option.title(),
                 draft.getString(option),
                 defaultFontLabel(option),
-                option == SsoConfigSchema.FONT_CJK_FONT,
+                option == SsoConfigSchema.FONT_CJK_FONT
+                        || option == SsoConfigSchema.FONT_TITLE_CJK_FONT
+                        || option == SsoConfigSchema.FONT_MONO_CJK_FONT,
                 library,
                 selectedId -> {
                     draft = draft.with(option, selectedId);
@@ -948,6 +951,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static String defaultFontLabel(final ConfigOption option) {
         return switch (option.key()) {
             case "font.cjkFont" -> "默认 (MiSans)";
+            case "font.titleCjkFont", "font.monoCjkFont" -> "跟随正文中文字体";
             case "font.uiFont" -> "默认 (原版匹配)";
             case "font.titleFont" -> "默认 (Orbitron)";
             case "font.monoFont" -> "默认 (Oxanium)";

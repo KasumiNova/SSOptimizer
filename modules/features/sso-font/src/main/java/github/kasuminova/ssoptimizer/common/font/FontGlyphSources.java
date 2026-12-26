@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -21,6 +22,7 @@ public final class FontGlyphSources {
     private static final Logger LOGGER = Logger.getLogger(FontGlyphSources.class);
 
     private static final Map<String, GlyphProvider> CACHE                     = new ConcurrentHashMap<>();
+    private static final Set<String>                TTF_FALLBACK_PATHS        = ConcurrentHashMap.newKeySet();
     private static final Object                     ATLAS_LOCK                = new Object();
     private static final AtomicBoolean              NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
     private static final AtomicBoolean              LISTENER_REGISTERED       = new AtomicBoolean(false);
@@ -79,10 +81,15 @@ public final class FontGlyphSources {
         sourceRevision++;
         LOGGER.info("[SSOptimizer] 字体渲染配置已热更新，重建 " + reloaded + " 个字体实例"
                 + " (cjk=" + next.cjkFontId()
+                + ", titleCjk=" + next.titleCjkFontId()
+                + ", monoCjk=" + next.monoCjkFontId()
                 + ", ui=" + next.uiFontId()
-                + ", outlineWidth=" + next.outlineWidthPx()
-                + ", gamma=" + next.gamma()
-                + ", weight=" + next.weightPx() + ")");
+                + ", title=" + next.titleFontId()
+                + ", mono=" + next.monoFontId()
+                + ", scales=" + next.largeSizeScale() + "/" + next.bodySizeScale()
+                + "/" + next.compactSizeScale() + "/" + next.smallSizeScale()
+                + ", cjkScale=" + next.cjkSizeScale()
+                + ", verticalOffset=" + next.verticalOffsetPx() + ")");
     }
 
     public static int sourceRevision() {
@@ -125,6 +132,10 @@ public final class FontGlyphSources {
         }
         registerConfigListener();
         return providerFor(font) instanceof TtfGlyphProvider ttf ? ttf : null;
+    }
+
+    public static boolean isTtfFallbackPath(final String normalizedPath) {
+        return normalizedPath != null && TTF_FALLBACK_PATHS.contains(normalizedPath);
     }
 
     public static boolean isTtfManaged(final BitmapFont font) {
@@ -188,8 +199,10 @@ public final class FontGlyphSources {
                     OriginalGameFontOverrides.currentFontDir(),
                     FontGlyphSources::sharedAtlas);
             LOGGER.debug("[SSOptimizer] TTF 动态图集字形源就绪: " + path + " fontFile=" + provider.fontFileName());
+            TTF_FALLBACK_PATHS.remove(path);
             return provider;
         } catch (RuntimeException e) {
+            TTF_FALLBACK_PATHS.add(path);
             LOGGER.warn("[SSOptimizer] TTF 字形源创建失败，回退位图字形源: " + path, e);
             return new BitmapFontGlyphProvider(font);
         }
@@ -217,6 +230,7 @@ public final class FontGlyphSources {
 
     static void resetForTests() {
         CACHE.clear();
+        TTF_FALLBACK_PATHS.clear();
         NATIVE_UNAVAILABLE_WARNED.set(false);
         OriginalGameFontOverrides.syncEnabledFromConfig();
         lastTtfEnabled = OriginalGameFontOverrides.isEnabled();

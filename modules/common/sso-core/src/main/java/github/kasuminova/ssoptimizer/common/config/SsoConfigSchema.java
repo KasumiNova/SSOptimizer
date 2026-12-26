@@ -124,7 +124,13 @@ public final class SsoConfigSchema {
             "TrueType 动态字体渲染", "使用 TTF 动态字形图集替代原版位图字体，改善清晰度与中文字符回退。");
     public static final ConfigOption FONT_CJK_FONT = strOpt(
             "font.cjkFont", FONT_IME, LIVE, "default",
-            "中文字体（全局）", "选择用于渲染中文与扩展字符的字体，支持扫描 fonts 目录与操作系统字体，保存后即时生效。");
+            "正文中文字体（全局默认）", "用于界面正文（Insignia）及未单独指定时的全局中文字体，支持扫描 fonts 目录与操作系统字体，保存后即时生效。");
+    public static final ConfigOption FONT_TITLE_CJK_FONT = strOpt(
+            "font.titleCjkFont", FONT_IME, LIVE, "default",
+            "标题与按钮中文字体", "单独覆盖 Orbitron 标题与按钮字族的中文字体；保持默认时跟随正文中文字体。");
+    public static final ConfigOption FONT_MONO_CJK_FONT = strOpt(
+            "font.monoCjkFont", FONT_IME, LIVE, "default",
+            "战术小字中文字体", "单独覆盖 Victor 战术小字与 HUD 字族的中文字体；保持默认时跟随正文中文字体。");
     public static final ConfigOption FONT_UI_FONT = strOpt(
             "font.uiFont", FONT_IME, LIVE, "default",
             "西文字体（界面与正文）", "选择界面与正文西文字体；保持默认时使用原版匹配字族，也可指定 fonts 目录或系统字体。");
@@ -146,24 +152,30 @@ public final class SsoConfigSchema {
     public static final ConfigOption FONT_WEIGHT = intOpt(
             "font.weight", FONT_IME, LIVE, 0, 0, 100, 5,
             "字形笔画加粗补偿", "通过 FreeType 轮廓微加粗增强细字重字体在小字号下的可读性（0.00 - 1.00 px）。").asAdvanced();
-    public static final ConfigOption FONT_SIZE_SCALE = intOpt(
-            "font.sizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
-            "全局字号缩放", "微调常规与标题 TTF 字体的整体字号比例（75% - 135%，不影响小字家族）。");
-    public static final ConfigOption FONT_CJK_SIZE_SCALE = intOpt(
-            "font.cjkSizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
-            "中文字体相对缩放", "在全局字号缩放基础上单独调整常规中文/回退字体的视觉大小（75% - 135%）。");
+    public static final ConfigOption FONT_LARGE_SIZE_SCALE = intOpt(
+            "font.largeSizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
+            "大字与标题缩放", "独立控制大号标题、大按钮与战斗播报（Orbitron 20/24、Insignia 21/25/42）的字号比例（75% - 135%）。");
+    public static final ConfigOption FONT_BODY_SIZE_SCALE = intOpt(
+            "font.bodySizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
+            "界面正文缩放", "独立控制常规界面正文与说明文字（Insignia 15/16/17）的字号比例（75% - 135%）。");
+    public static final ConfigOption FONT_COMPACT_SIZE_SCALE = intOpt(
+            "font.compactSizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
+            "标签与按钮小字缩放", "独立控制选项卡、小按钮与次级提示（Orbitron 10/12/16、Insignia 12）的字号比例（75% - 135%）。");
     public static final ConfigOption FONT_SMALL_SIZE_SCALE = intOpt(
-            "font.smallSizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
-            "小字字体独立缩放", "独立控制 Victor/像素 小字家族的字号比例（75% - 135%），不受全局与中文缩放连带影响。");
+            "font.smallSizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
+            "战术像素小字缩放", "独立控制 Victor 战术小字与战场 HUD 字族的字号比例（75% - 135%），不受其他字号缩放连带影响。");
+    public static final ConfigOption FONT_CJK_SIZE_SCALE = intOpt(
+            "font.cjkSizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
+            "中文字体相对缩放", "在各字号档位缩放基础上单独微调中文与西文的相对视觉大小（75% - 135%，不影响战术小字）。");
     public static final ConfigOption FONT_LETTER_SPACING = intOpt(
             "font.letterSpacing", FONT_IME, LIVE, 0, -2, 6, 1,
             "字形水平间距微调", "按整数像素增量微调相邻字形的水平间距（-2 - +6 px），保证排版换行、光标定位与绘制严格一致。").asAdvanced();
     public static final ConfigOption FONT_VERTICAL_OFFSET = intOpt(
-            "font.verticalOffset", FONT_IME, LIVE, 3, -20, 20, 1,
+            "font.verticalOffset", FONT_IME, LIVE, -3, -20, 20, 1,
             "字形垂直基线偏移", "微调字形相对于基线的垂直偏移量（-4.0 - +4.0 px），用于适配基线偏高或偏低的第三方字体。");
     public static final ConfigOption FONT_HINTING = enumOpt(
             "font.hinting", FONT_IME, LIVE, "auto", List.of("auto", "light", "normal", "mono", "none"),
-            "TTF 字体微调策略", "控制 FreeType 字形微调方式：auto 在小字号自动强化对齐，或显式指定 light / normal / mono / none。").asAdvanced();
+            "TTF 字体微调策略", "控制 FreeType 字形微调方式：auto 默认使用轻度垂直微调以保持跨缩放比例一致，也可显式指定 light / normal / mono / none。").asAdvanced();
     public static final ConfigOption FONT_FILTER_MODE = enumOpt(
             "font.filterMode", FONT_IME, LIVE, "auto", List.of("auto", "linear", "nearest"),
             "字形图集纹理滤波", "控制字形图集的 OpenGL 纹理采样模式：auto 自动选择，linear 平滑，nearest 点对点锐利。").asAdvanced();
@@ -231,9 +243,11 @@ public final class SsoConfigSchema {
             LOADING_TEX_COMPRESS_BC1_OPAQUE, LOADING_TEX_COMPRESS_THREADS, LOADING_LAZY_TEXTURE,
             LOADING_SCRIPT_CACHE, LOADING_DEFERRED_SCRIPT_LOADING, LOADING_SCRIPT_SANDBOX,
             LOADING_PARALLEL_SOUND, LOADING_SPEC_PREFETCH_MB,
-            FONT_TTF_ENABLE, FONT_CJK_FONT, FONT_UI_FONT, FONT_TITLE_FONT, FONT_MONO_FONT,
+            FONT_TTF_ENABLE, FONT_CJK_FONT, FONT_TITLE_CJK_FONT, FONT_MONO_CJK_FONT,
+            FONT_UI_FONT, FONT_TITLE_FONT, FONT_MONO_FONT,
             FONT_OUTLINE_WIDTH, FONT_OUTLINE_ALPHA, FONT_GAMMA, FONT_WEIGHT,
-            FONT_SIZE_SCALE, FONT_CJK_SIZE_SCALE, FONT_SMALL_SIZE_SCALE,
+            FONT_LARGE_SIZE_SCALE, FONT_BODY_SIZE_SCALE, FONT_COMPACT_SIZE_SCALE,
+            FONT_SMALL_SIZE_SCALE, FONT_CJK_SIZE_SCALE,
             FONT_LETTER_SPACING, FONT_VERTICAL_OFFSET, FONT_HINTING, FONT_FILTER_MODE, FONT_RASTERIZER,
             IME_ENABLE, IME_BACKEND,
             SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_FPS,

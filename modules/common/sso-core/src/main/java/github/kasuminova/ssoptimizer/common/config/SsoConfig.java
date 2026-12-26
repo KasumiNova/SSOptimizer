@@ -30,10 +30,17 @@ import java.util.function.Consumer;
  */
 public final class SsoConfig {
     public static final String CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 5;
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V3 = 3;
+    private static final int SCHEMA_VERSION_FONT_DEFAULTS_V4 = 4;
+    private static final int SCHEMA_VERSION_FONT_TIERS_V5 = 5;
+    private static final String LEGACY_FONT_SIZE_SCALE_KEY = "font.sizeScale";
     private static final int LEGACY_V2_FONT_SIZE_SCALE = 95;
     private static final int LEGACY_V2_FONT_VERTICAL_OFFSET = 2;
+    private static final int LEGACY_V3_FONT_VERTICAL_OFFSET = 3;
+    private static final int LEGACY_V4_FONT_VERTICAL_OFFSET = 0;
+    private static final int LEGACY_V4_FONT_SMALL_SIZE_SCALE = 100;
+    private static final int LEGACY_V4_FONT_CJK_SIZE_SCALE = 95;
     private static final String DEFAULT_FILE_NAME = "ssoptimizer.json";
 
     private static final Logger LOGGER = Logger.getLogger(SsoConfig.class);
@@ -236,7 +243,8 @@ public final class SsoConfig {
             resolved.put(option.key(), option.defaultValue());
         }
 
-        for (final Map.Entry<String, JsonElement> entry : valuesElement.getAsJsonObject().entrySet()) {
+        final JsonObject valuesObj = valuesElement.getAsJsonObject();
+        for (final Map.Entry<String, JsonElement> entry : valuesObj.entrySet()) {
             final String key = entry.getKey();
             final ConfigOption option = SsoConfigSchema.findByKey(key);
             if (option == null) {
@@ -254,11 +262,49 @@ public final class SsoConfig {
 
         final boolean needsMigration = sourceVersion < SCHEMA_VERSION;
         if (sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V3) {
-            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_SIZE_SCALE, LEGACY_V2_FONT_SIZE_SCALE);
             migrateLegacyDefault(resolved, SsoConfigSchema.FONT_VERTICAL_OFFSET, LEGACY_V2_FONT_VERTICAL_OFFSET);
+        } else if (sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V4) {
+            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_VERTICAL_OFFSET, LEGACY_V3_FONT_VERTICAL_OFFSET);
+        } else if (sourceVersion < SCHEMA_VERSION_FONT_TIERS_V5) {
+            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_VERTICAL_OFFSET, LEGACY_V4_FONT_VERTICAL_OFFSET);
+        }
+        if (sourceVersion < SCHEMA_VERSION_FONT_TIERS_V5) {
+            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_SMALL_SIZE_SCALE, LEGACY_V4_FONT_SMALL_SIZE_SCALE);
+            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_CJK_SIZE_SCALE, LEGACY_V4_FONT_CJK_SIZE_SCALE);
+            migrateLegacyGlobalFontSizeScale(valuesObj, sourceVersion, resolved);
         }
 
         return new ParseResult(SsoConfigData.fromNormalizedMap(resolved), needsMigration);
+    }
+
+    private static void migrateLegacyGlobalFontSizeScale(final JsonObject valuesObj,
+                                                         final int sourceVersion,
+                                                         final Map<String, Object> resolved) {
+        final JsonElement legacyElement = valuesObj.get(LEGACY_FONT_SIZE_SCALE_KEY);
+        if (legacyElement == null || !legacyElement.isJsonPrimitive()) {
+            return;
+        }
+        final Integer legacyScale = parseExactInt(legacyElement.getAsJsonPrimitive());
+        final int minScale = SsoConfigSchema.FONT_BODY_SIZE_SCALE.minValue();
+        final int maxScale = SsoConfigSchema.FONT_BODY_SIZE_SCALE.maxValue();
+        if (legacyScale == null || legacyScale < minScale || legacyScale > maxScale) {
+            LOGGER.warn("[SSOptimizer] 旧版配置项 " + LEGACY_FONT_SIZE_SCALE_KEY + " 取值非法（"
+                    + legacyElement + "），已跳过迁移并沿用默认分档缩放");
+            return;
+        }
+        final int legacyDefault = sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V3 ? LEGACY_V2_FONT_SIZE_SCALE : 100;
+        if (legacyScale == legacyDefault) {
+            return;
+        }
+        if (!valuesObj.has(SsoConfigSchema.FONT_LARGE_SIZE_SCALE.key())) {
+            resolved.put(SsoConfigSchema.FONT_LARGE_SIZE_SCALE.key(), legacyScale);
+        }
+        if (!valuesObj.has(SsoConfigSchema.FONT_BODY_SIZE_SCALE.key())) {
+            resolved.put(SsoConfigSchema.FONT_BODY_SIZE_SCALE.key(), legacyScale);
+        }
+        if (!valuesObj.has(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE.key())) {
+            resolved.put(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE.key(), legacyScale);
+        }
     }
 
     private static void migrateLegacyDefault(final Map<String, Object> resolved,
