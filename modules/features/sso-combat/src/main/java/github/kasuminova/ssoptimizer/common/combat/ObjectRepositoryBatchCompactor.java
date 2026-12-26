@@ -19,7 +19,8 @@ public final class ObjectRepositoryBatchCompactor {
     private IdentityHashMap<List<?>, Boolean> dirtyLists;
 
     public boolean isBatchActive() {
-        return batchOwner == Thread.currentThread() && batchDepth > 0;
+        final Thread owner = batchOwner;
+        return owner != null && owner == Thread.currentThread() && batchDepth > 0;
     }
 
     public int batchDepth() {
@@ -73,7 +74,8 @@ public final class ObjectRepositoryBatchCompactor {
     }
 
     public void beforeAdd(final Object obj) {
-        if (batchOwner != Thread.currentThread()) {
+        final Thread owner = batchOwner;
+        if (owner == null || owner != Thread.currentThread()) {
             return;
         }
         if (pendingRemoved != null && !pendingRemoved.isEmpty() && pendingRemoved.contains(obj)) {
@@ -82,7 +84,9 @@ public final class ObjectRepositoryBatchCompactor {
     }
 
     public void compactIfDirty(final List<?> list) {
-        if (list == null || batchOwner != Thread.currentThread() || dirtyLists == null || dirtyLists.isEmpty()) {
+        final Thread owner = batchOwner;
+        if (owner == null || list == null || owner != Thread.currentThread()
+                || dirtyLists == null || dirtyLists.isEmpty()) {
             return;
         }
         if (dirtyLists.remove(list) != null) {

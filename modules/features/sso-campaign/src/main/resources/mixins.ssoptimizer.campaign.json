@@ -21,7 +21,7 @@
     "campaign.PositionImplMixin",
     "campaign.TacticalModuleOptMixin",
     "campaign.TimeoutTrackerMapAdvanceMixin",
-    "econ.BaseIndustryDisruptedMixin",
+    "econ.BaseIndustryOptMixin",
     "econ.CommodityOnMarketMixin",
     "econ.EconomyOptMixin",
     "econ.MarketOptMixin",

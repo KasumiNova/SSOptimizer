@@ -3,7 +3,7 @@
   "id": "sso-magiclib",
   "name": "SSOptimizer - MagicLib Accelerator",
   "version": "${version}",
-  "description": "优化 MagicLib 拖尾特效的推进与批量渲染性能。",
+  "description": "优化 MagicLib 拖尾特效渲染与生涯涂装检测性能。",
   "authors": [
     "SSOptimizer Team"
   ],

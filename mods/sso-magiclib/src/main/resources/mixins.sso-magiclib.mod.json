@@ -9,6 +9,8 @@
     "MagicTrailPluginMixin",
     "MagicTrailRendererMixin",
     "MagicAutoTrailsDataMixin",
-    "MagicAutoTrailsMixin"
+    "MagicAutoTrailsMixin",
+    "MagicPaintjobManagerKtMixin",
+    "MagicPaintjobManagerMixin"
   ]
 }

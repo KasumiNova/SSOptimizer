@@ -45,7 +45,7 @@
     "combat.LabelImplFastLayoutMixin",
     "combat.LayeredRendererFastMixin",
     "combat.MutableStatMutationMixin",
-    "combat.ObjectRepositoryBatchRemoveMixin",
+    "combat.ObjectRepositoryOptMixin",
     "combat.ShieldAlwaysOnNullShieldMixin",
     "combat.ShipDamageNaNGuardMixin",
     "combat.ShipEngineControllerUnmodifyMixin",

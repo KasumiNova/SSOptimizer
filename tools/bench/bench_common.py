@@ -1,31 +1,48 @@
 #!/usr/bin/env python3
 """
 SSOptimizer 基准测试工具链公共模块：
-版本探测、JVM 参数生成、/proc 与 amdgpu fdinfo 进程树采样、日志与环境采集、Markdown 报告格式化。
+跨平台版本探测、JVM 参数生成、进程组管理、进程树 CPU/RSS/VRAM 采样、宿主环境与电源检查、Markdown 报告格式化。
 """
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+IS_WINDOWS = sys.platform == "win32"
+
+def _detect_repo_root(start_dir: Path) -> Path:
+    for cand in (start_dir, *start_dir.parents):
+        if (cand / "settings.gradle.kts").is_file() or (cand / "build.gradle.kts").is_file():
+            return cand
+    return start_dir
+
+
 BENCH_TOOLS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = _detect_repo_root(BENCH_TOOLS_DIR)
 DEFAULT_DEV_DIR = REPO_ROOT / ".dev"
+
+DEFAULT_HEAP_MIN = "8g"
+DEFAULT_HEAP_MAX = "8g"
 
 ENV_BENCH_DIR = "SSO_BENCH_DIR"
 ENV_SOURCE_GAME = "SSO_BENCH_SOURCE_GAME"
 ENV_FR_BENCH = "SSO_BENCH_FR_DIR"
 ENV_JAVA_BIN = "SSO_BENCH_JAVA"
+ENV_PACKAGES_DIR = "SSO_BENCH_PACKAGES_DIR"
 
-CLK_TCK = os.sysconf(os.sysconf_names["SC_CLK_TCK"])
+CLK_TCK: int = os.sysconf(os.sysconf_names["SC_CLK_TCK"]) if not IS_WINDOWS else 100
 
 GC_FLAG_MAP = {
     "zgc": "-XX:+UseZGC",
@@ -50,6 +67,18 @@ DEFAULT_COMPILER_DIRECTIVES = [
 
 DRM_SIZE_RE = re.compile(r"^\s*([0-9]+)\s*([KMG]?i?B)?\s*$", re.I)
 
+_NVIDIA_SMI_CHECKED = False
+_NVIDIA_SMI_BIN: str | None = None
+_NVIDIA_CACHE_MONO = 0.0
+_NVIDIA_CACHE_PID_VRAM: dict[int, float] = {}
+_NVIDIA_CACHE_SYS_VRAM: float | None = None
+
+
+def _win_no_window_flags() -> int:
+    if IS_WINDOWS:
+        return int(getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    return 0
+
 
 def detect_sso_version() -> str:
     gradle_file = REPO_ROOT / "build.gradle.kts"
@@ -57,7 +86,7 @@ def detect_sso_version() -> str:
         m = re.search(r'^\s*version\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1)
-    return "0.4.1"
+    return "0.6.0"
 
 
 def env_path(var_name: str) -> Path | None:
@@ -66,24 +95,126 @@ def env_path(var_name: str) -> Path | None:
 
 
 def resolve_java_bin(explicit: Path | None, source_game: Path | None, bench_dir: Path) -> Path:
+    exe_name = "java.exe" if IS_WINDOWS else "java"
     if explicit is not None:
+        if explicit.is_dir():
+            nested = explicit / "bin" / exe_name
+            if nested.is_file():
+                return nested
         return explicit
-    candidates: list[Path] = []
+
+    candidates: list[Path] = [
+        bench_dir / "ssoptimizer" / "runtime" / "bin" / exe_name,
+    ]
     if source_game is not None:
+        candidates.append(source_game / "ssoptimizer" / "runtime" / "bin" / exe_name)
         candidates.append(source_game / "zulu25_linux" / "bin" / "java")
     candidates.append(bench_dir / "zulu25_linux" / "bin" / "java")
+
     java_home = os.environ.get("JAVA_HOME", "").strip()
     if java_home:
-        candidates.append(Path(java_home) / "bin" / "java")
+        candidates.append(Path(java_home) / "bin" / exe_name)
+
     which_java = shutil.which("java")
     if which_java:
         candidates.append(Path(which_java))
+
     for candidate in candidates:
         if candidate.is_file():
             return candidate
+
     raise SystemExit(
         f"未找到可用 Java 25 可执行文件，请通过 --java-bin 或环境变量 {ENV_JAVA_BIN} / JAVA_HOME 指定"
     )
+
+
+def probe_java_major_version(java_bin: Path) -> tuple[int | None, str]:
+    try:
+        proc = subprocess.run(
+            [str(java_bin), "-version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            creationflags=_win_no_window_flags(),
+        )
+        output = proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, str(exc)
+
+    first_line = (output.splitlines() or ["unknown"])[0].strip()
+    m = re.search(r'version\s+"(\d+)(?:\.(\d+))?', output)
+    if m:
+        first_num = int(m.group(1))
+        if first_num == 1 and m.group(2):
+            return int(m.group(2)), first_line
+        return first_num, first_line
+
+    m_alt = re.search(r"\b(\d+)\.\d+", first_line)
+    if m_alt:
+        return int(m_alt.group(1)), first_line
+    return None, first_line
+
+
+def spawn_process_group(
+    cmd: list[str],
+    cwd: Path | str,
+    env: dict[str, str],
+    stdout_fh: Any,
+) -> subprocess.Popen[bytes]:
+    kwargs: dict[str, Any] = {
+        "cwd": str(cwd),
+        "env": env,
+        "stdout": stdout_fh,
+        "stderr": subprocess.STDOUT,
+    }
+    if IS_WINDOWS:
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(cmd, **kwargs)
+
+
+def terminate_process_tree(proc: subprocess.Popen[Any], force: bool = False) -> None:
+    if IS_WINDOWS:
+        cmd = ["taskkill", "/PID", str(proc.pid), "/T"]
+        if force:
+            cmd.append("/F")
+        try:
+            subprocess.run(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                creationflags=_win_no_window_flags(),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"[warn] taskkill 结束进程树失败 (pid={proc.pid}, force={force}): {exc}", file=sys.stderr)
+        if proc.poll() is None:
+            try:
+                if force:
+                    proc.kill()
+                else:
+                    proc.terminate()
+            except OSError:
+                pass
+        return
+
+    sig = signal.SIGKILL if force else signal.SIGTERM
+    try:
+        os.killpg(proc.pid, sig)
+    except OSError:
+        if proc.poll() is None:
+            try:
+                if force:
+                    proc.kill()
+                else:
+                    proc.terminate()
+            except OSError:
+                pass
 
 
 def write_sso_jvm_args(
@@ -94,8 +225,8 @@ def write_sso_jvm_args(
     warmup_sec: int,
     duration_sec: int,
     *,
-    heap_min: str = "4g",
-    heap_max: str = "12g",
+    heap_min: str = DEFAULT_HEAP_MIN,
+    heap_max: str = DEFAULT_HEAP_MAX,
     gc_flags: tuple[str, ...] = ("-XX:+UseZGC", "-XX:+ExplicitGCInvokesConcurrent"),
     extra_jvm_flags: tuple[str, ...] = (),
     startup_only: bool = False,
@@ -163,9 +294,14 @@ def parse_drm_size_to_mb(raw: str) -> float:
 
 
 def detect_primary_vram_sysfs() -> Path | None:
+    if IS_WINDOWS:
+        return None
+    drm_root = Path("/sys/class/drm")
+    if not drm_root.is_dir():
+        return None
     best_path: Path | None = None
     best_total = 0
-    for total_path in sorted(Path("/sys/class/drm").glob("card*/device/mem_info_vram_total")):
+    for total_path in sorted(drm_root.glob("card*/device/mem_info_vram_total")):
         try:
             total_bytes = int(total_path.read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
@@ -181,17 +317,269 @@ def detect_primary_vram_sysfs() -> Path | None:
 PRIMARY_VRAM_USED_SYSFS = detect_primary_vram_sysfs()
 
 
-def read_sysfs_vram_mb() -> float | None:
-    if PRIMARY_VRAM_USED_SYSFS is None:
-        return None
+def _find_nvidia_smi() -> str | None:
+    global _NVIDIA_SMI_CHECKED, _NVIDIA_SMI_BIN
+    if not _NVIDIA_SMI_CHECKED:
+        _NVIDIA_SMI_CHECKED = True
+        _NVIDIA_SMI_BIN = shutil.which("nvidia-smi")
+        if _NVIDIA_SMI_BIN is None and IS_WINDOWS:
+            fallback = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
+            if fallback.is_file():
+                _NVIDIA_SMI_BIN = str(fallback)
+    return _NVIDIA_SMI_BIN
+
+
+_NVIDIA_WARNED_APPS = False
+_NVIDIA_WARNED_GPU = False
+_WIN_GPU_WARNED = False
+
+
+def query_nvidia_smi_vram_cached(force: bool = False) -> tuple[dict[int, float], float | None]:
+    global _NVIDIA_CACHE_MONO, _NVIDIA_CACHE_PID_VRAM, _NVIDIA_CACHE_SYS_VRAM
+    global _NVIDIA_WARNED_APPS, _NVIDIA_WARNED_GPU
+    smi = _find_nvidia_smi()
+    if smi is None:
+        return {}, None
+
+    now = time.monotonic()
+    if not force and (now - _NVIDIA_CACHE_MONO) < 1.0:
+        return _NVIDIA_CACHE_PID_VRAM, _NVIDIA_CACHE_SYS_VRAM
+
+    pid_map: dict[int, float] = {}
+    sys_vram: float | None = None
+    flags = _win_no_window_flags()
+
     try:
-        return int(PRIMARY_VRAM_USED_SYSFS.read_text(encoding="utf-8").strip()) / (1024.0 * 1024.0)
-    except (OSError, ValueError):
-        return None
+        proc_apps = subprocess.run(
+            [smi, "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=3,
+            creationflags=flags,
+            check=False,
+        )
+        if proc_apps.returncode == 0:
+            for line in proc_apps.stdout.splitlines():
+                parts = [p.strip() for p in line.split(",")]
+                if len(parts) < 2:
+                    continue
+                try:
+                    pid = int(parts[0])
+                    mem_mb = float(parts[1])
+                except ValueError:
+                    continue
+                if mem_mb > 0:
+                    pid_map[pid] = pid_map.get(pid, 0.0) + mem_mb
+    except (OSError, subprocess.SubprocessError) as exc:
+        if not _NVIDIA_WARNED_APPS:
+            _NVIDIA_WARNED_APPS = True
+            print(f"[warn] nvidia-smi 查询进程显存失败，将改用系统显存或 SectorBench 报告补全: {exc}", file=sys.stderr)
+
+    try:
+        proc_gpu = subprocess.run(
+            [smi, "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=3,
+            creationflags=flags,
+            check=False,
+        )
+        if proc_gpu.returncode == 0:
+            vals: list[float] = []
+            for line in proc_gpu.stdout.splitlines():
+                try:
+                    vals.append(float(line.strip()))
+                except ValueError:
+                    continue
+            if vals:
+                sys_vram = max(vals)
+    except (OSError, subprocess.SubprocessError) as exc:
+        if not _NVIDIA_WARNED_GPU:
+            _NVIDIA_WARNED_GPU = True
+            print(f"[warn] nvidia-smi 查询总显存失败: {exc}", file=sys.stderr)
+
+    _NVIDIA_CACHE_MONO = now
+    _NVIDIA_CACHE_PID_VRAM = pid_map
+    _NVIDIA_CACHE_SYS_VRAM = sys_vram
+    return pid_map, sys_vram
+
+
+def read_system_vram_mb() -> float | None:
+    if not IS_WINDOWS and PRIMARY_VRAM_USED_SYSFS is not None:
+        try:
+            return int(PRIMARY_VRAM_USED_SYSFS.read_text(encoding="utf-8").strip()) / (1024.0 * 1024.0)
+        except (OSError, ValueError):
+            pass
+    _, sys_vram = query_nvidia_smi_vram_cached(force=True)
+    return sys_vram
+
+
+def read_sysfs_vram_mb() -> float | None:
+    return read_system_vram_mb()
+
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    _TH32CS_SNAPPROCESS = 0x00000002
+    _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    class _MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", wintypes.DWORD),
+            ("dwMemoryLoad", wintypes.DWORD),
+            ("ullTotalPhys", ctypes.c_uint64),
+            ("ullAvailPhys", ctypes.c_uint64),
+            ("ullTotalPageFile", ctypes.c_uint64),
+            ("ullAvailPageFile", ctypes.c_uint64),
+            ("ullTotalVirtual", ctypes.c_uint64),
+            ("ullAvailVirtual", ctypes.c_uint64),
+            ("ullAvailExtendedVirtual", ctypes.c_uint64),
+        ]
+
+    class _SYSTEM_POWER_STATUS(ctypes.Structure):
+        _fields_ = [
+            ("ACLineStatus", ctypes.c_ubyte),
+            ("BatteryFlag", ctypes.c_ubyte),
+            ("BatteryLifePercent", ctypes.c_ubyte),
+            ("SystemStatusFlag", ctypes.c_ubyte),
+            ("BatteryLifeTime", wintypes.DWORD),
+            ("BatteryFullLifeTime", wintypes.DWORD),
+        ]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _psapi = ctypes.WinDLL("psapi", use_last_error=True)
+
+    _kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    _kernel32.Process32FirstW.restype = wintypes.BOOL
+    _kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    _kernel32.Process32NextW.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _kernel32.GetProcessTimes.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+    ]
+    _kernel32.GetProcessTimes.restype = wintypes.BOOL
+    _kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(_MEMORYSTATUSEX)]
+    _kernel32.GlobalMemoryStatusEx.restype = wintypes.BOOL
+    _kernel32.GetSystemPowerStatus.argtypes = [ctypes.POINTER(_SYSTEM_POWER_STATUS)]
+    _kernel32.GetSystemPowerStatus.restype = wintypes.BOOL
+
+    _psapi.GetProcessMemoryInfo.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+        wintypes.DWORD,
+    ]
+    _psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+
+    def _win_snapshot_processes() -> list[tuple[int, int, str]]:
+        handle = _kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if not handle or handle == _INVALID_HANDLE_VALUE:
+            return []
+        entries: list[tuple[int, int, str]] = []
+        try:
+            pe = _PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+            ok = _kernel32.Process32FirstW(handle, ctypes.byref(pe))
+            while ok:
+                entries.append((int(pe.th32ProcessID), int(pe.th32ParentProcessID), str(pe.szExeFile)))
+                ok = _kernel32.Process32NextW(handle, ctypes.byref(pe))
+        finally:
+            _kernel32.CloseHandle(handle)
+        return entries
+
+    def _filetime_to_sec(ft: wintypes.FILETIME) -> float:
+        return ((int(ft.dwHighDateTime) << 32) | int(ft.dwLowDateTime)) * 1e-7
+
+    def _win_read_pid_cpu_rss(pid: int) -> tuple[float, float] | None:
+        handle = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            ct = wintypes.FILETIME()
+            et = wintypes.FILETIME()
+            kt = wintypes.FILETIME()
+            ut = wintypes.FILETIME()
+            if not _kernel32.GetProcessTimes(handle, ctypes.byref(ct), ctypes.byref(et), ctypes.byref(kt), ctypes.byref(ut)):
+                return None
+            cpu_s = _filetime_to_sec(kt) + _filetime_to_sec(ut)
+
+            pmc = _PROCESS_MEMORY_COUNTERS()
+            pmc.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS)
+            rss_mb = 0.0
+            if _psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
+                rss_mb = pmc.WorkingSetSize / (1024.0 * 1024.0)
+            return cpu_s, rss_mb
+        finally:
+            _kernel32.CloseHandle(handle)
 
 
 def list_descendant_pids(root_pid: int) -> list[int]:
-    children_map: dict[int, list[int]] = {}
+    if IS_WINDOWS:
+        procs = _win_snapshot_processes()
+        children_map: dict[int, list[int]] = {}
+        alive_pids: set[int] = set()
+        for pid, ppid, _name in procs:
+            alive_pids.add(pid)
+            children_map.setdefault(ppid, []).append(pid)
+
+        result: list[int] = []
+        stack = [root_pid]
+        seen: set[int] = set()
+        while stack:
+            p = stack.pop()
+            if p in seen:
+                continue
+            seen.add(p)
+            if p in alive_pids:
+                result.append(p)
+                stack.extend(children_map.get(p, []))
+        return result
+
+    children_map = {}
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue
@@ -206,9 +594,9 @@ def list_descendant_pids(root_pid: int) -> list[int]:
         except OSError:
             continue
 
-    result: list[int] = []
+    result = []
     stack = [root_pid]
-    seen: set[int] = set()
+    seen = set()
     while stack:
         p = stack.pop()
         if p in seen:
@@ -221,6 +609,8 @@ def list_descendant_pids(root_pid: int) -> list[int]:
 
 
 def read_pid_drm_memory(pid: int) -> tuple[float, float]:
+    if IS_WINDOWS:
+        return 0.0, 0.0
     fdinfo_dir = f"/proc/{pid}/fdinfo"
     try:
         entries = os.listdir(fdinfo_dir)
@@ -265,6 +655,13 @@ def read_pid_drm_memory(pid: int) -> tuple[float, float]:
 
 
 def read_pid_metrics(pid: int) -> tuple[float, float, float, float] | None:
+    if IS_WINDOWS:
+        res = _win_read_pid_cpu_rss(pid)
+        if res is None:
+            return None
+        cpu_s, rss_mb = res
+        return cpu_s, rss_mb, 0.0, 0.0
+
     try:
         stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
         rparen = stat_text.rfind(")")
@@ -291,17 +688,25 @@ def sample_tree(
     pids = list_descendant_pids(root_pid)
     snapshot: dict[int, tuple[float, float, float, float]] = {}
     total_rss = total_vram = total_gtt = 0.0
+
+    nv_pid_vram: dict[int, float] = {}
+    if IS_WINDOWS or PRIMARY_VRAM_USED_SYSFS is None:
+        nv_pid_vram, _ = query_nvidia_smi_vram_cached()
+
     for pid in pids:
         m = read_pid_metrics(pid)
         if m is None:
             continue
         cpu_s, rss_mb, vram_mb, gtt_mb = m
-        snapshot[pid] = m
+        if vram_mb <= 0.0 and pid in nv_pid_vram:
+            vram_mb = nv_pid_vram[pid]
+        snapshot[pid] = (cpu_s, rss_mb, vram_mb, gtt_mb)
         if cpu_s > per_pid_max_cpu.get(pid, 0.0):
             per_pid_max_cpu[pid] = cpu_s
         total_rss += rss_mb
         total_vram += vram_mb
         total_gtt += gtt_mb
+
     return sum(per_pid_max_cpu.values()), total_rss, total_vram, total_gtt, snapshot
 
 
@@ -365,6 +770,56 @@ def slice_sys_metrics(
     }
 
 
+def detect_host_interference() -> list[str]:
+    warnings: list[str] = []
+    ide_tokens = ("antigravity", "vscode", "code", "cursor")
+
+    if IS_WINDOWS:
+        procs = _win_snapshot_processes()
+        parent_map = {pid: (ppid, name) for pid, ppid, name in procs}
+        cur = os.getpid()
+        visited: set[int] = set()
+        found_ide: list[str] = []
+        while cur and cur not in visited and cur in parent_map:
+            visited.add(cur)
+            ppid, name = parent_map[cur]
+            lower_name = name.lower()
+            if any(tok in lower_name for tok in ("antigravity", "code.exe", "cursor.exe", "idea64.exe")):
+                if name not in found_ide:
+                    found_ide.append(name)
+            cur = ppid
+        if found_ide:
+            warnings.append(
+                f"当前运行在 IDE 或编辑器子进程中（{', '.join(found_ide)}），建议改用独立的 Windows 终端或 PowerShell 窗口运行，避免后台索引与界面渲染抢占 CPU/GPU。"
+            )
+
+        pwr = _SYSTEM_POWER_STATUS()
+        if _kernel32.GetSystemPowerStatus(ctypes.byref(pwr)):
+            if pwr.ACLineStatus == 0:
+                pct = f"{pwr.BatteryLifePercent}%" if pwr.BatteryLifePercent <= 100 else "未知"
+                warnings.append(
+                    f"检测到笔记本当前未接通交流电源（电池电量 {pct}），电池供电会触发功耗限制并明显拉低帧率，请接通电源适配器后再跑分。"
+                )
+        return warnings
+
+    cgroup_path = Path("/proc/self/cgroup")
+    if cgroup_path.is_file():
+        try:
+            cgroup_text = cgroup_path.read_text(encoding="utf-8", errors="ignore").lower()
+            matched = [tok for tok in ide_tokens if tok in cgroup_text]
+            if matched:
+                warnings.append(
+                    f"检测到当前进程处于编辑器 cgroup 中（匹配关键字: {', '.join(matched)}），建议在独立系统终端运行以减少性能波动。"
+                )
+        except OSError:
+            pass
+
+    if any(k.startswith("ANTIGRAVITY_") for k in os.environ):
+        warnings.append("检测到环境变量包含 ANTIGRAVITY_*，当前可能处于 Antigravity 会话内，建议改用独立系统终端运行基准测试。")
+
+    return warnings
+
+
 def parse_events(events_path: Path) -> dict[str, dict[str, Any]]:
     events: dict[str, dict[str, Any]] = {}
     if not events_path.exists():
@@ -426,6 +881,90 @@ def save_prep_metrics(bench_dir: Path, metrics: dict[str, Any]) -> None:
     )
 
 
+def _collect_windows_hardware() -> tuple[str, float, str, str, str, str]:
+    cpu_model = platform.processor() or "unknown"
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        ) as key:
+            val, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+            if isinstance(val, str) and val.strip():
+                cpu_model = val.strip()
+    except OSError:
+        pass
+
+    mem_total_gb = 0.0
+    if IS_WINDOWS:
+        ms = _MEMORYSTATUSEX()
+        ms.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        if _kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+            mem_total_gb = round(ms.ullTotalPhys / (1024.0 ** 3), 1)
+
+    gpu_renderer = "unknown"
+    gl_version = "unknown"
+    smi = _find_nvidia_smi()
+    if smi is not None:
+        try:
+            out = subprocess.check_output(
+                [smi, "--query-gpu=name,driver_version", "--format=csv,noheader"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                creationflags=_win_no_window_flags(),
+            ).strip()
+            if out:
+                first = out.splitlines()[0]
+                parts = [p.strip() for p in first.split(",", 1)]
+                if parts and parts[0]:
+                    gpu_renderer = parts[0]
+                if len(parts) > 1 and parts[1]:
+                    gl_version = f"NVIDIA Driver {parts[1]}"
+        except (OSError, subprocess.SubprocessError) as exc:
+            global _WIN_GPU_WARNED
+            if not _WIN_GPU_WARNED:
+                _WIN_GPU_WARNED = True
+                print(f"[warn] 通过 nvidia-smi 读取 Windows GPU 信息失败，尝试回退 PowerShell 查询: {exc}", file=sys.stderr)
+
+    if gpu_renderer == "unknown":
+        try:
+            ps_cmd = [
+                "powershell.exe",
+                "-NoProfile",
+                "-Command",
+                "Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json -Compress",
+            ]
+            out = subprocess.check_output(
+                ps_cmd,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+                creationflags=_win_no_window_flags(),
+            ).strip()
+            if out:
+                data = json.loads(out)
+                items = data if isinstance(data, list) else [data]
+                chosen = next(
+                    (it for it in items if isinstance(it, dict) and any(k in str(it.get("Name", "")).lower() for k in ("nvidia", "radeon", "geforce", "rtx", "gtx", "arc"))),
+                    items[0] if items else None,
+                )
+                if isinstance(chosen, dict):
+                    gpu_renderer = str(chosen.get("Name") or "unknown")
+                    drv = str(chosen.get("DriverVersion") or "").strip()
+                    if drv:
+                        gl_version = f"Driver {drv}"
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+            print(f"[warn] 通过 PowerShell 查询 Win32_VideoController 失败，将在战斗报告阶段从 OpenGL 补全 GPU 信息: {exc}", file=sys.stderr)
+
+    return cpu_model, mem_total_gb, gpu_renderer, gl_version, platform.platform(), "windows-desktop"
+
+
 def collect_environment(
     java_bin: Path,
     bench_dir: Path,
@@ -434,55 +973,77 @@ def collect_environment(
     warmup_sec: int,
     measure_sec: int,
     gc_overrides: dict[str, str] | None = None,
+    heap_min: str = DEFAULT_HEAP_MIN,
+    heap_max: str = DEFAULT_HEAP_MAX,
 ) -> dict[str, Any]:
     def cmd_out(cmd: list[str], extra_env: dict[str, str] | None = None) -> str:
         try:
-            return subprocess.check_output(cmd, stderr=subprocess.STDOUT, text=True, env=extra_env).strip()
+            return subprocess.check_output(
+                cmd,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=extra_env,
+                creationflags=_win_no_window_flags(),
+            ).strip()
         except Exception:
             return "unknown"
 
-    cpu_model = "unknown"
     cpu_cores = os.cpu_count() or 1
-    lscpu = cmd_out(["lscpu"], extra_env={**os.environ, "LC_ALL": "C"})
-    for line in lscpu.splitlines():
-        if "Model name" in line or "型号名称" in line:
-            parts = re.split(r"[:：]", line, maxsplit=1)
-            if len(parts) == 2:
-                cpu_model = parts[1].strip()
-            break
-
-    mem_total_gb = 0.0
-    try:
-        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
-            if line.startswith("MemTotal:"):
-                mem_total_gb = round(int(line.split()[1]) / (1024.0 * 1024.0), 1)
+    if IS_WINDOWS:
+        cpu_model, mem_total_gb, gpu_renderer, gl_version, os_full, display_session = _collect_windows_hardware()
+    else:
+        cpu_model = "unknown"
+        lscpu = cmd_out(["lscpu"], extra_env={**os.environ, "LC_ALL": "C"})
+        for line in lscpu.splitlines():
+            if "Model name" in line or "型号名称" in line:
+                parts = re.split(r"[:：]", line, maxsplit=1)
+                if len(parts) == 2:
+                    cpu_model = parts[1].strip()
                 break
-    except OSError:
-        pass
 
-    gpu_renderer = gl_version = "unknown"
-    for line in cmd_out(["glxinfo", "-B"]).splitlines():
-        stripped = line.strip()
-        if stripped.startswith("OpenGL renderer string:"):
-            gpu_renderer = stripped.split(":", 1)[1].strip()
-        elif stripped.startswith("OpenGL core profile version string:"):
-            gl_version = stripped.split(":", 1)[1].strip()
+        mem_total_gb = 0.0
+        try:
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+                if line.startswith("MemTotal:"):
+                    mem_total_gb = round(int(line.split()[1]) / (1024.0 * 1024.0), 1)
+                    break
+        except OSError:
+            pass
 
-    java_ver = (cmd_out([str(java_bin), "-version"]).splitlines() or ["unknown"])[0]
-    os_name = "Linux"
-    try:
-        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
-            if line.startswith("PRETTY_NAME="):
-                os_name = line.split("=", 1)[1].strip().strip('"')
-                break
-    except OSError:
-        pass
+        gpu_renderer = gl_version = "unknown"
+        for line in cmd_out(["glxinfo", "-B"]).splitlines():
+            stripped = line.strip()
+            if stripped.startswith("OpenGL renderer string:"):
+                gpu_renderer = stripped.split(":", 1)[1].strip()
+            elif stripped.startswith("OpenGL core profile version string:"):
+                gl_version = stripped.split(":", 1)[1].strip()
 
-    kernel = cmd_out(["uname", "-r"])
+        os_name = "Linux"
+        try:
+            for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+                if line.startswith("PRETTY_NAME="):
+                    os_name = line.split("=", 1)[1].strip().strip('"')
+                    break
+        except OSError:
+            pass
+
+        kernel = cmd_out(["uname", "-r"])
+        os_full = f"{os_name} (Linux {kernel})"
+        display_session = os.environ.get("XDG_SESSION_TYPE", "unknown")
+
+    _, java_ver = probe_java_major_version(java_bin)
+
+    enabled_mods: list[str] = []
     base_mods_path = bench_dir / "mods" / "enabled_mods.base.json"
     if not base_mods_path.exists():
         base_mods_path = bench_dir / "mods" / "enabled_mods.json"
-    enabled_mods = json.loads(base_mods_path.read_text(encoding="utf-8"))["enabledMods"]
+    if base_mods_path.is_file():
+        try:
+            enabled_mods = list(json.loads(base_mods_path.read_text(encoding="utf-8")).get("enabledMods", []))
+        except (OSError, json.JSONDecodeError):
+            enabled_mods = []
 
     glib_version = "unknown"
     glib_info = bench_dir / "mods" / "GraphicsLib" / "mod_info.json"
@@ -501,10 +1062,10 @@ def collect_environment(
         "memoryGiB": mem_total_gb,
         "gpu": gpu_renderer,
         "opengl": gl_version,
-        "os": f"{os_name} (Linux {kernel})",
-        "displaySession": os.environ.get("XDG_SESSION_TYPE", "unknown"),
+        "os": os_full,
+        "displaySession": display_session,
         "jre": java_ver,
-        "jvmHeapGc": "-Xms4g -Xmx12g, ZGC",
+        "jvmHeapGc": f"-Xms{heap_min} -Xmx{heap_max}, ZGC",
         "gcOverrides": gc_overrides or {},
         "gameVersion": "Starsector 0.98a-RC8",
         "modCount": len(enabled_mods),

@@ -1,0 +1,477 @@
+package github.kasuminova.ssoptimizer.mixin.combat;
+
+import com.fs.util.container.repo.Classifier;
+import com.fs.util.container.repo.FastIterationClassifier;
+import com.fs.util.container.repo.IdProvider;
+import com.fs.util.container.repo.ObjectRepository;
+import github.kasuminova.ssoptimizer.common.combat.BatchRemovable;
+import github.kasuminova.ssoptimizer.common.combat.ObjectRepositoryBatchCompactor;
+import github.kasuminova.ssoptimizer.common.combat.repo.ClassSlotRegistry;
+import github.kasuminova.ssoptimizer.common.combat.repo.ClassSlotRegistry.ClassSlotInfo;
+import github.kasuminova.ssoptimizer.common.combat.repo.FlatObjectHashSet;
+import github.kasuminova.ssoptimizer.common.combat.repo.PagedClassListTable;
+import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 替换 {@code ObjectRepository} 的分类查找、成员集合与列表存储为无锁分页槽位表与开放定址集合，
+ * 同时整合可重入批量移除保序压缩能力。新增加速字段均为 {@code transient} 且支持懒初始化，
+ * 以保持 XStream 存档读写兼容原版格式。
+ */
+@Mixin(targets = GameClassNames.OBJECT_REPOSITORY_DOTTED, remap = false)
+public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
+
+    @Shadow
+    @SuppressWarnings("rawtypes")
+    protected Map lists;
+
+    @Shadow
+    @SuppressWarnings("rawtypes")
+    protected Map maps;
+
+    @Shadow
+    protected Classifier classifier;
+
+    @Shadow
+    protected int nextId;
+
+    @Shadow
+    private HashSet<Object> forFastContains;
+
+    @Shadow
+    private ObjectRepository.ObjectRepositoryListener listener;
+
+    @Shadow
+    private List<Object> saved;
+
+    @Shadow
+    protected abstract int getNextId();
+
+    @Unique
+    private transient FlatObjectHashSet ssoptimizer$present;
+
+    @Unique
+    private transient volatile PagedClassListTable ssoptimizer$listTable;
+
+    @Unique
+    private transient volatile ArrayList<Object> ssoptimizer$nullClassList;
+
+    @Unique
+    private transient volatile ObjectRepositoryBatchCompactor ssoptimizer$compactor;
+
+    @Overwrite(remap = false)
+    @SuppressWarnings("rawtypes")
+    public List getList(final Class cls) {
+        final ArrayList<Object> list = cls == null
+                ? this.ssoptimizer$ensureNullClassList()
+                : this.ssoptimizer$ensureListTable().getOrCreate(cls);
+        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        if (compactor != null) {
+            compactor.compactIfDirty(list);
+        }
+        return list;
+    }
+
+    /** 0.985 新增方法，0.98a 中不存在；被调用时将当前成员同步至原版 HashSet 返回。 */
+    @Inject(method = "getForFastContains()Ljava/util/HashSet;",
+            at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+    private void ssoptimizer$syncForFastContains(final CallbackInfoReturnable<HashSet<Object>> cir) {
+        HashSet<Object> target = this.forFastContains;
+        if (target == null) {
+            target = new HashSet<>();
+            this.forFastContains = target;
+        } else {
+            target.clear();
+        }
+        final FlatObjectHashSet present = this.ssoptimizer$present;
+        if (present != null) {
+            present.copyInto(target);
+        }
+        cir.setReturnValue(target);
+    }
+
+    @Overwrite(remap = false)
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public Map getMap(final Class cls) {
+        final Map<Object, Map<Integer, Object>> idMaps = this.ssoptimizer$ensureMaps();
+        Map<Integer, Object> map = idMaps.get(cls);
+        if (map == null) {
+            map = new HashMap<>();
+            idMaps.put(cls, map);
+        }
+        return map;
+    }
+
+    @Overwrite(remap = false)
+    public boolean contains(final Object obj) {
+        final FlatObjectHashSet present = this.ssoptimizer$present;
+        return present != null && present.contains(obj);
+    }
+
+    @Overwrite(remap = false)
+    public int size() {
+        if (!this.ssoptimizer$usesDefaultClassifier()) {
+            return this.getList(Object.class).size();
+        }
+        final FlatObjectHashSet present = this.ssoptimizer$present;
+        return present == null ? 0 : present.size();
+    }
+
+    @Overwrite(remap = false)
+    public boolean isEmpty() {
+        return this.size() == 0;
+    }
+
+    @Overwrite(remap = false)
+    public boolean add(final Object obj) {
+        if (obj == null) {
+            throw new NullPointerException("Cannot add null object to ObjectRepository");
+        }
+        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        if (compactor != null) {
+            compactor.beforeAdd(obj);
+        }
+
+        final FlatObjectHashSet present = this.ssoptimizer$ensurePresent();
+        if (this.ssoptimizer$usesDefaultClassifier()) {
+            if (!present.add(obj)) {
+                return false;
+            }
+            this.ssoptimizer$addWithDefaultClassifier(obj);
+        } else {
+            if (present.contains(obj)) {
+                return false;
+            }
+            final Collection<?> classified = this.classifier.classify(obj);
+            if (classified == null) {
+                return false;
+            }
+            present.add(obj);
+            this.ssoptimizer$addWithCustomClassifier(obj, classified);
+        }
+
+        final ObjectRepository.ObjectRepositoryListener currentListener = this.listener;
+        if (currentListener != null) {
+            currentListener.objectAdded(obj);
+        }
+        return true;
+    }
+
+    @Overwrite(remap = false)
+    public boolean remove(final Object obj) {
+        if (obj == null) {
+            return false;
+        }
+        final FlatObjectHashSet present = this.ssoptimizer$present;
+        if (present == null || !present.remove(obj)) {
+            return false;
+        }
+
+        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        final boolean batchActive = compactor != null && compactor.isBatchActive();
+        final PagedClassListTable table = this.ssoptimizer$listTable;
+
+        if (this.ssoptimizer$usesDefaultClassifier()) {
+            this.ssoptimizer$removeWithDefaultClassifier(obj, table, compactor, batchActive);
+        } else {
+            final Collection<?> classified = this.classifier.classify(obj);
+            if (classified == null) {
+                return false;
+            }
+            this.ssoptimizer$removeWithCustomClassifier(obj, classified, table, compactor, batchActive);
+        }
+
+        final ObjectRepository.ObjectRepositoryListener currentListener = this.listener;
+        if (currentListener != null) {
+            currentListener.objectRemoved(obj);
+        }
+        return true;
+    }
+
+    @Overwrite(remap = false)
+    public void clear() {
+        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        if (compactor != null) {
+            compactor.onClear();
+        }
+        final FlatObjectHashSet present = this.ssoptimizer$present;
+        if (present != null) {
+            present.clear();
+        }
+        final PagedClassListTable table = this.ssoptimizer$listTable;
+        if (table != null) {
+            table.clear();
+        }
+        this.ssoptimizer$nullClassList = null;
+        if (this.maps != null) {
+            this.maps.clear();
+        }
+        this.nextId = 0;
+    }
+
+    @Overwrite(remap = false)
+    Object readResolve() {
+        this.ssoptimizer$present = null;
+        this.ssoptimizer$listTable = null;
+        this.ssoptimizer$nullClassList = null;
+        this.ssoptimizer$compactor = null;
+
+        final List<Object> restored = this.saved;
+        if (restored != null) {
+            this.classifier = new FastIterationClassifier();
+            this.lists = new HashMap<>();
+            this.maps = new HashMap<>();
+            final int count = restored.size();
+            if (count > 0) {
+                this.ssoptimizer$present = new FlatObjectHashSet(count);
+                this.ssoptimizer$listTable = new PagedClassListTable();
+                for (int i = 0; i < count; i++) {
+                    this.add(restored.get(i));
+                }
+            }
+            this.saved = null;
+        }
+        return this;
+    }
+
+    @Override
+    public void ssoptimizer$beginBatchRemove() {
+        ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        if (compactor == null) {
+            compactor = new ObjectRepositoryBatchCompactor();
+            this.ssoptimizer$compactor = compactor;
+        }
+        compactor.beginBatchRemove();
+    }
+
+    @Override
+    public void ssoptimizer$endBatchRemove() {
+        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        if (compactor != null) {
+            compactor.endBatchRemove();
+        }
+    }
+
+    @Unique
+    private boolean ssoptimizer$usesDefaultClassifier() {
+        final Classifier current = this.classifier;
+        return current == null || current.getClass() == FastIterationClassifier.class;
+    }
+
+    @Unique
+    private FlatObjectHashSet ssoptimizer$ensurePresent() {
+        FlatObjectHashSet present = this.ssoptimizer$present;
+        if (present == null) {
+            present = new FlatObjectHashSet();
+            this.ssoptimizer$present = present;
+        }
+        return present;
+    }
+
+    @Unique
+    private PagedClassListTable ssoptimizer$ensureListTable() {
+        PagedClassListTable table = this.ssoptimizer$listTable;
+        if (table == null) {
+            table = this.ssoptimizer$initListTable();
+        }
+        return table;
+    }
+
+    // 多个工作线程可能同时首次查询空仓库的 getList，需同步保证共享同一分页表实例。
+    @Unique
+    private synchronized PagedClassListTable ssoptimizer$initListTable() {
+        PagedClassListTable table = this.ssoptimizer$listTable;
+        if (table == null) {
+            table = new PagedClassListTable();
+            this.ssoptimizer$listTable = table;
+        }
+        return table;
+    }
+
+    @Unique
+    private ArrayList<Object> ssoptimizer$ensureNullClassList() {
+        ArrayList<Object> list = this.ssoptimizer$nullClassList;
+        if (list == null) {
+            synchronized (this) {
+                list = this.ssoptimizer$nullClassList;
+                if (list == null) {
+                    list = new ArrayList<>();
+                    this.ssoptimizer$nullClassList = list;
+                }
+            }
+        }
+        return list;
+    }
+
+    @Unique
+    @SuppressWarnings("unchecked")
+    private Map<Object, Map<Integer, Object>> ssoptimizer$ensureMaps() {
+        Map<Object, Map<Integer, Object>> idMaps = this.maps;
+        if (idMaps == null) {
+            idMaps = new HashMap<>();
+            this.maps = idMaps;
+        }
+        return idMaps;
+    }
+
+    @Unique
+    private void ssoptimizer$addWithDefaultClassifier(final Object obj) {
+        final PagedClassListTable table = this.ssoptimizer$ensureListTable();
+        final ClassSlotInfo info = ClassSlotRegistry.infoOf(obj.getClass());
+        final int[] slots = info.hierarchySlots();
+
+        if (obj instanceof IdProvider provider) {
+            final int idValue = this.getNextId();
+            final Integer boxedId = Integer.valueOf(idValue);
+            provider.setId(idValue);
+            final Map<Object, Map<Integer, Object>> idMaps = this.ssoptimizer$ensureMaps();
+            final Class<?>[] classes = info.hierarchy();
+            for (int i = 0; i < slots.length; i++) {
+                ssoptimizer$putIdMapping(idMaps, classes[i], boxedId, obj);
+                table.getOrCreateBySlot(slots[i]).add(obj);
+            }
+            return;
+        }
+
+        for (int i = 0; i < slots.length; i++) {
+            table.getOrCreateBySlot(slots[i]).add(obj);
+        }
+    }
+
+    @Unique
+    private void ssoptimizer$addWithCustomClassifier(final Object obj, final Collection<?> classified) {
+        final PagedClassListTable table = this.ssoptimizer$ensureListTable();
+        final boolean isIdProvider = obj instanceof IdProvider;
+        Integer boxedId = null;
+        Map<Object, Map<Integer, Object>> idMaps = null;
+        if (isIdProvider) {
+            final int idValue = this.getNextId();
+            boxedId = Integer.valueOf(idValue);
+            ((IdProvider) obj).setId(idValue);
+            idMaps = this.ssoptimizer$ensureMaps();
+        }
+
+        for (final Object key : classified) {
+            if (isIdProvider) {
+                ssoptimizer$putIdMapping(idMaps, key, boxedId, obj);
+            }
+            if (key == null) {
+                this.ssoptimizer$ensureNullClassList().add(obj);
+            } else if (key instanceof Class<?> cls) {
+                table.getOrCreateBySlot(ClassSlotRegistry.slotOf(cls)).add(obj);
+            }
+        }
+    }
+
+    @Unique
+    @SuppressWarnings("unchecked")
+    private void ssoptimizer$removeWithDefaultClassifier(final Object obj,
+                                                         final PagedClassListTable table,
+                                                         final ObjectRepositoryBatchCompactor compactor,
+                                                         final boolean batchActive) {
+        final ClassSlotInfo info = ClassSlotRegistry.infoOf(obj.getClass());
+        final int[] slots = info.hierarchySlots();
+
+        if (obj instanceof IdProvider provider) {
+            final Map<Object, Map<Integer, Object>> idMaps = this.maps;
+            final Integer boxedId = idMaps != null ? Integer.valueOf(provider.getId()) : null;
+            final Class<?>[] classes = info.hierarchy();
+            for (int i = 0; i < slots.length; i++) {
+                if (idMaps != null) {
+                    final Map<Integer, Object> map = idMaps.get(classes[i]);
+                    if (map != null) {
+                        map.remove(boxedId);
+                    }
+                }
+                if (table != null) {
+                    ssoptimizer$removeFromSlot(table, slots[i], obj, compactor, batchActive);
+                }
+            }
+            return;
+        }
+
+        if (table == null) {
+            return;
+        }
+        for (int i = 0; i < slots.length; i++) {
+            ssoptimizer$removeFromSlot(table, slots[i], obj, compactor, batchActive);
+        }
+    }
+
+    @Unique
+    @SuppressWarnings("unchecked")
+    private void ssoptimizer$removeWithCustomClassifier(final Object obj,
+                                                        final Collection<?> classified,
+                                                        final PagedClassListTable table,
+                                                        final ObjectRepositoryBatchCompactor compactor,
+                                                        final boolean batchActive) {
+        final Map<Object, Map<Integer, Object>> idMaps = this.maps;
+        final Integer boxedId = (obj instanceof IdProvider provider && idMaps != null)
+                ? Integer.valueOf(provider.getId())
+                : null;
+
+        for (final Object key : classified) {
+            if (boxedId != null) {
+                final Map<Integer, Object> map = idMaps.get(key);
+                if (map != null) {
+                    map.remove(boxedId);
+                }
+            }
+            if (key == null) {
+                final ArrayList<Object> nullList = this.ssoptimizer$nullClassList;
+                if (nullList != null) {
+                    if (batchActive) {
+                        compactor.deferRemove(nullList, obj);
+                    } else {
+                        nullList.remove(obj);
+                    }
+                }
+            } else if (table != null && key instanceof Class<?> cls) {
+                ssoptimizer$removeFromSlot(table, ClassSlotRegistry.slotOf(cls), obj, compactor, batchActive);
+            }
+        }
+    }
+
+    @Unique
+    private static void ssoptimizer$putIdMapping(final Map<Object, Map<Integer, Object>> idMaps,
+                                                 final Object key,
+                                                 final Integer boxedId,
+                                                 final Object obj) {
+        Map<Integer, Object> map = idMaps.get(key);
+        if (map == null) {
+            map = new HashMap<>();
+            idMaps.put(key, map);
+        }
+        map.put(boxedId, obj);
+    }
+
+    @Unique
+    private static void ssoptimizer$removeFromSlot(final PagedClassListTable table,
+                                                   final int slotId,
+                                                   final Object obj,
+                                                   final ObjectRepositoryBatchCompactor compactor,
+                                                   final boolean batchActive) {
+        final ArrayList<Object> list = table.getIfPresent(slotId);
+        if (list == null) {
+            return;
+        }
+        if (batchActive) {
+            compactor.deferRemove(list, obj);
+        } else {
+            list.remove(obj);
+        }
+    }
+}
