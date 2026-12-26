@@ -262,6 +262,10 @@ public final class BridgeSupport {
 
     public static void endSecondarySlice() {
         final RecordingContext sliceCtx = SLICE_RECORDING_CONTEXT.get();
+        final SecondarySliceRecorder recorder = sliceCtx.sliceRecorder;
+        if (recorder != null && !recorder.isFallback()) {
+            sliceCtx.simulatedState.exportSecondarySliceDelta(recorder.stateDelta());
+        }
         sliceCtx.sliceRecorder = null;
         resetSecondarySliceContext(sliceCtx);
     }
@@ -278,7 +282,6 @@ public final class BridgeSupport {
         sliceCtx.vertexStreamStartsOpen = false;
         sliceCtx.stateDedup.invalidate();
         sliceCtx.pointerState.resetForSecondarySlice();
-        sliceCtx.framebufferBinding[0] = 0;
         sliceCtx.simulatedState.resetForSecondarySlice();
         sliceCtx.recordingRetainedList = false;
         sliceCtx.retainedListStartPos = 0;
@@ -298,6 +301,12 @@ public final class BridgeSupport {
         final RecordingContext ctx = recordingContext();
         ctx.stateDedup.invalidate();
         ctx.simulatedState.invalidateAfterParallelRender();
+    }
+
+    public static void applySecondarySliceState(final SecondarySliceRecorder recorder) {
+        final RecordingContext ctx = recordingContext();
+        ctx.stateDedup.invalidate();
+        ctx.simulatedState.applySecondarySliceDelta(recorder.stateDelta());
     }
 
     private static void rejectBlockingInSecondarySlice() {
@@ -1089,11 +1098,7 @@ public final class BridgeSupport {
     }
 
     public static int framebufferBinding() {
-        return recordingContext().framebufferBinding[0];
-    }
-
-    public static void setFramebufferBinding(int framebuffer) {
-        recordingContext().framebufferBinding[0] = framebuffer;
+        return recordingContext().simulatedState.drawFramebufferBinding();
     }
 
     public static SimulatedGlState simulatedState() {
@@ -1115,7 +1120,6 @@ public final class BridgeSupport {
         }
         final GlStateSnapshot snapshot = blockingGetResource(stateSnapshotSource::get);
         ctx.simulatedState.adoptSnapshot(snapshot);
-        ctx.framebufferBinding[0] = snapshot.framebufferBinding;
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
         ctx.auxResyncSeq = frameSubmitSeq;
         if (!auxResyncLogged) {
@@ -1248,7 +1252,6 @@ public final class BridgeSupport {
         simulatedState().onContextRecreated();
         final RecordingContext ctx = recordingContext();
         ctx.stateDedup.invalidate();
-        ctx.framebufferBinding[0] = 0;
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
         bufferIdStash = new ConcurrentLinkedQueue<>();
         bufferIdStashCount = new AtomicInteger();

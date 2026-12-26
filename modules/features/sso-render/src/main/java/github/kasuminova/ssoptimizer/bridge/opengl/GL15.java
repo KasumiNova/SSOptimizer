@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 import github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator;
 import github.kasuminova.ssoptimizer.bridge.memory.RealMappingRegistry;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -86,7 +87,11 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glDeleteBuffers(int buffer) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.RESOURCE_DELETE;
+        }
         BufferMapEmulator.onDeleteBuffer(buffer);
+        BridgeSupport.simulatedState().onDeleteBuffer(buffer);
         if (BridgeSupport.pointerState().arrayBufferBinding() == buffer) {
             BridgeSupport.pointerState().setArrayBufferBinding(0);
         }
@@ -101,9 +106,13 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glDeleteBuffers(IntBuffer buffers) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.RESOURCE_DELETE;
+        }
         for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
             final int id = buffers.get(i);
             BufferMapEmulator.onDeleteBuffer(id);
+            BridgeSupport.simulatedState().onDeleteBuffer(id);
             if (BridgeSupport.pointerState().arrayBufferBinding() == id) {
                 BridgeSupport.pointerState().setArrayBufferBinding(0);
             }

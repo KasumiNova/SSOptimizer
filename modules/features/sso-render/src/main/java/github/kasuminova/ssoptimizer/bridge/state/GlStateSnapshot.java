@@ -11,14 +11,15 @@ final class GlStateSnapshot {
     private static final ThreadLocal<ScratchBuffers> SCRATCH = ThreadLocal.withInitial(ScratchBuffers::new);
 
     private static final class ScratchBuffers {
+        final ByteBuffer bytes;
         final IntBuffer ints;
         final FloatBuffer floats;
 
         ScratchBuffers() {
-            final ByteBuffer raw = ByteBuffer.allocateDirect(SCRATCH_ELEMENTS * Integer.BYTES)
+            this.bytes = ByteBuffer.allocateDirect(SCRATCH_ELEMENTS * Integer.BYTES)
                     .order(ByteOrder.nativeOrder());
-            this.ints = raw.asIntBuffer();
-            this.floats = raw.asFloatBuffer();
+            this.ints = this.bytes.asIntBuffer();
+            this.floats = this.bytes.asFloatBuffer();
         }
     }
 
@@ -26,6 +27,7 @@ final class GlStateSnapshot {
     int activeTexture;
     int drawBuffer;
     final int[] viewport = new int[4];
+    final int[] scissorBox = new int[4];
     int matrixMode;
     final int[] texture2dBinding = new int[SimulatedGlState.MAX_TEXTURE_UNITS];
     int tex2dEnabledMask;
@@ -33,24 +35,49 @@ final class GlStateSnapshot {
     final float[] projectionTop = new float[16];
     final float[] textureMatrixTop = new float[16];
     final boolean[] capEnabled = new boolean[SimulatedGlState.TRACKED_CAPS.length];
-    int blendEquation;
+    int blendSrcRgb;
+    int blendDstRgb;
+    int blendSrcAlpha;
+    int blendDstAlpha;
+    int blendEquationRgb;
+    int blendEquationAlpha;
     int alphaFunc;
     float alphaRef;
+    int colorMaskBits;
+    boolean depthMask;
+    int depthFunc;
+    int stencilFunc;
+    int stencilRef;
+    int stencilValueMask;
+    int stencilWriteMask;
+    int stencilFail;
+    int stencilPassDepthFail;
+    int stencilPassDepthPass;
+    int cullFaceMode;
+    int frontFace;
     int arrayBufferBinding;
     int elementArrayBufferBinding;
-    int framebufferBinding;
+    int vertexArrayBinding;
+    boolean vertexArrayBindingValid;
+    int drawFramebufferBinding;
+    boolean drawFramebufferBindingValid;
+    int readFramebufferBinding;
+    boolean readFramebufferBindingValid;
 
     static GlStateSnapshot capture() {
         final GlStateSnapshot s = new GlStateSnapshot();
         s.currentProgram = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
         s.activeTexture = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
         s.drawBuffer = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DRAW_BUFFER);
-        // LWJGL2 要求该缓冲至少剩余 16 个元素，视口实际只写入 4 个。
+        // LWJGL2 要求该缓冲至少剩余 16 个元素，视口与裁剪盒实际只写入 4 个。
         final ScratchBuffers scratch = SCRATCH.get();
         final IntBuffer intBuf = scratch.ints;
         intBuf.clear();
         org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, intBuf);
         intBuf.get(0, s.viewport, 0, s.viewport.length);
+        intBuf.clear();
+        org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_SCISSOR_BOX, intBuf);
+        intBuf.get(0, s.scissorBox, 0, s.scissorBox.length);
         s.matrixMode = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MATRIX_MODE);
         for (int unit = 0; unit < SimulatedGlState.MAX_TEXTURE_UNITS; unit++) {
             org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + unit);
@@ -77,14 +104,53 @@ final class GlStateSnapshot {
         for (int slot = 1; slot < SimulatedGlState.TRACKED_CAPS.length; slot++) {
             s.capEnabled[slot] = org.lwjgl.opengl.GL11.glIsEnabled(SimulatedGlState.TRACKED_CAPS[slot]);
         }
-        s.blendEquation = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_EQUATION);
+        s.blendSrcRgb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB);
+        s.blendDstRgb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB);
+        s.blendSrcAlpha = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA);
+        s.blendDstAlpha = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA);
+        s.blendEquationRgb = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_BLEND_EQUATION_RGB);
+        s.blendEquationAlpha = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_BLEND_EQUATION_ALPHA);
         s.alphaFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC);
         s.alphaRef = org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF);
+        final ByteBuffer byteBuf = scratch.bytes;
+        byteBuf.clear();
+        org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_COLOR_WRITEMASK, byteBuf);
+        s.colorMaskBits = (byteBuf.get(0) != 0 ? 1 : 0)
+                | (byteBuf.get(1) != 0 ? 2 : 0)
+                | (byteBuf.get(2) != 0 ? 4 : 0)
+                | (byteBuf.get(3) != 0 ? 8 : 0);
+        s.depthMask = org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
+        s.depthFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
+        s.stencilFunc = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_FUNC);
+        s.stencilRef = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_REF);
+        s.stencilValueMask = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_VALUE_MASK);
+        s.stencilWriteMask = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_WRITEMASK);
+        s.stencilFail = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_FAIL);
+        s.stencilPassDepthFail = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_PASS_DEPTH_FAIL);
+        s.stencilPassDepthPass = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_STENCIL_PASS_DEPTH_PASS);
+        s.cullFaceMode = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_CULL_FACE_MODE);
+        s.frontFace = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_FRONT_FACE);
         s.arrayBufferBinding = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING);
         s.elementArrayBufferBinding =
                 org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING);
-        s.framebufferBinding = org.lwjgl.opengl.GL11.glGetInteger(
-                org.lwjgl.opengl.EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL30 || caps.GL_ARB_vertex_array_object) {
+            s.vertexArrayBinding = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING);
+            s.vertexArrayBindingValid = true;
+        }
+        if (caps.OpenGL30 || caps.GL_ARB_framebuffer_object || caps.GL_EXT_framebuffer_object) {
+            s.drawFramebufferBinding = org.lwjgl.opengl.GL11.glGetInteger(
+                    org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+            s.drawFramebufferBindingValid = true;
+        }
+        if (caps.OpenGL30 || caps.GL_ARB_framebuffer_object || caps.GL_EXT_framebuffer_blit) {
+            s.readFramebufferBinding = org.lwjgl.opengl.GL11.glGetInteger(
+                    org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER_BINDING);
+            s.readFramebufferBindingValid = true;
+        } else if (s.drawFramebufferBindingValid) {
+            s.readFramebufferBinding = s.drawFramebufferBinding;
+            s.readFramebufferBindingValid = true;
+        }
         return s;
     }
 

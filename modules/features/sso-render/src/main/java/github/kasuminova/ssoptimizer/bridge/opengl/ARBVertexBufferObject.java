@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.opengl;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
 
 import java.nio.IntBuffer;
 
@@ -13,8 +14,13 @@ public final class ARBVertexBufferObject extends ARBVertexBufferObjectGen {
     }
 
     public static void glDeleteBuffersARB(IntBuffer buffers) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.RESOURCE_DELETE;
+        }
         for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
-            if (BridgeSupport.pointerState().arrayBufferBinding() == buffers.get(i)) {
+            final int id = buffers.get(i);
+            BridgeSupport.simulatedState().onDeleteBuffer(id);
+            if (BridgeSupport.pointerState().arrayBufferBinding() == id) {
                 BridgeSupport.pointerState().setArrayBufferBinding(0);
             }
         }

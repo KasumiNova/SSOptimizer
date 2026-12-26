@@ -3,6 +3,10 @@ package github.kasuminova.ssoptimizer.bridge.state;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -145,7 +149,7 @@ final class SimulatedGlStateBufferTest {
         for (final int cap : SimulatedGlState.TRACKED_CAPS) {
             assertEquals(Boolean.FALSE, state.getBoolean(cap));
         }
-        assertNull(state.getBoolean(GL11.GL_DEPTH_TEST));
+        assertNull(state.getBoolean(GL11.GL_LIGHTING));
 
         state.onEnable(GL11.GL_BLEND);
         state.onEnable(GL11.GL_SCISSOR_TEST);
@@ -267,6 +271,203 @@ final class SimulatedGlStateBufferTest {
         for (final int id : ids) {
             assertFalse(state.isTexture(id));
         }
+    }
+
+    @Test
+    void blendColorMaskScissorDepthStencilAndPolygonStateMachine() {
+        final SimulatedGlState state = new SimulatedGlState();
+
+        // 混合因子与混合方程（含独立有效位采入与 push/pop 恢复）
+        assertEquals(GL11.GL_ONE, state.getInteger(GL11.GL_BLEND_SRC));
+        assertEquals(GL11.GL_ZERO, state.getInteger(GL11.GL_BLEND_DST));
+        assertEquals(GL14.GL_FUNC_ADD, state.getInteger(GL14.GL_BLEND_EQUATION));
+        assertEquals(GL14.GL_FUNC_ADD, state.getInteger(GL20.GL_BLEND_EQUATION_ALPHA));
+
+        state.onBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        state.onBlendEquationSeparate(GL14.GL_FUNC_SUBTRACT, GL14.GL_MAX);
+        state.onColorMask(true, false, true, false);
+        state.onScissor(12, 34, 560, 780);
+        state.onDepthMask(false);
+        state.onDepthFunc(GL11.GL_LEQUAL);
+        state.onStencilFunc(GL11.GL_EQUAL, 7, 0xFF);
+        state.onStencilMask(0x0F);
+        state.onStencilOp(GL11.GL_KEEP, GL11.GL_DECR, GL11.GL_INCR);
+        state.onCullFace(GL11.GL_FRONT);
+        state.onFrontFace(GL11.GL_CW);
+
+        state.onPushAttrib(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_SCISSOR_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_STENCIL_BUFFER_BIT | GL11.GL_POLYGON_BIT);
+        state.onBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
+        state.onBlendEquation(GL14.GL_MIN);
+        state.onColorMask(false, false, false, false);
+        state.onScissor(0, 0, 10, 10);
+        state.onDepthMask(true);
+        state.onDepthFunc(GL11.GL_ALWAYS);
+        state.onStencilFunc(GL11.GL_NEVER, 0, 0);
+        state.onStencilMask(0);
+        state.onStencilOp(GL11.GL_ZERO, GL11.GL_ZERO, GL11.GL_ZERO);
+        state.onCullFace(GL11.GL_BACK);
+        state.onFrontFace(GL11.GL_CCW);
+        state.onPopAttrib();
+
+        assertEquals(GL11.GL_SRC_ALPHA, state.getInteger(GL11.GL_BLEND_SRC));
+        assertEquals(GL11.GL_ONE_MINUS_SRC_ALPHA, state.getInteger(GL14.GL_BLEND_DST_RGB));
+        assertEquals(GL11.GL_ONE, state.getInteger(GL14.GL_BLEND_SRC_ALPHA));
+        assertEquals(GL11.GL_ZERO, state.getInteger(GL14.GL_BLEND_DST_ALPHA));
+        assertEquals(GL14.GL_FUNC_SUBTRACT, state.getInteger(GL20.GL_BLEND_EQUATION_RGB));
+        assertEquals(GL14.GL_MAX, state.getInteger(GL20.GL_BLEND_EQUATION_ALPHA));
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_DEPTH_WRITEMASK));
+        assertEquals(0, state.getInteger(GL11.GL_DEPTH_WRITEMASK));
+        assertEquals(GL11.GL_LEQUAL, state.getInteger(GL11.GL_DEPTH_FUNC));
+        assertEquals(GL11.GL_EQUAL, state.getInteger(GL11.GL_STENCIL_FUNC));
+        assertEquals(7, state.getInteger(GL11.GL_STENCIL_REF));
+        assertEquals(0xFF, state.getInteger(GL11.GL_STENCIL_VALUE_MASK));
+        assertEquals(0x0F, state.getInteger(GL11.GL_STENCIL_WRITEMASK));
+        assertEquals(GL11.GL_KEEP, state.getInteger(GL11.GL_STENCIL_FAIL));
+        assertEquals(GL11.GL_DECR, state.getInteger(GL11.GL_STENCIL_PASS_DEPTH_FAIL));
+        assertEquals(GL11.GL_INCR, state.getInteger(GL11.GL_STENCIL_PASS_DEPTH_PASS));
+        assertEquals(GL11.GL_FRONT, state.getInteger(GL11.GL_CULL_FACE_MODE));
+        assertEquals(GL11.GL_CW, state.getInteger(GL11.GL_FRONT_FACE));
+
+        // IntBuffer / ByteBuffer 重载：裁剪盒、颜色写掩码与单值查询均不得推进 position
+        final IntBuffer intBuf = IntBuffer.allocate(8);
+        fillIntSentinel(intBuf, -555);
+        intBuf.position(2).limit(6);
+        assertTrue(state.getInteger(GL11.GL_SCISSOR_BOX, intBuf));
+        assertEquals(2, intBuf.position());
+        assertEquals(6, intBuf.limit());
+        intBuf.limit(intBuf.capacity());
+        assertEquals(12, intBuf.get(2));
+        assertEquals(34, intBuf.get(3));
+        assertEquals(560, intBuf.get(4));
+        assertEquals(780, intBuf.get(5));
+        assertEquals(-555, intBuf.get(6));
+
+        intBuf.position(2).limit(6);
+        assertTrue(state.getInteger(GL14.GL_BLEND_SRC_RGB, intBuf));
+        assertEquals(2, intBuf.position());
+        assertEquals(GL11.GL_SRC_ALPHA, intBuf.get(2));
+
+        final ByteBuffer byteBuf = ByteBuffer.allocate(6);
+        byteBuf.position(1).limit(5);
+        assertTrue(state.getBoolean(GL11.GL_COLOR_WRITEMASK, byteBuf));
+        assertEquals(1, byteBuf.position());
+        assertEquals(1, byteBuf.get(1));
+        assertEquals(0, byteBuf.get(2));
+        assertEquals(1, byteBuf.get(3));
+        assertEquals(0, byteBuf.get(4));
+
+        // 失效后单独采入 GL_BLEND_SRC_RGB 不得误标其余混合因子有效
+        state.invalidateBlendFunc();
+        assertNull(state.getInteger(GL11.GL_BLEND_SRC));
+        state.adoptInteger(GL11.GL_BLEND_SRC, GL11.GL_DST_COLOR);
+        assertEquals(GL11.GL_DST_COLOR, state.getInteger(GL14.GL_BLEND_SRC_RGB));
+        assertNull(state.getInteger(GL14.GL_BLEND_DST_RGB));
+        assertNull(state.getInteger(GL14.GL_BLEND_SRC_ALPHA));
+    }
+
+    @Test
+    void vaoAndReadDrawFramebufferBindingsTrackDeleteAndReset() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onBindVertexArray(17);
+        assertEquals(17, state.getInteger(GL30.GL_VERTEX_ARRAY_BINDING));
+        assertNull(state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        state.onBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 29);
+        state.onBindBuffer(GL15.GL_ARRAY_BUFFER, 31);
+        assertEquals(29, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        assertEquals(31, state.getInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+        state.onDeleteBuffer(29);
+        state.onDeleteBuffer(31);
+        assertEquals(0, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        assertEquals(0, state.getInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+
+        state.onBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 33);
+        state.onDeleteVertexArray(17);
+        assertEquals(0, state.getInteger(GL30.GL_VERTEX_ARRAY_BINDING));
+        assertNull(state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+
+        state.onDrawBuffer(GL11.GL_BACK);
+        state.onBindFramebuffer(GL30.GL_FRAMEBUFFER, 5);
+        assertEquals(5, state.getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING));
+        assertEquals(5, state.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING));
+        assertNull(state.getInteger(GL11.GL_DRAW_BUFFER));
+
+        state.onDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
+        state.onBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 9);
+        assertEquals(5, state.getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING));
+        assertEquals(9, state.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING));
+        assertEquals(GL30.GL_COLOR_ATTACHMENT0, state.getInteger(GL11.GL_DRAW_BUFFER));
+
+        state.onBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 11);
+        assertEquals(11, state.getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING));
+        assertEquals(9, state.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING));
+        assertNull(state.getInteger(GL11.GL_DRAW_BUFFER));
+
+        state.onDrawBuffer(GL30.GL_COLOR_ATTACHMENT1);
+        state.onDeleteFramebuffer(11);
+        assertEquals(0, state.getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING));
+        assertEquals(9, state.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING));
+        assertNull(state.getInteger(GL11.GL_DRAW_BUFFER));
+    }
+
+    @Test
+    void secondarySliceDeltaMergesPreciselyWithoutInvalidatingUntouchedStates() {
+        final SimulatedGlState main = new SimulatedGlState();
+        main.onActiveTexture(GL13.GL_TEXTURE0);
+        main.onBindTexture(GL11.GL_TEXTURE_2D, 10);
+        main.onBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_MAX);
+        main.onStencilFunc(GL11.GL_EQUAL, 3, 0xFF);
+        main.onScissor(1, 2, 300, 400);
+
+        // 常规切片：仅在入口纹理单元换绑纹理、改混合因子、关混合，不碰模板/裁剪/混合方程
+        final SimulatedGlState slice1 = new SimulatedGlState();
+        slice1.resetForSecondarySlice();
+        slice1.onBindTexture(GL11.GL_TEXTURE_2D, 77);
+        slice1.onEnable(GL11.GL_TEXTURE_2D);
+        slice1.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        slice1.onDisable(GL11.GL_BLEND);
+
+        final SimulatedGlState.SliceStateDelta delta1 = new SimulatedGlState.SliceStateDelta();
+        slice1.exportSecondarySliceDelta(delta1);
+        main.applySecondarySliceDelta(delta1);
+
+        assertEquals(GL13.GL_TEXTURE0, main.getInteger(GL13.GL_ACTIVE_TEXTURE));
+        assertEquals(77, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(Boolean.TRUE, main.getBoolean(GL11.GL_TEXTURE_2D));
+        assertEquals(Boolean.FALSE, main.getBoolean(GL11.GL_BLEND));
+        assertEquals(GL11.GL_SRC_ALPHA, main.getInteger(GL11.GL_BLEND_SRC));
+        assertEquals(GL11.GL_ONE, main.getInteger(GL11.GL_BLEND_DST));
+        // 未触碰的状态保持原样且仍然有效
+        assertEquals(GL14.GL_MAX, main.getInteger(GL20.GL_BLEND_EQUATION_ALPHA));
+        assertEquals(GL11.GL_EQUAL, main.getInteger(GL11.GL_STENCIL_FUNC));
+        assertEquals(3, main.getInteger(GL11.GL_STENCIL_REF));
+        assertEquals(1, main.getInteger(GL11.GL_SCISSOR_BOX));
+
+        // 切换多纹理单元的切片：入口单元先绑 88，再切 TEXTURE1 绑 99，再切回 TEXTURE0
+        final SimulatedGlState slice2 = new SimulatedGlState();
+        slice2.resetForSecondarySlice();
+        slice2.onBindTexture(GL11.GL_TEXTURE_2D, 88);
+        slice2.onActiveTexture(GL13.GL_TEXTURE1);
+        slice2.onBindTexture(GL11.GL_TEXTURE_2D, 99);
+        slice2.onActiveTexture(GL13.GL_TEXTURE0);
+        final SimulatedGlState.SliceStateDelta delta2 = new SimulatedGlState.SliceStateDelta();
+        slice2.exportSecondarySliceDelta(delta2);
+        main.applySecondarySliceDelta(delta2);
+
+        assertEquals(88, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        main.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(99, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 使用 pushAttrib 的复杂切片必须保守回退失效
+        final SimulatedGlState sliceComplex = new SimulatedGlState();
+        sliceComplex.resetForSecondarySlice();
+        sliceComplex.onPushAttrib(GL11.GL_COLOR_BUFFER_BIT);
+        sliceComplex.onPopAttrib();
+        final SimulatedGlState.SliceStateDelta deltaComplex = new SimulatedGlState.SliceStateDelta();
+        sliceComplex.exportSecondarySliceDelta(deltaComplex);
+        main.applySecondarySliceDelta(deltaComplex);
+        assertNull(main.getInteger(GL11.GL_BLEND_SRC));
+        assertNull(main.getInteger(GL11.GL_STENCIL_FUNC));
     }
 
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,

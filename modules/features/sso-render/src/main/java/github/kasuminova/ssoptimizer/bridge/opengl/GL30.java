@@ -11,6 +11,7 @@ public final class GL30 extends GL30Gen {
     }
 
     public static void glEnablei(int cap, int index) {
+        BridgeSupport.simulatedState().invalidateCap(cap);
         BridgeSupport.invalidateStateCap(cap);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL30.glEnablei(cap, index);
@@ -19,6 +20,7 @@ public final class GL30 extends GL30Gen {
     }
 
     public static void glDisablei(int cap, int index) {
+        BridgeSupport.simulatedState().invalidateCap(cap);
         BridgeSupport.invalidateStateCap(cap);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL30.glDisablei(cap, index);
@@ -27,6 +29,7 @@ public final class GL30 extends GL30Gen {
     }
 
     public static void glColorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
+        BridgeSupport.simulatedState().invalidateColorMask();
         BridgeSupport.invalidateStateColorMask();
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL30.glColorMaski(buf, r, g, b, a);
@@ -35,9 +38,7 @@ public final class GL30 extends GL30Gen {
     }
 
     public static void glBindFramebuffer(int target, int framebuffer) {
-        if (target == org.lwjgl.opengl.GL30.GL_FRAMEBUFFER) {
-            BridgeSupport.setFramebufferBinding(framebuffer);
-        }
+        BridgeSupport.simulatedState().onBindFramebuffer(target, framebuffer);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL30.glBindFramebuffer(target, framebuffer);
             BridgeSupport.onExecutedBindFramebuffer(target, framebuffer);

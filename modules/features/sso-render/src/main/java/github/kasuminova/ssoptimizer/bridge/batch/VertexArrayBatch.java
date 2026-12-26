@@ -74,6 +74,7 @@ public final class VertexArrayBatch implements VertexSink {
     private FloatBuffer texBuf;
     private ByteBuffer  colorBuf;
     private FloatBuffer normBuf;
+    private int vertexCapacity;
 
     private int[] segments = new int[SEG_STRIDE * 64];
     private int   segmentCount;
@@ -180,6 +181,7 @@ public final class VertexArrayBatch implements VertexSink {
         texBuf = texBytes.asFloatBuffer();
         colorBuf = colorBytes;
         normBuf = normBytes.asFloatBuffer();
+        vertexCapacity = vertices;
     }
 
     @Override
@@ -930,12 +932,7 @@ public final class VertexArrayBatch implements VertexSink {
             drawStamp++;
         }
         if (opCount * OP_STRIDE == ops.length) {
-            final int[] grownOps = new int[ops.length * 2];
-            System.arraycopy(ops, 0, grownOps, 0, ops.length);
-            ops = grownOps;
-            final int[] grownFlags = new int[opFlags.length * 2];
-            System.arraycopy(opFlags, 0, grownFlags, 0, opFlags.length);
-            opFlags = grownFlags;
+            growOps();
         }
         final int base = opCount * OP_STRIDE;
         ops[base] = kind;
@@ -948,11 +945,23 @@ public final class VertexArrayBatch implements VertexSink {
         opCount++;
     }
 
+    private void growOps() {
+        final int[] grownOps = new int[ops.length * 2];
+        System.arraycopy(ops, 0, grownOps, 0, ops.length);
+        ops = grownOps;
+        final int[] grownFlags = new int[opFlags.length * 2];
+        System.arraycopy(opFlags, 0, grownFlags, 0, opFlags.length);
+        opFlags = grownFlags;
+    }
+
     private void ensureVertexCapacity(final int required) {
-        if (required <= vertexCapacity()) {
-            return;
+        if (required > vertexCapacity) {
+            growVertexCapacity(required);
         }
-        int newCapacity = vertexCapacity() * 2;
+    }
+
+    private void growVertexCapacity(final int required) {
+        int newCapacity = vertexCapacity * 2;
         while (newCapacity < required) {
             newCapacity *= 2;
         }
@@ -972,6 +981,7 @@ public final class VertexArrayBatch implements VertexSink {
         texBuf = newTex.asFloatBuffer();
         colorBuf = newColor;
         normBuf = newNorm.asFloatBuffer();
+        vertexCapacity = newCapacity;
     }
 
     private static void copyUsed(final ByteBuffer from, final int usedBytes, final ByteBuffer to) {
@@ -983,7 +993,7 @@ public final class VertexArrayBatch implements VertexSink {
     }
 
     int vertexCapacity() {
-        return posBytes.capacity() / 12;
+        return vertexCapacity;
     }
 
     boolean shouldFlushIntermediate() {

@@ -301,7 +301,9 @@ class SimulatedGlStateTest {
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_ALPHA_TEST));
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_STENCIL_TEST));
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_SCISSOR_TEST));
-        assertNull(state.getBoolean(GL11.GL_DEPTH_TEST), "未跟踪能力必须回退阻塞通道");
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_DEPTH_TEST));
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_CULL_FACE));
+        assertNull(state.getBoolean(GL11.GL_LIGHTING), "未跟踪能力必须回退阻塞通道");
 
         state.onEnable(GL11.GL_BLEND);
         state.onEnable(GL11.GL_STENCIL_TEST);
@@ -488,8 +490,8 @@ class SimulatedGlStateTest {
         assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, state.getInteger(GL14.GL_BLEND_EQUATION));
 
         // 未跟踪能力的 adopt 是 no-op
-        state.adoptBoolean(GL11.GL_DEPTH_TEST, true);
-        assertNull(state.getBoolean(GL11.GL_DEPTH_TEST));
+        state.adoptBoolean(GL11.GL_LIGHTING, true);
+        assertNull(state.getBoolean(GL11.GL_LIGHTING));
     }
 
     @Test

@@ -10,7 +10,6 @@ import org.jctools.queues.SpscArrayQueue;
 public final class RecordingContext {
     public final Thread owner = Thread.currentThread();
     public final ClientPointerState pointerState = new ClientPointerState();
-    public final int[] framebufferBinding = new int[1];
     /** 声明必须先于 vertexStream；渲染线程单生产者、当前录制线程单消费者。 */
     public final SpscArrayQueue<byte[]> returnedVertexBuffers =
             new SpscArrayQueue<>(VertexStreamBufferPool.RETURN_INBOX_CAPACITY);

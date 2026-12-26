@@ -7,9 +7,7 @@ public final class ARBFramebufferObject extends ARBFramebufferObjectGen {
     }
 
     public static void glBindFramebuffer(int target, int framebuffer) {
-        if (target == org.lwjgl.opengl.ARBFramebufferObject.GL_FRAMEBUFFER) {
-            BridgeSupport.setFramebufferBinding(framebuffer);
-        }
+        BridgeSupport.simulatedState().onBindFramebuffer(target, framebuffer);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.ARBFramebufferObject.glBindFramebuffer(target, framebuffer);
             BridgeSupport.onExecutedBindFramebuffer(target, framebuffer);

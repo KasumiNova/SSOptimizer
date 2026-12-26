@@ -212,10 +212,7 @@ public final class ParallelShipSliceCoordinator {
                 final int planSlot = ShipRenderClassifier.planSlotOf(layer);
                 final T typedLayer = (T) layer;
                 if (planSlot < 0) {
-                    if (submittedParallel) {
-                        BridgeSupport.invalidateMainContextAfterParallelRender();
-                        submittedParallel = false;
-                    }
+                    submittedParallel = false;
                     if (dirtyFlusher != null) {
                         dirtyFlusher.ssoptimizer$flushLayerIfDirty(layer);
                     }
@@ -240,9 +237,6 @@ public final class ParallelShipSliceCoordinator {
                 for (int i = 0; i < totalParallelTasks; i++) {
                     slicePool[i].discardRecordedCommands();
                 }
-            }
-            if (submittedParallel) {
-                BridgeSupport.invalidateMainContextAfterParallelRender();
             }
             for (final LayerPlan plan : LAYER_PLANS) {
                 plan.clearReferences();
@@ -302,9 +296,6 @@ public final class ParallelShipSliceCoordinator {
                 for (int i = 0; i < totalParallelTasks; i++) {
                     slicePool[i].discardRecordedCommands();
                 }
-            }
-            if (submittedParallel) {
-                BridgeSupport.invalidateMainContextAfterParallelRender();
             }
             plan.clearReferences();
         }
@@ -407,6 +398,7 @@ public final class ParallelShipSliceCoordinator {
                                 chunk.discardAll(submitFailure);
                                 throw submitFailure;
                             }
+                            BridgeSupport.applySecondarySliceState(slice);
                         }
                     } else {
                         slice.detachChunk();
@@ -415,10 +407,7 @@ public final class ParallelShipSliceCoordinator {
                     continue;
                 }
             }
-            if (submittedParallel) {
-                BridgeSupport.invalidateMainContextAfterParallelRender();
-                submittedParallel = false;
-            }
+            submittedParallel = false;
             final int serialEnd = Math.min(plan.itemCount, i + chunkLen);
             for (int k = i; k < serialEnd; k++) {
                 renderSerialItem((LayeredRenderable<T, V>) plan.items[k], typedLayer, typedViewport);
@@ -508,6 +497,7 @@ public final class ParallelShipSliceCoordinator {
                                     chunk.discardAll(submitFailure);
                                     throw submitFailure;
                                 }
+                                BridgeSupport.applySecondarySliceState(slice);
                             }
                         } else {
                             slice.detachChunk();
@@ -516,10 +506,7 @@ public final class ParallelShipSliceCoordinator {
                         continue;
                     }
                 }
-                if (submittedParallel) {
-                    BridgeSupport.invalidateMainContextAfterParallelRender();
-                    submittedParallel = false;
-                }
+                submittedParallel = false;
                 final int serialEnd = Math.min(totalItems, itemIdx + chunkLen);
                 for (int k = itemIdx; k < serialEnd; k++) {
                     itemRenderer.accept(k);
@@ -531,9 +518,6 @@ public final class ParallelShipSliceCoordinator {
                 for (int i = 0; i < totalParallel; i++) {
                     slicePool[i].discardRecordedCommands();
                 }
-            }
-            if (submittedParallel) {
-                BridgeSupport.invalidateMainContextAfterParallelRender();
             }
         }
     }

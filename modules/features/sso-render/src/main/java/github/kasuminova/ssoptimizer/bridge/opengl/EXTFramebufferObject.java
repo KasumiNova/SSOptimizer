@@ -7,9 +7,7 @@ public final class EXTFramebufferObject extends EXTFramebufferObjectGen {
     }
 
     public static void glBindFramebufferEXT(int target, int framebuffer) {
-        if (target == org.lwjgl.opengl.EXTFramebufferObject.GL_FRAMEBUFFER_EXT) {
-            BridgeSupport.setFramebufferBinding(framebuffer);
-        }
+        BridgeSupport.simulatedState().onBindFramebuffer(target, framebuffer);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.EXTFramebufferObject.glBindFramebufferEXT(target, framebuffer);
             BridgeSupport.onExecutedBindFramebuffer(target, framebuffer);

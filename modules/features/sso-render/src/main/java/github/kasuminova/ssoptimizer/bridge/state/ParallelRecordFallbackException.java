@@ -16,6 +16,8 @@ public final class ParallelRecordFallbackException extends RuntimeException {
             new ParallelRecordFallbackException("external_listener");
     public static final ParallelRecordFallbackException MATRIX_MODE_CHANGE =
             new ParallelRecordFallbackException("matrix_mode_change");
+    public static final ParallelRecordFallbackException RESOURCE_DELETE =
+            new ParallelRecordFallbackException("resource_delete");
 
     private final String reason;
 

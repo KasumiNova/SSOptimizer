@@ -704,7 +704,20 @@ public final class RenderQueueImpl implements RenderQueue {
                     }
                     try {
                         if (command instanceof MergedBatchCommand merged) {
-                            final Object nextLogical = peekNextLogicalEntry(entries, entryIdx, innerIdx);
+                            final Object nextLogical;
+                            if (chunk != null && innerIdx + 1 < chunk.size()) {
+                                nextLogical = chunk.entryAt(innerIdx + 1);
+                            } else {
+                                final int nextTopIdx = entryIdx + 1;
+                                if (nextTopIdx < totalEntries) {
+                                    final Object candidate = entries.get(nextTopIdx);
+                                    nextLogical = (candidate instanceof GlCommandChunk)
+                                            ? peekNextFromTop(entries, nextTopIdx, totalEntries)
+                                            : candidate;
+                                } else {
+                                    nextLogical = null;
+                                }
+                            }
                             final boolean runTail = nextLogical == null
                                     || nextLogical.getClass() != command.getClass();
                             nextEntry = (chunk != null) ? entryIdx : (entryIdx + 1);
@@ -785,19 +798,11 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    /**
-     * 跨切片 O(1) 前瞻下一条逻辑条目，供 {@link MergedBatchCommand} 判断相邻批次是否延续。
-     * 空切片会被跳过，不强制切断相邻的同类合批。
-     */
-    private static Object peekNextLogicalEntry(final List<Object> entries,
-                                               final int entryIndex,
-                                               final int innerIndex) {
-        final Object current = entries.get(entryIndex);
-        if (current instanceof GlCommandChunk chunk && innerIndex + 1 < chunk.size()) {
-            return chunk.entryAt(innerIndex + 1);
-        }
-        final int total = entries.size();
-        for (int scan = entryIndex + 1; scan < total; scan++) {
+    /** 跨越后续可能为空的 {@link GlCommandChunk}，前瞻第一条非空逻辑条目。 */
+    private static Object peekNextFromTop(final List<Object> entries,
+                                          final int startEntryIndex,
+                                          final int totalEntries) {
+        for (int scan = startEntryIndex; scan < totalEntries; scan++) {
             final Object candidate = entries.get(scan);
             if (candidate instanceof GlCommandChunk nextChunk) {
                 if (!nextChunk.isEmpty()) {

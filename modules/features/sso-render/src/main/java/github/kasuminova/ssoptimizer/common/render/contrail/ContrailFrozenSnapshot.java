@@ -200,18 +200,24 @@ final class ContrailFrozenSnapshot {
     }
 
     private void ensureTaskCapacity(final int required) {
-        if (required <= taskGroupStarts.length) {
-            return;
+        if (required > taskGroupStarts.length) {
+            growTaskCapacity(required);
         }
+    }
+
+    private void growTaskCapacity(final int required) {
         final int next = grow(taskGroupStarts.length, required);
         taskGroupStarts = Arrays.copyOf(taskGroupStarts, next);
         taskGroupEnds = Arrays.copyOf(taskGroupEnds, next);
     }
 
     private void ensureGroupCapacity(final int required) {
-        if (required <= groupArgb.length) {
-            return;
+        if (required > groupArgb.length) {
+            growGroupCapacity(required);
         }
+    }
+
+    private void growGroupCapacity(final int required) {
         final int next = grow(groupArgb.length, required);
         groupArgb = Arrays.copyOf(groupArgb, next);
         groupDuration = Arrays.copyOf(groupDuration, next);
@@ -223,9 +229,12 @@ final class ContrailFrozenSnapshot {
     }
 
     private void ensureSegFloatCapacity(final int required) {
-        if (required <= segFloats.length) {
-            return;
+        if (required > segFloats.length) {
+            growSegFloatCapacity(required);
         }
+    }
+
+    private void growSegFloatCapacity(final int required) {
         segFloats = Arrays.copyOf(segFloats, grow(segFloats.length, required));
     }
 

@@ -78,6 +78,7 @@ public final class GL11 extends GL11Gen {
 
     public static void streamBlendFunc(int src, int dst) {
         RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onBlendFunc(src, dst);
         if (BridgeSupport.canTrackStreamShadowState(ctx)) {
             ctx.stateDedup.recordStreamBlendFunc(BridgeSupport.currentDedupFrame(ctx), src, dst);
         } else {
@@ -122,6 +123,7 @@ public final class GL11 extends GL11Gen {
             sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
         }
         sim.onEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        sim.onBlendFunc(blendSrc, blendDest);
         sim.onDisable(org.lwjgl.opengl.GL11.GL_BLEND);
 
         if (!ctx.isRecordingDisplayList()
@@ -446,6 +448,7 @@ public final class GL11 extends GL11Gen {
 
     public static void glBlendFunc(int sfactor, int dfactor) {
         RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onBlendFunc(sfactor, dfactor);
         if (BridgeSupport.shouldStreamStateOps(ctx)) {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_BLEND_FUNC, sfactor, dfactor);
             return;
@@ -507,11 +510,13 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDepthMask(boolean flag) {
+        BridgeSupport.simulatedState().onDepthMask(flag);
         BridgeSupport.enqueueState(StateDedup.TYPE_DEPTH_MASK, flag ? 1 : 0, 0, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glDepthMask(flag));
     }
 
     public static void glDepthFunc(int func) {
+        BridgeSupport.simulatedState().onDepthFunc(func);
         BridgeSupport.enqueueState(StateDedup.TYPE_DEPTH_FUNC, func, 0, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glDepthFunc(func));
     }
@@ -526,17 +531,20 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCullFace(int mode) {
+        BridgeSupport.simulatedState().onCullFace(mode);
         BridgeSupport.enqueueState(StateDedup.TYPE_CULL_FACE, mode, 0, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glCullFace(mode));
     }
 
     public static void glFrontFace(int mode) {
+        BridgeSupport.simulatedState().onFrontFace(mode);
         BridgeSupport.enqueueState(StateDedup.TYPE_FRONT_FACE, mode, 0, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glFrontFace(mode));
     }
 
     public static void glColorMask(boolean red, boolean green, boolean blue, boolean alpha) {
         RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onColorMask(red, green, blue, alpha);
         final int r = red ? 1 : 0;
         final int g = green ? 1 : 0;
         final int b = blue ? 1 : 0;
@@ -553,6 +561,7 @@ public final class GL11 extends GL11Gen {
 
     public static void glStencilFunc(int func, int ref, int mask) {
         RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onStencilFunc(func, ref, mask);
         if (BridgeSupport.shouldStreamStateOps(ctx)) {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_STENCIL_FUNC, func, ref, mask, 0);
             return;
@@ -563,6 +572,7 @@ public final class GL11 extends GL11Gen {
 
     public static void glStencilOp(int fail, int zfail, int zpass) {
         RecordingContext ctx = BridgeSupport.recordingContext();
+        ctx.simulatedState.onStencilOp(fail, zfail, zpass);
         if (BridgeSupport.shouldStreamStateOps(ctx)) {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_STENCIL_OP, fail, zfail, zpass, 0);
             return;
@@ -572,11 +582,13 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glStencilMask(int mask) {
+        BridgeSupport.simulatedState().onStencilMask(mask);
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_MASK, mask, 0, 0, 0,
                 () -> org.lwjgl.opengl.GL11.glStencilMask(mask));
     }
 
     public static void glScissor(int x, int y, int width, int height) {
+        BridgeSupport.simulatedState().onScissor(x, y, width, height);
         BridgeSupport.enqueueState(StateDedup.TYPE_SCISSOR, x, y, width, height,
                 () -> org.lwjgl.opengl.GL11.glScissor(x, y, width, height));
     }
@@ -869,6 +881,9 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDeleteTextures(int texture) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.RESOURCE_DELETE;
+        }
         BridgeSupport.simulatedState().onDeleteTexture(texture);
         BridgeSupport.onDeleteTexture(texture);
         BridgeSupport.enqueue(() -> {
@@ -879,6 +894,9 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDeleteTextures(IntBuffer textures) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.RESOURCE_DELETE;
+        }
         // 绝对读取遍历，不改动 buffer 位置；删除后各单元绑定簿记清零
         for (int i = textures.position(); i < textures.limit(); i++) {
             BridgeSupport.simulatedState().onDeleteTexture(textures.get(i));
@@ -1195,32 +1213,24 @@ public final class GL11 extends GL11Gen {
         if (BridgeSupport.isRecordingSecondarySlice()) {
             throw ParallelRecordFallbackException.GL_GET_QUERY;
         }
-        // aux 提交会使主线程簿记失效，读取前必须屏障并重新同步。
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
-        }
-        if (pname == org.lwjgl.opengl.EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT) {
-            // FBO 绑定全部经 bridge 录制，主线程可直接读取跟踪值；跨线程使用仅为记录序近似。
-            return BridgeSupport.framebufferBinding();
-        }
-        if (BridgeSupport.isMainRecordingThread()) {
-            // 未跟踪或失效时阻塞读回权威值并重新采入簿记。
-            final Integer simulated = BridgeSupport.simulatedState().getInteger(pname);
+            final SimulatedGlState sim = BridgeSupport.simulatedState();
+            final Integer simulated = sim.getInteger(pname);
             if (simulated != null) {
                 return simulated;
             }
             if (SimulatedGlState.isCapConstant(pname)) {
-                // caps 常量（GL_MAX_* 族）上下文生命周期内不变：首次阻塞读回后永久缓存
-                final Integer cached = BridgeSupport.simulatedState().cachedCap(pname);
+                final Integer cached = sim.cachedCap(pname);
                 if (cached != null) {
                     return cached;
                 }
                 final int value = BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetInteger(pname));
-                BridgeSupport.simulatedState().adoptCap(pname, value);
+                sim.adoptCap(pname, value);
                 return value;
             }
             final int authoritative = BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetInteger(pname));
-            BridgeSupport.simulatedState().adoptInteger(pname, authoritative);
+            sim.adoptInteger(pname, authoritative);
             return authoritative;
         }
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetInteger(pname));
@@ -1232,18 +1242,57 @@ public final class GL11 extends GL11Gen {
         }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
-            if (BridgeSupport.simulatedState().getInteger(pname, params)) {
+            final SimulatedGlState sim = BridgeSupport.simulatedState();
+            if (sim.getInteger(pname, params)) {
+                return;
+            }
+            if (SimulatedGlState.isCapConstant(pname) && params.remaining() >= 1) {
+                final Integer cached = sim.cachedCap(pname);
+                if (cached != null) {
+                    params.put(params.position(), cached);
+                    return;
+                }
+                final int value = BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetInteger(pname));
+                sim.adoptCap(pname, value);
+                params.put(params.position(), value);
                 return;
             }
             if (pname == org.lwjgl.opengl.GL11.GL_VIEWPORT) {
-                // VIEWPORT 失效时经填充辅助读回 4 值并重新采入簿记。
                 final int base = params.position();
                 BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(params, 16,
                         buf -> org.lwjgl.opengl.GL11.glGetInteger(pname, buf)));
                 if (params.remaining() >= 4) {
-                    BridgeSupport.simulatedState().adoptViewport(
+                    sim.adoptViewport(
                             params.get(base), params.get(base + 1), params.get(base + 2), params.get(base + 3));
                 }
+                return;
+            }
+            if (pname == org.lwjgl.opengl.GL11.GL_SCISSOR_BOX) {
+                final int base = params.position();
+                BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(params, 16,
+                        buf -> org.lwjgl.opengl.GL11.glGetInteger(pname, buf)));
+                if (params.remaining() >= 4) {
+                    sim.adoptScissorBox(
+                            params.get(base), params.get(base + 1), params.get(base + 2), params.get(base + 3));
+                }
+                return;
+            }
+            if (pname == org.lwjgl.opengl.GL11.GL_COLOR_WRITEMASK) {
+                final int base = params.position();
+                BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(params, 16,
+                        buf -> org.lwjgl.opengl.GL11.glGetInteger(pname, buf)));
+                if (params.remaining() >= 4) {
+                    sim.adoptColorMask(
+                            params.get(base) != 0, params.get(base + 1) != 0,
+                            params.get(base + 2) != 0, params.get(base + 3) != 0);
+                }
+                return;
+            }
+            if (params.remaining() >= 1) {
+                final int base = params.position();
+                BridgeSupport.blockingWait(() -> GetBufferFill.fillInts(params, 16,
+                        buf -> org.lwjgl.opengl.GL11.glGetInteger(pname, buf)));
+                sim.adoptInteger(pname, params.get(base));
                 return;
             }
         }
@@ -1292,6 +1341,39 @@ public final class GL11 extends GL11Gen {
             return authoritative;
         }
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetBoolean(pname));
+    }
+
+    public static void glGetBoolean(int pname, ByteBuffer params) {
+        if (BridgeSupport.isRecordingSecondarySlice()) {
+            throw ParallelRecordFallbackException.GL_GET_QUERY;
+        }
+        if (BridgeSupport.isMainRecordingThread()) {
+            BridgeSupport.resyncSimulatedStateIfAuxDirty();
+            final SimulatedGlState sim = BridgeSupport.simulatedState();
+            if (sim.getBoolean(pname, params)) {
+                return;
+            }
+            if (pname == org.lwjgl.opengl.GL11.GL_COLOR_WRITEMASK) {
+                final int base = params.position();
+                BridgeSupport.blockingWait(() -> GetBufferFill.fillBooleans(params, 16,
+                        buf -> org.lwjgl.opengl.GL11.glGetBoolean(pname, buf)));
+                if (params.remaining() >= 4) {
+                    sim.adoptColorMask(
+                            params.get(base) != 0, params.get(base + 1) != 0,
+                            params.get(base + 2) != 0, params.get(base + 3) != 0);
+                }
+                return;
+            }
+            if (params.remaining() >= 1) {
+                final int base = params.position();
+                BridgeSupport.blockingWait(() -> GetBufferFill.fillBooleans(params, 16,
+                        buf -> org.lwjgl.opengl.GL11.glGetBoolean(pname, buf)));
+                sim.adoptBoolean(pname, params.get(base) != 0);
+                return;
+            }
+        }
+        BridgeSupport.blockingWait(() -> GetBufferFill.fillBooleans(params, 16,
+                buf -> org.lwjgl.opengl.GL11.glGetBoolean(pname, buf)));
     }
 
     /** 上下文内不变的五类字符串首次阻塞查询后缓存，其他 pname 不缓存。 */

@@ -287,6 +287,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        });\n")
             }
             "command_delete_buffer" -> {
+                sb.append("        if (BridgeSupport.isRecordingSecondarySlice()) {\n")
+                sb.append("            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
+                sb.append("        }\n")
+                sb.append("        BridgeSupport.simulatedState().onDeleteBuffer(p0);\n")
                 sb.append("        if (BridgeSupport.pointerState().arrayBufferBinding() == p0) {\n")
                 sb.append("            BridgeSupport.pointerState().setArrayBufferBinding(0);\n")
                 sb.append("        }\n")
@@ -300,12 +304,16 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        });\n")
             }
             "snapshot_delete_buffer" -> {
-                sb.append("        while (p0.hasRemaining()) {\n")
-                sb.append("            if (BridgeSupport.pointerState().arrayBufferBinding() == p0.get()) {\n")
+                sb.append("        if (BridgeSupport.isRecordingSecondarySlice()) {\n")
+                sb.append("            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
+                sb.append("        }\n")
+                sb.append("        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {\n")
+                sb.append("            final int id = p0.get(i);\n")
+                sb.append("            BridgeSupport.simulatedState().onDeleteBuffer(id);\n")
+                sb.append("            if (BridgeSupport.pointerState().arrayBufferBinding() == id) {\n")
                 sb.append("                BridgeSupport.pointerState().setArrayBufferBinding(0);\n")
                 sb.append("            }\n")
                 sb.append("        }\n")
-                sb.append("        p0.rewind();\n")
                 sb.append("        final String recordThread = Thread.currentThread().getName();\n")
                 sb.append("        BridgeSupport.enqueueSnapshot(p0, snapshot -> {\n")
                 sb.append("            final java.nio.IntBuffer view = snapshot.asIntBuffer();\n")
@@ -386,6 +394,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         return when {
             (m == "glBindVertexArray" || m == "glBindVertexArrayAPPLE") && params == listOf("int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindVertexArray(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
                 |            BridgeSupport.onExecutedBindVertexArray(p0);
@@ -395,6 +404,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("int") -> """
                 |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteVertexArray(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
                 |            BridgeSupport.onExecutedDeleteVertexArray(p0);
@@ -404,6 +417,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteVertexArrays(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
                 |            final int count = view.remaining();
@@ -417,6 +434,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("int") -> """
                 |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteFramebuffer(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
                 |            BridgeSupport.onExecutedDeleteFramebuffer(p0);
@@ -426,6 +447,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteFramebuffers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
                 |            final int count = view.remaining();
@@ -547,6 +572,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glBlendEquationSeparate" || m == "glBlendEquationSeparateEXT") && params == listOf("int", "int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBlendEquationSeparate(p0, p1);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1);
                 |            BridgeSupport.onExecutedBlendEquationSeparate(p0, p1);
@@ -578,6 +604,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glBlendFuncSeparateEXT" && params == listOf("int", "int", "int", "int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBlendFuncSeparate(p0, p1, p2, p3);
                 |        BridgeSupport.invalidateStateBlend();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1, p2, p3);
@@ -591,6 +618,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 "glBlendFuncIndexedAMD", "glBlendFuncSeparateIndexedAMD"
             ) -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().invalidateBlendFunc();
                 |        BridgeSupport.invalidateStateBlend();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real($args);
@@ -605,6 +633,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 "glBlendEquationIndexedAMD", "glBlendEquationSeparateIndexedAMD"
             ) -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().invalidateBlendEquation();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real($args);
                 |            BridgeSupport.onExecutedBlendEquationUnknown();
@@ -614,6 +643,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glColorMaskIndexedEXT" && params == listOf("int", "boolean", "boolean", "boolean", "boolean") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().invalidateColorMask();
                 |        BridgeSupport.invalidateStateColorMask();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real($args);
@@ -624,11 +654,33 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glEnableIndexedEXT" || m == "glDisableIndexedEXT") && params == listOf("int", "int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().invalidateCap(p0);
                 |        BridgeSupport.invalidateStateCap(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1);
                 |            BridgeSupport.onExecutedCapUnknown(p0);
                 |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glStencilFuncSeparate" || m == "glStencilFuncSeparateATI") && params == listOf("int", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().invalidateStencilFunc();
+                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
+                |    }
+            """.trimMargin()
+
+            (m == "glStencilOpSeparate" || m == "glStencilOpSeparateATI") && params == listOf("int", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().invalidateStencilOp();
+                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
+                |    }
+            """.trimMargin()
+
+            m == "glStencilMaskSeparate" && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().invalidateStencilMask();
+                |        BridgeSupport.enqueue(() -> $real(p0, p1));
                 |    }
             """.trimMargin()
 

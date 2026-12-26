@@ -31,11 +31,16 @@ public final class SecondarySliceRecorder {
     private Object[] entries;
     private int size;
     private final RenderFrame dedupFrame = new RenderFrame();
+    private final SimulatedGlState.SliceStateDelta stateDelta = new SimulatedGlState.SliceStateDelta();
     private boolean fallback;
     private String fallbackReason;
 
     public RenderFrame dedupFrame() {
         return dedupFrame;
+    }
+
+    public SimulatedGlState.SliceStateDelta stateDelta() {
+        return stateDelta;
     }
 
     public int submitAndGetSeq(final GlCommand command) {
@@ -71,6 +76,7 @@ public final class SecondarySliceRecorder {
 
     public void reset() {
         discardRecordedCommands();
+        stateDelta.reset();
         fallback = false;
         fallbackReason = null;
     }
