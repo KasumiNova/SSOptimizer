@@ -1,0 +1,544 @@
+package github.kasuminova.ssoptimizer.common.font.gl;
+
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.flare2d.parallel.CommandEncoderPool;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.pipeline.ShaderSource;
+import github.kasuminova.flare2d.pipeline.VertexLayout;
+import github.kasuminova.flare2d.state.AlphaTestMode;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlStateTracker;
+import github.kasuminova.flare2d.state.StencilMode;
+import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
+import github.kasuminova.ssoptimizer.common.font.gl.FontTextDraw.EncodedExitState;
+import org.apache.log4j.Logger;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL41;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+
+public final class FontDraw {
+    private static final Logger LOGGER = Logger.getLogger(FontDraw.class);
+    private static final CommandEncoderPool ENCODER_POOL = new CommandEncoderPool();
+    private static final BlendMode DEFAULT_ALPHA_BLEND =
+            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+    private static final String VERTEX_SHADER_SOURCE = """
+            #version 330 compatibility
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            layout(location = 2) in vec4 aColor;
+
+            out vec2 vUv;
+            out vec4 vColor;
+
+            void main() {
+                gl_Position = gl_ModelViewProjectionMatrix * vec4(aPos, 0.0, 1.0);
+                vUv = aUv;
+                vColor = aColor;
+            }
+            """;
+
+    // FontAtlasGl 使用 GL_ALPHA8 纹理，保持固定管线 GL_MODULATE 下保留顶点 RGB 并仅调制 Alpha 的语义。
+    private static final String ALPHA_FRAGMENT_SHADER_SOURCE = """
+            #version 330 compatibility
+            uniform sampler2D uTex;
+
+            in vec2 vUv;
+            in vec4 vColor;
+
+            out vec4 fragColor;
+
+            void main() {
+                fragColor = vec4(vColor.rgb, vColor.a * texture(uTex, vUv).a);
+            }
+            """;
+
+    private static final String RGBA_FRAGMENT_SHADER_SOURCE = """
+            #version 330 compatibility
+            uniform sampler2D uTex;
+
+            in vec2 vUv;
+            in vec4 vColor;
+
+            out vec4 fragColor;
+
+            void main() {
+                fragColor = texture(uTex, vUv) * vColor;
+            }
+            """;
+
+    private static final VertexLayout FONT_VERTEX_LAYOUT = VertexLayout.builder(FontTextDraw.VERTEX_BYTES)
+            .floatAttribute(0, 2, 0, 0)
+            .floatAttribute(1, 2, 8, 0)
+            .attribute(2, 4, GL11.GL_UNSIGNED_BYTE, true, 16, 0)
+            .build();
+
+    private record ModernPipelines(
+            Object contextToken,
+            int contextEpoch,
+            RenderPipeline alphaPipeline,
+            RenderPipeline rgbaPipeline
+    ) {
+    }
+
+    private static volatile boolean modernReady;
+    private static volatile ModernPipelines modernPipelines;
+    private static final AtomicBoolean PROBE_SCHEDULED = new AtomicBoolean();
+    private static RenderPipeline registeredAlphaPipeline;
+    private static RenderPipeline registeredRgbaPipeline;
+
+    static {
+        BridgeSupport.registerContextRecreatedListener(FontDraw::onContextRecreated);
+    }
+
+    private FontDraw() {
+    }
+
+    private static void onContextRecreated() {
+        modernReady = false;
+        modernPipelines = null;
+        PROBE_SCHEDULED.set(false);
+    }
+
+    static RenderPipelineDescriptor buildAlphaPipelineDescriptor() {
+        return buildPipelineDescriptor("font_alpha_quad", ALPHA_FRAGMENT_SHADER_SOURCE);
+    }
+
+    static RenderPipelineDescriptor buildRgbaPipelineDescriptor() {
+        return buildPipelineDescriptor("font_rgba_quad", RGBA_FRAGMENT_SHADER_SOURCE);
+    }
+
+    private static RenderPipelineDescriptor buildPipelineDescriptor(final String name, final String fragmentSource) {
+        return RenderPipelineDescriptor.builder(name)
+                .shader(new ShaderSource(name, VERTEX_SHADER_SOURCE, fragmentSource, List.of("uTex")))
+                .vertexLayout(FONT_VERTEX_LAYOUT)
+                .primitiveMode(GL11.GL_TRIANGLES)
+                .verticesPerInstance(1)
+                .blendMode(DEFAULT_ALPHA_BLEND)
+                .dynamicBlend(true)
+                .stencilMode(StencilMode.INHERIT)
+                .alphaTestMode(AlphaTestMode.INHERIT)
+                .textureSlotCount(1)
+                .build();
+    }
+
+    public static <P> boolean trySubmit(final List<P> passes,
+                                        final Function<? super P, ? extends List<? extends GlyphVertices>> glyphs,
+                                        final boolean atlas, final int blendSrc, final int blendDst) {
+        if (!GlDispatch.canSubmitOwnedDraw()) {
+            return false;
+        }
+        final FontTextDraw draw = FontTextDraw.capture(passes, glyphs, atlas, blendSrc, blendDst);
+        if (draw == null) {
+            return false;
+        }
+        final ModernPipelines pipelines = resolveModernPipelinesIfAvailable(atlas);
+        if (pipelines != null) {
+            final RenderPipeline pipeline = atlas ? pipelines.alphaPipeline() : pipelines.rgbaPipeline();
+            submitModernDraw(draw, pipeline, atlas, blendSrc, blendDst);
+            draw.updateRecordingState(BridgeSupport.recordingContext());
+            return true;
+        }
+        GlDispatch.submit(VertexBatchCommand.owned(draw::replay), GlDispatch.STATE_IMPACT_NONE);
+        draw.updateRecordingState(BridgeSupport.recordingContext());
+        scheduleModernProbeIfNeeded();
+        return true;
+    }
+
+    /**
+     * 提交不可变的相对坐标紧凑文本布局，仅传入本次绘制的平移与三色参数。
+     * 必须在主录制线程调用；{@code text} 底层数组提交后不得再被修改。
+     */
+    public static boolean trySubmit(final PackedText text,
+                                    final float offsetX,
+                                    final float offsetY,
+                                    final int shadowColor,
+                                    final int strokeColor,
+                                    final int fillColor,
+                                    final boolean atlas,
+                                    final int blendSrc,
+                                    final int blendDst) {
+        if (text == null || text.isEmpty() || !GlDispatch.canSubmitOwnedDraw()) {
+            return false;
+        }
+        final ModernPipelines pipelines = resolveModernPipelinesIfAvailable(atlas);
+        if (pipelines != null) {
+            final RenderPipeline pipeline = atlas ? pipelines.alphaPipeline() : pipelines.rgbaPipeline();
+            submitModernPacked(text, offsetX, offsetY, shadowColor, strokeColor, fillColor,
+                    atlas, blendSrc, blendDst, pipeline);
+            FontTextDraw.updateRecordingState(BridgeSupport.recordingContext(), text, atlas, blendSrc, blendDst);
+            return true;
+        }
+        final FontTextDraw draw = FontTextDraw.fromPacked(
+                text, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, blendSrc, blendDst);
+        GlDispatch.submit(VertexBatchCommand.owned(draw::replay), GlDispatch.STATE_IMPACT_NONE);
+        draw.updateRecordingState(BridgeSupport.recordingContext());
+        scheduleModernProbeIfNeeded();
+        return true;
+    }
+
+    private static ModernPipelines resolveModernPipelinesIfAvailable(final boolean atlas) {
+        if (!modernReady || BridgeSupport.isCompilingDisplayList() || BridgeSupport.isRecordingSecondarySlice()) {
+            return null;
+        }
+        final ModernPipelines pipelines = modernPipelines;
+        if (pipelines == null
+                || pipelines.contextToken() != BridgeSupport.mainGlContextToken()
+                || pipelines.contextEpoch() != BridgeSupport.flareHost().contextEpoch()) {
+            return null;
+        }
+        if (!canRecordModernSegment(atlas)) {
+            return null;
+        }
+        return pipelines;
+    }
+
+    private static boolean canRecordModernSegment(final boolean atlas) {
+        final SimulatedGlState sim = BridgeSupport.simulatedState();
+        final Integer program = sim.getInteger(GL20.GL_CURRENT_PROGRAM);
+        if (program == null || program != 0) {
+            return false;
+        }
+        final Integer programPipeline = sim.getInteger(GL41.GL_PROGRAM_PIPELINE_BINDING);
+        if (programPipeline == null || programPipeline != 0) {
+            return false;
+        }
+        final Integer activeTexture = sim.getInteger(GL13.GL_ACTIVE_TEXTURE);
+        if (activeTexture == null || activeTexture != GL13.GL_TEXTURE0) {
+            return false;
+        }
+        if (!Boolean.FALSE.equals(sim.getBoolean(GL11.GL_ALPHA_TEST))) {
+            return false;
+        }
+        if (!Boolean.FALSE.equals(sim.getBoolean(GL11.GL_FOG))) {
+            return false;
+        }
+        return atlas || Boolean.TRUE.equals(sim.getBoolean(GL11.GL_TEXTURE_2D));
+    }
+
+    private static void submitModernPacked(final PackedText text,
+                                           final float offsetX,
+                                           final float offsetY,
+                                           final int shadowColor,
+                                           final int strokeColor,
+                                           final int fillColor,
+                                           final boolean atlas,
+                                           final int blendSrc,
+                                           final int blendDst,
+                                           final RenderPipeline pipeline) {
+        final BlendMode blendMode = resolveBlendMode(blendSrc, blendDst);
+        final CommandEncoder encoder = ENCODER_POOL.acquire();
+        final CommandSegment segment;
+        try {
+            final EncodedExitState exit = FontTextDraw.encodeModern(
+                    text, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, pipeline, blendMode, encoder);
+            if (!exit.hasQuads()) {
+                ENCODER_POOL.releaseUnused(encoder);
+                return;
+            }
+            recordExitState(encoder, atlas, exit, blendSrc, blendDst);
+            segment = ENCODER_POOL.sealToPool(encoder);
+        } catch (RuntimeException | Error e) {
+            if (!encoder.isSealed()) {
+                ENCODER_POOL.releaseUnused(encoder);
+            }
+            throw e;
+        }
+        submitSegmentSafely(segment);
+    }
+
+    private static void submitModernDraw(final FontTextDraw draw,
+                                         final RenderPipeline pipeline,
+                                         final boolean atlas,
+                                         final int blendSrc,
+                                         final int blendDst) {
+        final BlendMode blendMode = resolveBlendMode(blendSrc, blendDst);
+        final CommandEncoder encoder = ENCODER_POOL.acquire();
+        final CommandSegment segment;
+        try {
+            final EncodedExitState exit = draw.encodeModern(pipeline, blendMode, encoder);
+            if (!exit.hasQuads()) {
+                ENCODER_POOL.releaseUnused(encoder);
+                return;
+            }
+            recordExitState(encoder, atlas, exit, blendSrc, blendDst);
+            segment = ENCODER_POOL.sealToPool(encoder);
+        } catch (RuntimeException | Error e) {
+            if (!encoder.isSealed()) {
+                ENCODER_POOL.releaseUnused(encoder);
+            }
+            throw e;
+        }
+        submitSegmentSafely(segment);
+    }
+
+    private static void recordExitState(final CommandEncoder encoder,
+                                        final boolean atlas,
+                                        final EncodedExitState exit,
+                                        final int blendSrc,
+                                        final int blendDst) {
+        final boolean hasLastTexture = exit.hasLastTexture();
+        final int lastTextureId = exit.lastTextureId();
+        final int lastColor = exit.lastColor();
+        encoder.recordLegacy(() ->
+                applyLegacyExitState(atlas, hasLastTexture, lastTextureId, blendSrc, blendDst, lastColor));
+    }
+
+    private static void submitSegmentSafely(final CommandSegment segment) {
+        try {
+            BridgeSupport.submitCommandSegment(segment);
+        } catch (RuntimeException | Error e) {
+            segment.release();
+            throw e;
+        }
+    }
+
+    private static BlendMode resolveBlendMode(final int blendSrc, final int blendDst) {
+        if (blendSrc == GL11.GL_SRC_ALPHA && blendDst == GL11.GL_ONE_MINUS_SRC_ALPHA) {
+            return DEFAULT_ALPHA_BLEND;
+        }
+        return BlendMode.ofInheritingEquation(blendSrc, blendDst);
+    }
+
+    private static void applyLegacyExitState(final boolean atlas,
+                                             final boolean hasLastTexture,
+                                             final int lastTextureId,
+                                             final int blendSrc,
+                                             final int blendDst,
+                                             final int lastColor) {
+        final FlareGlHost host = BridgeSupport.flareHost();
+        final GlBackend backend = host.backend();
+        final GlStateTracker tracker = host.stateTracker();
+        if (atlas) {
+            if (!tracker.isLegacyActiveTextureUnitKnown() || tracker.legacyActiveTextureUnit() != GL13.GL_TEXTURE0) {
+                backend.activeTexture(GL13.GL_TEXTURE0);
+                BridgeSupport.onExecutedActiveTexture(GL13.GL_TEXTURE0);
+            }
+            if (!tracker.isLegacyTexture2dEnableKnown(0) || !tracker.isLegacyTexture2dEnabled(0)) {
+                backend.enable(GL11.GL_TEXTURE_2D);
+                BridgeSupport.onExecutedEnable(GL11.GL_TEXTURE_2D);
+            }
+            if (hasLastTexture
+                    && (!tracker.isLegacyTexture2dKnown(0) || tracker.legacyBoundTexture2d(0) != lastTextureId)) {
+                backend.bindTexture2d(lastTextureId);
+                BridgeSupport.onExecutedBindTexture(GL11.GL_TEXTURE_2D, lastTextureId);
+            }
+        }
+        final BlendMode legacyBlend = tracker.legacyBlendMode();
+        if (!tracker.isLegacyBlendFuncKnown()
+                || legacyBlend.srcRgb() != blendSrc
+                || legacyBlend.dstRgb() != blendDst
+                || legacyBlend.srcAlpha() != blendSrc
+                || legacyBlend.dstAlpha() != blendDst) {
+            backend.blendFuncSeparate(blendSrc, blendDst, blendSrc, blendDst);
+            BridgeSupport.onExecutedBlendFunc(blendSrc, blendDst);
+        }
+        if (!tracker.isLegacyBlendEnableKnown() || legacyBlend.enabled()) {
+            backend.disable(GL11.GL_BLEND);
+            BridgeSupport.onExecutedDisable(GL11.GL_BLEND);
+        }
+        LegacyFixedFunctionDraw.color4ub(
+                (byte) (lastColor >>> 16),
+                (byte) (lastColor >>> 8),
+                (byte) lastColor,
+                (byte) (lastColor >>> 24));
+        GlDispatch.onExternalGlStateChange();
+    }
+
+    private static void scheduleModernProbeIfNeeded() {
+        if (modernReady || BridgeSupport.isRecordingSecondarySlice()) {
+            return;
+        }
+        if (!PROBE_SCHEDULED.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            GlDispatch.submit(FontDraw::probeModernPipelinesOnRenderThread, GlDispatch.STATE_IMPACT_NONE);
+        } catch (RuntimeException | Error e) {
+            PROBE_SCHEDULED.set(false);
+            throw e;
+        }
+    }
+
+    private static void probeModernPipelinesOnRenderThread() {
+        if (BridgeSupport.isCompilingDisplayList()) {
+            PROBE_SCHEDULED.set(false);
+            return;
+        }
+        final FlareGlHost host = BridgeSupport.flareHost();
+        final Object token = BridgeSupport.mainGlContextToken();
+        final int epoch = host.contextEpoch();
+        final ModernPipelines current = modernPipelines;
+        if (current != null && current.contextToken() == token && current.contextEpoch() == epoch) {
+            modernReady = true;
+            return;
+        }
+        final GlCapabilitiesProfile caps = host.capabilities();
+        if (!caps.gl33() || BridgeSupport.driverProfile().isWindowsIntel()) {
+            modernReady = false;
+            return;
+        }
+        final GlStateTracker tracker = host.stateTracker();
+        final StreamingRingBuffer sharedRing = host.streamingBuffer();
+        try {
+            tracker.ensureLegacy();
+            tracker.captureLegacyArrayBufferIfUnknown();
+            final int vboId = sharedRing.ensureInitialized();
+            if (sharedRing.lastUploadBoundArrayBuffer()) {
+                tracker.onModernArrayBufferBound(vboId);
+            }
+            if (registeredAlphaPipeline == null) {
+                registeredAlphaPipeline = host.registerPipeline(buildAlphaPipelineDescriptor());
+            }
+            if (registeredRgbaPipeline == null) {
+                registeredRgbaPipeline = host.registerPipeline(buildRgbaPipelineDescriptor());
+            }
+            host.replaySession().preparePipeline(registeredAlphaPipeline, vboId, 0L);
+            host.replaySession().preparePipeline(registeredRgbaPipeline, vboId, 0L);
+            modernPipelines = new ModernPipelines(token, epoch, registeredAlphaPipeline, registeredRgbaPipeline);
+            modernReady = true;
+        } catch (RuntimeException e) {
+            modernReady = false;
+            LOGGER.warn("[SSOptimizer] 字体现代着色器初始化失败，回退至固定管线路径", e);
+        } finally {
+            tracker.ensureLegacy();
+        }
+    }
+
+    /** 按原绘制顺序提供四组位置及 UV、ARGB 颜色及纹理 ID。实例必须允许渲染线程延后读取。 */
+    public interface GlyphVertices {
+        float x1();
+        float y1();
+        float u1();
+        float v1();
+
+        float x2();
+        float y2();
+        float u2();
+        float v2();
+
+        float x3();
+        float y3();
+        float u3();
+        float v3();
+
+        float x4();
+        float y4();
+        float u4();
+        float v4();
+
+        int color();
+        int textureId();
+    }
+
+    /**
+     * 不可变的紧凑文本几何与纹理分段数据，允许跨帧缓存并由渲染线程延后读取。
+     * <p>
+     * 当 {@code axisAligned} 为 {@code true} 时，每个 quad 占 8 个 float：
+     * {@code [x0, yTop, x1, yBottom, u0, v0, u1, v1]}；
+     * 否则占 16 个 float，依次存 4 个顶点的 {@code (x, y, u, v)}。
+     */
+    public static final class PackedText {
+        public static final byte COLOR_ROLE_SHADOW = 0;
+        public static final byte COLOR_ROLE_STROKE = 1;
+        public static final byte COLOR_ROLE_FILL = 2;
+        public static final byte COLOR_ROLE_PER_QUAD = 3;
+
+        public static final int AXIS_ALIGNED_STRIDE = 8;
+        public static final int SHEARED_STRIDE = 16;
+
+        public static final PackedText EMPTY = new PackedText(
+                new float[0], true, 0, new int[0], new int[0], new byte[0], null);
+
+        final float[] geometry;
+        final boolean axisAligned;
+        final int quadCount;
+        final int[] runTextureIds;
+        final int[] runEndQuads;
+        final byte[] runColorRoles;
+        final int[] perQuadColors;
+        final int lastTextureId;
+
+        public PackedText(final float[] geometry,
+                          final boolean axisAligned,
+                          final int quadCount,
+                          final int[] runTextureIds,
+                          final int[] runEndQuads,
+                          final byte[] runColorRoles,
+                          final int[] perQuadColors) {
+            final int stride = axisAligned ? AXIS_ALIGNED_STRIDE : SHEARED_STRIDE;
+            if (quadCount < 0 || geometry.length < quadCount * stride) {
+                throw new IllegalArgumentException("紧凑文本几何数组长度不足: quads=" + quadCount + " len=" + geometry.length);
+            }
+            if (runTextureIds.length != runEndQuads.length || runTextureIds.length != runColorRoles.length) {
+                throw new IllegalArgumentException("紧凑文本分段数组长度不一致");
+            }
+            if (perQuadColors != null && perQuadColors.length < quadCount) {
+                throw new IllegalArgumentException("逐字颜色数组长度不足: quads=" + quadCount + " len=" + perQuadColors.length);
+            }
+            this.geometry = geometry;
+            this.axisAligned = axisAligned;
+            this.quadCount = quadCount;
+            this.runTextureIds = runTextureIds;
+            this.runEndQuads = runEndQuads;
+            this.runColorRoles = runColorRoles;
+            this.perQuadColors = perQuadColors;
+            this.lastTextureId = runTextureIds.length == 0 ? 0 : runTextureIds[runTextureIds.length - 1];
+        }
+
+        public boolean isEmpty() {
+            return quadCount == 0 || runEndQuads.length == 0;
+        }
+
+        public boolean axisAligned() {
+            return axisAligned;
+        }
+
+        public int quadCount() {
+            return quadCount;
+        }
+
+        public int runCount() {
+            return runEndQuads.length;
+        }
+
+        public int runTextureId(final int runIndex) {
+            return runTextureIds[runIndex];
+        }
+
+        public int runEndQuad(final int runIndex) {
+            return runEndQuads[runIndex];
+        }
+
+        public byte runColorRole(final int runIndex) {
+            return runColorRoles[runIndex];
+        }
+
+        public int lastTextureId() {
+            return lastTextureId;
+        }
+
+        public float[] geometry() {
+            return geometry;
+        }
+
+        public int[] perQuadColors() {
+            return perQuadColors;
+        }
+    }
+}

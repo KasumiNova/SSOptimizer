@@ -2,6 +2,8 @@ package github.kasuminova.ssoglib.render.direct;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.flare2d.memory.RingSlice;
@@ -33,12 +35,13 @@ import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 位于 transformerExclusions 内的现代 MRT 渲染器，所有 OpenGL 状态、通道、管线与缓冲操作
- * 均经 Flare2D 的 {@link FlareGlHost}、{@link RenderTarget}、{@link RenderPipeline} 与 {@link RenderPassScope} 执行。
+ * 位于 transformerExclusions 内的现代 MRT 渲染器，复用 {@link FlareGlHost} 的共享流式缓冲，
+ * 经 {@link CommandEncoder}、{@link RenderTarget}、{@link RenderPipeline} 与 {@link RenderPassScope} 执行绘制。
  * 所有含 GL 调用的方法必须仅由 {@link RenderThreadExecutor} 调度到真实 GL 上下文线程上执行。
  */
 public final class DirectMrtRenderer {
@@ -46,12 +49,10 @@ public final class DirectMrtRenderer {
 
     private static final float DEG_TO_RAD = (float) (Math.PI / 180.0);
     private static final int INSTANCE_STRIDE = 80;
-    private static final int RING_SEGMENTS = 3;
+    private static final int STENCIL_VERTEX_STRIDE = 2 * Float.BYTES;
     private static final int MAX_RING_INSTANCES = 16384;
-    private static final int RING_SEGMENT_BYTES = MAX_RING_INSTANCES * INSTANCE_STRIDE;
     private static final int INITIAL_BINDLESS_SCRATCH = 2048;
     private static final int INITIAL_SSBO_HANDLES = 512;
-    private static final int INITIAL_STENCIL_FLOATS = 4096;
     private static final int MAX_BINDLESS_FRAME_HANDLES = 65534;
 
     private static final List<String> MRT_FRAG_OUTPUTS = List.of("oMaterial", "oNormal", "oSurface");
@@ -65,7 +66,7 @@ public final class DirectMrtRenderer {
             .uintAttribute(5, 2, 60, 1)
             .build();
 
-    private static final VertexLayout STENCIL_VERTEX_LAYOUT = VertexLayout.builder(2 * Float.BYTES)
+    private static final VertexLayout STENCIL_VERTEX_LAYOUT = VertexLayout.builder(STENCIL_VERTEX_STRIDE)
             .floatAttribute(0, 2, 0, 0)
             .build();
 
@@ -77,7 +78,8 @@ public final class DirectMrtRenderer {
     private final GlBackend backend;
     private final GlStateTracker stateTracker;
     private final ReplaySession replaySession;
-    private final StreamingRingBuffer instanceRingBuffer;
+    private final StreamingRingBuffer streamingBuffer;
+    private final CommandEncoder encoder;
 
     private final int[] texSlotScratch = new int[SlotBatchPlanner.MAX_SUPPORTED_SLOTS];
     private final SlotBatchPlanner slotPlanner = new SlotBatchPlanner();
@@ -90,11 +92,6 @@ public final class DirectMrtRenderer {
     private int ssboCapacityHandles = INITIAL_SSBO_HANDLES;
     private int ssboGpuCapacityHandles;
 
-    private ByteBuffer stencilStagingBuffer = ByteBuffer
-            .allocateDirect(INITIAL_STENCIL_FLOATS * Float.BYTES)
-            .order(ByteOrder.nativeOrder());
-    private int stencilStagingCapacityFloats = INITIAL_STENCIL_FLOATS;
-
     private int[] bindlessLoScratch = new int[INITIAL_BINDLESS_SCRATCH];
     private int[] bindlessHiScratch = new int[INITIAL_BINDLESS_SCRATCH];
     private int[] partBindlessOffsetScratch = new int[16];
@@ -106,13 +103,21 @@ public final class DirectMrtRenderer {
     private int[] pendingWriteLoArr;
     private int[] pendingWriteHiArr;
 
+    private float[] pendingStencilTris;
+    private int pendingStencilFloatStart;
+    private int pendingStencilFloatCount;
+
     private final StreamingRingBuffer.BufferWriter slottedInstanceWriter =
+            (dst, dstOffset) -> writeSlottedInstances(
+                    pendingWriteData, pendingWriteStart, pendingWriteCount, pendingWriteLocalOffset, dst, dstOffset);
+    private final CommandEncoder.InstanceWriter slottedEncoderWriter =
             (dst, dstOffset) -> writeSlottedInstances(
                     pendingWriteData, pendingWriteStart, pendingWriteCount, pendingWriteLocalOffset, dst, dstOffset);
     private final StreamingRingBuffer.BufferWriter indexedInstanceWriter =
             (dst, dstOffset) -> writeIndexedInstances(
                     pendingWriteData, pendingWriteStart, pendingWriteCount,
                     pendingWriteLoArr, pendingWriteHiArr, pendingWriteLocalOffset, dst, dstOffset);
+    private final CommandEncoder.InstanceWriter stencilEncoderWriter = this::writeStencilVertices;
 
     private int cachedBlendSrc = -1;
     private int cachedBlendDst = -1;
@@ -124,10 +129,6 @@ public final class DirectMrtRenderer {
     private RenderPipeline slottedPipeline;
     private RenderPipeline bindlessPipeline;
     private RenderPipeline stencilPipeline;
-
-    private int stencilVboId;
-    private int stencilVboCapacityFloats;
-    private int stencilVboCursorFloats;
 
     private int maxTextureSlots = 16;
     private int ssboId;
@@ -164,15 +165,12 @@ public final class DirectMrtRenderer {
         this.backend = this.host.backend();
         this.stateTracker = this.host.stateTracker();
         this.replaySession = this.host.replaySession();
-        this.instanceRingBuffer = StreamingRingBuffer.create(
-                this.backend,
-                this.host::capabilities,
-                RING_SEGMENT_BYTES * RING_SEGMENTS,
-                RING_SEGMENTS);
+        this.streamingBuffer = this.host.streamingBuffer();
+        this.encoder = this.host.createEncoder();
     }
 
     public boolean initialize(int materialTex, int normalTex, int surfaceTex, int width, int height) {
-        destroy();
+        destroyResources();
         if (materialTex <= 0 || normalTex <= 0 || surfaceTex <= 0 || width <= 0 || height <= 0) {
             return false;
         }
@@ -219,14 +217,17 @@ public final class DirectMrtRenderer {
             maxTextureSlots = maxTexUnits >= 32 ? 32 : Math.max(8, Math.min(16, maxTexUnits));
 
             stateTracker.captureLegacyArrayBufferIfUnknown();
-            int instanceVboId = instanceRingBuffer.ensureInitialized();
-            stateTracker.onModernArrayBufferBound(instanceVboId);
-            persistentRingActive = instanceRingBuffer.isPersistent();
+            int instanceVboId = streamingBuffer.ensureInitialized();
+            if (streamingBuffer.lastUploadBoundArrayBuffer()) {
+                stateTracker.onModernArrayBufferBound(instanceVboId);
+            }
+            persistentRingActive = streamingBuffer.isPersistent();
 
             slottedPipeline = host.registerPipeline(buildSlottedPipelineDescriptor(maxTextureSlots));
             replaySession.preparePipeline(slottedPipeline, instanceVboId, 0L);
 
-            initStencilObjects();
+            stencilPipeline = host.registerPipeline(buildStencilPipelineDescriptor());
+            replaySession.preparePipeline(stencilPipeline, instanceVboId, 0L);
 
             if (ssboSupported) {
                 if (stateTracker.isLegacyShaderStorageBufferKnown()) {
@@ -243,7 +244,7 @@ public final class DirectMrtRenderer {
             return true;
         } catch (RuntimeException | Error failure) {
             LOGGER.warn("[SSO-GraphicsLib] 现代 MRT 管线初始化异常，将退回 GraphicsLib 原版渲染路径", failure);
-            destroy();
+            destroyResources();
             return false;
         } finally {
             if (ssboStateSaved) {
@@ -325,9 +326,30 @@ public final class DirectMrtRenderer {
     }
 
     public void destroy() {
+        boolean sameContext = initializedContextEpoch == 0 || initializedContextEpoch == host.contextEpoch();
+        destroyResources();
+        if (ownsHost) {
+            if (sameContext) {
+                boolean hadRingBuffer = streamingBuffer.bufferId() != 0;
+                if (hadRingBuffer) {
+                    stateTracker.captureLegacyArrayBufferIfUnknown();
+                }
+                host.close();
+                if (hadRingBuffer) {
+                    stateTracker.onModernArrayBufferBound(0);
+                    stateTracker.ensureLegacy();
+                }
+            } else {
+                host.onContextRecreated();
+            }
+        }
+    }
+
+    private void destroyResources() {
         boolean sameContext = initializedContextEpoch != 0 && initializedContextEpoch == host.contextEpoch();
         ready = false;
         initializedContextEpoch = 0;
+        encoder.reset();
         closeQuietly(hostDeleteSubscription);
         hostDeleteSubscription = null;
         closeQuietly(localDeleteSubscription);
@@ -347,13 +369,6 @@ public final class DirectMrtRenderer {
         bindlessActive = false;
         ssboBindingSlot = -1;
         ssboGpuCapacityHandles = 0;
-
-        boolean hadInstanceRingBuffer = instanceRingBuffer.bufferId() != 0;
-        if (sameContext) {
-            instanceRingBuffer.close();
-        } else {
-            instanceRingBuffer.onContextRecreated();
-        }
         persistentRingActive = false;
 
         if (slottedPipeline != null) {
@@ -368,14 +383,6 @@ public final class DirectMrtRenderer {
             host.unregisterPipeline(stencilPipeline);
             stencilPipeline = null;
         }
-        if (stencilVboId != 0) {
-            if (sameContext) {
-                backend.deleteBuffer(stencilVboId);
-            }
-            stencilVboId = 0;
-        }
-        stencilVboCapacityFloats = 0;
-        stencilVboCursorFloats = 0;
 
         if (ssboId != 0) {
             if (sameContext) {
@@ -386,11 +393,6 @@ public final class DirectMrtRenderer {
         if (mrtTarget != null) {
             host.destroyRenderTarget(mrtTarget);
             mrtTarget = null;
-        }
-        if (sameContext && hadInstanceRingBuffer) {
-            stateTracker.captureLegacyArrayBufferIfUnknown();
-            stateTracker.onModernArrayBufferBound(0);
-            stateTracker.ensureLegacy();
         }
     }
 
@@ -413,7 +415,7 @@ public final class DirectMrtRenderer {
                 .verticesPerInstance(4)
                 .blendMode(BlendMode.ALPHA)
                 .dynamicBlend(true)
-                .stencilMode(StencilMode.INHERIT)
+                .stencilMode(StencilMode.DISABLED)
                 .alphaTestMode(AlphaTestMode.INHERIT)
                 .textureSlotCount(slotCount)
                 .texSlotAttributeByteOffset(-1)
@@ -460,20 +462,6 @@ public final class DirectMrtRenderer {
                 .textureSlotCount(0)
                 .texSlotAttributeByteOffset(-1)
                 .build();
-    }
-
-    private void initStencilObjects() {
-        stencilVboId = backend.createBuffer();
-        stencilVboCapacityFloats = INITIAL_STENCIL_FLOATS;
-        stencilVboCursorFloats = 0;
-
-        stateTracker.captureLegacyArrayBufferIfUnknown();
-        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, stencilVboId);
-        stateTracker.onModernArrayBufferBound(stencilVboId);
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, (long) stencilVboCapacityFloats * Float.BYTES, GL15.GL_STREAM_DRAW);
-
-        stencilPipeline = host.registerPipeline(buildStencilPipelineDescriptor());
-        replaySession.preparePipeline(stencilPipeline, stencilVboId, 0L);
     }
 
     private void tryInitBindless(GlCapabilitiesProfile caps, int instanceVboId) {
@@ -587,31 +575,18 @@ public final class DirectMrtRenderer {
                     }
                     int ref = nextStencilRef++;
 
-                    pass.preparePipeline(
-                            stencilPipeline,
-                            stencilVboId,
-                            0L,
-                            BlendMode.DISABLED,
-                            StencilMode.ENABLED,
-                            AlphaTestMode.INHERIT,
-                            null,
-                            0);
-                    if (!stencilOrthoUploaded) {
-                        pass.setUniform4f(stencilPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
-                        stencilOrthoUploaded = true;
-                    }
                     pass.setAllColorWriteMasks(false, false, false, false);
                     pass.setStencilState(0xFF, GL11.GL_ALWAYS, ref, 0xFF, GL11.GL_REPLACE, GL11.GL_REPLACE, GL11.GL_REPLACE);
 
                     float rad = data.stencilShipFacingRad(stencilIdx);
-                    pass.setUniform4f(
-                            stencilPipeline,
-                            "uShipXform",
+                    stencilOrthoUploaded = drawStencilTriangles(
+                            tris,
+                            orthoX, orthoY, orthoScaleX, orthoScaleY,
                             data.stencilShipX(stencilIdx),
                             data.stencilShipY(stencilIdx),
                             (float) Math.cos(rad),
-                            (float) Math.sin(rad));
-                    drawStencilTriangles(tris, pass);
+                            (float) Math.sin(rad),
+                            stencilOrthoUploaded);
 
                     pass.setStencilState(0, GL11.GL_EQUAL, ref, 0xFF, GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
                     pass.setColorWriteMask(0, true, true, true, true);
@@ -673,7 +648,8 @@ public final class DirectMrtRenderer {
             return true;
         }
         if (!bindlessPipeline.isReady()) {
-            replaySession.preparePipeline(bindlessPipeline, instanceRingBuffer.ensureInitialized(), 0L);
+            int vboId = ensureStreamingBufferReady();
+            replaySession.preparePipeline(bindlessPipeline, vboId, 0L);
         }
         pass.setUniform4f(bindlessPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
         return true;
@@ -686,48 +662,89 @@ public final class DirectMrtRenderer {
             return true;
         }
         if (!slottedPipeline.isReady()) {
-            replaySession.preparePipeline(slottedPipeline, instanceRingBuffer.ensureInitialized(), 0L);
+            int vboId = ensureStreamingBufferReady();
+            replaySession.preparePipeline(slottedPipeline, vboId, 0L);
         }
         pass.setUniform4f(slottedPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
         return true;
     }
 
-    private void drawStencilTriangles(float[] tris, RenderPassScope pass) {
-        int floatCount = tris.length;
-        int vertexCount = floatCount / 2;
-        ensureStencilStagingCapacity(floatCount);
-
-        ByteBuffer dst = stencilStagingBuffer;
-        dst.clear();
-        for (int i = 0; i < floatCount; i++) {
-            dst.putFloat(i * Float.BYTES, tris[i]);
-        }
-        int bytes = floatCount * Float.BYTES;
-        dst.position(0).limit(bytes);
-
+    private int ensureStreamingBufferReady() {
         stateTracker.captureLegacyArrayBufferIfUnknown();
-        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, stencilVboId);
-        stateTracker.onModernArrayBufferBound(stencilVboId);
-
-        // 追加流式上传：剩余空间不足时先孤立旧缓冲区并按需扩容，避免覆盖 GPU 正在读取的顶点。
-        if (stencilVboCursorFloats + floatCount > stencilVboCapacityFloats) {
-            if (floatCount > stencilVboCapacityFloats) {
-                int next = Math.max(INITIAL_STENCIL_FLOATS, stencilVboCapacityFloats);
-                while (next < floatCount) {
-                    next *= 2;
-                }
-                stencilVboCapacityFloats = next;
-            }
-            backend.bufferData(GL15.GL_ARRAY_BUFFER, (long) stencilVboCapacityFloats * Float.BYTES, GL15.GL_STREAM_DRAW);
-            stencilVboCursorFloats = 0;
+        int vboId = streamingBuffer.ensureInitialized();
+        if (streamingBuffer.lastUploadBoundArrayBuffer()) {
+            stateTracker.onModernArrayBufferBound(vboId);
         }
+        return vboId;
+    }
 
-        int firstVertex = stencilVboCursorFloats / 2;
-        backend.bufferSubData(GL15.GL_ARRAY_BUFFER, (long) stencilVboCursorFloats * Float.BYTES, dst);
-        dst.clear();
-        stencilVboCursorFloats += floatCount;
+    private boolean drawStencilTriangles(float[] tris,
+                                         float orthoX, float orthoY, float orthoScaleX, float orthoScaleY,
+                                         float shipX, float shipY, float cosRad, float sinRad,
+                                         boolean stencilOrthoUploaded) {
+        int totalVertices = (tris.length / 6) * 3;
+        if (totalVertices <= 0) {
+            return stencilOrthoUploaded;
+        }
+        int maxVerticesPerDraw = maxStencilVerticesPerDraw();
+        encoder.reset();
+        try {
+            if (!stencilOrthoUploaded) {
+                encoder.uniform4f(stencilPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
+                stencilOrthoUploaded = true;
+            }
+            encoder.uniform4f(stencilPipeline, "uShipXform", shipX, shipY, cosRad, sinRad);
+            int vertexOffset = 0;
+            while (vertexOffset < totalVertices) {
+                int chunkVertices = Math.min(totalVertices - vertexOffset, maxVerticesPerDraw);
+                pendingStencilTris = tris;
+                pendingStencilFloatStart = vertexOffset * 2;
+                pendingStencilFloatCount = chunkVertices * 2;
+                try {
+                    encoder.drawArrays(stencilPipeline, null, 0, chunkVertices, stencilEncoderWriter);
+                } finally {
+                    pendingStencilTris = null;
+                }
+                vertexOffset += chunkVertices;
+            }
+            flushEncoderSegment();
+            return stencilOrthoUploaded;
+        } finally {
+            pendingStencilTris = null;
+            encoder.reset();
+        }
+    }
 
-        pass.drawArrays(GL11.GL_TRIANGLES, firstVertex, vertexCount);
+    private void writeStencilVertices(ByteBuffer dst, int byteOffset) {
+        int floatCount = pendingStencilFloatCount;
+        FloatBuffer floatDst = dst.duplicate().order(ByteOrder.nativeOrder())
+                .position(byteOffset)
+                .limit(byteOffset + floatCount * Float.BYTES)
+                .asFloatBuffer();
+        floatDst.put(pendingStencilTris, pendingStencilFloatStart, floatCount);
+    }
+
+    private void flushEncoderSegment() {
+        if (encoder.isEmpty()) {
+            return;
+        }
+        CommandSegment segment = encoder.seal();
+        try {
+            replaySession.executeSegment(segment);
+        } finally {
+            encoder.reset();
+        }
+    }
+
+    private int maxRingInstances() {
+        int usableBytes = streamingBuffer.segmentSizeBytes() - INSTANCE_STRIDE;
+        return Math.min(MAX_RING_INSTANCES, Math.max(1, usableBytes / INSTANCE_STRIDE));
+    }
+
+    private int maxStencilVerticesPerDraw() {
+        int usableBytes = streamingBuffer.segmentSizeBytes() - STENCIL_VERTEX_STRIDE;
+        int maxVerts = Math.max(3, usableBytes / STENCIL_VERTEX_STRIDE);
+        return (maxVerts / 3) * 3;
     }
 
     private boolean tryPrepareBindlessBatch(MrtFrameBatch batch, int totalInstances) {
@@ -860,8 +877,13 @@ public final class DirectMrtRenderer {
                                        BlendMode blendMode, StencilMode stencilMode,
                                        float orthoX, float orthoY, float orthoScaleX, float orthoScaleY,
                                        boolean slottedOrthoUploaded) {
-        slotPlanner.plan(data, segStart, segCount, maxTextureSlots, MAX_RING_INSTANCES);
+        slotPlanner.plan(data, segStart, segCount, maxTextureSlots, maxRingInstances());
         int batches = slotPlanner.batchCount();
+        if (stencilMode == StencilMode.DISABLED) {
+            return drawSlottedSegmentViaEncoder(
+                    pass, data, segStart, batches, blendMode,
+                    orthoX, orthoY, orthoScaleX, orthoScaleY, slottedOrthoUploaded);
+        }
         for (int b = 0; b < batches; b++) {
             int slotCount = slotPlanner.batchSlotCount(b);
             for (int slot = 0; slot < slotCount; slot++) {
@@ -887,6 +909,68 @@ public final class DirectMrtRenderer {
         return slottedOrthoUploaded;
     }
 
+    private boolean drawSlottedSegmentViaEncoder(RenderPassScope pass,
+                                                 MrtFrameData data, int segStart, int batches,
+                                                 BlendMode blendMode,
+                                                 float orthoX, float orthoY, float orthoScaleX, float orthoScaleY,
+                                                 boolean slottedOrthoUploaded) {
+        encoder.reset();
+        try {
+            for (int b = 0; b < batches; b++) {
+                int slotCount = slotPlanner.batchSlotCount(b);
+                for (int slot = 0; slot < slotCount; slot++) {
+                    texSlotScratch[slot] = slotPlanner.batchSlotTexture(b, slot);
+                }
+                int batchStart = slotPlanner.batchStart(b);
+                int batchLen = slotPlanner.batchLength(b);
+                int localOffset = batchStart - segStart;
+
+                // CommandEncoder 多纹理回放仅覆盖受跟踪的 0..15 槽位，超过 16 槽位时经 RenderPassScope 绑定高号槽位。
+                if (slotCount <= GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+                    if (!slottedOrthoUploaded) {
+                        encoder.uniform4f(slottedPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
+                        slottedOrthoUploaded = true;
+                    }
+                    pendingWriteData = data;
+                    pendingWriteStart = batchStart;
+                    pendingWriteCount = batchLen;
+                    pendingWriteLocalOffset = localOffset;
+                    try {
+                        encoder.drawInstanced(
+                                slottedPipeline,
+                                blendMode,
+                                texSlotScratch,
+                                slotCount,
+                                batchLen,
+                                slottedEncoderWriter);
+                    } finally {
+                        pendingWriteData = null;
+                    }
+                } else {
+                    flushEncoderSegment();
+                    slottedOrthoUploaded = ensureSlottedOrtho(
+                            pass, orthoX, orthoY, orthoScaleX, orthoScaleY, slottedOrthoUploaded);
+                    RingSlice slice = uploadSlottedBatch(data, batchStart, batchLen, localOffset);
+                    pass.drawInstanced(
+                            slottedPipeline,
+                            slice,
+                            blendMode,
+                            StencilMode.DISABLED,
+                            AlphaTestMode.INHERIT,
+                            texSlotScratch,
+                            slotCount,
+                            batchLen,
+                            baseInstanceSupported);
+                }
+            }
+            flushEncoderSegment();
+            return slottedOrthoUploaded;
+        } finally {
+            pendingWriteData = null;
+            encoder.reset();
+        }
+    }
+
     private RingSlice uploadSlottedBatch(MrtFrameData data, int start, int count, int localOffset) {
         int bytes = count * INSTANCE_STRIDE;
         pendingWriteData = data;
@@ -896,12 +980,12 @@ public final class DirectMrtRenderer {
         RingSlice slice = null;
         try {
             stateTracker.captureLegacyArrayBufferIfUnknown();
-            slice = instanceRingBuffer.write(bytes, INSTANCE_STRIDE, slottedInstanceWriter);
+            slice = streamingBuffer.write(bytes, INSTANCE_STRIDE, slottedInstanceWriter);
             return slice;
         } finally {
             pendingWriteData = null;
-            if (instanceRingBuffer.lastUploadBoundArrayBuffer()) {
-                int boundVbo = slice != null ? slice.bufferId() : instanceRingBuffer.bufferId();
+            if (streamingBuffer.lastUploadBoundArrayBuffer()) {
+                int boundVbo = slice != null ? slice.bufferId() : streamingBuffer.bufferId();
                 if (boundVbo != 0) {
                     stateTracker.onModernArrayBufferBound(boundVbo);
                 } else {
@@ -915,11 +999,12 @@ public final class DirectMrtRenderer {
                                   MrtFrameData data, int segStart, int segCount,
                                   int[] loArr, int[] hiArr, int baseLocalOffset,
                                   BlendMode blendMode, StencilMode stencilMode) {
+        int maxChunk = maxRingInstances();
         int remaining = segCount;
         int curStart = segStart;
         int curLocal = baseLocalOffset;
         while (remaining > 0) {
-            int chunk = Math.min(remaining, MAX_RING_INSTANCES);
+            int chunk = Math.min(remaining, maxChunk);
             int bytes = chunk * INSTANCE_STRIDE;
             pendingWriteData = data;
             pendingWriteStart = curStart;
@@ -930,13 +1015,13 @@ public final class DirectMrtRenderer {
             RingSlice slice = null;
             try {
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                slice = instanceRingBuffer.write(bytes, INSTANCE_STRIDE, indexedInstanceWriter);
+                slice = streamingBuffer.write(bytes, INSTANCE_STRIDE, indexedInstanceWriter);
             } finally {
                 pendingWriteData = null;
                 pendingWriteLoArr = null;
                 pendingWriteHiArr = null;
-                if (instanceRingBuffer.lastUploadBoundArrayBuffer()) {
-                    int boundVbo = slice != null ? slice.bufferId() : instanceRingBuffer.bufferId();
+                if (streamingBuffer.lastUploadBoundArrayBuffer()) {
+                    int boundVbo = slice != null ? slice.bufferId() : streamingBuffer.bufferId();
                     if (boundVbo != 0) {
                         stateTracker.onModernArrayBufferBound(boundVbo);
                     } else {
@@ -1046,18 +1131,6 @@ public final class DirectMrtRenderer {
         }
         ssboStagingBuffer = ByteBuffer.allocateDirect(next * Long.BYTES).order(ByteOrder.nativeOrder());
         ssboCapacityHandles = next;
-    }
-
-    private void ensureStencilStagingCapacity(int requiredFloats) {
-        if (requiredFloats <= stencilStagingCapacityFloats) {
-            return;
-        }
-        int next = stencilStagingCapacityFloats * 2;
-        while (next < requiredFloats) {
-            next *= 2;
-        }
-        stencilStagingBuffer = ByteBuffer.allocateDirect(next * Float.BYTES).order(ByteOrder.nativeOrder());
-        stencilStagingCapacityFloats = next;
     }
 
     private static void closeQuietly(AutoCloseable closeable) {

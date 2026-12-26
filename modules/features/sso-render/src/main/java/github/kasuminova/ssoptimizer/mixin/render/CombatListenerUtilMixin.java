@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.starfarer.api.combat.listeners.CombatListenerManagerAPI;
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 import github.kasuminova.ssoptimizer.common.render.parallel.ParallelShipSliceCoordinator;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;

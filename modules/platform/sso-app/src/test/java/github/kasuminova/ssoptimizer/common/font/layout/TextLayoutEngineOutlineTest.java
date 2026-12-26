@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
-import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.PackedText;
+import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

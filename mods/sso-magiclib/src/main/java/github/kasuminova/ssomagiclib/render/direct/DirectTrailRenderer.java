@@ -1,10 +1,10 @@
 package github.kasuminova.ssomagiclib.render.direct;
 
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.host.ReplaySession;
-import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
@@ -18,7 +18,6 @@ import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.render.TrailShaderSources;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -27,17 +26,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 位于 transformerExclusions 内的 OpenGL 3.3+ 拖尾批量渲染器，全部状态切换、管线准备与索引绘制
- * 经 Flare2D 的 {@link FlareGlHost}、{@link RenderPipeline} 与 {@link ReplaySession} 执行。
+ * 位于 transformerExclusions 内的 OpenGL 3.3+ 拖尾批量渲染器，复用 {@link FlareGlHost} 的共享流式缓冲与静态 Quad EBO，
+ * 通过 {@link CommandEncoder} 与 {@link ReplaySession} 提交每帧拖尾批次。
  * 所有含 OpenGL 调用的方法必须仅由 RenderThreadExecutor 调度到持有有效 GL 上下文的线程执行。
  */
 public final class DirectTrailRenderer {
     private static final Logger LOGGER = Logger.getLogger(DirectTrailRenderer.class);
 
-    private static final int MAX_QUADS_PER_DRAW = 16384;
-    private static final int RING_SEGMENTS = 3;
-    private static final int RING_SEGMENT_BYTES =
-            MAX_QUADS_PER_DRAW * TrailFrameData.QUAD_VERTICES * TrailFrameData.VERTEX_STRIDE_BYTES;
+    // 与 FlareGlHost 共享静态 Quad EBO 的 16 位无符号索引上限一致（16383 * 4 = 65532 <= 65535）。
+    private static final int MAX_QUADS_PER_DRAW = 16383;
+    private static final int QUAD_BYTES = TrailFrameData.QUAD_VERTICES * TrailFrameData.VERTEX_STRIDE_BYTES;
 
     private static final List<String> TRAIL_FRAG_OUTPUTS = List.of("oColor");
 
@@ -51,17 +49,14 @@ public final class DirectTrailRenderer {
     private final TrailFrameData.Pool framePool;
     private final FlareGlHost host;
     private final boolean ownsHost;
-    private final GlBackend backend;
     private final GlStateTracker stateTracker;
     private final ReplaySession replaySession;
-    private final StreamingRingBuffer vertexRingBuffer;
+    private final CommandEncoder encoder;
     private final Runnable onContextReinitFailed;
 
     private final int[] slotTexScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
 
     private RenderPipeline trailPipeline;
-    private int uOrtho = -1;
-    private int eboId;
     private int maxTextureSlots = 1;
     private int initializedContextEpoch;
     private boolean ready;
@@ -77,7 +72,7 @@ public final class DirectTrailRenderer {
     private int pendingFirstOrderSkipQuads;
     private int pendingChunkQuads;
 
-    private final StreamingRingBuffer.BufferWriter chunkWriter = this::writeChunkVertices;
+    private final CommandEncoder.InstanceWriter chunkWriter = this::writeChunkVertices;
 
     public DirectTrailRenderer(TrailFrameData.Pool framePool,
                                FlareGlHost flareHost,
@@ -91,14 +86,9 @@ public final class DirectTrailRenderer {
             this.host = FlareGlHost.createLwjgl3();
             this.ownsHost = true;
         }
-        this.backend = this.host.backend();
         this.stateTracker = this.host.stateTracker();
         this.replaySession = this.host.replaySession();
-        this.vertexRingBuffer = StreamingRingBuffer.create(
-                this.backend,
-                this.host::capabilities,
-                RING_SEGMENT_BYTES * RING_SEGMENTS,
-                RING_SEGMENTS);
+        this.encoder = this.host.createEncoder();
     }
 
     public boolean initialize() {
@@ -116,20 +106,20 @@ public final class DirectTrailRenderer {
         try {
             maxTextureSlots = Math.max(1, Math.min(GlStateTracker.MAX_TRACKED_TEX_UNITS, caps.maxTextureImageUnits()));
 
+            StreamingRingBuffer streamingBuffer = host.streamingBuffer();
             stateTracker.captureLegacyArrayBufferIfUnknown();
-            int vboId = vertexRingBuffer.ensureInitialized();
-            stateTracker.onModernArrayBufferBound(vboId);
+            int vboId = streamingBuffer.ensureInitialized();
+            if (streamingBuffer.lastUploadBoundArrayBuffer()) {
+                stateTracker.onModernArrayBufferBound(vboId);
+            }
 
             trailPipeline = host.registerPipeline(buildTrailPipelineDescriptor(maxTextureSlots));
             replaySession.preparePipeline(trailPipeline, vboId, 0L);
-            uOrtho = trailPipeline.uniformLocation("uOrtho");
-
-            // 此时已绑定管线自有 VAO，上传静态索引缓冲不会影响兼容域 VAO 0 的 EBO 绑定。
-            eboId = createAndUploadStaticQuadEbo(MAX_QUADS_PER_DRAW);
+            host.sharedQuadEbo(1024);
 
             ready = true;
             LOGGER.info("[SSO-MagicLib] 拖尾批量渲染管线已就绪（slots=" + maxTextureSlots
-                    + ", persistentRing=" + vertexRingBuffer.isPersistent()
+                    + ", persistentRing=" + streamingBuffer.isPersistent()
                     + ", sharedFlareHost=" + (!ownsHost) + "）");
             return true;
         } catch (RuntimeException | Error failure) {
@@ -143,7 +133,7 @@ public final class DirectTrailRenderer {
     }
 
     public boolean isReady() {
-        return ready && trailPipeline != null && trailPipeline.isReady() && eboId != 0;
+        return ready && trailPipeline != null && trailPipeline.isReady();
     }
 
     public int maxTextureSlots() {
@@ -171,35 +161,32 @@ public final class DirectTrailRenderer {
     }
 
     public void destroy() {
-        boolean sameContext = initializedContextEpoch != 0 && initializedContextEpoch == host.contextEpoch();
-        boolean hadRingBuffer = vertexRingBuffer.bufferId() != 0;
+        boolean sameContext = initializedContextEpoch == 0 || initializedContextEpoch == host.contextEpoch();
         destroyResources();
-        if (sameContext && hadRingBuffer) {
-            stateTracker.captureLegacyArrayBufferIfUnknown();
-            stateTracker.onModernArrayBufferBound(0);
-            stateTracker.ensureLegacy();
+        if (ownsHost) {
+            if (sameContext) {
+                boolean hadRingBuffer = host.streamingBuffer().bufferId() != 0;
+                if (hadRingBuffer) {
+                    stateTracker.captureLegacyArrayBufferIfUnknown();
+                }
+                host.close();
+                if (hadRingBuffer) {
+                    stateTracker.onModernArrayBufferBound(0);
+                    stateTracker.ensureLegacy();
+                }
+            } else {
+                host.onContextRecreated();
+            }
         }
     }
 
     private void destroyResources() {
-        boolean sameContext = initializedContextEpoch != 0 && initializedContextEpoch == host.contextEpoch();
         ready = false;
         initializedContextEpoch = 0;
-        uOrtho = -1;
+        encoder.reset();
         if (trailPipeline != null) {
             host.unregisterPipeline(trailPipeline);
             trailPipeline = null;
-        }
-        if (eboId != 0) {
-            if (sameContext) {
-                backend.deleteBuffer(eboId);
-            }
-            eboId = 0;
-        }
-        if (sameContext) {
-            vertexRingBuffer.close();
-        } else {
-            vertexRingBuffer.onContextRecreated();
         }
         cachedBlendMode = null;
         cachedBlendSrc = -1;
@@ -235,7 +222,9 @@ public final class DirectTrailRenderer {
         if (ownsHost) {
             stateTracker.invalidateLegacyUnknown();
         }
-        boolean orthoUploaded = false;
+        int maxQuadsPerChunk = maxQuadsPerDraw();
+        encoder.reset();
+        boolean orthoRecorded = false;
         try {
             int[] allSlotTextures = data.batchSlotTexturesArray();
             int batchCount = data.batchCount();
@@ -257,31 +246,27 @@ public final class DirectTrailRenderer {
                     slotTexScratch[s] = tex > 0 ? tex : 0;
                 }
 
-                if (!orthoUploaded) {
-                    replaySession.preparePipeline(trailPipeline, vertexRingBuffer.bufferId(), 0L);
-                    stateTracker.enterModern(
-                            trailPipeline.programId(),
-                            trailPipeline.vaoId(),
-                            blendMode,
-                            StencilMode.INHERIT,
-                            AlphaTestMode.INHERIT,
-                            slotTexScratch,
-                            slotCount);
-                    if (uOrtho >= 0) {
-                        backend.uniform4f(uOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                    }
-                    orthoUploaded = true;
+                if (!orthoRecorded) {
+                    encoder.uniform4f(trailPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
+                    orthoRecorded = true;
                 }
 
-                drawBatchChunked(data, orderStart, orderEnd, blendMode, slotCount);
+                recordBatchChunked(data, orderStart, orderEnd, blendMode, slotCount, maxQuadsPerChunk);
+            }
+
+            if (!encoder.isEmpty()) {
+                CommandSegment segment = encoder.seal();
+                replaySession.executeSegment(segment);
             }
         } finally {
+            pendingData = null;
+            encoder.reset();
             replaySession.ensureLegacy();
         }
     }
 
-    private void drawBatchChunked(TrailFrameData data, int orderStart, int orderEnd,
-                                  BlendMode blendMode, int slotCount) {
+    private void recordBatchChunked(TrailFrameData data, int orderStart, int orderEnd,
+                                    BlendMode blendMode, int slotCount, int maxQuadsPerChunk) {
         int curOrder = orderStart;
         int skipInCurOrder = 0;
 
@@ -296,14 +281,14 @@ public final class DirectTrailRenderer {
             int chunkQuads = 0;
             int scanOrder = curOrder;
             int scanSkip = skipInCurOrder;
-            while (scanOrder < orderEnd && chunkQuads < MAX_QUADS_PER_DRAW) {
+            while (scanOrder < orderEnd && chunkQuads < maxQuadsPerChunk) {
                 int avail = data.orderedWrittenQuads(scanOrder) - scanSkip;
                 if (avail <= 0) {
                     scanOrder++;
                     scanSkip = 0;
                     continue;
                 }
-                int take = Math.min(avail, MAX_QUADS_PER_DRAW - chunkQuads);
+                int take = Math.min(avail, maxQuadsPerChunk - chunkQuads);
                 chunkQuads += take;
                 if (take == avail) {
                     scanOrder++;
@@ -323,41 +308,21 @@ public final class DirectTrailRenderer {
             pendingFirstOrderSkipQuads = skipInCurOrder;
             pendingChunkQuads = chunkQuads;
 
-            int chunkVertices = chunkQuads * TrailFrameData.QUAD_VERTICES;
-            int byteLength = chunkVertices * TrailFrameData.VERTEX_STRIDE_BYTES;
-            RingSlice slice;
             try {
-                stateTracker.captureLegacyArrayBufferIfUnknown();
-                slice = vertexRingBuffer.write(byteLength, TrailFrameData.VERTEX_STRIDE_BYTES, chunkWriter);
+                encoder.drawQuads(trailPipeline, blendMode, slotTexScratch, slotCount, chunkQuads, chunkWriter);
             } finally {
-                if (vertexRingBuffer.lastUploadBoundArrayBuffer()) {
-                    int bufId = vertexRingBuffer.bufferId();
-                    if (bufId != 0) {
-                        stateTracker.onModernArrayBufferBound(bufId);
-                    } else {
-                        stateTracker.invalidateModernVao0Buffers();
-                    }
-                }
+                pendingData = null;
             }
-
-            replaySession.submitIndexed(
-                    trailPipeline,
-                    slice,
-                    eboId,
-                    chunkQuads * 6,
-                    GL11.GL_UNSIGNED_INT,
-                    0L,
-                    0,
-                    true,
-                    blendMode,
-                    StencilMode.INHERIT,
-                    AlphaTestMode.INHERIT,
-                    slotTexScratch,
-                    slotCount);
 
             curOrder = scanOrder;
             skipInCurOrder = scanSkip;
         }
+    }
+
+    private int maxQuadsPerDraw() {
+        int usableBytes = host.streamingBuffer().segmentSizeBytes() - TrailFrameData.VERTEX_STRIDE_BYTES;
+        int ringCapQuads = Math.max(1, usableBytes / QUAD_BYTES);
+        return Math.min(MAX_QUADS_PER_DRAW, ringCapQuads);
     }
 
     private void writeChunkVertices(ByteBuffer dst, int dstOffset) {
@@ -391,27 +356,6 @@ public final class DirectTrailRenderer {
             total += data.orderedWrittenQuads(o);
         }
         return total;
-    }
-
-    private int createAndUploadStaticQuadEbo(int maxQuads) {
-        int indexCount = maxQuads * 6;
-        ByteBuffer buf = ByteBuffer.allocateDirect(indexCount * Integer.BYTES).order(ByteOrder.nativeOrder());
-        IntBuffer indices = buf.asIntBuffer();
-        for (int q = 0; q < maxQuads; q++) {
-            int base = q * 4;
-            indices.put(base);
-            indices.put(base + 1);
-            indices.put(base + 2);
-            indices.put(base);
-            indices.put(base + 2);
-            indices.put(base + 3);
-        }
-        buf.position(0).limit(indexCount * Integer.BYTES);
-
-        int ebo = backend.createBuffer();
-        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
-        backend.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
-        return ebo;
     }
 
     private static RenderPipelineDescriptor buildTrailPipelineDescriptor(int slotCount) {

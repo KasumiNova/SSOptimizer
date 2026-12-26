@@ -26,6 +26,19 @@ final class LaunchPlan {
     static final String UTIL_PACKAGE = "github.kasuminova.ssoptimizer.util.";
     static final String STRIDE_PACKAGE = "github.kasuminova.stride.";
     static final String FLARE2D_PACKAGE = "github.kasuminova.flare2d.";
+    static final String FLARE2D_GLBRIDGE_PACKAGE = "github.kasuminova.flare2d.bridge.opengl.";
+    static final List<String> FLARE2D_SYSTEM_PREFIXES = List.of(
+            "github.kasuminova.flare2d.FlareDevice",
+            "github.kasuminova.flare2d.ExperimentalFlareApi",
+            "github.kasuminova.flare2d.backend.",
+            "github.kasuminova.flare2d.command.",
+            "github.kasuminova.flare2d.host.",
+            "github.kasuminova.flare2d.memory.",
+            "github.kasuminova.flare2d.parallel.",
+            "github.kasuminova.flare2d.pass.",
+            "github.kasuminova.flare2d.pipeline.",
+            "github.kasuminova.flare2d.state."
+    );
     private static final List<String> SYSTEM = List.of("java.", "jdk.", "sun.", "javax.imageio.", "javax.sound.",
             "javax.swing.", "org.lwjgl.", "com.cleanroommc.lwjgly.", "org.apache.log4j.", "org.apache.logging.", "org.slf4j.", "org.objectweb.asm.",
             "org.spongepowered.asm.", "net.minecraft.launchwrapper.", "com.gtnewhorizons.retrofuturabootstrap.",
@@ -165,7 +178,9 @@ final class LaunchPlan {
         archives = List.copyOf(order);
     }
 
-    static boolean isSystem(String name) { return SYSTEM.stream().anyMatch(name::startsWith); }
+    static boolean isSystem(String name) {
+        return !name.startsWith(FLARE2D_GLBRIDGE_PACKAGE) && SYSTEM.stream().anyMatch(name::startsWith);
+    }
 
     static Class<?> loadSharedBootstrap(ClassLoader loader) throws ClassNotFoundException {
         return Class.forName(PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap", false, loader);

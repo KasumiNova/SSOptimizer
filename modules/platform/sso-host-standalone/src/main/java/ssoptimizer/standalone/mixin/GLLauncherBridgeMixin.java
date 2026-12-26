@@ -13,7 +13,7 @@ public abstract class GLLauncherBridgeMixin {
             method = "prepare()V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lgithub/kasuminova/ssoptimizer/bridge/opengl/Display;update(Z)V"
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V"
             )
     )
     private void ssoptimizer$skipIncompletePreparePresent(boolean processMessages) {

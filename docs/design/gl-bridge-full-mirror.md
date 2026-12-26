@@ -109,6 +109,5 @@ LWJGL 版本升级（游戏换 jar）时：
 python3 tools/gen_gl_bridge.py /path/to/starsector/lwjgl.jar
 ```
 
-生成器幂等覆写 `modules/internal/sso-render/src/main/java/github/kasuminova/
-ssoptimizer/bridge/opengl/` 下的 `*Gen.java` 与纯生成类；手写类不触碰（ extends
+生成器幂等覆写 `modules/common/flare2d-glbridge/build/generated/sources/glBridge/java/main/github/kasuminova/flare2d/bridge/opengl/mirror/` 下的 `*Gen.java` 与纯生成类；手写类不触碰（ extends
 声明除外，由生成器报告需要手动跟进的类）。

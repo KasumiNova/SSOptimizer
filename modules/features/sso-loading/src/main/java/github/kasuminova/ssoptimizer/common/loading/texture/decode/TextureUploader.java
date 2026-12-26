@@ -12,8 +12,8 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import com.fs.graphics.TextureLoader;
 import github.kasuminova.flare2d.backend.GlBackend;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL13;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL13;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;

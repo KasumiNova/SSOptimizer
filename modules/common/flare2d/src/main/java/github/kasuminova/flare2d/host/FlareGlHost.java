@@ -39,6 +39,16 @@ public interface FlareGlHost extends AutoCloseable {
     /** 返回设备共享的 GPU 流式环形上传缓冲。 */
     StreamingRingBuffer streamingBuffer();
 
+    /** 配置是否禁用共享流式环形缓冲的持久映射路径（供特定已知驱动缺陷规避使用）。 */
+    default void setPersistentBufferMappingDisabled(boolean disabled) {
+    }
+
+    /**
+     * 获取或按需扩容设备共享的静态四边形索引缓冲（每四边形 6 个 {@code GL_UNSIGNED_SHORT} 索引，单批上限 16383 个四边形）。
+     * 仅限渲染线程调用；上下文重建时自动重置。
+     */
+    int sharedQuadEbo(int minQuads);
+
     /** 返回渲染线程复用的帧级连续回放会话。 */
     ReplaySession replaySession();
 

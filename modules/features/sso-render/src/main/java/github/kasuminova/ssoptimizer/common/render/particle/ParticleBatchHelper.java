@@ -1,11 +1,9 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
-import github.kasuminova.ssoptimizer.bridge.draw.ParticleBatchGl;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Vertices;
-import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
@@ -226,10 +224,6 @@ public final class ParticleBatchHelper {
         FloatBuffer positions = vertices.positions(), uv = vertices.texCoords();
         int numVertices = positions.remaining() / 2;
         if (params.smooth()) {
-            if (NativeRuntime.isGlReady()) {
-                nativeRenderImmediateQuads(colors, positions, uv, numVertices);
-                return;
-            }
             GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
             for (int i = 0; i < numVertices; i++) {
                 GL11.glColor4ub(colors.get(i * 4), colors.get(i * 4 + 1), colors.get(i * 4 + 2), colors.get(i * 4 + 3));
@@ -254,7 +248,4 @@ public final class ParticleBatchHelper {
         int last = colors.limit() - 4;
         GL11.glColor4ub(colors.get(last), colors.get(last + 1), colors.get(last + 2), colors.get(last + 3));
     }
-
-    static native void nativeRenderImmediateQuads(ByteBuffer colors, FloatBuffer positions,
-                                                 FloatBuffer texCoords, int numVertices);
 }

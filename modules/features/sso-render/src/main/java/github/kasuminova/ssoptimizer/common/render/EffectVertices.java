@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render;
 
-import github.kasuminova.ssoptimizer.bridge.draw.EffectReplay;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.common.render.EffectReplay;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 
 public interface EffectVertices {
     EffectVertices RECORDED = new EffectVertices() {

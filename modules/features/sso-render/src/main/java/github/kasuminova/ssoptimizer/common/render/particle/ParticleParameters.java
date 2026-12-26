@@ -9,6 +9,7 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 
 public final class ParticleParameters {
+    static final int VERTEX_BYTES = 4 * Float.BYTES + 4;
     static final int INITIAL_PARTICLES = 128;
     static final int MAX_POOLED_PARTICLES = 4096;
     static final int POOL_CAPACITY = 64;
@@ -73,10 +74,6 @@ public final class ParticleParameters {
             return texCoordBytes;
         }
 
-        public void drawNativeImmediate() {
-            ParticleBatchHelper.nativeRenderImmediateQuads(colors, positions, texCoords, positions.remaining() / 2);
-        }
-
         private static ByteBuffer buffer(int bytes) {
             return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
         }
@@ -119,6 +116,10 @@ public final class ParticleParameters {
 
     int quadCount() {
         return quads;
+    }
+
+    int lastColorRgba() {
+        return used == 0 ? 0 : words[used - kind.words];
     }
 
     int wordCapacity() {
@@ -251,6 +252,74 @@ public final class ParticleParameters {
         out.positions.flip();
         out.texCoords.flip();
         return out;
+    }
+
+    void expandInterleaved(ByteBuffer dst, int byteOffset) {
+        final boolean littleEndian = dst.order() == ByteOrder.LITTLE_ENDIAN;
+        int p = byteOffset;
+        for (int i = 0; i < used; i += kind.words) {
+            int color = words[i];
+            int packed = littleEndian ? Integer.reverseBytes(color) : color;
+            float x = at(i + 1), y = at(i + 2);
+            if (kind == Kind.SMOOTH || kind == Kind.NEGATIVE) {
+                float size = at(i + 3);
+                putInterleavedVertex(dst, p, x, y, 0.0f, 0.0f, packed);
+                putInterleavedVertex(dst, p + VERTEX_BYTES, x, y + size, 0.0f, 1.0f, packed);
+                putInterleavedVertex(dst, p + VERTEX_BYTES * 2, x + size, y + size, 1.0f, 1.0f, packed);
+                putInterleavedVertex(dst, p + VERTEX_BYTES * 3, x + size, y, 1.0f, 0.0f, packed);
+                p += VERTEX_BYTES * 4;
+                continue;
+            }
+            float radians = (float) Math.toRadians(at(i + 3));
+            float cos = (float) Math.cos(radians), sin = (float) Math.sin(radians);
+            float ox = at(i + 4), oy = at(i + 5), width = at(i + 6);
+            switch (kind) {
+                case SMOKE -> {
+                    putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox, oy, width, width,
+                            0.0f, 0.0f, 1.0f, 1.0f, packed);
+                    p += VERTEX_BYTES * 4;
+                }
+                case NEBULA -> {
+                    putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox, oy, width, at(i + 7),
+                            at(i + 8), at(i + 9), at(i + 10), at(i + 11), packed);
+                    p += VERTEX_BYTES * 4;
+                }
+                case GENERIC -> {
+                    float height = at(i + 7), tw = at(i + 8), th = at(i + 9);
+                    int first = words[i + 10], end = first + words[i + 11];
+                    for (int repeat = first; repeat < end; repeat++) {
+                        putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox + repeat, oy, width, height,
+                                0.0f, 0.0f, tw, th, packed);
+                        p += VERTEX_BYTES * 4;
+                    }
+                }
+                default -> throw new AssertionError(kind);
+            }
+        }
+    }
+
+    private static void putRotatedInterleavedQuad(ByteBuffer dst, int offset,
+                                                  float x, float y, float cos, float sin,
+                                                  float ox, float oy, float width, float height,
+                                                  float u0, float v0, float u1, float v1, int packedColor) {
+        float right = ox + width, top = oy + height;
+        putInterleavedVertex(dst, offset,
+                x + ox * cos - oy * sin, y + ox * sin + oy * cos, u0, v0, packedColor);
+        putInterleavedVertex(dst, offset + VERTEX_BYTES,
+                x + ox * cos - top * sin, y + ox * sin + top * cos, u0, v1, packedColor);
+        putInterleavedVertex(dst, offset + VERTEX_BYTES * 2,
+                x + right * cos - top * sin, y + right * sin + top * cos, u1, v1, packedColor);
+        putInterleavedVertex(dst, offset + VERTEX_BYTES * 3,
+                x + right * cos - oy * sin, y + right * sin + oy * cos, u1, v0, packedColor);
+    }
+
+    private static void putInterleavedVertex(ByteBuffer dst, int offset,
+                                             float x, float y, float u, float v, int packedColor) {
+        dst.putFloat(offset, x);
+        dst.putFloat(offset + 4, y);
+        dst.putFloat(offset + 8, u);
+        dst.putFloat(offset + 12, v);
+        dst.putInt(offset + 16, packedColor);
     }
 
     private float at(int index) {

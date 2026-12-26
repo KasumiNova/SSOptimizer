@@ -2,12 +2,12 @@ package github.kasuminova.ssoptimizer.common.font;
 
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
-import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

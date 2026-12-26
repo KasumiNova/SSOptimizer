@@ -12,11 +12,11 @@ val os = System.getProperty("os.name").lowercase()
 val isLinuxHost = os.contains("linux")
 val isWindowsHost = os.contains("windows")
 val nativeModules = mapOf(
-    "font" to "sso-font:native-font",
-    "ime" to "sso-ime:native-ime",
-    "render" to "sso-render:native-render",
-    "loading" to "sso-loading:native-loading",
-    "texcompress" to "sso-loading:native-texcompress"
+    "font" to ":modules:features:sso-font:native-font",
+    "ime" to ":modules:features:sso-ime:native-ime",
+    "render" to ":modules:common:flare2d-glbridge:native-render",
+    "loading" to ":modules:features:sso-loading:native-loading",
+    "texcompress" to ":modules:features:sso-loading:native-texcompress"
 )
 
 val flavors = listOf("obf", "dev")
@@ -450,7 +450,7 @@ for (flavor in flavors) {
             from(rfbPatchSource) { into("ssoptimizer/licenses/retrofuturabootstrap") }
 
             for ((module, path) in nativeModules) {
-                val sub = project(":modules:features:$path")
+                val sub = project(path)
                 val crossWindows = windows && isLinuxHost
                 dependsOn("${sub.path}:" + if (crossWindows) "linkWindowsCrossSharedLibrary" else "assembleRelease")
                 val nativeFile = sub.layout.buildDirectory.file(
@@ -464,7 +464,7 @@ for (flavor in flavors) {
             }
             from(provider {
                 nativeModules.values.flatMap { path ->
-                    val ext = project(":modules:features:$path").extensions.extraProperties
+                    val ext = project(path).extensions.extraProperties
                     val key = if (windows) "windowsRuntimeDlls" else "linuxRuntimeSharedLibs"
                     @Suppress("UNCHECKED_CAST")
                     (ext[key] as Provider<List<File>>).get()

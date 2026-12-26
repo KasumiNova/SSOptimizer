@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.util.GLListManager;
 import com.fs.graphics.util.GLListManager.GLListToken;
-import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

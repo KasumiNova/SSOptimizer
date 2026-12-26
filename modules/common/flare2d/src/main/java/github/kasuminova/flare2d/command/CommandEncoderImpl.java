@@ -10,8 +10,10 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 final class CommandEncoderImpl implements CommandEncoder {
+    private static final System.Logger LOGGER = System.getLogger(CommandEncoderImpl.class.getName());
     private static final byte KIND_DRAW_INSTANCED = 1;
     private static final byte KIND_LEGACY = 2;
     private static final byte KIND_BEGIN_PASS = 3;
@@ -21,8 +23,17 @@ final class CommandEncoderImpl implements CommandEncoder {
     private static final byte KIND_UPLOAD_BUFFER = 7;
     private static final byte KIND_COPY_BUFFER = 8;
     private static final byte KIND_READ_PIXELS = 9;
+    private static final byte KIND_DRAW_QUADS = 10;
+    private static final byte KIND_DRAW_INSTANCED_MULTI = 11;
+    private static final byte KIND_DRAW_ARRAYS_MULTI = 12;
+    private static final byte KIND_DRAW_INDEXED_MULTI = 13;
+    private static final byte KIND_UNIFORM_4F = 14;
+    private static final byte KIND_EXTERNAL = 15;
+    private static final byte KIND_CHILD_SEGMENT = 16;
+
     private static final int INITIAL_ENTRY_CAPACITY = 64;
     private static final int INITIAL_DATA_CAPACITY = 4096;
+    private static final int INITIAL_TEX_CAPACITY = 64;
 
     private byte[] entryKinds = new byte[INITIAL_ENTRY_CAPACITY];
     private RenderPipeline[] pipelines = new RenderPipeline[INITIAL_ENTRY_CAPACITY];
@@ -37,11 +48,17 @@ final class CommandEncoderImpl implements CommandEncoder {
     private long[] longArg1 = new long[INITIAL_ENTRY_CAPACITY];
     private long[] longArg2 = new long[INITIAL_ENTRY_CAPACITY];
     private Object[] objArgs = new Object[INITIAL_ENTRY_CAPACITY];
+    private Object[] auxObjArgs = new Object[INITIAL_ENTRY_CAPACITY];
+
+    private int[] texIds = new int[INITIAL_TEX_CAPACITY];
+    private int texCountUsed;
+    private int[] replayTexScratch = new int[32];
 
     private ByteBuffer dataPage = ByteBuffer.allocateDirect(INITIAL_DATA_CAPACITY).order(ByteOrder.nativeOrder());
     private int dataBytes;
     private int entryCount;
     private boolean hasLegacyActions;
+    private boolean hasExternalEntries;
     private boolean inRenderPass;
     private boolean sealed;
     private SealedSegment currentSegment;
@@ -62,11 +79,7 @@ final class CommandEncoderImpl implements CommandEncoder {
             return;
         }
         final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
-        final long expectedLong = (long) instanceCount * desc.vertexLayout().strideBytes();
-        if (expectedLong > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("实例字节总数超出单页上限: " + expectedLong);
-        }
-        final int byteLength = (int) expectedLong;
+        final int byteLength = computeByteLength(instanceCount, desc.vertexLayout().strideBytes());
 
         ensureEntryCapacity(entryCount + 1);
         ensureDataCapacityForAppend(byteLength);
@@ -114,6 +127,45 @@ final class CommandEncoderImpl implements CommandEncoder {
         dataPage.put(writeOffset, instanceData, offset, byteLength);
 
         appendDrawEntry(pipeline, blendOverride, textureId, writeOffset, byteLength, instanceCount);
+    }
+
+    @Override
+    public void drawInstanced(final RenderPipeline pipeline,
+                              final BlendMode blendOverride,
+                              final int[] textures,
+                              final int textureCount,
+                              final int instanceCount,
+                              final InstanceWriter writer) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(writer, "writer");
+        validateTextures(textures, textureCount);
+        if (instanceCount < 0) {
+            throw new IllegalArgumentException("instanceCount 不能为负数: " + instanceCount);
+        }
+        if (instanceCount == 0) {
+            return;
+        }
+        final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
+        final int byteLength = computeByteLength(instanceCount, desc.vertexLayout().strideBytes());
+
+        ensureEntryCapacity(entryCount + 1);
+        ensureDataCapacityForAppend(byteLength);
+        final int writeOffset = dataBytes;
+        writer.write(dataPage, writeOffset);
+        final int texStart = appendTextures(textures, textureCount);
+
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_DRAW_INSTANCED_MULTI;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = texStart;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = instanceCount;
+        intArg4[idx] = textureCount;
+        dataBytes += byteLength;
     }
 
     @Override
@@ -165,11 +217,7 @@ final class CommandEncoderImpl implements CommandEncoder {
             return;
         }
         final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
-        final long expectedLong = (long) vertexCount * desc.vertexLayout().strideBytes();
-        if (expectedLong > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("顶点字节总数超出单页上限: " + expectedLong);
-        }
-        final int byteLength = (int) expectedLong;
+        final int byteLength = computeByteLength(vertexCount, desc.vertexLayout().strideBytes());
 
         ensureEntryCapacity(entryCount + 1);
         ensureDataCapacityForAppend(byteLength);
@@ -185,6 +233,130 @@ final class CommandEncoderImpl implements CommandEncoder {
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = vertexCount;
+        dataBytes += byteLength;
+    }
+
+    @Override
+    public void drawArrays(final RenderPipeline pipeline,
+                           final BlendMode blendOverride,
+                           final int[] textures,
+                           final int textureCount,
+                           final int vertexCount,
+                           final InstanceWriter writer) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(writer, "writer");
+        validateTextures(textures, textureCount);
+        if (vertexCount < 0) {
+            throw new IllegalArgumentException("vertexCount 不能为负数: " + vertexCount);
+        }
+        if (vertexCount == 0) {
+            return;
+        }
+        final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
+        final int byteLength = computeByteLength(vertexCount, desc.vertexLayout().strideBytes());
+
+        ensureEntryCapacity(entryCount + 1);
+        ensureDataCapacityForAppend(byteLength);
+        final int writeOffset = dataBytes;
+        writer.write(dataPage, writeOffset);
+        final int texStart = appendTextures(textures, textureCount);
+
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_DRAW_ARRAYS_MULTI;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = texStart;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = vertexCount;
+        intArg4[idx] = textureCount;
+        dataBytes += byteLength;
+    }
+
+    @Override
+    public void drawQuads(final RenderPipeline pipeline,
+                          final BlendMode blendOverride,
+                          final int textureId,
+                          final int quadCount,
+                          final InstanceWriter writer) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(writer, "writer");
+        if (quadCount < 0) {
+            throw new IllegalArgumentException("quadCount 不能为负数: " + quadCount);
+        }
+        if (quadCount == 0) {
+            return;
+        }
+        final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
+        final long vertexCountLong = (long) quadCount * 4L;
+        if (vertexCountLong > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("四边形顶点数溢出: " + quadCount);
+        }
+        final int byteLength = computeByteLength((int) vertexCountLong, desc.vertexLayout().strideBytes());
+
+        ensureEntryCapacity(entryCount + 1);
+        ensureDataCapacityForAppend(byteLength);
+        final int writeOffset = dataBytes;
+        writer.write(dataPage, writeOffset);
+
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_DRAW_QUADS;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = textureId;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = quadCount;
+        intArg4[idx] = -1;
+        intArg5[idx] = 0;
+        dataBytes += byteLength;
+    }
+
+    @Override
+    public void drawQuads(final RenderPipeline pipeline,
+                          final BlendMode blendOverride,
+                          final int[] textures,
+                          final int textureCount,
+                          final int quadCount,
+                          final InstanceWriter writer) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(writer, "writer");
+        validateTextures(textures, textureCount);
+        if (quadCount < 0) {
+            throw new IllegalArgumentException("quadCount 不能为负数: " + quadCount);
+        }
+        if (quadCount == 0) {
+            return;
+        }
+        final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
+        final long vertexCountLong = (long) quadCount * 4L;
+        if (vertexCountLong > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("四边形顶点数溢出: " + quadCount);
+        }
+        final int byteLength = computeByteLength((int) vertexCountLong, desc.vertexLayout().strideBytes());
+
+        ensureEntryCapacity(entryCount + 1);
+        ensureDataCapacityForAppend(byteLength);
+        final int writeOffset = dataBytes;
+        writer.write(dataPage, writeOffset);
+        final int texStart = appendTextures(textures, textureCount);
+
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_DRAW_QUADS;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = 0;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = quadCount;
+        intArg4[idx] = texStart;
+        intArg5[idx] = textureCount;
         dataBytes += byteLength;
     }
 
@@ -214,11 +386,7 @@ final class CommandEncoderImpl implements CommandEncoder {
             return;
         }
         final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
-        final long expectedLong = (long) vertexCount * desc.vertexLayout().strideBytes();
-        if (expectedLong > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("顶点字节总数超出单页上限: " + expectedLong);
-        }
-        final int byteLength = (int) expectedLong;
+        final int byteLength = computeByteLength(vertexCount, desc.vertexLayout().strideBytes());
 
         ensureEntryCapacity(entryCount + 1);
         ensureDataCapacityForAppend(byteLength);
@@ -239,6 +407,80 @@ final class CommandEncoderImpl implements CommandEncoder {
         longArg0[idx] = indexType;
         longArg1[idx] = indicesOffset;
         dataBytes += byteLength;
+    }
+
+    @Override
+    public void drawIndexed(final RenderPipeline pipeline,
+                            final BlendMode blendOverride,
+                            final int[] textures,
+                            final int textureCount,
+                            final int elementBufferId,
+                            final int indexCount,
+                            final int indexType,
+                            final long indicesOffset,
+                            final int vertexCount,
+                            final InstanceWriter writer) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(writer, "writer");
+        validateTextures(textures, textureCount);
+        if (elementBufferId <= 0) {
+            throw new IllegalArgumentException("elementBufferId 必须为正整数: " + elementBufferId);
+        }
+        if (indexCount < 0 || vertexCount < 0 || indicesOffset < 0L) {
+            throw new IllegalArgumentException(
+                    "drawIndexed 参数不能为负数: indexCount=" + indexCount
+                            + ", vertexCount=" + vertexCount + ", indicesOffset=" + indicesOffset
+            );
+        }
+        if (indexCount == 0 || vertexCount == 0) {
+            return;
+        }
+        final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
+        final int byteLength = computeByteLength(vertexCount, desc.vertexLayout().strideBytes());
+
+        ensureEntryCapacity(entryCount + 1);
+        ensureDataCapacityForAppend(byteLength);
+        final int writeOffset = dataBytes;
+        writer.write(dataPage, writeOffset);
+        final int texStart = appendTextures(textures, textureCount);
+
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_DRAW_INDEXED_MULTI;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = texStart;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = vertexCount;
+        intArg4[idx] = elementBufferId;
+        intArg5[idx] = indexCount;
+        longArg0[idx] = ((long) textureCount << 32) | (indexType & 0xFFFFFFFFL);
+        longArg1[idx] = indicesOffset;
+        dataBytes += byteLength;
+    }
+
+    @Override
+    public void uniform4f(final RenderPipeline pipeline,
+                          final String uniformName,
+                          final float x,
+                          final float y,
+                          final float z,
+                          final float w) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(uniformName, "uniformName");
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_UNIFORM_4F;
+        pipelines[idx] = pipeline;
+        objArgs[idx] = uniformName;
+        intArg0[idx] = Float.floatToRawIntBits(x);
+        intArg1[idx] = Float.floatToRawIntBits(y);
+        intArg2[idx] = Float.floatToRawIntBits(z);
+        intArg3[idx] = Float.floatToRawIntBits(w);
     }
 
     @Override
@@ -346,6 +588,40 @@ final class CommandEncoderImpl implements CommandEncoder {
     }
 
     @Override
+    public void recordExternal(final Object payload, final Consumer<Object> onDiscard) {
+        ensureCompositeWritable();
+        Objects.requireNonNull(payload, "payload");
+        if (inRenderPass) {
+            throw new IllegalStateException("禁止在开放的 RenderPass 内录制外部载荷");
+        }
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_EXTERNAL;
+        objArgs[idx] = payload;
+        auxObjArgs[idx] = onDiscard;
+        hasExternalEntries = true;
+    }
+
+    @Override
+    public void appendSegment(final CommandSegment child) {
+        ensureCompositeWritable();
+        Objects.requireNonNull(child, "child");
+        if (inRenderPass) {
+            throw new IllegalStateException("禁止在开放的 RenderPass 内追加子命令段");
+        }
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_CHILD_SEGMENT;
+        objArgs[idx] = child;
+        hasExternalEntries = true;
+        if (child.containsLegacyActions()) {
+            hasLegacyActions = true;
+        }
+    }
+
+    @Override
     public boolean isEmpty() {
         return entryCount == 0;
     }
@@ -381,7 +657,7 @@ final class CommandEncoderImpl implements CommandEncoder {
             throw new IllegalStateException("存在未关闭的 RenderPass，封口前必须调用 endRenderPass()");
         }
         sealed = true;
-        currentSegment = new SealedSegment(entryCount, hasLegacyActions, onRelease);
+        currentSegment = new SealedSegment(entryCount, hasLegacyActions, hasExternalEntries, onRelease);
         return currentSegment;
     }
 
@@ -394,10 +670,13 @@ final class CommandEncoderImpl implements CommandEncoder {
             Arrays.fill(pipelines, 0, entryCount, null);
             Arrays.fill(blendOverrides, 0, entryCount, null);
             Arrays.fill(objArgs, 0, entryCount, null);
+            Arrays.fill(auxObjArgs, 0, entryCount, null);
             entryCount = 0;
         }
+        texCountUsed = 0;
         dataBytes = 0;
         hasLegacyActions = false;
+        hasExternalEntries = false;
         inRenderPass = false;
         sealed = false;
         currentSegment = null;
@@ -416,6 +695,53 @@ final class CommandEncoderImpl implements CommandEncoder {
         longArg1[idx] = 0L;
         longArg2[idx] = 0L;
         objArgs[idx] = null;
+        auxObjArgs[idx] = null;
+    }
+
+    private static int computeByteLength(final int count, final int strideBytes) {
+        final long expectedLong = (long) count * strideBytes;
+        if (expectedLong > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("数据字节总数超出单页上限: " + expectedLong);
+        }
+        return (int) expectedLong;
+    }
+
+    private static void validateTextures(final int[] textures, final int textureCount) {
+        if (textureCount < 0) {
+            throw new IllegalArgumentException("textureCount 不能为负数: " + textureCount);
+        }
+        if (textureCount > 0 && (textures == null || textureCount > textures.length)) {
+            throw new IllegalArgumentException("纹理数组长度不足: textureCount=" + textureCount);
+        }
+    }
+
+    private int appendTextures(final int[] textures, final int textureCount) {
+        if (textureCount <= 0) {
+            return 0;
+        }
+        final int required = texCountUsed + textureCount;
+        if (required > texIds.length) {
+            int next = texIds.length;
+            while (next < required) {
+                next <<= 1;
+            }
+            texIds = Arrays.copyOf(texIds, next);
+        }
+        final int start = texCountUsed;
+        System.arraycopy(textures, 0, texIds, start, textureCount);
+        texCountUsed = required;
+        return start;
+    }
+
+    private int[] copyTexturesToScratch(final int start, final int count) {
+        if (count <= 0) {
+            return null;
+        }
+        if (count > replayTexScratch.length) {
+            replayTexScratch = new int[count];
+        }
+        System.arraycopy(texIds, start, replayTexScratch, 0, count);
+        return replayTexScratch;
     }
 
     private RenderPipelineDescriptor validateBlendAndDescriptor(final RenderPipeline pipeline,
@@ -449,6 +775,18 @@ final class CommandEncoderImpl implements CommandEncoder {
         if (sealed) {
             throw new IllegalStateException("CommandEncoder 已封口，禁止继续写入，请先调用 reset()");
         }
+        if (hasExternalEntries) {
+            throw new IllegalStateException("复合外部命令编码器禁止混录常规绘制或资源命令");
+        }
+    }
+
+    private void ensureCompositeWritable() {
+        if (sealed) {
+            throw new IllegalStateException("CommandEncoder 已封口，禁止继续写入，请先调用 reset()");
+        }
+        if (entryCount > 0 && !hasExternalEntries) {
+            throw new IllegalStateException("已录制常规绘制或资源命令的编码器禁止混录外部载荷或子命令段");
+        }
     }
 
     private void ensureEntryCapacity(final int required) {
@@ -469,6 +807,7 @@ final class CommandEncoderImpl implements CommandEncoder {
         longArg1 = Arrays.copyOf(longArg1, newCap);
         longArg2 = Arrays.copyOf(longArg2, newCap);
         objArgs = Arrays.copyOf(objArgs, newCap);
+        auxObjArgs = Arrays.copyOf(auxObjArgs, newCap);
     }
 
     private void ensureDataCapacityForAppend(final int byteLength) {
@@ -498,13 +837,18 @@ final class CommandEncoderImpl implements CommandEncoder {
     private final class SealedSegment implements CommandSegment {
         private final int count;
         private final boolean legacyActionsPresent;
+        private final boolean externalEntriesPresent;
         private final Runnable onRelease;
         private final AtomicBoolean released = new AtomicBoolean();
         private volatile boolean invalidated;
 
-        SealedSegment(final int count, final boolean legacyActionsPresent, final Runnable onRelease) {
+        SealedSegment(final int count,
+                      final boolean legacyActionsPresent,
+                      final boolean externalEntriesPresent,
+                      final Runnable onRelease) {
             this.count = count;
             this.legacyActionsPresent = legacyActionsPresent;
+            this.externalEntriesPresent = externalEntriesPresent;
             this.onRelease = onRelease;
         }
 
@@ -524,27 +868,139 @@ final class CommandEncoderImpl implements CommandEncoder {
         }
 
         @Override
-        public void release() {
+        public boolean hasExternalEntries() {
+            return externalEntriesPresent;
+        }
+
+        @Override
+        public Object externalEntryAt(final int index) {
+            ensureAccessible();
+            if (index < 0 || index >= count) {
+                throw new IndexOutOfBoundsException("index=" + index + ", count=" + count);
+            }
+            final byte kind = entryKinds[index];
+            if (kind == KIND_EXTERNAL || kind == KIND_CHILD_SEGMENT) {
+                return objArgs[index];
+            }
+            return null;
+        }
+
+        @Override
+        public void replaceExternalEntryAt(final int index, final Object replacement) {
+            ensureAccessible();
+            Objects.requireNonNull(replacement, "replacement");
+            if (index < 0 || index >= count) {
+                throw new IndexOutOfBoundsException("index=" + index + ", count=" + count);
+            }
+            if (entryKinds[index] != KIND_EXTERNAL) {
+                throw new IllegalStateException("条目 #" + index + " 不是外部载荷，无法替换");
+            }
+            objArgs[index] = replacement;
+        }
+
+        @Override
+        public void releaseConsumed() {
             if (released.compareAndSet(false, true) && onRelease != null) {
                 onRelease.run();
             }
         }
 
         @Override
-        public void replay(final CommandSink sink) {
-            Objects.requireNonNull(sink, "sink");
+        public void discardFrom(final int startIndex, final Throwable primaryFailure) {
+            if (!released.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                if (externalEntriesPresent && !invalidated) {
+                    discardRangeInternal(Math.max(0, startIndex), primaryFailure);
+                }
+            } finally {
+                if (onRelease != null) {
+                    try {
+                        onRelease.run();
+                    } catch (Throwable releaseFailure) {
+                        if (primaryFailure != null && releaseFailure != primaryFailure) {
+                            primaryFailure.addSuppressed(releaseFailure);
+                        }
+                        LOGGER.log(System.Logger.Level.ERROR,
+                                "[Flare2D] 释放 CommandSegment 编码器资源失败", releaseFailure);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void release() {
+            discardFrom(0, null);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void discardRangeInternal(final int from, final Throwable primaryFailure) {
+            for (int i = from; i < count; i++) {
+                final byte kind = entryKinds[i];
+                if (kind == KIND_CHILD_SEGMENT) {
+                    final CommandSegment child = (CommandSegment) objArgs[i];
+                    objArgs[i] = null;
+                    if (child != null) {
+                        try {
+                            child.release();
+                        } catch (Throwable failure) {
+                            if (primaryFailure != null && failure != primaryFailure) {
+                                primaryFailure.addSuppressed(failure);
+                            }
+                            LOGGER.log(System.Logger.Level.ERROR,
+                                    "[Flare2D] 释放嵌套子 CommandSegment 失败", failure);
+                        }
+                    }
+                } else if (kind == KIND_EXTERNAL) {
+                    final Object payload = objArgs[i];
+                    final Consumer<Object> discarder = (Consumer<Object>) auxObjArgs[i];
+                    objArgs[i] = null;
+                    auxObjArgs[i] = null;
+                    if (payload != null && discarder != null) {
+                        try {
+                            discarder.accept(payload);
+                        } catch (Throwable failure) {
+                            if (primaryFailure != null && failure != primaryFailure) {
+                                primaryFailure.addSuppressed(failure);
+                            }
+                            LOGGER.log(System.Logger.Level.ERROR,
+                                    "[Flare2D] 释放未执行的外部命令载荷失败", failure);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void ensureAccessible() {
             if (invalidated) {
-                throw new IllegalStateException("CommandEncoder 已重置，旧 CommandSegment 已失效，禁止继续回放");
+                throw new IllegalStateException("CommandEncoder 已重置，旧 CommandSegment 已失效，禁止继续访问");
             }
             if (onRelease != null && released.get()) {
-                throw new IllegalStateException("CommandSegment 已释放，禁止继续回放");
+                throw new IllegalStateException("CommandSegment 已释放，禁止继续访问");
             }
+        }
+
+        @Override
+        public void replay(final CommandSink sink) {
+            Objects.requireNonNull(sink, "sink");
+            ensureAccessible();
             for (int i = 0; i < count; i++) {
                 switch (entryKinds[i]) {
                     case KIND_DRAW_INSTANCED -> sink.onDrawInstanced(
                             pipelines[i],
                             blendOverrides[i],
                             intArg0[i],
+                            dataPage,
+                            intArg1[i],
+                            intArg2[i],
+                            intArg3[i]
+                    );
+                    case KIND_DRAW_INSTANCED_MULTI -> sink.onDrawInstancedMulti(
+                            pipelines[i],
+                            blendOverrides[i],
+                            copyTexturesToScratch(intArg0[i], intArg4[i]),
+                            intArg4[i],
                             dataPage,
                             intArg1[i],
                             intArg2[i],
@@ -562,6 +1018,32 @@ final class CommandEncoderImpl implements CommandEncoder {
                             intArg2[i],
                             intArg3[i]
                     );
+                    case KIND_DRAW_ARRAYS_MULTI -> sink.onDrawArraysMulti(
+                            pipelines[i],
+                            blendOverrides[i],
+                            copyTexturesToScratch(intArg0[i], intArg4[i]),
+                            intArg4[i],
+                            dataPage,
+                            intArg1[i],
+                            intArg2[i],
+                            intArg3[i]
+                    );
+                    case KIND_DRAW_QUADS -> {
+                        final int texStart = intArg4[i];
+                        final int texCount = intArg5[i];
+                        final int[] multi = texStart >= 0 ? copyTexturesToScratch(texStart, texCount) : null;
+                        sink.onDrawQuads(
+                                pipelines[i],
+                                blendOverrides[i],
+                                intArg0[i],
+                                multi,
+                                texStart >= 0 ? texCount : -1,
+                                dataPage,
+                                intArg1[i],
+                                intArg2[i],
+                                intArg3[i]
+                        );
+                    }
                     case KIND_DRAW_INDEXED -> sink.onDrawIndexed(
                             pipelines[i],
                             blendOverrides[i],
@@ -574,6 +1056,32 @@ final class CommandEncoderImpl implements CommandEncoder {
                             intArg1[i],
                             intArg2[i],
                             intArg3[i]
+                    );
+                    case KIND_DRAW_INDEXED_MULTI -> {
+                        final int texCount = (int) (longArg0[i] >>> 32);
+                        final int indexType = (int) longArg0[i];
+                        sink.onDrawIndexedMulti(
+                                pipelines[i],
+                                blendOverrides[i],
+                                copyTexturesToScratch(intArg0[i], texCount),
+                                texCount,
+                                intArg4[i],
+                                intArg5[i],
+                                indexType,
+                                longArg1[i],
+                                dataPage,
+                                intArg1[i],
+                                intArg2[i],
+                                intArg3[i]
+                        );
+                    }
+                    case KIND_UNIFORM_4F -> sink.onUniform4f(
+                            pipelines[i],
+                            (String) objArgs[i],
+                            Float.intBitsToFloat(intArg0[i]),
+                            Float.intBitsToFloat(intArg1[i]),
+                            Float.intBitsToFloat(intArg2[i]),
+                            Float.intBitsToFloat(intArg3[i])
                     );
                     case KIND_UPLOAD_BUFFER -> sink.onUploadBuffer(
                             intArg0[i],
@@ -599,6 +1107,8 @@ final class CommandEncoderImpl implements CommandEncoder {
                             intArg5[i],
                             (ByteBuffer) objArgs[i]
                     );
+                    case KIND_EXTERNAL -> sink.onExternal(objArgs[i]);
+                    case KIND_CHILD_SEGMENT -> sink.onChildSegment((CommandSegment) objArgs[i]);
                     default -> throw new IllegalStateException("未知的命令条目类型: " + entryKinds[i]);
                 }
             }

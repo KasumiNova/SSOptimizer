@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureFastState;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;

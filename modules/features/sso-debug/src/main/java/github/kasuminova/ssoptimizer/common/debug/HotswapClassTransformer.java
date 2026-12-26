@@ -25,7 +25,7 @@ public final class HotswapClassTransformer implements ClassFileTransformer {
             "com/llamalad7/mixinextras/",
             "net/minecraft/launchwrapper/",
             "com/gtnewhorizons/retrofuturabootstrap/",
-            "github/kasuminova/ssoptimizer/bridge/",
+            "github/kasuminova/flare2d/bridge/opengl/",
             "github/kasuminova/ssoptimizer/util/",
             "ssoptimizer/standalone/"
     );

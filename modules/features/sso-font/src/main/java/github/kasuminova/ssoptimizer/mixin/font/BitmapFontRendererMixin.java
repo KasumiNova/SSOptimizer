@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.font;
 
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.util.GLListManager;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.AnimatedFontSize;
 import github.kasuminova.ssoptimizer.common.font.FloatingTextFont;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;

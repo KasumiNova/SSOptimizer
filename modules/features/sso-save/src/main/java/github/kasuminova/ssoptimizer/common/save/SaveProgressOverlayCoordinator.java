@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.common.save;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
-import github.kasuminova.ssoptimizer.bridge.draw.SaveOverlayFrames;
+import github.kasuminova.ssoptimizer.common.save.SaveOverlayFrames;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;

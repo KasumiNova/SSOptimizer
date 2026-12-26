@@ -1,8 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
-import github.kasuminova.ssoptimizer.bridge.draw.EngineNativeExecutor;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
-import github.kasuminova.ssoptimizer.common.render.queue.NativeRenderCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.NativeRenderCommand;
 
 final class EngineNativeRenderCommand implements NativeRenderCommand {
     private final CollectedBatch batch;
@@ -13,7 +12,6 @@ final class EngineNativeRenderCommand implements NativeRenderCommand {
 
     @Override
     public void execute() {
-        EngineBatch.getInstance().logBatchStats(batch);
         if (!batch.isEmpty()) {
             EngineNativeExecutor.INSTANCE.execute(batch);
         }

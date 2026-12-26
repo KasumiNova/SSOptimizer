@@ -5,7 +5,7 @@ import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.VramProbe;
-import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
+import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
 import org.apache.log4j.Logger;
 
 import java.util.Locale;

@@ -37,7 +37,7 @@ public abstract class CombatStateBenchmarkMixin {
     @Group(name = "combatFrameEnd", min = 1)
     @Inject(method = "traverse", remap = false, require = 0, expect = 0,
             at = @At(value = "INVOKE",
-                    target = "Lgithub/kasuminova/ssoptimizer/bridge/opengl/Display;update(Z)V"))
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V"))
     private void ssoptimizer$onCombatFrameEndBridged(final CallbackInfoReturnable<String> cir) {
         BenchmarkDriver.onCombatFrameEnd();
     }

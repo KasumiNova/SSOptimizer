@@ -13,7 +13,7 @@ class GlCallAuditPlugin : Plugin<Project> {
             group = "verification"
             description = "扫描生产源码集编译后字节码中的 LWJGL OpenGL/GLU 直接调用并校验白名单"
             allowlistFile.set(allowlist)
-            generatedBridgeModule.set(":modules:features:sso-render")
+            generatedBridgeModule.set(":modules:common:flare2d-glbridge")
             failOnViolation.set(true)
             reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/gl-audit/audit-summary.txt"))
         }
@@ -22,7 +22,7 @@ class GlCallAuditPlugin : Plugin<Project> {
             group = "verification"
             description = "输出全仓 LWJGL OpenGL/GLU 直接调用的字节码审计报告（不中断构建）"
             allowlistFile.set(allowlist)
-            generatedBridgeModule.set(":modules:features:sso-render")
+            generatedBridgeModule.set(":modules:common:flare2d-glbridge")
             failOnViolation.set(false)
             reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/gl-audit/report-summary.txt"))
         }
@@ -58,7 +58,7 @@ class GlCallAuditPlugin : Plugin<Project> {
                 }
             }
 
-            if (sub.path == ":modules:features:sso-render") {
+            if (sub.path == ":modules:common:flare2d-glbridge") {
                 sub.afterEvaluate {
                     val genTaskProvider = sub.tasks.named("generateGlBridge", GenerateGlBridgeTask::class.java)
                     val genDir = genTaskProvider.flatMap { it.outputJavaDir }

@@ -8,16 +8,18 @@ import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.CombatViewport;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.settings.StarfarerSettings;
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
-import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
-import github.kasuminova.ssoptimizer.bridge.state.SecondarySliceRecorder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
+import github.kasuminova.flare2d.parallel.SlotState;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
+import github.kasuminova.flare2d.bridge.opengl.state.SecondarySliceRecorder;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.parallel.ShipRenderClassifier.ParallelItemKind;
-import github.kasuminova.ssoptimizer.common.render.queue.GlCommandChunk;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import github.kasuminova.ssoptimizer.common.runtime.LayerDirtyFlusher;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
@@ -59,6 +61,7 @@ public final class ParallelShipSliceCoordinator {
     private static int[] parallelStartIndices = new int[128];
     private static int[] parallelCounts = new int[128];
     private static SecondarySliceRecorder[] slicePool = new SecondarySliceRecorder[128];
+    private static final OrderedSlotBatch<CommandSegment> SLICE_SLOTS = new OrderedSlotBatch<>(128);
 
     static {
         SsoConfig.addChangeListener(cfg ->
@@ -234,9 +237,7 @@ public final class ParallelShipSliceCoordinator {
             }
         } finally {
             if (parallelDispatched) {
-                for (int i = 0; i < totalParallelTasks; i++) {
-                    slicePool[i].discardRecordedCommands();
-                }
+                releaseParallelSlices(totalParallelTasks);
             }
             for (final LayerPlan plan : LAYER_PLANS) {
                 plan.clearReferences();
@@ -293,9 +294,7 @@ public final class ParallelShipSliceCoordinator {
                     plan, typedLayer, typedViewport, queue, parallelDispatched, submittedParallel);
         } finally {
             if (parallelDispatched) {
-                for (int i = 0; i < totalParallelTasks; i++) {
-                    slicePool[i].discardRecordedCommands();
-                }
+                releaseParallelSlices(totalParallelTasks);
             }
             plan.clearReferences();
         }
@@ -383,26 +382,26 @@ public final class ParallelShipSliceCoordinator {
             final int chunkLen = Math.max(1, plan.chunkLengths[i]);
             final int sliceIdx = parallelDispatched ? plan.sliceSlots[i] : -1;
             if (sliceIdx >= 0) {
-                final SecondarySliceRecorder slice = slicePool[sliceIdx];
-                if (!slice.isFallback()) {
-                    if (!slice.isEmpty()) {
+                final SlotState slotState = SLICE_SLOTS.state(sliceIdx);
+                if (slotState == SlotState.READY) {
+                    final CommandSegment segment = SLICE_SLOTS.takePayload(sliceIdx);
+                    if (segment != null) {
                         if (!submittedParallel) {
                             BridgeSupport.flushVertexStream();
                             submittedParallel = true;
                         }
-                        final GlCommandChunk chunk = slice.detachChunk();
-                        if (chunk != null) {
-                            try {
-                                queue.submitChunk(chunk);
-                            } catch (Throwable submitFailure) {
-                                chunk.discardAll(submitFailure);
-                                throw submitFailure;
-                            }
-                            BridgeSupport.applySecondarySliceState(slice);
+                        try {
+                            queue.submitSegment(segment);
+                        } catch (Throwable submitFailure) {
+                            segment.discardFrom(0, submitFailure);
+                            throw submitFailure;
                         }
-                    } else {
-                        slice.detachChunk();
+                        BridgeSupport.applySecondarySliceState(slicePool[sliceIdx]);
                     }
+                    i += chunkLen;
+                    continue;
+                }
+                if (slotState == SlotState.EMPTY) {
                     i += chunkLen;
                     continue;
                 }
@@ -482,26 +481,26 @@ public final class ParallelShipSliceCoordinator {
                 final int chunkLen = Math.max(1, chunkLengths[itemIdx]);
                 final int sliceIdx = parallelDispatched ? itemToTaskSlot[itemIdx] : -1;
                 if (sliceIdx >= 0) {
-                    final SecondarySliceRecorder slice = slicePool[sliceIdx];
-                    if (!slice.isFallback()) {
-                        if (!slice.isEmpty()) {
+                    final SlotState slotState = SLICE_SLOTS.state(sliceIdx);
+                    if (slotState == SlotState.READY) {
+                        final CommandSegment segment = SLICE_SLOTS.takePayload(sliceIdx);
+                        if (segment != null) {
                             if (!submittedParallel) {
                                 BridgeSupport.flushVertexStream();
                                 submittedParallel = true;
                             }
-                            final GlCommandChunk chunk = slice.detachChunk();
-                            if (chunk != null) {
-                                try {
-                                    queue.submitChunk(chunk);
-                                } catch (Throwable submitFailure) {
-                                    chunk.discardAll(submitFailure);
-                                    throw submitFailure;
-                                }
-                                BridgeSupport.applySecondarySliceState(slice);
+                            try {
+                                queue.submitSegment(segment);
+                            } catch (Throwable submitFailure) {
+                                segment.discardFrom(0, submitFailure);
+                                throw submitFailure;
                             }
-                        } else {
-                            slice.detachChunk();
+                            BridgeSupport.applySecondarySliceState(slicePool[sliceIdx]);
                         }
+                        itemIdx += chunkLen;
+                        continue;
+                    }
+                    if (slotState == SlotState.EMPTY) {
                         itemIdx += chunkLen;
                         continue;
                     }
@@ -515,10 +514,15 @@ public final class ParallelShipSliceCoordinator {
             }
         } finally {
             if (parallelDispatched) {
-                for (int i = 0; i < totalParallel; i++) {
-                    slicePool[i].discardRecordedCommands();
-                }
+                releaseParallelSlices(totalParallel);
             }
+        }
+    }
+
+    private static void releaseParallelSlices(final int totalParallel) {
+        SLICE_SLOTS.reset(CommandSegment::release);
+        for (int i = 0; i < totalParallel; i++) {
+            slicePool[i].discardRecordedCommands();
         }
     }
 
@@ -527,6 +531,8 @@ public final class ParallelShipSliceCoordinator {
                                                final CombatListenerManagerAPI verifiedEmptyListenerManager,
                                                final IntConsumer taskRunner) {
         ensureSlicePoolCapacity(totalParallel);
+        SLICE_SLOTS.reset(CommandSegment::release);
+        SLICE_SLOTS.reserve(totalParallel);
         final SecondarySliceRecorder[] slices = slicePool;
         for (int i = 0; i < totalParallel; i++) {
             slices[i].reset();
@@ -539,27 +545,42 @@ public final class ParallelShipSliceCoordinator {
                 for (int taskIdx = lo; taskIdx < hi; taskIdx++) {
                     final SecondarySliceRecorder slice = slices[taskIdx];
                     BridgeSupport.beginSecondarySlice(slice);
+                    Throwable sliceFailure = null;
                     try {
                         taskRunner.accept(taskIdx);
                         BridgeSupport.flushVertexStream();
                     } catch (ParallelRecordFallbackException fallback) {
                         BridgeSupport.abortSecondarySlice(slice, fallback.reason());
+                        sliceFailure = fallback;
                     } catch (Throwable unexpected) {
                         BridgeSupport.abortSecondarySlice(slice, unexpected.getClass().getSimpleName());
                         logUnexpectedSliceError(unexpected);
+                        sliceFailure = unexpected;
                     } finally {
                         BridgeSupport.endSecondarySlice();
                     }
+                    if (sliceFailure != null || slice.isFallback()) {
+                        slice.discardRecordedCommands();
+                        SLICE_SLOTS.fail(taskIdx, sliceFailure != null
+                                ? sliceFailure
+                                : ParallelRecordFallbackException.BLOCKING_GL_CALL);
+                    } else {
+                        final CommandSegment segment = slice.detachSegment();
+                        if (segment == null) {
+                            SLICE_SLOTS.completeEmpty(taskIdx);
+                        } else {
+                            SLICE_SLOTS.completeReady(taskIdx, segment);
+                        }
+                    }
                 }
             });
+            SLICE_SLOTS.cancelPending();
             dispatchSucceeded = true;
         } finally {
             BridgeSupport.exitParallelRenderPhase();
             verifiedEmptyEngineListenerManager = null;
             if (!dispatchSucceeded) {
-                for (int i = 0; i < totalParallel; i++) {
-                    slices[i].discardRecordedCommands();
-                }
+                releaseParallelSlices(totalParallel);
             }
         }
     }

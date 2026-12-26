@@ -79,7 +79,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         val javaPkgDir = File(outputJavaDir.get().asFile, BRIDGE_PACKAGE_PATH)
         javaPkgDir.mkdirs()
 
-        val generatedFileNames = hashSetOf<String>()
+        val generatedFiles = hashSetOf<File>()
         for ((name, methods) in targets) {
             val isHandwritten = name in handwritten
             val kept = methods.mapNotNull { method ->
@@ -90,16 +90,22 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                     .thenComparator { a, b -> compareStringLists(a.first.params, b.first.params) }
             )
             val fileName = if (isHandwritten) "${name}Gen.java" else "$name.java"
-            generatedFileNames.add(fileName)
             val targetFile = File(javaPkgDir, fileName)
+            generatedFiles.add(targetFile)
             val content = renderClass(name, kept, isHandwritten)
             if (!targetFile.isFile || targetFile.readText(Charsets.UTF_8) != content) {
                 targetFile.writeText(content, Charsets.UTF_8)
             }
         }
 
-        javaPkgDir.listFiles()?.forEach { existing ->
-            if (existing.isFile && existing.name.endsWith(".java") && existing.name !in generatedFileNames) {
+        val outRoot = outputJavaDir.get().asFile
+        outRoot.walkBottomUp().forEach { existing ->
+            if (existing == outRoot) {
+                return@forEach
+            }
+            if (existing.isFile && existing.name.endsWith(".java") && existing !in generatedFiles) {
+                existing.delete()
+            } else if (existing.isDirectory && existing.list().isNullOrEmpty()) {
                 existing.delete()
             }
         }
@@ -288,7 +294,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             }
             "command_delete_buffer" -> {
                 sb.append("        if (BridgeSupport.isRecordingSecondarySlice()) {\n")
-                sb.append("            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
+                sb.append("            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
                 sb.append("        }\n")
                 sb.append("        BridgeSupport.simulatedState().onDeleteBuffer(p0);\n")
                 sb.append("        if (BridgeSupport.pointerState().arrayBufferBinding() == p0) {\n")
@@ -305,7 +311,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             }
             "snapshot_delete_buffer" -> {
                 sb.append("        if (BridgeSupport.isRecordingSecondarySlice()) {\n")
-                sb.append("            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
+                sb.append("            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
                 sb.append("        }\n")
                 sb.append("        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {\n")
                 sb.append("            final int id = p0.get(i);\n")
@@ -405,7 +411,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("int") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteVertexArray(p0);
                 |        BridgeSupport.enqueue(() -> {
@@ -418,7 +424,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteVertexArrays(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
@@ -435,7 +441,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("int") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteFramebuffer(p0);
                 |        BridgeSupport.enqueue(() -> {
@@ -448,7 +454,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteFramebuffers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
@@ -466,7 +472,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 params == listOf("int", "int", "int") -> """
                 |    $sig {
                 |        if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
-                |            github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator.onBindBuffer(p0, p2);
+                |            github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onBindBuffer(p0, p2);
                 |        }
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1, p2);
@@ -481,7 +487,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 params == listOf("int", "int", "int", "long", "long") -> """
                 |    $sig {
                 |        if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
-                |            github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator.onBindBuffer(p0, p2);
+                |            github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onBindBuffer(p0, p2);
                 |        }
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1, p2, p3, p4);
@@ -525,7 +531,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |                BridgeSupport.onExecutedCreateTexture(p0, p1.get(i));
                 |            }
                 |        });
-                |        final github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState state = BridgeSupport.simulatedState();
+                |        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState state = BridgeSupport.simulatedState();
                 |        for (int i = base; i < base + count; i++) {
                 |            state.onCreateTexture(p0, p1.get(i));
                 |        }
@@ -543,7 +549,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |                BridgeSupport.onExecutedCreateTexture(p0, tex);
                 |            }
                 |        });
-                |        final github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState state = BridgeSupport.simulatedState();
+                |        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState state = BridgeSupport.simulatedState();
                 |        for (int tex : p1) {
                 |            state.onCreateTexture(p0, tex);
                 |        }
@@ -624,7 +630,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             m == "glDeleteProgramPipelines" && params == listOf("int") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteProgramPipeline(p0);
                 |        BridgeSupport.enqueue(() -> $real(p0));
@@ -634,7 +640,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             m == "glDeleteProgramPipelines" && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {
                 |            BridgeSupport.simulatedState().onDeleteProgramPipeline(p0.get(i));
@@ -797,7 +803,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glDeleteRenderbuffers" || m == "glDeleteRenderbuffersEXT") && params == listOf("int") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteRenderbuffer(p0);
                 |        BridgeSupport.enqueue(() -> $real(p0));
@@ -807,7 +813,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glDeleteRenderbuffers" || m == "glDeleteRenderbuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteRenderbuffers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
@@ -824,7 +830,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             m == "glDeleteSamplers" && params == listOf("int") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteSampler(p0);
                 |        BridgeSupport.enqueue(() -> $real(p0));
@@ -834,7 +840,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             m == "glDeleteSamplers" && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
                 |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
                 |        }
                 |        BridgeSupport.simulatedState().onDeleteSamplers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
@@ -983,11 +989,11 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         val bodyText = methodBlocks.joinToString("\n")
         val imports = listOf("BridgeSupport", "GetBufferFill", "UniformLookup")
             .filter { "$it." in bodyText }
-            .map { "import github.kasuminova.ssoptimizer.bridge.state.$it;" }
+            .map { "import github.kasuminova.flare2d.bridge.opengl.state.$it;" }
 
         val sb = StringBuilder()
         sb.append("// GENERATED by GenerateGlBridgeTask; do not edit manually.\n")
-        sb.append("package github.kasuminova.ssoptimizer.bridge.opengl;\n\n")
+        sb.append("package github.kasuminova.flare2d.bridge.opengl.mirror;\n\n")
         if (imports.isNotEmpty()) {
             for (imp in imports) {
                 sb.append(imp).append('\n')
@@ -1036,7 +1042,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
     companion object {
         private const val LWJGL_PREFIX = "org/lwjgl/opengl/"
-        private const val BRIDGE_PACKAGE_PATH = "github/kasuminova/ssoptimizer/bridge/opengl"
+        private const val BRIDGE_PACKAGE_PATH = "github/kasuminova/flare2d/bridge/opengl/mirror"
         private const val GLSYNC_TYPE = "org.lwjgl.opengl.GLSync"
         private val RESOURCE_GET_RE = Regex("^gl(Gen|Create|New)")
 

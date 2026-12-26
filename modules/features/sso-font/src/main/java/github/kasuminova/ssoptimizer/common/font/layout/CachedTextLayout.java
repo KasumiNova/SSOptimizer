@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
-import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.PackedText;
+import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 
 /**
  * 不可变的相对坐标文本布局结果，可按渲染器跨帧缓存。

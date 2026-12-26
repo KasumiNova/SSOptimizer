@@ -2,9 +2,9 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import com.fs.graphics.TextureLoader;
 import github.kasuminova.flare2d.backend.GlBackend;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.opengl.GLContext;
-import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
+import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;

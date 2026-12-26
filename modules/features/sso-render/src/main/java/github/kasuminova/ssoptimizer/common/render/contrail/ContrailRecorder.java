@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
-import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
+import github.kasuminova.ssoptimizer.common.render.contrail.ContrailDraw;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
 import org.lwjgl.util.vector.Vector2f;

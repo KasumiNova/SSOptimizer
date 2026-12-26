@@ -1,12 +1,12 @@
 package github.kasuminova.ssoptimizer.common.render.parallel;
 
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
-import github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException;
-import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
-import github.kasuminova.ssoptimizer.common.render.queue.GlCommand;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderFrame;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
+import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.stride.JobScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

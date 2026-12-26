@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import github.kasuminova.flare2d.backend.GlBackend;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 
 import java.nio.ByteBuffer;

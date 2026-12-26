@@ -6,19 +6,24 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 
 import java.nio.ByteBuffer;
+import java.util.function.Consumer;
 
 /**
  * 录制线程独占的现代绘制命令编码器。
  *
- * <p>编码器维护可复用的 CPU 数据页：通过 {@link #drawInstanced(RenderPipeline, BlendMode, int, int, InstanceWriter)}
- * 允许调用方在数据页内原地打包实例数据，避免中间数组二次拷贝。
- * 调用 {@link #seal()} 后进入只读封口态，禁止继续写入，直至消费完成后调用 {@link #reset()} 复用。
+ * <p>编码器维护可复用的 CPU 数据页：通过 {@link InstanceWriter} 允许调用方在数据页内原地打包顶点或实例数据，
+ * 避免中间数组二次拷贝。调用 {@link #seal()} 后进入只读封口态，禁止继续写入，直至消费完成后调用 {@link #reset()} 复用。
  */
 @ExperimentalFlareApi
 public interface CommandEncoder {
 
     /**
-     * 在编码器预留的 CPU 数据页区间内原地写入实例字节的回调。
+     * 纹理 ID 哨兵值：表示采样当前兼容域纹理单元 0 上已绑定的 2D 纹理，不改写兼容域纹理绑定。
+     */
+    int TEXTURE_INHERIT_LEGACY = -1;
+
+    /**
+     * 在编码器预留的 CPU 数据页区间内原地写入顶点或实例字节的回调。
      */
     @FunctionalInterface
     interface InstanceWriter {
@@ -51,6 +56,18 @@ public interface CommandEncoder {
     );
 
     /**
+     * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的实例化绘制条目（不做自动分槽）。
+     */
+    void drawInstanced(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int[] textures,
+            int textureCount,
+            int instanceCount,
+            InstanceWriter writer
+    );
+
+    /**
      * 开启一条声明式渲染通道。同一编码器内禁止嵌套开启通道，且封口前必须调用 {@link #endRenderPass()}。
      */
     void beginRenderPass(RenderPassDescriptor descriptor);
@@ -73,6 +90,41 @@ public interface CommandEncoder {
     );
 
     /**
+     * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的非实例化顶点数组绘制条目。
+     */
+    void drawArrays(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int[] textures,
+            int textureCount,
+            int vertexCount,
+            InstanceWriter writer
+    );
+
+    /**
+     * 预留连续 CPU 数据页空间并原地编码一条四边形索引绘制条目（每四边形 4 个顶点，使用设备共享静态 Quad EBO 自动展开为三角形）。
+     */
+    void drawQuads(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int textureId,
+            int quadCount,
+            InstanceWriter writer
+    );
+
+    /**
+     * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的四边形索引绘制条目。
+     */
+    void drawQuads(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int[] textures,
+            int textureCount,
+            int quadCount,
+            InstanceWriter writer
+    );
+
+    /**
      * 预留连续 CPU 数据页空间并原地编码一条索引绘制条目（顶点数据来自数据页，索引由调用方指定 EBO）。
      */
     void drawIndexed(
@@ -86,6 +138,27 @@ public interface CommandEncoder {
             int vertexCount,
             InstanceWriter writer
     );
+
+    /**
+     * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的索引绘制条目。
+     */
+    void drawIndexed(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int[] textures,
+            int textureCount,
+            int elementBufferId,
+            int indexCount,
+            int indexType,
+            long indicesOffset,
+            int vertexCount,
+            InstanceWriter writer
+    );
+
+    /**
+     * 录制一条指定管线的 4 分量浮点 Uniform 更新命令。
+     */
+    void uniform4f(RenderPipeline pipeline, String uniformName, float x, float y, float z, float w);
 
     /**
      * 预留连续 CPU 数据页空间并录制一条缓冲子区间更新命令。
@@ -109,6 +182,20 @@ public interface CommandEncoder {
      * 禁止在开放的渲染通道内调用。
      */
     void recordLegacy(Runnable legacyAction);
+
+    /**
+     * 在当前逻辑位置插入一条外部宿主载荷（例如兼容桥命令），由宿主回放器消费；
+     * 若命令段在消费前被中止或丢弃，将调用 {@code onDiscard} 归还该条目持有的资源。
+     * 同一编码器仅允许录制外部载荷与子命令段（复合段），不得与常规绘制或资源命令混录。
+     */
+    void recordExternal(Object payload, Consumer<Object> onDiscard);
+
+    /**
+     * 在当前逻辑位置追加一个已封口的子命令段，所有权随外层命令段转移；
+     * 若外层命令段被中止或丢弃，将自动释放尚未消费的子命令段。
+     * 同一编码器仅允许录制外部载荷与子命令段（复合段），不得与常规绘制或资源命令混录。
+     */
+    void appendSegment(CommandSegment child);
 
     /** 返回当前是否尚未录制任何条目。 */
     boolean isEmpty();

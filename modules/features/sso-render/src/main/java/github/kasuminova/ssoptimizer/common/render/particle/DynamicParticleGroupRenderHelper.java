@@ -5,9 +5,9 @@ import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
-import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import org.apache.log4j.Logger;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 
 import java.util.Iterator;
 import java.util.LinkedList;

@@ -2,6 +2,8 @@ package github.kasuminova.ssoglib.render.direct;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
@@ -31,7 +33,7 @@ import java.util.List;
 
 /**
  * 位于 transformerExclusions 内的 OpenGL 3.1+ 全屏光照与 Bloom 渲染器，全部着色器管线、
- * 状态保存恢复与缓冲操作经 Flare2D 的 {@link FlareGlHost}、{@link RenderPipeline} 与 {@link GlBackend} 执行。
+ * 状态保存恢复与缓冲操作经 Flare2D 的 {@link FlareGlHost}、{@link CommandEncoder} 与 {@link ReplaySession} 执行。
  * 所有含 GL 调用的方法必须仅由 {@link RenderThreadExecutor} 调度到真实 GL 上下文线程上执行。
  */
 public final class DirectLightAndBloomRenderer {
@@ -46,14 +48,17 @@ public final class DirectLightAndBloomRenderer {
     private final GlBackend backend;
     private final GlStateTracker stateTracker;
     private final ReplaySession replaySession;
-    private final ByteBuffer uploadBytes = ByteBuffer
-            .allocateDirect(LightBatchPacker.MAX_UBO_BYTES)
-            .order(ByteOrder.nativeOrder());
-    private final FloatBuffer uploadFloats = uploadBytes.asFloatBuffer();
+    private final CommandEncoder encoder;
+    private ByteBuffer tex1dUploadBytes;
+    private FloatBuffer tex1dUploadFloats;
     private final int[] texSlotScratch = new int[5];
     private final int[] savedViewport = new int[4];
     private final float[] savedClearColor = new float[4];
     private final boolean[] savedColorMask = new boolean[4];
+
+    private float[] pendingLightData;
+    private int pendingLightFloatCount;
+    private final CommandEncoder.InstanceWriter uboLightWriter = this::writeUboLightData;
 
     private boolean frameUboSaved;
     private int prevGenericUbo;
@@ -104,13 +109,14 @@ public final class DirectLightAndBloomRenderer {
         this.backend = this.host.backend();
         this.stateTracker = this.host.stateTracker();
         this.replaySession = this.host.replaySession();
+        this.encoder = this.host.createEncoder();
     }
 
     public boolean initialize(boolean normalEnabled, float squareTrans, float initialHdrScale,
                               float specMult, float specHard, float visibleU, float visibleV,
                               boolean initBloom, int bloomQuality, float bloomW, float bloomH,
                               float bloomScale, float bloomIntensity, float hdrMultiplier) {
-        destroy();
+        destroyResources();
         if (ownsHost) {
             stateTracker.invalidateLegacyUnknown();
         }
@@ -169,7 +175,7 @@ public final class DirectLightAndBloomRenderer {
                 int blockIndex = backend.getUniformBlockIndex(lightPipeline.programId(), "LightBlock");
                 if (blockIndex == GL31.GL_INVALID_INDEX) {
                     LOGGER.warn("[SSO-GraphicsLib] 直接光照着色器未找到 LightBlock，将退回 GraphicsLib 原版渲染路径");
-                    destroy();
+                    destroyResources();
                     return false;
                 }
                 backend.uniformBlockBinding(lightPipeline.programId(), blockIndex, uboBinding);
@@ -202,7 +208,7 @@ public final class DirectLightAndBloomRenderer {
             return true;
         } catch (RuntimeException | Error failure) {
             LOGGER.warn("[SSO-GraphicsLib] 直接原子光照与 Bloom 管线初始化异常，将退回 GraphicsLib 原版渲染路径", failure);
-            destroy();
+            destroyResources();
             return false;
         } finally {
             if (initUboSaved) {
@@ -366,9 +372,30 @@ public final class DirectLightAndBloomRenderer {
     }
 
     public void destroy() {
+        boolean sameContext = initializedContextEpoch == 0 || initializedContextEpoch == host.contextEpoch();
+        destroyResources();
+        if (ownsHost) {
+            if (sameContext) {
+                boolean hadRingBuffer = host.streamingBuffer().bufferId() != 0;
+                if (hadRingBuffer) {
+                    stateTracker.captureLegacyArrayBufferIfUnknown();
+                }
+                host.close();
+                if (hadRingBuffer) {
+                    stateTracker.onModernArrayBufferBound(0);
+                    stateTracker.ensureLegacy();
+                }
+            } else {
+                host.onContextRecreated();
+            }
+        }
+    }
+
+    private void destroyResources() {
         boolean sameContext = initializedContextEpoch != 0 && initializedContextEpoch == host.contextEpoch();
         ready = false;
         initializedContextEpoch = 0;
+        encoder.reset();
         bloomReady = false;
         useUbo = false;
         uboBinding = -1;
@@ -524,24 +551,23 @@ public final class DirectLightAndBloomRenderer {
             lastHdrScale = hdrScale;
         }
 
-        if (totalLights > 0) {
-            uploadFloats.clear();
-            uploadFloats.put(data.lightDataArray(), 0, floatCount);
-            uploadBytes.position(0).limit(floatCount * Float.BYTES);
-        }
-
         if (useUbo) {
+            if (totalLights > 0) {
+                uploadLightsToUbo(data.lightDataArray(), floatCount);
+            }
             if (!frameUboSaved) {
                 prevGenericUbo = readLegacyUniformBufferBinding();
                 frameUboSaved = true;
             }
-            backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, uboId);
-            if (totalLights > 0) {
-                backend.bufferSubData(GL31.GL_UNIFORM_BUFFER, 0L, uploadBytes);
-            }
             backend.bindBufferBase(GL31.GL_UNIFORM_BUFFER, uboBinding, uboId);
             backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, prevGenericUbo);
         } else {
+            if (totalLights > 0) {
+                ensureTex1dUploadBuffer();
+                tex1dUploadFloats.clear();
+                tex1dUploadFloats.put(data.lightDataArray(), 0, floatCount);
+                tex1dUploadBytes.position(0).limit(floatCount * Float.BYTES);
+            }
             stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE2);
             if (!frameTex1dSaved) {
                 prevTex1dUnit2 = backend.getInteger(GL11.GL_TEXTURE_BINDING_1D);
@@ -550,11 +576,44 @@ public final class DirectLightAndBloomRenderer {
             backend.bindTexture(GL11.GL_TEXTURE_1D, dataTexId);
             if (totalLights > 0) {
                 backend.texSubImage1d(GL11.GL_TEXTURE_1D, 0, 0, totalLights * 3,
-                        GL11.GL_RGBA, GL11.GL_FLOAT, uploadBytes);
+                        GL11.GL_RGBA, GL11.GL_FLOAT, tex1dUploadBytes);
             }
         }
 
         backend.drawArrays(GL11.GL_TRIANGLES, 0, 3);
+    }
+
+    private void uploadLightsToUbo(float[] lightData, int floatCount) {
+        encoder.reset();
+        pendingLightData = lightData;
+        pendingLightFloatCount = floatCount;
+        try {
+            encoder.uploadBuffer(GL31.GL_UNIFORM_BUFFER, uboId, 0L, floatCount * Float.BYTES, uboLightWriter);
+            CommandSegment segment = encoder.seal();
+            replaySession.executeSegment(segment);
+        } finally {
+            pendingLightData = null;
+            pendingLightFloatCount = 0;
+            encoder.reset();
+        }
+    }
+
+    private void writeUboLightData(ByteBuffer dst, int byteOffset) {
+        int count = pendingLightFloatCount;
+        FloatBuffer floatDst = dst.duplicate().order(ByteOrder.nativeOrder())
+                .position(byteOffset)
+                .limit(byteOffset + count * Float.BYTES)
+                .asFloatBuffer();
+        floatDst.put(pendingLightData, 0, count);
+    }
+
+    private void ensureTex1dUploadBuffer() {
+        if (tex1dUploadBytes == null) {
+            tex1dUploadBytes = ByteBuffer
+                    .allocateDirect(LightBatchPacker.MAX_UBO_BYTES)
+                    .order(ByteOrder.nativeOrder());
+            tex1dUploadFloats = tex1dUploadBytes.asFloatBuffer();
+        }
     }
 
     private void renderBloomPasses(LightFrameData data, float visibleU, float visibleV) {
@@ -660,7 +719,7 @@ public final class DirectLightAndBloomRenderer {
                 backend.enable(GL11.GL_CULL_FACE);
             }
         } finally {
-            stateTracker.ensureLegacy();
+            replaySession.ensureLegacy();
         }
     }
 

@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.common.font;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import com.fs.graphics.font.FontGlyph;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;

@@ -19,15 +19,16 @@ import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
-import github.kasuminova.ssoptimizer.common.render.asm.RenderThreadRedirectTransformer;
+import github.kasuminova.flare2d.bridge.opengl.asm.RenderThreadRedirectTransformer;
+import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AtlasTextureCompressionServiceImpl;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
@@ -38,8 +39,8 @@ import github.kasuminova.ssoptimizer.common.font.FontLibraryImpl;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
-import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
-import github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl;
+import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.common.runtime.RuntimeSymbolTranslatorImpl;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
@@ -136,6 +137,7 @@ public final class SharedBootstrap {
     private static void registerModuleServices() {
         ServiceRegistry.register(SavePhaseTelemetry.class, UnmarshalPhaseTimer::lastUnmarshalMs);
         ServiceRegistry.register(FrameCaptureHook.class, DebugFrameCapture::onDisplayUpdate);
+        RenderThreadExecutorImpl.registerPendingUpgradePredicate(ShipWeaponAtlas::isTexturePendingUpgrade);
         RenderThreadExecutorImpl.registerPendingUpgradePredicate(TextureResidency::isTexturePendingUpgrade);
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
         if (RenderThreadMode.isEnabled()) {

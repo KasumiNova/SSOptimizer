@@ -5,8 +5,8 @@ import com.fs.graphics.TextureObject;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.combat.entities.Engine.EngineGlowType;
 import com.fs.starfarer.loading.specs.EngineSlot;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
-import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
@@ -70,11 +70,14 @@ public final class EngineBatch {
 
     private void renderQueuedNative(EngineBridge engine, float alphaScale) {
         CollectedBatch batch = captureAndEncodeFrozen(engine, alphaScale);
-        github.kasuminova.ssoptimizer.bridge.opengl.GL11.glEnable(GL_TEXTURE_2D);
-        github.kasuminova.ssoptimizer.bridge.opengl.GL11.glEnable(GL_BLEND);
-        github.kasuminova.ssoptimizer.bridge.opengl.GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glEnable(GL_TEXTURE_2D);
+        github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glEnable(GL_BLEND);
+        github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         if (batch != null && !batch.isEmpty()) {
-            GlDispatch.submit(new EngineNativeRenderCommand(batch));
+            logBatchStats(batch);
+            if (!EngineNativeExecutor.INSTANCE.trySubmitModernSegment(batch)) {
+                GlDispatch.submit(new EngineNativeRenderCommand(batch));
+            }
         }
     }
 

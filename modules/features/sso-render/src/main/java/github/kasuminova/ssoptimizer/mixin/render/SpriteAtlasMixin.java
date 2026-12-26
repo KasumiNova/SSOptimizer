@@ -134,13 +134,13 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     @Group(name = "atlasOrigin", min = 1)
     @Redirect(method = {"renderNoBlendOrRotate(FFZ)V", "renderAtCenterWithCornerColors(FF)V"},
             at = @At(value = "INVOKE",
-                    target = "Lgithub/kasuminova/ssoptimizer/bridge/opengl/GL11;glTexCoord2f(FF)V"),
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"),
             remap = false, require = 0, expect = 0)
     private void ssoptimizer$texCoordWithAtlasOriginBridged(final float u, final float v) {
         if (this.ssoptimizer$ensureAtlasRemapped("texCoordOriginFixup")) {
-            github.kasuminova.ssoptimizer.bridge.opengl.GL11.glTexCoord2f(u + this.texX, v + this.texY);
+            github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glTexCoord2f(u + this.texX, v + this.texY);
         } else {
-            github.kasuminova.ssoptimizer.bridge.opengl.GL11.glTexCoord2f(u, v);
+            github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glTexCoord2f(u, v);
         }
     }
 

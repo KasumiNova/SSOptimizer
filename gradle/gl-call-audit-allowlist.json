@@ -25,6 +25,278 @@
       "verifyScope": "T1-T9"
     },
     {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "Bridge 顶点批回放器对原版客户端数组绘制指令的解释执行",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.batch.ImmediateVertexSink",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "开放图元与显示列表编译期的逐条即时模式 GL 解释器",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "桥接解释层共用的 OpenGL 1.1 固定管线原语，供 Sprite VBO 回退、引擎固定管线与显示列表编译使用",
+      "verifyScope": "T1/T2/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshot",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "回放端绑定已捕获的客户端顶点/颜色/法线/纹理坐标指针快照",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshotGroup",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "回放客户端指针快照组时恢复对应的 ARRAY_BUFFER 绑定",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.draw.GluSphereMeshCache",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "配合 GluSupport 在渲染线程执行 GLU Sphere 网格缓存与固定管线回退绘制",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "模拟分离模式下的 glMapBuffer/glUnmapBuffer 阴影写回",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.memory.NativeSyncOpsImpl",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "原生层共享同步路径的 GL flush 衔接",
+      "verifyScope": "T5/T6"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.memory.RealSyncOpsImpl",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "执行真实的 GL32 fence 同步与 GL42 内存屏障",
+      "verifyScope": "T5/T6"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.ARBBindlessTexture",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_bindless_texture 桥接镜像子类，追踪驻留状态与纹理依赖",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.ARBCLEvent",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_cl_event 桥接镜像子类，处理同步对象创建",
+      "verifyScope": "T4/T6"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.ARBFramebufferObject",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_framebuffer_object 桥接镜像子类，同步 FBO 状态跟踪",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.ARBVertexBufferObject",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_vertex_buffer_object 桥接镜像子类，维护缓冲绑定与删除状态",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.Display",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 Display 桥接镜像，协调窗口创建、帧交换、上下文重建与渲染线程背压",
+      "verifyScope": "T6/T8"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.EXTFramebufferObject",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 EXT_framebuffer_object 桥接镜像子类，同步 FBO 绑定状态",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL11",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL11 桥接镜像子类，负责顶点流录制、模拟查询、显示列表与状态去重",
+      "verifyScope": "T2/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL12",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL12 桥接镜像子类，处理 3D 纹理与范围元素绘制",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL13",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL13 桥接镜像子类，追踪活动纹理单元与压缩纹理上传",
+      "verifyScope": "T2/T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL14",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL14 桥接镜像子类，追踪混合方程、分离混合与 MultiDraw",
+      "verifyScope": "T2/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL15",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL15 桥接镜像子类，追踪 VBO/EBO/PBO 绑定、映射与删除",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL20",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL20 桥接镜像子类，追踪着色器程序绑定、Uniform 查询与 DrawBuffers",
+      "verifyScope": "T2/T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL30",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL30 桥接镜像子类，追踪 VAO、读写 FBO 与索引写掩码",
+      "verifyScope": "T2/T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL31",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL31 桥接镜像子类，处理 UBO 索引查询",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL33",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL33 桥接镜像子类，处理采样器与查询对象读取",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL40",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL40 桥接镜像子类，处理按缓冲索引混合状态与子程序查询",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GLContext",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GLContext 桥接镜像，转发能力查询与上下文绑定",
+      "verifyScope": "T6/T8"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.NVBindlessTexture",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 NV_bindless_texture 桥接镜像子类，追踪常驻句柄与纹理依赖",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.SharedDrawable",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 SharedDrawable 桥接镜像，协调辅助原生上下文互斥与生命周期",
+      "verifyScope": "T6"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.Util",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 Util 桥接镜像，处理 glGetError 检查与错误码翻译",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "Bridge 运行时中枢：管理 FlareDevice 宿主实例、对象 ID 分配、查询同步与辅助上下文互斥",
+      "verifyScope": "T2/T3/T6"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.state.GlStateSnapshot",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "在上下文重建或初始化时抓取驱动状态快照供录制端基线对齐",
+      "verifyScope": "T2/T6"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.state.GluSupport",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "拦截并桥接 GLU Sphere 绘制到渲染线程网格缓存",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.state.UniformLookup",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "在渲染线程执行并缓存着色器 Uniform 位置查询",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:common:flare2d-glbridge",
+      "className": "github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "渲染队列可选 GL 错误探针，在渲染线程检查 Display.isCreated 与 glGetError",
+      "verifyScope": "T6"
+    },
+    {
       "module": ":modules:common:sso-core",
       "className": "github.kasuminova.ssoptimizer.mixin.core.InputStateModifierSyncMixin",
       "category": "direct-required",
@@ -82,278 +354,6 @@
     },
     {
       "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.batch.DrawCommand",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "Bridge 顶点批回放器对原版客户端数组绘制指令的解释执行",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.batch.ImmediateVertexSink",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "开放图元与显示列表编译期的逐条即时模式 GL 解释器",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.batch.LegacyFixedFunctionDraw",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "桥接解释层共用的 OpenGL 1.1 固定管线原语，供 Sprite VBO 回退、引擎固定管线与显示列表编译使用",
-      "verifyScope": "T1/T2/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "回放端绑定已捕获的客户端顶点/颜色/法线/纹理坐标指针快照",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshotGroup",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "回放客户端指针快照组时恢复对应的 ARRAY_BUFFER 绑定",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.draw.GluSphereMeshCache",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "配合 GluSupport 在渲染线程执行 GLU Sphere 网格缓存与固定管线回退绘制",
-      "verifyScope": "T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.draw.ShipMaskDraw",
-      "category": "native-interop",
-      "targetPhase": "keep",
-      "responsibility": "继承 GLU 细分器回调适配器（纯 CPU 几何剖分，无 OpenGL 调用）将结果写入 VertexSink",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "模拟分离模式下的 glMapBuffer/glUnmapBuffer 阴影写回",
-      "verifyScope": "T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.memory.NativeSyncOpsImpl",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "原生层共享同步路径的 GL flush 衔接",
-      "verifyScope": "T5/T6"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.memory.RealSyncOpsImpl",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "执行真实的 GL32 fence 同步与 GL42 内存屏障",
-      "verifyScope": "T5/T6"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBBindlessTexture",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 ARB_bindless_texture 桥接镜像子类，追踪驻留状态与纹理依赖",
-      "verifyScope": "T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBCLEvent",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 ARB_cl_event 桥接镜像子类，处理同步对象创建",
-      "verifyScope": "T4/T6"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBFramebufferObject",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 ARB_framebuffer_object 桥接镜像子类，同步 FBO 状态跟踪",
-      "verifyScope": "T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBVertexBufferObject",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 ARB_vertex_buffer_object 桥接镜像子类，维护缓冲绑定与删除状态",
-      "verifyScope": "T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.Display",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 Display 桥接镜像，协调窗口创建、帧交换、上下文重建与渲染线程背压",
-      "verifyScope": "T6/T8"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.EXTFramebufferObject",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 EXT_framebuffer_object 桥接镜像子类，同步 FBO 绑定状态",
-      "verifyScope": "T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL11",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL11 桥接镜像子类，负责顶点流录制、模拟查询、显示列表与状态去重",
-      "verifyScope": "T2/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL12",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL12 桥接镜像子类，处理 3D 纹理与范围元素绘制",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL13",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL13 桥接镜像子类，追踪活动纹理单元与压缩纹理上传",
-      "verifyScope": "T2/T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL14",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL14 桥接镜像子类，追踪混合方程、分离混合与 MultiDraw",
-      "verifyScope": "T2/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL15",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL15 桥接镜像子类，追踪 VBO/EBO/PBO 绑定、映射与删除",
-      "verifyScope": "T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL20",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL20 桥接镜像子类，追踪着色器程序绑定、Uniform 查询与 DrawBuffers",
-      "verifyScope": "T2/T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL30",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL30 桥接镜像子类，追踪 VAO、读写 FBO 与索引写掩码",
-      "verifyScope": "T2/T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL31",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL31 桥接镜像子类，处理 UBO 索引查询",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL33",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL33 桥接镜像子类，处理采样器与查询对象读取",
-      "verifyScope": "T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL40",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL40 桥接镜像子类，处理按缓冲索引混合状态与子程序查询",
-      "verifyScope": "T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GLContext",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GLContext 桥接镜像，转发能力查询与上下文绑定",
-      "verifyScope": "T6/T8"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.NVBindlessTexture",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 NV_bindless_texture 桥接镜像子类，追踪常驻句柄与纹理依赖",
-      "verifyScope": "T4/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.SharedDrawable",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 SharedDrawable 桥接镜像，协调辅助原生上下文互斥与生命周期",
-      "verifyScope": "T6"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.opengl.Util",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 Util 桥接镜像，处理 glGetError 检查与错误码翻译",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.state.BridgeSupport",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "Bridge 运行时中枢：管理 FlareDevice 宿主实例、对象 ID 分配、查询同步与辅助上下文互斥",
-      "verifyScope": "T2/T3/T6"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.state.GlStateSnapshot",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "在上下文重建或初始化时抓取驱动状态快照供录制端基线对齐",
-      "verifyScope": "T2/T6"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.state.GluSupport",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "拦截并桥接 GLU Sphere 绘制到渲染线程网格缓存",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.state.UniformLookup",
-      "category": "bridge-interpreter",
-      "targetPhase": "keep",
-      "responsibility": "在渲染线程执行并缓存着色器 Uniform 位置查询",
-      "verifyScope": "T3/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
       "className": "github.kasuminova.ssoptimizer.common.render.hud.RadarCompositeCache",
       "category": "direct-required",
       "targetPhase": "keep",
@@ -362,11 +362,11 @@
     },
     {
       "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl",
-      "category": "bridge-interpreter",
+      "className": "github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskDraw",
+      "category": "native-interop",
       "targetPhase": "keep",
-      "responsibility": "渲染队列可选 GL 错误探针，在渲染线程检查 Display.isCreated 与 glGetError",
-      "verifyScope": "T6"
+      "responsibility": "继承 GLU 细分器回调适配器（纯 CPU 几何剖分，无 OpenGL 调用）将结果写入 VertexSink",
+      "verifyScope": "T4"
     },
     {
       "module": ":modules:features:sso-render",

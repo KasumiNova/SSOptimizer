@@ -40,10 +40,10 @@ public final class RenderThreadRedirector {
     private static final String GLU_SPHERE_DRAW_NAME = "draw";
     private static final String GLU_SPHERE_DRAW_DESC = "(FII)V";
     private static final String GLU_SUPPORT_OWNER =
-            "github/kasuminova/ssoptimizer/bridge/state/GluSupport";
+            "github/kasuminova/flare2d/bridge/opengl/state/GluSupport";
     private static final String GLU_SUPPORT_DRAW_DESC = "(Lorg/lwjgl/util/glu/Sphere;FII)V";
-    private static final String BRIDGE_PREFIX = "github/kasuminova/ssoptimizer/bridge/opengl/";
-    private static final String BRIDGE_PACKAGE = "github/kasuminova/ssoptimizer/bridge/";
+    private static final String BRIDGE_PREFIX = "github/kasuminova/flare2d/bridge/opengl/mirror/";
+    private static final String BRIDGE_PACKAGE = "github/kasuminova/flare2d/bridge/opengl/";
     private static final String SYSTEM_LWJGL_PREFIX = "org/lwjgl/";
 
     private static final String MIRROR_LIST_RESOURCE = "META-INF/ssoptimizer-gl-mirrors.list";
@@ -107,8 +107,7 @@ public final class RenderThreadRedirector {
         return internalClassName.startsWith(LWJGL_PREFIX)
                 || internalClassName.startsWith(BRIDGE_PACKAGE)
                 || internalClassName.startsWith("github/kasuminova/ssoptimizer/bootstrap/")
-                || internalClassName.startsWith("github/kasuminova/ssoptimizer/asm/")
-                || internalClassName.startsWith("github/kasuminova/ssoptimizer/common/render/asm/");
+                || internalClassName.startsWith("github/kasuminova/ssoptimizer/asm/");
     }
 
     private static boolean containsRedirectableReference(final byte[] bytes) {

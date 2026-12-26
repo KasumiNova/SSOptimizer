@@ -1,10 +1,10 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.bridge.batch.VertexStream;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
-import github.kasuminova.ssoptimizer.bridge.sprite.SpriteStreamEmitter;
-import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteStreamEmitter;
+import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;

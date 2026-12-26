@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.flare2d.backend.GlBackend;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
@@ -11,7 +11,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.DecodedTextur
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
-import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
+import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.TextureObjectAccessor;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;

@@ -8,6 +8,7 @@ val gameWorkspace = rootProject.extensions.getByType<GameWorkspaceExtension>()
 
 dependencies {
     implementation(project(":modules:common:sso-core"))
+    implementation(project(":modules:common:flare2d-glbridge"))
     implementation(project(":modules:features:sso-render"))
     compileOnly(libs.rfb) { isTransitive = false }
     implementation(libs.zstd.jni)

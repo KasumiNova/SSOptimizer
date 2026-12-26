@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.Sprite;
 import com.fs.profiler.Profiler;
-import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.renderers.ShipPortraitRenderer;

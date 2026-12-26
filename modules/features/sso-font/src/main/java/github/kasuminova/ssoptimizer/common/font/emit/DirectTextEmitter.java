@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font.emit;
 
-import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.PackedText;
+import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 import org.lwjgl.opengl.ARBTextureRectangle;
 import org.lwjgl.opengl.ContextCapabilities;

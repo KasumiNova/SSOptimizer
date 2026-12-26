@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
-import github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl;
-import github.kasuminova.ssoptimizer.bridge.opengl.GLContext;
-import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;

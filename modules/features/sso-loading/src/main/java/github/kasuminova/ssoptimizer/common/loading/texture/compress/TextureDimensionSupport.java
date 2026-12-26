@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
-import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
+import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 

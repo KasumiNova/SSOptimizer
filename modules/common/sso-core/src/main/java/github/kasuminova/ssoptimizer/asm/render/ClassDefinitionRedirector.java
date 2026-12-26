@@ -52,7 +52,7 @@ public final class ClassDefinitionRedirector {
     private static final String BUFFER_DEFINITION = "(Ljava/lang/String;Ljava/nio/ByteBuffer;Ljava/security/ProtectionDomain;)Ljava/lang/Class;";
     private static final String SOURCE_DEFINITION = "(Ljava/lang/String;[BIILjava/security/CodeSource;)Ljava/lang/Class;";
     private static final String SOURCE_BUFFER_DEFINITION = "(Ljava/lang/String;Ljava/nio/ByteBuffer;Ljava/security/CodeSource;)Ljava/lang/Class;";
-    private static final String BRIDGE_PREFIX = "github/kasuminova/ssoptimizer/bridge/";
+    private static final String BRIDGE_PREFIX = "github/kasuminova/flare2d/bridge/opengl/";
     private static final String ASM_RENDER_PREFIX = "github/kasuminova/ssoptimizer/asm/render/";
     private static final Type OWNER = Type.getType(ClassDefinitionRedirector.class);
     private static final Type BYTE_SLICE = Type.getType(ByteSlice.class);

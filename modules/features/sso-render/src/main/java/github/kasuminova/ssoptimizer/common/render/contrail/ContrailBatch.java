@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
-import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
 import org.jctools.queues.MpmcArrayQueue;
 
 import java.nio.ByteBuffer;
@@ -18,7 +17,6 @@ final class ContrailBatch extends ContrailDraw {
     static final int POOL_CAPACITY = 64;
 
     private static final int TAIL_FLAG = Integer.MIN_VALUE;
-    private static final boolean LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
     private static final MpmcArrayQueue<ContrailBatch> IDLE = new MpmcArrayQueue<>(POOL_CAPACITY);
     private static final ThreadLocal<ByteBuffer> VERTICES = ThreadLocal.withInitial(() ->
             ByteBuffer.allocateDirect(65_536).order(ByteOrder.nativeOrder()));
@@ -77,7 +75,8 @@ final class ContrailBatch extends ContrailDraw {
         return floatUsed;
     }
 
-    int vertexCount() {
+    @Override
+    protected int vertexCount() {
         return vertexCount;
     }
 
@@ -179,18 +178,27 @@ final class ContrailBatch extends ContrailDraw {
             VERTICES.set(out);
         }
         out.clear();
+        expandInto(out, 0);
+        out.position(0).limit(bytes);
+        return out;
+    }
 
+    @Override
+    protected int expandInto(final ByteBuffer out, final int byteOffset) {
+        final boolean littleEndian = out.order() == ByteOrder.LITTLE_ENDIAN;
         final int[] hdrs = this.headers;
         final float[] data = this.floats;
         final int hdrEnd = this.headerUsed;
         final float scale = this.alphaScale;
 
+        int p = byteOffset;
         int fp = 0;
         boolean hasWritten = false;
         float lastX = 0.0f;
         float lastY = 0.0f;
         float lastU = 0.0f;
         int lastPacked = 0;
+        int lastRgba = 0;
 
         for (int h = 0; h < hdrEnd; h += GROUP_HEADER_INTS) {
             int header = hdrs[h];
@@ -204,8 +212,9 @@ final class ContrailBatch extends ContrailDraw {
             int rgb = argb << 8;
 
             if (hasWritten) {
-                out.putFloat(lastX).putFloat(lastY).putFloat(lastU).putFloat(0.99f).putInt(lastPacked);
-                out.putFloat(lastX).putFloat(lastY).putFloat(lastU).putFloat(0.99f).putInt(lastPacked);
+                putVertex(out, p, lastX, lastY, lastU, 0.99f, lastPacked);
+                putVertex(out, p + VERTEX_BYTES, lastX, lastY, lastU, 0.99f, lastPacked);
+                p += VERTEX_BYTES * 2;
             }
 
             for (int i = 0; i < count; i++, fp += SEGMENT_FLOATS) {
@@ -222,18 +231,20 @@ final class ContrailBatch extends ContrailDraw {
                 brightness *= scale;
                 int alpha = Math.clamp((int) (baseAlpha * alphaMult * brightness), 0, 255);
                 int rgba = rgb | alpha;
-                int packed = LITTLE_ENDIAN ? Integer.reverseBytes(rgba) : rgba;
+                int packed = littleEndian ? Integer.reverseBytes(rgba) : rgba;
 
                 float dx = nx * width;
                 float dy = ny * width;
                 float rx = x + dx;
                 float ry = y + dy;
-                out.putFloat(x - dx).putFloat(y - dy).putFloat(u).putFloat(0.01f).putInt(packed);
-                out.putFloat(rx).putFloat(ry).putFloat(u).putFloat(0.99f).putInt(packed);
+                putVertex(out, p, x - dx, y - dy, u, 0.01f, packed);
+                putVertex(out, p + VERTEX_BYTES, rx, ry, u, 0.99f, packed);
+                p += VERTEX_BYTES * 2;
                 lastX = rx;
                 lastY = ry;
                 lastU = u;
                 lastPacked = packed;
+                lastRgba = rgba;
                 hasWritten = true;
             }
 
@@ -246,21 +257,33 @@ final class ContrailBatch extends ContrailDraw {
                 float u = data[fp + 5];
                 fp += TAIL_FLOATS;
 
-                int packed = LITTLE_ENDIAN ? Integer.reverseBytes(rgb) : rgb;
+                int packed = littleEndian ? Integer.reverseBytes(rgb) : rgb;
                 float dx = nx * width;
                 float dy = ny * width;
                 float rx = x + dx;
                 float ry = y + dy;
-                out.putFloat(x - dx).putFloat(y - dy).putFloat(u).putFloat(0.01f).putInt(packed);
-                out.putFloat(rx).putFloat(ry).putFloat(u).putFloat(0.99f).putInt(packed);
+                putVertex(out, p, x - dx, y - dy, u, 0.01f, packed);
+                putVertex(out, p + VERTEX_BYTES, rx, ry, u, 0.99f, packed);
+                p += VERTEX_BYTES * 2;
                 lastX = rx;
                 lastY = ry;
                 lastU = u;
                 lastPacked = packed;
+                lastRgba = rgb;
                 hasWritten = true;
             }
         }
-        return out.flip();
+        return lastRgba;
+    }
+
+    private static void putVertex(final ByteBuffer out, final int offset,
+                                  final float x, final float y, final float u, final float v,
+                                  final int packedColor) {
+        out.putFloat(offset, x);
+        out.putFloat(offset + 4, y);
+        out.putFloat(offset + 8, u);
+        out.putFloat(offset + 12, v);
+        out.putInt(offset + 16, packedColor);
     }
 
     private static int grownCapacity(int oldCapacity, int required) {

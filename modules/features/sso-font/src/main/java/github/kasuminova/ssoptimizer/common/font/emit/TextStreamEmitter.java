@@ -1,9 +1,9 @@
 package github.kasuminova.ssoptimizer.common.font.emit;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.bridge.draw.FontDraw;
-import github.kasuminova.ssoptimizer.bridge.draw.FontDraw.PackedText;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.common.font.gl.FontDraw;
+import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 
 public final class TextStreamEmitter {

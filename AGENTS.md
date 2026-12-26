@@ -7,10 +7,11 @@
 - `:modules:api:sso-api`：对外最小接口层，包含 `api.automation`（`FrameCaptureHook`、`SavePhaseTelemetry`）、`api.debug`（`DebugScript`、`DebugContext`）、`api.mod`（`SsoModInitializer`、`SsoModContext` 等）、`api.render`（`RenderThreadExecutor`）、`api.geometry`（`PolygonTriangulator`）与 `api.symbol`（`RuntimeSymbolTranslator`），零实现、零第三方依赖。
 - `:modules:common:sso-util`：纯 Java 25 零游戏依赖工具库（SHA-256 摘要、原子写文件、位运算、快速数学、数据结构、耳切三角化、虚拟线程、缓冲池、JSON 预处理、`JvmMemberNames`、`ResourcePaths`、`GameVersionReader`），供功能模块与启动/重映射链共同复用。
 - `:modules:common:stride`：纯 Java 25 零依赖高性能帧内调度库（`github.kasuminova.stride`，`JobScheduler` / `StrideSchedulerImpl`），基于 128 字节缓存行隔离、零分配环形槽位、批尾汇总扣减、引导区间切分、64 位休眠位图树状级联唤醒与自适应等待。
-- `:modules:common:flare2d`：零游戏依赖的通用 2D OpenGL 渲染底座（`github.kasuminova.flare2d`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`），提供双域状态跟踪器、声明式管线、持久化环形流缓冲以及跨 `CommandList` 顺序回放与自动合批执行能力。
+- `:modules:common:flare2d`：零游戏依赖的通用 2D OpenGL 渲染底座（`github.kasuminova.flare2d`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`），提供双域状态跟踪器、声明式管线、共享持久化环形流缓冲、共享静态 Quad EBO、命令编码器与跨 `CommandSegment` 顺序回放合批能力，以及 `OrderedSlotBatch` / `CommandEncoderPool` / `FrozenFramePlan` 并行编排原语。
+- `:modules:common:flare2d-glbridge`：零游戏类依赖的通用 LWJGL 渲染线程分离与兼容桥层（`github.kasuminova.flare2d.bridge.opengl`，含构建期生成 LWJGL 镜像、渲染队列与复合命令段调度、`SimulatedGlState` 状态仿真、异步句柄预取池、`VertexStream` 兼容层、`RenderThreadRedirectTransformer` 与原生同步库 `native-render`）。
 - `:modules:common:sso-core`：共享运行时基础设施：ASM/Mixin 基座（`HybridWeaverTransformer`、`AsmCommonSuperClassResolver`、`AbstractSsoMixinConfigPlugin`）、`ServiceRegistry`、统一配置与日志降噪、`NativeRuntime` / `RenderThreadMode`、`SharedFrameWorkers`。
 - `:modules:features:*`（9 个功能优化模块，各自维护独立 `mixins.ssoptimizer.<module>.json`）：
-  - `sso-render`（渲染线程分离、构建期生成 LWJGL Bridge、Sprite/引擎/尾迹/粒子/条带/图集/护盾/雷达）
+  - `sso-render`（纯 Starsector 游戏渲染优化：图集、战役/战斗尾迹、引擎尾焰、粒子、条带、护盾、贴花、雷达、船体遮罩与并行舰船录制；禁止存放泛用型渲染框架）
   - `sso-campaign`（战役大地图、舰队缓存、经济与市场推进优化）
   - `sso-combat`（战斗并行 AI、自动开火、碰撞网格 BVH、NaN 防护、战斗容器）
   - `sso-loading`（纹理压缩与缓存、驻留与懒加载、解码与并行预加载、资源索引、Spec/脚本/音频并行加载）
@@ -30,7 +31,8 @@
 ## 模块依赖规则
 
 1. 允许严格单向分层依赖（严禁环路）：
-   - `sso-util` / `stride` / `sso-api` -> `sso-core` -> `sso-combat` -> `sso-campaign` -> `sso-render` -> `sso-loading` / `sso-font` / `sso-save` -> `sso-app`；`flare2d` 依赖 `stride` 与 `sso-util`，由 `sso-render` 经 `api` 引入；
+   - `sso-util` / `stride` / `sso-api` -> `sso-core` -> `sso-combat` -> `sso-campaign` -> `sso-render` -> `sso-loading` -> `sso-app`；
+   - `flare2d` 依赖 `stride` 与 `sso-util`，`flare2d-glbridge` 经 `api` 引入 `flare2d` 并依赖 `sso-core`，向 `sso-render`、`sso-font`、`sso-save`、`sso-loading` 提供统一渲染线程分离与命令桥接能力（`sso-font` 与 `sso-save` 不再依赖 `sso-render`）；
    - `sso-ime`、`sso-automation`、`sso-debug` 仅依赖 `sso-core` / `sso-api`；
    - `sso-app` 作为装配模块依赖全部功能模块。
 2. 确需反转依赖的边界（如 `sso-render` 回调 `sso-automation`）经 `:modules:api:sso-api` 定义接口，由 `SharedBootstrap.registerModuleServices()` 注册进 `ServiceRegistry`，调用方经 `ServiceRegistry.require/getOrNull` 解析并在 javadoc 写明缺省语义。
@@ -41,7 +43,7 @@
 1. 对游戏类的行为改写（方法调用重定向、字段访问重定向、方法头/尾注入、Accessor）**必须使用 Mixin**，注册进所属模块的 `src/main/resources/mixins.ssoptimizer.<module>.json`（由 `sso-app` 构建期自动汇总至 `META-INF/ssoptimizer-mixins.list` 供 `StandaloneTweaker` 加载）。
 2. 仅当 Mixin 在技术上不可实现时才允许使用 ASM 处理器（`asm/` 包 + `HybridWeaverTransformer`），且须在处理器 javadoc 中写明原因（如跨指令上下文匹配或全局类改写）。
 3. 禁止为同一目标同时注册 Mixin 与 ASM 处理器造成重复改写。
-4. 执行顺序：ASM transformer（`HybridWeaverTransformer`、`RenderThreadRedirectTransformer`）先于 Mixin。渲染线程分离开启时，Mixin 看到的 GL 调用已被改写为 `github/kasuminova/ssoptimizer/bridge/opengl/GL11` 等调用，关闭时仍是原始 LWJGL 调用；非分离模式（Direct 模式）仅保证安全运行与原版回退，不为其单独维护第二套批处理优化，渲染批处理类 Mixin 仅在分离模式开启时织入（`BRIDGE_ONLY_MIXINS`），仅确有功能必需的极少数 Mixin 才保留 Direct 变体。
+4. 执行顺序：ASM transformer（`HybridWeaverTransformer`、`RenderThreadRedirectTransformer`）先于 Mixin。渲染线程分离开启时，Mixin 看到的 GL 调用已被改写为 `github/kasuminova/flare2d/bridge/opengl/mirror/GL11` 等调用，关闭时仍是原始 LWJGL 调用；非分离模式（Direct 模式）仅保证安全运行与原版回退，不为其单独维护第二套批处理优化，渲染批处理类 Mixin 仅在分离模式开启时织入（`BRIDGE_ONLY_MIXINS`），仅确有功能必需的极少数 Mixin 才保留 Direct 变体。
 5. 功能开关：ASM 处理器在 `SharedBootstrap` 注册时读取，Mixin 在各模块 `AbstractSsoMixinConfigPlugin` 子类织入期读取。
 6. ASM 处理器严禁手写大段业务字节码：构造 `ClassWriter` 必须复用 `AsmCommonSuperClassResolver.newClassWriter(...)`；凡可表达为 Java 的业务逻辑应下沉至纯 Java 静态辅助类，ASM 仅保留最小必要的字段改写与静态委托桩。
 7. 面向同一游戏目标类的多个小型 Mixin 与微型 Bridge 接口应按目标类合理归并，禁止为每个局部改动拆出 10~20 行的碎片文件或纯单行转发门面类。
@@ -64,8 +66,8 @@
 ## 反熵增与单一事实源约束
 
 1. **禁止提交构建期生成代码与全量扩展加载器**：
-   - `sso-render` 的 LWJGL Bridge 镜像类及 `META-INF/ssoptimizer-gl-mirrors.list` 统一由 `build-logic` 的 `GenerateGlBridgeTask` 在构建期生成到 `build/generated/`，禁止向 Git 提交 `src/generated/java` 或手改生成文件；需补充状态钩子时必须直接修改 `GenerateGlBridgeTask`。
-   - `bridge/opengl/` 下的手写子类仅允许保留与生成父类 `*Gen` 存在行为差异的方法（状态簿记、流编码、特殊指针/缓冲映射），禁止保留与父类等价的单行转发覆写或空壳子类。
+   - `flare2d-glbridge` 的 LWJGL Bridge 镜像类及 `META-INF/ssoptimizer-gl-mirrors.list` 统一由 `build-logic` 的 `GenerateGlBridgeTask` 在构建期生成到 `build/generated/`，禁止向 Git 提交 `src/generated/java` 或手改生成文件；需补充状态钩子时必须直接修改 `GenerateGlBridgeTask`。
+   - `bridge/opengl/mirror/` 下的手写子类仅允许保留与生成父类 `*Gen` 存在行为差异的方法（状态簿记、流编码、特殊指针/缓冲映射），禁止保留与父类等价的单行转发覆写或空壳子类。
    - 原生 `glad.h` / `glad.cpp` 仅声明并加载 C++ 源码实际调用的 OpenGL 符号，禁止提交包含数百个无关扩展的全量生成物。
 2. **核心基础能力单一事实源（禁止重复造轮子）**：
    - 非法 JVM 成员名判定与规范化统一调用 `sso-util` 的 `JvmMemberNames`；资源路径标准化统一调用 `ResourcePaths`；`Version.class` 读取统一调用 `GameVersionReader`；SHA-256、原子写、JSON 注释清理与耳切三角化分别复用 `Digests`、`AtomicFileWriter`、`JsonCommentStripper`、`EarClippingTriangulator`（SSOMod 通过 `sso-api` 的 `PolygonTriangulator` 获取）。

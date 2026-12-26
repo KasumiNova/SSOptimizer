@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
-import github.kasuminova.ssoptimizer.bridge.draw.ClientArrayScratch;
-import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.flare2d.bridge.opengl.draw.ClientArrayScratch;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;

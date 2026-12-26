@@ -29,6 +29,7 @@ application {
 dependencies {
     implementation(project(":modules:api:sso-api"))
     implementation(project(":modules:common:sso-core"))
+    implementation(project(":modules:common:flare2d-glbridge"))
     implementation(project(":modules:features:sso-render"))
     implementation(project(":modules:features:sso-campaign"))
     implementation(project(":modules:features:sso-combat"))

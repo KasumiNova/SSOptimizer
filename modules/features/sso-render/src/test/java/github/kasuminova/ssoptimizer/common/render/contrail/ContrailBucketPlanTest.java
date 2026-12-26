@@ -1,7 +1,5 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
-import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
-import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchEncodingTest.FakeGroup;
 import org.junit.jupiter.api.Test;
@@ -115,22 +113,24 @@ class ContrailBucketPlanTest {
         ContrailDraw.CurrentColor sharedColor = new ContrailDraw.CurrentColor();
         ContrailFrozenSnapshot frozen = new ContrailFrozenSnapshot();
         frozen.extractTasks(plan, taskCount);
-        OrderedSlotBatch<List<ContrailBatch>> slots = new OrderedSlotBatch<>(taskCount);
-        ContrailBatchHelper.encodeFrozenTasksParallel(frozen, slots, alphaScale, sharedColor, SharedFrameWorkers.get());
-
+        List<List<ContrailBatch>> parallelByBucket = new ArrayList<>(orderedCount);
+        for (int o = 0; o < orderedCount; o++) {
+            parallelByBucket.add(new ArrayList<>());
+        }
         try {
+            ContrailBatchHelper.runFrozenPlanForBatches(
+                    plan, orderedCount, frozen, alphaScale, sharedColor, SharedFrameWorkers.get(),
+                    (bucketIdx, batch) -> parallelByBucket.get(bucketIdx).add(batch));
+
             for (int o = 0; o < orderedCount; o++) {
                 ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
                 List<ContrailBatch> serialDraws = new ArrayList<>();
-                List<ContrailBatch> parallelDraws = new ArrayList<>();
+                List<ContrailBatch> parallelDraws = parallelByBucket.get(o);
                 try (ContrailRecorder serial = new ContrailRecorder(alphaScale, serialDraws::add)) {
                     for (int g = 0; g < bucket.groupCount; g++) {
                         serial.capture(bucket.groups[g], bucket.groups[g].ssoptimizer$getSegments());
                     }
                     serial.flush();
-
-                    ContrailBatchHelper.drainMergedBucketBatches(
-                            slots, plan.bucketTaskStart(o), plan.bucketTaskCount(o), parallelDraws::add);
 
                     assertEquals(serialDraws.size(), parallelDraws.size());
                     for (int i = 0; i < serialDraws.size(); i++) {
@@ -142,11 +142,12 @@ class ContrailBucketPlanTest {
                     }
                 } finally {
                     serialDraws.forEach(ContrailBatch::discard);
-                    parallelDraws.forEach(ContrailBatch::discard);
                 }
             }
         } finally {
-            slots.reset(ContrailBatchHelper::discardBatchList);
+            for (List<ContrailBatch> bucketDraws : parallelByBucket) {
+                bucketDraws.forEach(ContrailBatch::discard);
+            }
             frozen.reset();
         }
         plan.reset();

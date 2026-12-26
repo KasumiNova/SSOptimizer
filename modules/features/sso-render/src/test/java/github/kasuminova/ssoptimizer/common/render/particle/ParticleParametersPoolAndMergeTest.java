@@ -7,6 +7,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -211,6 +212,66 @@ class ParticleParametersPoolAndMergeTest {
                         ParticleBatchHelper.brightnessRgbaFromArgb(argb, f),
                         "color=" + c + " brightness=" + f
                 );
+            }
+        }
+    }
+
+    @Test
+    void expandInterleavedMatchesSeparateExpandAcrossAllKinds() {
+        ParticleParameters smooth = Kind.SMOOTH.acquire();
+        smooth.axis(ParticleParameters.rgba(10, 20, 30, 40), 1.5f, -2.5f, 8.0f);
+        smooth.axis(ParticleParameters.rgba(255, 128, 64, 200), 10.0f, 20.0f, 4.0f);
+
+        ParticleParameters negative = Kind.NEGATIVE.acquire();
+        negative.axis(ParticleParameters.rgba(1, 2, 3, 255), -5.0f, 7.0f, 12.0f);
+
+        ParticleParameters smoke = Kind.SMOKE.acquire();
+        smoke.smoke(ParticleParameters.rgba(100, 110, 120, 130), 3.0f, 4.0f, 37.5f, -2.0f, -1.5f, 9.0f);
+
+        ParticleParameters generic = Kind.GENERIC.acquire();
+        generic.generic(ParticleParameters.rgba(200, 50, 25, 180), 5.0f, 6.0f, 120.0f, -3.0f, -4.0f,
+                6.0f, 10.0f, 0.5f, 0.75f, 0, 3);
+
+        ParticleParameters nebula = Kind.NEBULA.acquire();
+        nebula.nebula(ParticleParameters.rgba(77, 88, 99, 111), -8.0f, 12.0f, 215.0f, -4.0f, -5.0f,
+                16.0f, 14.0f, 0.25f, 0.5f, 0.5f, 0.75f);
+
+        ParticleParameters[] all = {smooth, negative, smoke, generic, nebula};
+        try {
+            for (ParticleParameters params : all) {
+                Vertices separate = params.expand();
+                int vertexCount = params.quadCount() * 4;
+                int byteOffset = 60;
+                ByteBuffer interleaved = ByteBuffer.allocateDirect(byteOffset + vertexCount * ParticleParameters.VERTEX_BYTES)
+                        .order(ByteOrder.nativeOrder());
+                params.expandInterleaved(interleaved, byteOffset);
+                assertEquals(0, interleaved.position());
+
+                ByteBuffer colors = separate.colors();
+                FloatBuffer positions = separate.positions();
+                FloatBuffer texCoords = separate.texCoords();
+                for (int v = 0; v < vertexCount; v++) {
+                    int base = byteOffset + v * ParticleParameters.VERTEX_BYTES;
+                    assertEquals(positions.get(v * 2), interleaved.getFloat(base), 0.0f, params.kind() + " x@" + v);
+                    assertEquals(positions.get(v * 2 + 1), interleaved.getFloat(base + 4), 0.0f, params.kind() + " y@" + v);
+                    assertEquals(texCoords.get(v * 2), interleaved.getFloat(base + 8), 0.0f, params.kind() + " u@" + v);
+                    assertEquals(texCoords.get(v * 2 + 1), interleaved.getFloat(base + 12), 0.0f, params.kind() + " v@" + v);
+                    assertEquals(colors.get(v * 4), interleaved.get(base + 16), params.kind() + " r@" + v);
+                    assertEquals(colors.get(v * 4 + 1), interleaved.get(base + 17), params.kind() + " g@" + v);
+                    assertEquals(colors.get(v * 4 + 2), interleaved.get(base + 18), params.kind() + " b@" + v);
+                    assertEquals(colors.get(v * 4 + 3), interleaved.get(base + 19), params.kind() + " a@" + v);
+                }
+
+                int lastColorIdx = (vertexCount - 1) * 4;
+                int expectedLastRgba = ((colors.get(lastColorIdx) & 255) << 24)
+                        | ((colors.get(lastColorIdx + 1) & 255) << 16)
+                        | ((colors.get(lastColorIdx + 2) & 255) << 8)
+                        | (colors.get(lastColorIdx + 3) & 255);
+                assertEquals(expectedLastRgba, params.lastColorRgba(), params.kind() + " lastColorRgba");
+            }
+        } finally {
+            for (ParticleParameters params : all) {
+                params.release();
             }
         }
     }

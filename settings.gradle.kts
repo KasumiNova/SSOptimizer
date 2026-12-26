@@ -21,6 +21,7 @@ rootProject.name = "SSOptimizer"
 include(":modules:common:sso-util")
 include(":modules:common:stride")
 include(":modules:common:flare2d")
+include(":modules:common:flare2d-glbridge")
 include(":modules:common:sso-core")
 include(":modules:api:sso-api")
 
@@ -49,8 +50,8 @@ include(":mods:sso-fwlib")
 include(":mods:sso-magiclib")
 
 // native 子模块必须显式改名，避免多个项目使用相同的 Gradle 项目名。
-include(":modules:features:sso-render:native")
-project(":modules:features:sso-render:native").name = "native-render"
+include(":modules:common:flare2d-glbridge:native")
+project(":modules:common:flare2d-glbridge:native").name = "native-render"
 include(":modules:features:sso-loading:native")
 project(":modules:features:sso-loading:native").name = "native-loading"
 include(":modules:features:sso-loading:native-texcompress")
