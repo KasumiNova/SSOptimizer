@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.command;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import github.kasuminova.flare2d.pass.RenderPassDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 
@@ -50,7 +51,62 @@ public interface CommandEncoder {
     );
 
     /**
+     * 开启一条声明式渲染通道。同一编码器内禁止嵌套开启通道，且封口前必须调用 {@link #endRenderPass()}。
+     */
+    void beginRenderPass(RenderPassDescriptor descriptor);
+
+    /** 结束当前已开启的渲染通道。 */
+    void endRenderPass();
+
+    /** 返回当前是否处于已开启的渲染通道内。 */
+    boolean isInRenderPass();
+
+    /**
+     * 预留连续 CPU 数据页空间并原地编码一条非实例化顶点数组绘制条目。
+     */
+    void drawArrays(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int textureId,
+            int vertexCount,
+            InstanceWriter writer
+    );
+
+    /**
+     * 预留连续 CPU 数据页空间并原地编码一条索引绘制条目（顶点数据来自数据页，索引由调用方指定 EBO）。
+     */
+    void drawIndexed(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int textureId,
+            int elementBufferId,
+            int indexCount,
+            int indexType,
+            long indicesOffset,
+            int vertexCount,
+            InstanceWriter writer
+    );
+
+    /**
+     * 预留连续 CPU 数据页空间并录制一条缓冲子区间更新命令。
+     */
+    void uploadBuffer(
+            int target,
+            int bufferId,
+            long dstOffset,
+            int byteLength,
+            InstanceWriter writer
+    );
+
+    /** 录制一条 GPU 缓冲区到缓冲区的子区间复制命令。 */
+    void copyBuffer(int srcBufferId, long srcOffset, int dstBufferId, long dstOffset, long byteLength);
+
+    /** 录制一条帧缓冲像素读回命令，目标缓冲必须为直接 {@link ByteBuffer}。 */
+    void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer dst);
+
+    /**
      * 在当前逻辑位置插入一条兼容域动作；回放时先刷出挂起的现代合批并还原兼容域状态后再执行。
+     * 禁止在开放的渲染通道内调用。
      */
     void recordLegacy(Runnable legacyAction);
 

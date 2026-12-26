@@ -42,27 +42,11 @@
     },
     {
       "module": ":mods:sso-graphicslib",
-      "className": "github.kasuminova.ssoglib.render.direct.DirectGlUtil",
-      "category": "legacy-migrate",
-      "targetPhase": "P2",
-      "responsibility": "编译链接 GraphicsLib 自定义 GLSL 着色器程序",
-      "verifyScope": "T3/T5"
-    },
-    {
-      "module": ":mods:sso-graphicslib",
       "className": "github.kasuminova.ssoglib.render.direct.DirectLightAndBloomRenderer",
       "category": "legacy-migrate",
       "targetPhase": "P4",
       "responsibility": "执行 GraphicsLib 现代光照、法线混合与 Bloom 多通道绘制",
       "verifyScope": "T3/T5/T9"
-    },
-    {
-      "module": ":mods:sso-graphicslib",
-      "className": "github.kasuminova.ssoglib.render.direct.DirectMrtRenderer",
-      "category": "legacy-migrate",
-      "targetPhase": "P2",
-      "responsibility": "执行 GraphicsLib 多附件 MRT 与模板遮罩批量绘制，作为 P2 RenderPass 验证路径",
-      "verifyScope": "T3/T5/T6/T9"
     },
     {
       "module": ":mods:sso-magiclib",

@@ -3,12 +3,15 @@ package github.kasuminova.flare2d.pipeline;
 import github.kasuminova.flare2d.backend.GlBackend;
 import org.lwjgl.opengl.GL20;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 final class RenderPipelineImpl implements RenderPipeline {
     private final GlBackend backend;
     private final RenderPipelineDescriptor descriptor;
+    private final Map<String, Integer> uniformLocations = new HashMap<>();
 
     private boolean ready;
     private int programId;
@@ -48,6 +51,21 @@ final class RenderPipelineImpl implements RenderPipeline {
     }
 
     @Override
+    public int uniformLocation(final String name) {
+        Objects.requireNonNull(name, "name");
+        if (!ready || programId == 0) {
+            throw new IllegalStateException("管线尚未就绪，无法查询 uniform: " + descriptor.name() + "." + name);
+        }
+        final Integer cached = uniformLocations.get(name);
+        if (cached != null) {
+            return cached;
+        }
+        final int location = backend.getUniformLocation(programId, name);
+        uniformLocations.put(name, location);
+        return location;
+    }
+
+    @Override
     public boolean prepare(final int vertexBufferId, final long baseByteOffset, final int contextEpoch) {
         if (ready
                 && preparedContextEpoch == contextEpoch
@@ -77,7 +95,7 @@ final class RenderPipelineImpl implements RenderPipeline {
         try {
             vertexShader = backend.compileShader(GL20.GL_VERTEX_SHADER, shader.vertexSource());
             fragmentShader = backend.compileShader(GL20.GL_FRAGMENT_SHADER, shader.fragmentSource());
-            createdProgram = backend.linkProgram(vertexShader, fragmentShader);
+            createdProgram = backend.linkProgram(vertexShader, fragmentShader, shader.fragDataOutputs());
 
             backend.useProgram(createdProgram);
             boundProgram = true;
@@ -87,6 +105,7 @@ final class RenderPipelineImpl implements RenderPipeline {
             boundVao = true;
             descriptor.vertexLayout().applyToVao(backend, createdVao, vertexBufferId, baseByteOffset);
 
+            uniformLocations.clear();
             programId = createdProgram;
             vaoId = createdVao;
             preparedContextEpoch = contextEpoch;
@@ -146,6 +165,7 @@ final class RenderPipelineImpl implements RenderPipeline {
         preparedContextEpoch = 0;
         boundVertexBufferId = 0;
         boundBaseByteOffset = -1L;
+        uniformLocations.clear();
     }
 
     @Override
@@ -162,5 +182,6 @@ final class RenderPipelineImpl implements RenderPipeline {
         preparedContextEpoch = 0;
         boundVertexBufferId = 0;
         boundBaseByteOffset = -1L;
+        uniformLocations.clear();
     }
 }

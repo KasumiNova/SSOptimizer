@@ -68,7 +68,6 @@ public final class VertexLayout {
 
     /**
      * 在渲染线程将本布局的全部属性指针与实例化除数绑定到指定 VAO 与 VBO，并在所有属性偏移上叠加 {@code baseByteOffset}。
-     * 当前所有属性均通过 {@code glVertexAttribPointer} 按浮点属性提交。
      */
     public void applyToVao(final GlBackend backend, final int vao, final int vbo, final long baseByteOffset) {
         Objects.requireNonNull(backend, "backend");
@@ -80,14 +79,24 @@ public final class VertexLayout {
         for (int i = 0; i < attributes.size(); i++) {
             final VertexAttribute attr = attributes.get(i);
             backend.enableVertexAttribArray(attr.location());
-            backend.vertexAttribPointer(
-                    attr.location(),
-                    attr.components(),
-                    attr.glType(),
-                    attr.normalized(),
-                    strideBytes,
-                    baseByteOffset + attr.byteOffset()
-            );
+            if (attr.integerAttribute()) {
+                backend.vertexAttribIPointer(
+                        attr.location(),
+                        attr.components(),
+                        attr.glType(),
+                        strideBytes,
+                        baseByteOffset + attr.byteOffset()
+                );
+            } else {
+                backend.vertexAttribPointer(
+                        attr.location(),
+                        attr.components(),
+                        attr.glType(),
+                        attr.normalized(),
+                        strideBytes,
+                        baseByteOffset + attr.byteOffset()
+                );
+            }
             backend.vertexAttribDivisor(attr.location(), attr.divisor());
         }
     }
@@ -142,7 +151,7 @@ public final class VertexLayout {
                                  final boolean normalized,
                                  final int byteOffset,
                                  final int divisor) {
-            attributes.add(new VertexAttribute(location, components, glType, normalized, byteOffset, divisor));
+            attributes.add(new VertexAttribute(location, components, glType, normalized, byteOffset, divisor, false));
             return this;
         }
 
@@ -151,6 +160,22 @@ public final class VertexLayout {
                                       final int byteOffset,
                                       final int divisor) {
             return attribute(location, components, GL11.GL_FLOAT, false, byteOffset, divisor);
+        }
+
+        public Builder integerAttribute(final int location,
+                                        final int components,
+                                        final int glType,
+                                        final int byteOffset,
+                                        final int divisor) {
+            attributes.add(new VertexAttribute(location, components, glType, false, byteOffset, divisor, true));
+            return this;
+        }
+
+        public Builder uintAttribute(final int location,
+                                     final int components,
+                                     final int byteOffset,
+                                     final int divisor) {
+            return integerAttribute(location, components, GL11.GL_UNSIGNED_INT, byteOffset, divisor);
         }
 
         public VertexLayout build() {

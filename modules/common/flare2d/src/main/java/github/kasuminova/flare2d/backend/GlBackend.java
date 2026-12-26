@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.backend;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 
 /**
  * 渲染线程专用的底层 OpenGL 原语抽象接口。
@@ -28,6 +29,8 @@ public interface GlBackend {
     void enableVertexAttribArray(int location);
 
     void vertexAttribPointer(int location, int components, int glType, boolean normalized, int strideBytes, long byteOffset);
+
+    void vertexAttribIPointer(int location, int components, int glType, int strideBytes, long byteOffset);
 
     void vertexAttribDivisor(int location, int divisor);
 
@@ -55,6 +58,10 @@ public interface GlBackend {
 
     void unmapBuffer(int target);
 
+    void bindBufferBase(int target, int index, int buffer);
+
+    void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long sizeBytes);
+
     void deleteBuffer(int buffer);
 
     long fenceSync();
@@ -75,7 +82,16 @@ public interface GlBackend {
      *
      * @throws IllegalStateException 链接失败时自动销毁临时程序并抛出包含链接日志的异常
      */
-    int linkProgram(int vertexShader, int fragmentShader);
+    default int linkProgram(final int vertexShader, final int fragmentShader) {
+        return linkProgram(vertexShader, fragmentShader, List.of());
+    }
+
+    /**
+     * 链接顶点与片元着色器为着色器程序，并在链接前按顺序绑定片元输出名称到对应颜色附件下标。
+     *
+     * @throws IllegalStateException 链接失败时自动销毁临时程序并抛出包含链接日志的异常
+     */
+    int linkProgram(int vertexShader, int fragmentShader, List<String> fragDataOutputs);
 
     void deleteShader(int shader);
 
@@ -109,20 +125,74 @@ public interface GlBackend {
 
     void texParameteri(int target, int pname, int param);
 
+    void texImage2dNull(int target, int level, int internalFormat, int width, int height, int format, int type);
+
+    int createFramebuffer();
+
+    void bindFramebuffer(int target, int framebuffer);
+
+    void deleteFramebuffer(int framebuffer);
+
+    void framebufferTexture2d(int target, int attachment, int textarget, int texture, int level);
+
+    void framebufferRenderbuffer(int target, int attachment, int renderbufferTarget, int renderbuffer);
+
+    int checkFramebufferStatus(int target);
+
+    void drawBuffers(int[] attachments);
+
+    int createRenderbuffer();
+
+    void bindRenderbuffer(int target, int renderbuffer);
+
+    void renderbufferStorage(int target, int internalFormat, int width, int height);
+
+    void deleteRenderbuffer(int renderbuffer);
+
+    void viewport(int x, int y, int width, int height);
+
+    void scissor(int x, int y, int width, int height);
+
+    void clearColor(float red, float green, float blue, float alpha);
+
+    void clearStencil(int value);
+
+    void clear(int mask);
+
     void colorMask(boolean red, boolean green, boolean blue, boolean alpha);
+
+    void colorMaski(int index, boolean red, boolean green, boolean blue, boolean alpha);
+
+    void stencilMask(int mask);
 
     void stencilFunc(int func, int ref, int mask);
 
     void stencilOp(int sfail, int dpfail, int dppass);
 
+    void readBuffer(int mode);
+
+    void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer pixels);
+
+    long getTextureHandleArb(int textureId);
+
+    void makeTextureHandleResidentArb(long handle);
+
+    void makeTextureHandleNonResidentArb(long handle);
+
     /** 在需要建立未知兼容域基线前按需读取单个整数状态值。 */
     int getInteger(int pname);
+
+    /** 读取多个整数状态值（例如视口矩形或裁剪矩形）。 */
+    void getIntegerv(int pname, int[] out);
 
     /** 在需要建立未知兼容域基线前按需读取单个布尔开关状态。 */
     boolean isEnabled(int capability);
 
     /** 在需要建立未知兼容域基线前按需读取单个浮点状态值。 */
     float getFloat(int pname);
+
+    /** 读取多个浮点状态值（例如清除颜色）。 */
+    void getFloatv(int pname, float[] out);
 
     /** 在需要建立未知兼容域基线前按需读取 4 分量布尔状态（例如颜色写入掩码）。 */
     void getBooleanv(int pname, boolean[] out);

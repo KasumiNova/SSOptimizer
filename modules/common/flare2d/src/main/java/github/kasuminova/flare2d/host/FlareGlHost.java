@@ -7,6 +7,8 @@ import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.flare2d.pass.RenderTarget;
+import github.kasuminova.flare2d.pass.RenderTargetDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.state.GlStateTracker;
@@ -45,6 +47,12 @@ public interface FlareGlHost extends AutoCloseable {
 
     /** 在持有 OpenGL 上下文的渲染线程中注销一条已注册管线并释放其着色器与 VAO 资源。 */
     void unregisterPipeline(RenderPipeline pipeline);
+
+    /** 注册一个离屏渲染目标，FBO 与可选模板缓冲推迟至渲染线程首次使用时懒创建。 */
+    RenderTarget createRenderTarget(RenderTargetDescriptor descriptor);
+
+    /** 在持有 OpenGL 上下文的渲染线程中注销一个离屏渲染目标并释放其 FBO 与模板缓冲资源。 */
+    void destroyRenderTarget(RenderTarget target);
 
     /** 创建可供录制线程独占复用的命令编码器。 */
     CommandEncoder createEncoder();

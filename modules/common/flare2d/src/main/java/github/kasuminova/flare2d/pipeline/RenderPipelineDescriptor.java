@@ -14,6 +14,9 @@ import java.util.Objects;
  */
 @ExperimentalFlareApi
 public final class RenderPipelineDescriptor {
+    /** 管线允许声明的最大纹理槽位数；自动多纹理合批仍受 {@link GlStateTracker#MAX_TRACKED_TEX_UNITS} 限制。 */
+    public static final int MAX_PIPELINE_TEXTURE_SLOTS = 32;
+
     private final String name;
     private final ShaderSource shader;
     private final VertexLayout vertexLayout;
@@ -42,14 +45,20 @@ public final class RenderPipelineDescriptor {
         this.dynamicBlend = builder.dynamicBlend;
         this.stencilMode = Objects.requireNonNull(builder.stencilMode, "stencilMode");
         this.alphaTestMode = Objects.requireNonNull(builder.alphaTestMode, "alphaTestMode");
-        if (builder.textureSlotCount < 0 || builder.textureSlotCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+        if (builder.textureSlotCount < 0 || builder.textureSlotCount > MAX_PIPELINE_TEXTURE_SLOTS) {
             throw new IllegalArgumentException(
-                    "textureSlotCount 必须在 [0, " + GlStateTracker.MAX_TRACKED_TEX_UNITS + "] 范围内: " + builder.textureSlotCount
+                    "textureSlotCount 必须在 [0, " + MAX_PIPELINE_TEXTURE_SLOTS + "] 范围内: " + builder.textureSlotCount
             );
         }
         this.textureSlotCount = builder.textureSlotCount;
         if (builder.texSlotAttributeByteOffset < -1) {
             throw new IllegalArgumentException("texSlotAttributeByteOffset 不能小于 -1: " + builder.texSlotAttributeByteOffset);
+        }
+        if (builder.texSlotAttributeByteOffset >= 0 && builder.textureSlotCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+            throw new IllegalArgumentException(
+                    "自动多纹理合批的 textureSlotCount 不能超过 " + GlStateTracker.MAX_TRACKED_TEX_UNITS
+                            + ": " + builder.textureSlotCount
+            );
         }
         if (builder.texSlotAttributeByteOffset >= 0
                 && (long) builder.texSlotAttributeByteOffset + Float.BYTES > this.vertexLayout.strideBytes()) {

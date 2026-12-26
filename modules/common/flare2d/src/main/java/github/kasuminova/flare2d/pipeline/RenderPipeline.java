@@ -23,6 +23,12 @@ public interface RenderPipeline extends AutoCloseable {
     int preparedContextEpoch();
 
     /**
+     * 查询并缓存当前已编译着色器程序中指定 uniform 的位置。
+     * 未就绪时抛出 {@link IllegalStateException}；uniform 不存在时返回 {@code -1}。
+     */
+    int uniformLocation(String name);
+
+    /**
      * 确保着色器程序已针对当前 {@code contextEpoch} 编译完成，且 VAO 已绑定至给定 VBO 与起始字节偏移。
      *
      * @return 若本次调用执行了程序编译或 VAO 属性重绑则返回 {@code true}；已就绪且无需变更时返回 {@code false}

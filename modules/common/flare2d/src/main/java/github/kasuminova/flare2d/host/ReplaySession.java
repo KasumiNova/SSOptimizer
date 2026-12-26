@@ -3,6 +3,8 @@ package github.kasuminova.flare2d.host;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.pass.RenderPassDescriptor;
+import github.kasuminova.flare2d.pass.RenderPassScope;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
@@ -36,6 +38,15 @@ public interface ReplaySession {
      * 刷出当前挂起的自动合批窗口，但保持在现代域内不触发兼容域还原。
      */
     void flushOpenBatch();
+
+    /**
+     * 开启一条声明式渲染通道并返回受控的 {@link RenderPassScope}。
+     * 不允许在已有未关闭通道的情况下嵌套开启；调用方应使用 try-with-resources 确保关闭。
+     */
+    RenderPassScope beginRenderPass(RenderPassDescriptor descriptor);
+
+    /** 返回当前是否存在尚未关闭的渲染通道。 */
+    boolean hasActiveRenderPass();
 
     /**
      * 在当前上下文纪元下准备指定管线（按需编译着色器与配置 VAO 顶点属性），并自动维护状态跟踪器与未知基线捕获。

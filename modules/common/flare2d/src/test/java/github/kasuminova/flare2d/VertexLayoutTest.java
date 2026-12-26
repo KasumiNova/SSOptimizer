@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d;
 
+import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.pipeline.ShaderSource;
 import github.kasuminova.flare2d.pipeline.VertexAttribute;
 import github.kasuminova.flare2d.pipeline.VertexLayout;
 import org.junit.jupiter.api.Test;
@@ -7,6 +9,7 @@ import org.lwjgl.opengl.GL11;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class VertexLayoutTest {
 
@@ -49,5 +52,50 @@ final class VertexLayoutTest {
         assertThrows(IllegalArgumentException.class, () -> new VertexAttribute(-1, 2, GL11.GL_FLOAT, false, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> new VertexAttribute(0, 2, GL11.GL_FLOAT, false, -4, 1));
         assertThrows(IllegalArgumentException.class, () -> new VertexAttribute(0, 2, GL11.GL_FLOAT, false, 0, -1));
+    }
+
+    @Test
+    void integerAttributeDispatchesIPointerAndRejectsInvalidTypeOrNormalized() {
+        final VertexLayout layout = VertexLayout.builder(24)
+                .floatAttribute(0, 4, 0, 1)
+                .uintAttribute(1, 2, 16, 1)
+                .build();
+
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        layout.applyToVao(backend, 20, 110, 32L);
+
+        assertTrue(backend.calls.contains("vertexAttribPointer:0:4:24:32"));
+        assertTrue(backend.calls.contains("vertexAttribIPointer:1:2:" + GL11.GL_UNSIGNED_INT + ":24:48"));
+
+        assertThrows(IllegalArgumentException.class, () -> new VertexAttribute(0, 2, GL11.GL_FLOAT, false, 0, 1, true));
+        assertThrows(IllegalArgumentException.class, () -> new VertexAttribute(0, 2, GL11.GL_UNSIGNED_INT, true, 0, 1, true));
+    }
+
+    @Test
+    void pipelineDescriptorAllows32ExplicitSlotsButCapsAutoBatchingAt16() {
+        final VertexLayout layout = VertexLayout.builder(16)
+                .floatAttribute(0, 4, 0, 1)
+                .build();
+        final ShaderSource shader = ShaderSource.of("test", "v", "f");
+
+        final RenderPipelineDescriptor explicit32 = RenderPipelineDescriptor.builder("explicit-32")
+                .shader(shader)
+                .vertexLayout(layout)
+                .textureSlotCount(32)
+                .texSlotAttributeByteOffset(-1)
+                .build();
+        assertEquals(32, explicit32.textureSlotCount());
+
+        assertThrows(IllegalArgumentException.class, () -> RenderPipelineDescriptor.builder("auto-batch-32")
+                .shader(shader)
+                .vertexLayout(layout)
+                .textureSlotCount(32)
+                .texSlotAttributeByteOffset(0)
+                .build());
+        assertThrows(IllegalArgumentException.class, () -> RenderPipelineDescriptor.builder("over-32")
+                .shader(shader)
+                .vertexLayout(layout)
+                .textureSlotCount(33)
+                .build());
     }
 }

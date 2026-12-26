@@ -10,13 +10,20 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 @ExperimentalFlareApi
 public record GlCapabilitiesProfile(
         boolean gl33,
+        boolean gl42,
+        boolean gl43,
         boolean baseInstance,
         boolean drawElementsBaseVertex,
         boolean bufferStorage,
         boolean directStateAccess,
+        boolean shaderStorageBuffer,
+        boolean shadingLanguage420pack,
         boolean bindlessTexture,
+        boolean arbBindlessTexture,
         int maxTextureImageUnits,
         int maxCombinedTextureImageUnits,
+        int maxDrawBuffers,
+        int maxSsboBindings,
         int maxAttribStackDepth,
         int maxTextureStackDepth,
         String vendor,
@@ -30,13 +37,57 @@ public record GlCapabilitiesProfile(
             false,
             false,
             false,
+            false,
+            false,
+            false,
+            false,
+            false,
             1,
             1,
+            1,
+            0,
             16,
             10,
             "",
             ""
     );
+
+    public GlCapabilitiesProfile(
+            final boolean gl33,
+            final boolean baseInstance,
+            final boolean drawElementsBaseVertex,
+            final boolean bufferStorage,
+            final boolean directStateAccess,
+            final boolean bindlessTexture,
+            final int maxTextureImageUnits,
+            final int maxCombinedTextureImageUnits,
+            final int maxAttribStackDepth,
+            final int maxTextureStackDepth,
+            final String vendor,
+            final String renderer
+    ) {
+        this(
+                gl33,
+                baseInstance,
+                bufferStorage,
+                baseInstance,
+                drawElementsBaseVertex,
+                bufferStorage,
+                directStateAccess,
+                bufferStorage,
+                baseInstance,
+                bindlessTexture,
+                bindlessTexture,
+                maxTextureImageUnits,
+                maxCombinedTextureImageUnits,
+                gl33 ? 8 : 1,
+                bufferStorage ? 8 : 0,
+                maxAttribStackDepth,
+                maxTextureStackDepth,
+                vendor,
+                renderer
+        );
+    }
 
     public GlCapabilitiesProfile(
             final boolean gl33,
@@ -70,6 +121,8 @@ public record GlCapabilitiesProfile(
     public GlCapabilitiesProfile {
         maxTextureImageUnits = Math.max(1, maxTextureImageUnits);
         maxCombinedTextureImageUnits = Math.max(1, maxCombinedTextureImageUnits);
+        maxDrawBuffers = Math.max(1, maxDrawBuffers);
+        maxSsboBindings = Math.max(0, maxSsboBindings);
         maxAttribStackDepth = Math.max(1, maxAttribStackDepth);
         maxTextureStackDepth = Math.max(1, maxTextureStackDepth);
         vendor = vendor == null ? "" : vendor;
@@ -83,13 +136,20 @@ public record GlCapabilitiesProfile(
         }
         return new GlCapabilitiesProfile(
                 gl33,
+                gl42,
+                gl43,
                 baseInstance,
                 drawElementsBaseVertex,
                 false,
                 directStateAccess,
+                shaderStorageBuffer,
+                shadingLanguage420pack,
                 bindlessTexture,
+                arbBindlessTexture,
                 maxTextureImageUnits,
                 maxCombinedTextureImageUnits,
+                maxDrawBuffers,
+                maxSsboBindings,
                 maxAttribStackDepth,
                 maxTextureStackDepth,
                 vendor,

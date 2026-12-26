@@ -3,7 +3,9 @@ package github.kasuminova.flare2d.backend;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.ARBBaseInstance;
+import org.lwjgl.opengl.ARBBindlessTexture;
 import org.lwjgl.opengl.ARBBufferStorage;
+import org.lwjgl.opengl.ARBCopyBuffer;
 import org.lwjgl.opengl.ARBDrawElementsBaseVertex;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
@@ -16,12 +18,14 @@ import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL42;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL44;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Objects;
 
 final class Lwjgl3GlBackend implements GlBackend {
@@ -46,26 +50,42 @@ final class Lwjgl3GlBackend implements GlBackend {
             return GlCapabilitiesProfile.UNKNOWN;
         }
         final boolean gl33 = caps.OpenGL33;
+        final boolean gl42 = caps.OpenGL42;
+        final boolean gl43 = caps.OpenGL43;
         final boolean baseInstance = caps.OpenGL42 || caps.GL_ARB_base_instance;
         final boolean drawElementsBaseVertex = caps.OpenGL32 || caps.GL_ARB_draw_elements_base_vertex;
         final boolean bufferStorage = caps.OpenGL44 || caps.GL_ARB_buffer_storage;
         final boolean directStateAccess = caps.OpenGL45 || caps.GL_ARB_direct_state_access;
-        final boolean bindlessTexture = caps.GL_ARB_bindless_texture || caps.GL_NV_bindless_texture;
+        final boolean shaderStorageBuffer = caps.OpenGL43 || caps.GL_ARB_shader_storage_buffer_object;
+        final boolean shadingLanguage420pack = caps.OpenGL42 || caps.GL_ARB_shading_language_420pack;
+        final boolean arbBindlessTexture = caps.GL_ARB_bindless_texture;
+        final boolean bindlessTexture = arbBindlessTexture || caps.GL_NV_bindless_texture;
         final int maxTexUnits = readPositiveInt(GL20.GL_MAX_TEXTURE_IMAGE_UNITS, 1);
         final int maxCombinedTexUnits = readPositiveInt(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, maxTexUnits);
+        final int maxDrawBuffers = readPositiveInt(GL20.GL_MAX_DRAW_BUFFERS, 1);
+        final int maxSsboBindings = shaderStorageBuffer
+                ? readPositiveInt(GL43.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, 0)
+                : 0;
         final int maxAttribStack = readPositiveInt(GL11.GL_MAX_ATTRIB_STACK_DEPTH, 16);
         final int maxTexStack = readPositiveInt(GL11.GL_MAX_TEXTURE_STACK_DEPTH, 10);
         final String vendor = Objects.requireNonNullElse(GL11.glGetString(GL11.GL_VENDOR), "");
         final String renderer = Objects.requireNonNullElse(GL11.glGetString(GL11.GL_RENDERER), "");
         return new GlCapabilitiesProfile(
                 gl33,
+                gl42,
+                gl43,
                 baseInstance,
                 drawElementsBaseVertex,
                 bufferStorage,
                 directStateAccess,
+                shaderStorageBuffer,
+                shadingLanguage420pack,
                 bindlessTexture,
+                arbBindlessTexture,
                 maxTexUnits,
                 maxCombinedTexUnits,
+                maxDrawBuffers,
+                maxSsboBindings,
                 maxAttribStack,
                 maxTexStack,
                 vendor,
@@ -102,6 +122,16 @@ final class Lwjgl3GlBackend implements GlBackend {
     public void vertexAttribPointer(final int location, final int components, final int glType,
                                     final boolean normalized, final int strideBytes, final long byteOffset) {
         GL20.glVertexAttribPointer(location, components, glType, normalized, strideBytes, byteOffset);
+    }
+
+    @Override
+    public void vertexAttribIPointer(final int location, final int components, final int glType,
+                                     final int strideBytes, final long byteOffset) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (!caps.OpenGL30) {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 OpenGL 3.0 (glVertexAttribIPointer)");
+        }
+        GL30.glVertexAttribIPointer(location, components, glType, strideBytes, byteOffset);
     }
 
     @Override
@@ -183,6 +213,24 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void bindBufferBase(final int target, final int index, final int buffer) {
+        GL30.glBindBufferBase(target, index, buffer);
+    }
+
+    @Override
+    public void copyBufferSubData(final int readTarget, final int writeTarget,
+                                  final long readOffset, final long writeOffset, final long sizeBytes) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL31) {
+            GL31.glCopyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, sizeBytes);
+        } else if (caps.GL_ARB_copy_buffer) {
+            ARBCopyBuffer.glCopyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, sizeBytes);
+        } else {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_ARB_copy_buffer 或 OpenGL 3.1");
+        }
+    }
+
+    @Override
     public void deleteBuffer(final int buffer) {
         GL15.glDeleteBuffers(buffer);
     }
@@ -220,13 +268,21 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
-    public int linkProgram(final int vertexShader, final int fragmentShader) {
+    public int linkProgram(final int vertexShader, final int fragmentShader, final List<String> fragDataOutputs) {
         final int program = GL20.glCreateProgram();
         if (program == 0) {
             throw new IllegalStateException("glCreateProgram 返回 0");
         }
         GL20.glAttachShader(program, vertexShader);
         GL20.glAttachShader(program, fragmentShader);
+        if (fragDataOutputs != null && !fragDataOutputs.isEmpty()) {
+            for (int i = 0; i < fragDataOutputs.size(); i++) {
+                final String outName = fragDataOutputs.get(i);
+                if (outName != null && !outName.isEmpty()) {
+                    GL30.glBindFragDataLocation(program, i, outName);
+                }
+            }
+        }
         GL20.glLinkProgram(program);
         GL20.glDetachShader(program, vertexShader);
         GL20.glDetachShader(program, fragmentShader);
@@ -321,8 +377,107 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void texImage2dNull(final int target, final int level, final int internalFormat,
+                               final int width, final int height, final int format, final int type) {
+        GL11.glTexImage2D(target, level, internalFormat, width, height, 0, format, type, (ByteBuffer) null);
+    }
+
+    @Override
+    public int createFramebuffer() {
+        return GL30.glGenFramebuffers();
+    }
+
+    @Override
+    public void bindFramebuffer(final int target, final int framebuffer) {
+        GL30.glBindFramebuffer(target, framebuffer);
+    }
+
+    @Override
+    public void deleteFramebuffer(final int framebuffer) {
+        GL30.glDeleteFramebuffers(framebuffer);
+    }
+
+    @Override
+    public void framebufferTexture2d(final int target, final int attachment, final int textarget,
+                                     final int texture, final int level) {
+        GL30.glFramebufferTexture2D(target, attachment, textarget, texture, level);
+    }
+
+    @Override
+    public void framebufferRenderbuffer(final int target, final int attachment,
+                                        final int renderbufferTarget, final int renderbuffer) {
+        GL30.glFramebufferRenderbuffer(target, attachment, renderbufferTarget, renderbuffer);
+    }
+
+    @Override
+    public int checkFramebufferStatus(final int target) {
+        return GL30.glCheckFramebufferStatus(target);
+    }
+
+    @Override
+    public void drawBuffers(final int[] attachments) {
+        Objects.requireNonNull(attachments, "attachments");
+        GL20.glDrawBuffers(attachments);
+    }
+
+    @Override
+    public int createRenderbuffer() {
+        return GL30.glGenRenderbuffers();
+    }
+
+    @Override
+    public void bindRenderbuffer(final int target, final int renderbuffer) {
+        GL30.glBindRenderbuffer(target, renderbuffer);
+    }
+
+    @Override
+    public void renderbufferStorage(final int target, final int internalFormat, final int width, final int height) {
+        GL30.glRenderbufferStorage(target, internalFormat, width, height);
+    }
+
+    @Override
+    public void deleteRenderbuffer(final int renderbuffer) {
+        GL30.glDeleteRenderbuffers(renderbuffer);
+    }
+
+    @Override
+    public void viewport(final int x, final int y, final int width, final int height) {
+        GL11.glViewport(x, y, width, height);
+    }
+
+    @Override
+    public void scissor(final int x, final int y, final int width, final int height) {
+        GL11.glScissor(x, y, width, height);
+    }
+
+    @Override
+    public void clearColor(final float red, final float green, final float blue, final float alpha) {
+        GL11.glClearColor(red, green, blue, alpha);
+    }
+
+    @Override
+    public void clearStencil(final int value) {
+        GL11.glClearStencil(value);
+    }
+
+    @Override
+    public void clear(final int mask) {
+        GL11.glClear(mask);
+    }
+
+    @Override
     public void colorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
         GL11.glColorMask(red, green, blue, alpha);
+    }
+
+    @Override
+    public void colorMaski(final int index, final boolean red, final boolean green, final boolean blue, final boolean alpha) {
+        GL30.glColorMaski(index, red, green, blue, alpha);
+    }
+
+    @Override
+    public void stencilMask(final int mask) {
+        GL11.glStencilMask(mask);
     }
 
     @Override
@@ -336,8 +491,53 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void readBuffer(final int mode) {
+        GL11.glReadBuffer(mode);
+    }
+
+    @Override
+    public void readPixels(final int x, final int y, final int width, final int height,
+                           final int format, final int type, final ByteBuffer pixels) {
+        Objects.requireNonNull(pixels, "pixels");
+        GL11.glReadPixels(x, y, width, height, format, type, pixels);
+    }
+
+    @Override
+    public long getTextureHandleArb(final int textureId) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (!caps.GL_ARB_bindless_texture) {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_ARB_bindless_texture");
+        }
+        return ARBBindlessTexture.glGetTextureHandleARB(textureId);
+    }
+
+    @Override
+    public void makeTextureHandleResidentArb(final long handle) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (!caps.GL_ARB_bindless_texture) {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_ARB_bindless_texture");
+        }
+        ARBBindlessTexture.glMakeTextureHandleResidentARB(handle);
+    }
+
+    @Override
+    public void makeTextureHandleNonResidentArb(final long handle) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (!caps.GL_ARB_bindless_texture) {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_ARB_bindless_texture");
+        }
+        ARBBindlessTexture.glMakeTextureHandleNonResidentARB(handle);
+    }
+
+    @Override
     public int getInteger(final int pname) {
         return GL11.glGetInteger(pname);
+    }
+
+    @Override
+    public void getIntegerv(final int pname, final int[] out) {
+        Objects.requireNonNull(out, "out");
+        GL11.glGetIntegerv(pname, out);
     }
 
     @Override
@@ -348,6 +548,12 @@ final class Lwjgl3GlBackend implements GlBackend {
     @Override
     public float getFloat(final int pname) {
         return GL11.glGetFloat(pname);
+    }
+
+    @Override
+    public void getFloatv(final int pname, final float[] out) {
+        Objects.requireNonNull(out, "out");
+        GL11.glGetFloatv(pname, out);
     }
 
     @Override

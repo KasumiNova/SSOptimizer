@@ -8,13 +8,23 @@ import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.command.CommandSink;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.flare2d.pass.LoadOp;
+import github.kasuminova.flare2d.pass.RenderPassDescriptor;
+import github.kasuminova.flare2d.pass.RenderPassScope;
+import github.kasuminova.flare2d.pass.RenderTarget;
+import github.kasuminova.flare2d.pass.RenderTargetDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -34,6 +44,7 @@ final class FlareGlHostImpl implements FlareGlHost {
     private final GlStateTracker stateTracker;
     private final StreamingRingBuffer ringBuffer;
     private final List<RenderPipeline> registeredPipelines = new ArrayList<>();
+    private final List<RenderTarget> registeredTargets = new ArrayList<>();
     private final IdentityHashMap<RenderPipeline, Integer> pipelineBoundEbos = new IdentityHashMap<>();
     private final int maxBatchInstances;
     private final FlareDevice publicView;
@@ -115,6 +126,23 @@ final class FlareGlHostImpl implements FlareGlHost {
     }
 
     @Override
+    public RenderTarget createRenderTarget(final RenderTargetDescriptor descriptor) {
+        Objects.requireNonNull(descriptor, "descriptor");
+        final RenderTarget target = RenderTarget.createOffscreen(backend, descriptor);
+        registeredTargets.add(target);
+        return target;
+    }
+
+    @Override
+    public void destroyRenderTarget(final RenderTarget target) {
+        if (target == null || target.isDefaultBackbuffer()) {
+            return;
+        }
+        registeredTargets.remove(target);
+        target.close();
+    }
+
+    @Override
     public CommandEncoder createEncoder() {
         return CommandEncoder.create();
     }
@@ -128,6 +156,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             replaySession.executeSegment(segment);
             replaySession.flushOpenBatch();
         } finally {
+            replaySession.closeActiveRenderPassIfAny();
             replaySession.clearActiveBatch();
             stateTracker.ensureLegacy();
         }
@@ -154,6 +183,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
             replaySession.flushOpenBatch();
         } finally {
+            replaySession.closeActiveRenderPassIfAny();
             replaySession.clearActiveBatch();
             stateTracker.ensureLegacy();
         }
@@ -168,6 +198,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             replaySession.executeSegments(segments);
             replaySession.flushOpenBatch();
         } finally {
+            replaySession.closeActiveRenderPassIfAny();
             replaySession.clearActiveBatch();
             stateTracker.ensureLegacy();
         }
@@ -180,6 +211,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
     @Override
     public void onContextRecreated() {
+        replaySession.closeActiveRenderPassIfAny();
         replaySession.clearActiveBatch();
         pipelineBoundEbos.clear();
         contextEpoch++;
@@ -190,16 +222,24 @@ final class FlareGlHostImpl implements FlareGlHost {
         for (int i = 0; i < registeredPipelines.size(); i++) {
             registeredPipelines.get(i).onContextRecreated();
         }
+        for (int i = 0; i < registeredTargets.size(); i++) {
+            registeredTargets.get(i).onContextRecreated();
+        }
     }
 
     @Override
     public void close() {
+        replaySession.closeActiveRenderPassIfAny();
         replaySession.clearActiveBatch();
         pipelineBoundEbos.clear();
         for (int i = 0; i < registeredPipelines.size(); i++) {
             registeredPipelines.get(i).close();
         }
         registeredPipelines.clear();
+        for (int i = 0; i < registeredTargets.size(); i++) {
+            registeredTargets.get(i).close();
+        }
+        registeredTargets.clear();
         ringBuffer.close();
     }
 
@@ -226,6 +266,16 @@ final class FlareGlHostImpl implements FlareGlHost {
         @Override
         public void unregisterPipeline(final RenderPipeline pipeline) {
             FlareGlHostImpl.this.unregisterPipeline(pipeline);
+        }
+
+        @Override
+        public RenderTarget createRenderTarget(final RenderTargetDescriptor descriptor) {
+            return FlareGlHostImpl.this.createRenderTarget(descriptor);
+        }
+
+        @Override
+        public void destroyRenderTarget(final RenderTarget target) {
+            FlareGlHostImpl.this.destroyRenderTarget(target);
         }
 
         @Override
@@ -258,6 +308,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         private int pendingSliceCount;
         private int pendingTotalBytes;
         private int batchedInstances;
+        private RenderPassScopeImpl activeRenderPass;
+        private final int[] singleTextureScratch = new int[1];
 
         private final CommandSink sink = new CommandSink() {
             @Override
@@ -272,7 +324,221 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
 
             @Override
+            public void onBeginRenderPass(final RenderPassDescriptor descriptor) {
+                beginRenderPass(descriptor);
+            }
+
+            @Override
+            public void onEndRenderPass() {
+                if (activeRenderPass == null) {
+                    throw new IllegalStateException("回放遇到未匹配的 endRenderPass");
+                }
+                activeRenderPass.close();
+            }
+
+            @Override
+            public void onDrawArrays(final RenderPipeline pipeline,
+                                     final BlendMode blendOverride,
+                                     final int textureId,
+                                     final ByteBuffer dataPage,
+                                     final int offset,
+                                     final int byteLength,
+                                     final int vertexCount) {
+                if (vertexCount <= 0 || byteLength <= 0) {
+                    return;
+                }
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+                final int stride = desc.vertexLayout().strideBytes();
+
+                stateTracker.captureLegacyArrayBufferIfUnknown();
+                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
+                if (ringBuffer.lastUploadBoundArrayBuffer()) {
+                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                }
+
+                final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
+                if (texCount > 0) {
+                    singleTextureScratch[0] = textureId;
+                }
+                preparePipeline(pipeline, slice.bufferId(), slice.byteOffset());
+                stateTracker.enterModern(
+                        pipeline.programId(),
+                        pipeline.vaoId(),
+                        effectiveBlend,
+                        desc.stencilMode(),
+                        desc.alphaTestMode(),
+                        texCount > 0 ? singleTextureScratch : null,
+                        texCount
+                );
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = pipeline.programId();
+                }
+                backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
+            }
+
+            @Override
+            public void onDrawIndexed(final RenderPipeline pipeline,
+                                      final BlendMode blendOverride,
+                                      final int textureId,
+                                      final int elementBufferId,
+                                      final int indexCount,
+                                      final int indexType,
+                                      final long indicesOffset,
+                                      final ByteBuffer dataPage,
+                                      final int offset,
+                                      final int byteLength,
+                                      final int vertexCount) {
+                if (indexCount <= 0 || vertexCount <= 0 || byteLength <= 0) {
+                    return;
+                }
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+                final int stride = desc.vertexLayout().strideBytes();
+
+                stateTracker.captureLegacyArrayBufferIfUnknown();
+                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
+                if (ringBuffer.lastUploadBoundArrayBuffer()) {
+                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                }
+
+                final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
+                if (texCount > 0) {
+                    singleTextureScratch[0] = textureId;
+                }
+                submitIndexed(
+                        pipeline,
+                        slice,
+                        elementBufferId,
+                        indexCount,
+                        indexType,
+                        indicesOffset,
+                        0,
+                        true,
+                        effectiveBlend,
+                        desc.stencilMode(),
+                        desc.alphaTestMode(),
+                        texCount > 0 ? singleTextureScratch : null,
+                        texCount
+                );
+            }
+
+            @Override
+            public void onUploadBuffer(final int target,
+                                       final int bufferId,
+                                       final long dstOffset,
+                                       final ByteBuffer dataPage,
+                                       final int offset,
+                                       final int byteLength) {
+                if (byteLength <= 0) {
+                    return;
+                }
+                flushOpenBatch();
+                final ByteBuffer view = dataPage.slice(offset, byteLength);
+                if (target == GL15.GL_ARRAY_BUFFER) {
+                    stateTracker.captureLegacyArrayBufferIfUnknown();
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+                    stateTracker.onModernArrayBufferBound(bufferId);
+                    backend.bufferSubData(GL15.GL_ARRAY_BUFFER, dstOffset, view);
+                    return;
+                }
+                if (target == GL15.GL_ELEMENT_ARRAY_BUFFER) {
+                    stateTracker.setModernVao(0);
+                    stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+                    backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, bufferId);
+                    stateTracker.onModernVao0ElementArrayBufferBound(bufferId);
+                    backend.bufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, dstOffset, view);
+                    return;
+                }
+                if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
+                    final int prevSsbo;
+                    if (stateTracker.isLegacyShaderStorageBufferKnown()) {
+                        prevSsbo = stateTracker.legacyShaderStorageBuffer();
+                    } else {
+                        prevSsbo = backend.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
+                        stateTracker.onLegacyBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevSsbo);
+                    }
+                    backend.bindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, bufferId);
+                    try {
+                        backend.bufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, dstOffset, view);
+                    } finally {
+                        backend.bindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevSsbo);
+                    }
+                    return;
+                }
+                if (target == GL31.GL_UNIFORM_BUFFER) {
+                    final int prevUbo;
+                    if (stateTracker.isLegacyUniformBufferKnown()) {
+                        prevUbo = stateTracker.legacyUniformBuffer();
+                    } else {
+                        prevUbo = backend.getInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
+                        stateTracker.onLegacyBindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo);
+                    }
+                    backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, bufferId);
+                    try {
+                        backend.bufferSubData(GL31.GL_UNIFORM_BUFFER, dstOffset, view);
+                    } finally {
+                        backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo);
+                    }
+                    return;
+                }
+                backend.bindBuffer(target, bufferId);
+                try {
+                    backend.bufferSubData(target, dstOffset, view);
+                } finally {
+                    backend.bindBuffer(target, 0);
+                }
+            }
+
+            @Override
+            public void onCopyBuffer(final int srcBufferId,
+                                     final long srcOffset,
+                                     final int dstBufferId,
+                                     final long dstOffset,
+                                     final long byteLength) {
+                if (byteLength <= 0L) {
+                    return;
+                }
+                flushOpenBatch();
+                backend.bindBuffer(GL31.GL_COPY_READ_BUFFER, srcBufferId);
+                backend.bindBuffer(GL31.GL_COPY_WRITE_BUFFER, dstBufferId);
+                try {
+                    backend.copyBufferSubData(
+                            GL31.GL_COPY_READ_BUFFER,
+                            GL31.GL_COPY_WRITE_BUFFER,
+                            srcOffset,
+                            dstOffset,
+                            byteLength
+                    );
+                } finally {
+                    backend.bindBuffer(GL31.GL_COPY_READ_BUFFER, 0);
+                    backend.bindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
+                }
+            }
+
+            @Override
+            public void onReadPixels(final int x,
+                                     final int y,
+                                     final int width,
+                                     final int height,
+                                     final int format,
+                                     final int type,
+                                     final ByteBuffer dst) {
+                if (activeRenderPass != null) {
+                    activeRenderPass.readPixels(x, y, width, height, format, type, dst);
+                    return;
+                }
+                flushOpenBatch();
+                backend.readPixels(x, y, width, height, format, type, dst);
+            }
+
+            @Override
             public void onLegacy(final Runnable legacyAction) {
+                if (activeRenderPass != null) {
+                    throw new IllegalStateException("禁止在开放的 RenderPass 内回放兼容域动作");
+                }
                 flushOpenBatch();
                 stateTracker.ensureLegacy();
                 legacyAction.run();
@@ -341,6 +607,35 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         @Override
+        public RenderPassScope beginRenderPass(final RenderPassDescriptor descriptor) {
+            Objects.requireNonNull(descriptor, "descriptor");
+            if (activeRenderPass != null) {
+                throw new IllegalStateException("RenderPass 不允许嵌套开启，请先关闭当前活动通道");
+            }
+            flushOpenBatch();
+            stateTracker.ensureLegacy();
+            final RenderTarget target = descriptor.target();
+            if (!target.isDefaultBackbuffer()) {
+                target.prepare(contextEpoch);
+            }
+            final RenderPassScopeImpl scope = new RenderPassScopeImpl(descriptor);
+            scope.enter();
+            activeRenderPass = scope;
+            return scope;
+        }
+
+        @Override
+        public boolean hasActiveRenderPass() {
+            return activeRenderPass != null;
+        }
+
+        void closeActiveRenderPassIfAny() {
+            if (activeRenderPass != null) {
+                activeRenderPass.close();
+            }
+        }
+
+        @Override
         public void preparePipeline(final RenderPipeline pipeline,
                                     final int vertexBufferId,
                                     final long baseByteOffset) {
@@ -356,10 +651,16 @@ final class FlareGlHostImpl implements FlareGlHost {
                 touchedGl = pipeline.prepare(vertexBufferId, baseByteOffset, contextEpoch);
             } catch (RuntimeException | Error e) {
                 stateTracker.invalidateModernBindings();
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = -1;
+                }
                 throw e;
             }
             if (willCompile) {
                 stateTracker.onModernProgramBound(pipeline.programId());
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = pipeline.programId();
+                }
                 pipelineBoundEbos.remove(pipeline);
             }
             if (touchedGl) {
@@ -393,7 +694,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     textures,
                     textureCount,
                     instanceCount,
-                    useBaseInstance && slice.persistent()
+                    useBaseInstance && capabilities().baseInstance() && slice.persistent()
             );
         }
 
@@ -454,10 +755,14 @@ final class FlareGlHostImpl implements FlareGlHost {
             } else {
                 backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
             }
+            if (activeRenderPass != null) {
+                activeRenderPass.currentProgramId = pipeline.programId();
+            }
         }
 
         @Override
         public void ensureLegacy() {
+            closeActiveRenderPassIfAny();
             flushOpenBatch();
             stateTracker.ensureLegacy();
         }
@@ -498,6 +803,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                         desc.verticesPerInstance(),
                         instanceCount
                 );
+            }
+            if (activeRenderPass != null) {
+                activeRenderPass.currentProgramId = pipeline.programId();
             }
         }
 
@@ -658,6 +966,631 @@ final class FlareGlHostImpl implements FlareGlHost {
             pendingByteLengths = Arrays.copyOf(pendingByteLengths, newCap);
             pendingInstanceCounts = Arrays.copyOf(pendingInstanceCounts, newCap);
             pendingSlots = Arrays.copyOf(pendingSlots, newCap);
+        }
+
+        private final class RenderPassScopeImpl implements RenderPassScope {
+            private static final int HIGH_SLOT_COUNT =
+                    RenderPipelineDescriptor.MAX_PIPELINE_TEXTURE_SLOTS - GlStateTracker.MAX_TRACKED_TEX_UNITS;
+
+            private final RenderPassDescriptor descriptor;
+            private final RenderTarget target;
+
+            private boolean open = true;
+            private int currentProgramId = -1;
+
+            private boolean fboChanged;
+            private int prevDrawFbo;
+
+            private boolean viewportModified;
+            private final int[] prevViewport = new int[4];
+
+            private boolean depthDisabled;
+            private boolean scissorModified;
+            private boolean prevScissorEnabled;
+            private boolean scissorBoxSaved;
+            private final int[] prevScissorBox = new int[4];
+            private boolean cullDisabled;
+
+            private boolean clearColorModified;
+            private final float[] prevClearColor = new float[4];
+
+            private boolean colorMaskModified;
+
+            private boolean stencilStateSaved;
+            private int prevStencilWriteMask;
+            private int prevStencilFunc;
+            private int prevStencilRef;
+            private int prevStencilValueMask;
+            private int prevStencilFail;
+            private int prevStencilDepthFail;
+            private int prevStencilPass;
+            private int prevClearStencil;
+
+            private boolean ssboSaved;
+            private int prevGenericSsbo;
+            private int[] touchedSsboSlots = new int[4];
+            private int touchedSsboSlotCount;
+
+            private final int[] boundHighSlots = new int[HIGH_SLOT_COUNT];
+            private int maxTouchedHighSlot;
+
+            RenderPassScopeImpl(final RenderPassDescriptor descriptor) {
+                this.descriptor = descriptor;
+                this.target = descriptor.target();
+                Arrays.fill(this.boundHighSlots, -1);
+            }
+
+            void enter() {
+                try {
+                    if (stateTracker.isLegacyDrawFramebufferKnown()) {
+                        prevDrawFbo = stateTracker.legacyDrawFramebuffer();
+                    } else {
+                        prevDrawFbo = backend.getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+                        stateTracker.onLegacyBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                    }
+                    final int targetFbo = target.framebufferId();
+                    if (targetFbo != prevDrawFbo) {
+                        backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targetFbo);
+                        fboChanged = true;
+                    }
+                    if (!target.isDefaultBackbuffer()) {
+                        backend.drawBuffers(target.drawBufferAttachments());
+                    }
+
+                    backend.getIntegerv(GL11.GL_VIEWPORT, prevViewport);
+                    if (prevViewport[0] != descriptor.viewportX()
+                            || prevViewport[1] != descriptor.viewportY()
+                            || prevViewport[2] != descriptor.viewportWidth()
+                            || prevViewport[3] != descriptor.viewportHeight()) {
+                        backend.viewport(
+                                descriptor.viewportX(),
+                                descriptor.viewportY(),
+                                descriptor.viewportWidth(),
+                                descriptor.viewportHeight()
+                        );
+                        viewportModified = true;
+                    }
+
+                    if (descriptor.disableDepthTest() && backend.isEnabled(GL11.GL_DEPTH_TEST)) {
+                        backend.disable(GL11.GL_DEPTH_TEST);
+                        depthDisabled = true;
+                    }
+
+                    prevScissorEnabled = backend.isEnabled(GL11.GL_SCISSOR_TEST);
+                    if (descriptor.scissorEnabled()) {
+                        backend.getIntegerv(GL11.GL_SCISSOR_BOX, prevScissorBox);
+                        scissorBoxSaved = true;
+                        if (!prevScissorEnabled) {
+                            backend.enable(GL11.GL_SCISSOR_TEST);
+                        }
+                        backend.scissor(
+                                descriptor.scissorX(),
+                                descriptor.scissorY(),
+                                descriptor.scissorWidth(),
+                                descriptor.scissorHeight()
+                        );
+                        scissorModified = true;
+                    } else if (prevScissorEnabled) {
+                        backend.disable(GL11.GL_SCISSOR_TEST);
+                        scissorModified = true;
+                    }
+
+                    if (descriptor.disableCullFace() && backend.isEnabled(GL11.GL_CULL_FACE)) {
+                        backend.disable(GL11.GL_CULL_FACE);
+                        cullDisabled = true;
+                    }
+
+                    if (descriptor.enableAllColorMasksOnEnter()) {
+                        setAllColorWriteMasksInternal(true, true, true, true);
+                    }
+
+                    if (descriptor.colorLoadOp() == LoadOp.CLEAR) {
+                        backend.getFloatv(GL11.GL_COLOR_CLEAR_VALUE, prevClearColor);
+                        backend.clearColor(
+                                descriptor.clearRed(),
+                                descriptor.clearGreen(),
+                                descriptor.clearBlue(),
+                                descriptor.clearAlpha()
+                        );
+                        clearColorModified = true;
+                        backend.clear(GL11.GL_COLOR_BUFFER_BIT);
+                    }
+
+                    if (descriptor.stencilLoadOp() == LoadOp.CLEAR) {
+                        clearStencilInternal(descriptor.clearStencil());
+                    }
+                } catch (RuntimeException | Error failure) {
+                    close();
+                    throw failure;
+                }
+            }
+
+            @Override
+            public RenderPassDescriptor descriptor() {
+                return descriptor;
+            }
+
+            @Override
+            public boolean isOpen() {
+                return open;
+            }
+
+            @Override
+            public void setColorWriteMask(final int attachmentIndex,
+                                          final boolean red,
+                                          final boolean green,
+                                          final boolean blue,
+                                          final boolean alpha) {
+                ensureOpen();
+                if (attachmentIndex < 0 || attachmentIndex >= target.colorAttachmentCount()) {
+                    throw new IndexOutOfBoundsException(
+                            "颜色附件下标越界: " + attachmentIndex + ", count=" + target.colorAttachmentCount()
+                    );
+                }
+                ensureColorMaskBaselineCaptured();
+                if (target.isDefaultBackbuffer()) {
+                    backend.colorMask(red, green, blue, alpha);
+                } else {
+                    backend.colorMaski(attachmentIndex, red, green, blue, alpha);
+                }
+                colorMaskModified = true;
+            }
+
+            @Override
+            public void setAllColorWriteMasks(final boolean red,
+                                              final boolean green,
+                                              final boolean blue,
+                                              final boolean alpha) {
+                ensureOpen();
+                setAllColorWriteMasksInternal(red, green, blue, alpha);
+            }
+
+            private void setAllColorWriteMasksInternal(final boolean red,
+                                                       final boolean green,
+                                                       final boolean blue,
+                                                       final boolean alpha) {
+                ensureColorMaskBaselineCaptured();
+                if (target.isDefaultBackbuffer()) {
+                    backend.colorMask(red, green, blue, alpha);
+                } else {
+                    final int count = target.colorAttachmentCount();
+                    for (int i = 0; i < count; i++) {
+                        backend.colorMaski(i, red, green, blue, alpha);
+                    }
+                }
+                colorMaskModified = true;
+            }
+
+            private void ensureColorMaskBaselineCaptured() {
+                if (!colorMaskModified) {
+                    stateTracker.captureLegacyColorMaskIfUnknown();
+                }
+            }
+
+            @Override
+            public void clearStencil(final int value) {
+                ensureOpen();
+                clearStencilInternal(value);
+            }
+
+            private void clearStencilInternal(final int value) {
+                saveStencilStateIfNeeded();
+                backend.stencilMask(0xFF);
+                backend.clearStencil(value);
+                backend.clear(GL11.GL_STENCIL_BUFFER_BIT);
+            }
+
+            @Override
+            public void setStencilState(final int writeMask,
+                                        final int func,
+                                        final int ref,
+                                        final int valueMask,
+                                        final int sfail,
+                                        final int dpfail,
+                                        final int dppass) {
+                ensureOpen();
+                saveStencilStateIfNeeded();
+                backend.stencilMask(writeMask);
+                backend.stencilFunc(func, ref, valueMask);
+                backend.stencilOp(sfail, dpfail, dppass);
+            }
+
+            private void saveStencilStateIfNeeded() {
+                if (stencilStateSaved) {
+                    return;
+                }
+                prevStencilWriteMask = backend.getInteger(GL11.GL_STENCIL_WRITEMASK);
+                prevStencilFunc = backend.getInteger(GL11.GL_STENCIL_FUNC);
+                prevStencilRef = backend.getInteger(GL11.GL_STENCIL_REF);
+                prevStencilValueMask = backend.getInteger(GL11.GL_STENCIL_VALUE_MASK);
+                prevStencilFail = backend.getInteger(GL11.GL_STENCIL_FAIL);
+                prevStencilDepthFail = backend.getInteger(GL11.GL_STENCIL_PASS_DEPTH_FAIL);
+                prevStencilPass = backend.getInteger(GL11.GL_STENCIL_PASS_DEPTH_PASS);
+                prevClearStencil = backend.getInteger(GL11.GL_STENCIL_CLEAR_VALUE);
+                stencilStateSaved = true;
+            }
+
+            @Override
+            public void bindStorageBuffer(final int bindingSlot, final int bufferId) {
+                ensureOpen();
+                if (bindingSlot < 0) {
+                    throw new IllegalArgumentException("SSBO 绑定槽位不能为负数: " + bindingSlot);
+                }
+                if (!ssboSaved) {
+                    if (stateTracker.isLegacyShaderStorageBufferKnown()) {
+                        prevGenericSsbo = stateTracker.legacyShaderStorageBuffer();
+                    } else {
+                        prevGenericSsbo = backend.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
+                        stateTracker.onLegacyBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevGenericSsbo);
+                    }
+                    ssboSaved = true;
+                }
+                recordTouchedSsboSlot(bindingSlot);
+                backend.bindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, bindingSlot, bufferId);
+            }
+
+            private void recordTouchedSsboSlot(final int slot) {
+                for (int i = 0; i < touchedSsboSlotCount; i++) {
+                    if (touchedSsboSlots[i] == slot) {
+                        return;
+                    }
+                }
+                if (touchedSsboSlotCount == touchedSsboSlots.length) {
+                    touchedSsboSlots = Arrays.copyOf(touchedSsboSlots, touchedSsboSlots.length << 1);
+                }
+                touchedSsboSlots[touchedSsboSlotCount++] = slot;
+            }
+
+            @Override
+            public void setUniform4f(final RenderPipeline pipeline, final String uniformName,
+                                     final float x, final float y, final float z, final float w) {
+                ensureOpen();
+                final int loc = ensureProgramAndUniformLocation(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniform4f(loc, x, y, z, w);
+                }
+            }
+
+            @Override
+            public void setUniform1i(final RenderPipeline pipeline, final String uniformName, final int value) {
+                ensureOpen();
+                final int loc = ensureProgramAndUniformLocation(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniform1i(loc, value);
+                }
+            }
+
+            @Override
+            public void setUniform1f(final RenderPipeline pipeline, final String uniformName, final float value) {
+                ensureOpen();
+                final int loc = ensureProgramAndUniformLocation(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniform1f(loc, value);
+                }
+            }
+
+            @Override
+            public void setUniformMatrix4fv(final RenderPipeline pipeline, final String uniformName,
+                                            final boolean transpose, final float[] matrix) {
+                ensureOpen();
+                final int loc = ensureProgramAndUniformLocation(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniformMatrix4fv(loc, transpose, matrix);
+                }
+            }
+
+            private int ensureProgramAndUniformLocation(final RenderPipeline pipeline, final String uniformName) {
+                Objects.requireNonNull(pipeline, "pipeline");
+                final int loc = pipeline.uniformLocation(uniformName);
+                if (loc < 0) {
+                    return -1;
+                }
+                final int programId = pipeline.programId();
+                if (currentProgramId != programId) {
+                    stateTracker.captureLegacyProgramIfUnknown();
+                    backend.useProgram(programId);
+                    stateTracker.onModernProgramBound(programId);
+                    currentProgramId = programId;
+                }
+                return loc;
+            }
+
+            @Override
+            public void preparePipeline(final RenderPipeline pipeline,
+                                        final int vertexBufferId,
+                                        final long baseByteOffset,
+                                        final BlendMode blend,
+                                        final StencilMode stencil,
+                                        final AlphaTestMode alphaTest,
+                                        final int[] textures,
+                                        final int textureCount) {
+                ensureOpen();
+                validateTextureCount(textures, textureCount);
+                flushOpenBatch();
+                ReplaySessionImpl.this.preparePipeline(pipeline, vertexBufferId, baseByteOffset);
+                final int trackedCount = Math.min(textureCount, GlStateTracker.MAX_TRACKED_TEX_UNITS);
+                stateTracker.enterModern(
+                        pipeline.programId(),
+                        pipeline.vaoId(),
+                        blend,
+                        stencil,
+                        alphaTest,
+                        textures,
+                        trackedCount
+                );
+                currentProgramId = pipeline.programId();
+                if (textureCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+                    bindHighTextureSlots(textures, textureCount);
+                }
+            }
+
+            @Override
+            public void drawArrays(final int primitiveMode, final int firstVertex, final int vertexCount) {
+                ensureOpen();
+                if (vertexCount <= 0) {
+                    return;
+                }
+                backend.drawArrays(primitiveMode, firstVertex, vertexCount);
+            }
+
+            @Override
+            public void drawInstanced(final RenderPipeline pipeline,
+                                      final RingSlice slice,
+                                      final BlendMode blend,
+                                      final StencilMode stencil,
+                                      final AlphaTestMode alphaTest,
+                                      final int[] textures,
+                                      final int textureCount,
+                                      final int instanceCount,
+                                      final boolean useBaseInstance) {
+                ensureOpen();
+                Objects.requireNonNull(pipeline, "pipeline");
+                Objects.requireNonNull(slice, "slice");
+                validateTextureCount(textures, textureCount);
+                if (instanceCount <= 0) {
+                    return;
+                }
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                final boolean drawWithBaseInstance = useBaseInstance && capabilities().baseInstance() && slice.persistent();
+                final long vaoBaseOffset = drawWithBaseInstance ? 0L : slice.byteOffset();
+                ReplaySessionImpl.this.preparePipeline(pipeline, slice.bufferId(), vaoBaseOffset);
+                final int trackedCount = Math.min(textureCount, GlStateTracker.MAX_TRACKED_TEX_UNITS);
+                stateTracker.enterModern(
+                        pipeline.programId(),
+                        pipeline.vaoId(),
+                        blend,
+                        stencil,
+                        alphaTest,
+                        textures,
+                        trackedCount
+                );
+                currentProgramId = pipeline.programId();
+                if (textureCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+                    bindHighTextureSlots(textures, textureCount);
+                }
+                if (drawWithBaseInstance) {
+                    backend.drawArraysInstancedBaseInstance(
+                            desc.primitiveMode(),
+                            0,
+                            desc.verticesPerInstance(),
+                            instanceCount,
+                            slice.baseElement()
+                    );
+                } else {
+                    backend.drawArraysInstanced(
+                            desc.primitiveMode(),
+                            0,
+                            desc.verticesPerInstance(),
+                            instanceCount
+                    );
+                }
+            }
+
+            @Override
+            public void drawIndexed(final RenderPipeline pipeline,
+                                    final RingSlice slice,
+                                    final int elementBufferId,
+                                    final int indexCount,
+                                    final int indexType,
+                                    final long indicesOffset,
+                                    final int vertexOffsetInSlice,
+                                    final boolean useBaseVertex,
+                                    final BlendMode blend,
+                                    final StencilMode stencil,
+                                    final AlphaTestMode alphaTest,
+                                    final int[] textures,
+                                    final int textureCount) {
+                ensureOpen();
+                Objects.requireNonNull(pipeline, "pipeline");
+                Objects.requireNonNull(slice, "slice");
+                validateTextureCount(textures, textureCount);
+                if (vertexOffsetInSlice < 0) {
+                    throw new IllegalArgumentException("vertexOffsetInSlice 不能为负数: " + vertexOffsetInSlice);
+                }
+                if (indexCount <= 0) {
+                    return;
+                }
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                final int stride = desc.vertexLayout().strideBytes();
+                final boolean effectiveBaseVertex = useBaseVertex
+                        && capabilities().drawElementsBaseVertex()
+                        && (slice.persistent() || slice.byteOffset() == 0);
+                final long vaoBaseOffset = effectiveBaseVertex
+                        ? 0L
+                        : slice.byteOffset() + (long) vertexOffsetInSlice * stride;
+                ReplaySessionImpl.this.preparePipeline(pipeline, slice.bufferId(), vaoBaseOffset);
+                final int trackedCount = Math.min(textureCount, GlStateTracker.MAX_TRACKED_TEX_UNITS);
+                stateTracker.enterModern(
+                        pipeline.programId(),
+                        pipeline.vaoId(),
+                        blend,
+                        stencil,
+                        alphaTest,
+                        textures,
+                        trackedCount
+                );
+                currentProgramId = pipeline.programId();
+                if (textureCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+                    bindHighTextureSlots(textures, textureCount);
+                }
+                final Integer boundEbo = pipelineBoundEbos.get(pipeline);
+                if (boundEbo == null || boundEbo != elementBufferId) {
+                    backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBufferId);
+                    pipelineBoundEbos.put(pipeline, elementBufferId);
+                }
+                if (effectiveBaseVertex) {
+                    backend.drawElementsBaseVertex(
+                            desc.primitiveMode(),
+                            indexCount,
+                            indexType,
+                            indicesOffset,
+                            slice.baseElement() + vertexOffsetInSlice
+                    );
+                } else {
+                    backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
+                }
+            }
+
+            @Override
+            public void readPixels(final int x, final int y, final int width, final int height,
+                                   final int format, final int type, final ByteBuffer dst) {
+                ensureOpen();
+                flushOpenBatch();
+                final int prevReadFbo;
+                if (stateTracker.isLegacyReadFramebufferKnown()) {
+                    prevReadFbo = stateTracker.legacyReadFramebuffer();
+                } else {
+                    prevReadFbo = backend.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+                    stateTracker.onLegacyBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+                }
+                final int targetFbo = target.framebufferId();
+                final boolean switchedReadFbo = targetFbo != prevReadFbo;
+                if (switchedReadFbo) {
+                    backend.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, targetFbo);
+                }
+                try {
+                    backend.readPixels(x, y, width, height, format, type, dst);
+                } finally {
+                    if (switchedReadFbo) {
+                        backend.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+                    }
+                }
+            }
+
+            @Override
+            public void close() {
+                if (!open) {
+                    return;
+                }
+                try {
+                    try {
+                        flushOpenBatch();
+                    } finally {
+                        restorePassStates();
+                    }
+                } finally {
+                    open = false;
+                    currentProgramId = -1;
+                    if (activeRenderPass == this) {
+                        activeRenderPass = null;
+                    }
+                }
+            }
+
+            private void restorePassStates() {
+                if (ssboSaved) {
+                    for (int i = 0; i < touchedSsboSlotCount; i++) {
+                        backend.bindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, touchedSsboSlots[i], 0);
+                    }
+                    backend.bindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevGenericSsbo);
+                }
+                if (maxTouchedHighSlot > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+                    for (int slot = GlStateTracker.MAX_TRACKED_TEX_UNITS; slot < maxTouchedHighSlot; slot++) {
+                        stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0 + slot);
+                        backend.bindTexture2d(0);
+                    }
+                }
+                if (stencilStateSaved) {
+                    backend.stencilMask(prevStencilWriteMask);
+                    backend.stencilFunc(prevStencilFunc, prevStencilRef, prevStencilValueMask);
+                    backend.stencilOp(prevStencilFail, prevStencilDepthFail, prevStencilPass);
+                    backend.clearStencil(prevClearStencil);
+                }
+                if (colorMaskModified) {
+                    if (target.isDefaultBackbuffer()) {
+                        backend.colorMask(false, false, false, false);
+                    } else {
+                        final int count = target.colorAttachmentCount();
+                        for (int i = 0; i < count; i++) {
+                            backend.colorMaski(i, false, false, false, false);
+                        }
+                    }
+                    stateTracker.onModernColorMaskChanged(false, false, false, false);
+                }
+                if (fboChanged) {
+                    backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                }
+                if (viewportModified) {
+                    backend.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+                }
+                if (scissorModified) {
+                    if (scissorBoxSaved) {
+                        backend.scissor(prevScissorBox[0], prevScissorBox[1], prevScissorBox[2], prevScissorBox[3]);
+                    }
+                    if (prevScissorEnabled) {
+                        backend.enable(GL11.GL_SCISSOR_TEST);
+                    } else {
+                        backend.disable(GL11.GL_SCISSOR_TEST);
+                    }
+                }
+                if (depthDisabled) {
+                    backend.enable(GL11.GL_DEPTH_TEST);
+                }
+                if (cullDisabled) {
+                    backend.enable(GL11.GL_CULL_FACE);
+                }
+                if (clearColorModified) {
+                    backend.clearColor(prevClearColor[0], prevClearColor[1], prevClearColor[2], prevClearColor[3]);
+                }
+                stateTracker.ensureLegacy();
+            }
+
+            private void bindHighTextureSlots(final int[] textures, final int textureCount) {
+                if (textureCount > maxTouchedHighSlot) {
+                    maxTouchedHighSlot = textureCount;
+                }
+                for (int slot = GlStateTracker.MAX_TRACKED_TEX_UNITS; slot < textureCount; slot++) {
+                    final int highIdx = slot - GlStateTracker.MAX_TRACKED_TEX_UNITS;
+                    final int texId = textures[slot];
+                    if (boundHighSlots[highIdx] != texId) {
+                        stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0 + slot);
+                        backend.bindTexture2d(texId);
+                        boundHighSlots[highIdx] = texId;
+                    }
+                }
+            }
+
+            private void validateTextureCount(final int[] textures, final int textureCount) {
+                if (textureCount < 0 || textureCount > RenderPipelineDescriptor.MAX_PIPELINE_TEXTURE_SLOTS) {
+                    throw new IllegalArgumentException(
+                            "textureCount 超出范围 [0, " + RenderPipelineDescriptor.MAX_PIPELINE_TEXTURE_SLOTS + "]: " + textureCount
+                    );
+                }
+                if (textureCount > 0) {
+                    Objects.requireNonNull(textures, "textures");
+                    if (textures.length < textureCount) {
+                        throw new IllegalArgumentException("textures 长度不足: " + textures.length + " < " + textureCount);
+                    }
+                }
+            }
+
+            private void ensureOpen() {
+                if (!open) {
+                    throw new IllegalStateException("RenderPassScope 已关闭，禁止继续执行绘制或状态操作");
+                }
+            }
         }
     }
 }

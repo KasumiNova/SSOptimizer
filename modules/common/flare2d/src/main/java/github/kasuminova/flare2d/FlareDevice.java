@@ -2,6 +2,8 @@ package github.kasuminova.flare2d;
 
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.pass.RenderTarget;
+import github.kasuminova.flare2d.pass.RenderTargetDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 
@@ -13,8 +15,9 @@ import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
  *
  * <p>线程模型约束：
  * <ul>
- *     <li>{@link #createEncoder()} 与 {@link #registerPipeline(RenderPipelineDescriptor)} 可在初始化或录制阶段调用；</li>
- *     <li>{@link #capabilities()}、{@link #unregisterPipeline(RenderPipeline)} 与 {@link #close()} 仅限持有 OpenGL 上下文的渲染线程调用。</li>
+ *     <li>{@link #createEncoder()}、{@link #registerPipeline(RenderPipelineDescriptor)} 与 {@link #createRenderTarget(RenderTargetDescriptor)} 可在初始化或录制阶段调用；</li>
+ *     <li>{@link #contextEpoch()} 可跨线程只读查询；</li>
+ *     <li>{@link #capabilities()}、{@link #unregisterPipeline(RenderPipeline)}、{@link #destroyRenderTarget(RenderTarget)} 与 {@link #close()} 仅限持有 OpenGL 上下文的渲染线程调用。</li>
  * </ul>
  */
 @ExperimentalFlareApi
@@ -34,6 +37,17 @@ public interface FlareDevice extends AutoCloseable {
      * 仅限持有 OpenGL 上下文的渲染线程调用。
      */
     void unregisterPipeline(RenderPipeline pipeline);
+
+    /**
+     * 创建并注册一个离屏渲染目标；FBO 与可选模板缓冲推迟至首次进入通道时按上下文纪元懒创建。
+     */
+    RenderTarget createRenderTarget(RenderTargetDescriptor descriptor);
+
+    /**
+     * 从设备注销一个离屏渲染目标并释放其托管的 FBO 与模板缓冲资源。
+     * 仅限持有 OpenGL 上下文的渲染线程调用。
+     */
+    void destroyRenderTarget(RenderTarget target);
 
     /** 创建可供录制线程独占复用的命令编码器。 */
     CommandEncoder createEncoder();
