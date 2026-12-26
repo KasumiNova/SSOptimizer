@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import org.apache.log4j.Logger;
-import org.codehaus.janino.JavaSourceClassLoader;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -10,21 +9,51 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
-/**
- * 启动期脚本分级加载协调器。
- * 优先加载阶段仅处理全局插件与模组入口类，完成后立即结束原加载线程使 {@code waitForLoading} 返回；
- * 后台预热阶段在独立低优先级守护线程中仅通过父加载器定义其余脚本类，不触发 {@code <clinit>} 与实例化。
- */
 public final class DeferredScriptLoadCoordinator {
     private static final Logger LOGGER = Logger.getLogger(DeferredScriptLoadCoordinator.class);
 
     private static final long IDLE_POLL_MILLIS = 50L;
+    private static final long INITIAL_SOURCE_LOADER_POLL_MILLIS = 5L;
+    private static final long FAST_POLL_WINDOW_NANOS = 100_000_000L;
     private static final int WARMUP_YIELD_STRIDE = 4;
 
     private static final Object WAIT_LOCK = new Object();
     private static final AtomicLong ACTIVE_GENERATION = new AtomicLong();
     private static volatile boolean pluginRegistryReady;
+    private static volatile boolean sessionAborted;
+    private static volatile SourceLoaderStatus sourceLoaderStatus = SourceLoaderStatus.PENDING;
+    private static volatile RuntimeException sessionFailure;
+    private static volatile long sourceLoaderTimedOutGeneration = -1L;
+
+    private enum SourceLoaderStatus {
+        PENDING,
+        READY,
+        FAILED
+    }
+
+    public sealed interface SourceLoaderWaitResult
+            permits SourceLoaderWaitResult.Ready,
+                    SourceLoaderWaitResult.Failed,
+                    SourceLoaderWaitResult.FinishedWithoutLoader,
+                    SourceLoaderWaitResult.Aborted,
+                    SourceLoaderWaitResult.TimedOut {
+        record Ready() implements SourceLoaderWaitResult {
+        }
+
+        record Failed(RuntimeException failure) implements SourceLoaderWaitResult {
+        }
+
+        record FinishedWithoutLoader() implements SourceLoaderWaitResult {
+        }
+
+        record Aborted() implements SourceLoaderWaitResult {
+        }
+
+        record TimedOut(boolean firstTimeoutInSession) implements SourceLoaderWaitResult {
+        }
+    }
 
     private DeferredScriptLoadCoordinator() {
     }
@@ -33,6 +62,10 @@ public final class DeferredScriptLoadCoordinator {
         final long generation = ACTIVE_GENERATION.incrementAndGet();
         synchronized (WAIT_LOCK) {
             pluginRegistryReady = false;
+            sessionAborted = false;
+            sourceLoaderStatus = SourceLoaderStatus.PENDING;
+            sessionFailure = null;
+            sourceLoaderTimedOutGeneration = -1L;
             WAIT_LOCK.notifyAll();
         }
         return generation;
@@ -51,13 +84,96 @@ public final class DeferredScriptLoadCoordinator {
         }
     }
 
+    public static void abortLoadingSession() {
+        synchronized (WAIT_LOCK) {
+            sessionAborted = true;
+            WAIT_LOCK.notifyAll();
+        }
+    }
+
+    public static RuntimeException currentSessionFailure() {
+        return sessionFailure;
+    }
+
+    public static SourceLoaderWaitResult awaitSourceLoaderReady(final long timeoutNanos,
+                                                                final BooleanSupplier loaderReadyCheck,
+                                                                final BooleanSupplier loadingFinishedCheck,
+                                                                final BooleanSupplier abortCheck) {
+        final long generation = ACTIVE_GENERATION.get();
+        if (generation != 0L) {
+            final RuntimeException existingFailure = sessionFailure;
+            if (existingFailure != null && ACTIVE_GENERATION.get() == generation) {
+                return new SourceLoaderWaitResult.Failed(existingFailure);
+            }
+        }
+        if (loaderReadyCheck.getAsBoolean()) {
+            return new SourceLoaderWaitResult.Ready();
+        }
+        if (abortCheck.getAsBoolean() || Thread.currentThread().isInterrupted()) {
+            return new SourceLoaderWaitResult.Aborted();
+        }
+
+        final long startNanos = System.nanoTime();
+        final long deadline = startNanos + Math.max(0L, timeoutNanos);
+
+        synchronized (WAIT_LOCK) {
+            while (true) {
+                if (abortCheck.getAsBoolean() || Thread.currentThread().isInterrupted()) {
+                    return new SourceLoaderWaitResult.Aborted();
+                }
+                if (generation != 0L) {
+                    if (ACTIVE_GENERATION.get() != generation || sessionAborted) {
+                        return new SourceLoaderWaitResult.Aborted();
+                    }
+                    final RuntimeException failure = sessionFailure;
+                    if (failure != null) {
+                        return new SourceLoaderWaitResult.Failed(failure);
+                    }
+                }
+                if (loaderReadyCheck.getAsBoolean()) {
+                    return new SourceLoaderWaitResult.Ready();
+                }
+                if (generation != 0L && sourceLoaderStatus == SourceLoaderStatus.FAILED) {
+                    return new SourceLoaderWaitResult.FinishedWithoutLoader();
+                }
+                if (loadingFinishedCheck.getAsBoolean()) {
+                    return new SourceLoaderWaitResult.FinishedWithoutLoader();
+                }
+                if (sourceLoaderTimedOutGeneration == generation) {
+                    return new SourceLoaderWaitResult.TimedOut(false);
+                }
+
+                final long now = System.nanoTime();
+                final long remainingNanos = deadline - now;
+                if (remainingNanos <= 0L) {
+                    final boolean firstTimeout = sourceLoaderTimedOutGeneration != generation;
+                    sourceLoaderTimedOutGeneration = generation;
+                    return new SourceLoaderWaitResult.TimedOut(firstTimeout);
+                }
+
+                final long pollCapMillis = (now - startNanos) < FAST_POLL_WINDOW_NANOS
+                        ? INITIAL_SOURCE_LOADER_POLL_MILLIS
+                        : IDLE_POLL_MILLIS;
+                final long remainingMillis = Math.max(1L, (remainingNanos + 999_999L) / 1_000_000L);
+                final long waitMillis = Math.min(pollCapMillis, remainingMillis);
+                try {
+                    WAIT_LOCK.wait(waitMillis);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return new SourceLoaderWaitResult.Aborted();
+                }
+            }
+        }
+    }
+
     public static void runPriorityLoading(final long generation,
                                           final ScriptStoreBridge bridge,
                                           final WarmupDispatcher warmupDispatcher) {
         final long startNanos = System.nanoTime();
         String currentScript = null;
         try {
-            final JavaSourceClassLoader sourceLoader = bridge.initializeSourceClassLoader();
+            final ClassLoader sourceLoader = bridge.initializeSourceClassLoader();
+            markSourceLoaderInitialized(generation, sourceLoader);
             final Set<String> priorityTargets = new LinkedHashSet<>();
             addNonBlank(priorityTargets, bridge.snapshotEnabledModPluginClassNames());
 
@@ -69,6 +185,10 @@ public final class DeferredScriptLoadCoordinator {
             boolean pluginsSynced = false;
 
             while (true) {
+                if (isSessionCancelled(generation)) {
+                    LOGGER.debug("[SSOptimizer] 启动期脚本加载会话已中止，提前退出等待");
+                    return;
+                }
                 final boolean waiting = bridge.isWaitingForScripts();
                 final boolean canReadPluginSet = waiting || pluginRegistryReady;
 
@@ -90,6 +210,9 @@ public final class DeferredScriptLoadCoordinator {
                 }
 
                 for (final String className : batch) {
+                    if (isSessionCancelled(generation)) {
+                        return;
+                    }
                     if (isBlank(className)) {
                         continue;
                     }
@@ -113,6 +236,9 @@ public final class DeferredScriptLoadCoordinator {
                 if (canReadPluginSet) {
                     // 补偿 registerScriptClass 先于 scriptClassNames.add 执行导致的先期归类延迟。
                     for (final String pluginClass : pluginClassNames) {
+                        if (isSessionCancelled(generation)) {
+                            return;
+                        }
                         if (loadedPriority.contains(pluginClass)) {
                             if (registeredInRepository.add(pluginClass)) {
                                 currentScript = pluginClass;
@@ -127,6 +253,9 @@ public final class DeferredScriptLoadCoordinator {
                         registeredInRepository.add(pluginClass);
                     }
                     for (final String modPluginClass : priorityTargets) {
+                        if (isSessionCancelled(generation)) {
+                            return;
+                        }
                         if (loadedPriority.contains(modPluginClass)) {
                             continue;
                         }
@@ -144,7 +273,6 @@ public final class DeferredScriptLoadCoordinator {
                 if (waiting && batch.isEmpty()) {
                     final List<String> trailing = bridge.drainScriptNames();
                     if (trailing.isEmpty()) {
-                        // 最终核对，确保所有已注册插件与模组入口类在 waitForLoading 返回前全部就绪。
                         final Set<String> finalPlugins = snapshotNonBlank(bridge.snapshotPluginClassNames());
                         final Set<String> finalModPlugins = snapshotNonBlank(bridge.snapshotEnabledModPluginClassNames());
                         for (final String pluginClass : finalPlugins) {
@@ -175,6 +303,9 @@ public final class DeferredScriptLoadCoordinator {
                             }
                         }
                         bridge.markScriptsLoaded(true);
+                        synchronized (WAIT_LOCK) {
+                            WAIT_LOCK.notifyAll();
+                        }
                         break;
                     }
                     for (final String className : trailing) {
@@ -186,7 +317,7 @@ public final class DeferredScriptLoadCoordinator {
                 }
 
                 if (batch.isEmpty()) {
-                    awaitSignal(bridge, pluginsSynced);
+                    awaitSignal(generation, bridge, pluginsSynced);
                 }
             }
 
@@ -197,7 +328,7 @@ public final class DeferredScriptLoadCoordinator {
                     + " deferred=" + warmupQueue.size()
                     + " elapsedMs=" + elapsedMs);
 
-            if (!warmupQueue.isEmpty() && ACTIVE_GENERATION.get() == generation) {
+            if (!warmupQueue.isEmpty() && ACTIVE_GENERATION.get() == generation && !sessionAborted) {
                 final ClassLoader parentLoader = sourceLoader != null ? sourceLoader.getParent() : null;
                 if (parentLoader != null) {
                     warmupDispatcher.dispatch(generation, warmupQueue, parentLoader);
@@ -209,8 +340,49 @@ public final class DeferredScriptLoadCoordinator {
             final String suffix = (t instanceof UnsupportedClassVersionError)
                     ? "\n\nCompiled for the wrong version of Java, change the compile target to Java 7"
                     : "";
-            bridge.recordLoadException(new RuntimeException("Error loading [" + currentScript + "]" + suffix, t));
+            final String stage = currentScript != null ? currentScript : "ScriptStore.initializeSourceClassLoader";
+            final RuntimeException wrapped = new RuntimeException("Error loading [" + currentScript + "]" + suffix, t);
+            LOGGER.error("[SSOptimizer] 启动期脚本加载失败 (stage=" + stage + ")", t);
+            bridge.recordLoadException(wrapped);
+            markSessionFailed(generation, wrapped);
         }
+    }
+
+    private static void markSourceLoaderInitialized(final long generation,
+                                                    final ClassLoader sourceLoader) {
+        synchronized (WAIT_LOCK) {
+            if (ACTIVE_GENERATION.get() != generation) {
+                return;
+            }
+            if (sourceLoader != null) {
+                sourceLoaderStatus = SourceLoaderStatus.READY;
+            } else {
+                LOGGER.error("[SSOptimizer] ScriptStore.createSourceClassLoader 未生成有效的 sourceClassLoader");
+                sourceLoaderStatus = SourceLoaderStatus.FAILED;
+            }
+            WAIT_LOCK.notifyAll();
+        }
+    }
+
+    private static void markSessionFailed(final long generation, final RuntimeException failure) {
+        synchronized (WAIT_LOCK) {
+            if (ACTIVE_GENERATION.get() != generation) {
+                return;
+            }
+            if (sessionFailure == null) {
+                sessionFailure = failure;
+            }
+            if (sourceLoaderStatus == SourceLoaderStatus.PENDING) {
+                sourceLoaderStatus = SourceLoaderStatus.FAILED;
+            }
+            WAIT_LOCK.notifyAll();
+        }
+    }
+
+    private static boolean isSessionCancelled(final long generation) {
+        return sessionAborted
+                || ACTIVE_GENERATION.get() != generation
+                || Thread.currentThread().isInterrupted();
     }
 
     public static void dispatchBackgroundWarmup(final long generation,
@@ -236,7 +408,7 @@ public final class DeferredScriptLoadCoordinator {
         int processed = 0;
 
         for (final String className : deferredScripts) {
-            if (ACTIVE_GENERATION.get() != generation || Thread.currentThread().isInterrupted()) {
+            if (ACTIVE_GENERATION.get() != generation || sessionAborted || Thread.currentThread().isInterrupted()) {
                 break;
             }
             try {
@@ -263,7 +435,7 @@ public final class DeferredScriptLoadCoordinator {
                 loaded,
                 skippedNonJar,
                 failed,
-                ACTIVE_GENERATION.get() != generation,
+                ACTIVE_GENERATION.get() != generation || sessionAborted,
                 elapsedMs
         );
         LOGGER.debug("[SSOptimizer] 后台脚本预热结束: total=" + summary.total()
@@ -279,9 +451,13 @@ public final class DeferredScriptLoadCoordinator {
         Class.forName(className, false, parentLoader);
     }
 
-    private static void awaitSignal(final ScriptStoreBridge bridge, final boolean pluginsSynced) {
+    private static void awaitSignal(final long generation,
+                                    final ScriptStoreBridge bridge,
+                                    final boolean pluginsSynced) {
         synchronized (WAIT_LOCK) {
-            if (bridge.isWaitingForScripts() || (!pluginsSynced && pluginRegistryReady)) {
+            if (isSessionCancelled(generation)
+                    || bridge.isWaitingForScripts()
+                    || (!pluginsSynced && pluginRegistryReady)) {
                 return;
             }
             try {
@@ -317,7 +493,7 @@ public final class DeferredScriptLoadCoordinator {
     }
 
     public interface ScriptStoreBridge {
-        JavaSourceClassLoader initializeSourceClassLoader();
+        ClassLoader initializeSourceClassLoader();
 
         List<String> drainScriptNames();
 
@@ -335,7 +511,7 @@ public final class DeferredScriptLoadCoordinator {
 
         void recordLoadException(Exception exception);
 
-        static ScriptStoreBridge of(final java.util.function.Supplier<JavaSourceClassLoader> initializer,
+        static ScriptStoreBridge of(final java.util.function.Supplier<? extends ClassLoader> initializer,
                                     final java.util.function.Supplier<List<String>> drainer,
                                     final java.util.function.Supplier<Set<String>> pluginSnapshotter,
                                     final java.util.function.Supplier<Set<String>> modPluginSnapshotter,
@@ -346,7 +522,7 @@ public final class DeferredScriptLoadCoordinator {
                                     final java.util.function.Consumer<Exception> exceptionRecorder) {
             return new ScriptStoreBridge() {
                 @Override
-                public JavaSourceClassLoader initializeSourceClassLoader() {
+                public ClassLoader initializeSourceClassLoader() {
                     return initializer.get();
                 }
 

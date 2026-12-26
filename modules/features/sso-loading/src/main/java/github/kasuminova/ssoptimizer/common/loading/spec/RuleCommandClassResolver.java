@@ -33,15 +33,9 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/**
- * 规则命令类快速解析器。
- * 通过一次性扫描编译类路径中的 JAR 与类目录建立包前缀索引，避免每次未命中都穿透类加载器链与源码扫描，
- * 同时保持包优先级、线程安全缓存、源码脚本回退以及未找到异常格式与原版一致。
- */
 public final class RuleCommandClassResolver {
     private static final Logger LOGGER = Logger.getLogger(RuleCommandClassResolver.class);
 
-    private static final long JANINO_WAIT_POLL_MS    = 5L;
     private static final long JANINO_WAIT_TIMEOUT_NS = 30_000_000_000L;
 
     private static final RuleCommandClassResolver DEFAULT = new RuleCommandClassResolver();
@@ -561,31 +555,40 @@ public final class RuleCommandClassResolver {
     }
 
     private static JavaSourceClassLoader awaitJaninoClassLoader() {
-        JavaSourceClassLoader loader = ScriptStore.getJaninoClassLoader();
+        if (SpecLoadScheduler.isCurrentTaskAborted()) {
+            throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while resolving rule command");
+        }
+        final JavaSourceClassLoader loader = ScriptStore.getJaninoClassLoader();
         if (loader != null || ScriptStore.getScriptClassLoader() == null) {
             return loader;
         }
-        // 并行加载阶段 Rules.loadRules 可能早于 ScriptLoadingTask 完成 sourceClassLoader 初始化。
-        final long deadline = System.nanoTime() + JANINO_WAIT_TIMEOUT_NS;
-        boolean waited = false;
-        while ((loader = ScriptStore.getJaninoClassLoader()) == null) {
-            if (ScriptStore.isFinishedLoading() || System.nanoTime() >= deadline) {
-                LOGGER.warn("[SSOptimizer] 等待 ScriptStore.sourceClassLoader 初始化超时或已结束，回退至 ScriptClassLoader");
-                return null;
+        // 并行加载阶段 Rules.loadRules 可能早于 ScriptStore 完成 sourceClassLoader 初始化。
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult waitResult =
+                DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
+                        JANINO_WAIT_TIMEOUT_NS,
+                        () -> ScriptStore.getJaninoClassLoader() != null,
+                        ScriptStore::isFinishedLoading,
+                        SpecLoadScheduler::isCurrentTaskAborted
+                );
+        return switch (waitResult) {
+            case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.Ready() -> ScriptStore.getJaninoClassLoader();
+            case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.Failed(final RuntimeException failure) -> {
+                LOGGER.error("[SSOptimizer] ScriptStore 脚本加载已失败，终止规则命令解析并抛出根因异常", failure);
+                throw failure;
             }
-            waited = true;
-            try {
-                Thread.sleep(JANINO_WAIT_POLL_MS);
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-                LOGGER.warn("[SSOptimizer] 等待 ScriptStore.sourceClassLoader 初始化时被中断", e);
-                return ScriptStore.getJaninoClassLoader();
+            case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.Aborted() ->
+                    throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while awaiting ScriptStore.sourceClassLoader");
+            case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.FinishedWithoutLoader() -> {
+                LOGGER.debug("[SSOptimizer] ScriptStore 加载已结束但未生成 sourceClassLoader，回退至 ScriptClassLoader");
+                yield null;
             }
-        }
-        if (waited && LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[SSOptimizer] ScriptStore.sourceClassLoader 已就绪，继续解析规则命令");
-        }
-        return loader;
+            case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut(final boolean firstTimeoutInSession) -> {
+                if (firstTimeoutInSession) {
+                    LOGGER.warn("[SSOptimizer] 等待 ScriptStore.sourceClassLoader 初始化超时，本轮后续规则解析将直接回退至 ScriptClassLoader");
+                }
+                yield null;
+            }
+        };
     }
 
     private static boolean resourceSourceExists(final String relPath) {

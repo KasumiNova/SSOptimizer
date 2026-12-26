@@ -18,6 +18,7 @@ dependencies {
     testRuntimeOnly(libs.log4j12)
     testRuntimeOnly(libs.log4j.core)
     testRuntimeOnly(gameWorkspace.namedCoreJars)
+    testRuntimeOnly(gameWorkspace.gameLibraryJars)
 }
 
 tasks.test {

@@ -19,14 +19,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * 启动期音频异步加载状态机。
- * 在 {@code ResourceLoaderState.init} 入口进入 {@link State#ACTIVE} 后，
- * {@code queueResource(SOUND)} 提交的音频立即由固定平台线程池并发读取与解码，
- * 不阻塞 {@code ModPlugin.onApplicationLoad()}，并在收尾阶段 {@link #awaitAll()} 统一同步并重抛首个异常。
- */
 public final class StartupSoundLoadScheduler {
     private static final Logger LOGGER = Logger.getLogger(StartupSoundLoadScheduler.class);
+    private static final long AWAIT_POLL_MILLIS = 100L;
+    private static final long FAILED_DRAIN_TIMEOUT_SECONDS = 5L;
 
     private static final StartupSoundLoadScheduler STARTUP_INSTANCE = new StartupSoundLoadScheduler();
     private static final AtomicInteger WORKER_ID = new AtomicInteger(1);
@@ -115,6 +111,9 @@ public final class StartupSoundLoadScheduler {
             if (!session.seenPaths.add(resourcePath)) {
                 return true;
             }
+            if (session.failedFast) {
+                return true;
+            }
             session.submittedCount.incrementAndGet();
             session.executor.execute(() -> runTask(session, resourcePath));
             return true;
@@ -130,12 +129,25 @@ public final class StartupSoundLoadScheduler {
             }
             state = State.AWAITING;
             session = currentSession;
-            session.executor.shutdown();
+            if (session.failedFast) {
+                session.executor.shutdownNow();
+            } else {
+                session.executor.shutdown();
+            }
         }
 
+        boolean drained = true;
         try {
-            while (!session.executor.awaitTermination(60L, TimeUnit.SECONDS)) {
-                // 等待全部已提交音频解码任务自然完成，避免半途放弃已提交任务。
+            if (session.failedFast) {
+                drained = session.executor.awaitTermination(FAILED_DRAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } else {
+                while (!session.executor.awaitTermination(AWAIT_POLL_MILLIS, TimeUnit.MILLISECONDS)) {
+                    if (session.failedFast) {
+                        session.executor.shutdownNow();
+                        drained = session.executor.awaitTermination(FAILED_DRAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                        break;
+                    }
+                }
             }
         } catch (final InterruptedException e) {
             session.aborted = true;
@@ -149,18 +161,24 @@ public final class StartupSoundLoadScheduler {
             throw new RuntimeException("Interrupted while awaiting startup sound loading", e);
         }
 
+        if (!drained) {
+            LOGGER.warn("[SSOptimizer] Startup async sound workers did not finish draining within "
+                    + FAILED_DRAIN_TIMEOUT_SECONDS + "s after first failure; propagating failure immediately");
+        }
+
         final Throwable failure;
         final int submitted;
         final int completed;
         final long totalElapsedMs;
         final long waitElapsedMs = (System.nanoTime() - waitStartNanos) / 1_000_000L;
+        final State nextState = session.failedFast && !drained ? State.ABORTED : State.COMPLETED;
         synchronized (stateLock) {
             failure = session.firstFailure.get();
             submitted = session.submittedCount.get();
             completed = session.completedCount.get();
             totalElapsedMs = (System.nanoTime() - session.startedAtNanos) / 1_000_000L;
             if (currentSession == session) {
-                finalizeSessionLocked(session, State.COMPLETED);
+                finalizeSessionLocked(session, nextState);
             }
         }
 
@@ -199,15 +217,19 @@ public final class StartupSoundLoadScheduler {
     }
 
     private static void runTask(final Session session, final String resourcePath) {
-        if (session.aborted) {
+        if (session.aborted || session.failedFast) {
             return;
         }
         try {
             session.loader.load(resourcePath);
         } catch (final Throwable t) {
             if (!session.aborted) {
-                LOGGER.error("[SSOptimizer] Async startup sound load failed for [" + resourcePath + "]", t);
-                session.firstFailure.compareAndSet(null, t);
+                if (session.firstFailure.compareAndSet(null, t)) {
+                    session.failedFast = true;
+                    LOGGER.error("[SSOptimizer] Async startup sound load failed for [" + resourcePath + "]", t);
+                } else if (LOGGER.isDebugEnabled()) {
+                    LOGGER.debug("[SSOptimizer] Additional startup sound load failure suppressed for [" + resourcePath + "]: " + t);
+                }
             }
         } finally {
             session.completedCount.incrementAndGet();
@@ -269,6 +291,7 @@ public final class StartupSoundLoadScheduler {
         private final AtomicInteger submittedCount = new AtomicInteger();
         private final AtomicInteger completedCount = new AtomicInteger();
         private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+        private volatile boolean failedFast;
         private volatile boolean aborted;
 
         private Session(final ExecutorService executor,

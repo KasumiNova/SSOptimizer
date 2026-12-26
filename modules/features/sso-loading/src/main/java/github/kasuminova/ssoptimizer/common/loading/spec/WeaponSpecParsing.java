@@ -34,6 +34,9 @@ public final class WeaponSpecParsing {
         final ArrayDeque<Pending> pending = new ArrayDeque<>();
         try {
             while (files.hasNext() || !pending.isEmpty()) {
+                if (SpecLoadScheduler.isCurrentTaskAborted() || Thread.currentThread().isInterrupted()) {
+                    throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted during weapon spec parsing");
+                }
                 while (pending.size() < parallelism && files.hasNext()) {
                     final String path = files.next();
                     pending.addLast(new Pending(path, VtWorkers.submit(() -> LoadingUtils.readJSON(path))));

@@ -23,6 +23,7 @@ import com.fs.starfarer.loading.specs.IndustrySpec;
 import com.fs.starfarer.loading.specs.SimulationFleetData;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -40,10 +41,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Mixin(targets = GameClassNames.SPEC_STORE_DOTTED)
 public abstract class SpecStoreMixin {
@@ -144,54 +148,64 @@ public abstract class SpecStoreMixin {
             return;
         }
 
-        ssoptimizer$registerPluginScripts();
+        try {
+            ssoptimizer$registerPluginScripts();
 
-        SpecLoadScheduler.newDag()
-                .task("styles", () -> SpecStore.loadEngineAndHullStyles(state))
-                .task("missions", () -> loadMissions(state))
-                .task("hullmods", () -> SpecStore.loadHullMods(state))
-                .task("events", () -> loadEvents(state))
-                .task("abilities", () -> loadAbilities(state))
-                .task("terrain", () -> loadTerrain(state))
-                .task("pings", () -> SpecStore.loadPings(state))
-                .task("intelTags", () -> SpecStore.loadIntelTags(state))
-                .task("planetData", () -> SpecStore.loadPlanetData(state))
-                .task("soundSets", () -> loadSoundSets(state))
-                .task("personalities", SpecStore::loadPersonalities)
-                .task("personNames", PersonNameStore::loadNames)
-                .task("commodities", () -> SpecStore.loadCommodities(state))
-                .task("specialItems", () -> SpecStore.loadSpecialItems(state))
-                .task("descriptions", SpecStoreMixin::loadDescriptions)
-                .task("sectorConfig", () -> loadSectorConfig(state))
-                .task("aptitudes", () -> SpecStore.loadAptitudes(state))
-                .task("battleObjectives", () -> SpecStore.loadBattleObjectives(state))
-                .task("customEntities", () -> SpecStore.loadCustomCampaignEntities(state))
-                .task("marketConditions", () -> SpecStore.loadMarketConditions(state))
-                .task("submarkets", () -> SpecStore.loadSubmarkets(state))
-                .task("industries", () -> SpecStore.loadIndustries(state))
-                .task("personMissions", () -> SpecStore.loadPersonMissions(state))
-                .task("barEvents", () -> SpecStore.loadBarEvents(state))
-                .task("starmapLocations", () -> StarSystemLocations.load("data/campaign/starmap.json"))
-                .task("rules", () -> Rules.loadRules(state))
-                .task("projectiles", WeaponSpecLoader::loadProjectiles, "styles")
-                .task("hulls", ShipHullSpecLoader::loadHullData, "styles")
-                .task("weapons", WeaponSpecLoader::loadWeapons, "projectiles")
-                .task("weaponData", WeaponSpreadsheetLoader::load, "weapons")
-                .task("shipData", ShipHullSpreadsheetLoader::load, "hulls", "weaponData")
-                .task("skins", ShipHullSpecLoader::loadHullSkins, "shipData")
-                .task("wings", FighterWingSpreadsheetLoader::load, "skins")
-                .task("shipSystems", () -> SpecStore.loadShipSystems(state), "wings")
-                .task("simulationVariants", SpecStoreMixin::ssoptimizer$createSimulationVariants, "shipSystems", "weaponData")
-                .task("variants", SpecStoreMixin::loadVariants, "simulationVariants")
-                .task("skills", () -> SpecStore.loadSkills(state), "aptitudes", "hullmods")
-                .task("factions", () -> SpecStore.loadFactions(state),
-                        "shipSystems", "weaponData", "hullmods", "variants", "commodities")
-                .task("campaignData", SpecStore::loadCampaignData, "variants")
-                .task("titleVariants", SpecStore::loadTitleScreenVariants, "variants")
-                .task("procgen", () -> SpecStore.loadProcgenData(state),
-                        "weaponData", "wings", "commodities", "specialItems", "customEntities", "marketConditions")
-                .join();
-        DeferredScriptLoadCoordinator.markPluginRegistryReady();
+            SpecLoadScheduler.newDag()
+                    .task("styles", () -> SpecStore.loadEngineAndHullStyles(state))
+                    .task("missions", () -> loadMissions(state))
+                    .task("hullmods", () -> SpecStore.loadHullMods(state))
+                    .task("events", () -> loadEvents(state))
+                    .task("abilities", () -> loadAbilities(state))
+                    .task("terrain", () -> loadTerrain(state))
+                    .task("pings", () -> SpecStore.loadPings(state))
+                    .task("intelTags", () -> SpecStore.loadIntelTags(state))
+                    .task("planetData", () -> SpecStore.loadPlanetData(state))
+                    .task("soundSets", () -> loadSoundSets(state))
+                    .task("personalities", SpecStore::loadPersonalities)
+                    .task("personNames", PersonNameStore::loadNames)
+                    .task("commodities", () -> SpecStore.loadCommodities(state))
+                    .task("specialItems", () -> SpecStore.loadSpecialItems(state))
+                    .task("descriptions", SpecStoreMixin::loadDescriptions)
+                    .task("sectorConfig", () -> loadSectorConfig(state))
+                    .task("aptitudes", () -> SpecStore.loadAptitudes(state))
+                    .task("battleObjectives", () -> SpecStore.loadBattleObjectives(state))
+                    .task("customEntities", () -> SpecStore.loadCustomCampaignEntities(state))
+                    .task("marketConditions", () -> SpecStore.loadMarketConditions(state))
+                    .task("submarkets", () -> SpecStore.loadSubmarkets(state))
+                    .task("industries", () -> SpecStore.loadIndustries(state))
+                    .task("personMissions", () -> SpecStore.loadPersonMissions(state))
+                    .task("barEvents", () -> SpecStore.loadBarEvents(state))
+                    .task("starmapLocations", () -> StarSystemLocations.load("data/campaign/starmap.json"))
+                    .task("rules", () -> Rules.loadRules(state))
+                    .task("projectiles", WeaponSpecLoader::loadProjectiles, "styles")
+                    .task("hulls", ShipHullSpecLoader::loadHullData, "styles")
+                    .task("weapons", WeaponSpecLoader::loadWeapons, "projectiles")
+                    .task("weaponData", WeaponSpreadsheetLoader::load, "weapons")
+                    .task("shipData", ShipHullSpreadsheetLoader::load, "hulls", "weaponData")
+                    .task("skins", ShipHullSpecLoader::loadHullSkins, "shipData")
+                    .task("wings", FighterWingSpreadsheetLoader::load, "skins")
+                    .task("shipSystems", () -> SpecStore.loadShipSystems(state), "wings")
+                    .task("simulationVariants", SpecStoreMixin::ssoptimizer$createSimulationVariants, "shipSystems", "weaponData")
+                    .task("variants", SpecStoreMixin::loadVariants, "simulationVariants")
+                    .task("skills", () -> SpecStore.loadSkills(state), "aptitudes", "hullmods")
+                    .task("factions", () -> SpecStore.loadFactions(state),
+                            "shipSystems", "weaponData", "hullmods", "variants", "commodities")
+                    .task("campaignData", SpecStore::loadCampaignData, "variants")
+                    .task("titleVariants", SpecStore::loadTitleScreenVariants, "variants")
+                    .task("procgen", () -> SpecStore.loadProcgenData(state),
+                            "weaponData", "wings", "commodities", "specialItems", "customEntities", "marketConditions")
+                    .join();
+            final RuntimeException scriptFailure = DeferredScriptLoadCoordinator.currentSessionFailure();
+            if (scriptFailure != null) {
+                throw scriptFailure;
+            }
+            DeferredScriptLoadCoordinator.markPluginRegistryReady();
+        } catch (final Throwable t) {
+            StartupSoundLoadScheduler.abortStartupSession();
+            DeferredScriptLoadCoordinator.abortLoadingSession();
+            throw t;
+        }
     }
 
     @Overwrite(remap = false)
@@ -209,45 +223,112 @@ public abstract class SpecStoreMixin {
         ssoptimizer$logger.info("Loading ship & fighter variants");
 
         final Semaphore gate = new Semaphore(SpecLoadScheduler.parallelism());
-        final List<CompletableFuture<HullVariantSpec>> futures = new ArrayList<>(files.size());
+        final AtomicBoolean aborted = new AtomicBoolean(false);
+        final AtomicBoolean failedByWorker = new AtomicBoolean(false);
+        final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+        final Thread callerThread = Thread.currentThread();
+        final List<Future<HullVariantSpec>> futures = new ArrayList<>(files.size());
         for (final String path : files) {
-            futures.add(CompletableFuture.supplyAsync(() -> {
+            futures.add(VtWorkers.submit(() -> {
+                if (aborted.get() || SpecLoadScheduler.isCurrentTaskAborted()) {
+                    return null;
+                }
+                boolean acquired = false;
                 try {
                     gate.acquire();
+                    acquired = true;
+                    if (aborted.get() || SpecLoadScheduler.isCurrentTaskAborted()) {
+                        return null;
+                    }
+                    return ssoptimizer$parseVariant(path);
                 } catch (final InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    throw new CompletionException(e);
-                }
-                try {
-                    return ssoptimizer$parseVariant(path);
-                } catch (final IOException | JSONException e) {
-                    throw new CompletionException(e);
+                    if (!aborted.get() && !SpecLoadScheduler.isCurrentTaskAborted()) {
+                        firstFailure.compareAndSet(null, e);
+                        aborted.set(true);
+                        if (failedByWorker.compareAndSet(false, true)) {
+                            callerThread.interrupt();
+                        }
+                    }
+                    throw e;
+                } catch (final Throwable t) {
+                    if (!aborted.get() && !SpecLoadScheduler.isCurrentTaskAborted()) {
+                        firstFailure.compareAndSet(null, t);
+                        aborted.set(true);
+                        if (failedByWorker.compareAndSet(false, true)) {
+                            callerThread.interrupt();
+                        }
+                    }
+                    if (t instanceof Exception exception) {
+                        throw exception;
+                    }
+                    if (t instanceof Error error) {
+                        throw error;
+                    }
+                    throw new RuntimeException(t);
                 } finally {
-                    gate.release();
+                    if (acquired) {
+                        gate.release();
+                    }
                 }
-            }, VtWorkers::submit));
+            }));
         }
 
-        for (final CompletableFuture<HullVariantSpec> future : futures) {
-            final HullVariantSpec spec;
-            try {
-                spec = future.join();
-            } catch (final CompletionException e) {
-                final Throwable cause = e.getCause();
-                if (cause instanceof IOException ioException) {
-                    throw ioException;
+        try {
+            for (final Future<HullVariantSpec> future : futures) {
+                if (SpecLoadScheduler.isCurrentTaskAborted()) {
+                    aborted.set(true);
+                    return;
                 }
-                if (cause instanceof JSONException jsonException) {
-                    throw jsonException;
+                final Throwable recorded = firstFailure.get();
+                if (recorded != null) {
+                    SpecLoadScheduler.rethrowSpecFailure(recorded);
                 }
-                throw e;
+                final HullVariantSpec spec;
+                try {
+                    spec = future.get();
+                } catch (final InterruptedException e) {
+                    aborted.set(true);
+                    if (failedByWorker.get()) {
+                        final Throwable failure = firstFailure.get();
+                        if (failure != null) {
+                            SpecLoadScheduler.rethrowSpecFailure(failure);
+                        }
+                    }
+                    Thread.currentThread().interrupt();
+                    if (SpecLoadScheduler.isCurrentTaskAborted()) {
+                        return;
+                    }
+                    throw new IOException("Interrupted while loading ship & fighter variants", e);
+                } catch (final CancellationException e) {
+                    final Throwable failure = firstFailure.get();
+                    if (failure != null) {
+                        SpecLoadScheduler.rethrowSpecFailure(failure);
+                    }
+                    throw e;
+                } catch (final ExecutionException e) {
+                    aborted.set(true);
+                    final Throwable failure = firstFailure.get();
+                    SpecLoadScheduler.rethrowSpecFailure(failure != null ? failure : e.getCause());
+                    return;
+                }
+                if (spec != null) {
+                    // containsVariant 必须在串行注册阶段判定，避免并行解析让同 id 覆盖文件绕过重复检查。
+                    if (HullVariantSpecStore.containsVariant(spec.getHullVariantId())) {
+                        continue;
+                    }
+                    HullVariantSpecStore.registerVariant(spec, false);
+                }
             }
-            if (spec != null) {
-                // containsVariant 必须在串行注册阶段判定，避免并行解析让同 id 覆盖文件绕过重复检查。
-                if (HullVariantSpecStore.containsVariant(spec.getHullVariantId())) {
-                    continue;
+        } finally {
+            if (aborted.get() || SpecLoadScheduler.isCurrentTaskAborted()) {
+                aborted.set(true);
+                for (final Future<HullVariantSpec> future : futures) {
+                    future.cancel(true);
                 }
-                HullVariantSpecStore.registerVariant(spec, false);
+            }
+            if (failedByWorker.get() && !SpecLoadScheduler.isCurrentTaskAborted()) {
+                Thread.interrupted();
             }
         }
 

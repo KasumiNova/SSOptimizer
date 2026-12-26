@@ -7,12 +7,19 @@ import org.json.JSONException;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class SpecLoadScheduler {
     private static final Logger LOGGER = Logger.getLogger(SpecLoadScheduler.class);
+    private static final ThreadLocal<AtomicBoolean> CURRENT_ABORTED = new ThreadLocal<>();
 
     private SpecLoadScheduler() {
     }
@@ -23,6 +30,17 @@ public final class SpecLoadScheduler {
 
     public static int parallelism() {
         return Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
+    }
+
+    public static boolean isCurrentTaskAborted() {
+        final AtomicBoolean flag = CURRENT_ABORTED.get();
+        return flag != null && flag.get();
+    }
+
+    static final class TaskAbortedException extends RuntimeException {
+        TaskAbortedException(final String message) {
+            super(message, null, false, false);
+        }
     }
 
     @FunctionalInterface
@@ -55,37 +73,59 @@ public final class SpecLoadScheduler {
         }
 
         void join(final int parallelism) throws IOException, JSONException {
+            if (bodies.isEmpty()) {
+                return;
+            }
             final Semaphore gate = new Semaphore(Math.max(1, parallelism));
             final long startedAt = System.nanoTime();
+            final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+            final AtomicBoolean aborted = new AtomicBoolean(false);
+            final CompletableFuture<Void> outcome = new CompletableFuture<>();
+            final AtomicInteger remaining = new AtomicInteger(bodies.size());
+            final Set<Thread> runningThreads = ConcurrentHashMap.newKeySet();
+
             try {
                 for (final Map.Entry<String, SpecTask> entry : bodies.entrySet()) {
-                    tasks.put(entry.getKey(), schedule(gate, entry.getKey(), entry.getValue(), depNames.get(entry.getKey())));
+                    tasks.put(
+                            entry.getKey(),
+                            schedule(
+                                    gate,
+                                    entry.getKey(),
+                                    entry.getValue(),
+                                    depNames.get(entry.getKey()),
+                                    firstFailure,
+                                    aborted,
+                                    outcome,
+                                    remaining,
+                                    runningThreads
+                            )
+                    );
                 }
-                CompletableFuture.allOf(tasks.values().toArray(new CompletableFuture[0])).join();
+                outcome.get();
                 LOGGER.debug("[SSOptimizer] Parallel spec loading finished in "
                         + ((System.nanoTime() - startedAt) / 1_000_000L) + "ms with " + tasks.size() + " tasks");
-            } catch (final CompletionException e) {
-                Throwable cause = e.getCause();
-                while (cause instanceof CompletionException && cause.getCause() != null) {
-                    cause = cause.getCause();
-                }
-                if (cause instanceof IOException ioException) {
-                    throw ioException;
-                }
-                if (cause instanceof JSONException jsonException) {
-                    throw jsonException;
-                }
-                if (cause instanceof RuntimeException runtimeException) {
-                    throw runtimeException;
-                }
-                throw new RuntimeException(cause);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                failFast(firstFailure, aborted, outcome, runningThreads, e);
+                throw new RuntimeException("Interrupted while awaiting parallel spec loading", e);
+            } catch (final ExecutionException | CompletionException e) {
+                final Throwable recorded = firstFailure.get();
+                rethrowSpecFailure(recorded != null ? recorded : unwrap(e));
+            } catch (final RuntimeException | Error e) {
+                failFast(firstFailure, aborted, outcome, runningThreads, e);
+                throw e;
             }
         }
 
         private CompletableFuture<Void> schedule(final Semaphore gate,
                                                  final String name,
                                                  final SpecTask body,
-                                                 final String[] deps) {
+                                                 final String[] deps,
+                                                 final AtomicReference<Throwable> firstFailure,
+                                                 final AtomicBoolean aborted,
+                                                 final CompletableFuture<Void> outcome,
+                                                 final AtomicInteger remaining,
+                                                 final Set<Thread> runningThreads) {
             final CompletableFuture<?>[] depFutures = new CompletableFuture[deps.length];
             for (int i = 0; i < deps.length; i++) {
                 final CompletableFuture<Void> dep = tasks.get(deps[i]);
@@ -95,25 +135,120 @@ public final class SpecLoadScheduler {
                 depFutures[i] = dep;
             }
 
-            return CompletableFuture.allOf(depFutures).thenRunAsync(() -> {
-                try {
-                    gate.acquire();
-                } catch (final InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new CompletionException(e);
+            final Runnable taskRunner = () -> {
+                if (aborted.get()) {
+                    return;
                 }
-                final long taskStartedAt = System.nanoTime();
+                final Thread current = Thread.currentThread();
+                runningThreads.add(current);
+                boolean acquired = false;
                 try {
-                    body.run();
+                    if (aborted.get()) {
+                        return;
+                    }
+                    gate.acquire();
+                    acquired = true;
+                    if (aborted.get()) {
+                        return;
+                    }
+                    final AtomicBoolean previousAbortFlag = CURRENT_ABORTED.get();
+                    CURRENT_ABORTED.set(aborted);
+                    final long taskStartedAt = System.nanoTime();
+                    try {
+                        body.run();
+                    } finally {
+                        if (previousAbortFlag == null) {
+                            CURRENT_ABORTED.remove();
+                        } else {
+                            CURRENT_ABORTED.set(previousAbortFlag);
+                        }
+                    }
                     LOGGER.debug("[SSOptimizer] Spec task [" + name + "] finished in "
                             + ((System.nanoTime() - taskStartedAt) / 1_000_000L) + "ms");
-                } catch (final Exception e) {
-                    LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 失败", e);
-                    throw new CompletionException(e);
+                } catch (final TaskAbortedException e) {
+                    if (!aborted.get()) {
+                        LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 意外中止", e);
+                        failFast(firstFailure, aborted, outcome, runningThreads, e);
+                        throw new CompletionException(e);
+                    }
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    if (!aborted.get()) {
+                        LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 被中断", e);
+                        failFast(firstFailure, aborted, outcome, runningThreads, e);
+                        throw new CompletionException(e);
+                    }
+                } catch (final Throwable t) {
+                    if (!aborted.get()) {
+                        LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 失败", t);
+                        failFast(firstFailure, aborted, outcome, runningThreads, t);
+                        throw new CompletionException(t);
+                    }
+                    if (t instanceof Error error) {
+                        throw error;
+                    }
                 } finally {
-                    gate.release();
+                    runningThreads.remove(current);
+                    if (acquired) {
+                        gate.release();
+                    }
                 }
-            }, VtWorkers::submit);
+            };
+
+            final CompletableFuture<Void> taskFuture = depFutures.length == 0
+                    ? CompletableFuture.runAsync(taskRunner, VtWorkers::submit)
+                    : CompletableFuture.allOf(depFutures).thenRunAsync(taskRunner, VtWorkers::submit);
+
+            taskFuture.whenComplete((ignored, error) -> {
+                if (error != null) {
+                    failFast(firstFailure, aborted, outcome, runningThreads, unwrap(error));
+                } else if (!aborted.get() && remaining.decrementAndGet() == 0) {
+                    outcome.complete(null);
+                }
+            });
+            return taskFuture;
         }
+
+        private static void failFast(final AtomicReference<Throwable> firstFailure,
+                                     final AtomicBoolean aborted,
+                                     final CompletableFuture<Void> outcome,
+                                     final Set<Thread> runningThreads,
+                                     final Throwable failure) {
+            firstFailure.compareAndSet(null, failure);
+            if (aborted.compareAndSet(false, true)) {
+                outcome.completeExceptionally(firstFailure.get());
+                final Thread current = Thread.currentThread();
+                for (final Thread thread : runningThreads) {
+                    if (thread != current) {
+                        thread.interrupt();
+                    }
+                }
+            }
+        }
+
+        private static Throwable unwrap(final Throwable throwable) {
+            Throwable cause = throwable;
+            while ((cause instanceof CompletionException || cause instanceof ExecutionException)
+                    && cause.getCause() != null) {
+                cause = cause.getCause();
+            }
+            return cause;
+        }
+    }
+
+    public static void rethrowSpecFailure(final Throwable cause) throws IOException, JSONException {
+        if (cause instanceof IOException ioException) {
+            throw ioException;
+        }
+        if (cause instanceof JSONException jsonException) {
+            throw jsonException;
+        }
+        if (cause instanceof RuntimeException runtimeException) {
+            throw runtimeException;
+        }
+        if (cause instanceof Error error) {
+            throw error;
+        }
+        throw new RuntimeException(cause);
     }
 }
