@@ -38,6 +38,7 @@ final class FlareGlHostImpl implements FlareGlHost {
     static final int DEFAULT_RING_SEGMENTS = 4;
     static final int DEFAULT_MAX_BATCH_INSTANCES = 16384;
 
+    private static final System.Logger LOGGER = System.getLogger(FlareGlHostImpl.class.getName());
     private static final int INITIAL_SLICE_CAPACITY = 64;
 
     private final GlBackend backend;
@@ -149,16 +150,22 @@ final class FlareGlHostImpl implements FlareGlHost {
 
     @Override
     public void execute(final CommandSegment segment) {
-        if (segment == null || segment.isEmpty()) {
+        if (segment == null) {
             return;
         }
+        if (segment.isEmpty()) {
+            segment.release();
+            return;
+        }
+        Throwable primaryFailure = null;
         try {
             replaySession.executeSegment(segment);
             replaySession.flushOpenBatch();
+        } catch (Throwable failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            replaySession.closeActiveRenderPassIfAny();
-            replaySession.clearActiveBatch();
-            stateTracker.ensureLegacy();
+            finishStandaloneExecution(primaryFailure);
         }
     }
 
@@ -174,18 +181,25 @@ final class FlareGlHostImpl implements FlareGlHost {
         if (count > segments.length) {
             throw new IllegalArgumentException("count 超出数组长度: " + count + " > " + segments.length);
         }
+        Throwable primaryFailure = null;
+        int nextIndex = 0;
         try {
             for (int i = 0; i < count; i++) {
+                nextIndex = i + 1;
                 final CommandSegment segment = segments[i];
-                if (segment != null && !segment.isEmpty()) {
+                if (segment != null) {
                     replaySession.executeSegment(segment);
                 }
             }
             replaySession.flushOpenBatch();
+        } catch (Throwable failure) {
+            primaryFailure = failure;
+            for (int i = nextIndex; i < count; i++) {
+                releaseSegmentSafely(segments[i], primaryFailure);
+            }
+            throw failure;
         } finally {
-            replaySession.closeActiveRenderPassIfAny();
-            replaySession.clearActiveBatch();
-            stateTracker.ensureLegacy();
+            finishStandaloneExecution(primaryFailure);
         }
     }
 
@@ -194,14 +208,78 @@ final class FlareGlHostImpl implements FlareGlHost {
         if (segments == null || segments.isEmpty()) {
             return;
         }
+        Throwable primaryFailure = null;
         try {
             replaySession.executeSegments(segments);
             replaySession.flushOpenBatch();
+        } catch (Throwable failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            replaySession.closeActiveRenderPassIfAny();
-            replaySession.clearActiveBatch();
-            stateTracker.ensureLegacy();
+            finishStandaloneExecution(primaryFailure);
         }
+    }
+
+    private void finishStandaloneExecution(final Throwable primaryFailure) {
+        try {
+            replaySession.closeActiveRenderPassIfAny();
+        } catch (Throwable closeFailure) {
+            if (primaryFailure != null) {
+                attachCleanupFailure("[Flare2D] 关闭活动 RenderPass 时出错", primaryFailure, closeFailure);
+            } else {
+                replaySession.clearActiveBatch(closeFailure);
+                try {
+                    stateTracker.ensureLegacy();
+                } catch (Throwable restoreFailure) {
+                    attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", closeFailure, restoreFailure);
+                }
+                throw closeFailure;
+            }
+        }
+        Throwable releaseFailure = replaySession.clearActiveBatch(primaryFailure);
+        try {
+            stateTracker.ensureLegacy();
+        } catch (Throwable restoreFailure) {
+            if (primaryFailure != null) {
+                attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", primaryFailure, restoreFailure);
+            } else if (releaseFailure != null) {
+                attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", releaseFailure, restoreFailure);
+                throwRuntimeOrError(releaseFailure);
+            } else {
+                throw restoreFailure;
+            }
+        }
+        if (primaryFailure == null && releaseFailure != null) {
+            throwRuntimeOrError(releaseFailure);
+        }
+    }
+
+    private static void releaseSegmentSafely(final CommandSegment segment, final Throwable primaryFailure) {
+        if (segment == null) {
+            return;
+        }
+        try {
+            segment.release();
+        } catch (Throwable releaseFailure) {
+            attachCleanupFailure("[Flare2D] 释放未执行命令段时出错", primaryFailure, releaseFailure);
+        }
+    }
+
+    private static void attachCleanupFailure(final String message, final Throwable primary, final Throwable cleanup) {
+        if (primary != null && cleanup != primary) {
+            primary.addSuppressed(cleanup);
+        }
+        LOGGER.log(System.Logger.Level.ERROR, message, cleanup);
+    }
+
+    private static void throwRuntimeOrError(final Throwable failure) {
+        if (failure instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        throw new IllegalStateException("[Flare2D] 释放命令段资源时发生非预期异常", failure);
     }
 
     @Override
@@ -308,6 +386,9 @@ final class FlareGlHostImpl implements FlareGlHost {
         private int pendingSliceCount;
         private int pendingTotalBytes;
         private int batchedInstances;
+        private final List<CommandSegment> retainedSegments = new ArrayList<>();
+        private CommandSegment currentReplayingSegment;
+        private boolean currentSegmentRetained;
         private RenderPassScopeImpl activeRenderPass;
         private final int[] singleTextureScratch = new int[1];
 
@@ -549,10 +630,35 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         @Override
         public void executeSegment(final CommandSegment segment) {
-            if (segment == null || segment.isEmpty()) {
+            if (segment == null) {
                 return;
             }
-            segment.replay(sink);
+            if (segment.isEmpty()) {
+                segment.release();
+                return;
+            }
+            final CommandSegment previousReplaying = currentReplayingSegment;
+            final boolean previousRetained = currentSegmentRetained;
+            currentReplayingSegment = segment;
+            currentSegmentRetained = false;
+            Throwable primaryFailure = null;
+            try {
+                segment.replay(sink);
+            } catch (Throwable failure) {
+                primaryFailure = failure;
+                throw failure;
+            } finally {
+                final boolean retainedForBatch = currentSegmentRetained;
+                currentReplayingSegment = previousReplaying;
+                currentSegmentRetained = previousRetained;
+                if (!retainedForBatch) {
+                    if (primaryFailure != null) {
+                        releaseSegmentSafely(segment, primaryFailure);
+                    } else {
+                        segment.release();
+                    }
+                }
+            }
         }
 
         @Override
@@ -560,11 +666,20 @@ final class FlareGlHostImpl implements FlareGlHost {
             if (segments == null || segments.isEmpty()) {
                 return;
             }
-            for (int i = 0; i < segments.size(); i++) {
-                final CommandSegment segment = segments.get(i);
-                if (segment != null && !segment.isEmpty()) {
-                    segment.replay(sink);
+            int nextIndex = 0;
+            try {
+                for (int i = 0; i < segments.size(); i++) {
+                    nextIndex = i + 1;
+                    final CommandSegment segment = segments.get(i);
+                    if (segment != null) {
+                        executeSegment(segment);
+                    }
                 }
+            } catch (Throwable failure) {
+                for (int i = nextIndex; i < segments.size(); i++) {
+                    releaseSegmentSafely(segments.get(i), failure);
+                }
+                throw failure;
             }
         }
 
@@ -578,6 +693,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             final int instanceCount = batchedInstances;
             final int bytesToUpload = pendingTotalBytes;
             final int texCount = activeTextureCount;
+            Throwable primaryFailure = null;
             try {
                 final GlCapabilitiesProfile caps = capabilities();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
@@ -601,8 +717,14 @@ final class FlareGlHostImpl implements FlareGlHost {
                         instanceCount,
                         useBaseInstance
                 );
+            } catch (Throwable failure) {
+                primaryFailure = failure;
+                throw failure;
             } finally {
-                clearActiveBatch();
+                final Throwable releaseFailure = clearActiveBatch(primaryFailure);
+                if (primaryFailure == null && releaseFailure != null) {
+                    throwRuntimeOrError(releaseFailure);
+                }
             }
         }
 
@@ -640,12 +762,15 @@ final class FlareGlHostImpl implements FlareGlHost {
                                     final int vertexBufferId,
                                     final long baseByteOffset) {
             Objects.requireNonNull(pipeline, "pipeline");
+            final boolean hasVertexAttributes = !pipeline.descriptor().vertexLayout().isEmpty();
             final boolean willCompile = !pipeline.isReady() || pipeline.preparedContextEpoch() != contextEpoch;
             if (willCompile) {
                 stateTracker.captureLegacyProgramIfUnknown();
             }
             stateTracker.captureLegacyVaoIfUnknown();
-            stateTracker.captureLegacyArrayBufferIfUnknown();
+            if (hasVertexAttributes) {
+                stateTracker.captureLegacyArrayBufferIfUnknown();
+            }
             final boolean touchedGl;
             try {
                 touchedGl = pipeline.prepare(vertexBufferId, baseByteOffset, contextEpoch);
@@ -665,7 +790,9 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
             if (touchedGl) {
                 stateTracker.onModernVaoBound(pipeline.vaoId());
-                stateTracker.onModernArrayBufferBound(vertexBufferId);
+                if (hasVertexAttributes) {
+                    stateTracker.onModernArrayBufferBound(vertexBufferId);
+                }
             }
         }
 
@@ -762,9 +889,47 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         @Override
         public void ensureLegacy() {
-            closeActiveRenderPassIfAny();
-            flushOpenBatch();
-            stateTracker.ensureLegacy();
+            Throwable primaryFailure = null;
+            try {
+                try {
+                    closeActiveRenderPassIfAny();
+                } catch (Throwable closeFailure) {
+                    primaryFailure = closeFailure;
+                    throw closeFailure;
+                } finally {
+                    if (primaryFailure != null) {
+                        try {
+                            flushOpenBatch();
+                        } catch (Throwable flushFailure) {
+                            attachCleanupFailure("[Flare2D] 关闭 RenderPass 失败后刷出挂起批次出错", primaryFailure, flushFailure);
+                        }
+                    } else {
+                        flushOpenBatch();
+                    }
+                }
+            } catch (Throwable failure) {
+                if (primaryFailure == null) {
+                    primaryFailure = failure;
+                }
+                throw failure;
+            } finally {
+                final Throwable releaseFailure = clearActiveBatch(primaryFailure);
+                try {
+                    stateTracker.ensureLegacy();
+                } catch (Throwable restoreFailure) {
+                    if (primaryFailure != null) {
+                        attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", primaryFailure, restoreFailure);
+                    } else if (releaseFailure != null) {
+                        attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", releaseFailure, restoreFailure);
+                        throwRuntimeOrError(releaseFailure);
+                    } else {
+                        throw restoreFailure;
+                    }
+                }
+                if (primaryFailure == null && releaseFailure != null) {
+                    throwRuntimeOrError(releaseFailure);
+                }
+            }
         }
 
         private void submitPreparedInstancedInternal(final RenderPipeline pipeline,
@@ -867,6 +1032,10 @@ final class FlareGlHostImpl implements FlareGlHost {
                 pendingSlots[sliceIdx] = resolvedSlot;
                 pendingTotalBytes += chunkBytes;
                 batchedInstances += chunkInstances;
+                if (currentReplayingSegment != null && !currentSegmentRetained) {
+                    retainedSegments.add(currentReplayingSegment);
+                    currentSegmentRetained = true;
+                }
 
                 currentOffset += chunkBytes;
                 remainingInstances -= chunkInstances;
@@ -945,6 +1114,13 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void clearActiveBatch() {
+            final Throwable releaseFailure = clearActiveBatch(null);
+            if (releaseFailure != null) {
+                throwRuntimeOrError(releaseFailure);
+            }
+        }
+
+        private Throwable clearActiveBatch(final Throwable primaryFailure) {
             if (pendingSliceCount > 0) {
                 Arrays.fill(pendingPages, 0, pendingSliceCount, null);
                 pendingSliceCount = 0;
@@ -954,6 +1130,33 @@ final class FlareGlHostImpl implements FlareGlHost {
             activeTextureCount = 0;
             pendingTotalBytes = 0;
             batchedInstances = 0;
+            if (retainedSegments.isEmpty()) {
+                return null;
+            }
+            Throwable firstReleaseFailure = null;
+            final int count = retainedSegments.size();
+            for (int i = 0; i < count; i++) {
+                final CommandSegment segment = retainedSegments.get(i);
+                if (segment == currentReplayingSegment) {
+                    // 当前段仍在 replay 循环内，后续条目可能继续读取其 dataPage，延迟至 executeSegment 退出时决定是否释放。
+                    currentSegmentRetained = false;
+                    continue;
+                }
+                try {
+                    segment.release();
+                } catch (Throwable releaseFailure) {
+                    if (primaryFailure != null) {
+                        attachCleanupFailure("[Flare2D] 释放已冲刷命令段时出错", primaryFailure, releaseFailure);
+                    } else if (firstReleaseFailure == null) {
+                        firstReleaseFailure = releaseFailure;
+                        LOGGER.log(System.Logger.Level.ERROR, "[Flare2D] 释放已冲刷命令段时出错", releaseFailure);
+                    } else {
+                        attachCleanupFailure("[Flare2D] 释放已冲刷命令段时出错", firstReleaseFailure, releaseFailure);
+                    }
+                }
+            }
+            retainedSegments.clear();
+            return firstReleaseFailure;
         }
 
         private void ensureSliceCapacity(final int required) {

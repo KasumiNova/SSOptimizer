@@ -25,12 +25,14 @@ public interface ReplaySession {
 
     /**
      * 连续回放单个已封口命令段并尝试与前序挂起批次合并。
-     * 返回时保留现代域与未满合批窗口，不强制退出兼容域。
+     * 返回时保留现代域与未满合批窗口，不强制退出兼容域；
+     * 调用方将 {@code segment} 的释放责任移交给会话，会话在其 CPU 数据页消费完毕或合批冲刷清理后调用 {@link CommandSegment#release()}。
      */
     void executeSegment(CommandSegment segment);
 
     /**
-     * 按严格顺序连续回放多个命令段并跨段合批，返回时保留当前会话状态。
+     * 按严格顺序连续回放多个命令段并跨段合批，返回时保留当前会话状态；
+     * 会话负责在各段数据页消费完毕或异常中止时调用 {@link CommandSegment#release()}。
      */
     void executeSegments(List<CommandSegment> segments);
 

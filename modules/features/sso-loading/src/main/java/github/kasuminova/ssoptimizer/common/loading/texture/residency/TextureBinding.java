@@ -6,8 +6,9 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
@@ -132,14 +133,15 @@ public final class TextureBinding {
             }
             return;
         }
-        if (target == GL11.GL_TEXTURE_2D
-                && GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D) == textureId) {
+        final GlBackend backend = GlBackend.lwjgl3();
+        if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D
+                && backend.getInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D) == textureId) {
             if (countStats) {
                 BIND_STATS_DEDUPED.incrementAndGet();
             }
             return;
         }
-        GL11.glBindTexture(target, textureId);
+        backend.bindTexture(target, textureId);
         if (countStats) {
             BIND_STATS_REAL.incrementAndGet();
         }

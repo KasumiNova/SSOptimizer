@@ -40,6 +40,8 @@ public interface GlBackend {
 
     void bufferData(int target, long sizeBytes, int usage);
 
+    void bufferData(int target, ByteBuffer data, int usage);
+
     /**
      * 分配不可变缓冲存储，要求上下文支持 OpenGL 4.4 或 {@code GL_ARB_buffer_storage}。
      *
@@ -99,7 +101,17 @@ public interface GlBackend {
 
     void uniform1i(int location, int value);
 
+    void uniform4i(int location, int x, int y, int z, int w);
+
+    int getUniformBlockIndex(int program, String blockName);
+
+    void uniformBlockBinding(int program, int blockIndex, int bindingPoint);
+
     void uniform1f(int location, float value);
+
+    void uniform2f(int location, float x, float y);
+
+    void uniform3f(int location, float x, float y, float z);
 
     void uniform4f(int location, float x, float y, float z, float w);
 
@@ -121,11 +133,37 @@ public interface GlBackend {
 
     void activeTexture(int textureUnit);
 
+    int createTexture();
+
+    void deleteTexture(int textureId);
+
+    boolean isTexture(int textureId);
+
+    void bindTexture(int target, int textureId);
+
     void bindTexture2d(int textureId);
 
     void texParameteri(int target, int pname, int param);
 
+    void pixelStorei(int pname, int param);
+
+    void texImage1dNull(int target, int level, int internalFormat, int width, int format, int type);
+
+    void texSubImage1d(int target, int level, int xOffset, int width, int format, int type, ByteBuffer pixels);
+
     void texImage2dNull(int target, int level, int internalFormat, int width, int height, int format, int type);
+
+    void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, ByteBuffer pixels);
+
+    void texSubImage2d(int target, int level, int xOffset, int yOffset, int width, int height, int format, int type, ByteBuffer pixels);
+
+    void compressedTexImage2d(int target, int level, int internalFormat, int width, int height, ByteBuffer data);
+
+    void generateMipmap(int target);
+
+    void copyTexImage2d(int target, int level, int internalFormat, int x, int y, int width, int height, int border);
+
+    void copyTexSubImage2d(int target, int level, int xOffset, int yOffset, int x, int y, int width, int height);
 
     int createFramebuffer();
 
@@ -147,7 +185,14 @@ public interface GlBackend {
 
     void renderbufferStorage(int target, int internalFormat, int width, int height);
 
+    void renderbufferStorageMultisample(int target, int samples, int internalFormat, int width, int height);
+
+    int getRenderbufferParameteri(int target, int pname);
+
     void deleteRenderbuffer(int renderbuffer);
+
+    void blitFramebuffer(int srcX0, int srcY0, int srcX1, int srcY1,
+                         int dstX0, int dstY0, int dstX1, int dstY1, int mask, int filter);
 
     void viewport(int x, int y, int width, int height);
 
@@ -169,6 +214,8 @@ public interface GlBackend {
 
     void stencilOp(int sfail, int dpfail, int dppass);
 
+    void drawBuffer(int mode);
+
     void readBuffer(int mode);
 
     void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer pixels);
@@ -178,6 +225,12 @@ public interface GlBackend {
     void makeTextureHandleResidentArb(long handle);
 
     void makeTextureHandleNonResidentArb(long handle);
+
+    int getError();
+
+    boolean getBoolean(int pname);
+
+    String getString(int pname);
 
     /** 在需要建立未知兼容域基线前按需读取单个整数状态值。 */
     int getInteger(int pname);

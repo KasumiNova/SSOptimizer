@@ -9,9 +9,17 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
  */
 @ExperimentalFlareApi
 public record GlCapabilitiesProfile(
+        boolean gl12,
+        boolean gl14,
+        boolean gl31,
         boolean gl33,
         boolean gl42,
         boolean gl43,
+        boolean npotTexture,
+        boolean pixelBufferObject,
+        boolean framebufferObject,
+        boolean framebufferBlit,
+        boolean framebufferSrgb,
         boolean baseInstance,
         boolean drawElementsBaseVertex,
         boolean bufferStorage,
@@ -20,14 +28,20 @@ public record GlCapabilitiesProfile(
         boolean shadingLanguage420pack,
         boolean bindlessTexture,
         boolean arbBindlessTexture,
+        boolean textureCompressionBptc,
+        boolean textureCompressionS3tc,
+        int maxTextureSize,
         int maxTextureImageUnits,
         int maxCombinedTextureImageUnits,
         int maxDrawBuffers,
+        int maxUniformBlockSize,
+        int maxUniformBufferBindings,
         int maxSsboBindings,
         int maxAttribStackDepth,
         int maxTextureStackDepth,
         String vendor,
-        String renderer
+        String renderer,
+        String version
 ) {
     /** 无法获取上下文能力时使用的保守默认配置。 */
     public static final GlCapabilitiesProfile UNKNOWN = new GlCapabilitiesProfile(
@@ -42,12 +56,26 @@ public record GlCapabilitiesProfile(
             false,
             false,
             false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            64,
             1,
             1,
             1,
             0,
+            0,
+            0,
             16,
             10,
+            "",
             "",
             ""
     );
@@ -67,9 +95,17 @@ public record GlCapabilitiesProfile(
             final String renderer
     ) {
         this(
+                true,
+                true,
+                gl33,
                 gl33,
                 baseInstance,
                 bufferStorage,
+                true,
+                gl33,
+                gl33,
+                gl33,
+                gl33,
                 baseInstance,
                 drawElementsBaseVertex,
                 bufferStorage,
@@ -78,14 +114,20 @@ public record GlCapabilitiesProfile(
                 baseInstance,
                 bindlessTexture,
                 bindlessTexture,
+                false,
+                false,
+                16384,
                 maxTextureImageUnits,
                 maxCombinedTextureImageUnits,
                 gl33 ? 8 : 1,
+                gl33 ? 65536 : 0,
+                gl33 ? 36 : 0,
                 bufferStorage ? 8 : 0,
                 maxAttribStackDepth,
                 maxTextureStackDepth,
                 vendor,
-                renderer
+                renderer,
+                ""
         );
     }
 
@@ -119,14 +161,18 @@ public record GlCapabilitiesProfile(
     }
 
     public GlCapabilitiesProfile {
+        maxTextureSize = Math.max(64, maxTextureSize);
         maxTextureImageUnits = Math.max(1, maxTextureImageUnits);
         maxCombinedTextureImageUnits = Math.max(1, maxCombinedTextureImageUnits);
         maxDrawBuffers = Math.max(1, maxDrawBuffers);
+        maxUniformBlockSize = Math.max(0, maxUniformBlockSize);
+        maxUniformBufferBindings = Math.max(0, maxUniformBufferBindings);
         maxSsboBindings = Math.max(0, maxSsboBindings);
         maxAttribStackDepth = Math.max(1, maxAttribStackDepth);
         maxTextureStackDepth = Math.max(1, maxTextureStackDepth);
         vendor = vendor == null ? "" : vendor;
         renderer = renderer == null ? "" : renderer;
+        version = version == null ? "" : version;
     }
 
     /** 返回禁用了持久缓冲映射的副本，供特定驱动绕过持久映射使用。 */
@@ -135,9 +181,17 @@ public record GlCapabilitiesProfile(
             return this;
         }
         return new GlCapabilitiesProfile(
+                gl12,
+                gl14,
+                gl31,
                 gl33,
                 gl42,
                 gl43,
+                npotTexture,
+                pixelBufferObject,
+                framebufferObject,
+                framebufferBlit,
+                framebufferSrgb,
                 baseInstance,
                 drawElementsBaseVertex,
                 false,
@@ -146,14 +200,20 @@ public record GlCapabilitiesProfile(
                 shadingLanguage420pack,
                 bindlessTexture,
                 arbBindlessTexture,
+                textureCompressionBptc,
+                textureCompressionS3tc,
+                maxTextureSize,
                 maxTextureImageUnits,
                 maxCombinedTextureImageUnits,
                 maxDrawBuffers,
+                maxUniformBlockSize,
+                maxUniformBufferBindings,
                 maxSsboBindings,
                 maxAttribStackDepth,
                 maxTextureStackDepth,
                 vendor,
-                renderer
+                renderer,
+                version
         );
     }
 }

@@ -2,13 +2,13 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL14;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -48,10 +48,10 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        GL14.glBlendEquation(GL14.GL_FUNC_REVERSE_SUBTRACT);
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        GL14.glBlendEquation(org.lwjgl.opengl.GL14.GL_FUNC_REVERSE_SUBTRACT);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE);
         if (ssoptimizer$override != null) {
             ssoptimizer$override.bind();
         } else {
@@ -71,8 +71,8 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushNegativeBatch();
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL14.glBlendEquation(GL14.GL_FUNC_ADD);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL14.glBlendEquation(org.lwjgl.opengl.GL14.GL_FUNC_ADD);
     }
 
     @Override

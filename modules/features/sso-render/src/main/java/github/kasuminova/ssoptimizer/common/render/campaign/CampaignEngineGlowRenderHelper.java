@@ -8,10 +8,10 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.fleet.CampaignFleetMemberView;
 import com.fs.starfarer.prototype.Utils;
 import github.kasuminova.ssoptimizer.bridge.draw.CampaignArrayDraw;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -52,15 +52,15 @@ public final class CampaignEngineGlowRenderHelper {
         GL11.glPushMatrix();
         try {
             GL11.glRotatef(facing, 0.0f, 0.0f, 1.0f);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+            GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE);
             glowTexture.bind();
             if (slots.isEmpty()) {
                 return;
             }
             boolean drewTexturedHitGlow = false;
-            GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+            GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
             try {
                 enableArrays();
                 Color engineColor = view.getEngineColor().getCurr();
@@ -101,7 +101,7 @@ public final class CampaignEngineGlowRenderHelper {
                 GL11.glPopClientAttrib();
             }
             if (drewTexturedHitGlow) {
-                GL11.glDisable(GL11.GL_BLEND);
+                GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
             }
         } finally {
             GL11.glPopMatrix();
@@ -109,9 +109,9 @@ public final class CampaignEngineGlowRenderHelper {
     }
 
     private static void enableArrays() {
-        GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-        GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-        GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+        GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_COLOR_ARRAY);
+        GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_VERTEX_ARRAY);
+        GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_TEXTURE_COORD_ARRAY);
     }
 
     private static void draw(CampaignArrayMesh mesh) {
@@ -157,7 +157,7 @@ public final class CampaignEngineGlowRenderHelper {
     }
 
     private record GlowQuads(GlowSlot[] slots, int count, int zero, int full) implements CampaignArrayMesh {
-        public int mode() { return GL11.GL_QUADS; }
+        public int mode() { return org.lwjgl.opengl.GL11.GL_QUADS; }
         public int vertexCount() { return count * 8; }
         public void expand(Vertex out) {
             for (int i = 0; i < count; i++) slots[i].expand(out, zero, full);
@@ -175,7 +175,7 @@ public final class CampaignEngineGlowRenderHelper {
             encodeHitGlowQuads(hitGlow, slots, sizeScale, glowSizeMult, false, r, g, b, a, CampaignEngineGlowRenderHelper::draw);
             return;
         }
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
             enableArrays();
             texture.bind();
@@ -185,7 +185,7 @@ public final class CampaignEngineGlowRenderHelper {
         } finally {
             GL11.glPopClientAttrib();
         }
-        GL11.glDisable(GL11.GL_BLEND);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
     }
 
     static void encodeHitGlowQuads(Sprite hitGlow, List<?> slots, float sizeScale, float glowSizeMult,
@@ -218,7 +218,7 @@ public final class CampaignEngineGlowRenderHelper {
 
     private record HitQuads(float[] points, int used, int offsetX, int offsetY,
                             float u0, float v0, float u1, float v1, int rgba) implements CampaignArrayMesh {
-        public int mode() { return GL11.GL_QUADS; }
+        public int mode() { return org.lwjgl.opengl.GL11.GL_QUADS; }
         public int vertexCount() { return used / 3 * 4; }
         public void expand(Vertex out) {
             for (int i = 0; i < used; i += 3) {

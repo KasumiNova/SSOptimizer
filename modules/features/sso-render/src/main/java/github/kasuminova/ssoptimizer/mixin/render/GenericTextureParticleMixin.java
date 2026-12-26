@@ -2,12 +2,12 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -68,8 +68,8 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
         ssoptimizer$texture.bind();
         ParticleBatchHelper.beginGenericTextureBatch();
     }
@@ -91,7 +91,7 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushGenericTextureBatch();
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
     }
 
     @Override
@@ -101,7 +101,7 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
 
     @Override
     public boolean ssoptimizer$isAdditiveBlend() {
-        return ssoptimizer$dst == GL11.GL_ONE;
+        return ssoptimizer$dst == org.lwjgl.opengl.GL11.GL_ONE;
     }
 
     @Override

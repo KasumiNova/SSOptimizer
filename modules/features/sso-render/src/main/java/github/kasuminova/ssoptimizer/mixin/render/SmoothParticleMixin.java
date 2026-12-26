@@ -3,12 +3,12 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.SmokeParticle;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -64,7 +64,7 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
     public void postBatch() {
         ssoptimizer$configureBatch();
         ParticleBatchHelper.flushSmoothBatch();
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
     }
 
     @Override
@@ -98,10 +98,12 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
 
     @Unique
     private void ssoptimizer$configureBatch() {
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        int destinationBlend = (Object) this instanceof SmokeParticle ? GL11.GL_ONE_MINUS_SRC_ALPHA : GL11.GL_ONE;
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, destinationBlend);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        int destinationBlend = (Object) this instanceof SmokeParticle
+                ? org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA
+                : org.lwjgl.opengl.GL11.GL_ONE;
+        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, destinationBlend);
         TextureObject texture = ssoptimizer$override != null ? ssoptimizer$override : ssoptimizer$texture;
         texture.bind();
     }

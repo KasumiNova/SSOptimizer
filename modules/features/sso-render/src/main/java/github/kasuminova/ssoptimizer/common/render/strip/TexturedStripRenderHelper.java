@@ -1,9 +1,9 @@
 package github.kasuminova.ssoptimizer.common.render.strip;
 
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
-import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 
@@ -28,10 +28,11 @@ public final class TexturedStripRenderHelper {
                     TexturedStripRenderHelper::renderStripBatch);
             return;
         }
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
         texture.bind();
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, additive ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
+                additive ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
 
         int red = color.getRed();
         int green = color.getGreen();
@@ -72,7 +73,7 @@ public final class TexturedStripRenderHelper {
         float centerX = (startX + endX) * 0.5f;
         float centerY = (startY + endY) * 0.5f;
 
-        out.begin(GL11.GL_TRIANGLE_FAN);
+        out.begin(org.lwjgl.opengl.GL11.GL_TRIANGLE_FAN);
         try {
             setColor(out, red, green, blue, scaleAlpha(alpha, centerAlphaScale));
             out.uv(0.5f, 0.5f);
@@ -133,10 +134,11 @@ public final class TexturedStripRenderHelper {
         if (stripCount <= 0) {
             return;
         }
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
         texture.bind();
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, additive ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
+                additive ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
 
         if (GlDispatch.canSubmitOwnedDraw()) {
             float[] input = new float[Math.multiplyExact(stripCount, 9)];

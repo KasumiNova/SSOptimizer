@@ -11,10 +11,12 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBin
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import com.fs.graphics.TextureLoader;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL13;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -45,13 +47,17 @@ public final class TextureUploader {
         final TexturePixelConversionResult result = cached.conversionResult();
         int textureId = TextureResidency.readTextureId(texture, -1);
         if (textureId == -1) {
-            final IntBuffer ids = BufferUtils.createIntBuffer(1);
-            GL11.glGenTextures(ids);
-            textureId = ids.get(0);
+            if (RenderThreadMode.isEnabled()) {
+                final IntBuffer ids = BufferUtils.createIntBuffer(1);
+                GL11.glGenTextures(ids);
+                textureId = ids.get(0);
+            } else {
+                textureId = GlBackend.lwjgl3().createTexture();
+            }
             TextureResidency.setTextureId(texture, textureId);
         }
 
-        GL11.glBindTexture(target, textureId);
+        bindTexture(target, textureId);
         final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, cached.imageWidth(), cached.imageHeight());
 
         final SsobcContainer compressed = TextureCompressionEligibility.resolveCompressedUpload(
@@ -79,13 +85,13 @@ public final class TextureUploader {
         }
 
         if (generateMipmaps) {
-            GL11.glTexParameteri(target, 10241, FILTER_LINEAR_MIPMAP_LINEAR);
-            GL11.glTexParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-            GL11.glTexParameteri(TARGET_2D, GENERATE_MIPMAP, 1);
+            texParameteri(target, 10241, FILTER_LINEAR_MIPMAP_LINEAR);
+            texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
+            texParameteri(TARGET_2D, GENERATE_MIPMAP, 1);
         } else {
-            GL11.glTexParameteri(target, 10241, TextureBinding.minFilterForResourcePath(resourcePath));
-            GL11.glTexParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-            GL11.glTexParameteri(target, GENERATE_MIPMAP, 0);
+            texParameteri(target, 10241, TextureBinding.minFilterForResourcePath(resourcePath));
+            texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
+            texParameteri(target, GENERATE_MIPMAP, 0);
         }
 
         final int format = cached.hasAlpha() ? FORMAT_RGBA : FORMAT_RGB;
@@ -126,10 +132,10 @@ public final class TextureUploader {
                     + "，levels=" + levels.size() + "），min filter 回退 LINEAR");
         }
 
-        GL11.glTexParameteri(target, 10241,
+        texParameteri(target, 10241,
                 mipChainUploaded ? FILTER_LINEAR_MIPMAP_LINEAR : TextureBinding.minFilterForResourcePath(resourcePath));
-        GL11.glTexParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-        GL11.glTexParameteri(TARGET_2D, GENERATE_MIPMAP, 0);
+        texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
+        texParameteri(TARGET_2D, GENERATE_MIPMAP, 0);
 
         final byte[] raw = container.raw();
         final int dataRegionOffset = container.dataRegionOffset();
@@ -138,14 +144,37 @@ public final class TextureUploader {
         blocks.flip();
 
         final int internalFormat = container.format().glInternalFormat();
+        final boolean separated = RenderThreadMode.isEnabled();
+        final GlBackend backend = separated ? null : GlBackend.lwjgl3();
         for (int level = 0; level < levels.size(); level++) {
             final SsobcContainer.Level entry = levels.get(level);
             final ByteBuffer window = blocks.duplicate();
             final int relativeOffset = entry.dataOffset() - dataRegionOffset;
             window.position(relativeOffset);
             window.limit(relativeOffset + entry.dataLength());
-            GL13.glCompressedTexImage2D(target, level, internalFormat,
-                    entry.width(), entry.height(), 0, window);
+            if (separated) {
+                GL13.glCompressedTexImage2D(target, level, internalFormat,
+                        entry.width(), entry.height(), 0, window);
+            } else {
+                backend.compressedTexImage2d(target, level, internalFormat,
+                        entry.width(), entry.height(), window);
+            }
+        }
+    }
+
+    private static void bindTexture(final int target, final int textureId) {
+        if (RenderThreadMode.isEnabled()) {
+            GL11.glBindTexture(target, textureId);
+        } else {
+            GlBackend.lwjgl3().bindTexture(target, textureId);
+        }
+    }
+
+    private static void texParameteri(final int target, final int pname, final int param) {
+        if (RenderThreadMode.isEnabled()) {
+            GL11.glTexParameteri(target, pname, param);
+        } else {
+            GlBackend.lwjgl3().texParameteri(target, pname, param);
         }
     }
 

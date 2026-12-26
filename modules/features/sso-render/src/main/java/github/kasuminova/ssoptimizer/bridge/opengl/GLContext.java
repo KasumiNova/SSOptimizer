@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.bridge.opengl;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.UniformLookup;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.lwjgl.opengl.ContextCapabilities;
 
 /** 桥接上下文能力查询；能力表在同一上下文生命周期内缓存。 */
@@ -40,6 +41,14 @@ public final class GLContext {
             }
         }
         return capabilities;
+    }
+
+    /** 返回当前上下文的身份令牌对象，可用于跨帧判断 OpenGL 上下文是否发生了重建。 */
+    public static Object currentContextToken() {
+        if (RenderThreadMode.isEnabled() && BridgeSupport.installedQueue() != null) {
+            return getCapabilities();
+        }
+        return org.lwjgl.opengl.GLContext.getCapabilities();
     }
 
     public static void useContext(Object context) throws org.lwjgl.LWJGLException {

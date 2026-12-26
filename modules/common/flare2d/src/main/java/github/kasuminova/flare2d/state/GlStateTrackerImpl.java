@@ -84,6 +84,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean legacyFogEnabled;
     private boolean legacyTexEnvDefault = true;
     private int legacyMatrixMode = GL11.GL_MODELVIEW;
+    private boolean legacyMatrixModeUnknown;
 
     private int modernProgram;
     private boolean modernProgramKnown;
@@ -1361,6 +1362,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void onLegacyMatrixMode(final int mode) {
         legacyMatrixMode = mode;
+        legacyMatrixModeUnknown = false;
     }
 
     @Override
@@ -1426,6 +1428,11 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void invalidateLegacyMatrixMode() {
+        legacyMatrixModeUnknown = true;
+    }
+
+    @Override
     public void invalidateLegacyUnknown() {
         legacyProgramUnknown = true;
         legacyVaoUnknown = true;
@@ -1448,6 +1455,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyFogEnabled = false;
         legacyTexEnvDefault = false;
         legacyMatrixMode = GL11.GL_MODELVIEW;
+        legacyMatrixModeUnknown = true;
         if (domain == GlExecutionDomain.MODERN) {
             modernProgramKnown = false;
             modernVaoKnown = false;
@@ -1521,6 +1529,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyFogEnabled = false;
         legacyTexEnvDefault = true;
         legacyMatrixMode = GL11.GL_MODELVIEW;
+        legacyMatrixModeUnknown = false;
 
         modernProgram = 0;
         modernProgramKnown = false;
@@ -1566,6 +1575,11 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public int legacyProgram() {
         return legacyProgram;
+    }
+
+    @Override
+    public boolean isLegacyProgramKnown() {
+        return !legacyProgramUnknown;
     }
 
     @Override
@@ -1673,8 +1687,28 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public boolean isLegacyBlendEnableKnown() {
+        return !legacyBlendEnableUnknown;
+    }
+
+    @Override
+    public boolean isLegacyBlendFuncKnown() {
+        return !legacyBlendFuncUnknown;
+    }
+
+    @Override
+    public boolean isLegacyBlendEquationKnown() {
+        return !legacyBlendEquationUnknown;
+    }
+
+    @Override
     public boolean isLegacyAlphaTestEnabled() {
         return legacyAlphaTestEnabled;
+    }
+
+    @Override
+    public boolean isLegacyAlphaTestEnableKnown() {
+        return !legacyAlphaTestEnableUnknown;
     }
 
     @Override
@@ -1688,8 +1722,43 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public boolean isLegacyAlphaFuncKnown() {
+        return !legacyAlphaFuncUnknown;
+    }
+
+    @Override
     public boolean isLegacyStencilEnabled() {
         return legacyStencilEnabled;
+    }
+
+    @Override
+    public boolean isLegacyStencilEnableKnown() {
+        return !legacyStencilEnableUnknown;
+    }
+
+    @Override
+    public boolean isLegacyColorMaskKnown() {
+        return !legacyColorMaskUnknown;
+    }
+
+    @Override
+    public boolean legacyColorMaskRed() {
+        return legacyColorMaskRed;
+    }
+
+    @Override
+    public boolean legacyColorMaskGreen() {
+        return legacyColorMaskGreen;
+    }
+
+    @Override
+    public boolean legacyColorMaskBlue() {
+        return legacyColorMaskBlue;
+    }
+
+    @Override
+    public boolean legacyColorMaskAlpha() {
+        return legacyColorMaskAlpha;
     }
 
     @Override
@@ -1705,5 +1774,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public int legacyMatrixMode() {
         return legacyMatrixMode;
+    }
+
+    @Override
+    public boolean isLegacyMatrixModeKnown() {
+        return !legacyMatrixModeUnknown;
     }
 }

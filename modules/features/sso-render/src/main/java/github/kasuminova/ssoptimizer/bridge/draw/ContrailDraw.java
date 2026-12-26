@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
+import github.kasuminova.ssoptimizer.bridge.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
 import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
@@ -24,7 +25,7 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
                 GlDispatch.submit(VertexBatchCommand.owned(sink -> sink.color4ub(r, g, b, a)),
                         GlDispatch.STATE_IMPACT_NONE);
             } else {
-                GL11.glColor4ub(r, g, b, a);
+                LegacyFixedFunctionDraw.color4ub(r, g, b, a);
             }
         }
     }
@@ -79,7 +80,7 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
         if (queued) {
             ClientArrayScratch.ensureLegacyDomain();
         }
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        LegacyFixedFunctionDraw.pushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
             int count = vertices.limit() / VERTEX_BYTES;
             ClientArrayScratch.drawInterleavedArrays(
@@ -96,7 +97,7 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
             currentColor.b = vertices.get(color + 2);
             currentColor.a = vertices.get(color + 3);
         } finally {
-            GL11.glPopClientAttrib();
+            LegacyFixedFunctionDraw.popClientAttrib();
         }
     }
 }

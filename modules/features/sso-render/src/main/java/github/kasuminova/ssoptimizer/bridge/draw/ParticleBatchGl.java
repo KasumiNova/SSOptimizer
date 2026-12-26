@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
+import github.kasuminova.ssoptimizer.bridge.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.CommandPool;
@@ -8,9 +9,7 @@ import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Vertices;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
-import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -63,19 +62,14 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
     }
 
     private static boolean canIsolateArrays() {
-        ContextCapabilities caps = GLContext.getCapabilities();
-        if (!caps.GL_EXT_direct_state_access) {
-            return false;
-        }
         // 已绑定具名 VAO 时，重置客户端属性会切换并修改调用方未压栈的默认 VAO。
-        return !(caps.OpenGL30 || caps.GL_ARB_vertex_array_object || caps.GL_APPLE_vertex_array_object)
-                || BridgeSupport.executionState().boundVao() == 0;
+        return LegacyFixedFunctionDraw.canIsolateClientVertexArrays(BridgeSupport.executionState().boundVao());
     }
 
     private void drawArrays(Vertices vertices, boolean smooth, boolean compiling) {
         ByteBuffer colors = vertices.colors();
         int count = vertices.positions().remaining() / 2;
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        LegacyFixedFunctionDraw.pushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
             ClientArrayScratch.drawSeparateArrays(
                     GL11.GL_QUADS,
@@ -91,12 +85,12 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
                     compiling,
                     normal);
         } finally {
-            GL11.glPopClientAttrib();
+            LegacyFixedFunctionDraw.popClientAttrib();
         }
         int last = colors.limit() - 4;
-        GL11.glColor4ub(colors.get(last), colors.get(last + 1), colors.get(last + 2), colors.get(last + 3));
+        LegacyFixedFunctionDraw.color4ub(colors.get(last), colors.get(last + 1), colors.get(last + 2), colors.get(last + 3));
         if (smooth) {
-            GL11.glTexCoord2f(1f, 0f);
+            LegacyFixedFunctionDraw.texCoord2f(1f, 0f);
         }
     }
 
@@ -108,18 +102,6 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
             vertices.drawNativeImmediate();
             return;
         }
-        GL11.glBegin(GL11.GL_QUADS);
-        try {
-            for (int i = 0; i < count; i++) {
-                if ((i & 3) == 0) {
-                    int c = i * 4;
-                    GL11.glColor4ub(colors.get(c), colors.get(c + 1), colors.get(c + 2), colors.get(c + 3));
-                }
-                GL11.glTexCoord2f(uv.get(i * 2), uv.get(i * 2 + 1));
-                GL11.glVertex2f(positions.get(i * 2), positions.get(i * 2 + 1));
-            }
-        } finally {
-            GL11.glEnd();
-        }
+        LegacyFixedFunctionDraw.emitImmediateQuads2d(colors, positions, uv, count);
     }
 }

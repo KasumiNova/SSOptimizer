@@ -1,10 +1,11 @@
 package github.kasuminova.ssoptimizer.common.render.queue;
 
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -63,6 +64,8 @@ public final class RenderQueueImpl implements RenderQueue {
     private volatile Runnable frameFailureHook;
     /** 可选渲染任务互斥锁：用于在特定驱动上隔离主渲染线程与共享上下文辅助线程的并发 GL 调用。 */
     private volatile ReentrantLock executionLock;
+    /** 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。 */
+    private volatile ReplaySession replaySession;
 
     public void setFrameFailureHook(final Runnable hook) {
         this.frameFailureHook = hook;
@@ -70,6 +73,10 @@ public final class RenderQueueImpl implements RenderQueue {
 
     public void setExecutionLock(final ReentrantLock lock) {
         this.executionLock = lock;
+    }
+
+    public void setReplaySession(final ReplaySession session) {
+        this.replaySession = session;
     }
 
     public RenderQueueImpl() {
@@ -128,7 +135,30 @@ public final class RenderQueueImpl implements RenderQueue {
 
     @Override
     public void submitBatch(final List<GlCommand> commands) {
-        if (commands.isEmpty()) {
+        if (commands == null || commands.isEmpty()) {
+            return;
+        }
+        final Thread producer = Thread.currentThread();
+        synchronized (frameLock) {
+            ensureRunning();
+            if (producer != mainThread && producer != renderThread) {
+                AUX_SUBMISSION_EPOCH.incrementAndGet();
+            }
+            final GlCommandChunk chunk = GlCommandChunk.copyOf(commands);
+            if (glErrorProbe == GlErrorProbe.COMMAND) {
+                chunk.wrapForCommandProbe();
+            }
+            currentFrame.addChunkUnlocked(chunk);
+        }
+    }
+
+    @Override
+    public void submitChunk(final GlCommandChunk chunk) {
+        if (chunk == null) {
+            return;
+        }
+        if (chunk.isEmpty()) {
+            chunk.releaseConsumed();
             return;
         }
         final Thread producer = Thread.currentThread();
@@ -138,16 +168,29 @@ public final class RenderQueueImpl implements RenderQueue {
                 AUX_SUBMISSION_EPOCH.incrementAndGet();
             }
             if (glErrorProbe == GlErrorProbe.COMMAND) {
-                for (int i = 0; i < commands.size(); i++) {
-                    GlCommand command = commands.get(i);
-                    if (command instanceof DiscardableGlCommand && !(command instanceof MergedBatchCommand)) {
-                        command = new ProbeSiteCommand(command);
-                    }
-                    currentFrame.addUnlocked(command);
-                }
-            } else {
-                currentFrame.addAllUnlocked(commands);
+                chunk.wrapForCommandProbe();
             }
+            currentFrame.addChunkUnlocked(chunk);
+        }
+    }
+
+    @Override
+    public void submitSegment(final CommandSegment segment) {
+        submitSegmentAndGetSeq(segment);
+    }
+
+    @Override
+    public int submitSegmentAndGetSeq(final CommandSegment segment) {
+        if (segment == null) {
+            throw new NullPointerException("segment");
+        }
+        final Thread producer = Thread.currentThread();
+        synchronized (frameLock) {
+            ensureRunning();
+            if (producer != mainThread && producer != renderThread) {
+                AUX_SUBMISSION_EPOCH.incrementAndGet();
+            }
+            return currentFrame.addSegmentUnlocked(segment);
         }
     }
 
@@ -470,28 +513,12 @@ public final class RenderQueueImpl implements RenderQueue {
 
         @Override
         public void run() {
-            boolean continued = false;
-            boolean probing = false;
+            final long frameSequence = frame.sequence();
+            final List<Object> entries = frame.entries();
+            final List<FrameFence> fences = frame.fences();
+            final CompletableFuture<Void> completion = frame.completionFuture();
             try {
-                continued = runOrRequeue(frame.commands(), frame.fences());
-                probing = true;
-                probeFrameErrors();
-                frame.complete();
-            } catch (Throwable failure) {
-                try {
-                    if (!continued) {
-                        signalFences(frame.fences(), failure);
-                    }
-                    if (!(failure instanceof QueueClosedException)) {
-                        if (!probing) {
-                            probeFailedFrame(failure);
-                        }
-                        LOGGER.error("[SSOptimizer] 渲染帧执行失败", failure);
-                        runFrameFailureHook();
-                    }
-                } finally {
-                    frame.completeExceptionally(failure);
-                }
+                executePayload(frameSequence, entries, fences, completion, 0, 0, frame, null);
             } finally {
                 framePool.release(frame);
             }
@@ -503,32 +530,99 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
+    /**
+     * 挂起续跑任务：独立持有未消费条目列表、双层游标、剩余 fence 与帧完成凭证，
+     * 不引用已归还帧池的 {@link RenderFrame}，多次挂起直接推进游标复入队列。
+     */
     private final class ContinuationTask implements RenderTask {
-        private final List<GlCommand> commands;
+        private final long frameSequence;
+        private final List<Object> entries;
         private final List<FrameFence> fences;
+        private final CompletableFuture<Void> completion;
+        private int entryIndex;
+        private int innerIndex;
 
-        ContinuationTask(List<GlCommand> commands, List<FrameFence> fences) {
-            this.commands = commands;
+        ContinuationTask(final long frameSequence,
+                         final List<Object> entries,
+                         final List<FrameFence> fences,
+                         final CompletableFuture<Void> completion,
+                         final int entryIndex,
+                         final int innerIndex) {
+            this.frameSequence = frameSequence;
+            this.entries = entries;
             this.fences = fences;
+            this.completion = completion;
+            this.entryIndex = entryIndex;
+            this.innerIndex = innerIndex;
+        }
+
+        void updateCursor(final int nextEntryIndex, final int nextInnerIndex) {
+            this.entryIndex = nextEntryIndex;
+            this.innerIndex = nextInnerIndex;
         }
 
         @Override
         public void run() {
-            try {
-                runOrRequeue(commands, fences);
-            } catch (Throwable failure) {
-                signalFences(fences, failure);
-                if (!(failure instanceof QueueClosedException)) {
-                    LOGGER.error("[SSOptimizer] 渲染帧续跑失败", failure);
-                    runFrameFailureHook();
-                }
-            }
+            executePayload(frameSequence, entries, fences, completion, entryIndex, innerIndex, null, this);
         }
 
         @Override
         public void discard(Throwable failure) {
-            discardCommands(commands, 0, failure);
-            signalFences(fences, failure);
+            try {
+                discardEntries(entries, entryIndex, innerIndex, failure);
+                signalFences(fences, failure);
+            } finally {
+                completion.completeExceptionally(failure);
+            }
+        }
+    }
+
+    private void executePayload(final long frameSequence,
+                                final List<Object> entries,
+                                final List<FrameFence> fences,
+                                final CompletableFuture<Void> completion,
+                                final int startEntryIndex,
+                                final int startInnerIndex,
+                                final RenderFrame owningFrame,
+                                final ContinuationTask activeContinuation) {
+        boolean continued = false;
+        boolean probing = false;
+        final Cursor cursor = new Cursor(startEntryIndex, startInnerIndex);
+        try {
+            continued = runOrRequeue(
+                    frameSequence, entries, fences, completion, cursor, owningFrame, activeContinuation);
+            if (!continued) {
+                probing = true;
+                probeFrameErrors();
+                completion.complete(null);
+            }
+        } catch (Throwable failure) {
+            try {
+                if (!continued) {
+                    signalFences(fences, failure);
+                }
+                if (!(failure instanceof QueueClosedException)) {
+                    if (!probing) {
+                        probeFailedFrame(failure);
+                    }
+                    final String stage = (activeContinuation != null) ? "渲染帧续跑失败" : "渲染帧执行失败";
+                    LOGGER.error("[SSOptimizer] " + stage + " (frame=#" + frameSequence
+                            + ", entry=" + cursor.entryIndex + ", inner=" + cursor.innerIndex + ")", failure);
+                    runFrameFailureHook();
+                }
+            } finally {
+                completion.completeExceptionally(failure);
+            }
+        }
+    }
+
+    private static final class Cursor {
+        int entryIndex;
+        int innerIndex;
+
+        Cursor(final int entryIndex, final int innerIndex) {
+            this.entryIndex = entryIndex;
+            this.innerIndex = innerIndex;
         }
     }
 
@@ -544,52 +638,184 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private boolean runOrRequeue(List<GlCommand> commands, List<FrameFence> fences) {
-        int next = 0;
+    private boolean runOrRequeue(final long frameSequence,
+                                 final List<Object> entries,
+                                 final List<FrameFence> fences,
+                                 final CompletableFuture<Void> completion,
+                                 final Cursor cursor,
+                                 final RenderFrame owningFrame,
+                                 final ContinuationTask activeContinuation) {
+        int nextEntry = cursor.entryIndex;
+        int nextInner = cursor.innerIndex;
         boolean inMergedRun = false;
+        boolean hasOpenModernSession = false;
+        Throwable primaryFailure = null;
+        final ReplaySession session = replaySession;
         try {
-            for (int i = 0; i < commands.size(); i++) {
+            int entryIdx = cursor.entryIndex;
+            int innerIdx = cursor.innerIndex;
+            final int totalEntries = entries.size();
+            while (entryIdx < totalEntries) {
                 ensureRunning();
-                GlCommand command = commands.get(i);
-                try {
-                    if (command instanceof MergedBatchCommand merged) {
-                        boolean runTail = i + 1 >= commands.size()
-                                || commands.get(i + 1).getClass() != command.getClass();
-                        next = i + 1;
-                        merged.executeMerged(!inMergedRun, runTail);
-                        inMergedRun = !runTail;
-                    } else {
-                        next = i + 1;
-                        command.execute();
-                        inMergedRun = false;
+                cursor.entryIndex = entryIdx;
+                cursor.innerIndex = innerIdx;
+                final Object topEntry = entries.get(entryIdx);
+                final GlCommandChunk chunk;
+                final Object logicalEntry;
+                final boolean advanceTopAfter;
+                if (topEntry instanceof GlCommandChunk c) {
+                    if (innerIdx >= c.size()) {
+                        c.releaseConsumed();
+                        entryIdx++;
+                        innerIdx = 0;
+                        nextEntry = entryIdx;
+                        nextInner = 0;
+                        continue;
                     }
-                } catch (SuspendFrameException suspend) {
-                    if (ProbeSiteCommand.unwrap(command) instanceof DiscardableGlCommand) {
-                        throw new IllegalStateException("[SSOptimizer] 持有一次性资源的 GL 命令请求续跑", suspend);
-                    }
-                    next = i;
-                    LockSupport.parkNanos(SUSPEND_REQUEUE_BACKOFF_NANOS);
-                    offerOrThrow(new ContinuationTask(
-                            new ArrayList<>(commands.subList(i, commands.size())), new ArrayList<>(fences)));
-                    return true;
+                    chunk = c;
+                    logicalEntry = c.entryAt(innerIdx);
+                    advanceTopAfter = (innerIdx + 1 >= c.size());
+                } else {
+                    chunk = null;
+                    logicalEntry = topEntry;
+                    advanceTopAfter = true;
                 }
+
+                if (logicalEntry instanceof CommandSegment segment) {
+                    inMergedRun = false;
+                    if (segment.isEmpty()) {
+                        nextEntry = (chunk != null) ? entryIdx : (entryIdx + 1);
+                        nextInner = (chunk != null) ? (innerIdx + 1) : 0;
+                        segment.release();
+                    } else {
+                        if (session == null) {
+                            throw new IllegalStateException("[SSOptimizer] 队列未绑定 ReplaySession，无法回放 CommandSegment");
+                        }
+                        nextEntry = (chunk != null) ? entryIdx : (entryIdx + 1);
+                        nextInner = (chunk != null) ? (innerIdx + 1) : 0;
+                        hasOpenModernSession = true;
+                        session.executeSegment(segment);
+                    }
+                } else {
+                    final GlCommand command = (GlCommand) logicalEntry;
+                    if (hasOpenModernSession) {
+                        hasOpenModernSession = false;
+                        session.ensureLegacy();
+                    }
+                    try {
+                        if (command instanceof MergedBatchCommand merged) {
+                            final Object nextLogical = peekNextLogicalEntry(entries, entryIdx, innerIdx);
+                            final boolean runTail = nextLogical == null
+                                    || nextLogical.getClass() != command.getClass();
+                            nextEntry = (chunk != null) ? entryIdx : (entryIdx + 1);
+                            nextInner = (chunk != null) ? (innerIdx + 1) : 0;
+                            merged.executeMerged(!inMergedRun, runTail);
+                            inMergedRun = !runTail;
+                        } else {
+                            nextEntry = (chunk != null) ? entryIdx : (entryIdx + 1);
+                            nextInner = (chunk != null) ? (innerIdx + 1) : 0;
+                            command.execute();
+                            inMergedRun = false;
+                        }
+                    } catch (SuspendFrameException suspend) {
+                        if (ProbeSiteCommand.unwrap(command) instanceof DiscardableGlCommand) {
+                            throw new IllegalStateException("[SSOptimizer] 持有一次性资源的 GL 命令请求续跑", suspend);
+                        }
+                        nextEntry = entryIdx;
+                        nextInner = innerIdx;
+                        LockSupport.parkNanos(SUSPEND_REQUEUE_BACKOFF_NANOS);
+                        final ContinuationTask continuation;
+                        if (activeContinuation != null) {
+                            activeContinuation.updateCursor(entryIdx, innerIdx);
+                            continuation = activeContinuation;
+                        } else {
+                            if (owningFrame != null) {
+                                owningFrame.detachStateForContinuation();
+                            }
+                            continuation = new ContinuationTask(
+                                    frameSequence, entries, fences, completion, entryIdx, innerIdx);
+                        }
+                        offerOrThrow(continuation);
+                        return true;
+                    }
+                }
+
                 if (glErrorProbe == GlErrorProbe.COMMAND) {
-                    boolean hadError = drainGlErrors("命令 " + probeCommandName(command) + " 之后");
-                    if (hadError && command instanceof ProbeSiteCommand probe) {
+                    if (hasOpenModernSession) {
+                        hasOpenModernSession = false;
+                        session.ensureLegacy();
+                    }
+                    boolean hadError = drainGlErrors("命令 " + probeEntryName(logicalEntry) + " 之后");
+                    if (hadError && logicalEntry instanceof ProbeSiteCommand probe) {
                         logProbeRecordingSite(probe);
                     }
+                }
+
+                if (advanceTopAfter) {
+                    if (chunk != null) {
+                        chunk.releaseConsumed();
+                    }
+                    entryIdx++;
+                    innerIdx = 0;
+                    nextEntry = entryIdx;
+                    nextInner = 0;
+                } else {
+                    innerIdx++;
+                    nextEntry = entryIdx;
+                    nextInner = innerIdx;
                 }
             }
             return false;
         } catch (Throwable failure) {
-            discardCommands(commands, next, failure);
+            primaryFailure = failure;
+            discardEntries(entries, nextEntry, nextInner, failure);
             throw failure;
+        } finally {
+            if (hasOpenModernSession && session != null) {
+                if (primaryFailure != null) {
+                    try {
+                        session.ensureLegacy();
+                    } catch (Throwable cleanupFailure) {
+                        reportCleanupFailure("[SSOptimizer] 失败帧退出时还原 Flare2D 兼容域状态出错", primaryFailure, cleanupFailure);
+                    }
+                } else {
+                    session.ensureLegacy();
+                }
+            }
         }
     }
 
+    /**
+     * 跨切片 O(1) 前瞻下一条逻辑条目，供 {@link MergedBatchCommand} 判断相邻批次是否延续。
+     * 空切片会被跳过，不强制切断相邻的同类合批。
+     */
+    private static Object peekNextLogicalEntry(final List<Object> entries,
+                                               final int entryIndex,
+                                               final int innerIndex) {
+        final Object current = entries.get(entryIndex);
+        if (current instanceof GlCommandChunk chunk && innerIndex + 1 < chunk.size()) {
+            return chunk.entryAt(innerIndex + 1);
+        }
+        final int total = entries.size();
+        for (int scan = entryIndex + 1; scan < total; scan++) {
+            final Object candidate = entries.get(scan);
+            if (candidate instanceof GlCommandChunk nextChunk) {
+                if (!nextChunk.isEmpty()) {
+                    return nextChunk.entryAt(0);
+                }
+                continue;
+            }
+            return candidate;
+        }
+        return null;
+    }
+
     private void discardFrame(RenderFrame frame, Throwable failure) {
+        if (frame == null) {
+            return;
+        }
         try {
-            discardCommands(frame.commands(), 0, failure);
+            discardEntries(frame.entries(), 0, 0, failure);
             signalFences(frame.fences(), failure);
         } finally {
             frame.completeExceptionally(failure);
@@ -597,9 +823,28 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private static void discardCommands(List<GlCommand> commands, int start, Throwable failure) {
-        for (int i = start; i < commands.size(); i++) {
-            discardCommand(commands.get(i), failure);
+    private static void discardEntries(final List<Object> entries,
+                                       final int startEntry,
+                                       final int startInner,
+                                       final Throwable failure) {
+        for (int i = startEntry; i < entries.size(); i++) {
+            final Object entry = entries.get(i);
+            if (entry instanceof GlCommandChunk chunk) {
+                final int innerStart = (i == startEntry) ? startInner : 0;
+                chunk.discardRemaining(innerStart, failure);
+            } else if (entry instanceof CommandSegment segment) {
+                discardSegment(segment, failure);
+            } else if (entry instanceof GlCommand command) {
+                discardCommand(command, failure);
+            }
+        }
+    }
+
+    private static void discardSegment(final CommandSegment segment, final Throwable failure) {
+        try {
+            segment.release();
+        } catch (Throwable releaseFailure) {
+            reportCleanupFailure("[SSOptimizer] 释放未执行的 Flare2D CommandSegment 失败", failure, releaseFailure);
         }
     }
 
@@ -638,7 +883,7 @@ public final class RenderQueueImpl implements RenderQueue {
         LOGGER.error(message, cleanupFailure);
     }
 
-    private static final class SyncTask<T> implements RenderTask {
+    private final class SyncTask<T> implements RenderTask {
         private final Callable<T> callable;
         private final CompletableFuture<T> result = new CompletableFuture<>();
 
@@ -649,6 +894,10 @@ public final class RenderQueueImpl implements RenderQueue {
         @Override
         public void run() {
             try {
+                final ReplaySession session = replaySession;
+                if (session != null) {
+                    session.ensureLegacy();
+                }
                 result.complete(callable.call());
             } catch (Throwable failure) {
                 result.completeExceptionally(failure);
@@ -668,7 +917,8 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private boolean drainGlErrors(final String site) {        final java.util.Map<Integer, Integer> counts = new java.util.LinkedHashMap<>();
+    private boolean drainGlErrors(final String site) {
+        final java.util.Map<Integer, Integer> counts = new java.util.LinkedHashMap<>();
         int guard = 0;
         int error;
         while ((error = glErrorSource.getAsInt()) != 0 && guard++ < 64) {
@@ -684,11 +934,11 @@ public final class RenderQueueImpl implements RenderQueue {
         return true;
     }
 
-    private static String probeCommandName(final GlCommand command) {
-        if (command instanceof ProbeSiteCommand probe) {
+    private static String probeEntryName(final Object entry) {
+        if (entry instanceof ProbeSiteCommand probe) {
             return probe.delegate().getClass().getSimpleName();
         }
-        return command.getClass().getSimpleName();
+        return entry.getClass().getSimpleName();
     }
 
     private void logProbeRecordingSite(final ProbeSiteCommand command) {

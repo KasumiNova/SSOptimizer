@@ -1,6 +1,9 @@
 package github.kasuminova.ssoptimizer.common.render.internal;
 
+import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
+import github.kasuminova.ssoptimizer.bridge.opengl.Display;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
@@ -115,5 +118,23 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
             }
         }
         return false;
+    }
+
+    @Override
+    public void deleteTexture(final int textureId) {
+        if (textureId <= 0) {
+            return;
+        }
+        if (isRenderThreadEnabled()) {
+            GL11.glDeleteTextures(textureId);
+            return;
+        }
+        TextureDeleteNotifier.notifyBeforeDelete(textureId);
+        GlBackend.lwjgl3().deleteTexture(textureId);
+    }
+
+    @Override
+    public float displayPixelScaleFactor() {
+        return Display.getPixelScaleFactor();
     }
 }

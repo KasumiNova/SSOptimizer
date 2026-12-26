@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.queue;
 
+import github.kasuminova.flare2d.command.CommandSegment;
+
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -22,6 +24,44 @@ public interface RenderQueue {
         for (int i = 0; i < commands.size(); i++) {
             submit(commands.get(i));
         }
+    }
+
+    /**
+     * 线程安全。按切片引用无展平提交只读命令切片；
+     * 正常返回后由队列接管切片及其内部资源所有权，抛出异常时由调用方负责释放未移交的切片。
+     */
+    default void submitChunk(GlCommandChunk chunk) {
+        if (chunk == null || chunk.isEmpty()) {
+            if (chunk != null) {
+                chunk.releaseConsumed();
+            }
+            return;
+        }
+        int index = 0;
+        try {
+            for (; index < chunk.size(); index++) {
+                final Object entry = chunk.entryAt(index);
+                if (entry instanceof CommandSegment segment) {
+                    submitSegment(segment);
+                } else {
+                    submit((GlCommand) entry);
+                }
+            }
+            chunk.releaseConsumed();
+        } catch (Throwable failure) {
+            chunk.discardRemaining(index, failure);
+            throw failure;
+        }
+    }
+
+    /** 线程安全。提交一条 Flare2D 只读命令段，在渲染线程经整帧共享的 ReplaySession 连续回放并跨段合批。 */
+    default void submitSegment(CommandSegment segment) {
+        submitSegmentAndGetSeq(segment);
+    }
+
+    /** 线程安全。提交一条 Flare2D 只读命令段并返回在目标帧内分配的精确提交序号。 */
+    default int submitSegmentAndGetSeq(CommandSegment segment) {
+        throw new UnsupportedOperationException("当前 RenderQueue 实现不支持直接提交 CommandSegment");
     }
 
     void swapFrames();

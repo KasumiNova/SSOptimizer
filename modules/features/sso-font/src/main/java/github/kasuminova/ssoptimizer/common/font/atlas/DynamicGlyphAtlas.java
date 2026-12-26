@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
 import github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl;
+import github.kasuminova.ssoptimizer.bridge.opengl.GLContext;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -35,7 +36,7 @@ public final class DynamicGlyphAtlas {
     private volatile boolean hasDirtyPages;
     private volatile int textureGeneration;
     private Thread directOwner;
-    private org.lwjgl.opengl.ContextCapabilities directContext;
+    private Object directContext;
     private boolean nearestFilter;
 
     public DynamicGlyphAtlas() {
@@ -79,7 +80,7 @@ public final class DynamicGlyphAtlas {
     }
 
     public synchronized void beginDirectDraw() {
-        final var context = org.lwjgl.opengl.GLContext.getCapabilities();
+        final Object context = GLContext.currentContextToken();
         if (directContext != null && directContext != context) {
             pendingDeleteTextures.clear();
             onContextRecreated();
@@ -88,7 +89,7 @@ public final class DynamicGlyphAtlas {
         directOwner = Thread.currentThread();
         if (!pendingDeleteTextures.isEmpty()) {
             for (final int texture : pendingDeleteTextures) {
-                github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl.deleteTexture(texture);
+                FontAtlasGl.deleteTexture(texture);
             }
             pendingDeleteTextures.clear();
         }

@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render;
 
 import github.kasuminova.ssoptimizer.bridge.draw.EffectReplay;
-import org.lwjgl.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 
 public interface EffectVertices {
     EffectVertices RECORDED = new EffectVertices() {

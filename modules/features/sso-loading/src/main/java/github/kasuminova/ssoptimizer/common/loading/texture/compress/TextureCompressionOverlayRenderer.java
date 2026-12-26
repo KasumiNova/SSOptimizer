@@ -9,10 +9,12 @@ import com.fs.starfarer.UISettingsColors;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.settings.StarfarerSettings;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.ssoptimizer.bridge.opengl.Display;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
+import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.Display;
-import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 
@@ -110,7 +112,11 @@ public final class TextureCompressionOverlayRenderer {
             RenderStateUtils.beginFullScreenOverlay(uiSize[0], uiSize[1], 1000.0f);
             try {
                 // beginFullScreenOverlay 已压栈 GL_ENABLE_BIT，endScreenOverlay 弹出时自动恢复原有裁切状态。
-                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                if (RenderThreadMode.isEnabled()) {
+                    GL11.glDisable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
+                } else {
+                    GlBackend.lwjgl3().disable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
+                }
                 drawOverlay(uiSize[0], uiSize[1], clampedProgress, alpha, statusText, snapshot.completed(), renderer);
             } finally {
                 RenderStateUtils.endScreenOverlay();

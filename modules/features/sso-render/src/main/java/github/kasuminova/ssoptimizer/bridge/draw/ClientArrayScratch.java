@@ -1,16 +1,15 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
-import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.ssoptimizer.bridge.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.EXTDirectStateAccess;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
@@ -120,14 +119,15 @@ public final class ClientArrayScratch {
                                           final boolean enableClientStates,
                                           final boolean compilingDisplayList,
                                           final PointerSnapshot normal) {
+        final GlBackend backend = GlBackend.lwjgl3();
         if (!queued) {
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            applyNormalAndUnbindArrayBuffer(0, normal);
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            applyNormalAndUnbindArrayBuffer(backend, 0, normal);
             if (enableClientStates) {
-                enableColorVertexTexCoordArrays();
+                LegacyFixedFunctionDraw.enableTexturedColorVertexArrays();
             }
-            bindSeparatePointers(colors, positions, texCoords);
-            drawArrays(mode, count, compilingDisplayList);
+            LegacyFixedFunctionDraw.setSeparate2dMemoryPointers(colors, positions, texCoords);
+            LegacyFixedFunctionDraw.drawArraysOrCompileDisplayList(mode, count, compilingDisplayList);
             return;
         }
         ensureLegacyDomain();
@@ -135,17 +135,16 @@ public final class ClientArrayScratch {
         int currentBinding = initialBinding;
         try {
             if (resetClientVertexArrays) {
-                EXTDirectStateAccess.glClientAttribDefaultEXT(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-                GL13.glClientActiveTexture(GL13.GL_TEXTURE0);
+                LegacyFixedFunctionDraw.resetClientVertexArraysExt();
                 currentBinding = 0;
             }
             if (enableClientStates) {
-                enableColorVertexTexCoordArrays();
+                LegacyFixedFunctionDraw.enableTexturedColorVertexArrays();
             }
             if (normal != null) {
                 final int required = normal.data == null ? normal.vboId : 0;
                 if (currentBinding != required) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, required);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, required);
                     currentBinding = required;
                 }
                 normal.apply();
@@ -178,16 +177,14 @@ public final class ClientArrayScratch {
                 final int vboId = slice.bufferId();
                 currentBinding = ring.lastUploadBoundArrayBuffer() ? vboId : bindingBeforeUpload;
                 if (currentBinding != vboId) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
                     currentBinding = vboId;
                 }
                 final long posOff = slice.byteOffset();
                 final long uvOff = posOff + posByteLen;
                 final long colorOff = uvOff + uvByteLen;
-                GL11.glVertexPointer(2, GL11.GL_FLOAT, 0, posOff);
-                GL11.glTexCoordPointer(2, GL11.GL_FLOAT, 0, uvOff);
-                GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, colorOff);
-                GL11.glDrawArrays(mode, 0, count);
+                LegacyFixedFunctionDraw.setSeparate2dVboPointers(posOff, uvOff, colorOff);
+                backend.drawArrays(mode, 0, count);
             } else {
                 if (ring != null && !oversizedBatchLogged) {
                     oversizedBatchLogged = true;
@@ -195,15 +192,15 @@ public final class ClientArrayScratch {
                             + ") 超过流式 VBO 单段容量 (" + ring.segmentSizeBytes() + ")，回退客户端内存指针路径");
                 }
                 if (currentBinding != 0) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
                     currentBinding = 0;
                 }
-                bindSeparatePointers(colors, positions, texCoords);
-                drawArrays(mode, count, compilingDisplayList);
+                LegacyFixedFunctionDraw.setSeparate2dMemoryPointers(colors, positions, texCoords);
+                LegacyFixedFunctionDraw.drawArraysOrCompileDisplayList(mode, count, compilingDisplayList);
             }
         } finally {
             if (currentBinding != initialBinding) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
+                backend.bindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
             }
         }
     }
@@ -220,23 +217,24 @@ public final class ClientArrayScratch {
                                              final boolean queued,
                                              final boolean compilingDisplayList,
                                              final PointerSnapshot normal) {
+        final GlBackend backend = GlBackend.lwjgl3();
         if (!queued) {
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            applyNormalAndUnbindArrayBuffer(0, normal);
-            enableColorVertexTexCoordArrays();
-            bindInterleavedPointers(vertices, stride);
-            drawArrays(mode, count, compilingDisplayList);
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            applyNormalAndUnbindArrayBuffer(backend, 0, normal);
+            LegacyFixedFunctionDraw.enableTexturedColorVertexArrays();
+            LegacyFixedFunctionDraw.setInterleaved2dMemoryPointers(vertices, stride);
+            LegacyFixedFunctionDraw.drawArraysOrCompileDisplayList(mode, count, compilingDisplayList);
             return;
         }
         ensureLegacyDomain();
         final int initialBinding = BridgeSupport.executedArrayBufferBinding();
         int currentBinding = initialBinding;
         try {
-            enableColorVertexTexCoordArrays();
+            LegacyFixedFunctionDraw.enableTexturedColorVertexArrays();
             if (normal != null) {
                 final int required = normal.data == null ? normal.vboId : 0;
                 if (currentBinding != required) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, required);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, required);
                     currentBinding = required;
                 }
                 normal.apply();
@@ -252,14 +250,11 @@ public final class ClientArrayScratch {
                 final int vboId = slice.bufferId();
                 currentBinding = ring.lastUploadBoundArrayBuffer() ? vboId : bindingBeforeUpload;
                 if (currentBinding != vboId) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
                     currentBinding = vboId;
                 }
-                final long base = slice.byteOffset();
-                GL11.glVertexPointer(2, GL11.GL_FLOAT, stride, base);
-                GL11.glTexCoordPointer(2, GL11.GL_FLOAT, stride, base + 8L);
-                GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, stride, base + 16L);
-                GL11.glDrawArrays(mode, 0, count);
+                LegacyFixedFunctionDraw.setInterleavedPos2Uv2Color4Pointers(stride, slice.byteOffset());
+                backend.drawArrays(mode, 0, count);
             } else {
                 if (ring != null && !oversizedBatchLogged) {
                     oversizedBatchLogged = true;
@@ -267,15 +262,15 @@ public final class ClientArrayScratch {
                             + ") 超过流式 VBO 单段容量 (" + ring.segmentSizeBytes() + ")，回退客户端内存指针路径");
                 }
                 if (currentBinding != 0) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
                     currentBinding = 0;
                 }
-                bindInterleavedPointers(vertices, stride);
-                drawArrays(mode, count, compilingDisplayList);
+                LegacyFixedFunctionDraw.setInterleaved2dMemoryPointers(vertices, stride);
+                LegacyFixedFunctionDraw.drawArraysOrCompileDisplayList(mode, count, compilingDisplayList);
             }
         } finally {
             if (currentBinding != initialBinding) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
+                backend.bindBuffer(GL15.GL_ARRAY_BUFFER, initialBinding);
             }
         }
     }
@@ -307,60 +302,25 @@ public final class ClientArrayScratch {
         dst.put(uvDst + pendingUvByteLen, pendingColorBytes, 0, pendingColorByteLen);
     }
 
-    private static void applyNormalAndUnbindArrayBuffer(final int currentBinding, final PointerSnapshot normal) {
+    private static void applyNormalAndUnbindArrayBuffer(final GlBackend backend,
+                                                        final int currentBinding,
+                                                        final PointerSnapshot normal) {
         int binding = currentBinding;
         if (normal != null) {
             final int required = normal.data == null ? normal.vboId : 0;
             if (binding != required) {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, required);
+                backend.bindBuffer(GL15.GL_ARRAY_BUFFER, required);
                 binding = required;
             }
             try {
                 normal.apply();
             } finally {
                 if (binding != 0) {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
                 }
             }
         } else if (binding != 0) {
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-        }
-    }
-
-    private static void enableColorVertexTexCoordArrays() {
-        GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-        GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-        GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-    }
-
-    private static void bindSeparatePointers(final ByteBuffer colors, final FloatBuffer xy, final FloatBuffer uv) {
-        GL11.glColorPointer(4, true, 0, colors);
-        GL11.glVertexPointer(2, 0, xy);
-        GL11.glTexCoordPointer(2, 0, uv);
-    }
-
-    private static void bindInterleavedPointers(final ByteBuffer vertices, final int stride) {
-        vertices.position(0);
-        GL11.glVertexPointer(2, GL11.GL_FLOAT, stride, vertices);
-        vertices.position(8);
-        GL11.glTexCoordPointer(2, GL11.GL_FLOAT, stride, vertices);
-        vertices.position(16);
-        GL11.glColorPointer(4, true, stride, vertices);
-    }
-
-    private static void drawArrays(final int mode, final int count, final boolean compilingDisplayList) {
-        if (compilingDisplayList) {
-            // 显示列表编译期间按值录制顶点，避免列表引用后续被复用的客户端数组。
-            GL11.glBegin(mode);
-            try {
-                for (int i = 0; i < count; i++) {
-                    GL11.glArrayElement(i);
-                }
-            } finally {
-                GL11.glEnd();
-            }
-        } else {
-            GL11.glDrawArrays(mode, 0, count);
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
         }
     }
 }

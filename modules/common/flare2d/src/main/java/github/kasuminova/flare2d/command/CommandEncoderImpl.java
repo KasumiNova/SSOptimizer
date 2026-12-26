@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class CommandEncoderImpl implements CommandEncoder {
     private static final byte KIND_DRAW_INSTANCED = 1;
@@ -40,6 +41,7 @@ final class CommandEncoderImpl implements CommandEncoder {
     private ByteBuffer dataPage = ByteBuffer.allocateDirect(INITIAL_DATA_CAPACITY).order(ByteOrder.nativeOrder());
     private int dataBytes;
     private int entryCount;
+    private boolean hasLegacyActions;
     private boolean inRenderPass;
     private boolean sealed;
     private SealedSegment currentSegment;
@@ -340,6 +342,7 @@ final class CommandEncoderImpl implements CommandEncoder {
         clearEntrySlot(idx);
         entryKinds[idx] = KIND_LEGACY;
         objArgs[idx] = legacyAction;
+        hasLegacyActions = true;
     }
 
     @Override
@@ -360,17 +363,33 @@ final class CommandEncoderImpl implements CommandEncoder {
     @Override
     public CommandSegment seal() {
         if (!sealed) {
-            if (inRenderPass) {
-                throw new IllegalStateException("存在未关闭的 RenderPass，封口前必须调用 endRenderPass()");
-            }
-            sealed = true;
-            currentSegment = new SealedSegment(entryCount);
+            return sealInternal(null);
         }
         return currentSegment;
     }
 
     @Override
+    public CommandSegment seal(final Runnable onRelease) {
+        if (sealed) {
+            throw new IllegalStateException("CommandEncoder 已封口，禁止重复绑定释放回调，请先调用 reset()");
+        }
+        return sealInternal(onRelease);
+    }
+
+    private CommandSegment sealInternal(final Runnable onRelease) {
+        if (inRenderPass) {
+            throw new IllegalStateException("存在未关闭的 RenderPass，封口前必须调用 endRenderPass()");
+        }
+        sealed = true;
+        currentSegment = new SealedSegment(entryCount, hasLegacyActions, onRelease);
+        return currentSegment;
+    }
+
+    @Override
     public void reset() {
+        if (currentSegment != null) {
+            currentSegment.invalidated = true;
+        }
         if (entryCount > 0) {
             Arrays.fill(pipelines, 0, entryCount, null);
             Arrays.fill(blendOverrides, 0, entryCount, null);
@@ -378,6 +397,7 @@ final class CommandEncoderImpl implements CommandEncoder {
             entryCount = 0;
         }
         dataBytes = 0;
+        hasLegacyActions = false;
         inRenderPass = false;
         sealed = false;
         currentSegment = null;
@@ -477,9 +497,15 @@ final class CommandEncoderImpl implements CommandEncoder {
 
     private final class SealedSegment implements CommandSegment {
         private final int count;
+        private final boolean legacyActionsPresent;
+        private final Runnable onRelease;
+        private final AtomicBoolean released = new AtomicBoolean();
+        private volatile boolean invalidated;
 
-        SealedSegment(final int count) {
+        SealedSegment(final int count, final boolean legacyActionsPresent, final Runnable onRelease) {
             this.count = count;
+            this.legacyActionsPresent = legacyActionsPresent;
+            this.onRelease = onRelease;
         }
 
         @Override
@@ -493,8 +519,26 @@ final class CommandEncoderImpl implements CommandEncoder {
         }
 
         @Override
+        public boolean containsLegacyActions() {
+            return legacyActionsPresent;
+        }
+
+        @Override
+        public void release() {
+            if (released.compareAndSet(false, true) && onRelease != null) {
+                onRelease.run();
+            }
+        }
+
+        @Override
         public void replay(final CommandSink sink) {
             Objects.requireNonNull(sink, "sink");
+            if (invalidated) {
+                throw new IllegalStateException("CommandEncoder 已重置，旧 CommandSegment 已失效，禁止继续回放");
+            }
+            if (onRelease != null && released.get()) {
+                throw new IllegalStateException("CommandSegment 已释放，禁止继续回放");
+            }
             for (int i = 0; i < count; i++) {
                 switch (entryKinds[i]) {
                     case KIND_DRAW_INSTANCED -> sink.onDrawInstanced(

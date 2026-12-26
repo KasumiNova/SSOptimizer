@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,14 +65,6 @@ final class FlareDeviceBatchingTest {
         final ByteBuffer buf = ByteBuffer.allocate(INSTANCE_STRIDE).order(ByteOrder.nativeOrder());
         writeInstance(buf, 0, x, y, scale);
         return buf.array();
-    }
-
-    @Test
-    void publicDeviceViewCannotBeCastBackToHost() {
-        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
-        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
-            assertFalse(host.publicDevice() instanceof FlareGlHost);
-        }
     }
 
     @Test
@@ -448,6 +441,92 @@ final class FlareDeviceBatchingTest {
             assertEquals(0, slice.byteOffset());
             assertEquals(80, fallbackBackend.buffers.get(slice.bufferId()).capacity());
             assertEquals(42.0f, fallbackBackend.buffers.get(slice.bufferId()).getFloat(0));
+        }
+    }
+
+    @Test
+    void releasesBatchedSegmentsOnlyAfterFlushAndHandlesMidSegmentFlushAndFailureOnce() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            final RenderPipeline pipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final AtomicInteger releaseA = new AtomicInteger();
+            final AtomicInteger releaseB = new AtomicInteger();
+            final AtomicInteger releaseMid = new AtomicInteger();
+            final AtomicInteger releaseEmpty = new AtomicInteger();
+
+            final CommandEncoder encA = host.createEncoder();
+            encA.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment segA = encA.seal(releaseA::incrementAndGet);
+            assertThrows(IllegalStateException.class, () -> encA.seal(() -> { }));
+
+            final CommandEncoder encB = host.createEncoder();
+            encB.drawInstanced(pipeline, BlendMode.ALPHA, 11, encodeInstance(2f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment segB = encB.seal(releaseB::incrementAndGet);
+
+            // 跨段合并期间两段 CPU 数据页仍被 pendingPages 引用，冲刷前均不得释放。
+            final ReplaySession session = host.replaySession();
+            session.executeSegment(segA);
+            session.executeSegment(segB);
+            assertEquals(0, releaseA.get());
+            assertEquals(0, releaseB.get());
+
+            session.flushOpenBatch();
+            assertEquals(1, releaseA.get());
+            assertEquals(1, releaseB.get());
+            // 幂等性验证与释放后禁止重放验证。
+            segA.release();
+            assertEquals(1, releaseA.get());
+            assertThrows(IllegalStateException.class, () -> session.executeSegment(segA));
+
+            // 同一段内前半段触发冲刷后，当前段仍在回放后续条目，必须等整段回放且冲刷完成后才释放一次。
+            final CommandEncoder encMid = host.createEncoder();
+            encMid.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(3f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            encMid.drawInstanced(pipeline, BlendMode.ADDITIVE, 10, encodeInstance(4f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment segMid = encMid.seal(releaseMid::incrementAndGet);
+            session.executeSegment(segMid);
+            assertEquals(0, releaseMid.get());
+            session.ensureLegacy();
+            assertEquals(1, releaseMid.get());
+
+            // 空段绑定回调时同样精确释放一次；无回调编码器 reset() 后旧段自动失效不可继续回放。
+            final CommandEncoder encEmpty = host.createEncoder();
+            final CommandSegment segEmpty = encEmpty.seal(releaseEmpty::incrementAndGet);
+            session.executeSegment(segEmpty);
+            assertEquals(1, releaseEmpty.get());
+
+            final CommandEncoder reusable = host.createEncoder();
+            reusable.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment staleSeg = reusable.seal();
+            reusable.reset();
+            assertThrows(IllegalStateException.class, () -> session.executeSegment(staleSeg));
+
+            // 多段回放中途异常时：已滞留前段、出错当前段与未执行后续段全部释放一次，并保留主异常。
+            final AtomicInteger releasePre = new AtomicInteger();
+            final AtomicInteger releaseBoom = new AtomicInteger();
+            final AtomicInteger releaseTail = new AtomicInteger();
+            final RuntimeException boom = new IllegalStateException("legacy boom");
+
+            final CommandEncoder encPre = host.createEncoder();
+            encPre.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(5f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment segPre = encPre.seal(releasePre::incrementAndGet);
+
+            final CommandEncoder encBoom = host.createEncoder();
+            encBoom.recordLegacy(() -> {
+                throw boom;
+            });
+            final CommandSegment segBoom = encBoom.seal(releaseBoom::incrementAndGet);
+
+            final CommandEncoder encTail = host.createEncoder();
+            encTail.drawInstanced(pipeline, BlendMode.ALPHA, 11, encodeInstance(6f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment segTail = encTail.seal(releaseTail::incrementAndGet);
+
+            final IllegalStateException thrown = assertThrows(
+                    IllegalStateException.class,
+                    () -> host.executeAll(List.of(segPre, segBoom, segTail)));
+            assertEquals(boom, thrown);
+            assertEquals(1, releasePre.get());
+            assertEquals(1, releaseBoom.get());
+            assertEquals(1, releaseTail.get());
         }
     }
 }

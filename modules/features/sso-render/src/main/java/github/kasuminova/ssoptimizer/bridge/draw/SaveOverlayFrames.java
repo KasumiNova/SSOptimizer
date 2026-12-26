@@ -1,15 +1,15 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
-import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.ssoptimizer.bridge.opengl.Display;
+import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ARBFramebufferObject;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GLContext;
 
 import java.util.Objects;
 
@@ -61,14 +61,16 @@ public final class SaveOverlayFrames {
         if (token == null) {
             return;
         }
-        BridgeSupport.flareHost().stateTracker().ensureLegacy();
+        final var host = BridgeSupport.flareHost();
+        host.stateTracker().ensureLegacy();
         final Display.SaveOverlayCapture capture = Display.markSaveOverlayFrame();
         if (capture.sequence() == 0L && capturedPresentation == 0L) {
             return;
         }
 
-        final var caps = GLContext.getCapabilities();
-        if (!(caps.OpenGL30 || caps.GL_ARB_framebuffer_object)) {
+        final GlBackend backend = host.backend();
+        final GlCapabilitiesProfile caps = host.capabilities();
+        if (!caps.framebufferBlit()) {
             warnUnsupported();
             return;
         }
@@ -80,38 +82,37 @@ public final class SaveOverlayFrames {
             return;
         }
 
-        final int readBinding = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        final int drawBinding = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        final boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
-        final boolean srgb = (caps.OpenGL30 || caps.GL_ARB_framebuffer_sRGB || caps.GL_EXT_framebuffer_sRGB)
-                && GL11.glIsEnabled(GL30.GL_FRAMEBUFFER_SRGB);
-        ARBFramebufferObject.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
-        ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
-        final int readBuffer = GL11.glGetInteger(GL11.GL_READ_BUFFER);
-        final int drawBuffer = GL11.glGetInteger(GL11.GL_DRAW_BUFFER);
+        final int readBinding = backend.getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        final int drawBinding = backend.getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        final boolean scissor = backend.isEnabled(GL11.GL_SCISSOR_TEST);
+        final boolean srgb = caps.framebufferSrgb() && backend.isEnabled(GL30.GL_FRAMEBUFFER_SRGB);
+        backend.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+        final int readBuffer = backend.getInteger(GL11.GL_READ_BUFFER);
+        final int drawBuffer = backend.getInteger(GL11.GL_DRAW_BUFFER);
         try {
-            if (!GL11.glGetBoolean(GL11.GL_DOUBLEBUFFER)) {
+            if (!backend.getBoolean(GL11.GL_DOUBLEBUFFER)) {
                 warnUnsupported();
                 return;
             }
             if (scissor) {
-                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                backend.disable(GL11.GL_SCISSOR_TEST);
             }
             if (srgb) {
-                GL11.glDisable(GL30.GL_FRAMEBUFFER_SRGB);
+                backend.disable(GL30.GL_FRAMEBUFFER_SRGB);
             }
-            final int samples = GL11.glGetInteger(GL13.GL_SAMPLES);
+            final int samples = backend.getInteger(GL13.GL_SAMPLES);
             if (capture.sequence() != 0L && capture.sequence() != capturedPresentation) {
                 final boolean readBack = capture.readFromBackBuffer() || isWaylandSession();
-                final int format = defaultColorFormat();
-                if (!prepareFramebuffer(width, height, samples, format)) {
+                final int format = defaultColorFormat(backend);
+                if (!prepareFramebuffer(backend, width, height, samples, format)) {
                     return;
                 }
                 // Wayland EGL 不可读 GL_FRONT（会返回全黑）；无论存读档前是否已执行 doubleRender()，
                 // 在 Wayland 上统一从 GL_BACK 捕获背景帧，防止跳过恢复后半透明进度框反复叠画成纯黑。
-                GL11.glReadBuffer(readBack ? GL11.GL_BACK : GL11.GL_FRONT);
-                ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
-                blit(width, height, width, height);
+                backend.readBuffer(readBack ? GL11.GL_BACK : GL11.GL_FRONT);
+                backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
+                blit(backend, width, height, width, height);
                 capturedPresentation = capture.sequence();
                 if (readBack) {
                     return;
@@ -125,34 +126,35 @@ public final class SaveOverlayFrames {
                 return;
             }
 
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
-            GL11.glDrawBuffer(GL11.GL_BACK);
+            backend.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
+            backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+            backend.drawBuffer(GL11.GL_BACK);
             if (capturedSamples > 0 || samples > 0) {
                 // 多重采样 blit 要求源与目标矩形同尺寸。
                 final int copyWidth = Math.min(capturedWidth, width);
                 final int copyHeight = Math.min(capturedHeight, height);
-                blit(copyWidth, copyHeight, copyWidth, copyHeight);
+                blit(backend, copyWidth, copyHeight, copyWidth, copyHeight);
             } else {
-                blit(capturedWidth, capturedHeight, width, height);
+                blit(backend, capturedWidth, capturedHeight, width, height);
             }
         } finally {
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
-            GL11.glReadBuffer(readBuffer);
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
-            GL11.glDrawBuffer(drawBuffer);
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
+            backend.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+            backend.readBuffer(readBuffer);
+            backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
+            backend.drawBuffer(drawBuffer);
+            backend.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
+            backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);
             if (scissor) {
-                GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                backend.enable(GL11.GL_SCISSOR_TEST);
             }
             if (srgb) {
-                GL11.glEnable(GL30.GL_FRAMEBUFFER_SRGB);
+                backend.enable(GL30.GL_FRAMEBUFFER_SRGB);
             }
         }
     }
 
-    private boolean prepareFramebuffer(final int width, final int height, final int samples, final int format) {
+    private boolean prepareFramebuffer(final GlBackend backend, final int width, final int height,
+                                       final int samples, final int format) {
         if (framebuffer != 0 && capturedWidth == width && capturedHeight == height
                 && capturedSamples == samples && capturedFormat == format) {
             return true;
@@ -161,32 +163,32 @@ public final class SaveOverlayFrames {
             return false;
         }
 
-        final int maxSize = GL11.glGetInteger(GL30.GL_MAX_RENDERBUFFER_SIZE);
+        final int maxSize = backend.getInteger(GL30.GL_MAX_RENDERBUFFER_SIZE);
         if (width > maxSize || height > maxSize) {
             recordAllocationFailure(width, height, "超过渲染缓冲尺寸上限 " + maxSize);
             return false;
         }
 
-        final int previousRenderbuffer = GL11.glGetInteger(GL30.GL_RENDERBUFFER_BINDING);
+        final int previousRenderbuffer = backend.getInteger(GL30.GL_RENDERBUFFER_BINDING);
         if (framebuffer == 0) {
-            framebuffer = ARBFramebufferObject.glGenFramebuffers();
-            renderbuffer = ARBFramebufferObject.glGenRenderbuffers();
+            framebuffer = backend.createFramebuffer();
+            renderbuffer = backend.createRenderbuffer();
         }
         capturedPresentation = 0;
         capturedWidth = capturedHeight = 0;
         try {
-            ARBFramebufferObject.glBindRenderbuffer(GL30.GL_RENDERBUFFER, renderbuffer);
-            ARBFramebufferObject.glRenderbufferStorageMultisample(GL30.GL_RENDERBUFFER, samples, format, width, height);
-            if (ARBFramebufferObject.glGetRenderbufferParameteri(GL30.GL_RENDERBUFFER, GL30.GL_RENDERBUFFER_WIDTH) != width
-                    || ARBFramebufferObject.glGetRenderbufferParameteri(GL30.GL_RENDERBUFFER, GL30.GL_RENDERBUFFER_HEIGHT) != height
-                    || ARBFramebufferObject.glGetRenderbufferParameteri(GL30.GL_RENDERBUFFER, GL30.GL_RENDERBUFFER_SAMPLES) != samples) {
+            backend.bindRenderbuffer(GL30.GL_RENDERBUFFER, renderbuffer);
+            backend.renderbufferStorageMultisample(GL30.GL_RENDERBUFFER, samples, format, width, height);
+            if (backend.getRenderbufferParameteri(GL30.GL_RENDERBUFFER, GL30.GL_RENDERBUFFER_WIDTH) != width
+                    || backend.getRenderbufferParameteri(GL30.GL_RENDERBUFFER, GL30.GL_RENDERBUFFER_HEIGHT) != height
+                    || backend.getRenderbufferParameteri(GL30.GL_RENDERBUFFER, GL30.GL_RENDERBUFFER_SAMPLES) != samples) {
                 recordAllocationFailure(width, height, "渲染缓冲尺寸或采样数与窗口不匹配");
                 return false;
             }
-            ARBFramebufferObject.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
-            ARBFramebufferObject.glFramebufferRenderbuffer(GL30.GL_DRAW_FRAMEBUFFER,
+            backend.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffer);
+            backend.framebufferRenderbuffer(GL30.GL_DRAW_FRAMEBUFFER,
                     GL30.GL_COLOR_ATTACHMENT0, GL30.GL_RENDERBUFFER, renderbuffer);
-            final int status = ARBFramebufferObject.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
+            final int status = backend.checkFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
             if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
                 recordAllocationFailure(width, height, "帧缓冲状态 0x" + Integer.toHexString(status));
                 return false;
@@ -198,7 +200,7 @@ public final class SaveOverlayFrames {
             failedWidth = failedHeight = 0;
             return true;
         } finally {
-            ARBFramebufferObject.glBindRenderbuffer(GL30.GL_RENDERBUFFER, previousRenderbuffer);
+            backend.bindRenderbuffer(GL30.GL_RENDERBUFFER, previousRenderbuffer);
         }
     }
 
@@ -228,12 +230,13 @@ public final class SaveOverlayFrames {
         return waylandDisplay != null && !waylandDisplay.isBlank();
     }
 
-    private static int defaultColorFormat() {
-        return GL11.glGetInteger(GL11.GL_ALPHA_BITS) == 0 ? GL11.GL_RGB8 : GL11.GL_RGBA8;
+    private static int defaultColorFormat(final GlBackend backend) {
+        return backend.getInteger(GL11.GL_ALPHA_BITS) == 0 ? GL11.GL_RGB8 : GL11.GL_RGBA8;
     }
 
-    private static void blit(final int srcWidth, final int srcHeight, final int dstWidth, final int dstHeight) {
-        ARBFramebufferObject.glBlitFramebuffer(0, 0, srcWidth, srcHeight, 0, 0, dstWidth, dstHeight,
+    private static void blit(final GlBackend backend, final int srcWidth, final int srcHeight,
+                             final int dstWidth, final int dstHeight) {
+        backend.blitFramebuffer(0, 0, srcWidth, srcHeight, 0, 0, dstWidth, dstHeight,
                 GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
     }
 }

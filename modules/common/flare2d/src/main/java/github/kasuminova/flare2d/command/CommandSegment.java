@@ -17,6 +17,18 @@ public interface CommandSegment {
     /** 返回当前命令段中的条目总数。 */
     int entryCount();
 
+    /** 返回当前命令段是否包含经 {@link CommandEncoder#recordLegacy(Runnable)} 录制的兼容域动作。 */
+    default boolean containsLegacyActions() {
+        return false;
+    }
+
     /** 按严格录制顺序向指定接收器回放全部条目。 */
     void replay(CommandSink sink);
+
+    /**
+     * 通知命令段已被消费完毕或被丢弃，归还其独占的 CPU 数据页或外部池化资源。
+     * 实现必须保证幂等且线程安全：多次调用仅首次生效，严禁双重释放。
+     */
+    default void release() {
+    }
 }

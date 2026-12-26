@@ -2,14 +2,12 @@ package github.kasuminova.ssoglib.render;
 
 import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.ssoglib.render.direct.DirectGlibGlOps;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.concurrent.IntRangeConsumer;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ARBFramebufferObject;
-import org.lwjgl.opengl.EXTFramebufferObject;
-import org.lwjgl.opengl.GL30;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -73,6 +71,11 @@ public final class GlibRuntimeBridge {
         @Override
         public boolean isTexturePendingUpgrade(int textureId) {
             return false;
+        }
+
+        @Override
+        public void deleteTexture(int textureId) {
+            DirectGlibGlOps.deleteTexture(textureId);
         }
     };
 
@@ -166,7 +169,45 @@ public final class GlibRuntimeBridge {
     }
 
     /**
-     * 在非分离模式下，直接调用原生 GL11.glDeleteTextures 前同步触发本地监听，确保 Bindless 常驻句柄先释放。
+     * 在当前渲染模式下安全删除纹理对象，并在删除前通知已注册的纹理删除监听器释放 Bindless 句柄。
+     */
+    public static void deleteTexture(int textureId) {
+        if (textureId <= 0) {
+            return;
+        }
+        RenderThreadExecutor executor = renderThreadExecutor;
+        if (executor == FALLBACK_EXECUTOR) {
+            notifyDirectTextureDeleteIfSync(textureId);
+        }
+        executor.deleteTexture(textureId);
+    }
+
+    public static float displayPixelScaleFactor() {
+        return renderThreadExecutor.displayPixelScaleFactor();
+    }
+
+    public static boolean isNpotTextureSupported() {
+        FlareDevice device = flareDevice;
+        if (device != null) {
+            return renderThreadExecutor.invokeAndWait(() -> device.capabilities().npotTexture());
+        }
+        return renderThreadExecutor.invokeAndWait(DirectGlibGlOps::probeNpotTextureSupport);
+    }
+
+    public static int makeTrackedFramebuffer(int attachment, int texture, int texWidth, int texHeight, int mipLevel) {
+        long packed = renderThreadExecutor.invokeAndWait(
+                () -> DirectGlibGlOps.makeTrackedFramebuffer(attachment, texture, texWidth, texHeight, mipLevel));
+        if (packed == 0L) {
+            return 0;
+        }
+        int fboId = (int) (packed >>> 32);
+        int rbId = (int) packed;
+        trackRenderbuffer(fboId, rbId, 0);
+        return fboId;
+    }
+
+    /**
+     * 在非分离模式下，直接调用原生纹理删除前同步触发本地监听，确保 Bindless 常驻句柄先释放。
      * 分离模式下删除命令经 bridge.opengl.GL11 入队，由本体在渲染线程真正删除前触发。
      */
     public static void notifyDirectTextureDeleteIfSync(int textureId) {
@@ -282,12 +323,7 @@ public final class GlibRuntimeBridge {
     }
 
     private static void deleteRenderbuffer(TrackedRenderbuffer tracked) {
-        if (tracked.mode == 0) {
-            GL30.glDeleteRenderbuffers(tracked.rbId);
-        } else if (tracked.mode == 1) {
-            ARBFramebufferObject.glDeleteRenderbuffers(tracked.rbId);
-        } else {
-            EXTFramebufferObject.glDeleteRenderbuffersEXT(tracked.rbId);
-        }
+        int rbId = tracked.rbId;
+        renderThreadExecutor.submit(() -> DirectGlibGlOps.deleteRenderbuffer(rbId));
     }
 }

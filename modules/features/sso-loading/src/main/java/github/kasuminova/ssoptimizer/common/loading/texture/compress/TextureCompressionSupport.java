@@ -1,13 +1,12 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.VramProbe;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ContextCapabilities;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GLContext;
 
 import java.util.Locale;
 
@@ -136,23 +135,15 @@ public final class TextureCompressionSupport {
     }
 
     private static ProbeResult doProbe() {
-        if (RenderThreadMode.isEnabled()) {
-            // 渲染分离模式下该调用由 RenderThreadRedirector 重定向到 bridge。
-            try {
-                final String extensions = GL11.glGetString(GL11.GL_EXTENSIONS);
-                if (extensions == null || extensions.isBlank()) {
-                    return null;
-                }
-                return parseExtensionSupport(extensions);
-            } catch (Throwable t) {
+        try {
+            final GlCapabilitiesProfile caps = RenderThreadExecutorImpl.shared().invokeAndWait(
+                    () -> GlBackend.lwjgl3().probeCapabilities());
+            if (caps == GlCapabilitiesProfile.UNKNOWN) {
                 return null;
             }
-        }
-        try {
-            final ContextCapabilities capabilities = GLContext.getCapabilities();
-            return new ProbeResult(capabilities.GL_ARB_texture_compression_bptc,
-                    capabilities.GL_EXT_texture_compression_s3tc);
+            return new ProbeResult(caps.textureCompressionBptc(), caps.textureCompressionS3tc());
         } catch (Throwable t) {
+            LOGGER.debug("[SSOptimizer] 纹理压缩能力探测异常: " + t.getMessage());
             return null;
         }
     }

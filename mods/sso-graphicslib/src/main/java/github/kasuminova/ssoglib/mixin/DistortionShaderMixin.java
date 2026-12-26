@@ -3,13 +3,13 @@ package github.kasuminova.ssoglib.mixin;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import org.apache.log4j.Level;
 import org.dark.shaders.distortion.DistortionAPI;
 import org.dark.shaders.distortion.DistortionShader;
 import org.dark.shaders.util.GraphicsLibSettings;
 import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.opengl.ARBFramebufferObject;
-import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.EXTFramebufferObject;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -134,7 +134,7 @@ public abstract class DistortionShaderMixin {
             EXTFramebufferObject.glBindFramebufferEXT(EXTFramebufferObject.GL_FRAMEBUFFER_EXT, ShaderLib.getAuxiliaryBufferId());
         }
 
-        float scaleFactor = Display.getPixelScaleFactor();
+        float scaleFactor = GlibRuntimeBridge.displayPixelScaleFactor();
         GL11.glViewport(0, 0,
                 (int) (Global.getSettings().getScreenWidthPixels() * scaleFactor),
                 (int) (Global.getSettings().getScreenHeightPixels() * scaleFactor));

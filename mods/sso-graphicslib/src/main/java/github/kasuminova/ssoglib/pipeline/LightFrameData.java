@@ -53,7 +53,6 @@ public final class LightFrameData {
     private float visibleV;
     private int physW;
     private int physH;
-    private int fboApiMode;
     private boolean extraScreenClear;
 
     private boolean bloomEnabled;
@@ -83,7 +82,6 @@ public final class LightFrameData {
         visibleV = 0.0f;
         physW = 0;
         physH = 0;
-        fboApiMode = 0;
         extraScreenClear = false;
         bloomEnabled = false;
         bloomViewportW = 0;
@@ -116,7 +114,7 @@ public final class LightFrameData {
                                            boolean firstScreenCopy, int rttWidth, int rttHeight,
                                            float visibleU, float visibleV,
                                            int physW, int physH,
-                                           int fboApiMode, boolean extraScreenClear) {
+                                           boolean extraScreenClear) {
         this.screenTex = screenTex;
         this.fgTex = fgTex;
         this.normalTex = normalTex;
@@ -128,7 +126,6 @@ public final class LightFrameData {
         this.visibleV = visibleV;
         this.physW = physW;
         this.physH = physH;
-        this.fboApiMode = fboApiMode;
         this.extraScreenClear = extraScreenClear;
     }
 
@@ -216,10 +213,6 @@ public final class LightFrameData {
 
     public int physH() {
         return physH;
-    }
-
-    public int fboApiMode() {
-        return fboApiMode;
     }
 
     public boolean extraScreenClear() {

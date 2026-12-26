@@ -15,7 +15,7 @@ import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -118,7 +118,7 @@ public final class ParticleParallelCoordinator {
     }
 
     private static boolean canParallelAdvance() {
-        if (advancingParticles || ProfilerStateTracker.isProfilerEnabled()) {
+        if (!RenderThreadMode.isEnabled() || advancingParticles || ProfilerStateTracker.isProfilerEnabled()) {
             return false;
         }
         return !SharedFrameWorkers.isWorkerThread() && !SharedFrameWorkers.isBatchActive();

@@ -28,7 +28,6 @@ import org.dark.shaders.util.TextureData.TextureDataType;
 import org.dark.shaders.util.TextureEntry;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -608,8 +607,7 @@ public abstract class TextureDataMixin {
                     }
                     int texId = texEntry.sprite.getTextureId();
                     Global.getSettings().unloadTexture(texEntry.spriteName);
-                    GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
-                    GL11.glDeleteTextures(texId);
+                    GlibRuntimeBridge.deleteTexture(texId);
                     texEntry.sprite = null;
                     texEntry.loaded = false;
                     vramUsageBytes -= texEntry.vramSize;
@@ -1163,8 +1161,7 @@ public abstract class TextureDataMixin {
                     if (!preloadAll && !forceLoad) {
                         int texId = created.sprite.getTextureId();
                         Global.getSettings().unloadTexture(created.spriteName);
-                        GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
-                        GL11.glDeleteTextures(texId);
+                        GlibRuntimeBridge.deleteTexture(texId);
                         created.sprite = null;
                         created.loaded = false;
                         vramUsageBytes -= created.vramSize;
@@ -1210,8 +1207,7 @@ public abstract class TextureDataMixin {
                     if (!preloadAll && !forceLoad) {
                         int texId = created.sprite.getTextureId();
                         Global.getSettings().unloadTexture(created.spriteName);
-                        GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
-                        GL11.glDeleteTextures(texId);
+                        GlibRuntimeBridge.deleteTexture(texId);
                         created.sprite = null;
                         created.loaded = false;
                         vramUsageBytes -= created.vramSize;
@@ -1250,8 +1246,7 @@ public abstract class TextureDataMixin {
             int texId = existing.getTextureId();
             vramUsageBytes -= ssoGlib$estimateSpriteVram(existing);
             Global.getSettings().unloadTexture(cacheRelPath);
-            GlibRuntimeBridge.notifyDirectTextureDeleteIfSync(texId);
-            GL11.glDeleteTextures(texId);
+            GlibRuntimeBridge.deleteTexture(texId);
         }
         try {
             Global.getSettings().forceMipmapsFor(cacheRelPath, true);

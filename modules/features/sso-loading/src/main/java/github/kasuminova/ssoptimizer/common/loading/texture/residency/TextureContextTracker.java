@@ -1,12 +1,14 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import com.fs.graphics.TextureLoader;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GLContext;
+import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GLContext;
 
 import java.io.IOException;
 import java.nio.IntBuffer;
@@ -123,7 +125,7 @@ final class TextureContextTracker {
 
     private static Object currentOpenGlContextToken() {
         try {
-            return GLContext.getCapabilities();
+            return GLContext.currentContextToken();
         } catch (RuntimeException | LinkageError e) {
             LOGGER.debug("[SSOptimizer] OpenGL context is unavailable: " + e.getMessage(), e);
             return null;
@@ -140,7 +142,7 @@ final class TextureContextTracker {
             return Integer.MIN_VALUE;
         }
         try {
-            return GL11.glGetInteger(bindingParameter);
+            return GlBackend.lwjgl3().getInteger(bindingParameter);
         } catch (RuntimeException e) {
             LOGGER.warn("[SSOptimizer] Failed to query the current texture binding for target " + target, e);
             return Integer.MIN_VALUE;
@@ -152,7 +154,12 @@ final class TextureContextTracker {
         if (previousBinding == Integer.MIN_VALUE) {
             return;
         }
-        GL11.glBindTexture(target, Math.max(previousBinding, 0));
+        final int textureId = Math.max(previousBinding, 0);
+        if (RenderThreadMode.isEnabled()) {
+            GL11.glBindTexture(target, textureId);
+        } else {
+            GlBackend.lwjgl3().bindTexture(target, textureId);
+        }
     }
 
     private static int bindingParameterForTarget(final int target) {
@@ -273,9 +280,14 @@ final class TextureContextTracker {
     private static void reloadTextureInPlace(final com.fs.graphics.TextureObject texture,
                                              final int target,
                                              final String resourcePath) throws IOException {
-        final IntBuffer ids = BufferUtils.createIntBuffer(1);
-        GL11.glGenTextures(ids);
-        final int textureId = ids.get(0);
+        final int textureId;
+        if (RenderThreadMode.isEnabled()) {
+            final IntBuffer ids = BufferUtils.createIntBuffer(1);
+            GL11.glGenTextures(ids);
+            textureId = ids.get(0);
+        } else {
+            textureId = GlBackend.lwjgl3().createTexture();
+        }
         TextureResidency.setTextureId(texture, textureId);
 
         try {
@@ -290,7 +302,7 @@ final class TextureContextTracker {
             );
         } catch (IOException e) {
             try {
-                GL11.glDeleteTextures(textureId);
+                RenderThreadExecutorImpl.shared().deleteTexture(textureId);
             } finally {
                 TextureResidency.setTextureId(texture, -1);
             }

@@ -1,10 +1,15 @@
 package github.kasuminova.ssomagiclib.render.direct;
 
-import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.pipeline.ShaderSource;
+import github.kasuminova.flare2d.pipeline.VertexLayout;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
@@ -12,50 +17,53 @@ import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.render.TrailShaderSources;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL32;
-import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * 位于 transformerExclusions 内的原生 OpenGL 3.3+ 拖尾批量渲染器。
+ * 位于 transformerExclusions 内的 OpenGL 3.3+ 拖尾批量渲染器，全部状态切换、管线准备与索引绘制
+ * 经 Flare2D 的 {@link FlareGlHost}、{@link RenderPipeline} 与 {@link ReplaySession} 执行。
  * 所有含 OpenGL 调用的方法必须仅由 RenderThreadExecutor 调度到持有有效 GL 上下文的线程执行。
  */
 public final class DirectTrailRenderer {
     private static final Logger LOGGER = Logger.getLogger(DirectTrailRenderer.class);
 
-    private static final int INFO_LOG_MAX_LEN = 2048;
     private static final int MAX_QUADS_PER_DRAW = 16384;
     private static final int RING_SEGMENTS = 3;
     private static final int RING_SEGMENT_BYTES =
             MAX_QUADS_PER_DRAW * TrailFrameData.QUAD_VERTICES * TrailFrameData.VERTEX_STRIDE_BYTES;
-    private static final int SAVED_ATTRIB_MASK =
-            GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_TEXTURE_BIT;
+
+    private static final List<String> TRAIL_FRAG_OUTPUTS = List.of("oColor");
+
+    private static final VertexLayout TRAIL_VERTEX_LAYOUT = VertexLayout.builder(TrailFrameData.VERTEX_STRIDE_BYTES)
+            .floatAttribute(0, 2, 0, 0)
+            .floatAttribute(1, 2, 8, 0)
+            .attribute(2, 4, GL11.GL_UNSIGNED_BYTE, true, 16, 0)
+            .integerAttribute(3, 1, GL11.GL_INT, 20, 0)
+            .build();
 
     private final TrailFrameData.Pool framePool;
-    private final FlareGlHost flareHost;
+    private final FlareGlHost host;
+    private final boolean ownsHost;
+    private final GlBackend backend;
     private final GlStateTracker stateTracker;
-    private final GlBackend fallbackBackend;
+    private final ReplaySession replaySession;
     private final StreamingRingBuffer vertexRingBuffer;
     private final Runnable onContextReinitFailed;
-    private GlCapabilitiesProfile fallbackCapabilities;
 
     private final int[] slotTexScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
 
-    private int programId;
+    private RenderPipeline trailPipeline;
     private int uOrtho = -1;
-    private int vaoId;
     private int eboId;
     private int maxTextureSlots = 1;
-    private int lastContextEpoch = -1;
+    private int initializedContextEpoch;
     private boolean ready;
     private boolean loggedInitFailure;
 
@@ -75,105 +83,67 @@ public final class DirectTrailRenderer {
                                FlareGlHost flareHost,
                                Runnable onContextReinitFailed) {
         this.framePool = framePool;
-        this.flareHost = flareHost;
         this.onContextReinitFailed = onContextReinitFailed;
         if (flareHost != null) {
-            this.stateTracker = flareHost.stateTracker();
-            this.fallbackBackend = null;
-            this.vertexRingBuffer = StreamingRingBuffer.create(
-                    flareHost.backend(),
-                    flareHost::capabilities,
-                    RING_SEGMENT_BYTES * RING_SEGMENTS,
-                    RING_SEGMENTS);
+            this.host = flareHost;
+            this.ownsHost = false;
         } else {
-            this.stateTracker = null;
-            this.fallbackBackend = GlBackend.lwjgl3();
-            this.vertexRingBuffer = StreamingRingBuffer.create(
-                    fallbackBackend,
-                    this::fallbackCapabilities,
-                    RING_SEGMENT_BYTES * RING_SEGMENTS,
-                    RING_SEGMENTS);
+            this.host = FlareGlHost.createLwjgl3();
+            this.ownsHost = true;
         }
+        this.backend = this.host.backend();
+        this.stateTracker = this.host.stateTracker();
+        this.replaySession = this.host.replaySession();
+        this.vertexRingBuffer = StreamingRingBuffer.create(
+                this.backend,
+                this.host::capabilities,
+                RING_SEGMENT_BYTES * RING_SEGMENTS,
+                RING_SEGMENTS);
     }
 
     public boolean initialize() {
         destroyResources();
-        ContextCapabilities caps = GLContext.getCapabilities();
-        if (caps == null || !caps.OpenGL33) {
+        if (ownsHost) {
+            stateTracker.invalidateLegacyUnknown();
+        }
+        GlCapabilitiesProfile caps = host.capabilities();
+        if (!caps.gl33()) {
             logFailureOnce("[SSO-MagicLib] OpenGL 版本低于 3.3，拖尾渲染将退回 MagicLib 原版路径");
             return false;
         }
 
-        boolean useTracker = stateTracker != null;
-        if (useTracker) {
-            stateTracker.captureLegacyProgramIfUnknown();
-            stateTracker.captureLegacyVaoIfUnknown();
-            stateTracker.captureLegacyArrayBufferIfUnknown();
-        }
+        initializedContextEpoch = host.contextEpoch();
         try {
-            int hwUnits = GL11.glGetInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
-            maxTextureSlots = Math.max(1, Math.min(GlStateTracker.MAX_TRACKED_TEX_UNITS, hwUnits));
+            maxTextureSlots = Math.max(1, Math.min(GlStateTracker.MAX_TRACKED_TEX_UNITS, caps.maxTextureImageUnits()));
 
-            programId = compileAndLinkProgram(
-                    TrailShaderSources.TRAIL_VERT,
-                    TrailShaderSources.buildSlottedFrag(maxTextureSlots),
-                    "MAGIC_TRAIL_SLOTTED_" + maxTextureSlots);
-            if (programId == 0) {
-                destroyResources();
-                return false;
-            }
-
-            GL20.glUseProgram(programId);
-            uOrtho = GL20.glGetUniformLocation(programId, "uOrtho");
-            for (int i = 0; i < maxTextureSlots; i++) {
-                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "uTex" + i), i);
-            }
-
-            // 先绑定自有 VAO 再绑定 EBO，避免修改兼容域 VAO 0 的 GL_ELEMENT_ARRAY_BUFFER 绑定。
-            vaoId = GL30.glGenVertexArrays();
-            GL30.glBindVertexArray(vaoId);
-
+            stateTracker.captureLegacyArrayBufferIfUnknown();
             int vboId = vertexRingBuffer.ensureInitialized();
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
-            eboId = createAndBindStaticQuadEbo(MAX_QUADS_PER_DRAW);
+            stateTracker.onModernArrayBufferBound(vboId);
 
-            GL20.glEnableVertexAttribArray(0);
-            GL20.glVertexAttribPointer(0, 2, GL11.GL_FLOAT, false, TrailFrameData.VERTEX_STRIDE_BYTES, 0L);
+            trailPipeline = host.registerPipeline(buildTrailPipelineDescriptor(maxTextureSlots));
+            replaySession.preparePipeline(trailPipeline, vboId, 0L);
+            uOrtho = trailPipeline.uniformLocation("uOrtho");
 
-            GL20.glEnableVertexAttribArray(1);
-            GL20.glVertexAttribPointer(1, 2, GL11.GL_FLOAT, false, TrailFrameData.VERTEX_STRIDE_BYTES, 8L);
+            // 此时已绑定管线自有 VAO，上传静态索引缓冲不会影响兼容域 VAO 0 的 EBO 绑定。
+            eboId = createAndUploadStaticQuadEbo(MAX_QUADS_PER_DRAW);
 
-            GL20.glEnableVertexAttribArray(2);
-            GL20.glVertexAttribPointer(2, 4, GL11.GL_UNSIGNED_BYTE, true, TrailFrameData.VERTEX_STRIDE_BYTES, 16L);
-
-            GL20.glEnableVertexAttribArray(3);
-            GL30.glVertexAttribIPointer(3, 1, GL11.GL_INT, TrailFrameData.VERTEX_STRIDE_BYTES, 20L);
-
-            lastContextEpoch = flareHost != null ? flareHost.contextEpoch() : 0;
             ready = true;
             LOGGER.info("[SSO-MagicLib] 拖尾批量渲染管线已就绪（slots=" + maxTextureSlots
                     + ", persistentRing=" + vertexRingBuffer.isPersistent()
-                    + ", flareTracker=" + useTracker + "）");
+                    + ", sharedFlareHost=" + (!ownsHost) + "）");
             return true;
         } catch (RuntimeException | Error failure) {
             logFailureOnce("[SSO-MagicLib] 拖尾批量渲染管线初始化失败，将退回 MagicLib 原版路径", failure);
             destroyResources();
             return false;
         } finally {
-            if (useTracker) {
-                stateTracker.invalidateModernBindings();
-                stateTracker.ensureLegacy();
-            } else {
-                GL20.glUseProgram(0);
-                GL30.glBindVertexArray(0);
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-                GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            }
+            stateTracker.invalidateModernBindings();
+            stateTracker.ensureLegacy();
         }
     }
 
     public boolean isReady() {
-        return ready && programId != 0 && vaoId != 0 && eboId != 0;
+        return ready && trailPipeline != null && trailPipeline.isReady() && eboId != 0;
     }
 
     public int maxTextureSlots() {
@@ -201,47 +171,46 @@ public final class DirectTrailRenderer {
     }
 
     public void destroy() {
+        boolean sameContext = initializedContextEpoch != 0 && initializedContextEpoch == host.contextEpoch();
         boolean hadRingBuffer = vertexRingBuffer.bufferId() != 0;
         destroyResources();
-        if (stateTracker != null && hadRingBuffer) {
+        if (sameContext && hadRingBuffer) {
+            stateTracker.captureLegacyArrayBufferIfUnknown();
             stateTracker.onModernArrayBufferBound(0);
             stateTracker.ensureLegacy();
         }
     }
 
     private void destroyResources() {
+        boolean sameContext = initializedContextEpoch != 0 && initializedContextEpoch == host.contextEpoch();
         ready = false;
-        if (vaoId != 0) {
-            GL30.glDeleteVertexArrays(vaoId);
-            vaoId = 0;
+        initializedContextEpoch = 0;
+        uOrtho = -1;
+        if (trailPipeline != null) {
+            host.unregisterPipeline(trailPipeline);
+            trailPipeline = null;
         }
         if (eboId != 0) {
-            GL15.glDeleteBuffers(eboId);
+            if (sameContext) {
+                backend.deleteBuffer(eboId);
+            }
             eboId = 0;
         }
-        if (programId != 0) {
-            GL20.glDeleteProgram(programId);
-            programId = 0;
+        if (sameContext) {
+            vertexRingBuffer.close();
+        } else {
+            vertexRingBuffer.onContextRecreated();
         }
-        uOrtho = -1;
-        vertexRingBuffer.close();
-        fallbackCapabilities = null;
         cachedBlendMode = null;
         cachedBlendSrc = -1;
         cachedBlendDst = -1;
     }
 
     private boolean ensureEpochReady() {
-        if (flareHost != null) {
-            int epoch = flareHost.contextEpoch();
-            if (ready && epoch != lastContextEpoch) {
-                // 上下文重建后旧句柄已失效，仅放弃本地引用并重新初始化。
+        if (!ownsHost) {
+            int epoch = host.contextEpoch();
+            if (ready && epoch != initializedContextEpoch) {
                 ready = false;
-                programId = 0;
-                vaoId = 0;
-                eboId = 0;
-                uOrtho = -1;
-                vertexRingBuffer.onContextRecreated();
                 boolean reinitialized = initialize();
                 if (!reinitialized && onContextReinitFailed != null) {
                     onContextReinitFailed.run();
@@ -263,24 +232,11 @@ public final class DirectTrailRenderer {
         float orthoScaleX = 2.0f / vw;
         float orthoScaleY = 2.0f / vh;
 
-        boolean useTracker = stateTracker != null;
-        boolean pushedAttrib = false;
+        if (ownsHost) {
+            stateTracker.invalidateLegacyUnknown();
+        }
         boolean orthoUploaded = false;
-        int touchedFallbackSlots = 0;
-        int currentBlendSrc = -1;
-        int currentBlendDst = -1;
-
         try {
-            if (!useTracker) {
-                GL11.glPushAttrib(SAVED_ATTRIB_MASK);
-                pushedAttrib = true;
-                GL11.glEnable(GL11.GL_BLEND);
-                GL20.glUseProgram(programId);
-                GL30.glBindVertexArray(vaoId);
-                GL20.glUniform4f(uOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                orthoUploaded = true;
-            }
-
             int[] allSlotTextures = data.batchSlotTexturesArray();
             int batchCount = data.batchCount();
 
@@ -294,86 +250,38 @@ public final class DirectTrailRenderer {
 
                 int slotOffset = data.batchSlotOffset(b);
                 int slotCount = Math.min(data.batchSlotCount(b), maxTextureSlots);
-                int blendSrc = data.batchBlendSrc(b);
-                int blendDst = data.batchBlendDst(b);
+                BlendMode blendMode = resolveBlendMode(data.batchBlendSrc(b), data.batchBlendDst(b));
 
-                if (useTracker) {
-                    resolveUnknownLegacyTex2dUnits(slotCount);
-                    for (int s = 0; s < slotCount; s++) {
-                        int tex = allSlotTextures[slotOffset + s];
-                        slotTexScratch[s] = tex > 0 ? tex : 0;
-                    }
+                for (int s = 0; s < slotCount; s++) {
+                    int tex = allSlotTextures[slotOffset + s];
+                    slotTexScratch[s] = tex > 0 ? tex : 0;
+                }
+
+                if (!orthoUploaded) {
+                    replaySession.preparePipeline(trailPipeline, vertexRingBuffer.bufferId(), 0L);
                     stateTracker.enterModern(
-                            programId,
-                            vaoId,
-                            resolveBlendMode(blendSrc, blendDst),
+                            trailPipeline.programId(),
+                            trailPipeline.vaoId(),
+                            blendMode,
                             StencilMode.INHERIT,
                             AlphaTestMode.INHERIT,
                             slotTexScratch,
                             slotCount);
-                    if (!orthoUploaded) {
-                        GL20.glUniform4f(uOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
-                        orthoUploaded = true;
+                    if (uOrtho >= 0) {
+                        backend.uniform4f(uOrtho, orthoX, orthoY, orthoScaleX, orthoScaleY);
                     }
-                } else {
-                    if (blendSrc != currentBlendSrc || blendDst != currentBlendDst) {
-                        GL11.glBlendFunc(blendSrc, blendDst);
-                        currentBlendSrc = blendSrc;
-                        currentBlendDst = blendDst;
-                    }
-                    for (int s = 0; s < slotCount; s++) {
-                        GL13.glActiveTexture(GL13.GL_TEXTURE0 + s);
-                        int tex = allSlotTextures[slotOffset + s];
-                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex > 0 ? tex : 0);
-                    }
-                    if (slotCount > touchedFallbackSlots) {
-                        touchedFallbackSlots = slotCount;
-                    }
+                    orthoUploaded = true;
                 }
 
-                drawBatchChunked(data, orderStart, orderEnd, useTracker);
+                drawBatchChunked(data, orderStart, orderEnd, blendMode, slotCount);
             }
         } finally {
-            if (useTracker) {
-                stateTracker.ensureLegacy();
-            } else {
-                for (int s = 1; s < touchedFallbackSlots; s++) {
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0 + s);
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-                }
-                GL20.glUseProgram(0);
-                GL30.glBindVertexArray(0);
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-                GL13.glActiveTexture(GL13.GL_TEXTURE0);
-                if (pushedAttrib) {
-                    GL11.glPopAttrib();
-                }
-            }
+            replaySession.ensureLegacy();
         }
     }
 
-    private void resolveUnknownLegacyTex2dUnits(int slotCount) {
-        if (slotCount <= 0) {
-            return;
-        }
-        int savedActive = -1;
-        for (int unit = 0; unit < slotCount; unit++) {
-            if (stateTracker.isLegacyTexture2dKnown(unit)) {
-                continue;
-            }
-            if (savedActive < 0) {
-                savedActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-            }
-            GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-            int bound = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-            stateTracker.onLegacyBindTexture2dUnit(unit, bound);
-        }
-        if (savedActive >= 0) {
-            GL13.glActiveTexture(savedActive);
-        }
-    }
-
-    private void drawBatchChunked(TrailFrameData data, int orderStart, int orderEnd, boolean useTracker) {
+    private void drawBatchChunked(TrailFrameData data, int orderStart, int orderEnd,
+                                  BlendMode blendMode, int slotCount) {
         int curOrder = orderStart;
         int skipInCurOrder = 0;
 
@@ -419,9 +327,10 @@ public final class DirectTrailRenderer {
             int byteLength = chunkVertices * TrailFrameData.VERTEX_STRIDE_BYTES;
             RingSlice slice;
             try {
+                stateTracker.captureLegacyArrayBufferIfUnknown();
                 slice = vertexRingBuffer.write(byteLength, TrailFrameData.VERTEX_STRIDE_BYTES, chunkWriter);
             } finally {
-                if (useTracker && vertexRingBuffer.lastUploadBoundArrayBuffer()) {
+                if (vertexRingBuffer.lastUploadBoundArrayBuffer()) {
                     int bufId = vertexRingBuffer.bufferId();
                     if (bufId != 0) {
                         stateTracker.onModernArrayBufferBound(bufId);
@@ -431,12 +340,20 @@ public final class DirectTrailRenderer {
                 }
             }
 
-            GL32.glDrawElementsBaseVertex(
-                    GL11.GL_TRIANGLES,
+            replaySession.submitIndexed(
+                    trailPipeline,
+                    slice,
+                    eboId,
                     chunkQuads * 6,
                     GL11.GL_UNSIGNED_INT,
                     0L,
-                    slice.baseElement());
+                    0,
+                    true,
+                    blendMode,
+                    StencilMode.INHERIT,
+                    AlphaTestMode.INHERIT,
+                    slotTexScratch,
+                    slotCount);
 
             curOrder = scanOrder;
             skipInCurOrder = scanSkip;
@@ -476,7 +393,7 @@ public final class DirectTrailRenderer {
         return total;
     }
 
-    private static int createAndBindStaticQuadEbo(int maxQuads) {
+    private int createAndUploadStaticQuadEbo(int maxQuads) {
         int indexCount = maxQuads * 6;
         ByteBuffer buf = ByteBuffer.allocateDirect(indexCount * Integer.BYTES).order(ByteOrder.nativeOrder());
         IntBuffer indices = buf.asIntBuffer();
@@ -489,12 +406,38 @@ public final class DirectTrailRenderer {
             indices.put(base + 2);
             indices.put(base + 3);
         }
-        indices.flip();
+        buf.position(0).limit(indexCount * Integer.BYTES);
 
-        int ebo = GL15.glGenBuffers();
-        GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
-        GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
+        int ebo = backend.createBuffer();
+        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
+        backend.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
         return ebo;
+    }
+
+    private static RenderPipelineDescriptor buildTrailPipelineDescriptor(int slotCount) {
+        List<String> samplerUniforms = new ArrayList<>(slotCount);
+        for (int i = 0; i < slotCount; i++) {
+            samplerUniforms.add("uTex" + i);
+        }
+        ShaderSource shader = new ShaderSource(
+                "magic-trail-slotted-" + slotCount,
+                TrailShaderSources.TRAIL_VERT,
+                TrailShaderSources.buildSlottedFrag(slotCount),
+                samplerUniforms,
+                TRAIL_FRAG_OUTPUTS
+        );
+        return RenderPipelineDescriptor.builder("magic-trail-slotted-" + slotCount)
+                .shader(shader)
+                .vertexLayout(TRAIL_VERTEX_LAYOUT)
+                .primitiveMode(GL11.GL_TRIANGLES)
+                .verticesPerInstance(4)
+                .blendMode(BlendMode.ALPHA)
+                .dynamicBlend(true)
+                .stencilMode(StencilMode.INHERIT)
+                .alphaTestMode(AlphaTestMode.INHERIT)
+                .textureSlotCount(slotCount)
+                .texSlotAttributeByteOffset(-1)
+                .build();
     }
 
     private BlendMode resolveBlendMode(int blendSrc, int blendDst) {
@@ -514,55 +457,6 @@ public final class DirectTrailRenderer {
         cachedBlendDst = blendDst;
         cachedBlendMode = BlendMode.of(blendSrc, blendDst);
         return cachedBlendMode;
-    }
-
-    private GlCapabilitiesProfile fallbackCapabilities() {
-        GlCapabilitiesProfile cached = fallbackCapabilities;
-        if (cached == null) {
-            cached = fallbackBackend.probeCapabilities();
-            fallbackCapabilities = cached;
-        }
-        return cached;
-    }
-
-    private static int compileAndLinkProgram(String vertSrc, String fragSrc, String label) {
-        int vert = compileShader(GL20.GL_VERTEX_SHADER, vertSrc, label + "_VERT");
-        if (vert == 0) {
-            return 0;
-        }
-        int frag = compileShader(GL20.GL_FRAGMENT_SHADER, fragSrc, label + "_FRAG");
-        if (frag == 0) {
-            GL20.glDeleteShader(vert);
-            return 0;
-        }
-        int program = GL20.glCreateProgram();
-        GL20.glAttachShader(program, vert);
-        GL20.glAttachShader(program, frag);
-        GL30.glBindFragDataLocation(program, 0, "oColor");
-        GL20.glLinkProgram(program);
-        GL20.glDeleteShader(vert);
-        GL20.glDeleteShader(frag);
-
-        if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-MagicLib] 着色器程序链接失败 (" + label + "): "
-                    + GL20.glGetProgramInfoLog(program, INFO_LOG_MAX_LEN));
-            GL20.glDeleteProgram(program);
-            return 0;
-        }
-        return program;
-    }
-
-    private static int compileShader(int type, String source, String label) {
-        int shader = GL20.glCreateShader(type);
-        GL20.glShaderSource(shader, source);
-        GL20.glCompileShader(shader);
-        if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            LOGGER.error("[SSO-MagicLib] 着色器编译失败 (" + label + "): "
-                    + GL20.glGetShaderInfoLog(shader, INFO_LOG_MAX_LEN));
-            GL20.glDeleteShader(shader);
-            return 0;
-        }
-        return shader;
     }
 
     private void logFailureOnce(String message) {

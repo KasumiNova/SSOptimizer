@@ -14,7 +14,22 @@ public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin 
             "render.EngineRenderMixin",
             "render.LayeredRendererParallelMixin",
             "render.CombatListenerUtilMixin",
-            "render.GLListManagerMixin"
+            "render.GLListManagerMixin",
+            "render.ContrailEngineMixin",
+            "render.ContrailEngineV2Mixin",
+            "render.CampaignShipEngineGlowMixin",
+            "render.TexturedStripRendererMixin",
+            "warroom.TaskIconManagerMixin",
+            "render.DetailedSmokeParticleMixin",
+            "render.GenericTextureParticleMixin",
+            "render.NebulaParticleMixin",
+            "render.NegativeParticleMixin",
+            "render.SmoothParticleMixin",
+            "render.SmokeParticleMixin",
+            "render.DynamicParticleGroupMixin",
+            "render.ExplosionParticleSystemMixin",
+            "render.DebrisParticleSystemMixin",
+            "render.AnimationManagerMixin"
     );
 
     private static final Set<String> DIRECT_ONLY_MIXINS = Set.of(

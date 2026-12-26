@@ -1,9 +1,10 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
@@ -12,17 +13,21 @@ import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
-import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Objects;
 
-/** 渲染线程独占执行的真实 OpenGL 状态镜像，用于判定矩阵折叠与实例化着色器的安全条件。 */
+/**
+ * 渲染线程独占执行的桥接附加状态追踪器。
+ *
+ * <p>通用 OpenGL 兼容域状态以 {@link GlStateTracker} 作为唯一事实源，本类不再保留重复镜像字段，
+ * 仅维护纹理矩阵栈、属性栈快照、显示列表副作用、程序管线绑定与纹理类型表。
+ */
 public final class RenderExecutionState {
     public static final int MAX_ATTRIB_STACK = 64;
     public static final int DEFAULT_MAX_ATTRIB_STACK = 16;
     public static final int DEFAULT_MAX_TEXTURE_STACK_DEPTH = 10;
     private static final int MAX_TEXTURE_PUSHES_CAP = 64;
-    public static final int MAX_TRACKED_TEX_UNITS = 16;
-    private static final int ALL_UNITS_KNOWN_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
+    public static final int MAX_TRACKED_TEX_UNITS = GlStateTracker.MAX_TRACKED_TEX_UNITS;
 
     public static final int SIDE_TEX_ENV = 1;
     public static final int SIDE_TEX_MATRIX = 1 << 1;
@@ -41,57 +46,13 @@ public final class RenderExecutionState {
     public static final int SIDE_COLOR_MASK = 1 << 14;
     public static final int SIDE_TEX2D_ENABLE = 1 << 15;
 
-    private final GlStateTracker syncedTracker;
+    private final GlStateTracker tracker;
 
-    private int activeProgram;
-    private boolean programUnknown;
     private int programPipeline;
-    private int activeTextureUnit = GL13.GL_TEXTURE0;
-    private boolean activeTextureUnitUnknown;
-    private int matrixMode = GL11.GL_MODELVIEW;
-    private boolean matrixModeUnknown;
     private boolean textureMatrixIdentity = true;
     private long textureMatrixStackMask;
     private int textureMatrixDepth;
     private int maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
-    private boolean alphaTestEnabled;
-    private boolean alphaTestEnableUnknown;
-    private int alphaFunc = GL11.GL_ALWAYS;
-    private float alphaRef;
-    private boolean alphaFuncUnknown;
-    private boolean blendEnabled;
-    private boolean blendEnableUnknown;
-    private int blendSrcRgb = GL11.GL_ONE;
-    private int blendDstRgb = GL11.GL_ZERO;
-    private int blendSrcAlpha = GL11.GL_ONE;
-    private int blendDstAlpha = GL11.GL_ZERO;
-    private boolean blendFuncUnknown;
-    private int blendEqRgb = GL14.GL_FUNC_ADD;
-    private int blendEqAlpha = GL14.GL_FUNC_ADD;
-    private boolean blendEquationUnknown;
-    private boolean stencilEnabled;
-    private boolean stencilEnableUnknown;
-    private boolean colorMaskRed = true;
-    private boolean colorMaskGreen = true;
-    private boolean colorMaskBlue = true;
-    private boolean colorMaskAlpha = true;
-    private boolean colorMaskUnknown;
-    private boolean fogEnabled;
-    private boolean texEnvDefault = true;
-    private int boundVao;
-    private int vao0ElementArrayBufferBinding;
-    private int drawFramebufferBinding;
-    private boolean drawFramebufferUnknown;
-    private int readFramebufferBinding;
-    private boolean readFramebufferUnknown;
-    private int uniformBufferBinding;
-    private boolean uniformBufferUnknown;
-    private int shaderStorageBufferBinding;
-    private boolean shaderStorageBufferUnknown;
-    private final int[] boundTex2d = new int[MAX_TRACKED_TEX_UNITS];
-    private int boundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
-    private int tex2dEnabledMask;
-    private int tex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
     private final BitSet knownTex2dIds = new BitSet();
     private final BitSet knownNon2dTexIds = new BitSet();
 
@@ -143,51 +104,55 @@ public final class RenderExecutionState {
     private int compilingListTexMatrixDepth;
 
     public RenderExecutionState() {
-        this(null);
+        this(GlStateTracker.create(GlBackend.lwjgl3()));
     }
 
-    public RenderExecutionState(final GlStateTracker syncedTracker) {
-        this.syncedTracker = syncedTracker;
+    public RenderExecutionState(final GlStateTracker tracker) {
+        this.tracker = Objects.requireNonNull(tracker, "tracker");
+    }
+
+    public GlStateTracker stateTracker() {
+        return tracker;
     }
 
     public boolean canFold2dMatrix() {
-        return activeProgram == 0
-                && !programUnknown
+        return tracker.isLegacyProgramKnown()
+                && tracker.legacyProgram() == 0
                 && programPipeline == 0
-                && !matrixModeUnknown
-                && matrixMode == GL11.GL_MODELVIEW;
+                && tracker.isLegacyMatrixModeKnown()
+                && tracker.legacyMatrixMode() == GL11.GL_MODELVIEW;
     }
 
     public boolean canUseInstancedShader() {
-        return activeProgram == 0
-                && !programUnknown
+        return tracker.isLegacyProgramKnown()
+                && tracker.legacyProgram() == 0
                 && programPipeline == 0
-                && !matrixModeUnknown
-                && !activeTextureUnitUnknown
-                && activeTextureUnit == GL13.GL_TEXTURE0
+                && tracker.isLegacyMatrixModeKnown()
+                && tracker.isLegacyActiveTextureUnitKnown()
+                && tracker.legacyActiveTextureUnit() == GL13.GL_TEXTURE0
                 && textureMatrixIdentity
-                && (!alphaTestEnabled || isAlphaTestNotEqualZero())
-                && !fogEnabled
-                && texEnvDefault;
+                && (!tracker.isLegacyAlphaTestEnabled() || isAlphaTestNotEqualZero())
+                && !tracker.isLegacyFogEnabled()
+                && tracker.isLegacyTexEnvDefault();
     }
 
     public boolean isAlphaTestNotEqualZero() {
-        return alphaTestEnabled
-                && !alphaFuncUnknown
-                && alphaFunc == GL11.GL_NOTEQUAL
-                && alphaRef == 0.0f;
+        return tracker.isLegacyAlphaTestEnabled()
+                && tracker.isLegacyAlphaFuncKnown()
+                && tracker.legacyAlphaFunc() == GL11.GL_NOTEQUAL
+                && tracker.legacyAlphaRef() == 0.0f;
     }
 
     public boolean isAlphaTestBlockingInstanced() {
-        return alphaTestEnabled && !isAlphaTestNotEqualZero();
+        return tracker.isLegacyAlphaTestEnabled() && !isAlphaTestNotEqualZero();
     }
 
     public int alphaFunc() {
-        return alphaFunc;
+        return tracker.legacyAlphaFunc();
     }
 
     public float alphaRef() {
-        return alphaRef;
+        return tracker.legacyAlphaRef();
     }
 
     /**
@@ -195,13 +160,7 @@ public final class RenderExecutionState {
      * 只要某个非 0 单元的 2D 绑定未知，就收紧上限避免覆写外部未知纹理单元。
      */
     public int availableTextureSlots(final int maxHardwareSlots) {
-        final int limit = Math.min(MAX_TRACKED_TEX_UNITS, Math.max(1, maxHardwareSlots));
-        for (int unit = 1; unit < limit; unit++) {
-            if ((boundTex2dKnownMask & (1 << unit)) == 0) {
-                return unit;
-            }
-        }
-        return limit;
+        return tracker.availableTextureSlots(maxHardwareSlots);
     }
 
     /** 按真实 OpenGL 驱动上限配置纹理矩阵栈和属性栈深度。 */
@@ -223,91 +182,66 @@ public final class RenderExecutionState {
 
     /**
      * 当非 0 纹理单元存在未知的 2D 绑定（例如由 DSA 创建后未曾 glBindTexture）时，
-     * 仅在渲染线程针对未知单元回读一次 GL_TEXTURE_BINDING_2D 并恢复 GL_TEXTURE0。
-     * 调用前提：canUseInstancedShader() 为 true（当前活跃单元必为 GL_TEXTURE0）。
+     * 通过 {@link GlStateTracker#captureLegacyTexture2dIfUnknown(int)} 按需采样一次建立基线。
      */
     public void resolveUnknownTex2dBindingsIfNeeded(final int maxHardwareSlots) {
         final int limit = Math.min(MAX_TRACKED_TEX_UNITS, Math.max(1, maxHardwareSlots));
-        boolean switchedUnit = false;
-        try {
-            for (int unit = 1; unit < limit; unit++) {
-                if ((boundTex2dKnownMask & (1 << unit)) == 0) {
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-                    switchedUnit = true;
-                    final int binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                    boundTex2d[unit] = binding;
-                    boundTex2dKnownMask |= (1 << unit);
-                    if (syncedTracker != null) {
-                        syncedTracker.onLegacyBindTexture2dUnit(unit, binding);
-                    }
+        for (int unit = 1; unit < limit; unit++) {
+            if (!tracker.isLegacyTexture2dKnown(unit)) {
+                tracker.captureLegacyTexture2dIfUnknown(unit);
+                if (tracker.isLegacyTexture2dKnown(unit)) {
+                    final int binding = tracker.legacyBoundTexture2d(unit);
                     if (binding > 0) {
                         knownTex2dIds.set(binding);
                         knownNon2dTexIds.clear(binding);
                     }
                 }
             }
-        } finally {
-            if (switchedUnit) {
-                GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            }
         }
     }
 
     public int boundTex2d(final int unit) {
-        return boundTex2d[unit];
+        return tracker.legacyBoundTexture2d(unit);
     }
 
     public boolean isTex2dKnown(final int unit) {
-        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (boundTex2dKnownMask & (1 << unit)) != 0;
+        return tracker.isLegacyTexture2dKnown(unit);
     }
 
     public boolean isTex2dEnabled(final int unit) {
-        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (tex2dEnabledMask & (1 << unit)) != 0;
+        return tracker.isLegacyTexture2dEnabled(unit);
     }
 
     public boolean isTex2dEnableKnown(final int unit) {
-        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && (tex2dEnableKnownMask & (1 << unit)) != 0;
+        return tracker.isLegacyTexture2dEnableKnown(unit);
     }
 
-    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 启用态，并同步至关联的状态跟踪器。 */
+    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 启用态。 */
     public void onTexture2dEnabledUnit(final int unit, final boolean enabled) {
         if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
             return;
         }
-        final int bit = 1 << unit;
-        if (enabled) {
-            tex2dEnabledMask |= bit;
-        } else {
-            tex2dEnabledMask &= ~bit;
-        }
-        tex2dEnableKnownMask |= bit;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyTexture2dEnabled(unit, enabled);
-        }
+        tracker.onLegacyTexture2dEnabled(unit, enabled);
     }
 
-    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 绑定，并同步至关联的状态跟踪器。 */
+    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 绑定。 */
     public void onTexture2dBoundUnit(final int unit, final int texture) {
         if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS || texture < 0) {
             return;
         }
-        boundTex2d[unit] = texture;
-        boundTex2dKnownMask |= (1 << unit);
         if (texture > 0) {
             knownTex2dIds.set(texture);
             knownNon2dTexIds.clear(texture);
         }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBindTexture2dUnit(unit, texture);
-        }
+        tracker.onLegacyBindTexture2dUnit(unit, texture);
     }
 
     public int activeProgram() {
-        return activeProgram;
+        return tracker.legacyProgram();
     }
 
     public boolean isProgramBlocking() {
-        return activeProgram != 0 || programUnknown;
+        return !tracker.isLegacyProgramKnown() || tracker.legacyProgram() != 0;
     }
 
     public int programPipeline() {
@@ -315,19 +249,20 @@ public final class RenderExecutionState {
     }
 
     public int activeTextureUnit() {
-        return activeTextureUnit;
+        return tracker.legacyActiveTextureUnit();
     }
 
     public boolean isActiveTextureUnitBlocking() {
-        return activeTextureUnitUnknown || activeTextureUnit != GL13.GL_TEXTURE0;
+        return !tracker.isLegacyActiveTextureUnitKnown()
+                || tracker.legacyActiveTextureUnit() != GL13.GL_TEXTURE0;
     }
 
     public int matrixMode() {
-        return matrixMode;
+        return tracker.legacyMatrixMode();
     }
 
     public boolean isMatrixModeUnknown() {
-        return matrixModeUnknown;
+        return !tracker.isLegacyMatrixModeKnown();
     }
 
     public boolean isTextureMatrixIdentity() {
@@ -335,55 +270,55 @@ public final class RenderExecutionState {
     }
 
     public boolean isAlphaTestEnabled() {
-        return alphaTestEnabled;
+        return tracker.isLegacyAlphaTestEnabled();
     }
 
     public boolean isFogEnabled() {
-        return fogEnabled;
+        return tracker.isLegacyFogEnabled();
     }
 
     public boolean isTexEnvDefault() {
-        return texEnvDefault;
+        return tracker.isLegacyTexEnvDefault();
     }
 
     public int boundVao() {
-        return boundVao;
+        return tracker.legacyVao();
     }
 
     public int vao0ElementArrayBufferBinding() {
-        return vao0ElementArrayBufferBinding;
+        return tracker.legacyVao0ElementArrayBuffer();
     }
 
     public int drawFramebufferBinding() {
-        return drawFramebufferBinding;
+        return tracker.legacyDrawFramebuffer();
     }
 
     public boolean isDrawFramebufferKnown() {
-        return !drawFramebufferUnknown;
+        return tracker.isLegacyDrawFramebufferKnown();
     }
 
     public int readFramebufferBinding() {
-        return readFramebufferBinding;
+        return tracker.legacyReadFramebuffer();
     }
 
     public boolean isReadFramebufferKnown() {
-        return !readFramebufferUnknown;
+        return tracker.isLegacyReadFramebufferKnown();
     }
 
     public int uniformBufferBinding() {
-        return uniformBufferBinding;
+        return tracker.legacyUniformBuffer();
     }
 
     public boolean isUniformBufferKnown() {
-        return !uniformBufferUnknown;
+        return tracker.isLegacyUniformBufferKnown();
     }
 
     public int shaderStorageBufferBinding() {
-        return shaderStorageBufferBinding;
+        return tracker.legacyShaderStorageBuffer();
     }
 
     public boolean isShaderStorageBufferKnown() {
-        return !shaderStorageBufferUnknown;
+        return tracker.isLegacyShaderStorageBufferKnown();
     }
 
     public int displayListSideEffects(final int list) {
@@ -395,10 +330,12 @@ public final class RenderExecutionState {
         if (!displayLists.beginList(list, mode)) {
             return;
         }
-        compilingListInitialMatrixMode = matrixMode;
-        compilingListMatrixMode = matrixMode;
-        compilingListInitialActiveTextureUnit = activeTextureUnit;
-        compilingListActiveTextureUnit = activeTextureUnit;
+        final int currentMatrixMode = tracker.legacyMatrixMode();
+        final int currentActiveUnit = tracker.legacyActiveTextureUnit();
+        compilingListInitialMatrixMode = currentMatrixMode;
+        compilingListMatrixMode = currentMatrixMode;
+        compilingListInitialActiveTextureUnit = currentActiveUnit;
+        compilingListActiveTextureUnit = currentActiveUnit;
         compilingListTexMatrixDepth = 0;
     }
 
@@ -517,90 +454,52 @@ public final class RenderExecutionState {
             onUnknownExternalState();
         }
         if ((effects & SIDE_TEX_ENV) != 0) {
-            texEnvDefault = false;
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
-            }
+            tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
         }
         if ((effects & SIDE_TEX_MATRIX) != 0) {
             textureMatrixIdentity = false;
         }
         if ((effects & SIDE_NON_ZERO_TEX_UNIT) != 0) {
-            boundTex2dKnownMask &= 1;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyNonZeroTexture2dUnits();
-            }
+            tracker.invalidateLegacyNonZeroTexture2dUnits();
         }
         if ((effects & SIDE_ALPHA_TEST) != 0) {
-            alphaTestEnabled = true;
-            alphaTestEnableUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyCapability(GL11.GL_ALPHA_TEST);
-            }
+            // 列表内可能启用了 Alpha Test，先标记开启态阻断普通实例化着色器，再标记未知以迫使覆写前查询驱动基线。
+            tracker.onLegacyEnable(GL11.GL_ALPHA_TEST);
+            tracker.invalidateLegacyCapability(GL11.GL_ALPHA_TEST);
         }
         if ((effects & SIDE_ALPHA_FUNC) != 0) {
-            alphaFuncUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyAlphaFunc();
-            }
+            tracker.invalidateLegacyAlphaFunc();
         }
         if ((effects & SIDE_FOG) != 0) {
-            fogEnabled = true;
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyEnable(GL11.GL_FOG);
-            }
+            tracker.onLegacyEnable(GL11.GL_FOG);
         }
         if ((effects & SIDE_PROGRAM) != 0) {
-            programUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyProgram();
-            }
+            tracker.invalidateLegacyProgram();
         }
         if ((effects & SIDE_MATRIX_MODE) != 0) {
-            matrixModeUnknown = true;
+            tracker.invalidateLegacyMatrixMode();
         }
         if ((effects & SIDE_ACTIVE_TEX_UNIT) != 0) {
-            activeTextureUnitUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyActiveTextureUnit();
-            }
+            tracker.invalidateLegacyActiveTextureUnit();
         }
         if ((effects & SIDE_BLEND_ENABLE) != 0) {
-            blendEnableUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyCapability(GL11.GL_BLEND);
-            }
+            tracker.invalidateLegacyCapability(GL11.GL_BLEND);
         }
         if ((effects & SIDE_BLEND_FUNC) != 0) {
-            blendFuncUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyBlendFunc();
-            }
+            tracker.invalidateLegacyBlendFunc();
         }
         if ((effects & SIDE_BLEND_EQUATION) != 0) {
-            blendEquationUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyBlendEquation();
-            }
+            tracker.invalidateLegacyBlendEquation();
         }
         if ((effects & SIDE_STENCIL_ENABLE) != 0) {
-            stencilEnableUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyCapability(GL11.GL_STENCIL_TEST);
-            }
+            tracker.invalidateLegacyCapability(GL11.GL_STENCIL_TEST);
         }
         if ((effects & SIDE_COLOR_MASK) != 0) {
-            colorMaskUnknown = true;
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyColorMask();
-            }
+            tracker.invalidateLegacyColorMask();
         }
         if ((effects & SIDE_TEX2D_ENABLE) != 0) {
-            tex2dEnableKnownMask = 0;
-            if (syncedTracker != null) {
-                for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
-                    syncedTracker.invalidateLegacyTexture2dEnable(unit);
-                }
+            for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+                tracker.invalidateLegacyTexture2dEnable(unit);
             }
         }
     }
@@ -624,11 +523,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        activeProgram = program;
-        programUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyUseProgram(program);
-        }
+        tracker.onLegacyUseProgram(program);
     }
 
     public void onBindProgramPipeline(final int pipeline) {
@@ -653,11 +548,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        activeTextureUnit = textureUnit;
-        activeTextureUnitUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyActiveTexture(textureUnit);
-        }
+        tracker.onLegacyActiveTexture(textureUnit);
     }
 
     public void onMatrixMode(final int mode) {
@@ -667,11 +558,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        matrixMode = mode;
-        matrixModeUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyMatrixMode(mode);
-        }
+        tracker.onLegacyMatrixMode(mode);
     }
 
     public void onMatrixLoadIdentity() {
@@ -683,7 +570,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (!matrixModeUnknown && matrixMode == GL11.GL_TEXTURE) {
+        if (tracker.isLegacyMatrixModeKnown() && tracker.legacyMatrixMode() == GL11.GL_TEXTURE) {
             textureMatrixIdentity = true;
         }
     }
@@ -697,7 +584,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (matrixModeUnknown || matrixMode == GL11.GL_TEXTURE) {
+        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() == GL11.GL_TEXTURE) {
             textureMatrixIdentity = false;
         }
     }
@@ -711,7 +598,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (matrixModeUnknown || matrixMode != GL11.GL_TEXTURE) {
+        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() != GL11.GL_TEXTURE) {
             return;
         }
         if (textureMatrixDepth >= maxTexturePushes) {
@@ -738,7 +625,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (matrixModeUnknown || matrixMode != GL11.GL_TEXTURE) {
+        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() != GL11.GL_TEXTURE) {
             return;
         }
         if (textureMatrixDepth <= 0) {
@@ -765,32 +652,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (cap == GL11.GL_ALPHA_TEST) {
-            alphaTestEnabled = true;
-            alphaTestEnableUnknown = false;
-        } else if (cap == GL11.GL_FOG) {
-            fogEnabled = true;
-        } else if (cap == GL11.GL_BLEND) {
-            blendEnabled = true;
-            blendEnableUnknown = false;
-        } else if (cap == GL11.GL_STENCIL_TEST) {
-            stencilEnabled = true;
-            stencilEnableUnknown = false;
-        } else if (cap == GL11.GL_TEXTURE_2D) {
-            if (activeTextureUnitUnknown) {
-                tex2dEnableKnownMask = 0;
-            } else {
-                final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
-                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
-                    final int bit = 1 << unit;
-                    tex2dEnabledMask |= bit;
-                    tex2dEnableKnownMask |= bit;
-                }
-            }
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyEnable(cap);
-        }
+        tracker.onLegacyEnable(cap);
     }
 
     public void onDisable(final int cap) {
@@ -811,32 +673,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (cap == GL11.GL_ALPHA_TEST) {
-            alphaTestEnabled = false;
-            alphaTestEnableUnknown = false;
-        } else if (cap == GL11.GL_FOG) {
-            fogEnabled = false;
-        } else if (cap == GL11.GL_BLEND) {
-            blendEnabled = false;
-            blendEnableUnknown = false;
-        } else if (cap == GL11.GL_STENCIL_TEST) {
-            stencilEnabled = false;
-            stencilEnableUnknown = false;
-        } else if (cap == GL11.GL_TEXTURE_2D) {
-            if (activeTextureUnitUnknown) {
-                tex2dEnableKnownMask = 0;
-            } else {
-                final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
-                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
-                    final int bit = 1 << unit;
-                    tex2dEnabledMask &= ~bit;
-                    tex2dEnableKnownMask |= bit;
-                }
-            }
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyDisable(cap);
-        }
+        tracker.onLegacyDisable(cap);
     }
 
     public void onCapUnknown(final int cap) {
@@ -854,25 +691,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (cap == GL11.GL_BLEND) {
-            blendEnableUnknown = true;
-        } else if (cap == GL11.GL_ALPHA_TEST) {
-            alphaTestEnableUnknown = true;
-        } else if (cap == GL11.GL_STENCIL_TEST) {
-            stencilEnableUnknown = true;
-        } else if (cap == GL11.GL_TEXTURE_2D) {
-            if (activeTextureUnitUnknown) {
-                tex2dEnableKnownMask = 0;
-            } else {
-                final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
-                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
-                    tex2dEnableKnownMask &= ~(1 << unit);
-                }
-            }
-        }
-        if (syncedTracker != null) {
-            syncedTracker.invalidateLegacyCapability(cap);
-        }
+        tracker.invalidateLegacyCapability(cap);
     }
 
     public void onBlendFunc(final int sfactor, final int dfactor) {
@@ -883,24 +702,14 @@ public final class RenderExecutionState {
         if (displayLists.recordAndCheckCompileOnly(SIDE_BLEND_FUNC, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        blendSrcRgb = srcRgb;
-        blendDstRgb = dstRgb;
-        blendSrcAlpha = srcAlpha;
-        blendDstAlpha = dstAlpha;
-        blendFuncUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
-        }
+        tracker.onLegacyBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
     }
 
     public void onBlendFuncUnknown() {
         if (displayLists.recordAndCheckCompileOnly(SIDE_BLEND_FUNC, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        blendFuncUnknown = true;
-        if (syncedTracker != null) {
-            syncedTracker.invalidateLegacyBlendFunc();
-        }
+        tracker.invalidateLegacyBlendFunc();
     }
 
     public void onBlendEquation(final int mode) {
@@ -911,58 +720,35 @@ public final class RenderExecutionState {
         if (displayLists.recordAndCheckCompileOnly(SIDE_BLEND_EQUATION, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        blendEqRgb = modeRgb;
-        blendEqAlpha = modeAlpha;
-        blendEquationUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBlendEquationSeparate(modeRgb, modeAlpha);
-        }
+        tracker.onLegacyBlendEquationSeparate(modeRgb, modeAlpha);
     }
 
     public void onBlendEquationUnknown() {
         if (displayLists.recordAndCheckCompileOnly(SIDE_BLEND_EQUATION, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        blendEquationUnknown = true;
-        if (syncedTracker != null) {
-            syncedTracker.invalidateLegacyBlendEquation();
-        }
+        tracker.invalidateLegacyBlendEquation();
     }
 
     public void onColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
         if (displayLists.recordAndCheckCompileOnly(SIDE_COLOR_MASK, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        colorMaskRed = red;
-        colorMaskGreen = green;
-        colorMaskBlue = blue;
-        colorMaskAlpha = alpha;
-        colorMaskUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyColorMask(red, green, blue, alpha);
-        }
+        tracker.onLegacyColorMask(red, green, blue, alpha);
     }
 
     public void onColorMaskUnknown() {
         if (displayLists.recordAndCheckCompileOnly(SIDE_COLOR_MASK, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        colorMaskUnknown = true;
-        if (syncedTracker != null) {
-            syncedTracker.invalidateLegacyColorMask();
-        }
+        tracker.invalidateLegacyColorMask();
     }
 
     public void onAlphaFunc(final int func, final float ref) {
         if (displayLists.recordAndCheckCompileOnly(SIDE_ALPHA_FUNC, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
-        alphaFunc = func;
-        alphaRef = ref;
-        alphaFuncUnknown = false;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyAlphaFunc(func, ref);
-        }
+        tracker.onLegacyAlphaFunc(func, ref);
     }
 
     public void onTexEnv(final int target, final int pname, final int param) {
@@ -978,17 +764,7 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (target != GL11.GL_TEXTURE_ENV) {
-            return;
-        }
-        if (pname == GL11.GL_TEXTURE_ENV_MODE) {
-            texEnvDefault = (param == GL11.GL_MODULATE);
-        } else {
-            texEnvDefault = false;
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyTexEnv(target, pname, param);
-        }
+        tracker.onLegacyTexEnv(target, pname, param);
     }
 
     public void onTexEnvBuffer(final int target, final int pname) {
@@ -1001,104 +777,42 @@ public final class RenderExecutionState {
             }
         }
         if (target == GL11.GL_TEXTURE_ENV) {
-            texEnvDefault = false;
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
-            }
+            tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
         }
     }
 
     public void onBindVertexArray(final int vao) {
-        boundVao = vao;
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBindVao(vao);
-        }
+        tracker.onLegacyBindVao(vao);
     }
 
     public void onDeleteVertexArray(final int vao) {
-        if (vao != 0 && boundVao == vao) {
-            boundVao = 0;
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyDeleteVao(vao);
-        }
+        tracker.onLegacyDeleteVao(vao);
     }
 
-    /** GL_ELEMENT_ARRAY_BUFFER 属于 VAO 状态，仅在默认 VAO 0 时更新其绑定簿记。 */
     public void onBindElementArrayBuffer(final int buffer) {
-        if (boundVao == 0) {
-            vao0ElementArrayBufferBinding = buffer;
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer);
-        }
+        tracker.onLegacyBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer);
     }
 
     public void onBindFramebuffer(final int target, final int framebuffer) {
-        if (target == GL30.GL_FRAMEBUFFER) {
-            drawFramebufferBinding = framebuffer;
-            drawFramebufferUnknown = false;
-            readFramebufferBinding = framebuffer;
-            readFramebufferUnknown = false;
-        } else if (target == GL30.GL_DRAW_FRAMEBUFFER) {
-            drawFramebufferBinding = framebuffer;
-            drawFramebufferUnknown = false;
-        } else if (target == GL30.GL_READ_FRAMEBUFFER) {
-            readFramebufferBinding = framebuffer;
-            readFramebufferUnknown = false;
-        } else {
-            return;
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBindFramebuffer(target, framebuffer);
+        if (target == GL30.GL_FRAMEBUFFER
+                || target == GL30.GL_DRAW_FRAMEBUFFER
+                || target == GL30.GL_READ_FRAMEBUFFER) {
+            tracker.onLegacyBindFramebuffer(target, framebuffer);
         }
     }
 
     public void onDeleteFramebuffer(final int framebuffer) {
-        if (framebuffer == 0) {
-            return;
-        }
-        if (!drawFramebufferUnknown && drawFramebufferBinding == framebuffer) {
-            drawFramebufferBinding = 0;
-        }
-        if (!readFramebufferUnknown && readFramebufferBinding == framebuffer) {
-            readFramebufferBinding = 0;
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyDeleteFramebuffer(framebuffer);
-        }
+        tracker.onLegacyDeleteFramebuffer(framebuffer);
     }
 
     public void onBindGenericBuffer(final int target, final int buffer) {
-        if (target == GL31.GL_UNIFORM_BUFFER) {
-            uniformBufferBinding = buffer;
-            uniformBufferUnknown = false;
-        } else if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
-            shaderStorageBufferBinding = buffer;
-            shaderStorageBufferUnknown = false;
-        } else {
-            return;
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyBindBuffer(target, buffer);
+        if (target == GL31.GL_UNIFORM_BUFFER || target == GL43.GL_SHADER_STORAGE_BUFFER) {
+            tracker.onLegacyBindBuffer(target, buffer);
         }
     }
 
     public void onDeleteBuffer(final int buffer) {
-        if (buffer != 0) {
-            if (vao0ElementArrayBufferBinding == buffer) {
-                vao0ElementArrayBufferBinding = 0;
-            }
-            if (!uniformBufferUnknown && uniformBufferBinding == buffer) {
-                uniformBufferBinding = 0;
-            }
-            if (!shaderStorageBufferUnknown && shaderStorageBufferBinding == buffer) {
-                shaderStorageBufferBinding = 0;
-            }
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyDeleteBuffer(buffer);
-        }
+        tracker.onLegacyDeleteBuffer(buffer);
     }
 
     public void onCreateTexture(final int target, final int texture) {
@@ -1138,21 +852,7 @@ public final class RenderExecutionState {
         if (target != GL11.GL_TEXTURE_2D) {
             return;
         }
-        if (activeTextureUnitUnknown) {
-            boundTex2dKnownMask &= 1;
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyBindTexture2d(texture);
-            }
-            return;
-        }
-        final int unit = activeTextureUnit - GL13.GL_TEXTURE0;
-        if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
-            boundTex2d[unit] = texture;
-            boundTex2dKnownMask |= (1 << unit);
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyBindTexture2dUnit(unit, texture);
-            }
-        }
+        tracker.onLegacyBindTexture2d(texture);
     }
 
     public void onBindTextureUnit(final int unit, final int texture) {
@@ -1171,24 +871,13 @@ public final class RenderExecutionState {
             return;
         }
         if (texture == 0) {
-            boundTex2d[unit] = 0;
-            boundTex2dKnownMask |= (1 << unit);
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyBindTexture2dUnit(unit, 0);
-            }
-        } else if (texture > 0 && knownTex2dIds.get(texture)) {
-            boundTex2d[unit] = texture;
-            boundTex2dKnownMask |= (1 << unit);
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyBindTexture2dUnit(unit, texture);
-            }
-        } else if (texture > 0 && knownNon2dTexIds.get(texture)) {
+            tracker.onLegacyBindTexture2dUnit(unit, 0);
+        } else if (knownTex2dIds.get(texture)) {
+            tracker.onLegacyBindTexture2dUnit(unit, texture);
+        } else if (knownNon2dTexIds.get(texture)) {
             // 已知非 2D 纹理（如 TEXTURE_BUFFER / TEXTURE_3D）不改变该单元的 TEXTURE_2D 绑定。
         } else {
-            boundTex2dKnownMask &= ~(1 << unit);
-            if (syncedTracker != null) {
-                syncedTracker.invalidateLegacyTexture2dUnit(unit);
-            }
+            tracker.invalidateLegacyTexture2dUnit(unit);
         }
     }
 
@@ -1211,14 +900,7 @@ public final class RenderExecutionState {
         }
         knownTex2dIds.clear(texture);
         knownNon2dTexIds.clear(texture);
-        for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
-            if ((boundTex2dKnownMask & (1 << unit)) != 0 && boundTex2d[unit] == texture) {
-                boundTex2d[unit] = 0;
-            }
-        }
-        if (syncedTracker != null) {
-            syncedTracker.onLegacyDeleteTexture2d(texture);
-        }
+        tracker.onLegacyDeleteTexture2d(texture);
     }
 
     public void onPushAttrib(final int mask) {
@@ -1235,38 +917,56 @@ public final class RenderExecutionState {
         if (attribDepth >= maxAttribStackDepth) {
             return;
         }
+        final BlendMode blend = tracker.legacyBlendMode();
         attribMasks[attribDepth] = mask;
-        attribAlphaTest[attribDepth] = alphaTestEnabled;
-        attribAlphaTestUnknown[attribDepth] = alphaTestEnableUnknown;
-        attribAlphaFunc[attribDepth] = alphaFunc;
-        attribAlphaRef[attribDepth] = alphaRef;
-        attribAlphaFuncUnknown[attribDepth] = alphaFuncUnknown;
-        attribBlendEnabled[attribDepth] = blendEnabled;
-        attribBlendEnableUnknown[attribDepth] = blendEnableUnknown;
-        attribBlendSrcRgb[attribDepth] = blendSrcRgb;
-        attribBlendDstRgb[attribDepth] = blendDstRgb;
-        attribBlendSrcAlpha[attribDepth] = blendSrcAlpha;
-        attribBlendDstAlpha[attribDepth] = blendDstAlpha;
-        attribBlendFuncUnknown[attribDepth] = blendFuncUnknown;
-        attribBlendEqRgb[attribDepth] = blendEqRgb;
-        attribBlendEqAlpha[attribDepth] = blendEqAlpha;
-        attribBlendEquationUnknown[attribDepth] = blendEquationUnknown;
-        attribStencilEnabled[attribDepth] = stencilEnabled;
-        attribStencilEnableUnknown[attribDepth] = stencilEnableUnknown;
-        attribColorMaskRed[attribDepth] = colorMaskRed;
-        attribColorMaskGreen[attribDepth] = colorMaskGreen;
-        attribColorMaskBlue[attribDepth] = colorMaskBlue;
-        attribColorMaskAlpha[attribDepth] = colorMaskAlpha;
-        attribColorMaskUnknown[attribDepth] = colorMaskUnknown;
-        attribFog[attribDepth] = fogEnabled;
-        attribMatrixMode[attribDepth] = matrixMode;
-        attribMatrixModeUnknown[attribDepth] = matrixModeUnknown;
-        attribTexEnvDefault[attribDepth] = texEnvDefault;
-        attribActiveTextureUnit[attribDepth] = activeTextureUnit;
-        attribActiveTextureUnitUnknown[attribDepth] = activeTextureUnitUnknown;
+        attribAlphaTest[attribDepth] = tracker.isLegacyAlphaTestEnabled();
+        attribAlphaTestUnknown[attribDepth] = !tracker.isLegacyAlphaTestEnableKnown();
+        attribAlphaFunc[attribDepth] = tracker.legacyAlphaFunc();
+        attribAlphaRef[attribDepth] = tracker.legacyAlphaRef();
+        attribAlphaFuncUnknown[attribDepth] = !tracker.isLegacyAlphaFuncKnown();
+        attribBlendEnabled[attribDepth] = blend.enabled();
+        attribBlendEnableUnknown[attribDepth] = !tracker.isLegacyBlendEnableKnown();
+        attribBlendSrcRgb[attribDepth] = blend.srcRgb();
+        attribBlendDstRgb[attribDepth] = blend.dstRgb();
+        attribBlendSrcAlpha[attribDepth] = blend.srcAlpha();
+        attribBlendDstAlpha[attribDepth] = blend.dstAlpha();
+        attribBlendFuncUnknown[attribDepth] = !tracker.isLegacyBlendFuncKnown();
+        attribBlendEqRgb[attribDepth] = blend.equationRgb();
+        attribBlendEqAlpha[attribDepth] = blend.equationAlpha();
+        attribBlendEquationUnknown[attribDepth] = !tracker.isLegacyBlendEquationKnown();
+        attribStencilEnabled[attribDepth] = tracker.isLegacyStencilEnabled();
+        attribStencilEnableUnknown[attribDepth] = !tracker.isLegacyStencilEnableKnown();
+        attribColorMaskRed[attribDepth] = tracker.legacyColorMaskRed();
+        attribColorMaskGreen[attribDepth] = tracker.legacyColorMaskGreen();
+        attribColorMaskBlue[attribDepth] = tracker.legacyColorMaskBlue();
+        attribColorMaskAlpha[attribDepth] = tracker.legacyColorMaskAlpha();
+        attribColorMaskUnknown[attribDepth] = !tracker.isLegacyColorMaskKnown();
+        attribFog[attribDepth] = tracker.isLegacyFogEnabled();
+        attribMatrixMode[attribDepth] = tracker.legacyMatrixMode();
+        attribMatrixModeUnknown[attribDepth] = !tracker.isLegacyMatrixModeKnown();
+        attribTexEnvDefault[attribDepth] = tracker.isLegacyTexEnvDefault();
+        attribActiveTextureUnit[attribDepth] = tracker.legacyActiveTextureUnit();
+        attribActiveTextureUnitUnknown[attribDepth] = !tracker.isLegacyActiveTextureUnitKnown();
         attribListBase[attribDepth] = displayLists.listBase();
-        System.arraycopy(boundTex2d, 0, attribBoundTex2d[attribDepth], 0, MAX_TRACKED_TEX_UNITS);
-        attribBoundTex2dKnownMask[attribDepth] = boundTex2dKnownMask;
+
+        int boundKnownMask = 0;
+        int tex2dEnabledMask = 0;
+        int tex2dEnableKnownMask = 0;
+        final int[] savedBoundTex = attribBoundTex2d[attribDepth];
+        for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+            final int bit = 1 << unit;
+            savedBoundTex[unit] = tracker.legacyBoundTexture2d(unit);
+            if (tracker.isLegacyTexture2dKnown(unit)) {
+                boundKnownMask |= bit;
+            }
+            if (tracker.isLegacyTexture2dEnabled(unit)) {
+                tex2dEnabledMask |= bit;
+            }
+            if (tracker.isLegacyTexture2dEnableKnown(unit)) {
+                tex2dEnableKnownMask |= bit;
+            }
+        }
+        attribBoundTex2dKnownMask[attribDepth] = boundKnownMask;
         attribTex2dEnabledMask[attribDepth] = tex2dEnabledMask;
         attribTex2dEnableKnownMask[attribDepth] = tex2dEnableKnownMask;
         attribDepth++;
@@ -1294,220 +994,129 @@ public final class RenderExecutionState {
         final int idx = --attribDepth;
         final int mask = attribMasks[idx];
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT)) != 0) {
-            alphaTestEnabled = attribAlphaTest[idx];
-            alphaTestEnableUnknown = attribAlphaTestUnknown[idx];
-            blendEnabled = attribBlendEnabled[idx];
-            blendEnableUnknown = attribBlendEnableUnknown[idx];
-            if (syncedTracker != null) {
-                if (alphaTestEnableUnknown) {
-                    syncedTracker.invalidateLegacyCapability(GL11.GL_ALPHA_TEST);
-                } else if (alphaTestEnabled) {
-                    syncedTracker.onLegacyEnable(GL11.GL_ALPHA_TEST);
+            if (attribAlphaTestUnknown[idx]) {
+                if (attribAlphaTest[idx]) {
+                    tracker.onLegacyEnable(GL11.GL_ALPHA_TEST);
                 } else {
-                    syncedTracker.onLegacyDisable(GL11.GL_ALPHA_TEST);
+                    tracker.onLegacyDisable(GL11.GL_ALPHA_TEST);
                 }
-                if (blendEnableUnknown) {
-                    syncedTracker.invalidateLegacyCapability(GL11.GL_BLEND);
-                } else if (blendEnabled) {
-                    syncedTracker.onLegacyEnable(GL11.GL_BLEND);
-                } else {
-                    syncedTracker.onLegacyDisable(GL11.GL_BLEND);
-                }
+                tracker.invalidateLegacyCapability(GL11.GL_ALPHA_TEST);
+            } else if (attribAlphaTest[idx]) {
+                tracker.onLegacyEnable(GL11.GL_ALPHA_TEST);
+            } else {
+                tracker.onLegacyDisable(GL11.GL_ALPHA_TEST);
+            }
+            if (attribBlendEnableUnknown[idx]) {
+                tracker.invalidateLegacyCapability(GL11.GL_BLEND);
+            } else if (attribBlendEnabled[idx]) {
+                tracker.onLegacyEnable(GL11.GL_BLEND);
+            } else {
+                tracker.onLegacyDisable(GL11.GL_BLEND);
             }
         }
         if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
-            alphaFunc = attribAlphaFunc[idx];
-            alphaRef = attribAlphaRef[idx];
-            alphaFuncUnknown = attribAlphaFuncUnknown[idx];
-            blendSrcRgb = attribBlendSrcRgb[idx];
-            blendDstRgb = attribBlendDstRgb[idx];
-            blendSrcAlpha = attribBlendSrcAlpha[idx];
-            blendDstAlpha = attribBlendDstAlpha[idx];
-            blendFuncUnknown = attribBlendFuncUnknown[idx];
-            blendEqRgb = attribBlendEqRgb[idx];
-            blendEqAlpha = attribBlendEqAlpha[idx];
-            blendEquationUnknown = attribBlendEquationUnknown[idx];
-            colorMaskRed = attribColorMaskRed[idx];
-            colorMaskGreen = attribColorMaskGreen[idx];
-            colorMaskBlue = attribColorMaskBlue[idx];
-            colorMaskAlpha = attribColorMaskAlpha[idx];
-            colorMaskUnknown = attribColorMaskUnknown[idx];
-            if (syncedTracker != null) {
-                if (alphaFuncUnknown) {
-                    syncedTracker.invalidateLegacyAlphaFunc();
-                } else {
-                    syncedTracker.onLegacyAlphaFunc(alphaFunc, alphaRef);
-                }
-                if (blendFuncUnknown) {
-                    syncedTracker.invalidateLegacyBlendFunc();
-                } else {
-                    syncedTracker.onLegacyBlendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
-                }
-                if (blendEquationUnknown) {
-                    syncedTracker.invalidateLegacyBlendEquation();
-                } else {
-                    syncedTracker.onLegacyBlendEquationSeparate(blendEqRgb, blendEqAlpha);
-                }
-                if (colorMaskUnknown) {
-                    syncedTracker.invalidateLegacyColorMask();
-                } else {
-                    syncedTracker.onLegacyColorMask(colorMaskRed, colorMaskGreen, colorMaskBlue, colorMaskAlpha);
-                }
+            if (attribAlphaFuncUnknown[idx]) {
+                tracker.invalidateLegacyAlphaFunc();
+            } else {
+                tracker.onLegacyAlphaFunc(attribAlphaFunc[idx], attribAlphaRef[idx]);
+            }
+            if (attribBlendFuncUnknown[idx]) {
+                tracker.invalidateLegacyBlendFunc();
+            } else {
+                tracker.onLegacyBlendFuncSeparate(
+                        attribBlendSrcRgb[idx], attribBlendDstRgb[idx],
+                        attribBlendSrcAlpha[idx], attribBlendDstAlpha[idx]);
+            }
+            if (attribBlendEquationUnknown[idx]) {
+                tracker.invalidateLegacyBlendEquation();
+            } else {
+                tracker.onLegacyBlendEquationSeparate(attribBlendEqRgb[idx], attribBlendEqAlpha[idx]);
+            }
+            if (attribColorMaskUnknown[idx]) {
+                tracker.invalidateLegacyColorMask();
+            } else {
+                tracker.onLegacyColorMask(
+                        attribColorMaskRed[idx], attribColorMaskGreen[idx],
+                        attribColorMaskBlue[idx], attribColorMaskAlpha[idx]);
             }
         }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT)) != 0) {
-            stencilEnabled = attribStencilEnabled[idx];
-            stencilEnableUnknown = attribStencilEnableUnknown[idx];
-            if (syncedTracker != null) {
-                if (stencilEnableUnknown) {
-                    syncedTracker.invalidateLegacyCapability(GL11.GL_STENCIL_TEST);
-                } else if (stencilEnabled) {
-                    syncedTracker.onLegacyEnable(GL11.GL_STENCIL_TEST);
-                } else {
-                    syncedTracker.onLegacyDisable(GL11.GL_STENCIL_TEST);
-                }
+            if (attribStencilEnableUnknown[idx]) {
+                tracker.invalidateLegacyCapability(GL11.GL_STENCIL_TEST);
+            } else if (attribStencilEnabled[idx]) {
+                tracker.onLegacyEnable(GL11.GL_STENCIL_TEST);
+            } else {
+                tracker.onLegacyDisable(GL11.GL_STENCIL_TEST);
             }
         }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_FOG_BIT)) != 0) {
-            fogEnabled = attribFog[idx];
-            if (syncedTracker != null) {
-                if (fogEnabled) {
-                    syncedTracker.onLegacyEnable(GL11.GL_FOG);
-                } else {
-                    syncedTracker.onLegacyDisable(GL11.GL_FOG);
-                }
+            if (attribFog[idx]) {
+                tracker.onLegacyEnable(GL11.GL_FOG);
+            } else {
+                tracker.onLegacyDisable(GL11.GL_FOG);
             }
         }
         if ((mask & GL11.GL_TRANSFORM_BIT) != 0) {
-            matrixMode = attribMatrixMode[idx];
-            matrixModeUnknown = attribMatrixModeUnknown[idx];
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyMatrixMode(matrixMode);
+            if (attribMatrixModeUnknown[idx]) {
+                tracker.invalidateLegacyMatrixMode();
+            } else {
+                tracker.onLegacyMatrixMode(attribMatrixMode[idx]);
             }
         }
         if ((mask & GL11.GL_LIST_BIT) != 0) {
             displayLists.restoreListBase(attribListBase[idx]);
         }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT)) != 0) {
-            tex2dEnabledMask = attribTex2dEnabledMask[idx];
-            tex2dEnableKnownMask = attribTex2dEnableKnownMask[idx];
-            if (syncedTracker != null) {
-                for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
-                    final int bit = 1 << unit;
-                    if ((tex2dEnableKnownMask & bit) != 0) {
-                        syncedTracker.onLegacyTexture2dEnabled(unit, (tex2dEnabledMask & bit) != 0);
-                    } else {
-                        syncedTracker.invalidateLegacyTexture2dEnable(unit);
-                    }
+            final int enabledMask = attribTex2dEnabledMask[idx];
+            final int knownMask = attribTex2dEnableKnownMask[idx];
+            for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+                final int bit = 1 << unit;
+                if ((knownMask & bit) != 0) {
+                    tracker.onLegacyTexture2dEnabled(unit, (enabledMask & bit) != 0);
+                } else {
+                    tracker.invalidateLegacyTexture2dEnable(unit);
                 }
             }
         }
         if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
-            texEnvDefault = attribTexEnvDefault[idx];
-            activeTextureUnit = attribActiveTextureUnit[idx];
-            activeTextureUnitUnknown = attribActiveTextureUnitUnknown[idx];
-            System.arraycopy(attribBoundTex2d[idx], 0, boundTex2d, 0, MAX_TRACKED_TEX_UNITS);
-            boundTex2dKnownMask = attribBoundTex2dKnownMask[idx];
-            if (syncedTracker != null) {
-                syncedTracker.onLegacyTexEnv(
-                        GL11.GL_TEXTURE_ENV,
-                        GL11.GL_TEXTURE_ENV_MODE,
-                        texEnvDefault ? GL11.GL_MODULATE : GL11.GL_REPLACE);
-                if (activeTextureUnitUnknown) {
-                    syncedTracker.invalidateLegacyActiveTextureUnit();
+            tracker.onLegacyTexEnv(
+                    GL11.GL_TEXTURE_ENV,
+                    GL11.GL_TEXTURE_ENV_MODE,
+                    attribTexEnvDefault[idx] ? GL11.GL_MODULATE : GL11.GL_REPLACE);
+            if (attribActiveTextureUnitUnknown[idx]) {
+                tracker.invalidateLegacyActiveTextureUnit();
+            } else {
+                tracker.onLegacyActiveTexture(attribActiveTextureUnit[idx]);
+            }
+            final int boundKnownMask = attribBoundTex2dKnownMask[idx];
+            final int[] savedBoundTex = attribBoundTex2d[idx];
+            for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+                if ((boundKnownMask & (1 << unit)) != 0) {
+                    tracker.onLegacyBindTexture2dUnit(unit, savedBoundTex[unit]);
                 } else {
-                    syncedTracker.onLegacyActiveTexture(activeTextureUnit);
-                }
-                for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
-                    if ((boundTex2dKnownMask & (1 << unit)) != 0) {
-                        syncedTracker.onLegacyBindTexture2dUnit(unit, boundTex2d[unit]);
-                    } else {
-                        syncedTracker.invalidateLegacyTexture2dUnit(unit);
-                    }
+                    tracker.invalidateLegacyTexture2dUnit(unit);
                 }
             }
         }
     }
 
     public void onUnknownExternalState() {
-        programUnknown = true;
-        activeTextureUnitUnknown = true;
-        matrixModeUnknown = true;
-        alphaTestEnableUnknown = true;
-        alphaFuncUnknown = true;
-        blendEnableUnknown = true;
-        blendFuncUnknown = true;
-        blendEquationUnknown = true;
-        stencilEnableUnknown = true;
-        colorMaskUnknown = true;
-        drawFramebufferUnknown = true;
-        readFramebufferUnknown = true;
-        uniformBufferUnknown = true;
-        shaderStorageBufferUnknown = true;
-        texEnvDefault = false;
         textureMatrixIdentity = false;
-        boundTex2dKnownMask &= 1;
-        tex2dEnableKnownMask = 0;
-        if (syncedTracker != null) {
-            syncedTracker.invalidateLegacyUnknown();
-        }
+        tracker.invalidateLegacyUnknown();
     }
 
     public void onContextRecreated() {
-        activeProgram = 0;
-        programUnknown = false;
         programPipeline = 0;
-        activeTextureUnit = GL13.GL_TEXTURE0;
-        activeTextureUnitUnknown = false;
-        matrixMode = GL11.GL_MODELVIEW;
-        matrixModeUnknown = false;
         textureMatrixIdentity = true;
         textureMatrixStackMask = 0L;
         textureMatrixDepth = 0;
         maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
-        alphaTestEnabled = false;
-        alphaTestEnableUnknown = false;
-        alphaFunc = GL11.GL_ALWAYS;
-        alphaRef = 0.0f;
-        alphaFuncUnknown = false;
-        blendEnabled = false;
-        blendEnableUnknown = false;
-        blendSrcRgb = GL11.GL_ONE;
-        blendDstRgb = GL11.GL_ZERO;
-        blendSrcAlpha = GL11.GL_ONE;
-        blendDstAlpha = GL11.GL_ZERO;
-        blendFuncUnknown = false;
-        blendEqRgb = GL14.GL_FUNC_ADD;
-        blendEqAlpha = GL14.GL_FUNC_ADD;
-        blendEquationUnknown = false;
-        stencilEnabled = false;
-        stencilEnableUnknown = false;
-        colorMaskRed = true;
-        colorMaskGreen = true;
-        colorMaskBlue = true;
-        colorMaskAlpha = true;
-        colorMaskUnknown = false;
-        fogEnabled = false;
-        texEnvDefault = true;
-        boundVao = 0;
-        vao0ElementArrayBufferBinding = 0;
-        drawFramebufferBinding = 0;
-        drawFramebufferUnknown = false;
-        readFramebufferBinding = 0;
-        readFramebufferUnknown = false;
-        uniformBufferBinding = 0;
-        uniformBufferUnknown = false;
-        shaderStorageBufferBinding = 0;
-        shaderStorageBufferUnknown = false;
-        Arrays.fill(boundTex2d, 0);
-        boundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
-        tex2dEnabledMask = 0;
-        tex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
         knownTex2dIds.clear();
         knownNon2dTexIds.clear();
         attribDepth = 0;
         maxAttribStackDepth = DEFAULT_MAX_ATTRIB_STACK;
         displayLists.reset(DEFAULT_MAX_ATTRIB_STACK);
         resetCompileExtras();
+        tracker.onContextRecreated();
     }
 }

@@ -73,4 +73,20 @@ public interface RenderThreadExecutor {
      * @return 若该纹理计划在后续主循环中原地重新上传或压缩升级则返回 {@code true}
      */
     boolean isTexturePendingUpgrade(int textureId);
+
+    /**
+     * 按当前渲染模式安全删除一个 OpenGL 纹理对象，并在真正删除前触发纹理删除前监听。
+     *
+     * @param textureId OpenGL 纹理对象 ID，小于等于 0 时忽略
+     */
+    default void deleteTexture(int textureId) {
+        throw new UnsupportedOperationException("RenderThreadExecutor 未实现 deleteTexture");
+    }
+
+    /**
+     * 返回当前主窗口的像素缩放因子（HiDPI 下可能大于 1.0）。
+     */
+    default float displayPixelScaleFactor() {
+        return 1.0f;
+    }
 }

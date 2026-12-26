@@ -16,6 +16,7 @@ import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.parallel.ShipRenderClassifier.ParallelItemKind;
+import github.kasuminova.ssoptimizer.common.render.queue.GlCommandChunk;
 import github.kasuminova.ssoptimizer.common.render.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import github.kasuminova.ssoptimizer.common.runtime.LayerDirtyFlusher;
@@ -393,14 +394,23 @@ public final class ParallelShipSliceCoordinator {
             if (sliceIdx >= 0) {
                 final SecondarySliceRecorder slice = slicePool[sliceIdx];
                 if (!slice.isFallback()) {
-                    if (!slice.commands().isEmpty()) {
+                    if (!slice.isEmpty()) {
                         if (!submittedParallel) {
                             BridgeSupport.flushVertexStream();
                             submittedParallel = true;
                         }
-                        queue.submitBatch(slice.commands());
+                        final GlCommandChunk chunk = slice.detachChunk();
+                        if (chunk != null) {
+                            try {
+                                queue.submitChunk(chunk);
+                            } catch (Throwable submitFailure) {
+                                chunk.discardAll(submitFailure);
+                                throw submitFailure;
+                            }
+                        }
+                    } else {
+                        slice.detachChunk();
                     }
-                    slice.clearAfterSubmit();
                     i += chunkLen;
                     continue;
                 }
@@ -485,14 +495,23 @@ public final class ParallelShipSliceCoordinator {
                 if (sliceIdx >= 0) {
                     final SecondarySliceRecorder slice = slicePool[sliceIdx];
                     if (!slice.isFallback()) {
-                        if (!slice.commands().isEmpty()) {
+                        if (!slice.isEmpty()) {
                             if (!submittedParallel) {
                                 BridgeSupport.flushVertexStream();
                                 submittedParallel = true;
                             }
-                            queue.submitBatch(slice.commands());
+                            final GlCommandChunk chunk = slice.detachChunk();
+                            if (chunk != null) {
+                                try {
+                                    queue.submitChunk(chunk);
+                                } catch (Throwable submitFailure) {
+                                    chunk.discardAll(submitFailure);
+                                    throw submitFailure;
+                                }
+                            }
+                        } else {
+                            slice.detachChunk();
                         }
-                        slice.clearAfterSubmit();
                         itemIdx += chunkLen;
                         continue;
                     }

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
-import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
@@ -10,11 +11,11 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.DecodedTextur
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
+import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.TextureObjectAccessor;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -176,10 +177,7 @@ public final class TextureResidency {
                 }
 
                 PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
-                if (!RenderThreadMode.isEnabled()) {
-                    TextureDeleteNotifier.notifyBeforeDelete(textureId);
-                }
-                GL11.glDeleteTextures(textureId);
+                RenderThreadExecutorImpl.shared().deleteTexture(textureId);
                 setTextureId(candidate, -1);
                 entry.markPendingUpload();
                 evicted[0]++;
@@ -336,9 +334,13 @@ public final class TextureResidency {
 
         final int previousBinding;
         if (restoreBinding) {
-            previousBinding = target == TARGET_2D
-                    ? GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
-                    : TextureContextTracker.captureBoundTexture(target);
+            if (target == TARGET_2D) {
+                previousBinding = RenderThreadMode.isEnabled()
+                        ? GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D)
+                        : GlBackend.lwjgl3().getInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+            } else {
+                previousBinding = TextureContextTracker.captureBoundTexture(target);
+            }
         } else {
             previousBinding = expectedBinding;
         }
@@ -374,10 +376,10 @@ public final class TextureResidency {
         if (upgradedAny) {
             if (restoreBinding) {
                 if (previousBinding != Integer.MIN_VALUE) {
-                    GL11.glBindTexture(target, Math.max(previousBinding, 0));
+                    bindTextureForCurrentMode(target, Math.max(previousBinding, 0));
                 }
             } else {
-                GL11.glBindTexture(target, expectedBinding);
+                bindTextureForCurrentMode(target, expectedBinding);
             }
         }
     }
@@ -469,7 +471,7 @@ public final class TextureResidency {
         final int previousBinding = restoreBinding
                 ? TextureContextTracker.captureBoundTexture(target) : Integer.MIN_VALUE;
         try {
-            GL11.glBindTexture(target, textureId);
+            bindTextureForCurrentMode(target, textureId);
             TextureUploader.uploadCompressedLevels(target, entry.resourcePath, key.mipmaps(), container);
             entry.applyCompressedFormat(key.format());
             entry.compressedUpgradeKey = null;
@@ -483,6 +485,14 @@ public final class TextureResidency {
             if (restoreBinding) {
                 TextureContextTracker.restoreBoundTexture(target, previousBinding);
             }
+        }
+    }
+
+    private static void bindTextureForCurrentMode(final int target, final int textureId) {
+        if (RenderThreadMode.isEnabled()) {
+            GL11.glBindTexture(target, textureId);
+        } else {
+            GlBackend.lwjgl3().bindTexture(target, textureId);
         }
     }
 

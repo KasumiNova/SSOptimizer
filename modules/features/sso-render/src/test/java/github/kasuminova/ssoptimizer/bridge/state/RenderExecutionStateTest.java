@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.state.GlStateTracker;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -138,5 +140,33 @@ final class RenderExecutionStateTest {
         assertEquals(0, state.readFramebufferBinding());
         assertEquals(0, state.uniformBufferBinding());
         assertEquals(0, state.shaderStorageBufferBinding());
+    }
+
+    @Test
+    void delegatesGeneralGlStateDirectlyToSingleSourceGlStateTracker() {
+        final GlStateTracker tracker = GlStateTracker.create(GlBackend.lwjgl3());
+        final RenderExecutionState state = new RenderExecutionState(tracker);
+
+        // 直接更新底层 GlStateTracker 后，RenderExecutionState 必须立即观察到同一状态，无镜像分叉。
+        tracker.onLegacyUseProgram(12);
+        assertEquals(12, state.activeProgram());
+        assertTrue(state.isProgramBlocking());
+        assertFalse(state.canFold2dMatrix());
+
+        tracker.onLegacyUseProgram(0);
+        tracker.onLegacyMatrixMode(GL11.GL_PROJECTION);
+        assertEquals(GL11.GL_PROJECTION, state.matrixMode());
+        assertFalse(state.canFold2dMatrix());
+
+        tracker.onLegacyMatrixMode(GL11.GL_MODELVIEW);
+        assertTrue(state.canFold2dMatrix());
+
+        tracker.onLegacyBindTexture2dUnit(3, 88);
+        assertTrue(state.isTex2dKnown(3));
+        assertEquals(88, state.boundTex2d(3));
+
+        tracker.invalidateLegacyMatrixMode();
+        assertTrue(state.isMatrixModeUnknown());
+        assertFalse(state.canFold2dMatrix());
     }
 }

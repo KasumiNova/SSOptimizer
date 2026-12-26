@@ -40,7 +40,6 @@ import org.dark.shaders.util.TextureData.ObjectType;
 import org.dark.shaders.util.TextureData.TextureDataType;
 import org.dark.shaders.util.TextureEntry;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -455,7 +454,7 @@ public abstract class LightShaderMixin {
         float lly = viewport.getLLY();
         float visibleW = viewport.getVisibleWidth();
         float visibleH = viewport.getVisibleHeight();
-        float scaleFactor = Display.getPixelScaleFactor();
+        float scaleFactor = GlibRuntimeBridge.displayPixelScaleFactor();
         int physW = (int) (Global.getSettings().getScreenWidthPixels() * scaleFactor);
         int physH = (int) (Global.getSettings().getScreenHeightPixels() * scaleFactor);
 
@@ -2212,7 +2211,7 @@ public abstract class LightShaderMixin {
         float lightDepth = GraphicsLibSettings.lightDepth();
         int maxLineLights = GraphicsLibSettings.maximumLineLights();
         int maxLights = Math.min(GraphicsLibSettings.maximumLights(), LightBatchPacker.MAX_LIGHTS);
-        float scaleFactor = Display.getPixelScaleFactor();
+        float scaleFactor = GlibRuntimeBridge.displayPixelScaleFactor();
         float safePixelScale = (Float.isFinite(scaleFactor) && scaleFactor > 1.0f) ? scaleFactor : 1.0f;
         float screenScaleMult = Global.getSettings().getScreenScaleMult();
         float scaleToUvX = (screenScaleMult * safePixelScale) / ShaderLib.getInternalWidth();
@@ -2307,7 +2306,6 @@ public abstract class LightShaderMixin {
         int physW = (int) (displayW * scaleFactor);
         int physH = (int) (displayH * scaleFactor);
 
-        int fboApiMode = ssoGlib$fboApiMode();
         DirectLightAndBloomRenderer directLight = ssoGlib$directLightAndBloom;
         int rttW = ShaderLib.getInternalWidth();
         int rttH = ShaderLib.getInternalHeight();
@@ -2326,23 +2324,12 @@ public abstract class LightShaderMixin {
                 screenTex, fgTex, normalTex, auxTex,
                 firstScreenCopy, rttW, rttH,
                 visibleU, visibleV, physW, physH,
-                fboApiMode, GraphicsLibSettings.extraScreenClear());
+                GraphicsLibSettings.extraScreenClear());
         lightFrame.configureBloom(
                 bloomEnabled, bloomViewportW, bloomViewportH,
                 hdrBufferId, hdrBuffer2Id, hdrBuffer3Id,
                 hdrTex, hdrTex2, hdrTex3);
         GlibRuntimeBridge.renderThreadExecutor().submit(() -> directLight.renderFrameAndRecycle(lightFrame));
-    }
-
-    @Unique
-    private static int ssoGlib$fboApiMode() {
-        if (ShaderLib.useBufferCore()) {
-            return DirectLightAndBloomRenderer.FBO_API_CORE;
-        }
-        if (ShaderLib.useBufferARB()) {
-            return DirectLightAndBloomRenderer.FBO_API_ARB;
-        }
-        return DirectLightAndBloomRenderer.FBO_API_EXT;
     }
 
     @Unique

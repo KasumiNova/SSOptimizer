@@ -40,6 +40,7 @@ final class FakeGlBackend implements GlBackend {
 
     private int nextVaoId = 10;
     private int nextBufferId = 100;
+    private int nextTextureId = 200;
     private int nextFboId = 300;
     private int nextRboId = 400;
     private int nextShaderId = 1000;
@@ -227,6 +228,17 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public void bufferData(final int target, final ByteBuffer data, final int usage) {
+        final int len = data.remaining();
+        final ByteBuffer copy = ByteBuffer.allocate(len).order(ByteOrder.nativeOrder());
+        copy.put(data.duplicate()).flip();
+        if (target == GL15.GL_ARRAY_BUFFER && currentArrayBuffer != 0) {
+            buffers.put(currentArrayBuffer, copy);
+        }
+        calls.add("bufferData:" + target + ":" + len);
+    }
+
+    @Override
     public void bufferStorage(final int target, final long sizeBytes, final int flags) {
         if (!capabilities.bufferStorage()) {
             throw new UnsupportedOperationException("bufferStorage unsupported");
@@ -353,8 +365,34 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public void uniform4i(final int location, final int x, final int y, final int z, final int w) {
+        calls.add("uniform4i:" + location);
+    }
+
+    @Override
+    public int getUniformBlockIndex(final int program, final String blockName) {
+        calls.add("getUniformBlockIndex:" + program + ":" + blockName);
+        return 0;
+    }
+
+    @Override
+    public void uniformBlockBinding(final int program, final int blockIndex, final int bindingPoint) {
+        calls.add("uniformBlockBinding:" + program + ":" + blockIndex + ":" + bindingPoint);
+    }
+
+    @Override
     public void uniform1f(final int location, final float value) {
         calls.add("uniform1f:" + location + ":" + value);
+    }
+
+    @Override
+    public void uniform2f(final int location, final float x, final float y) {
+        calls.add("uniform2f:" + location);
+    }
+
+    @Override
+    public void uniform3f(final int location, final float x, final float y, final float z) {
+        calls.add("uniform3f:" + location);
     }
 
     @Override
@@ -454,6 +492,32 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public int createTexture() {
+        final int id = nextTextureId++;
+        calls.add("createTexture:" + id);
+        return id;
+    }
+
+    @Override
+    public void deleteTexture(final int textureId) {
+        calls.add("deleteTexture:" + textureId);
+    }
+
+    @Override
+    public boolean isTexture(final int textureId) {
+        return textureId > 0;
+    }
+
+    @Override
+    public void bindTexture(final int target, final int textureId) {
+        if (target == GL11.GL_TEXTURE_2D) {
+            bindTexture2d(textureId);
+            return;
+        }
+        calls.add("bindTexture:" + target + ":" + textureId);
+    }
+
+    @Override
     public void bindTexture2d(final int textureId) {
         final int unit = currentActiveTextureUnit - GL13.GL_TEXTURE0;
         if (unit >= 0 && unit < boundTex2d.length) {
@@ -468,9 +532,63 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public void pixelStorei(final int pname, final int param) {
+        calls.add("pixelStorei:" + pname + ":" + param);
+    }
+
+    @Override
+    public void texImage1dNull(final int target, final int level, final int internalFormat,
+                               final int width, final int format, final int type) {
+        calls.add("texImage1dNull:" + target + ":" + level + ":" + width);
+    }
+
+    @Override
+    public void texSubImage1d(final int target, final int level, final int xOffset,
+                              final int width, final int format, final int type, final ByteBuffer pixels) {
+        calls.add("texSubImage1d:" + target + ":" + level + ":" + xOffset + ":" + width);
+    }
+
+    @Override
     public void texImage2dNull(final int target, final int level, final int internalFormat,
                                final int width, final int height, final int format, final int type) {
         calls.add("texImage2dNull:" + target + ":" + level + ":" + width + "x" + height);
+    }
+
+    @Override
+    public void texImage2d(final int target, final int level, final int internalFormat,
+                           final int width, final int height, final int format, final int type,
+                           final ByteBuffer pixels) {
+        calls.add("texImage2d:" + target + ":" + level + ":" + width + "x" + height);
+    }
+
+    @Override
+    public void texSubImage2d(final int target, final int level, final int xOffset, final int yOffset,
+                              final int width, final int height, final int format, final int type,
+                              final ByteBuffer pixels) {
+        calls.add("texSubImage2d:" + target + ":" + level + ":" + xOffset + "," + yOffset + ":" + width + "x" + height);
+    }
+
+    @Override
+    public void compressedTexImage2d(final int target, final int level, final int internalFormat,
+                                     final int width, final int height, final ByteBuffer data) {
+        calls.add("compressedTexImage2d:" + target + ":" + level + ":" + width + "x" + height);
+    }
+
+    @Override
+    public void generateMipmap(final int target) {
+        calls.add("generateMipmap:" + target);
+    }
+
+    @Override
+    public void copyTexImage2d(final int target, final int level, final int internalFormat,
+                               final int x, final int y, final int width, final int height, final int border) {
+        calls.add("copyTexImage2d:" + target + ":" + width + "x" + height);
+    }
+
+    @Override
+    public void copyTexSubImage2d(final int target, final int level, final int xOffset, final int yOffset,
+                                  final int x, final int y, final int width, final int height) {
+        calls.add("copyTexSubImage2d:" + target + ":" + width + "x" + height);
     }
 
     @Override
@@ -540,8 +658,26 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public void renderbufferStorageMultisample(final int target, final int samples,
+                                               final int internalFormat, final int width, final int height) {
+        calls.add("renderbufferStorageMultisample:" + samples + ":" + width + "x" + height);
+    }
+
+    @Override
+    public int getRenderbufferParameteri(final int target, final int pname) {
+        return 0;
+    }
+
+    @Override
     public void deleteRenderbuffer(final int renderbuffer) {
         calls.add("deleteRenderbuffer:" + renderbuffer);
+    }
+
+    @Override
+    public void blitFramebuffer(final int srcX0, final int srcY0, final int srcX1, final int srcY1,
+                                final int dstX0, final int dstY0, final int dstX1, final int dstY1,
+                                final int mask, final int filter) {
+        calls.add("blitFramebuffer:" + srcX1 + "x" + srcY1 + "->" + dstX1 + "x" + dstY1);
     }
 
     @Override
@@ -631,6 +767,11 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public void drawBuffer(final int mode) {
+        calls.add("drawBuffer:" + mode);
+    }
+
+    @Override
     public void readBuffer(final int mode) {
         calls.add("readBuffer:" + mode);
     }
@@ -659,6 +800,21 @@ final class FakeGlBackend implements GlBackend {
     public void makeTextureHandleNonResidentArb(final long handle) {
         residentBindlessHandles.remove(handle);
         calls.add("makeTextureHandleNonResidentArb:" + handle);
+    }
+
+    @Override
+    public int getError() {
+        return GL11.GL_NO_ERROR;
+    }
+
+    @Override
+    public boolean getBoolean(final int pname) {
+        return false;
+    }
+
+    @Override
+    public String getString(final int pname) {
+        return "";
     }
 
     @Override

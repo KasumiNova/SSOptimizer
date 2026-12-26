@@ -1,11 +1,11 @@
 package github.kasuminova.ssoptimizer.common.render.strip;
 
 import com.fs.graphics.TextureObject;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import com.fs.starfarer.prototype.Utils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 
@@ -43,23 +43,24 @@ public final class ArcStripRenderHelper {
         GL11.glTranslatef(x, y, 0.0F);
         GL11.glRotatef(startAngle, 0.0F, 0.0F, 1.0F);
         if (texture != null) {
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
             texture.bind();
         } else {
-            GL11.glDisable(GL11.GL_TEXTURE_2D);
-            GL11.glEnable(GL11.GL_LINE_SMOOTH);
-            GL11.glHint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
+            GL11.glHint(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH_HINT, org.lwjgl.opengl.GL11.GL_NICEST);
             GL11.glLineWidth(width);
         }
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, additive ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
+                additive ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-        int mode = texture != null ? GL11.GL_TRIANGLE_STRIP : lineMode(startAngle, endAngle);
+        int mode = texture != null ? org.lwjgl.opengl.GL11.GL_TRIANGLE_STRIP : lineMode(startAngle, endAngle);
         new Arc(mode, count, step, radius, width, color, null, 1, alphaStart, alphaEnd, alphaMult).draw();
 
         GL11.glPopMatrix();
         if (texture == null) {
-            GL11.glDisable(GL11.GL_LINE_SMOOTH);
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
         }
     }
 
@@ -83,23 +84,26 @@ public final class ArcStripRenderHelper {
         GL11.glPushMatrix();
         GL11.glTranslatef(x, y, 0.0F);
         GL11.glRotatef(startAngle, 0.0F, 0.0F, 1.0F);
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_LINE_SMOOTH);
-        GL11.glHint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
+        GL11.glHint(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH_HINT, org.lwjgl.opengl.GL11.GL_NICEST);
         GL11.glLineWidth(lineWidth);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, additive ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
+                additive ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-        int mode = dashColor == null ? lineMode(startAngle, endAngle) : GL11.GL_LINES;
+        int mode = dashColor == null ? lineMode(startAngle, endAngle) : org.lwjgl.opengl.GL11.GL_LINES;
         new Arc(mode, count, step, radius, lineWidth, color, dashColor, dashSegments,
                 alphaStart, alphaEnd, alphaMult).draw();
 
         GL11.glPopMatrix();
-        GL11.glDisable(GL11.GL_LINE_SMOOTH);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
     }
 
     private static int lineMode(float startAngle, float endAngle) {
-        return Math.abs(startAngle - endAngle) >= 360.0F ? GL11.GL_LINE_LOOP : GL11.GL_LINE_STRIP;
+        return Math.abs(startAngle - endAngle) >= 360.0F
+                ? org.lwjgl.opengl.GL11.GL_LINE_LOOP
+                : org.lwjgl.opengl.GL11.GL_LINE_STRIP;
     }
 
     record Arc(int mode, float count, float step, float radius, float width,
@@ -133,7 +137,7 @@ public final class ArcStripRenderHelper {
                     float s = directions[i * 2 + 1];
                     if (dash == null) {
                         setColor(out, color, alpha);
-                        if (mode == GL11.GL_TRIANGLE_STRIP) {
+                        if (mode == org.lwjgl.opengl.GL11.GL_TRIANGLE_STRIP) {
                             out.uv(0.0F, 0.0F);
                             out.vertex(c * radius, s * radius);
                             out.uv(0.0F, 1.0F);

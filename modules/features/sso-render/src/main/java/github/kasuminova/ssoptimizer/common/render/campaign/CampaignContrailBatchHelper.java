@@ -3,8 +3,8 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.bridge.draw.CampaignArrayDraw;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -32,8 +32,8 @@ public final class CampaignContrailBatchHelper {
         if (!GlDispatch.canSubmitOwnedDraw()) {
             return false;
         }
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
         if (contrails.isEmpty()) {
             return true;
         }
@@ -41,11 +41,11 @@ public final class CampaignContrailBatchHelper {
         final QueuedPairs queued = QUEUED.get();
         queued.reset(estimatePairCount(contrails));
 
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_COLOR_ARRAY);
+            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_VERTEX_ARRAY);
+            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_TEXTURE_COORD_ARRAY);
 
             ContrailEngineV2.ContrailPoint fadeSource = null;
             Object activeBlend = UNSET_BLEND;

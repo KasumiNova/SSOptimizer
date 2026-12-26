@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.bridge.batch.ClientPointerState;
 import github.kasuminova.ssoptimizer.bridge.batch.DrawCommand;
@@ -149,6 +150,7 @@ public final class BridgeSupport {
             final RenderQueueImpl impl = (RenderQueueImpl) renderQueue;
             impl.setFrameFailureHook(BridgeSupport::reconcileArrayBufferBindingAfterFailure);
             impl.setExecutionLock(sharedContextLock);
+            impl.setReplaySession(FLARE_HOST.replaySession());
         } else if (renderQueue != null) {
             LOGGER.warn("[SSOptimizer] 命令消费者不是 RenderQueueImpl（"
                     + renderQueue.getClass().getName() + "），帧失败簿记自愈钩子未注册");
@@ -160,6 +162,7 @@ public final class BridgeSupport {
             final RenderQueueImpl impl = (RenderQueueImpl) queue;
             impl.setFrameFailureHook(null);
             impl.setExecutionLock(null);
+            impl.setReplaySession(null);
         }
         sharedContextLock = null;
         queue = null;
@@ -428,6 +431,65 @@ public final class BridgeSupport {
 
     public static void enqueue(GlCommand command) {
         enqueue(recordingContext(), command);
+    }
+
+    /**
+     * 按当前逻辑位置提交一条 Flare2D 只读 {@link CommandSegment}，
+     * 经单条物理队列内整帧共享的 {@code ReplaySession} 连续回放并跨段合批。
+     *
+     * <p>禁止在共享上下文辅助线程（{@code auxNative}）、显示列表编译窗口或未闭合的
+     * {@code glBegin/glEnd} 开放图元内调用；若段内包含 {@code recordLegacy} 动作，
+     * 会自动使录制侧状态去重失效以避免错误跳过后续传统状态调用。
+     */
+    public static void submitCommandSegment(final CommandSegment segment) {
+        if (segment == null) {
+            return;
+        }
+        if (segment.isEmpty()) {
+            segment.release();
+            return;
+        }
+        final RecordingContext ctx = recordingContext();
+        if (ctx.auxNative) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在共享上下文辅助线程提交 Flare2D CommandSegment");
+        }
+        if (ctx.vertexStream.hasOpenSegment()) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在开放图元（glBegin/glEnd）窗口提交 Flare2D CommandSegment");
+        }
+        final boolean onRenderThread = queue().isRenderThread();
+        if (onRenderThread ? isCompilingDisplayList() : ctx.isRecordingDisplayList()) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在显示列表编译窗口提交 Flare2D CommandSegment");
+        }
+        if (ctx.recordingRetainedList) {
+            ctx.retainedListUncacheable = true;
+        }
+        flushVertexStream(ctx);
+        if (ctx.sliceRecorder != null) {
+            final SecondarySliceRecorder recorder = ctx.sliceRecorder;
+            final RenderFrame frame = recorder.dedupFrame();
+            final int seqBefore = frame.commitSeq();
+            final int committedSeq = recorder.submitSegmentAndGetSeq(segment);
+            ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+            if (segment.containsLegacyActions()) {
+                ctx.stateDedup.invalidate();
+            }
+            return;
+        }
+        if (onRenderThread) {
+            if (FLARE_HOST.replaySession().hasActiveRenderPass()) {
+                throw new IllegalStateException("[SSOptimizer] 渲染线程当前处于活动 RenderPass 内，禁止嵌套执行独立 CommandSegment");
+            }
+            ctx.stateDedup.invalidate();
+            FLARE_HOST.execute(segment);
+            return;
+        }
+        final RenderFrame frame = currentDedupFrame(ctx);
+        final int seqBefore = frame.commitSeq();
+        final int committedSeq = queue().submitSegmentAndGetSeq(segment);
+        ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
+        if (segment.containsLegacyActions()) {
+            ctx.stateDedup.invalidate();
+        }
     }
 
     /** 命令须排在当前顶点流之后；aux 线程在自己的共享上下文执行。 */

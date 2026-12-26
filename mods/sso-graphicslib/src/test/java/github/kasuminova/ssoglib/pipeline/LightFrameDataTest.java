@@ -45,7 +45,7 @@ class LightFrameDataTest {
         packer.addPoint(0.5f, 0.5f, 0.25f, 1f, 1f, 1f, 1f, 1f, 0.1f);
         frame.packLightsFrom(packer);
         frame.configureScreenAndTextures(10, 11, 12, 13, true, 1920, 1080,
-                1.0f, 1.0f, 1920, 1080, 0, true);
+                1.0f, 1.0f, 1920, 1080, true);
         frame.configureBloom(true, 960, 540, 21, 22, 23, 31, 32, 33);
 
         pool.recycle(frame);

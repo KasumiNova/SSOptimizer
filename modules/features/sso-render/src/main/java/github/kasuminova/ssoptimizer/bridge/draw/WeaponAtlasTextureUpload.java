@@ -1,11 +1,13 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.state.RecordingContext;
 import github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState;
 import github.kasuminova.ssoptimizer.bridge.state.TextureDeleteNotifier;
-import github.kasuminova.ssoptimizer.bridge.batch.VertexBatchCommand;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedMipLevel;
@@ -13,18 +15,10 @@ import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionServi
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.ARBBufferObject;
-import org.lwjgl.opengl.ARBFramebufferObject;
-import org.lwjgl.opengl.ContextCapabilities;
-import org.lwjgl.opengl.EXTFramebufferObject;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
-import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -166,11 +160,12 @@ public final class WeaponAtlasTextureUpload {
             return;
         }
         execute(() -> {
+            final GlBackend backend = GlBackend.lwjgl3();
             for (int texture : textureIds) {
                 if (texture != 0) {
                     ShipWeaponAtlas.clearPendingUpgrade(texture);
                     TextureDeleteNotifier.notifyBeforeDelete(texture);
-                    GL11.glDeleteTextures(texture);
+                    backend.deleteTexture(texture);
                     BridgeSupport.onExecutedDeleteTexture(texture);
                 }
             }
@@ -228,45 +223,44 @@ public final class WeaponAtlasTextureUpload {
         if (GlDispatch.isRenderThread()) {
             BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
-        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
-        int previousRowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
-        int previousSkipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
-        int previousSkipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
-        ContextCapabilities caps = GLContext.getCapabilities();
-        int unpackBuffer = caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object || caps.GL_EXT_pixel_buffer_object
-                ? GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
-        drainStaleGlErrors();
-        int texture = GL11.glGenTextures();
+        final GlBackend backend = GlBackend.lwjgl3();
+        final GlCapabilitiesProfile caps = backend.probeCapabilities();
+        int previousTexture = backend.getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int previousAlignment = backend.getInteger(GL11.GL_UNPACK_ALIGNMENT);
+        int previousRowLength = backend.getInteger(GL11.GL_UNPACK_ROW_LENGTH);
+        int previousSkipRows = backend.getInteger(GL11.GL_UNPACK_SKIP_ROWS);
+        int previousSkipPixels = backend.getInteger(GL11.GL_UNPACK_SKIP_PIXELS);
+        int unpackBuffer = caps.pixelBufferObject()
+                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+        drainStaleGlErrors(backend);
+        int texture = backend.createTexture();
         if (texture == 0) {
-            throw new WeaponAtlasUploadException("glGenTextures", size, GL11.glGetError());
+            throw new WeaponAtlasUploadException("glGenTextures", size, backend.getError());
         }
         try {
             if (unpackBuffer != 0) {
-                bindUnpackBuffer(caps, 0);
+                backend.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             }
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            boolean useExplicitMipmap = caps.OpenGL30
-                    || caps.GL_ARB_framebuffer_object
-                    || caps.GL_EXT_framebuffer_object;
+            backend.bindTexture2d(texture);
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            boolean useExplicitMipmap = caps.framebufferObject();
             if (!useExplicitMipmap) {
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_TRUE);
+                backend.texParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_TRUE);
             }
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA,
-                    size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
-            int uploadError = GL11.glGetError();
+            backend.pixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            backend.pixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            backend.pixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            backend.pixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
+            backend.texImage2d(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA,
+                    size, size, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+            int uploadError = backend.getError();
             if (uploadError != GL11.GL_NO_ERROR) {
                 throw new WeaponAtlasUploadException("glTexImage2D", size, uploadError);
             }
             if (useExplicitMipmap) {
-                generateMipmap(caps);
-                int mipmapError = GL11.glGetError();
+                backend.generateMipmap(GL11.GL_TEXTURE_2D);
+                int mipmapError = backend.getError();
                 if (mipmapError != GL11.GL_NO_ERROR) {
                     throw new WeaponAtlasUploadException("glGenerateMipmap", size, mipmapError);
                 }
@@ -274,17 +268,17 @@ public final class WeaponAtlasTextureUpload {
             BridgeSupport.onExecutedCreateTexture(GL11.GL_TEXTURE_2D, texture);
             return texture;
         } catch (RuntimeException | Error failure) {
-            GL11.glDeleteTextures(texture);
+            backend.deleteTexture(texture);
             BridgeSupport.onExecutedDeleteTexture(texture);
             throw failure;
         } finally {
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, previousAlignment);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, previousRowLength);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, previousSkipRows);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, previousSkipPixels);
+            backend.bindTexture2d(previousTexture);
+            backend.pixelStorei(GL11.GL_UNPACK_ALIGNMENT, previousAlignment);
+            backend.pixelStorei(GL11.GL_UNPACK_ROW_LENGTH, previousRowLength);
+            backend.pixelStorei(GL11.GL_UNPACK_SKIP_ROWS, previousSkipRows);
+            backend.pixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, previousSkipPixels);
             if (unpackBuffer != 0) {
-                bindUnpackBuffer(caps, unpackBuffer);
+                backend.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
             }
         }
     }
@@ -293,30 +287,31 @@ public final class WeaponAtlasTextureUpload {
         if (GlDispatch.isRenderThread()) {
             BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
-        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        ContextCapabilities caps = GLContext.getCapabilities();
-        int unpackBuffer = caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object || caps.GL_EXT_pixel_buffer_object
-                ? GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
-        drainStaleGlErrors();
-        int texture = GL11.glGenTextures();
+        final GlBackend backend = GlBackend.lwjgl3();
+        final GlCapabilitiesProfile caps = backend.probeCapabilities();
+        int previousTexture = backend.getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int unpackBuffer = caps.pixelBufferObject()
+                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+        drainStaleGlErrors(backend);
+        int texture = backend.createTexture();
         if (texture == 0) {
-            throw new WeaponAtlasUploadException("glGenTextures", size, GL11.glGetError());
+            throw new WeaponAtlasUploadException("glGenTextures", size, backend.getError());
         }
         try {
             if (unpackBuffer != 0) {
-                bindUnpackBuffer(caps, 0);
+                backend.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             }
-            uploadCompressedLevelsToBound(texture, size, compressed, caps);
+            uploadCompressedLevelsToBound(backend, texture, size, compressed, caps);
             BridgeSupport.onExecutedCreateTexture(GL11.GL_TEXTURE_2D, texture);
             return texture;
         } catch (RuntimeException | Error failure) {
-            GL11.glDeleteTextures(texture);
+            backend.deleteTexture(texture);
             BridgeSupport.onExecutedDeleteTexture(texture);
             throw failure;
         } finally {
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
+            backend.bindTexture2d(previousTexture);
             if (unpackBuffer != 0) {
-                bindUnpackBuffer(caps, unpackBuffer);
+                backend.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
             }
         }
     }
@@ -328,42 +323,44 @@ public final class WeaponAtlasTextureUpload {
         if (GlDispatch.isRenderThread()) {
             BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
-        if (!GL11.glIsTexture(textureId)) {
+        final GlBackend backend = GlBackend.lwjgl3();
+        if (!backend.isTexture(textureId)) {
             LOGGER.debug("[SSOptimizer] 图集页纹理已失效，跳过原地 BC 升级: textureId=" + textureId);
             return;
         }
-        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        ContextCapabilities caps = GLContext.getCapabilities();
-        int unpackBuffer = caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object || caps.GL_EXT_pixel_buffer_object
-                ? GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
-        drainStaleGlErrors();
+        final GlCapabilitiesProfile caps = backend.probeCapabilities();
+        int previousTexture = backend.getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int unpackBuffer = caps.pixelBufferObject()
+                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+        drainStaleGlErrors(backend);
         try {
             if (unpackBuffer != 0) {
-                bindUnpackBuffer(caps, 0);
+                backend.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             }
-            uploadCompressedLevelsToBound(textureId, size, compressed, caps);
+            uploadCompressedLevelsToBound(backend, textureId, size, compressed, caps);
             LOGGER.info("[SSOptimizer] 图集页已原地升级为 BC7 压缩纹理: " + pageLabel
                     + " (textureId=" + textureId + ", " + size + "²)");
         } catch (WeaponAtlasUploadException failure) {
             LOGGER.warn("[SSOptimizer] 图集页原地升级为 BC 压缩纹理失败: " + pageLabel
                     + " (textureId=" + textureId + ")", failure);
         } finally {
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
+            backend.bindTexture2d(previousTexture);
             if (unpackBuffer != 0) {
-                bindUnpackBuffer(caps, unpackBuffer);
+                backend.bindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
             }
         }
     }
 
-    private static void uploadCompressedLevelsToBound(int textureId,
+    private static void uploadCompressedLevelsToBound(GlBackend backend,
+                                                      int textureId,
                                                       int size,
                                                       CompressedPageData compressed,
-                                                      ContextCapabilities caps) {
+                                                      GlCapabilitiesProfile caps) {
         final List<CompressedMipLevel> levels = compressed.levels();
         if (levels.isEmpty()) {
             throw new WeaponAtlasUploadException("emptyCompressedLevels", size, GL11.GL_INVALID_VALUE);
         }
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
+        backend.bindTexture2d(textureId);
 
         final byte[] raw = compressed.rawContainer();
         final int dataOffset = compressed.dataRegionOffset();
@@ -379,9 +376,9 @@ public final class WeaponAtlasTextureUpload {
         final int baseRelativeOffset = baseLevel.dataOffset() - dataOffset;
         baseWindow.position(baseRelativeOffset);
         baseWindow.limit(baseRelativeOffset + baseLevel.dataLength());
-        GL13.glCompressedTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat,
-                baseLevel.width(), baseLevel.height(), 0, baseWindow);
-        final int baseError = GL11.glGetError();
+        backend.compressedTexImage2d(GL11.GL_TEXTURE_2D, 0, internalFormat,
+                baseLevel.width(), baseLevel.height(), baseWindow);
+        final int baseError = backend.getError();
         if (baseError != GL11.GL_NO_ERROR) {
             throw new WeaponAtlasUploadException("glCompressedTexImage2D(level=0)", size, baseError);
         }
@@ -393,54 +390,37 @@ public final class WeaponAtlasTextureUpload {
             final int relativeOffset = entry.dataOffset() - dataOffset;
             window.position(relativeOffset);
             window.limit(relativeOffset + entry.dataLength());
-            GL13.glCompressedTexImage2D(GL11.GL_TEXTURE_2D, level, internalFormat,
-                    entry.width(), entry.height(), 0, window);
-            final int mipError = GL11.glGetError();
+            backend.compressedTexImage2d(GL11.GL_TEXTURE_2D, level, internalFormat,
+                    entry.width(), entry.height(), window);
+            final int mipError = backend.getError();
             if (mipError != GL11.GL_NO_ERROR) {
-                applyCompressedTextureParameters(caps, maxUploadedLevel);
+                applyCompressedTextureParameters(backend, caps, maxUploadedLevel);
                 throw new WeaponAtlasUploadException("glCompressedTexImage2D(level=" + level + ")", size, mipError);
             }
             maxUploadedLevel = level;
         }
-        applyCompressedTextureParameters(caps, maxUploadedLevel);
+        applyCompressedTextureParameters(backend, caps, maxUploadedLevel);
     }
 
-    private static void applyCompressedTextureParameters(ContextCapabilities caps, int maxUploadedLevel) {
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER,
+    private static void applyCompressedTextureParameters(GlBackend backend, GlCapabilitiesProfile caps,
+                                                         int maxUploadedLevel) {
+        backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER,
                 maxUploadedLevel > 0 ? GL11.GL_LINEAR_MIPMAP_LINEAR : GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        if (caps.OpenGL14) {
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_FALSE);
+        backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        if (caps.gl14()) {
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_FALSE);
         }
-        if (caps.OpenGL12) {
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, maxUploadedLevel);
+        if (caps.gl12()) {
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, maxUploadedLevel);
         }
     }
 
-    private static void drainStaleGlErrors() {
+    private static void drainStaleGlErrors(GlBackend backend) {
         for (int i = 0; i < MAX_STALE_ERROR_DRAIN; i++) {
-            if (GL11.glGetError() == GL11.GL_NO_ERROR) {
+            if (backend.getError() == GL11.GL_NO_ERROR) {
                 return;
             }
-        }
-    }
-
-    private static void generateMipmap(ContextCapabilities caps) {
-        if (caps.OpenGL30) {
-            GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
-        } else if (caps.GL_ARB_framebuffer_object) {
-            ARBFramebufferObject.glGenerateMipmap(GL11.GL_TEXTURE_2D);
-        } else {
-            EXTFramebufferObject.glGenerateMipmapEXT(GL11.GL_TEXTURE_2D);
-        }
-    }
-
-    private static void bindUnpackBuffer(ContextCapabilities caps, int buffer) {
-        if (caps.OpenGL15) {
-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, buffer);
-        } else {
-            ARBBufferObject.glBindBufferARB(GL21.GL_PIXEL_UNPACK_BUFFER, buffer);
         }
     }
 

@@ -24,7 +24,9 @@ import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.lwjgl.opengl.GL11;
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -487,8 +489,10 @@ public final class ShipWeaponAtlas {
     }
 
     private static int resolvePageSize() {
-        final int maxTextureSize = GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
-        final GlDriverProfile driverProfile = resolveDriverProfile();
+        final GlCapabilitiesProfile caps = RenderThreadExecutorImpl.shared().invokeAndWait(
+                () -> GlBackend.lwjgl3().probeCapabilities());
+        final int maxTextureSize = caps.maxTextureSize();
+        final GlDriverProfile driverProfile = resolveDriverProfile(caps);
         final int driverCap = driverProfile.maxSafeAtlasTextureSize();
         final int pageSize = resolveEffectivePageSize(maxTextureSize, driverCap);
         if (pageSize <= 0) {
@@ -504,16 +508,16 @@ public final class ShipWeaponAtlas {
         return pageSize;
     }
 
-    private static GlDriverProfile resolveDriverProfile() {
+    private static GlDriverProfile resolveDriverProfile(final GlCapabilitiesProfile caps) {
         final GlDriverProfile cached = BridgeSupport.driverProfile();
         if (cached != GlDriverProfile.UNKNOWN) {
             return cached;
         }
         return GlDriverProfile.detect(
                 System.getProperty("os.name", ""),
-                GL11.glGetString(GL11.GL_VENDOR),
-                GL11.glGetString(GL11.GL_RENDERER),
-                GL11.glGetString(GL11.GL_VERSION));
+                caps.vendor(),
+                caps.renderer(),
+                caps.version());
     }
 
     static int resolveEffectivePageSize(final int maxTextureSize, final int driverSafeLimit) {

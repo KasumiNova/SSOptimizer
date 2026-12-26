@@ -221,6 +221,10 @@ public interface GlStateTracker {
     /** 将兼容域 Alpha Test 比较函数标记为未知。 */
     void invalidateLegacyAlphaFunc();
 
+    /** 将兼容域矩阵模式标记为未知。 */
+    default void invalidateLegacyMatrixMode() {
+    }
+
     /** 将兼容域所有跟踪项标记为未知，强制后续现代域切换显式下发状态。 */
     void invalidateLegacyUnknown();
 
@@ -228,6 +232,11 @@ public interface GlStateTracker {
     void onContextRecreated();
 
     int legacyProgram();
+
+    /** 返回兼容域着色器程序绑定当前是否已知。 */
+    default boolean isLegacyProgramKnown() {
+        return true;
+    }
 
     int legacyVao();
 
@@ -292,19 +301,67 @@ public interface GlStateTracker {
 
     BlendMode legacyBlendMode();
 
+    default boolean isLegacyBlendEnableKnown() {
+        return true;
+    }
+
+    default boolean isLegacyBlendFuncKnown() {
+        return true;
+    }
+
+    default boolean isLegacyBlendEquationKnown() {
+        return true;
+    }
+
     boolean isLegacyAlphaTestEnabled();
+
+    default boolean isLegacyAlphaTestEnableKnown() {
+        return true;
+    }
 
     int legacyAlphaFunc();
 
     float legacyAlphaRef();
 
+    default boolean isLegacyAlphaFuncKnown() {
+        return true;
+    }
+
     boolean isLegacyStencilEnabled();
+
+    default boolean isLegacyStencilEnableKnown() {
+        return true;
+    }
+
+    default boolean isLegacyColorMaskKnown() {
+        return true;
+    }
+
+    default boolean legacyColorMaskRed() {
+        return true;
+    }
+
+    default boolean legacyColorMaskGreen() {
+        return true;
+    }
+
+    default boolean legacyColorMaskBlue() {
+        return true;
+    }
+
+    default boolean legacyColorMaskAlpha() {
+        return true;
+    }
 
     boolean isLegacyFogEnabled();
 
     boolean isLegacyTexEnvDefault();
 
     int legacyMatrixMode();
+
+    default boolean isLegacyMatrixModeKnown() {
+        return true;
+    }
 
     /** 创建基于给定 {@link GlBackend} 的状态跟踪器实例。 */
     static GlStateTracker create(final GlBackend backend) {

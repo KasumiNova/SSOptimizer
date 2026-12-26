@@ -1,12 +1,12 @@
 package github.kasuminova.ssoptimizer.common.render.shield;
 
 import com.fs.graphics.TextureObject;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 
@@ -142,7 +142,7 @@ public final class ShieldRenderHelper {
             float r = radius * 1.07F;
             for (int pass = 0; pass < 2; pass++) {
                 float phase = (pass == 0 ? angle : -angle) - (float) Math.toRadians(arc / 2.0F);
-                out.begin(GL11.GL_TRIANGLE_FAN);
+                out.begin(org.lwjgl.opengl.GL11.GL_TRIANGLE_FAN);
                 try {
                     setColor(out, color, 0);
                     out.uv(0.5F, 0.5F);
@@ -166,7 +166,7 @@ public final class ShieldRenderHelper {
                 float damage, float alphaMax, Color color) {
         void emit(EffectVertices out, float[] alpha, int count) {
             float delta = arc / (count - 1);
-            out.begin(GL11.GL_QUAD_STRIP);
+            out.begin(org.lwjgl.opengl.GL11.GL_QUAD_STRIP);
             try {
                 for (int k = 0; k < count; k++) {
                     float r = radius + scale * (float) Math.sin(angle * 10.0F + k * delta * 10.0F);

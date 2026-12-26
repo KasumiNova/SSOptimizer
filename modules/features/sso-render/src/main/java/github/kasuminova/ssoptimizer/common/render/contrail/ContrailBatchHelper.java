@@ -6,6 +6,7 @@ import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
@@ -16,7 +17,6 @@ import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.stride.JobScheduler;
-import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -115,8 +115,8 @@ public final class ContrailBatchHelper {
             return false;
         }
 
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
         if (groups == null || groups.isEmpty()) {
             return true;
         }
@@ -227,8 +227,8 @@ public final class ContrailBatchHelper {
                 TextureObject texture = (TextureObject) bucket.texture;
                 if (!blendSet || activeGlow != bucket.glow) {
                     recorder.flush();
-                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA,
-                            bucket.glow ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
+                            bucket.glow ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
                     blendSet = true;
                     activeGlow = bucket.glow;
                 }
@@ -296,8 +296,8 @@ public final class ContrailBatchHelper {
             ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
             TextureObject texture = (TextureObject) bucket.texture;
             if (!blendSet || activeGlow != bucket.glow) {
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA,
-                        bucket.glow ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
+                        bucket.glow ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
                 blendSet = true;
                 activeGlow = bucket.glow;
             }

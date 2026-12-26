@@ -7,7 +7,7 @@ import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 
 import java.util.Iterator;
 import java.util.LinkedList;

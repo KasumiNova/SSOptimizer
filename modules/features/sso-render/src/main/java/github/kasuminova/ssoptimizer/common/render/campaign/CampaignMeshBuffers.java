@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import github.kasuminova.ssoptimizer.bridge.draw.ClientArrayScratch;
-import org.lwjgl.opengl.GL11;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;

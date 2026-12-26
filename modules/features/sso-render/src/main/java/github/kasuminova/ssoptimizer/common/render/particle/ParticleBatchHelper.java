@@ -1,11 +1,11 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import github.kasuminova.ssoptimizer.bridge.draw.ParticleBatchGl;
+import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Vertices;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
-import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
@@ -230,7 +230,7 @@ public final class ParticleBatchHelper {
                 nativeRenderImmediateQuads(colors, positions, uv, numVertices);
                 return;
             }
-            GL11.glBegin(GL11.GL_QUADS);
+            GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
             for (int i = 0; i < numVertices; i++) {
                 GL11.glColor4ub(colors.get(i * 4), colors.get(i * 4 + 1), colors.get(i * 4 + 2), colors.get(i * 4 + 3));
                 GL11.glTexCoord2f(uv.get(i * 2), uv.get(i * 2 + 1));
@@ -239,15 +239,15 @@ public final class ParticleBatchHelper {
             GL11.glEnd();
             return;
         }
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
-            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_COLOR_ARRAY);
+            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_VERTEX_ARRAY);
+            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_TEXTURE_COORD_ARRAY);
             GL11.glColorPointer(4, true, 0, colors);
             GL11.glVertexPointer(2, 0, positions);
             GL11.glTexCoordPointer(2, 0, uv);
-            GL11.glDrawArrays(GL11.GL_QUADS, 0, numVertices);
+            GL11.glDrawArrays(org.lwjgl.opengl.GL11.GL_QUADS, 0, numVertices);
         } finally {
             GL11.glPopClientAttrib();
         }

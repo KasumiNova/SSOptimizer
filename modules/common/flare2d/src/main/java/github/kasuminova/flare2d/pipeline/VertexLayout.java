@@ -18,8 +18,16 @@ import java.util.Set;
  */
 @ExperimentalFlareApi
 public final class VertexLayout {
+    /** 无顶点属性的空布局，用于全屏三角形等程序化生成顶点的管线。 */
+    public static final VertexLayout EMPTY = new VertexLayout();
+
     private final int strideBytes;
     private final List<VertexAttribute> attributes;
+
+    private VertexLayout() {
+        this.strideBytes = 0;
+        this.attributes = List.of();
+    }
 
     private VertexLayout(final int strideBytes, final List<VertexAttribute> attributes) {
         if (strideBytes <= 0) {
@@ -59,6 +67,11 @@ public final class VertexLayout {
         return attributes;
     }
 
+    /** 返回该布局是否不包含任何顶点属性。 */
+    public boolean isEmpty() {
+        return attributes.isEmpty();
+    }
+
     /**
      * 在渲染线程将本布局的全部属性指针与实例化除数绑定到指定 VAO 与 VBO（起始偏移为 0）。
      */
@@ -75,6 +88,9 @@ public final class VertexLayout {
             throw new IllegalArgumentException("baseByteOffset 不能为负数: " + baseByteOffset);
         }
         backend.bindVertexArray(vao);
+        if (attributes.isEmpty()) {
+            return;
+        }
         backend.bindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
         for (int i = 0; i < attributes.size(); i++) {
             final VertexAttribute attr = attributes.get(i);

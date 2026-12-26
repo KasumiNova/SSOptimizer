@@ -1,9 +1,10 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.ssoptimizer.common.render.internal.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ContextCapabilities;
-import org.lwjgl.opengl.GLContext;
 
 public final class TextureDimensionSupport {
     private static final Logger LOGGER = Logger.getLogger(TextureDimensionSupport.class);
@@ -34,8 +35,12 @@ public final class TextureDimensionSupport {
         }
 
         try {
-            final ContextCapabilities capabilities = GLContext.getCapabilities();
-            final boolean supported = capabilities.OpenGL20 || capabilities.GL_ARB_texture_non_power_of_two;
+            final GlCapabilitiesProfile caps = RenderThreadExecutorImpl.shared().invokeAndWait(
+                    () -> GlBackend.lwjgl3().probeCapabilities());
+            if (caps == GlCapabilitiesProfile.UNKNOWN) {
+                return false;
+            }
+            final boolean supported = caps.npotTexture();
             cachedSupport = supported ? ENABLED : DISABLED;
             return supported;
         } catch (Throwable e) {

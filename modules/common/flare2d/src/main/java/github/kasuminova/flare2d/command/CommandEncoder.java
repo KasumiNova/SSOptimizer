@@ -125,6 +125,13 @@ public interface CommandEncoder {
      */
     CommandSegment seal();
 
+    /**
+     * 封口当前编码内容并返回只读 {@link CommandSegment}，同时绑定一次性释放回调。
+     * 当消费者回放完毕、异常中止或丢弃该段并调用 {@link CommandSegment#release()} 时，{@code onRelease} 恰好执行一次。
+     * 仅允许在未封口状态调用；若编码器已封口，调用此重载会抛出 {@link IllegalStateException}。
+     */
+    CommandSegment seal(Runnable onRelease);
+
     /** 清空已录制条目并解除封口状态，保留内部数据页容量供下一轮复用。 */
     void reset();
 
