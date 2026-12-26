@@ -6,14 +6,13 @@ import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.ProbeSiteCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import org.apache.log4j.Logger;
 
 import java.util.concurrent.Callable;
 
 public final class GlDispatch {
     private static final Logger LOGGER = Logger.getLogger(GlDispatch.class);
-    private static final boolean RENDER_THREAD_ENABLED = RenderThreadMode.isEnabled();
 
     public static final int STATE_IMPACT_NONE = 0;
     public static final int STATE_IMPACT_TEXTURE_2D = 1 << 0;
@@ -53,7 +52,7 @@ public final class GlDispatch {
 
     /** 专用绘制命令允许在主线程普通录制段或并行次级切片录制段提交。 */
     public static boolean canSubmitOwnedDraw() {
-        if (!RENDER_THREAD_ENABLED || BridgeSupport.installedQueue() == null) {
+        if (!GlBridgeRuntime.isRenderThreadEnabled() || BridgeSupport.installedQueue() == null) {
             return false;
         }
         final RecordingContext context = BridgeSupport.recordingContext();

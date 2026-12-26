@@ -1,6 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.memory;
 
-import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import org.apache.log4j.Logger;
 
 public final class NativeSyncOpsImpl implements RealSyncOps {
@@ -9,7 +9,7 @@ public final class NativeSyncOpsImpl implements RealSyncOps {
     public static final NativeSyncOpsImpl INSTANCE = new NativeSyncOpsImpl();
 
     static {
-        NativeRuntime.ensureLoaded();
+        GlBridgeNativeRuntime.ensureLoaded();
     }
 
     private NativeSyncOpsImpl() {

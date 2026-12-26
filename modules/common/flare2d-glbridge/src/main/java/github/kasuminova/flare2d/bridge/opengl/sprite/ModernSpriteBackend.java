@@ -17,8 +17,7 @@ import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDriverProfile;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
-import github.kasuminova.ssoptimizer.common.config.SsoConfig;
-import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -91,14 +90,7 @@ public final class ModernSpriteBackend {
     private static final BlendMode BLEND_ADDITIVE_INHERIT_EQ =
             BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
 
-    private static volatile boolean statsEnabled = SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS);
-
-    static {
-        SsoConfig.addChangeListener(cfg -> statsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS));
-    }
-
-    private final boolean instancedConfigured =
-            SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED);
+    private final boolean instancedConfigured = GlBridgeRuntime.isSpriteInstancedEnabled();
 
     private final FlareGlHost host;
 
@@ -431,7 +423,7 @@ public final class ModernSpriteBackend {
                 if (downgradeSmallVbo) {
                     statSmallBatchVboDraws++;
                 } else {
-                    if (statsEnabled && instancedAvailable) {
+                    if (GlBridgeRuntime.isSpriteStatsEnabled() && instancedAvailable) {
                         recordVboFallbackReason(state);
                     }
                     statVboDraws++;
@@ -908,7 +900,7 @@ public final class ModernSpriteBackend {
     }
 
     private void maybeLogStats() {
-        if (!statsEnabled) {
+        if (!GlBridgeRuntime.isSpriteStatsEnabled()) {
             return;
         }
         final long now = System.nanoTime();

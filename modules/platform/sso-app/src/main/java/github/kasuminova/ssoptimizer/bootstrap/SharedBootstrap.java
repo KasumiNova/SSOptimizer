@@ -14,12 +14,15 @@ import github.kasuminova.ssoptimizer.asm.combat.CompactStatMapProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipStatsLazyInitProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.VanillaAiPassThroughProcessor;
+import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirectTransformer;
 import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
@@ -27,7 +30,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
-import github.kasuminova.flare2d.bridge.opengl.asm.RenderThreadRedirectTransformer;
+import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AtlasTextureCompressionServiceImpl;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
@@ -39,8 +42,7 @@ import github.kasuminova.ssoptimizer.common.font.FontLibraryImpl;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
-import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
+import github.kasuminova.ssoptimizer.common.runtime.NativeLibraryResolver;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.common.runtime.RuntimeSymbolTranslatorImpl;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
@@ -120,6 +122,7 @@ public final class SharedBootstrap {
         }
         installed = true;
         VanillaLogNoiseConfigurator.configure();
+        configureGlBridgeRuntime();
         installRenderThreadSeparation();
         registerModuleServices();
         registerEngineProcessors(HybridWeaverTransformer::registerProcessor, systemTransforms);
@@ -179,6 +182,24 @@ public final class SharedBootstrap {
                 return OriginalGameFontOverrides.isOverriddenPath(normalizedPath);
             }
         });
+    }
+
+    private static void configureGlBridgeRuntime() {
+        GlBridgeRuntime.configureRenderThreadEnabled(RenderThreadMode::isEnabled);
+        GlBridgeRuntime.configureLoadingFinished(RenderThreadMode::isLoadingFinished);
+        GlBridgeRuntime.configureSpriteOptions(
+                SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED),
+                SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS)
+        );
+        SsoConfig.addChangeListener(cfg -> GlBridgeRuntime.setSpriteStatsEnabled(
+                cfg.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS)));
+        GlBridgeRuntime.configureFrameCaptureCallback(() -> {
+            final FrameCaptureHook hook = ServiceRegistry.getOrNull(FrameCaptureHook.class);
+            if (hook != null) {
+                hook.onDisplayUpdate();
+            }
+        });
+        GlBridgeRuntime.configureNativeLibraryResolver(NativeLibraryResolver::resolve);
     }
 
     private static void installRenderThreadSeparation() {

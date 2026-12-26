@@ -6,9 +6,8 @@ import github.kasuminova.flare2d.bridge.opengl.state.DisplayDrawable;
 import github.kasuminova.flare2d.bridge.opengl.state.DisplayPresentationGuard;
 import github.kasuminova.flare2d.bridge.opengl.state.NativeWindowState;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
-import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
@@ -70,10 +69,7 @@ public final class Display {
     }
 
     private static void fireFrameCaptureHook() {
-        final FrameCaptureHook hook = ServiceRegistry.getOrNull(FrameCaptureHook.class);
-        if (hook != null) {
-            hook.onDisplayUpdate();
-        }
+        GlBridgeRuntime.fireFrameCapture();
     }
 
     public static void update() {

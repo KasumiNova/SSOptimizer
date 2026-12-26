@@ -29,7 +29,7 @@ import java.util.function.UnaryOperator;
 public final class StandaloneTweaker implements ITweaker {
     private static final String SHARED = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap";
     private static final String HYBRID = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.HybridWeaverTransformer";
-    private static final String GL = LaunchPlan.FLARE2D_GLBRIDGE_PACKAGE + "asm.RenderThreadRedirectTransformer";
+    private static final String GL = LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
     private static final String MIXIN_CONFIG_LIST = "META-INF/ssoptimizer-mixins.list";
     private boolean optimizerEnabled;
     private List<String> arguments = List.of();
@@ -48,9 +48,7 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addClassLoaderExclusion("ssoptimizer.standalone.host.");
             loader.addClassLoaderExclusion(LaunchPlan.UTIL_PACKAGE);
             loader.addClassLoaderExclusion(LaunchPlan.STRIDE_PACKAGE);
-            for (String prefix : LaunchPlan.FLARE2D_SYSTEM_PREFIXES) {
-                loader.addClassLoaderExclusion(prefix);
-            }
+            loader.addClassLoaderExclusion(LaunchPlan.FLARE2D_PACKAGE);
             loader.addClassLoaderExclusion("com.cleanroommc.lwjgly.");
             loader.addClassLoaderExclusion("org.apache.log4j.");
             loader.addClassLoaderExclusion("com.google.gson.");
@@ -64,11 +62,9 @@ public final class StandaloneTweaker implements ITweaker {
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "asm.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.config.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "common.runtime.");
-            loader.addTransformerExclusion(LaunchPlan.FLARE2D_GLBRIDGE_PACKAGE + "asm.");
             loader.addTransformerExclusion(LaunchPlan.PAYLOAD_PACKAGE + "mapping.");
             system.childDelegations.add("com.fs.");
             if (optimizerEnabled) {
-                system.childDelegations.add(LaunchPlan.FLARE2D_GLBRIDGE_PACKAGE);
                 system.childDelegations.add(LaunchPlan.PAYLOAD_PACKAGE + "asm.render.");
             }
             SdlWindowBridge windowBridge = new SdlWindowBridge();

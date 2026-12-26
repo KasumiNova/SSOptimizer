@@ -11,22 +11,6 @@ extern "C" {
 #define github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_NATIVE_ABI_VERSION 1L
 /*
  * Class:     github_kasuminova_ssoptimizer_common_runtime_NativeRuntime
- * Method:    nativeInitGl
- * Signature: ()Z
- */
-JNIEXPORT jboolean JNICALL Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeInitGl
-  (JNIEnv *, jclass);
-
-/*
- * Class:     github_kasuminova_ssoptimizer_common_runtime_NativeRuntime
- * Method:    nativeRenderAbiVersion
- * Signature: ()I
- */
-JNIEXPORT jint JNICALL Java_github_kasuminova_ssoptimizer_common_runtime_NativeRuntime_nativeRenderAbiVersion
-  (JNIEnv *, jclass);
-
-/*
- * Class:     github_kasuminova_ssoptimizer_common_runtime_NativeRuntime
  * Method:    nativeLoadingAbiVersion
  * Signature: ()I
  */

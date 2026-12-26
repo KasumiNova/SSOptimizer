@@ -1,4 +1,4 @@
-package github.kasuminova.flare2d.bridge.opengl.internal;
+package github.kasuminova.ssoptimizer.common.render;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;

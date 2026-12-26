@@ -43,12 +43,9 @@ sourceSets {
 
 dependencies {
     api(project(":modules:common:flare2d"))
-    implementation(project(":modules:common:sso-core"))
-    implementation(project(":modules:api:sso-api"))
     implementation(project(":modules:common:sso-util"))
     compileOnly(gameWorkspace.lwjglLibraryFiles)
     compileOnly(libs.log4j12.api)
-    compileOnly(libs.rfb) { isTransitive = false }
     implementation(libs.fastutil)
     implementation(libs.jctools.core)
 

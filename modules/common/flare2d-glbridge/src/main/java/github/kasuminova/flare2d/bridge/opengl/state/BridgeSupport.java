@@ -19,7 +19,7 @@ import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
-import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
@@ -1167,7 +1167,7 @@ public final class BridgeSupport {
     /** 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。 */
     public static void onRenderThreadGlContextReady() {
         resetMainGlContext();
-        if (!NativeRuntime.ensureQueueGlReady()) {
+        if (!GlBridgeNativeRuntime.ensureQueueGlReady()) {
             LOGGER.warn("[SSOptimizer] 渲染线程 glad 未就绪，sync ops 保持 LWJGL 路径");
             return;
         }

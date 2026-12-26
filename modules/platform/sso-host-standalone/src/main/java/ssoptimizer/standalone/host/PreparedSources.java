@@ -32,7 +32,7 @@ import java.util.jar.Manifest;
 public final class PreparedSources {
     private static final String MIXIN_PROXY_TRANSFORMER = "org.spongepowered.asm.mixin.transformer.Proxy";
     private static final String RENDER_REDIRECT_TRANSFORMER =
-            LaunchPlan.FLARE2D_GLBRIDGE_PACKAGE + "asm.RenderThreadRedirectTransformer";
+            LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
 
     private static volatile PreparedSources active;
     private final LaunchPlan plan;

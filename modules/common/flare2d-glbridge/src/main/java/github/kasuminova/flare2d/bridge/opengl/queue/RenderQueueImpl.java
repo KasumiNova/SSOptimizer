@@ -3,7 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.queue;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.ReplaySession;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
@@ -316,7 +316,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 throw new IllegalStateException("[SSOptimizer] 渲染线程内同步执行任务失败", e);
             }
         }
-        if (countStall && RenderThreadMode.isLoadingFinished()) {
+        if (countStall && GlBridgeRuntime.isLoadingFinished()) {
             recordBlockingSite();
             if (stallDetector.onStall()) {
                 onStallTrip();

@@ -32,6 +32,8 @@ val stride = project(":modules:common:stride")
 val strideJar = provider { stride.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 val flare2d = project(":modules:common:flare2d")
 val flare2dJar = provider { flare2d.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
+val flare2dGlBridge = project(":modules:common:flare2d-glbridge")
+val flare2dGlBridgeJar = provider { flare2dGlBridge.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 val compilerDirectivesTemplate = rootProject.file(
     "modules/platform/sso-standalone/src/main/resources/ssoptimizer/compiler-directives-named.json"
 )
@@ -66,14 +68,14 @@ for (target in targets) {
                     val lower = file.name.lowercase()
                     lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
                 } + configurations.getByName("standaloneObfGameLibraries").files
-            (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get() + strideJar.get() + flare2dJar.get())
+            (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get() + strideJar.get() + flare2dJar.get() + flare2dGlBridgeJar.get())
                 .distinct()
                 .sortedBy { it.name }
         }
         tasks.register<JavaExec>("reobf$kind$suffix") {
             group = "distribution"
             description = "将 $kind 重混淆为 Starsector $targetVersion ($targetAbi)"
-            dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar", "${stride.path}:jar", "${flare2d.path}:jar")
+            dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar", "${stride.path}:jar", "${flare2d.path}:jar", "${flare2dGlBridge.path}:jar")
             if (fetchTask != null) {
                 dependsOn(fetchTask)
             }

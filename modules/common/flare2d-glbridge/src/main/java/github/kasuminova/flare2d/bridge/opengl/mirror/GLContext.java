@@ -3,7 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import org.lwjgl.opengl.ContextCapabilities;
 
 /** 桥接上下文能力查询；能力表在同一上下文生命周期内缓存。 */
@@ -45,7 +45,7 @@ public final class GLContext {
 
     /** 返回当前上下文的身份令牌对象，可用于跨帧判断 OpenGL 上下文是否发生了重建。 */
     public static Object currentContextToken() {
-        if (RenderThreadMode.isEnabled() && BridgeSupport.installedQueue() != null) {
+        if (GlBridgeRuntime.isRenderThreadEnabled() && BridgeSupport.installedQueue() != null) {
             return getCapabilities();
         }
         return org.lwjgl.opengl.GLContext.getCapabilities();

@@ -1,0 +1,75 @@
+package github.kasuminova.flare2d.bridge.opengl.runtime;
+
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+/**
+ * 宿主向 {@code flare2d-glbridge} 注入运行期开关、帧捕获回调与原生库路径解析器的入口。
+ * 默认取值供独立单元测试使用，宿主在安装渲染队列前绑定实际配置来源。
+ */
+public final class GlBridgeRuntime {
+    private static volatile BooleanSupplier renderThreadEnabledSupplier = () -> true;
+    private static volatile BooleanSupplier loadingFinishedSupplier = () -> false;
+    private static volatile boolean spriteInstancedEnabled = true;
+    private static volatile boolean spriteStatsEnabled;
+    private static volatile Runnable frameCaptureCallback;
+    private static volatile Supplier<Path> nativeLibraryResolver;
+
+    private GlBridgeRuntime() {
+    }
+
+    public static void configureRenderThreadEnabled(final BooleanSupplier supplier) {
+        renderThreadEnabledSupplier = Objects.requireNonNull(supplier, "supplier");
+    }
+
+    public static void configureLoadingFinished(final BooleanSupplier supplier) {
+        loadingFinishedSupplier = Objects.requireNonNull(supplier, "supplier");
+    }
+
+    public static void configureSpriteOptions(final boolean instancedEnabled, final boolean statsEnabled) {
+        spriteInstancedEnabled = instancedEnabled;
+        spriteStatsEnabled = statsEnabled;
+    }
+
+    public static void setSpriteStatsEnabled(final boolean statsEnabled) {
+        spriteStatsEnabled = statsEnabled;
+    }
+
+    public static void configureFrameCaptureCallback(final Runnable callback) {
+        frameCaptureCallback = callback;
+    }
+
+    public static void configureNativeLibraryResolver(final Supplier<Path> resolver) {
+        nativeLibraryResolver = resolver;
+    }
+
+    public static boolean isRenderThreadEnabled() {
+        return renderThreadEnabledSupplier.getAsBoolean();
+    }
+
+    public static boolean isLoadingFinished() {
+        return loadingFinishedSupplier.getAsBoolean();
+    }
+
+    public static boolean isSpriteInstancedEnabled() {
+        return spriteInstancedEnabled;
+    }
+
+    public static boolean isSpriteStatsEnabled() {
+        return spriteStatsEnabled;
+    }
+
+    public static void fireFrameCapture() {
+        final Runnable callback = frameCaptureCallback;
+        if (callback != null) {
+            callback.run();
+        }
+    }
+
+    public static Path resolveNativeLibrary() {
+        final Supplier<Path> resolver = nativeLibraryResolver;
+        return resolver != null ? resolver.get() : null;
+    }
+}

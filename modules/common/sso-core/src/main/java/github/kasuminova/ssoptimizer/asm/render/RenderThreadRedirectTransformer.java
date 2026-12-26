@@ -1,8 +1,5 @@
-package github.kasuminova.flare2d.bridge.opengl.asm;
+package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.asm.render.ClassDefinitionRedirector;
-import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirector;
-import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.apache.log4j.Logger;

@@ -8,7 +8,7 @@
 - `:modules:common:sso-util`：纯 Java 25 零游戏依赖工具库（SHA-256 摘要、原子写文件、位运算、快速数学、数据结构、耳切三角化、虚拟线程、缓冲池、JSON 预处理、`JvmMemberNames`、`ResourcePaths`、`GameVersionReader`），供功能模块与启动/重映射链共同复用。
 - `:modules:common:stride`：纯 Java 25 零依赖高性能帧内调度库（`github.kasuminova.stride`，`JobScheduler` / `StrideSchedulerImpl`），基于 128 字节缓存行隔离、零分配环形槽位、批尾汇总扣减、引导区间切分、64 位休眠位图树状级联唤醒与自适应等待。
 - `:modules:common:flare2d`：零游戏依赖的通用 2D OpenGL 渲染底座（`github.kasuminova.flare2d`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`），提供双域状态跟踪器、声明式管线、共享持久化环形流缓冲、共享静态 Quad EBO、命令编码器与跨 `CommandSegment` 顺序回放合批能力，以及 `OrderedSlotBatch` / `CommandEncoderPool` / `FrozenFramePlan` 并行编排原语。
-- `:modules:common:flare2d-glbridge`：零游戏类依赖的通用 LWJGL 渲染线程分离与兼容桥层（`github.kasuminova.flare2d.bridge.opengl`，含构建期生成 LWJGL 镜像、渲染队列与复合命令段调度、`SimulatedGlState` 状态仿真、异步句柄预取池、`VertexStream` 兼容层、`RenderThreadRedirectTransformer` 与原生同步库 `native-render`）。
+- `:modules:common:flare2d-glbridge`：零游戏类与零 SSO 核心依赖的通用 LWJGL 渲染线程分离与兼容桥层（`github.kasuminova.flare2d.bridge.opengl`，独立打包为 `ssoptimizer/lib/flare2d-glbridge-<version>.jar`，含构建期生成 LWJGL 镜像 `mirror/`、渲染队列与复合命令段调度、`SimulatedGlState` 状态仿真、异步句柄预取池、`VertexStream` 兼容层、`GlBridgeRuntime` 运行期钩子与原生同步库 `native-render`）。
 - `:modules:common:sso-core`：共享运行时基础设施：ASM/Mixin 基座（`HybridWeaverTransformer`、`AsmCommonSuperClassResolver`、`AbstractSsoMixinConfigPlugin`）、`ServiceRegistry`、统一配置与日志降噪、`NativeRuntime` / `RenderThreadMode`、`SharedFrameWorkers`。
 - `:modules:features:*`（9 个功能优化模块，各自维护独立 `mixins.ssoptimizer.<module>.json`）：
   - `sso-render`（纯 Starsector 游戏渲染优化：图集、战役/战斗尾迹、引擎尾焰、粒子、条带、护盾、贴花、雷达、船体遮罩与并行舰船录制；禁止存放泛用型渲染框架）
@@ -32,11 +32,11 @@
 
 1. 允许严格单向分层依赖（严禁环路）：
    - `sso-util` / `stride` / `sso-api` -> `sso-core` -> `sso-combat` -> `sso-campaign` -> `sso-render` -> `sso-loading` -> `sso-app`；
-   - `flare2d` 依赖 `stride` 与 `sso-util`，`flare2d-glbridge` 经 `api` 引入 `flare2d` 并依赖 `sso-core`，向 `sso-render`、`sso-font`、`sso-save`、`sso-loading` 提供统一渲染线程分离与命令桥接能力（`sso-font` 与 `sso-save` 不再依赖 `sso-render`）；
+   - `flare2d` 依赖 `stride` 与 `sso-util`，`flare2d-glbridge` 经 `api` 引入 `flare2d` 并仅依赖 `sso-util`，向 `sso-render`、`sso-font`、`sso-save`、`sso-loading` 提供统一渲染线程分离与命令桥接能力（`sso-font` 与 `sso-save` 不再依赖 `sso-render`）；
    - `sso-ime`、`sso-automation`、`sso-debug` 仅依赖 `sso-core` / `sso-api`；
    - `sso-app` 作为装配模块依赖全部功能模块。
 2. 确需反转依赖的边界（如 `sso-render` 回调 `sso-automation`）经 `:modules:api:sso-api` 定义接口，由 `SharedBootstrap.registerModuleServices()` 注册进 `ServiceRegistry`，调用方经 `ServiceRegistry.require/getOrNull` 解析并在 javadoc 写明缺省语义。
-3. native 库按模块拆分加载：主库 `render` 由 `NativeRuntime.ensureLoaded()` 加载，其余经 `NativeRuntime.loadModule("<module>")` 懒加载。
+3. native 库按模块拆分加载：渲染同步库 `render` 由 `flare2d-glbridge` 内的 `GlBridgeNativeRuntime` 在系统类加载域加载，其余功能库经 `NativeRuntime.loadModule("<module>")` 懒加载。
 
 ## 字节码改写：Mixin 优先，ASM 辅助
 

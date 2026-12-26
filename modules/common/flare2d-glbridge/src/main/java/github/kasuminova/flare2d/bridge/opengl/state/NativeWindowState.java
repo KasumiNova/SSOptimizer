@@ -1,6 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
-import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
@@ -37,7 +37,7 @@ public final class NativeWindowState {
             return false;
         }
         if (!nativeLoaded) {
-            if (!NativeRuntime.isLoaded()) {
+            if (!GlBridgeNativeRuntime.isLoaded()) {
                 return false;
             }
             nativeLoaded = true;

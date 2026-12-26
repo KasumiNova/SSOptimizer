@@ -26,7 +26,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
-import github.kasuminova.flare2d.bridge.opengl.internal.RenderThreadExecutorImpl;
+import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 
 import java.io.IOException;
 import java.io.InputStream;
