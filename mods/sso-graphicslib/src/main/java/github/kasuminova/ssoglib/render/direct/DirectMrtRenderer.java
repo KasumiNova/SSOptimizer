@@ -1,6 +1,6 @@
 package github.kasuminova.ssoglib.render.direct;
 
-import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.memory.RingSlice;
@@ -153,22 +153,22 @@ public final class DirectMrtRenderer {
     public DirectMrtRenderer(RenderThreadExecutor executor,
                              MrtFrameData.Pool framePool,
                              MrtFrameBatch.Pool batchPool) {
-        this(executor, framePool, batchPool, GlibRuntimeBridge.flareDevice());
+        this(executor, framePool, batchPool, GlibRuntimeBridge.flareHost());
     }
 
     public DirectMrtRenderer(RenderThreadExecutor executor,
                              MrtFrameData.Pool framePool,
                              MrtFrameBatch.Pool batchPool,
-                             FlareDevice flareDevice) {
+                             FlareGlHost flareHost) {
         this.executor = executor;
         this.framePool = framePool;
         this.batchPool = batchPool;
-        if (flareDevice != null) {
-            this.stateTracker = flareDevice.stateTracker();
+        if (flareHost != null) {
+            this.stateTracker = flareHost.stateTracker();
             this.fallbackBackend = null;
             this.instanceRingBuffer = StreamingRingBuffer.create(
-                    flareDevice.backend(),
-                    flareDevice::capabilities,
+                    flareHost.backend(),
+                    flareHost::capabilities,
                     RING_SEGMENT_BYTES * RING_SEGMENTS,
                     RING_SEGMENTS);
         } else {
@@ -214,6 +214,9 @@ public final class DirectMrtRenderer {
         int prevTex0 = 0;
         int prevSsbo = 0;
         if (useTracker) {
+            stateTracker.captureLegacyProgramIfUnknown();
+            stateTracker.captureLegacyVaoIfUnknown();
+            stateTracker.captureLegacyArrayBufferIfUnknown();
             prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
             prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
             prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);

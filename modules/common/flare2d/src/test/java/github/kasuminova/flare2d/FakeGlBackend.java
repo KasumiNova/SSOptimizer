@@ -6,6 +6,8 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
 
 import java.nio.ByteBuffer;
@@ -47,6 +49,7 @@ final class FakeGlBackend implements GlBackend {
     int programLinkCount;
     boolean failOnVertexAttribPointer;
     boolean failOnCompileShader;
+    int nextClientWaitStatus = GL32.GL_CONDITION_SATISFIED;
 
     int currentProgram;
     int currentVao;
@@ -231,7 +234,7 @@ final class FakeGlBackend implements GlBackend {
     public int clientWaitSync(final long sync, final int flags, final long timeoutNanos) {
         waitedSyncs.add(sync);
         calls.add("clientWaitSync:" + sync);
-        return GL32.GL_CONDITION_SATISFIED;
+        return nextClientWaitStatus;
     }
 
     @Override
@@ -376,6 +379,11 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public void texParameteri(final int target, final int pname, final int param) {
+        calls.add("texParameteri:" + target + ":" + pname + ":" + param);
+    }
+
+    @Override
     public void colorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
         colorMaskR = red;
         colorMaskG = green;
@@ -395,6 +403,62 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
+    public int getInteger(final int pname) {
+        calls.add("getInteger:" + pname);
+        return switch (pname) {
+            case GL20.GL_CURRENT_PROGRAM -> currentProgram;
+            case GL30.GL_VERTEX_ARRAY_BINDING -> currentVao;
+            case GL15.GL_ARRAY_BUFFER_BINDING -> currentArrayBuffer;
+            case GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING -> currentVao0ElementArrayBuffer;
+            case GL13.GL_ACTIVE_TEXTURE -> currentActiveTextureUnit;
+            case GL11.GL_TEXTURE_BINDING_2D -> {
+                final int unit = currentActiveTextureUnit - GL13.GL_TEXTURE0;
+                yield (unit >= 0 && unit < boundTex2d.length) ? boundTex2d[unit] : 0;
+            }
+            case GL14.GL_BLEND_SRC_RGB -> blendSrcRgb;
+            case GL14.GL_BLEND_DST_RGB -> blendDstRgb;
+            case GL14.GL_BLEND_SRC_ALPHA -> blendSrcAlpha;
+            case GL14.GL_BLEND_DST_ALPHA -> blendDstAlpha;
+            case GL20.GL_BLEND_EQUATION_RGB -> blendEqRgb;
+            case GL20.GL_BLEND_EQUATION_ALPHA -> blendEqAlpha;
+            case GL11.GL_ALPHA_TEST_FUNC -> alphaFunc;
+            default -> 0;
+        };
+    }
+
+    @Override
+    public boolean isEnabled(final int capability) {
+        calls.add("isEnabled:" + capability);
+        return switch (capability) {
+            case GL11.GL_BLEND -> blendEnabled;
+            case GL11.GL_STENCIL_TEST -> stencilEnabled;
+            case GL11.GL_ALPHA_TEST -> alphaTestEnabled;
+            case GL11.GL_TEXTURE_2D -> {
+                final int unit = currentActiveTextureUnit - GL13.GL_TEXTURE0;
+                yield unit >= 0 && unit < tex2dEnabled.length && tex2dEnabled[unit];
+            }
+            default -> false;
+        };
+    }
+
+    @Override
+    public float getFloat(final int pname) {
+        calls.add("getFloat:" + pname);
+        return pname == GL11.GL_ALPHA_TEST_REF ? alphaRef : 0.0f;
+    }
+
+    @Override
+    public void getBooleanv(final int pname, final boolean[] out) {
+        calls.add("getBooleanv:" + pname);
+        if (pname == GL11.GL_COLOR_WRITEMASK && out.length >= 4) {
+            out[0] = colorMaskR;
+            out[1] = colorMaskG;
+            out[2] = colorMaskB;
+            out[3] = colorMaskA;
+        }
+    }
+
+    @Override
     public void drawArrays(final int mode, final int first, final int count) {
         drawCalls.add(new DrawCall("drawArrays", mode, first, count, 1, 0, currentProgram, currentVao, boundTex2d.clone()));
         calls.add("drawArrays:" + mode + ":" + first + ":" + count);
@@ -404,6 +468,16 @@ final class FakeGlBackend implements GlBackend {
     public void drawElements(final int mode, final int count, final int type, final long indicesOffset) {
         drawCalls.add(new DrawCall("drawElements", mode, 0, count, 1, 0, currentProgram, currentVao, boundTex2d.clone()));
         calls.add("drawElements:" + mode + ":" + count);
+    }
+
+    @Override
+    public void drawElementsBaseVertex(final int mode, final int count, final int type,
+                                       final long indicesOffset, final int baseVertex) {
+        if (!capabilities.drawElementsBaseVertex()) {
+            throw new UnsupportedOperationException("drawElementsBaseVertex unsupported");
+        }
+        drawCalls.add(new DrawCall("drawElementsBaseVertex", mode, baseVertex, count, 1, 0, currentProgram, currentVao, boundTex2d.clone()));
+        calls.add("drawElementsBaseVertex:" + mode + ":" + count + ":" + baseVertex);
     }
 
     @Override

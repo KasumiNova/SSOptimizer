@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
-import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
@@ -93,28 +93,13 @@ public final class ClientArrayScratch {
 
     /** 确保当前处于兼容域，避免固定管线绘制在挂起的现代域状态下执行。 */
     public static void ensureLegacyDomain() {
-        BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        BridgeSupport.flareHost().stateTracker().ensureLegacy();
     }
 
     /** 结合当前驱动档案计算环形流缓冲可用的能力快照，在需规避持久映射的驱动上自动关闭 bufferStorage。 */
-    public static GlCapabilitiesProfile effectiveRingCapabilities(final FlareDevice device) {
-        final GlCapabilitiesProfile caps = device.capabilities();
-        if (!caps.bufferStorage() || !BridgeSupport.driverProfile().avoidPersistentBufferMapping()) {
-            return caps;
-        }
-        return new GlCapabilitiesProfile(
-                caps.gl33(),
-                caps.baseInstance(),
-                false,
-                caps.directStateAccess(),
-                caps.bindlessTexture(),
-                caps.maxTextureImageUnits(),
-                caps.maxCombinedTextureImageUnits(),
-                caps.maxAttribStackDepth(),
-                caps.maxTextureStackDepth(),
-                caps.vendor(),
-                caps.renderer()
-        );
+    public static GlCapabilitiesProfile effectiveRingCapabilities(final FlareGlHost host) {
+        final GlCapabilitiesProfile caps = host.capabilities();
+        return BridgeSupport.driverProfile().avoidPersistentBufferMapping() ? caps.withoutBufferStorage() : caps;
     }
 
     /**
@@ -296,13 +281,13 @@ public final class ClientArrayScratch {
     }
 
     private static StreamingRingBuffer acquireStreamRingBuffer() {
-        final FlareDevice device = BridgeSupport.flareDevice();
+        final FlareGlHost host = BridgeSupport.flareHost();
         final Object token = BridgeSupport.mainGlContextToken();
-        final int epoch = device.contextEpoch();
+        final int epoch = host.contextEpoch();
         if (streamRingBuffer == null) {
             streamRingBuffer = StreamingRingBuffer.create(
-                    device.backend(),
-                    () -> effectiveRingCapabilities(device),
+                    host.backend(),
+                    () -> effectiveRingCapabilities(host),
                     RING_SEGMENT_BYTES * RING_SEGMENTS,
                     RING_SEGMENTS);
             streamRingContextToken = token;

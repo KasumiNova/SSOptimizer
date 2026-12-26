@@ -1,6 +1,7 @@
 package github.kasuminova.ssomagiclib.init;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssomagiclib.render.MagicLibRuntimeBridge;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.mod.SsoModContext;
@@ -29,6 +30,10 @@ public final class MagicLibModInitializer implements SsoModInitializer {
                 ? context.findService(FlareDevice.class).orElse(null)
                 : null;
         MagicLibRuntimeBridge.setFlareDevice(flareDevice);
+        FlareGlHost flareHost = renderThreadEnabled
+                ? context.findService(FlareGlHost.class).orElse(null)
+                : null;
+        MagicLibRuntimeBridge.setFlareHost(flareHost);
 
         LOGGER.info("[SSO-MagicLib] 已激活专项加速模块 v" + context.self().version()
                 + "（目标 MagicLib=" + magicLibVersion

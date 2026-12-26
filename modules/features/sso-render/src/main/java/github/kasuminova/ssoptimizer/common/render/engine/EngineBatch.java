@@ -20,7 +20,6 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -30,6 +29,10 @@ import java.util.List;
 public final class EngineBatch {
     private static final Logger LOGGER = Logger.getLogger(EngineBatch.class);
     private static final EngineBatch INSTANCE = new EngineBatch();
+    private static final int GL_TEXTURE_2D = 0x0DE1;
+    private static final int GL_BLEND = 0x0BE2;
+    private static final int GL_SRC_ALPHA = 0x0302;
+    private static final int GL_ONE = 1;
 
     private final boolean enabled;
     private volatile boolean buildingListLogged;
@@ -67,9 +70,9 @@ public final class EngineBatch {
 
     private void renderQueuedNative(EngineBridge engine, float alphaScale) {
         EngineNativeRenderCommand command = captureInputs(engine, alphaScale);
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(770, 1);
+        github.kasuminova.ssoptimizer.bridge.opengl.GL11.glEnable(GL_TEXTURE_2D);
+        github.kasuminova.ssoptimizer.bridge.opengl.GL11.glEnable(GL_BLEND);
+        github.kasuminova.ssoptimizer.bridge.opengl.GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         if (command.hasSlots()) {
             GlDispatch.submit(command);
         }

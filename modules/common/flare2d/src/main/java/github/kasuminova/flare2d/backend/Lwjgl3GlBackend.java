@@ -4,6 +4,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.ARBBaseInstance;
 import org.lwjgl.opengl.ARBBufferStorage;
+import org.lwjgl.opengl.ARBDrawElementsBaseVertex;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -46,6 +47,7 @@ final class Lwjgl3GlBackend implements GlBackend {
         }
         final boolean gl33 = caps.OpenGL33;
         final boolean baseInstance = caps.OpenGL42 || caps.GL_ARB_base_instance;
+        final boolean drawElementsBaseVertex = caps.OpenGL32 || caps.GL_ARB_draw_elements_base_vertex;
         final boolean bufferStorage = caps.OpenGL44 || caps.GL_ARB_buffer_storage;
         final boolean directStateAccess = caps.OpenGL45 || caps.GL_ARB_direct_state_access;
         final boolean bindlessTexture = caps.GL_ARB_bindless_texture || caps.GL_NV_bindless_texture;
@@ -58,6 +60,7 @@ final class Lwjgl3GlBackend implements GlBackend {
         return new GlCapabilitiesProfile(
                 gl33,
                 baseInstance,
+                drawElementsBaseVertex,
                 bufferStorage,
                 directStateAccess,
                 bindlessTexture,
@@ -313,6 +316,11 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void texParameteri(final int target, final int pname, final int param) {
+        GL11.glTexParameteri(target, pname, param);
+    }
+
+    @Override
     public void colorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
         GL11.glColorMask(red, green, blue, alpha);
     }
@@ -328,6 +336,33 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public int getInteger(final int pname) {
+        return GL11.glGetInteger(pname);
+    }
+
+    @Override
+    public boolean isEnabled(final int capability) {
+        return GL11.glIsEnabled(capability);
+    }
+
+    @Override
+    public float getFloat(final int pname) {
+        return GL11.glGetFloat(pname);
+    }
+
+    @Override
+    public void getBooleanv(final int pname, final boolean[] out) {
+        Objects.requireNonNull(out, "out");
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            final ByteBuffer buf = stack.malloc(out.length);
+            GL11.glGetBooleanv(pname, buf);
+            for (int i = 0; i < out.length; i++) {
+                out[i] = buf.get(i) != 0;
+            }
+        }
+    }
+
+    @Override
     public void drawArrays(final int mode, final int first, final int count) {
         GL11.glDrawArrays(mode, first, count);
     }
@@ -335,6 +370,19 @@ final class Lwjgl3GlBackend implements GlBackend {
     @Override
     public void drawElements(final int mode, final int count, final int type, final long indicesOffset) {
         GL11.glDrawElements(mode, count, type, indicesOffset);
+    }
+
+    @Override
+    public void drawElementsBaseVertex(final int mode, final int count, final int type,
+                                       final long indicesOffset, final int baseVertex) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL32) {
+            GL32.glDrawElementsBaseVertex(mode, count, type, indicesOffset, baseVertex);
+        } else if (caps.GL_ARB_draw_elements_base_vertex) {
+            ARBDrawElementsBaseVertex.glDrawElementsBaseVertex(mode, count, type, indicesOffset, baseVertex);
+        } else {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_ARB_draw_elements_base_vertex 或 OpenGL 3.2");
+        }
     }
 
     @Override

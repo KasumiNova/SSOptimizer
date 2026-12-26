@@ -115,6 +115,30 @@ public interface GlStateTracker {
     /** 记录现代域内部修改了颜色写入掩码。 */
     void onModernColorMaskChanged(boolean red, boolean green, boolean blue, boolean alpha);
 
+    /** 若兼容域中 {@code GL_CURRENT_PROGRAM} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyProgramIfUnknown() {
+    }
+
+    /** 若兼容域中 {@code GL_VERTEX_ARRAY_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyVaoIfUnknown() {
+    }
+
+    /** 若兼容域中 {@code GL_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyArrayBufferIfUnknown() {
+    }
+
+    /** 若兼容域中默认 VAO 0 上的 {@code GL_ELEMENT_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyVao0ElementArrayBufferIfUnknown() {
+    }
+
+    /** 若兼容域中指定纹理单元的 2D 绑定为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyTexture2dIfUnknown(int unit) {
+    }
+
+    /** 若兼容域中颜色写入掩码为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyColorMaskIfUnknown() {
+    }
+
     /** 返回当前现代域是否存在尚未还原的脏状态位。 */
     boolean hasDirtyModernState();
 

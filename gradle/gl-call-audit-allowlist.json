@@ -226,6 +226,14 @@
     },
     {
       "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.batch.LegacyFixedFunctionDraw",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "桥接解释层共用的 OpenGL 1.1 固定管线原语，供 Sprite VBO 回退、引擎固定管线与显示列表编译使用",
+      "verifyScope": "T1/T2/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
       "className": "github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot",
       "category": "bridge-interpreter",
       "targetPhase": "keep",
@@ -263,14 +271,6 @@
       "targetPhase": "P4",
       "responsibility": "在渲染线程提交星系与战斗尾迹条带顶点绘制",
       "verifyScope": "T1/T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.draw.EngineNativeExecutor",
-      "category": "legacy-migrate",
-      "targetPhase": "P1",
-      "responsibility": "执行引擎尾焰实例化/索引绘制，作为 P1 第二条核心迁移路径",
-      "verifyScope": "T1/T2/T5/T9"
     },
     {
       "module": ":modules:features:sso-render",
@@ -506,14 +506,6 @@
     },
     {
       "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.bridge.sprite.ModernSpriteBackend",
-      "category": "legacy-migrate",
-      "targetPhase": "P1",
-      "responsibility": "执行 Sprite 实例化与 VBO 批绘制，作为 P1 首条核心迁移路径",
-      "verifyScope": "T1/T2/T5/T9"
-    },
-    {
-      "module": ":modules:features:sso-render",
       "className": "github.kasuminova.ssoptimizer.bridge.state.BridgeSupport",
       "category": "bridge-interpreter",
       "targetPhase": "keep",
@@ -599,14 +591,6 @@
       "targetPhase": "P4",
       "responsibility": "战斗尾迹合批混合状态切换与提交协调",
       "verifyScope": "T1/T9"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.common.render.engine.EngineBatch",
-      "category": "legacy-migrate",
-      "targetPhase": "P1",
-      "responsibility": "引擎尾焰批次混合状态设置，随 P1 引擎迁移并入 Flare2D 管线描述",
-      "verifyScope": "T1/T2"
     },
     {
       "module": ":modules:features:sso-render",

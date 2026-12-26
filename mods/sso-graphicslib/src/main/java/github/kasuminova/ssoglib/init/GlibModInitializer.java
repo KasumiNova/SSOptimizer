@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.init;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
@@ -35,6 +36,10 @@ public final class GlibModInitializer implements SsoModInitializer {
                 ? context.findService(FlareDevice.class).orElse(null)
                 : null;
         GlibRuntimeBridge.setFlareDevice(flareDevice);
+        FlareGlHost flareHost = renderThreadEnabled
+                ? context.findService(FlareGlHost.class).orElse(null)
+                : null;
+        GlibRuntimeBridge.setFlareHost(flareHost);
         LOGGER.info("[SSO-GraphicsLib] 已激活专项加速模块 v" + context.self().version()
                 + "（目标 shaderLib=" + graphicsLibVersion
                 + ", sso=" + context.ssoVersion()

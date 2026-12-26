@@ -61,7 +61,7 @@ public final class SaveOverlayFrames {
         if (token == null) {
             return;
         }
-        BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+        BridgeSupport.flareHost().stateTracker().ensureLegacy();
         final Display.SaveOverlayCapture capture = Display.markSaveOverlayFrame();
         if (capture.sequence() == 0L && capturedPresentation == 0L) {
             return;

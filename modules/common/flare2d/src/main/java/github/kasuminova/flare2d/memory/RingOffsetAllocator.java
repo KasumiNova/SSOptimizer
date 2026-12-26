@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -12,7 +13,8 @@ import java.util.function.Supplier;
  *
  * <p>将总缓冲等分为 {@code segmentCount} 个连续段：段内按指定字节对齐顺序递增分配；
  * 剩余空间不足时封存当前段并插入 Fence，随后切入下一段并在覆写前等待并消费该段遗留的 Fence。
- * 单次请求超过单段容量或对齐后无法容纳时返回 {@link #OVERFLOW}。
+ * 单次请求超过单段容量或对齐后无法容纳时返回 {@link #OVERFLOW}；
+ * 目标段 Fence 等待超时且未确认完成时返回 {@link #WAIT_TIMED_OUT}，不推进目标段写游标。
  *
  * @param <F> 每段绑定的同步 Fence 句柄类型
  */
@@ -20,6 +22,9 @@ import java.util.function.Supplier;
 public final class RingOffsetAllocator<F> {
     /** 请求长度超过单段可用空间时的返回标记。 */
     public static final int OVERFLOW = -1;
+
+    /** 目标段 Fence 等待超时时的返回标记；调用方必须阻止覆写该持久缓冲区间。 */
+    public static final int WAIT_TIMED_OUT = -2;
 
     private final int segmentSizeBytes;
     private final int segmentCount;
@@ -74,18 +79,33 @@ public final class RingOffsetAllocator<F> {
     }
 
     /**
-     * 按给定字节长度与对齐要求分配一段环形缓冲偏移。
-     *
-     * @param byteLength   请求分配的字节数，必须大于 0
-     * @param alignment    返回偏移的字节对齐要求，必须大于等于 1（支持任意正整数步长）
-     * @param fenceCreator 切出已用段时生成 Fence 的工厂
-     * @param fenceWaiter  覆写已封存段之前等待并释放其 Fence 的回调
-     * @return 对齐后的字节偏移，无法放入任何单段时返回 {@link #OVERFLOW}
+     * 按给定字节长度与对齐要求分配一段环形缓冲偏移（假定等待回调总能完成）。
      */
     public int allocate(final int byteLength,
                         final int alignment,
                         final Supplier<F> fenceCreator,
                         final Consumer<F> fenceWaiter) {
+        Objects.requireNonNull(fenceWaiter, "fenceWaiter");
+        return tryAllocate(byteLength, alignment, fenceCreator, fence -> {
+            fenceWaiter.accept(fence);
+            return true;
+        });
+    }
+
+    /**
+     * 按给定字节长度与对齐要求尝试分配一段环形缓冲偏移。
+     *
+     * @param byteLength   请求分配的字节数，必须大于 0
+     * @param alignment    返回偏移的字节对齐要求，必须大于等于 1
+     * @param fenceCreator 切出已用段时生成 Fence 的工厂
+     * @param fenceWaiter  等待并释放目标段遗留 Fence 的回调，返回 {@code true} 表示 GPU 已完成，
+     *                     返回 {@code false} 表示超时未确认完成，此时立即中止并返回 {@link #WAIT_TIMED_OUT}
+     * @return 对齐后的字节偏移、{@link #OVERFLOW} 或 {@link #WAIT_TIMED_OUT}
+     */
+    public int tryAllocate(final int byteLength,
+                           final int alignment,
+                           final Supplier<F> fenceCreator,
+                           final Predicate<F> fenceWaiter) {
         if (byteLength <= 0) {
             throw new IllegalArgumentException("byteLength 必须大于 0: " + byteLength);
         }
@@ -103,7 +123,9 @@ public final class RingOffsetAllocator<F> {
         final int currentEnd = currentStart + segmentSizeBytes;
         final int alignedInCurrent = alignUp(currentStart + cursorInSegment, alignment);
         if (alignedInCurrent >= currentStart && alignedInCurrent <= currentEnd - byteLength) {
-            consumeFenceIfPresent(currentSegment, fenceWaiter);
+            if (!consumeFenceIfPresent(currentSegment, fenceWaiter)) {
+                return WAIT_TIMED_OUT;
+            }
             cursorInSegment = (alignedInCurrent - currentStart) + byteLength;
             return alignedInCurrent;
         }
@@ -117,15 +139,17 @@ public final class RingOffsetAllocator<F> {
         }
 
         if (cursorInSegment > 0) {
-            if (segmentCount == 1) {
-                consumeFenceIfPresent(currentSegment, fenceWaiter);
+            if (segmentCount == 1 && !consumeFenceIfPresent(currentSegment, fenceWaiter)) {
+                return WAIT_TIMED_OUT;
             }
             segmentFences[currentSegment] = fenceCreator.get();
         }
 
         currentSegment = nextSegment;
         cursorInSegment = 0;
-        consumeFenceIfPresent(currentSegment, fenceWaiter);
+        if (!consumeFenceIfPresent(currentSegment, fenceWaiter)) {
+            return WAIT_TIMED_OUT;
+        }
         cursorInSegment = (alignedInNext - nextStart) + byteLength;
         return alignedInNext;
     }
@@ -135,17 +159,31 @@ public final class RingOffsetAllocator<F> {
      * 若当前段尚未写入任何字节则为空操作。
      */
     public void sealCurrentSegment(final Supplier<F> fenceCreator, final Consumer<F> fenceWaiter) {
+        Objects.requireNonNull(fenceWaiter, "fenceWaiter");
+        trySealCurrentSegment(fenceCreator, fence -> {
+            fenceWaiter.accept(fence);
+            return true;
+        });
+    }
+
+    /**
+     * 主动封存当前已写入数据的段并切换至下一段。
+     *
+     * @return 单段模式下等待前一个 Fence 超时返回 {@code false}，其余情况返回 {@code true}
+     */
+    public boolean trySealCurrentSegment(final Supplier<F> fenceCreator, final Predicate<F> fenceWaiter) {
         Objects.requireNonNull(fenceCreator, "fenceCreator");
         Objects.requireNonNull(fenceWaiter, "fenceWaiter");
         if (cursorInSegment == 0) {
-            return;
+            return true;
         }
-        if (segmentCount == 1) {
-            consumeFenceIfPresent(currentSegment, fenceWaiter);
+        if (segmentCount == 1 && !consumeFenceIfPresent(currentSegment, fenceWaiter)) {
+            return false;
         }
         segmentFences[currentSegment] = fenceCreator.get();
         currentSegment = (currentSegment + 1) % segmentCount;
         cursorInSegment = 0;
+        return true;
     }
 
     /** 直接清空游标与全部 Fence 引用，不触发释放回调（用于上下文重建后丢弃失效句柄）。 */
@@ -170,13 +208,14 @@ public final class RingOffsetAllocator<F> {
         cursorInSegment = 0;
     }
 
-    private void consumeFenceIfPresent(final int segmentIndex, final Consumer<F> fenceWaiter) {
+    private boolean consumeFenceIfPresent(final int segmentIndex, final Predicate<F> fenceWaiter) {
         @SuppressWarnings("unchecked")
         final F pending = (F) segmentFences[segmentIndex];
-        if (pending != null) {
-            fenceWaiter.accept(pending);
-            segmentFences[segmentIndex] = null;
+        if (pending == null) {
+            return true;
         }
+        segmentFences[segmentIndex] = null;
+        return fenceWaiter.test(pending);
     }
 
     static int alignUp(final int value, final int alignment) {

@@ -1,8 +1,9 @@
 package github.kasuminova.ssoptimizer.bridge.draw;
 
-import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
@@ -13,6 +14,7 @@ import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
+import github.kasuminova.ssoptimizer.bridge.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
@@ -26,11 +28,9 @@ import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollecto
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.ARBDrawElementsBaseVertex;
-import org.lwjgl.opengl.ContextCapabilities;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL32;
-import org.lwjgl.opengl.GLContext;
+import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -38,14 +38,11 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.ObjIntConsumer;
 
-import static org.lwjgl.opengl.GL11.*;
-import static org.lwjgl.opengl.GL15.*;
-
 public final class EngineNativeExecutor {
     public static final EngineNativeExecutor INSTANCE = new EngineNativeExecutor();
 
     private static final Logger LOGGER = Logger.getLogger(EngineNativeExecutor.class);
-    private static final BlendMode ENGINE_BLEND = BlendMode.ofInheritingEquation(GL_SRC_ALPHA, GL_ONE);
+    private static final BlendMode ENGINE_BLEND = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
 
     static final int MAX_STRIP_INSTANCES_PER_CHUNK = 65535 / EngineInstanceCollector.STRIP_VERTICES;
     static final int MAX_CORE_INSTANCES_PER_CHUNK = 65535 / EngineInstanceCollector.CORE_VERTICES;
@@ -89,10 +86,10 @@ public final class EngineNativeExecutor {
     private static final VertexLayout ENGINE_VERTEX_LAYOUT = VertexLayout.builder(EngineInstanceCollector.VERTEX_BYTES)
             .floatAttribute(0, 2, 0, 0)
             .floatAttribute(1, 2, 8, 0)
-            .attribute(2, 4, GL_UNSIGNED_BYTE, true, 16, 0)
+            .attribute(2, 4, GL11.GL_UNSIGNED_BYTE, true, 16, 0)
             .build();
 
-    private FlareDevice device;
+    private FlareGlHost host;
     private StreamingRingBuffer vertexRingBuffer;
     private RenderPipeline enginePipeline;
 
@@ -100,13 +97,11 @@ public final class EngineNativeExecutor {
     private int contextEpoch;
     private boolean resourcesInitialized;
     private boolean modernPipelineAvailable;
-    private boolean useCoreBaseVertex;
-    private boolean useArbBaseVertex;
+    private boolean useBaseVertex;
 
     private int stripEbo;
     private int coreEbo;
     private int glowEbo;
-    private int pipelineBoundEbo;
     private int fixedBoundTex;
     private int fixedBoundEbo;
 
@@ -127,15 +122,15 @@ public final class EngineNativeExecutor {
     }
 
     public void execute(final CollectedBatch batch) {
-        final FlareDevice flareDevice = ensureDevice();
+        final FlareGlHost flareHost = ensureHost();
         final Object currentContext = BridgeSupport.mainGlContextToken();
-        final int currentEpoch = flareDevice.contextEpoch();
+        final int currentEpoch = flareHost.contextEpoch();
         if (contextToken != currentContext || contextEpoch != currentEpoch) {
             resetForContextRecreated();
             contextToken = currentContext;
             contextEpoch = currentEpoch;
         }
-        final GlStateTracker tracker = flareDevice.stateTracker();
+        final GlStateTracker tracker = flareHost.stateTracker();
         tracker.ensureLegacy();
         if (BridgeSupport.isCompilingDisplayList()) {
             compileDraw(batch);
@@ -147,8 +142,7 @@ public final class EngineNativeExecutor {
         }
 
         final RenderExecutionState execState = BridgeSupport.executionState();
-        calibrateLegacyTexture0IfUnknown(execState, tracker);
-        ensureResourcesInitialized(flareDevice, tracker);
+        ensureResourcesInitialized(flareHost, tracker);
 
         if (canUseModernPipeline(
                 modernPipelineAvailable,
@@ -158,19 +152,19 @@ public final class EngineNativeExecutor {
                 execState.isFogEnabled(),
                 execState.isTexEnvDefault(),
                 execState.isTextureMatrixIdentity())) {
-            executeModern(batch, totalVertices, flareDevice, tracker);
+            executeModern(batch, totalVertices, flareHost, tracker);
         } else {
-            executeFixedFunction(batch, totalVertices, flareDevice, tracker);
+            executeFixedFunction(batch, totalVertices, flareHost, tracker);
         }
     }
 
     private static boolean canUseModernPipeline(final boolean modernPipelineAvailable,
-                                        final boolean programBlocking,
-                                        final int programPipeline,
-                                        final boolean alphaTestEnabled,
-                                        final boolean fogEnabled,
-                                        final boolean texEnvDefault,
-                                        final boolean textureMatrixIdentity) {
+                                                final boolean programBlocking,
+                                                final int programPipeline,
+                                                final boolean alphaTestEnabled,
+                                                final boolean fogEnabled,
+                                                final boolean texEnvDefault,
+                                                final boolean textureMatrixIdentity) {
         return modernPipelineAvailable
                 && !programBlocking
                 && programPipeline == 0
@@ -180,46 +174,30 @@ public final class EngineNativeExecutor {
                 && textureMatrixIdentity;
     }
 
-    private FlareDevice ensureDevice() {
-        if (device == null) {
-            device = BridgeSupport.flareDevice();
+    private FlareGlHost ensureHost() {
+        if (host == null) {
+            host = BridgeSupport.flareHost();
             vertexRingBuffer = StreamingRingBuffer.create(
-                    device.backend(),
+                    host.backend(),
                     this::effectiveCapabilities,
                     RING_SEGMENT_BYTES * RING_SEGMENTS,
                     RING_SEGMENTS);
         }
-        return device;
+        return host;
     }
 
     private GlCapabilitiesProfile effectiveCapabilities() {
-        final GlCapabilitiesProfile caps = device.capabilities();
-        if (!caps.bufferStorage() || !BridgeSupport.driverProfile().avoidPersistentBufferMapping()) {
-            return caps;
-        }
-        return new GlCapabilitiesProfile(
-                caps.gl33(),
-                caps.baseInstance(),
-                false,
-                caps.directStateAccess(),
-                caps.bindlessTexture(),
-                caps.maxTextureImageUnits(),
-                caps.maxCombinedTextureImageUnits(),
-                caps.maxAttribStackDepth(),
-                caps.maxTextureStackDepth(),
-                caps.vendor(),
-                caps.renderer());
+        final GlCapabilitiesProfile caps = host.capabilities();
+        return BridgeSupport.driverProfile().avoidPersistentBufferMapping() ? caps.withoutBufferStorage() : caps;
     }
 
     private void resetForContextRecreated() {
         stripEbo = 0;
         coreEbo = 0;
         glowEbo = 0;
-        pipelineBoundEbo = 0;
         resourcesInitialized = false;
         modernPipelineAvailable = false;
-        useCoreBaseVertex = false;
-        useArbBaseVertex = false;
+        useBaseVertex = false;
         if (vertexRingBuffer != null) {
             vertexRingBuffer.onContextRecreated();
         }
@@ -228,29 +206,28 @@ public final class EngineNativeExecutor {
         }
     }
 
-    private void ensureResourcesInitialized(final FlareDevice flareDevice, final GlStateTracker tracker) {
+    private void ensureResourcesInitialized(final FlareGlHost flareHost, final GlStateTracker tracker) {
         if (resourcesInitialized) {
             return;
         }
-        final GlCapabilitiesProfile caps = flareDevice.capabilities();
-        final ContextCapabilities glCaps = GLContext.getCapabilities();
-        useCoreBaseVertex = glCaps != null && glCaps.OpenGL32;
-        useArbBaseVertex = !useCoreBaseVertex && glCaps != null && glCaps.GL_ARB_draw_elements_base_vertex;
+        final GlCapabilitiesProfile caps = flareHost.capabilities();
+        useBaseVertex = caps.drawElementsBaseVertex();
 
-        final GlBackend backend = flareDevice.backend();
+        final GlBackend backend = flareHost.backend();
         try {
             tracker.setModernVao(0);
             stripEbo = createStaticEbo(backend, tracker, buildStripIndexBuffer(MAX_STRIP_INSTANCES_PER_CHUNK));
             coreEbo = createStaticEbo(backend, tracker, buildCoreIndexBuffer(MAX_CORE_INSTANCES_PER_CHUNK));
             glowEbo = createStaticEbo(backend, tracker, buildGlowIndexBuffer(MAX_GLOW_INSTANCES_PER_CHUNK));
 
+            tracker.captureLegacyArrayBufferIfUnknown();
             final int vboId = vertexRingBuffer.ensureInitialized();
             if (vertexRingBuffer.lastUploadBoundArrayBuffer()) {
                 tracker.onModernArrayBufferBound(vboId);
             }
 
             if (caps.gl33() && !BridgeSupport.driverProfile().isWindowsIntel()) {
-                initModernPipeline(flareDevice, tracker, vboId);
+                initModernPipeline(flareHost, vboId);
             }
             resourcesInitialized = true;
         } catch (RuntimeException | Error e) {
@@ -266,26 +243,17 @@ public final class EngineNativeExecutor {
         }
     }
 
-    private void initModernPipeline(final FlareDevice flareDevice,
-                                    final GlStateTracker tracker,
-                                    final int vboId) {
+    private void initModernPipeline(final FlareGlHost flareHost, final int vboId) {
         if (enginePipeline == null) {
-            enginePipeline = flareDevice.registerPipeline(buildEnginePipelineDescriptor());
+            enginePipeline = flareHost.registerPipeline(buildEnginePipelineDescriptor());
         }
-        final int epoch = flareDevice.contextEpoch();
         try {
-            enginePipeline.prepare(vboId, 0L, epoch);
-            tracker.onModernProgramBound(enginePipeline.programId());
-            tracker.onModernVaoBound(enginePipeline.vaoId());
-            tracker.onModernArrayBufferBound(vboId);
-            pipelineBoundEbo = 0;
+            flareHost.replaySession().preparePipeline(enginePipeline, vboId, 0L);
             modernPipelineAvailable = true;
         } catch (RuntimeException e) {
-            tracker.invalidateModernBindings();
             modernPipelineAvailable = false;
             LOGGER.warn("[SSOptimizer] 引擎现代着色器初始化失败，回退至固定管线路径", e);
         } catch (Error e) {
-            tracker.invalidateModernBindings();
             modernPipelineAvailable = false;
             throw e;
         }
@@ -295,7 +263,7 @@ public final class EngineNativeExecutor {
         return RenderPipelineDescriptor.builder("engine_batch")
                 .shader(new ShaderSource("engine_batch", VERTEX_SHADER_SOURCE, FRAGMENT_SHADER_SOURCE, List.of("uTex")))
                 .vertexLayout(ENGINE_VERTEX_LAYOUT)
-                .primitiveMode(GL_TRIANGLES)
+                .primitiveMode(GL11.GL_TRIANGLES)
                 .verticesPerInstance(1)
                 .blendMode(ENGINE_BLEND)
                 .stencilMode(StencilMode.INHERIT)
@@ -308,10 +276,11 @@ public final class EngineNativeExecutor {
                                        final GlStateTracker tracker,
                                        final ByteBuffer indices) {
         final int ebo = backend.createBuffer();
-        backend.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+        tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
         tracker.onModernVao0ElementArrayBufferBound(ebo);
-        backend.bufferData(GL_ELEMENT_ARRAY_BUFFER, indices.remaining(), GL_STATIC_DRAW);
-        backend.bufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0L, indices);
+        backend.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices.remaining(), GL15.GL_STATIC_DRAW);
+        backend.bufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0L, indices);
         return ebo;
     }
 
@@ -350,34 +319,29 @@ public final class EngineNativeExecutor {
 
     private void executeModern(final CollectedBatch batch,
                                final int totalVertices,
-                               final FlareDevice flareDevice,
+                               final FlareGlHost flareHost,
                                final GlStateTracker tracker) {
-        final GlBackend backend = flareDevice.backend();
-        final int epoch = flareDevice.contextEpoch();
+        final ReplaySession session = flareHost.replaySession();
         final int totalBytes = totalVertices * EngineInstanceCollector.VERTEX_BYTES;
-        final boolean baseVertex = useCoreBaseVertex || useArbBaseVertex;
         try {
             if (totalBytes <= RING_SEGMENT_BYTES) {
                 final RingSlice slice = writeBatchSlice(batch, totalBytes, tracker);
-                if (baseVertex) {
-                    prepareModernPipeline(tracker, slice.bufferId(), 0L, epoch);
-                }
                 int vertexCursor = 0;
                 vertexCursor = drawModernStageGroups(batch.strips, stripEbo,
                         EngineInstanceCollector.STRIP_VERTICES, EngineInstanceCollector.STRIP_INDICES,
-                        MAX_STRIP_INSTANCES_PER_CHUNK, slice, vertexCursor, baseVertex, epoch, backend, tracker);
+                        MAX_STRIP_INSTANCES_PER_CHUNK, slice, vertexCursor, session);
                 vertexCursor = drawModernStageGroups(batch.cores, coreEbo,
                         EngineInstanceCollector.CORE_VERTICES, EngineInstanceCollector.CORE_INDICES,
-                        MAX_CORE_INSTANCES_PER_CHUNK, slice, vertexCursor, baseVertex, epoch, backend, tracker);
+                        MAX_CORE_INSTANCES_PER_CHUNK, slice, vertexCursor, session);
                 drawModernStageGroups(batch.glows, glowEbo,
                         EngineInstanceCollector.GLOW_VERTICES, EngineInstanceCollector.GLOW_INDICES,
-                        MAX_GLOW_INSTANCES_PER_CHUNK, slice, vertexCursor, baseVertex, epoch, backend, tracker);
+                        MAX_GLOW_INSTANCES_PER_CHUNK, slice, vertexCursor, session);
             } else {
-                drawModernOversized(batch, baseVertex, epoch, backend, tracker);
+                drawModernOversized(batch, session, tracker);
             }
         } finally {
             try {
-                tracker.ensureLegacy();
+                session.ensureLegacy();
             } finally {
                 GlDispatch.onExternalGlStateChange();
             }
@@ -391,10 +355,7 @@ public final class EngineNativeExecutor {
                                       final int maxPerChunk,
                                       final RingSlice slice,
                                       int vertexCursor,
-                                      final boolean baseVertex,
-                                      final int epoch,
-                                      final GlBackend backend,
-                                      final GlStateTracker tracker) {
+                                      final ReplaySession session) {
         for (int g = 0; g < groups.size(); g++) {
             final EngineGroup group = groups.get(g);
             final int count = group.instanceCount();
@@ -402,42 +363,27 @@ public final class EngineNativeExecutor {
                 continue;
             }
             singleTexScratch[0] = group.textureId();
-            if (baseVertex) {
-                tracker.enterModern(
-                        enginePipeline.programId(),
-                        enginePipeline.vaoId(),
+            int done = 0;
+            while (done < count) {
+                final int chunk = Math.min(count - done, maxPerChunk);
+                final int vertexOffset = vertexCursor + done * vertsPerInstance;
+                final int indexCount = chunk * indicesPerInstance;
+                session.submitIndexed(
+                        enginePipeline,
+                        slice,
+                        stageEbo,
+                        indexCount,
+                        GL11.GL_UNSIGNED_SHORT,
+                        0L,
+                        vertexOffset,
+                        useBaseVertex,
                         ENGINE_BLEND,
                         StencilMode.INHERIT,
                         AlphaTestMode.INHERIT,
                         singleTexScratch,
-                        1);
-                bindModernPipelineEbo(backend, stageEbo);
-                int done = 0;
-                while (done < count) {
-                    final int chunk = Math.min(count - done, maxPerChunk);
-                    final int chunkBaseVertex = slice.baseElement() + vertexCursor + done * vertsPerInstance;
-                    drawElementsBaseVertex(chunk * indicesPerInstance, chunkBaseVertex);
-                    done += chunk;
-                }
-            } else {
-                int done = 0;
-                while (done < count) {
-                    final int chunk = Math.min(count - done, maxPerChunk);
-                    final long byteOffset = slice.byteOffset()
-                            + (long) (vertexCursor + done * vertsPerInstance) * EngineInstanceCollector.VERTEX_BYTES;
-                    prepareModernPipeline(tracker, slice.bufferId(), byteOffset, epoch);
-                    tracker.enterModern(
-                            enginePipeline.programId(),
-                            enginePipeline.vaoId(),
-                            ENGINE_BLEND,
-                            StencilMode.INHERIT,
-                            AlphaTestMode.INHERIT,
-                            singleTexScratch,
-                            1);
-                    bindModernPipelineEbo(backend, stageEbo);
-                    backend.drawElements(GL_TRIANGLES, chunk * indicesPerInstance, GL_UNSIGNED_SHORT, 0L);
-                    done += chunk;
-                }
+                        1
+                );
+                done += chunk;
             }
             vertexCursor += count * vertsPerInstance;
         }
@@ -445,9 +391,7 @@ public final class EngineNativeExecutor {
     }
 
     private void drawModernOversized(final CollectedBatch batch,
-                                     final boolean baseVertex,
-                                     final int epoch,
-                                     final GlBackend backend,
+                                     final ReplaySession session,
                                      final GlStateTracker tracker) {
         for (int g = 0; g < batch.strips.size(); g++) {
             final StripGroup group = batch.strips.get(g);
@@ -458,7 +402,7 @@ public final class EngineNativeExecutor {
                 final int chunk = Math.min(count - done, MAX_STRIP_INSTANCES_PER_CHUNK);
                 final RingSlice slice = writeStripChunkSlice(instances, done, chunk, tracker);
                 drawModernSingleChunk(group.textureId(), stripEbo,
-                        chunk * EngineInstanceCollector.STRIP_INDICES, slice, baseVertex, epoch, backend, tracker);
+                        chunk * EngineInstanceCollector.STRIP_INDICES, slice, session);
                 done += chunk;
             }
         }
@@ -471,7 +415,7 @@ public final class EngineNativeExecutor {
                 final int chunk = Math.min(count - done, MAX_CORE_INSTANCES_PER_CHUNK);
                 final RingSlice slice = writeCoreChunkSlice(instances, done, chunk, tracker);
                 drawModernSingleChunk(group.textureId(), coreEbo,
-                        chunk * EngineInstanceCollector.CORE_INDICES, slice, baseVertex, epoch, backend, tracker);
+                        chunk * EngineInstanceCollector.CORE_INDICES, slice, session);
                 done += chunk;
             }
         }
@@ -484,7 +428,7 @@ public final class EngineNativeExecutor {
                 final int chunk = Math.min(count - done, MAX_GLOW_INSTANCES_PER_CHUNK);
                 final RingSlice slice = writeGlowChunkSlice(instances, done, chunk, tracker);
                 drawModernSingleChunk(group.textureId(), glowEbo,
-                        chunk * EngineInstanceCollector.GLOW_INDICES, slice, baseVertex, epoch, backend, tracker);
+                        chunk * EngineInstanceCollector.GLOW_INDICES, slice, session);
                 done += chunk;
             }
         }
@@ -494,72 +438,30 @@ public final class EngineNativeExecutor {
                                        final int stageEbo,
                                        final int indexCount,
                                        final RingSlice slice,
-                                       final boolean baseVertex,
-                                       final int epoch,
-                                       final GlBackend backend,
-                                       final GlStateTracker tracker) {
-        final long vaoBaseOffset = baseVertex ? 0L : slice.byteOffset();
-        prepareModernPipeline(tracker, slice.bufferId(), vaoBaseOffset, epoch);
+                                       final ReplaySession session) {
         singleTexScratch[0] = textureId;
-        tracker.enterModern(
-                enginePipeline.programId(),
-                enginePipeline.vaoId(),
+        session.submitIndexed(
+                enginePipeline,
+                slice,
+                stageEbo,
+                indexCount,
+                GL11.GL_UNSIGNED_SHORT,
+                0L,
+                0,
+                useBaseVertex,
                 ENGINE_BLEND,
                 StencilMode.INHERIT,
                 AlphaTestMode.INHERIT,
                 singleTexScratch,
-                1);
-        bindModernPipelineEbo(backend, stageEbo);
-        if (baseVertex) {
-            drawElementsBaseVertex(indexCount, slice.baseElement());
-        } else {
-            backend.drawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, 0L);
-        }
-    }
-
-    private void prepareModernPipeline(final GlStateTracker tracker,
-                                       final int bufferId,
-                                       final long baseByteOffset,
-                                       final int epoch) {
-        final boolean willCompile = !enginePipeline.isReady() || enginePipeline.preparedContextEpoch() != epoch;
-        final boolean touched;
-        try {
-            touched = enginePipeline.prepare(bufferId, baseByteOffset, epoch);
-        } catch (RuntimeException | Error e) {
-            tracker.invalidateModernBindings();
-            throw e;
-        }
-        if (willCompile) {
-            tracker.onModernProgramBound(enginePipeline.programId());
-            pipelineBoundEbo = 0;
-        }
-        if (touched) {
-            tracker.onModernVaoBound(enginePipeline.vaoId());
-            tracker.onModernArrayBufferBound(bufferId);
-        }
-    }
-
-    private void bindModernPipelineEbo(final GlBackend backend, final int stageEbo) {
-        if (pipelineBoundEbo != stageEbo) {
-            backend.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, stageEbo);
-            pipelineBoundEbo = stageEbo;
-        }
-    }
-
-    private void drawElementsBaseVertex(final int indexCount, final int baseVertex) {
-        if (useCoreBaseVertex) {
-            GL32.glDrawElementsBaseVertex(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, 0L, baseVertex);
-        } else {
-            ARBDrawElementsBaseVertex.glDrawElementsBaseVertex(
-                    GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, 0L, baseVertex);
-        }
+                1
+        );
     }
 
     private void executeFixedFunction(final CollectedBatch batch,
                                       final int totalVertices,
-                                      final FlareDevice flareDevice,
+                                      final FlareGlHost flareHost,
                                       final GlStateTracker tracker) {
-        final GlBackend backend = flareDevice.backend();
+        final GlBackend backend = flareHost.backend();
         final int totalBytes = totalVertices * EngineInstanceCollector.VERTEX_BYTES;
         try {
             tracker.setModernVao(0);
@@ -567,20 +469,17 @@ public final class EngineNativeExecutor {
             tracker.setModernTexture2dEnabled(0, true);
             tracker.setModernBlend(ENGINE_BLEND);
 
-            // 使用单向服务端命令保存 GL_CURRENT_COLOR，避免 glGetFloat(GL_CURRENT_COLOR) 触发驱动同步回读。
-            glPushAttrib(GL_CURRENT_BIT);
+            LegacyFixedFunctionDraw.pushAttrib(GL11.GL_CURRENT_BIT);
             try {
-                glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+                LegacyFixedFunctionDraw.pushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
                 try {
-                    GL13.glClientActiveTexture(GL13.GL_TEXTURE0);
-                    glEnableClientState(GL_VERTEX_ARRAY);
-                    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-                    glEnableClientState(GL_COLOR_ARRAY);
+                    LegacyFixedFunctionDraw.clientActiveTexture(GL13.GL_TEXTURE0);
+                    LegacyFixedFunctionDraw.enableTexturedColorVertexArrays();
 
                     if (totalBytes <= RING_SEGMENT_BYTES) {
                         final RingSlice slice = writeBatchSlice(batch, totalBytes, tracker);
                         if (!vertexRingBuffer.lastUploadBoundArrayBuffer()) {
-                            backend.bindBuffer(GL_ARRAY_BUFFER, slice.bufferId());
+                            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, slice.bufferId());
                             tracker.onModernArrayBufferBound(slice.bufferId());
                         }
                         fixedBoundTex = -1;
@@ -599,10 +498,10 @@ public final class EngineNativeExecutor {
                         drawFixedOversized(batch, backend, tracker);
                     }
                 } finally {
-                    glPopClientAttrib();
+                    LegacyFixedFunctionDraw.popClientAttrib();
                 }
             } finally {
-                glPopAttrib();
+                LegacyFixedFunctionDraw.popAttrib();
             }
         } finally {
             try {
@@ -630,12 +529,14 @@ public final class EngineNativeExecutor {
             }
             final int textureId = group.textureId();
             if (fixedBoundTex != textureId) {
+                tracker.captureLegacyTexture2dIfUnknown(0);
                 backend.bindTexture2d(textureId);
                 tracker.onModernTexture2dBound(0, textureId);
                 fixedBoundTex = textureId;
             }
             if (fixedBoundEbo != stageEbo) {
-                backend.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, stageEbo);
+                tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+                backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, stageEbo);
                 tracker.onModernVao0ElementArrayBufferBound(stageEbo);
                 fixedBoundEbo = stageEbo;
             }
@@ -667,12 +568,14 @@ public final class EngineNativeExecutor {
                 continue;
             }
             if (boundTex != group.textureId()) {
+                tracker.captureLegacyTexture2dIfUnknown(0);
                 backend.bindTexture2d(group.textureId());
                 tracker.onModernTexture2dBound(0, group.textureId());
                 boundTex = group.textureId();
             }
             if (boundEbo != stripEbo) {
-                backend.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, stripEbo);
+                tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+                backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, stripEbo);
                 tracker.onModernVao0ElementArrayBufferBound(stripEbo);
                 boundEbo = stripEbo;
             }
@@ -693,12 +596,14 @@ public final class EngineNativeExecutor {
                 continue;
             }
             if (boundTex != group.textureId()) {
+                tracker.captureLegacyTexture2dIfUnknown(0);
                 backend.bindTexture2d(group.textureId());
                 tracker.onModernTexture2dBound(0, group.textureId());
                 boundTex = group.textureId();
             }
             if (boundEbo != coreEbo) {
-                backend.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, coreEbo);
+                tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+                backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, coreEbo);
                 tracker.onModernVao0ElementArrayBufferBound(coreEbo);
                 boundEbo = coreEbo;
             }
@@ -719,12 +624,14 @@ public final class EngineNativeExecutor {
                 continue;
             }
             if (boundTex != group.textureId()) {
+                tracker.captureLegacyTexture2dIfUnknown(0);
                 backend.bindTexture2d(group.textureId());
                 tracker.onModernTexture2dBound(0, group.textureId());
                 boundTex = group.textureId();
             }
             if (boundEbo != glowEbo) {
-                backend.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glowEbo);
+                tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+                backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, glowEbo);
                 tracker.onModernVao0ElementArrayBufferBound(glowEbo);
                 boundEbo = glowEbo;
             }
@@ -747,17 +654,15 @@ public final class EngineNativeExecutor {
             return bufferId;
         }
         if (currentBoundVbo != bufferId) {
-            backend.bindBuffer(GL_ARRAY_BUFFER, bufferId);
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
             tracker.onModernArrayBufferBound(bufferId);
         }
         return bufferId;
     }
 
     private static void drawFixedChunk(final GlBackend backend, final long byteOffset, final int indexCount) {
-        glVertexPointer(2, GL_FLOAT, EngineInstanceCollector.VERTEX_BYTES, byteOffset);
-        glTexCoordPointer(2, GL_FLOAT, EngineInstanceCollector.VERTEX_BYTES, byteOffset + 8L);
-        glColorPointer(4, GL_UNSIGNED_BYTE, EngineInstanceCollector.VERTEX_BYTES, byteOffset + 16L);
-        backend.drawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, 0L);
+        LegacyFixedFunctionDraw.setInterleavedPos2Uv2Color4Pointers(EngineInstanceCollector.VERTEX_BYTES, byteOffset);
+        backend.drawElements(GL11.GL_TRIANGLES, indexCount, GL11.GL_UNSIGNED_SHORT, 0L);
     }
 
     private RingSlice writeBatchSlice(final CollectedBatch batch,
@@ -765,6 +670,7 @@ public final class EngineNativeExecutor {
                                       final GlStateTracker tracker) {
         pendingBatch = batch;
         try {
+            tracker.captureLegacyArrayBufferIfUnknown();
             final RingSlice slice = vertexRingBuffer.write(
                     totalBytes, EngineInstanceCollector.VERTEX_BYTES, batchVertexWriter);
             if (vertexRingBuffer.lastUploadBoundArrayBuffer()) {
@@ -788,6 +694,7 @@ public final class EngineNativeExecutor {
         pendingChunkStart = start;
         pendingChunkCount = count;
         try {
+            tracker.captureLegacyArrayBufferIfUnknown();
             final int bytes = count * EngineInstanceCollector.STRIP_VERTICES * EngineInstanceCollector.VERTEX_BYTES;
             final RingSlice slice = vertexRingBuffer.write(
                     bytes, EngineInstanceCollector.VERTEX_BYTES, stripChunkWriter);
@@ -816,6 +723,7 @@ public final class EngineNativeExecutor {
         pendingChunkStart = start;
         pendingChunkCount = count;
         try {
+            tracker.captureLegacyArrayBufferIfUnknown();
             final int bytes = count * EngineInstanceCollector.CORE_VERTICES * EngineInstanceCollector.VERTEX_BYTES;
             final RingSlice slice = vertexRingBuffer.write(
                     bytes, EngineInstanceCollector.VERTEX_BYTES, coreChunkWriter);
@@ -844,6 +752,7 @@ public final class EngineNativeExecutor {
         pendingChunkStart = start;
         pendingChunkCount = count;
         try {
+            tracker.captureLegacyArrayBufferIfUnknown();
             final int bytes = count * EngineInstanceCollector.GLOW_VERTICES * EngineInstanceCollector.VERTEX_BYTES;
             final RingSlice slice = vertexRingBuffer.write(
                     bytes, EngineInstanceCollector.VERTEX_BYTES, glowChunkWriter);
@@ -864,53 +773,23 @@ public final class EngineNativeExecutor {
         }
     }
 
-    private static void calibrateLegacyTexture0IfUnknown(final RenderExecutionState execState,
-                                                         final GlStateTracker tracker) {
-        final boolean enableKnown = tracker.isLegacyTexture2dEnableKnown(0);
-        final boolean bindingKnown = tracker.isLegacyTexture2dKnown(0);
-        if (enableKnown && bindingKnown) {
-            return;
-        }
-        final boolean needSwitchUnit = execState.isActiveTextureUnitBlocking();
-        int savedActiveUnit = GL13.GL_TEXTURE0;
-        if (needSwitchUnit) {
-            savedActiveUnit = glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-            execState.onActiveTexture(savedActiveUnit);
-            if (savedActiveUnit != GL13.GL_TEXTURE0) {
-                GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            }
-        }
-        try {
-            if (!enableKnown) {
-                execState.onTexture2dEnabledUnit(0, glIsEnabled(GL_TEXTURE_2D));
-            }
-            if (!bindingKnown) {
-                execState.onTexture2dBoundUnit(0, glGetInteger(GL_TEXTURE_BINDING_2D));
-            }
-        } finally {
-            if (needSwitchUnit && savedActiveUnit != GL13.GL_TEXTURE0) {
-                GL13.glActiveTexture(savedActiveUnit);
-            }
-        }
-    }
-
     private static void compileDraw(final CollectedBatch batch) {
         final ByteBuffer quad = ByteBuffer.allocate(
                         EngineInstanceCollector.STRIP_VERTICES * EngineInstanceCollector.VERTEX_BYTES)
                 .order(ByteOrder.nativeOrder());
         final ByteBuffer order = ByteBuffer.allocate(EngineInstanceCollector.STRIP_INDICES * Short.BYTES)
                 .order(ByteOrder.nativeOrder());
-        final int unit = glGetInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE);
-        final int attribMask = GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT;
-        glPushAttrib(attribMask);
+        final int unit = LegacyFixedFunctionDraw.getClientActiveTexture();
+        final int attribMask = GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_CURRENT_BIT;
+        LegacyFixedFunctionDraw.pushAttrib(attribMask);
         BridgeSupport.onExecutedPushAttrib(attribMask);
         try {
-            glEnable(GL_TEXTURE_2D);
-            BridgeSupport.onExecutedEnable(GL_TEXTURE_2D);
-            glEnable(GL_BLEND);
-            BridgeSupport.onExecutedEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            BridgeSupport.onExecutedBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            LegacyFixedFunctionDraw.enable(GL11.GL_TEXTURE_2D);
+            BridgeSupport.onExecutedEnable(GL11.GL_TEXTURE_2D);
+            LegacyFixedFunctionDraw.enable(GL11.GL_BLEND);
+            BridgeSupport.onExecutedEnable(GL11.GL_BLEND);
+            LegacyFixedFunctionDraw.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            BridgeSupport.onExecutedBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
             for (var group : batch.strips) {
                 compileGroup(group.textureId(), group.instances(), EngineInstanceCollector::expandStripVertices,
                         EngineInstanceCollector::appendStripIndices, quad, order, unit);
@@ -925,7 +804,7 @@ public final class EngineNativeExecutor {
             }
         } finally {
             try {
-                glPopAttrib();
+                LegacyFixedFunctionDraw.popAttrib();
                 BridgeSupport.onExecutedPopAttrib();
             } finally {
                 GlDispatch.onExternalGlStateChange();
@@ -939,21 +818,17 @@ public final class EngineNativeExecutor {
                                          final ByteBuffer quad, final ByteBuffer order, final int unit) {
         writeOrder.accept(order.clear(), 0);
         order.flip();
-        glBindTexture(GL_TEXTURE_2D, texture);
-        BridgeSupport.onExecutedBindTexture(GL_TEXTURE_2D, texture);
-        glBegin(GL_TRIANGLES);
+        LegacyFixedFunctionDraw.bindTexture2d(texture);
+        BridgeSupport.onExecutedBindTexture(GL11.GL_TEXTURE_2D, texture);
+        LegacyFixedFunctionDraw.beginTriangles();
         try {
             for (T instance : instances) {
                 expand.accept(instance, quad.clear());
-                for (int i = 0; i < order.limit(); i += Short.BYTES) {
-                    final int p = order.getShort(i) * EngineInstanceCollector.VERTEX_BYTES;
-                    glColor4ub(quad.get(p + 16), quad.get(p + 17), quad.get(p + 18), quad.get(p + 19));
-                    GL13.glMultiTexCoord2f(unit, quad.getFloat(p + 8), quad.getFloat(p + 12));
-                    glVertex2f(quad.getFloat(p), quad.getFloat(p + 4));
-                }
+                LegacyFixedFunctionDraw.emitIndexedPos2Uv2Color4(
+                        quad, order, EngineInstanceCollector.VERTEX_BYTES, unit);
             }
         } finally {
-            glEnd();
+            LegacyFixedFunctionDraw.endPrimitive();
         }
     }
 }

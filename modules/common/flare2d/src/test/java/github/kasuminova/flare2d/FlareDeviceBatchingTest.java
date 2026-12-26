@@ -1,6 +1,10 @@
 package github.kasuminova.flare2d;
 
-import github.kasuminova.flare2d.command.CommandList;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.host.ReplaySession;
+import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.pipeline.ShaderSource;
@@ -13,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL32;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -26,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class FlareDeviceBatchingTest {
 
-    private static final int INSTANCE_STRIDE = 16; // 每实例包含 x、y、scale、texSlot 四个 float
+    private static final int INSTANCE_STRIDE = 16;
 
     private static RenderPipelineDescriptor multiTexPipelineDescriptor(final int textureSlots) {
         final VertexLayout layout = VertexLayout.builder(INSTANCE_STRIDE)
@@ -48,33 +53,101 @@ final class FlareDeviceBatchingTest {
                 .build();
     }
 
+    private static void writeInstance(final ByteBuffer dst, final int off, final float x, final float y, final float scale) {
+        dst.putFloat(off, x);
+        dst.putFloat(off + 4, y);
+        dst.putFloat(off + 8, scale);
+        dst.putFloat(off + 12, -1.0f);
+    }
+
     private static byte[] encodeInstance(final float x, final float y, final float scale) {
         final ByteBuffer buf = ByteBuffer.allocate(INSTANCE_STRIDE).order(ByteOrder.nativeOrder());
-        buf.putFloat(0, x);
-        buf.putFloat(4, y);
-        buf.putFloat(8, scale);
-        buf.putFloat(12, -1.0f);
+        writeInstance(buf, 0, x, y, scale);
         return buf.array();
     }
 
     @Test
-    void mergesAdjacentDrawsAcrossCommandListsAndPatchesMultiTextureSlots() {
+    void publicDeviceViewCannotBeCastBackToHost() {
         final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
-        try (FlareDevice device = FlareDevice.create(backend, 4096, 4)) {
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            assertFalse(host.publicDevice() instanceof FlareGlHost);
+        }
+    }
+
+    @Test
+    void submitIndexedAppliesVertexOffsetInSliceForBothBaseVertexAndFallbackPaths() {
+        final VertexLayout layout = VertexLayout.builder(20)
+                .floatAttribute(0, 2, 0, 0)
+                .floatAttribute(1, 2, 8, 0)
+                .build();
+        final RenderPipelineDescriptor desc = RenderPipelineDescriptor.builder("indexed_test")
+                .shader(ShaderSource.of("indexed", "#version 330 core\nvoid main(){}", "#version 330 core\nvoid main(){}"))
+                .vertexLayout(layout)
+                .primitiveMode(GL11.GL_TRIANGLES)
+                .textureSlotCount(1)
+                .build();
+
+        // 支持 drawElementsBaseVertex 时：VAO 偏移保持 0，下发 slice.baseElement() + vertexOffsetInSlice。
+        final FakeGlBackend modernBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (FlareGlHost host = FlareGlHost.create(modernBackend, 4096, 4)) {
+            final RenderPipeline pipeline = host.registerPipeline(desc);
+            final var slice = new github.kasuminova.flare2d.memory.RingSlice(101, 200, 400, 10, true);
+            host.replaySession().submitIndexed(
+                    pipeline, slice, 55, 6, GL11.GL_UNSIGNED_SHORT, 0L, 4, true,
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{9}, 1);
+            assertEquals("drawElementsBaseVertex", modernBackend.drawCalls.get(0).kind());
+            assertEquals(14, modernBackend.drawCalls.get(0).first());
+            assertEquals(0L, modernBackend.vaoAttribOffsets.get(0));
+        }
+
+        // 不支持 drawElementsBaseVertex 时：将 vertexOffsetInSlice 折叠为 VAO 字节偏移（200 + 4 * 20 = 280）。
+        final FakeGlBackend fallbackBackend = new FakeGlBackend(new github.kasuminova.flare2d.backend.GlCapabilitiesProfile(
+                true, false, false, false, false, false, 8, 16, 16, 10, "Fake", "NoBaseVertex"));
+        try (FlareGlHost host = FlareGlHost.create(fallbackBackend, 4096, 4)) {
+            final RenderPipeline pipeline = host.registerPipeline(desc);
+            final var slice = new github.kasuminova.flare2d.memory.RingSlice(101, 200, 400, 10, false);
+            host.replaySession().submitIndexed(
+                    pipeline, slice, 55, 6, GL11.GL_UNSIGNED_SHORT, 0L, 4, true,
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{9}, 1);
+            assertEquals("drawElements", fallbackBackend.drawCalls.get(0).kind());
+            assertEquals(280L, fallbackBackend.vaoAttribOffsets.get(0));
+            assertThrows(IllegalArgumentException.class, () -> host.replaySession().submitIndexed(
+                    pipeline, slice, 55, 6, GL11.GL_UNSIGNED_SHORT, 0L, -1, true,
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{9}, 1));
+        }
+    }
+
+    @Test
+    void mergesAdjacentDrawsAcrossSealedSegmentsWithInPlacePageWriteAndSessionContinuity() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            final FlareDevice device = host.publicDevice();
             final RenderPipeline pipeline = device.registerPipeline(multiTexPipelineDescriptor(4));
 
-            final CommandList listA = device.createCommandList();
-            listA.drawInstanced(pipeline, null, 101, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
-            listA.drawInstanced(pipeline, null, 102, encodeInstance(3f, 4f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandEncoder encA = device.createEncoder();
+            encA.drawInstanced(pipeline, null, 101, 1, (dst, off) -> writeInstance(dst, off, 1f, 2f, 1f));
+            encA.drawInstanced(pipeline, null, 102, 1, (dst, off) -> writeInstance(dst, off, 3f, 4f, 1f));
+            final CommandSegment segA = encA.seal();
+            assertTrue(encA.isSealed());
+            assertThrows(IllegalStateException.class,
+                    () -> encA.drawInstanced(pipeline, null, 101, 1, (dst, off) -> writeInstance(dst, off, 0f, 0f, 1f)));
 
-            final CommandList listB = device.createCommandList();
-            listB.drawInstanced(pipeline, BlendMode.ALPHA, 101, encodeInstance(5f, 6f, 1f), 0, INSTANCE_STRIDE, 1);
-            listB.drawInstanced(pipeline, null, 103, encodeInstance(7f, 8f, 1f), 0, INSTANCE_STRIDE, 1);
-            listB.drawInstanced(pipeline, null, 104, encodeInstance(9f, 10f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandEncoder encB = device.createEncoder();
+            encB.drawInstanced(pipeline, BlendMode.ALPHA, 101, 1, (dst, off) -> writeInstance(dst, off, 5f, 6f, 1f));
+            encB.drawInstanced(pipeline, null, 103, 1, (dst, off) -> writeInstance(dst, off, 7f, 8f, 1f));
+            encB.drawInstanced(pipeline, null, 104, 1, (dst, off) -> writeInstance(dst, off, 9f, 10f, 1f));
+            final CommandSegment segB = encB.seal();
 
-            device.executeAll(List.of(listA, listB));
+            // 连续经 ReplaySession 执行两个段，不强制切回 LEGACY，统一合批一次写入 GPU 持久环缓冲。
+            final ReplaySession session = host.replaySession();
+            session.executeSegment(segA);
+            assertTrue(backend.drawCalls.isEmpty());
+            session.executeSegment(segB);
+            session.flushOpenBatch();
+            assertEquals(GlExecutionDomain.MODERN, host.stateTracker().domain());
+            session.ensureLegacy();
+            assertEquals(GlExecutionDomain.LEGACY, host.stateTracker().domain());
 
-            // 跨两个 CommandList 的 5 个实例、4 张纹理应合并为 1 次 Instanced BaseInstance 绘制。
             assertEquals(1, backend.drawCalls.size());
             final FakeGlBackend.DrawCall draw = backend.drawCalls.get(0);
             assertEquals("drawArraysInstancedBaseInstance", draw.kind());
@@ -85,8 +158,7 @@ final class FlareDeviceBatchingTest {
             assertEquals(103, draw.boundTextures()[2]);
             assertEquals(104, draw.boundTextures()[3]);
 
-            // 验证写入 GPU 持久缓冲的每实例 texSlot 偏移值：0, 1, 0, 2, 3。
-            final ByteBuffer uploaded = backend.buffers.get(device.streamingBuffer().bufferId());
+            final ByteBuffer uploaded = backend.buffers.get(host.streamingBuffer().bufferId());
             assertEquals(0.0f, uploaded.getFloat(0 * INSTANCE_STRIDE + 12));
             assertEquals(1.0f, uploaded.getFloat(1 * INSTANCE_STRIDE + 12));
             assertEquals(0.0f, uploaded.getFloat(2 * INSTANCE_STRIDE + 12));
@@ -100,35 +172,30 @@ final class FlareDeviceBatchingTest {
     @Test
     void breaksBatchOnBlendChangeTextureOverflowAndLegacyBarrierWithStrictStateIsolation() {
         final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
-        try (FlareDevice device = FlareDevice.create(backend, 4096, 4)) {
-            // 配置兼容域基线，验证 recordLegacy 前已完整还原。
-            device.stateTracker().onLegacyUseProgram(3);
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.stateTracker().onLegacyUseProgram(3);
             backend.currentProgram = 3;
-            device.stateTracker().onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 55);
+            host.stateTracker().onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 55);
             backend.currentArrayBuffer = 55;
-            device.stateTracker().onLegacyActiveTexture(GL13.GL_TEXTURE0);
-            device.stateTracker().onLegacyBindTexture2d(888);
+            host.stateTracker().onLegacyActiveTexture(GL13.GL_TEXTURE0);
+            host.stateTracker().onLegacyBindTexture2d(888);
             backend.boundTex2d[0] = 888;
-            device.stateTracker().onLegacyEnable(GL11.GL_STENCIL_TEST);
+            host.stateTracker().onLegacyEnable(GL11.GL_STENCIL_TEST);
             backend.stencilEnabled = true;
 
-            final RenderPipeline pipeline = device.registerPipeline(multiTexPipelineDescriptor(2));
+            final RenderPipeline pipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
             final List<String> executionOrder = new ArrayList<>();
 
-            final CommandList list1 = device.createCommandList();
-            // 批次 1：纹理 10 与 11（槽位满 = 2）。
-            list1.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
-            list1.drawInstanced(pipeline, BlendMode.ALPHA, 11, encodeInstance(2f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
-            // 批次 2：第 3 张纹理 12 溢出槽位，触发刷出批次 1。
-            list1.drawInstanced(pipeline, BlendMode.ALPHA, 12, encodeInstance(3f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
-            // 批次 3：动态混合模式切换为 ADDITIVE，触发刷出批次 2。
-            list1.drawInstanced(pipeline, BlendMode.ADDITIVE, 12, encodeInstance(4f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandEncoder enc1 = host.createEncoder();
+            enc1.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc1.drawInstanced(pipeline, BlendMode.ALPHA, 11, encodeInstance(2f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc1.drawInstanced(pipeline, BlendMode.ALPHA, 12, encodeInstance(3f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc1.drawInstanced(pipeline, BlendMode.ADDITIVE, 12, encodeInstance(4f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
 
-            final CommandList list2 = device.createCommandList();
-            // 插入兼容域动作：必须先刷出批次 3 并还原全部受污染状态。
-            list2.recordLegacy(() -> {
+            final CommandEncoder enc2 = host.createEncoder();
+            enc2.recordLegacy(() -> {
                 executionOrder.add("legacy_after_" + backend.drawCalls.size() + "_draws");
-                assertEquals(GlExecutionDomain.LEGACY, device.stateTracker().domain());
+                assertEquals(GlExecutionDomain.LEGACY, host.stateTracker().domain());
                 assertEquals(3, backend.currentProgram);
                 assertEquals(0, backend.currentVao);
                 assertEquals(55, backend.currentArrayBuffer);
@@ -137,11 +204,10 @@ final class FlareDeviceBatchingTest {
                 assertEquals(0, backend.boundTex2d[1]);
                 assertTrue(backend.stencilEnabled);
             });
-            // 批次 4：兼容动作之后重新切回 MODERN 并继续合批。
-            list2.drawInstanced(pipeline, BlendMode.ALPHA, 20, encodeInstance(5f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
-            list2.drawInstanced(pipeline, BlendMode.ALPHA, 21, encodeInstance(6f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc2.drawInstanced(pipeline, BlendMode.ALPHA, 20, encodeInstance(5f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc2.drawInstanced(pipeline, BlendMode.ALPHA, 21, encodeInstance(6f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
 
-            device.executeAll(new CommandList[]{list1, list2}, 2);
+            host.executeAll(new CommandSegment[]{enc1.seal(), enc2.seal()}, 2);
 
             assertEquals(List.of("legacy_after_3_draws"), executionOrder);
             assertEquals(4, backend.drawCalls.size());
@@ -157,27 +223,27 @@ final class FlareDeviceBatchingTest {
     @Test
     void recompilesPipelineAfterContextRecreationAndSupportsGl33Fallback() {
         final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.gl33OnlyCapabilities());
-        try (FlareDevice device = FlareDevice.create(backend, 2048, 4)) {
-            final RenderPipeline pipeline = device.registerPipeline(multiTexPipelineDescriptor(2));
-            final CommandList list = device.createCommandList();
-            list.drawInstanced(pipeline, null, 7, encodeInstance(1f, 1f, 1f), 0, INSTANCE_STRIDE, 1);
+        try (FlareGlHost host = FlareGlHost.create(backend, 2048, 4)) {
+            final RenderPipeline pipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawInstanced(pipeline, null, 7, encodeInstance(1f, 1f, 1f), 0, INSTANCE_STRIDE, 1);
+            final CommandSegment seg = enc.seal();
 
-            device.execute(list);
+            host.execute(seg);
             assertTrue(pipeline.isReady());
-            assertFalse(device.streamingBuffer().isPersistent());
+            assertFalse(host.streamingBuffer().isPersistent());
             assertEquals(1, backend.programLinkCount);
             assertEquals("drawArraysInstanced", backend.drawCalls.get(0).kind());
             final int firstProgram = pipeline.programId();
 
-            // 上下文重建后应重置管线状态并在下次绘制时自动重编。
-            device.onContextRecreated();
+            host.onContextRecreated();
             assertFalse(pipeline.isReady());
-            assertEquals(2, device.contextEpoch());
+            assertEquals(2, host.contextEpoch());
 
             backend.setCapabilities(FakeGlBackend.fullModernCapabilities());
-            device.execute(list);
+            host.execute(seg);
             assertTrue(pipeline.isReady());
-            assertTrue(device.streamingBuffer().isPersistent());
+            assertTrue(host.streamingBuffer().isPersistent());
             assertEquals(2, backend.programLinkCount);
             assertTrue(pipeline.programId() != firstProgram);
             assertEquals("drawArraysInstancedBaseInstance", backend.drawCalls.get(1).kind());
@@ -188,14 +254,13 @@ final class FlareDeviceBatchingTest {
     void handlesNonDivisibleSegmentStrideAcrossMultipleSegmentsWithoutOverflow() {
         final int stride = 48;
         final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
-        // 单段 1024 字节，1024 % 48 == 16 != 0，段首最坏对齐损耗为 48 - gcd(1024, 48) = 32 字节，每段稳定容纳 20 个实例。
-        try (FlareDevice device = FlareDevice.create(backend, 4096, 4)) {
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
             final VertexLayout layout = VertexLayout.builder(stride)
                     .floatAttribute(0, 4, 0, 1)
                     .floatAttribute(1, 4, 16, 1)
                     .floatAttribute(2, 4, 32, 1)
                     .build();
-            final RenderPipeline pipeline = device.registerPipeline(
+            final RenderPipeline pipeline = host.registerPipeline(
                     RenderPipelineDescriptor.builder("stride48")
                             .shader(ShaderSource.of("stride48", "#version 330 core\nvoid main(){}", "#version 330 core\nvoid main(){}"))
                             .vertexLayout(layout)
@@ -205,10 +270,10 @@ final class FlareDeviceBatchingTest {
 
             final int totalInstances = 120;
             final byte[] batchBytes = new byte[totalInstances * stride];
-            final CommandList list = device.createCommandList();
-            list.drawInstanced(pipeline, null, 77, batchBytes, 0, batchBytes.length, totalInstances);
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawInstanced(pipeline, null, 77, batchBytes, 0, batchBytes.length, totalInstances);
 
-            device.execute(list);
+            host.execute(enc.seal());
 
             final int renderedInstances = backend.drawCalls.stream()
                     .mapToInt(FakeGlBackend.DrawCall::instanceCount)
@@ -219,82 +284,78 @@ final class FlareDeviceBatchingTest {
             assertFalse(backend.waitedSyncs.isEmpty());
         }
 
-        // 当扣除最坏对齐损耗后单段无法容纳 1 个实例时，应明确抛 IllegalArgumentException。
-        try (FlareDevice tinyDevice = FlareDevice.create(backend, 128, 2)) {
+        try (FlareGlHost tinyHost = FlareGlHost.create(backend, 128, 2)) {
             final VertexLayout hugeLayout = VertexLayout.builder(48)
                     .floatAttribute(0, 4, 0, 1)
                     .build();
-            final RenderPipeline pipeline = tinyDevice.registerPipeline(
+            final RenderPipeline pipeline = tinyHost.registerPipeline(
                     RenderPipelineDescriptor.builder("tiny_fail")
                             .shader(ShaderSource.of("tiny_fail", "#version 330 core\nvoid main(){}", "#version 330 core\nvoid main(){}"))
                             .vertexLayout(hugeLayout)
                             .build()
             );
-            final CommandList list = tinyDevice.createCommandList();
-            list.drawInstanced(pipeline, null, 1, new byte[48], 0, 48, 1);
-            assertThrows(IllegalArgumentException.class, () -> tinyDevice.execute(list));
+            final CommandEncoder enc = tinyHost.createEncoder();
+            enc.drawInstanced(pipeline, null, 1, new byte[48], 0, 48, 1);
+            assertThrows(IllegalArgumentException.class, () -> tinyHost.execute(enc.seal()));
         }
     }
 
     @Test
     void restoresLegacyDomainAfterModernOnlyExecuteAndOnCompileFailure() {
         final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
-        try (FlareDevice device = FlareDevice.create(backend, 4096, 4)) {
-            device.stateTracker().onLegacyUseProgram(9);
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.stateTracker().onLegacyUseProgram(9);
             backend.currentProgram = 9;
-            device.stateTracker().onLegacyBindVao(4);
+            host.stateTracker().onLegacyBindVao(4);
             backend.currentVao = 4;
-            device.stateTracker().onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 66);
+            host.stateTracker().onLegacyBindBuffer(GL15.GL_ARRAY_BUFFER, 66);
             backend.currentArrayBuffer = 66;
-            device.stateTracker().onLegacyActiveTexture(GL13.GL_TEXTURE0);
-            device.stateTracker().onLegacyBindTexture2d(512);
+            host.stateTracker().onLegacyActiveTexture(GL13.GL_TEXTURE0);
+            host.stateTracker().onLegacyBindTexture2d(512);
             backend.boundTex2d[0] = 512;
-            device.stateTracker().onLegacyEnable(GL11.GL_STENCIL_TEST);
+            host.stateTracker().onLegacyEnable(GL11.GL_STENCIL_TEST);
             backend.stencilEnabled = true;
 
-            final RenderPipeline okPipeline = device.registerPipeline(multiTexPipelineDescriptor(2));
-            final CommandList modernOnly = device.createCommandList();
+            final RenderPipeline okPipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final CommandEncoder modernOnly = host.createEncoder();
             modernOnly.drawInstanced(okPipeline, BlendMode.ADDITIVE, 300, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
 
-            device.execute(modernOnly);
-            assertEquals(GlExecutionDomain.LEGACY, device.stateTracker().domain());
+            host.execute(modernOnly.seal());
+            assertEquals(GlExecutionDomain.LEGACY, host.stateTracker().domain());
             assertEquals(9, backend.currentProgram);
             assertEquals(4, backend.currentVao);
             assertEquals(66, backend.currentArrayBuffer);
             assertEquals(512, backend.boundTex2d[0]);
             assertTrue(backend.stencilEnabled);
 
-            // 模拟新管线在编译并绑定程序与 VAO 后配置顶点属性失败，验证异常退出后同样完整切回 LEGACY。
-            final RenderPipeline failingPipeline = device.registerPipeline(multiTexPipelineDescriptor(2));
-            final CommandList failingList = device.createCommandList();
-            failingList.drawInstanced(failingPipeline, BlendMode.ALPHA, 301, encodeInstance(3f, 4f, 1f), 0, INSTANCE_STRIDE, 1);
+            final RenderPipeline failingPipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final CommandEncoder failingEnc = host.createEncoder();
+            failingEnc.drawInstanced(failingPipeline, BlendMode.ALPHA, 301, encodeInstance(3f, 4f, 1f), 0, INSTANCE_STRIDE, 1);
 
             backend.failOnVertexAttribPointer = true;
-            assertThrows(IllegalStateException.class, () -> device.execute(failingList));
+            assertThrows(IllegalStateException.class, () -> host.execute(failingEnc.seal()));
             assertFalse(failingPipeline.isReady());
-            assertEquals(GlExecutionDomain.LEGACY, device.stateTracker().domain());
+            assertEquals(GlExecutionDomain.LEGACY, host.stateTracker().domain());
             assertEquals(9, backend.currentProgram);
             assertEquals(4, backend.currentVao);
             assertEquals(66, backend.currentArrayBuffer);
             assertEquals(512, backend.boundTex2d[0]);
             assertTrue(backend.stencilEnabled);
 
-            // 同一次 execute 内第 1 条管线成功绘制后，第 2 条管线编译失败抛异常时，
-            // 必须将第 1 条管线留下的非零 program 与 vao 完整还原回兼容域基线（即使兼容域为 0）。
             backend.failOnVertexAttribPointer = false;
-            device.stateTracker().onLegacyUseProgram(0);
+            host.stateTracker().onLegacyUseProgram(0);
             backend.currentProgram = 0;
-            device.stateTracker().onLegacyBindVao(0);
+            host.stateTracker().onLegacyBindVao(0);
             backend.currentVao = 0;
 
-            final RenderPipeline secondPipeline = device.registerPipeline(multiTexPipelineDescriptor(2));
-            final CommandList mixedList = device.createCommandList();
-            mixedList.drawInstanced(okPipeline, BlendMode.ALPHA, 300, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
-            mixedList.drawInstanced(secondPipeline, BlendMode.ALPHA, 302, encodeInstance(2f, 3f, 1f), 0, INSTANCE_STRIDE, 1);
+            final RenderPipeline secondPipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final CommandEncoder mixedEnc = host.createEncoder();
+            mixedEnc.drawInstanced(okPipeline, BlendMode.ALPHA, 300, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
+            mixedEnc.drawInstanced(secondPipeline, BlendMode.ALPHA, 302, encodeInstance(2f, 3f, 1f), 0, INSTANCE_STRIDE, 1);
 
             backend.failOnCompileShader = true;
-            assertThrows(IllegalStateException.class, () -> device.execute(mixedList));
-            assertEquals(GlExecutionDomain.LEGACY, device.stateTracker().domain());
+            assertThrows(IllegalStateException.class, () -> host.execute(mixedEnc.seal()));
+            assertEquals(GlExecutionDomain.LEGACY, host.stateTracker().domain());
             assertEquals(0, backend.currentProgram);
             assertEquals(0, backend.currentVao);
             assertEquals(66, backend.currentArrayBuffer);
@@ -303,9 +364,47 @@ final class FlareDeviceBatchingTest {
     }
 
     @Test
+    void streamingRingBufferHandlesFenceTimeoutByRetiringPersistentAndThrowsOnWaitFailed() {
+        // 超时场景：废弃原持久缓冲（不覆写旧内存）并切到新 orphan 缓冲继续完成上传。
+        final FakeGlBackend timeoutBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (StreamingRingBuffer ring = StreamingRingBuffer.create(
+                timeoutBackend, timeoutBackend::probeCapabilities, 128, 2)) {
+            final int originalId = ring.ensureInitialized();
+            assertTrue(ring.isPersistent());
+            ring.upload(new byte[]{1, 2, 3, 4}, 0, 4, 4);
+            final ByteBuffer originalMapped = timeoutBackend.buffers.get(originalId);
+            assertEquals(1, originalMapped.get(0));
+
+            // 填满段 0 和段 1 后触发回绕并模拟超时。
+            ring.upload(new byte[60], 0, 60, 4);
+            ring.upload(new byte[64], 0, 64, 4);
+            timeoutBackend.nextClientWaitStatus = GL32.GL_TIMEOUT_EXPIRED;
+
+            final var slice = ring.upload(new byte[]{9, 8, 7, 6}, 0, 4, 4);
+            assertFalse(ring.isPersistent());
+            assertFalse(slice.persistent());
+            assertTrue(slice.bufferId() != originalId);
+            // 原持久缓冲首字节绝未被覆写。
+            assertEquals(1, originalMapped.get(0));
+            assertEquals(9, timeoutBackend.buffers.get(slice.bufferId()).get(0));
+        }
+
+        // GL_WAIT_FAILED 场景：直接抛异常且已删除失效 sync 对象。
+        final FakeGlBackend failedBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (StreamingRingBuffer ring = StreamingRingBuffer.create(
+                failedBackend, failedBackend::probeCapabilities, 128, 2)) {
+            ring.upload(new byte[64], 0, 64, 4);
+            ring.upload(new byte[64], 0, 64, 4);
+            failedBackend.nextClientWaitStatus = GL32.GL_WAIT_FAILED;
+            assertThrows(IllegalStateException.class, () -> ring.upload(new byte[32], 0, 32, 4));
+            assertFalse(failedBackend.deletedSyncs.isEmpty());
+        }
+    }
+
+    @Test
     void streamingRingBufferSupportsDirectByteBufferUploadAndZeroCopyWriter() {
         final FakeGlBackend persistentBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
-        try (var ring = github.kasuminova.flare2d.memory.StreamingRingBuffer.create(
+        try (StreamingRingBuffer ring = StreamingRingBuffer.create(
                 persistentBackend, persistentBackend::probeCapabilities, 3 * 192, 3)) {
             final int id = ring.ensureInitialized();
             assertTrue(id > 0);
@@ -340,9 +439,8 @@ final class FlareDeviceBatchingTest {
             assertEquals(7.0f, mapped.getFloat(92));
         }
 
-        // 非持久模式应按当次长度 orphan 并正确上传 ByteBuffer 与 BufferWriter 数据。
         final FakeGlBackend fallbackBackend = new FakeGlBackend(FakeGlBackend.gl33OnlyCapabilities());
-        try (var ring = github.kasuminova.flare2d.memory.StreamingRingBuffer.create(
+        try (StreamingRingBuffer ring = StreamingRingBuffer.create(
                 fallbackBackend, fallbackBackend::probeCapabilities, 3 * 192, 3)) {
             final var slice = ring.write(80, 80, (dst, off) -> dst.putFloat(off, 42.0f));
             assertFalse(slice.persistent());

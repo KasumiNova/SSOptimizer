@@ -200,7 +200,7 @@ public final class BufferMapEmulator {
             staging.put(upload.data);
             staging.flip();
             if (!auxNative) {
-                BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+                BridgeSupport.flareHost().stateTracker().ensureLegacy();
             }
             final int prev = currentBindingForTarget(upload.target, auxNative);
             if (prev == upload.vbo) {

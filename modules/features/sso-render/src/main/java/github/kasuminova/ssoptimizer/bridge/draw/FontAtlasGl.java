@@ -50,7 +50,7 @@ public final class FontAtlasGl {
 
     public static int createAlphaTexture(final int size, final boolean nearest) {
         if (GlDispatch.isRenderThread()) {
-            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+            BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
         final int previousBinding = org.lwjgl.opengl.GL11.glGetInteger(
                 org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
@@ -116,7 +116,7 @@ public final class FontAtlasGl {
 
     private static void withUnpackState(final int textureId, final int rowLength, final Runnable upload) {
         if (GlDispatch.isRenderThread()) {
-            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+            BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
         final int previousBinding = org.lwjgl.opengl.GL11.glGetInteger(
                 org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);

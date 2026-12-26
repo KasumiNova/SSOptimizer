@@ -226,7 +226,7 @@ public final class WeaponAtlasTextureUpload {
 
     private static int uploadPage(int size, ByteBuffer pixels) {
         if (GlDispatch.isRenderThread()) {
-            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+            BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
         int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
@@ -291,7 +291,7 @@ public final class WeaponAtlasTextureUpload {
 
     private static int uploadCompressedPage(int size, CompressedPageData compressed) {
         if (GlDispatch.isRenderThread()) {
-            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+            BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
         int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         ContextCapabilities caps = GLContext.getCapabilities();
@@ -326,7 +326,7 @@ public final class WeaponAtlasTextureUpload {
                                                      String pageLabel,
                                                      CompressedPageData compressed) {
         if (GlDispatch.isRenderThread()) {
-            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+            BridgeSupport.flareHost().stateTracker().ensureLegacy();
         }
         if (!GL11.glIsTexture(textureId)) {
             LOGGER.debug("[SSOptimizer] 图集页纹理已失效，跳过原地 BC 升级: textureId=" + textureId);

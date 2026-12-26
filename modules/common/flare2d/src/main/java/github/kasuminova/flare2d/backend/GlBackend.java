@@ -107,15 +107,36 @@ public interface GlBackend {
 
     void bindTexture2d(int textureId);
 
+    void texParameteri(int target, int pname, int param);
+
     void colorMask(boolean red, boolean green, boolean blue, boolean alpha);
 
     void stencilFunc(int func, int ref, int mask);
 
     void stencilOp(int sfail, int dpfail, int dppass);
 
+    /** 在需要建立未知兼容域基线前按需读取单个整数状态值。 */
+    int getInteger(int pname);
+
+    /** 在需要建立未知兼容域基线前按需读取单个布尔开关状态。 */
+    boolean isEnabled(int capability);
+
+    /** 在需要建立未知兼容域基线前按需读取单个浮点状态值。 */
+    float getFloat(int pname);
+
+    /** 在需要建立未知兼容域基线前按需读取 4 分量布尔状态（例如颜色写入掩码）。 */
+    void getBooleanv(int pname, boolean[] out);
+
     void drawArrays(int mode, int first, int count);
 
     void drawElements(int mode, int count, int type, long indicesOffset);
+
+    /**
+     * 执行带顶点偏移的索引绘制，要求上下文支持 OpenGL 3.2 或 {@code GL_ARB_draw_elements_base_vertex}。
+     *
+     * @throws UnsupportedOperationException 当前上下文不支持 {@code baseVertex} 绘制
+     */
+    void drawElementsBaseVertex(int mode, int count, int type, long indicesOffset, int baseVertex);
 
     void drawArraysInstanced(int mode, int first, int count, int instanceCount);
 

@@ -75,7 +75,11 @@ public interface StreamingRingBuffer extends AutoCloseable {
     /** 上下文重建后丢弃旧缓冲与 Fence 引用，待下次上传时懒重建。 */
     void onContextRecreated();
 
-    /** 在有效上下文中解除映射并删除 VBO 及未消费 Fence。 */
+    /**
+     * 在有效上下文中解除映射并删除 VBO 及未消费 Fence。
+     * 注意：该方法会绑定并删除底层 VBO，退出后上下文中的 {@code GL_ARRAY_BUFFER} 绑定可能被重置为 0，
+     * 调用方需配合状态跟踪器恢复兼容域绑定。
+     */
     @Override
     void close();
 

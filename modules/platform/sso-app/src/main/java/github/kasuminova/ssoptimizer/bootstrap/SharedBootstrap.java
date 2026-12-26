@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
@@ -139,6 +140,7 @@ public final class SharedBootstrap {
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
         if (RenderThreadMode.isEnabled()) {
             ServiceRegistry.register(FlareDevice.class, BridgeSupport.flareDevice());
+            ServiceRegistry.register(FlareGlHost.class, BridgeSupport.flareHost());
         }
         ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
             @Override

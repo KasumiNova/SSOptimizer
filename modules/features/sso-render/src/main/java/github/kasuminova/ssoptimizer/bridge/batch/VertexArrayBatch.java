@@ -1,6 +1,6 @@
 package github.kasuminova.ssoptimizer.bridge.batch;
 
-import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.ssoptimizer.bridge.draw.ClientArrayScratch;
@@ -165,10 +165,10 @@ public final class VertexArrayBatch implements VertexSink {
     private int openFlags;
 
     public VertexArrayBatch() {
-        final FlareDevice device = BridgeSupport.flareDevice();
+        final FlareGlHost host = BridgeSupport.flareHost();
         this.drawRingBuffer = StreamingRingBuffer.create(
-                device.backend(),
-                () -> ClientArrayScratch.effectiveRingCapabilities(device),
+                host.backend(),
+                () -> ClientArrayScratch.effectiveRingCapabilities(host),
                 DRAW_RING_SEGMENT_BYTES * DRAW_RING_SEGMENTS,
                 DRAW_RING_SEGMENTS);
         allocateBuffers(INITIAL_VERTEX_CAPACITY);
@@ -1123,7 +1123,7 @@ public final class VertexArrayBatch implements VertexSink {
                             break;
                         }
                         if (!pointersSet) {
-                            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+                            BridgeSupport.flareHost().stateTracker().ensureLegacy();
                             if (!vboPrepared) {
                                 vboPrepared = true;
                                 int drawFlagsMask = 0;

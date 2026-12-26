@@ -1,6 +1,7 @@
 package github.kasuminova.ssomagiclib.render;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssomagiclib.pipeline.TrailBatchPlanner;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.pipeline.TrailGeometryExpander;
@@ -78,6 +79,7 @@ public final class MagicLibRuntimeBridge {
     private static volatile RenderThreadExecutor renderThreadExecutor = FALLBACK_EXECUTOR;
     private static volatile FrameRangeScheduler frameRangeScheduler = FALLBACK_SCHEDULER;
     private static volatile FlareDevice flareDevice;
+    private static volatile FlareGlHost flareHost;
 
     private static final TrailFrameData.Pool FRAME_POOL = new TrailFrameData.Pool();
     private static final TrailBatchPlanner BATCH_PLANNER = new TrailBatchPlanner();
@@ -113,6 +115,14 @@ public final class MagicLibRuntimeBridge {
         return flareDevice;
     }
 
+    public static void setFlareHost(FlareGlHost host) {
+        flareHost = host;
+    }
+
+    public static FlareGlHost flareHost() {
+        return flareHost;
+    }
+
     public static boolean ensureRendererReady() {
         int state = rendererState;
         if (state == STATE_READY) {
@@ -133,7 +143,7 @@ public final class MagicLibRuntimeBridge {
             return false;
         }
         DirectTrailRenderer renderer = new DirectTrailRenderer(
-                FRAME_POOL, flareDevice, MagicLibRuntimeBridge::markRendererFailed);
+                FRAME_POOL, flareHost, MagicLibRuntimeBridge::markRendererFailed);
         try {
             boolean ok = renderThreadExecutor.invokeAndWait(renderer::initialize);
             if (ok) {

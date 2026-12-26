@@ -125,4 +125,20 @@ final class RingOffsetAllocatorTest {
         assertEquals(0, allocator.cursorInSegment());
         assertFalse(allocator.hasFence(0));
     }
+
+    @Test
+    void abortsWithoutAdvancingCursorWhenFenceWaitTimesOut() {
+        final RingOffsetAllocator<Long> allocator = new RingOffsetAllocator<>(64, 2);
+        final AtomicLong fenceSeq = new AtomicLong(1L);
+
+        assertEquals(0, allocator.tryAllocate(64, 16, fenceSeq::getAndIncrement, _ -> true));
+        assertEquals(64, allocator.tryAllocate(64, 16, fenceSeq::getAndIncrement, _ -> true));
+        assertTrue(allocator.hasFence(0));
+
+        // 回绕回段 0 时等待超时：返回 WAIT_TIMED_OUT，不推进段 0 游标。
+        final int timedOut = allocator.tryAllocate(32, 16, fenceSeq::getAndIncrement, _ -> false);
+        assertEquals(RingOffsetAllocator.WAIT_TIMED_OUT, timedOut);
+        assertEquals(0, allocator.currentSegment());
+        assertEquals(0, allocator.cursorInSegment());
+    }
 }

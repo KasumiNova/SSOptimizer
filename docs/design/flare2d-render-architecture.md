@@ -1,6 +1,6 @@
 # Flare2D 统一渲染架构与迁移计划
 
-> **状态　已评审，P0 已完成，待启动 P1**　·　2026-12-26　·　源码基线 `b7c802b7`
+> **状态　已评审，P0～P1 已完成，待启动 P2**　·　2026-12-27　·　源码基线 `b7c802b7`
 >
 > 适用范围为 SSO 渲染线程分离模式、Flare2D 和仓库内使用它的 SSOMod。下文将基线行为、已确认架构决策与分阶段实施计划分开描述。所有性能收益均以实测为准。
 
@@ -252,7 +252,7 @@
 | 阶段 | 状态 | 改动范围与交付物 | 完成条件 | 验证 |
 | --- | --- | --- | --- | --- |
 | **P0　基线盘点与审计门禁** | **已完成** | 固定源码与双设备基准索引；在 `build-logic` 上线基于 ASM 的 `auditGlCalls` / `reportGlCallAudit` 任务与单元测试；建立 94 类精确白名单挂入 `check` 与 `qualityGateLocal` | `auditGlCalls` 零未授权、零过期条目；全仓 LWJGL 调用、原生入口、状态写入点与同步点均有归属 | `./gradlew -p build-logic test`、`auditGlCalls`、双设备基线报告 |
-| **P1　权限拆分、安全环缓冲与 Sprite/Engine 统一提交** | 待开始 | 拆分公开 `FlareDevice` 与受限 `FlareGlHost`；修复 `StreamingRingBuffer` 超时与 `GL_WAIT_FAILED` 故障处理；引入 `ReplaySession`、`CommandEncoder` 原地数据页与统一合批规划；将 `ModernSpriteBackend`、`EngineNativeExecutor`、`EngineBatch` 迁入新路径并开始迁移对应回放状态与 `unknown` 按需单字段 `glGet` | Sprite 与 Engine 共用统一管线准备、上传、状态差分与提交；删除旧重复准备代码与 `gl-call-audit-allowlist.json` 中 P1 项（3 类）；无新增二次打包拷贝 | T1、T2、T5、`auditGlCalls` |
+| **P1　权限拆分、安全环缓冲与 Sprite/Engine 统一提交** | **已完成** | 拆分公开 `FlareDevice` 与受限 `FlareGlHost`；修复 `StreamingRingBuffer` 超时与 `GL_WAIT_FAILED` 故障处理；引入 `ReplaySession`、`CommandEncoder` 原地数据页与统一合批规划；将 `ModernSpriteBackend`、`EngineNativeExecutor`、`EngineBatch` 迁入新路径并开始迁移对应回放状态与 `unknown` 按需单字段 `glGet` | Sprite 与 Engine 共用统一管线准备、上传、状态差分与提交；删除旧重复准备代码与 `gl-call-audit-allowlist.json` 中 P1 项（3 类清零，总白名单降至 92 类）；无新增二次打包拷贝 | T1、T2、T5、`auditGlCalls`（单元测试与字节码门禁已通过，实机回归待统一验收） |
 | **P2　声明式 `RenderPass` 与 MRT 验证** | 待开始 | 在 `CommandEncoder` 补齐 `RenderPass`（多附件、深度模板、Load/Store、视口裁剪）、普通/索引/显式绑定表绘制、传输与读回；以 `DirectMrtRenderer` 与 `DirectGlUtil` 验证多附件与模板路径 | 单 Pass 附件严格按声明加载和保存一次；动态几何、MRT 与 Bindless 走同一回放会话；删除 `DirectMrtRenderer` 手工状态保存恢复与 P2 白名单项（2 类） | T1、T3、T5、T6、`auditGlCalls` |
 | **P3　合并 Legacy 与现代回放，完成状态去重** | 待开始 | `RenderFrame` 升级为有序异构段并在整帧保持同一 `ReplaySession`；Bridge 解释器接入会话增量提交；彻底删除 `RenderExecutionState` 中所有与 `GlStateTracker` 重合的镜像字段与双写 | 单条物理队列内现代段与 Legacy 段连续回放，普通混合帧无逐片强制恢复；完成 P3 白名单缩减（2 类） | T1～T7、`auditGlCalls` |
 | **P4　全仓绘制与专项 SSOMod 规范化** | 待开始 | 按批迁移粒子、尾迹、护盾、文字、图集与纹理上传、GraphicsLib 光照/Bloom/Mixin、MagicLib 拖尾、IME 候选框、存读档遮罩等全部剩余 `legacy-migrate` 与待迁 `native-interop` 项 | 分离模式全部业务绘制经 `CommandEncoder` 提交；白名单清零全部 `legacy-migrate` 条目，仅保留 `gl-backend`、`window-host`、`bridge-mirror`、`bridge-interpreter`、`direct-required` 与已审计的 `native-interop` | T1～T9、Windows/Linux 双平台装配、`auditGlCalls` |

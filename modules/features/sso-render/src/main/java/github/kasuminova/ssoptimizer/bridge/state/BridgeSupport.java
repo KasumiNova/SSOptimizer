@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.state;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.bridge.batch.ClientPointerState;
 import github.kasuminova.ssoptimizer.bridge.batch.DrawCommand;
 import github.kasuminova.ssoptimizer.bridge.batch.ImmediateVertexSink;
@@ -84,9 +85,9 @@ public final class BridgeSupport {
             () -> ByteBuffer.allocateDirect(TEXTURE_ID_STASH_BATCH * Integer.BYTES)
                     .order(ByteOrder.nativeOrder()).asIntBuffer());
     private static volatile int executedArrayBufferBinding;
-    private static final FlareDevice FLARE_DEVICE = FlareDevice.createLwjgl3();
+    private static final FlareGlHost FLARE_HOST = FlareGlHost.createLwjgl3();
     private static final RenderExecutionState EXECUTION_STATE =
-            new RenderExecutionState(FLARE_DEVICE.stateTracker());
+            new RenderExecutionState(FLARE_HOST.stateTracker());
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
     private static final int[] clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
     private static final int[] clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
@@ -170,7 +171,7 @@ public final class BridgeSupport {
         mainRecordingContext = null;
         executedArrayBufferBinding = 0;
         EXECUTION_STATE.onContextRecreated();
-        FLARE_DEVICE.onContextRecreated();
+        FLARE_HOST.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         GluSphereMeshCache.onContextRecreated();
         RetainedListManager.reset();
@@ -1193,7 +1194,7 @@ public final class BridgeSupport {
         textureIdStashCount = new AtomicInteger();
         textureIdRefillQueued = new AtomicBoolean();
         EXECUTION_STATE.onContextRecreated();
-        FLARE_DEVICE.onContextRecreated();
+        FLARE_HOST.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         GluSphereMeshCache.onContextRecreated();
         RetainedListManager.reset();
@@ -1228,8 +1229,12 @@ public final class BridgeSupport {
         return EXECUTION_STATE;
     }
 
+    public static FlareGlHost flareHost() {
+        return FLARE_HOST;
+    }
+
     public static FlareDevice flareDevice() {
-        return FLARE_DEVICE;
+        return FLARE_HOST.publicDevice();
     }
 
     public static void onExecutedUseProgram(final int program) { if (isBookkeepingThread()) EXECUTION_STATE.onUseProgram(program); }
@@ -1284,7 +1289,7 @@ public final class BridgeSupport {
             return;
         }
         executedArrayBufferBinding = buffer;
-        FLARE_DEVICE.stateTracker().onLegacyBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, buffer);
+        FLARE_HOST.stateTracker().onLegacyBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, buffer);
         final long seq = BIND_TRACE_SEQ.incrementAndGet();
         final BindTraceEvent event = BIND_TRACE[(int) (seq & BIND_TRACE_MASK)];
         event.seq = seq;
@@ -1327,7 +1332,7 @@ public final class BridgeSupport {
             return false;
         }
         executedArrayBufferBinding = real;
-        FLARE_DEVICE.stateTracker().onLegacyBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, real);
+        FLARE_HOST.stateTracker().onLegacyBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, real);
         final StringBuilder dump = new StringBuilder(512);
         dump.append("[SSOptimizer] GL_ARRAY_BUFFER 簿记失真：簿记=").append(booked)
                 .append(" 真实=").append(real)

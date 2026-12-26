@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.render;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.concurrent.IntRangeConsumer;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
@@ -97,6 +98,7 @@ public final class GlibRuntimeBridge {
     private static volatile FrameRangeScheduler frameRangeScheduler = FALLBACK_RANGE_SCHEDULER;
     private static volatile PolygonTriangulator polygonTriangulator;
     private static volatile FlareDevice flareDevice;
+    private static volatile FlareGlHost flareHost;
     private static volatile BooleanSupplier shadersEnabledGetter;
     private static volatile BooleanSupplier foregroundRenderedGetter;
     private static volatile BooleanConsumer foregroundRenderedSetter;
@@ -142,6 +144,14 @@ public final class GlibRuntimeBridge {
 
     public static FlareDevice flareDevice() {
         return flareDevice;
+    }
+
+    public static void setFlareHost(FlareGlHost host) {
+        flareHost = host;
+    }
+
+    public static FlareGlHost flareHost() {
+        return flareHost;
     }
 
     public static AutoCloseable registerLocalTextureDeleteListener(IntConsumer listener) {

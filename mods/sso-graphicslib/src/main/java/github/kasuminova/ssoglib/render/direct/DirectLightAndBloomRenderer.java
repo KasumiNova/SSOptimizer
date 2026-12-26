@@ -1,6 +1,6 @@
 package github.kasuminova.ssoglib.render.direct;
 
-import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlExecutionDomain;
@@ -91,12 +91,12 @@ public final class DirectLightAndBloomRenderer {
     private float lastBloomVisibleV = Float.NaN;
 
     public DirectLightAndBloomRenderer(LightFrameData.Pool framePool) {
-        this(framePool, GlibRuntimeBridge.flareDevice());
+        this(framePool, GlibRuntimeBridge.flareHost());
     }
 
-    public DirectLightAndBloomRenderer(LightFrameData.Pool framePool, FlareDevice flareDevice) {
+    public DirectLightAndBloomRenderer(LightFrameData.Pool framePool, FlareGlHost flareHost) {
         this.framePool = framePool;
-        this.stateTracker = flareDevice != null ? flareDevice.stateTracker() : null;
+        this.stateTracker = flareHost != null ? flareHost.stateTracker() : null;
     }
 
     public boolean initialize(boolean normalEnabled, float squareTrans, float initialHdrScale,
@@ -112,6 +112,11 @@ public final class DirectLightAndBloomRenderer {
         normalMode = normalEnabled;
 
         boolean useTracker = stateTracker != null;
+        if (useTracker) {
+            stateTracker.captureLegacyProgramIfUnknown();
+            stateTracker.captureLegacyVaoIfUnknown();
+            stateTracker.captureLegacyArrayBufferIfUnknown();
+        }
         boolean initUboSaved = false;
         int initPrevGenericUbo = 0;
         boolean initTex1dSaved = false;

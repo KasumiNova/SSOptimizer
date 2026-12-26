@@ -1,6 +1,6 @@
 package github.kasuminova.ssomagiclib.render.direct;
 
-import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.memory.RingSlice;
@@ -41,7 +41,7 @@ public final class DirectTrailRenderer {
             GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_TEXTURE_BIT;
 
     private final TrailFrameData.Pool framePool;
-    private final FlareDevice flareDevice;
+    private final FlareGlHost flareHost;
     private final GlStateTracker stateTracker;
     private final GlBackend fallbackBackend;
     private final StreamingRingBuffer vertexRingBuffer;
@@ -72,17 +72,17 @@ public final class DirectTrailRenderer {
     private final StreamingRingBuffer.BufferWriter chunkWriter = this::writeChunkVertices;
 
     public DirectTrailRenderer(TrailFrameData.Pool framePool,
-                               FlareDevice flareDevice,
+                               FlareGlHost flareHost,
                                Runnable onContextReinitFailed) {
         this.framePool = framePool;
-        this.flareDevice = flareDevice;
+        this.flareHost = flareHost;
         this.onContextReinitFailed = onContextReinitFailed;
-        if (flareDevice != null) {
-            this.stateTracker = flareDevice.stateTracker();
+        if (flareHost != null) {
+            this.stateTracker = flareHost.stateTracker();
             this.fallbackBackend = null;
             this.vertexRingBuffer = StreamingRingBuffer.create(
-                    flareDevice.backend(),
-                    flareDevice::capabilities,
+                    flareHost.backend(),
+                    flareHost::capabilities,
                     RING_SEGMENT_BYTES * RING_SEGMENTS,
                     RING_SEGMENTS);
         } else {
@@ -105,6 +105,11 @@ public final class DirectTrailRenderer {
         }
 
         boolean useTracker = stateTracker != null;
+        if (useTracker) {
+            stateTracker.captureLegacyProgramIfUnknown();
+            stateTracker.captureLegacyVaoIfUnknown();
+            stateTracker.captureLegacyArrayBufferIfUnknown();
+        }
         try {
             int hwUnits = GL11.glGetInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
             maxTextureSlots = Math.max(1, Math.min(GlStateTracker.MAX_TRACKED_TEX_UNITS, hwUnits));
@@ -144,7 +149,7 @@ public final class DirectTrailRenderer {
             GL20.glEnableVertexAttribArray(3);
             GL30.glVertexAttribIPointer(3, 1, GL11.GL_INT, TrailFrameData.VERTEX_STRIDE_BYTES, 20L);
 
-            lastContextEpoch = flareDevice != null ? flareDevice.contextEpoch() : 0;
+            lastContextEpoch = flareHost != null ? flareHost.contextEpoch() : 0;
             ready = true;
             LOGGER.info("[SSO-MagicLib] 拖尾批量渲染管线已就绪（slots=" + maxTextureSlots
                     + ", persistentRing=" + vertexRingBuffer.isPersistent()
@@ -227,8 +232,8 @@ public final class DirectTrailRenderer {
     }
 
     private boolean ensureEpochReady() {
-        if (flareDevice != null) {
-            int epoch = flareDevice.contextEpoch();
+        if (flareHost != null) {
+            int epoch = flareHost.contextEpoch();
             if (ready && epoch != lastContextEpoch) {
                 // 上下文重建后旧句柄已失效，仅放弃本地引用并重新初始化。
                 ready = false;
