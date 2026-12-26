@@ -281,6 +281,8 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("                BridgeSupport.executedArrayBufferBinding(p1, \"$owner\", recordThread);\n")
                 sb.append("            } else if (p0 == $elemConst) {\n")
                 sb.append("                BridgeSupport.onExecutedBindElementArrayBuffer(p1);\n")
+                sb.append("            } else if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {\n")
+                sb.append("                BridgeSupport.onExecutedBindGenericBuffer(p0, p1);\n")
                 sb.append("            }\n")
                 sb.append("        });\n")
             }
@@ -408,6 +410,58 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |            $real(view);
                 |            for (int i = 0; i < count; i++) {
                 |                BridgeSupport.onExecutedDeleteVertexArray(view.get(i));
+                |            }
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("int") -> """
+                |    $sig {
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0);
+                |            BridgeSupport.onExecutedDeleteFramebuffer(p0);
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
+                |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
+                |            final int count = view.remaining();
+                |            $real(view);
+                |            for (int i = 0; i < count; i++) {
+                |                BridgeSupport.onExecutedDeleteFramebuffer(view.get(i));
+                |            }
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glBindBufferBase" || m == "glBindBufferBaseEXT" || m == "glBindBufferBaseNV") &&
+                params == listOf("int", "int", "int") -> """
+                |    $sig {
+                |        if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
+                |            github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator.onBindBuffer(p0, p2);
+                |        }
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2);
+                |            if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
+                |                BridgeSupport.onExecutedBindGenericBuffer(p0, p2);
+                |            }
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glBindBufferRange" || m == "glBindBufferRangeEXT" || m == "glBindBufferRangeNV") &&
+                params == listOf("int", "int", "int", "long", "long") -> """
+                |    $sig {
+                |        if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
+                |            github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator.onBindBuffer(p0, p2);
+                |        }
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2, p3, p4);
+                |            if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
+                |                BridgeSupport.onExecutedBindGenericBuffer(p0, p2);
                 |            }
                 |        });
                 |    }

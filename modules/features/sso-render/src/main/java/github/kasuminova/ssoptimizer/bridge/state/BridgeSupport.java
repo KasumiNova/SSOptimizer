@@ -1257,7 +1257,10 @@ public final class BridgeSupport {
     public static void onExecutedBindVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onBindVertexArray(vao); }
     public static void onExecutedDeleteVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteVertexArray(vao); }
     public static void onExecutedBindElementArrayBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindElementArrayBuffer(buffer); }
+    public static void onExecutedBindGenericBuffer(final int target, final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindGenericBuffer(target, buffer); }
     public static void onExecutedDeleteBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteBuffer(buffer); }
+    public static void onExecutedBindFramebuffer(final int target, final int framebuffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindFramebuffer(target, framebuffer); }
+    public static void onExecutedDeleteFramebuffer(final int framebuffer) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteFramebuffer(framebuffer); }
     public static void onExecutedBindTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTexture(target, texture); }
     public static void onExecutedCreateTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onCreateTexture(target, texture); }
     public static void onExecutedBindTextureUnit(final int unit, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextureUnit(unit, texture); }

@@ -10,7 +10,6 @@ import github.kasuminova.ssoptimizer.common.render.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
@@ -70,25 +69,29 @@ public final class ParticleBatchGl implements DiscardableGlCommand {
         }
         // 已绑定具名 VAO 时，重置客户端属性会切换并修改调用方未压栈的默认 VAO。
         return !(caps.OpenGL30 || caps.GL_ARB_vertex_array_object || caps.GL_APPLE_vertex_array_object)
-                || GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING) == 0;
+                || BridgeSupport.executionState().boundVao() == 0;
     }
 
     private void drawArrays(Vertices vertices, boolean smooth, boolean compiling) {
         ByteBuffer colors = vertices.colors();
         int count = vertices.positions().remaining() / 2;
-        int restoreBinding = -1;
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            restoreBinding = ClientArrayScratch.prepareClientArrayBuffer(true, smooth, normal);
-            ClientArrayScratch.enableColorVertexTexCoordArrays();
-            ClientArrayScratch.bindSeparatePointers(colors, vertices.positions(), vertices.texCoords());
-            ClientArrayScratch.drawArrays(GL11.GL_QUADS, count, compiling);
+            ClientArrayScratch.drawSeparateArrays(
+                    GL11.GL_QUADS,
+                    count,
+                    vertices.positionBytes(),
+                    vertices.positions(),
+                    vertices.texCoordBytes(),
+                    vertices.texCoords(),
+                    colors,
+                    true,
+                    smooth,
+                    true,
+                    compiling,
+                    normal);
         } finally {
-            try {
-                ClientArrayScratch.restoreClientArrayBuffer(restoreBinding);
-            } finally {
-                GL11.glPopClientAttrib();
-            }
+            GL11.glPopClientAttrib();
         }
         int last = colors.limit() - 4;
         GL11.glColor4ub(colors.get(last), colors.get(last + 1), colors.get(last + 2), colors.get(last + 3));

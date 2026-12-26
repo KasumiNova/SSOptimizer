@@ -12,16 +12,12 @@ public final class EngineInstanceCollector {
     public static final float TEX_MAX = 0.99f;
 
     public static final int VERTEX_BYTES = 20;
-
-    // 以下布局必须与 ssoptimizer_engine_batch.cpp 同步，并使用 nativeOrder 写入。
-    public static final int STAGE_STRIP = 0;
-    public static final int STAGE_CORE  = 1;
-    public static final int STAGE_GLOW  = 2;
-
-    public static final int COMMAND_BYTES = 16;
-    public static final int STRIP_INSTANCE_BYTES = 64;
-    public static final int CORE_INSTANCE_BYTES = 32;
-    public static final int GLOW_INSTANCE_BYTES = 44;
+    public static final int STRIP_VERTICES = 6;
+    public static final int CORE_VERTICES = 4;
+    public static final int GLOW_VERTICES = 4;
+    public static final int STRIP_INDICES = 12;
+    public static final int CORE_INDICES = 6;
+    public static final int GLOW_INDICES = 6;
 
     private EngineInstanceCollector() {
     }
@@ -506,8 +502,23 @@ public final class EngineInstanceCollector {
     }
 
     public static void expandStripVertices(StripInstance in, ByteBuffer out) {
+        out.position(writeStripVertices(in, out, out.position()));
+    }
+
+    public static int writeStripVertices(StripInstance in, ByteBuffer out, int offset) {
         float halfWidth = in.halfWidth();
-        for (int vi = 0; vi < 6; vi++) {
+        float rad2 = in.rotation2() * DEG_TO_RAD;
+        float sin2 = (float) Math.sin(rad2);
+        float cos2 = (float) Math.cos(rad2);
+        float rad1 = in.rotation1() * DEG_TO_RAD;
+        float sin1 = (float) Math.sin(rad1);
+        float cos1 = (float) Math.cos(rad1);
+        float radA = in.angle() * DEG_TO_RAD;
+        float sinA = (float) Math.sin(radA);
+        float cosA = (float) Math.cos(radA);
+
+        int pos = offset;
+        for (int vi = 0; vi < STRIP_VERTICES; vi++) {
             float px = vi < 2 ? 0.0f : (vi < 4 ? in.innerLength() : in.stripLength());
             float py = (vi & 1) == 0 ? -halfWidth : halfWidth;
             float u = vi < 2 ? in.texU() : (vi < 4 ? in.texU() + in.texSpan() : in.texU() + in.texAdvance());
@@ -516,33 +527,69 @@ public final class EngineInstanceCollector {
 
             float x = px * in.scaleX() + in.translateX();
             float y = py * in.scaleY();
-            float[] p = rotate(x, y, in.rotation2());
-            p = rotate(p[0], p[1], in.rotation1());
-            p = rotate(p[0], p[1], in.angle());
+            float rx = x * cos2 - y * sin2;
+            float ry = x * sin2 + y * cos2;
+            x = rx * cos1 - ry * sin1;
+            y = rx * sin1 + ry * cos1;
+            rx = x * cosA - y * sinA;
+            ry = x * sinA + y * cosA;
 
-            putVertex(out, in.posX() + p[0], in.posY() + p[1], u, v, in.red(), in.green(), in.blue(), alpha);
+            putVertex(out, pos, in.posX() + rx, in.posY() + ry, u, v, in.red(), in.green(), in.blue(), alpha);
+            pos += VERTEX_BYTES;
         }
+        return pos;
     }
 
     public static void expandCoreVertices(CoreInstance in, ByteBuffer out) {
-        for (int vi = 0; vi < 4; vi++) {
+        out.position(writeCoreVertices(in, out, out.position()));
+    }
+
+    public static int writeCoreVertices(CoreInstance in, ByteBuffer out, int offset) {
+        float radOmega = in.omegaRotation() * DEG_TO_RAD;
+        float sinOmega = (float) Math.sin(radOmega);
+        float cosOmega = (float) Math.cos(radOmega);
+        float radCore = in.coreRotation() * DEG_TO_RAD;
+        float sinCore = (float) Math.sin(radCore);
+        float cosCore = (float) Math.cos(radCore);
+        float radA = in.angle() * DEG_TO_RAD;
+        float sinA = (float) Math.sin(radA);
+        float cosA = (float) Math.cos(radA);
+
+        int pos = offset;
+        for (int vi = 0; vi < CORE_VERTICES; vi++) {
             float px = vi < 2 ? 0.0f : in.stripLength();
             float py = (vi & 1) == 0 ? -in.halfWidth() : in.halfWidth();
             float u = vi < 2 ? TEX_PAD : 1.0f - TEX_PAD;
             float v = (vi & 1) == 0 ? TEX_MIN : TEX_MAX;
 
-            float[] p = rotate(px, py, in.omegaRotation());
-            p[0] *= 0.9f;
-            p = rotate(p[0], p[1], in.coreRotation());
-            p = rotate(p[0], p[1], in.angle());
+            float x = (px * cosOmega - py * sinOmega) * 0.9f;
+            float y = px * sinOmega + py * cosOmega;
+            float rx = x * cosCore - y * sinCore;
+            float ry = x * sinCore + y * cosCore;
+            x = rx * cosA - ry * sinA;
+            y = rx * sinA + ry * cosA;
 
-            putVertex(out, in.posX() + p[0], in.posY() + p[1], u, v, in.red(), in.green(), in.blue(), in.alpha());
+            putVertex(out, pos, in.posX() + x, in.posY() + y, u, v, in.red(), in.green(), in.blue(), in.alpha());
+            pos += VERTEX_BYTES;
         }
+        return pos;
     }
 
     public static void expandGlowVertices(GlowInstance in, ByteBuffer out) {
+        out.position(writeGlowVertices(in, out, out.position()));
+    }
+
+    public static int writeGlowVertices(GlowInstance in, ByteBuffer out, int offset) {
         float half = in.size() / 2.0f;
-        for (int vi = 0; vi < 4; vi++) {
+        float radCore = in.coreRotation() * DEG_TO_RAD;
+        float sinCore = (float) Math.sin(radCore);
+        float cosCore = (float) Math.cos(radCore);
+        float radA = in.angle() * DEG_TO_RAD;
+        float sinA = (float) Math.sin(radA);
+        float cosA = (float) Math.cos(radA);
+
+        int pos = offset;
+        for (int vi = 0; vi < GLOW_VERTICES; vi++) {
             float cx = vi == 2 || vi == 3 ? in.size() : 0.0f;
             float cy = vi == 1 || vi == 2 ? in.size() : 0.0f;
             float u = vi == 2 || vi == 3 ? in.texU1() : in.texU0();
@@ -550,137 +597,74 @@ public final class EngineInstanceCollector {
 
             float qx = (cx - half) * in.scaleX();
             float qy = cy - half;
-            float[] p = rotate(qx, qy, in.coreRotation());
-            p = rotate(p[0], p[1], in.angle());
+            float rx = qx * cosCore - qy * sinCore;
+            float ry = qx * sinCore + qy * cosCore;
+            float x = rx * cosA - ry * sinA;
+            float y = rx * sinA + ry * cosA;
 
-            putVertex(out, in.posX() + p[0], in.posY() + p[1], u, v, in.red(), in.green(), in.blue(), in.alpha());
+            putVertex(out, pos, in.posX() + x, in.posY() + y, u, v, in.red(), in.green(), in.blue(), in.alpha());
+            pos += VERTEX_BYTES;
         }
+        return pos;
     }
 
-    public static int flatten(CollectedBatch batch, ByteBuffer out) {
-        int commandCount = batch.strips.size() + batch.cores.size() + batch.glows.size();
-        int stripPos = commandCount * COMMAND_BYTES;
-        int corePos = stripPos + instanceCount(batch.strips) * STRIP_INSTANCE_BYTES;
-        int glowPos = corePos + instanceCount(batch.cores) * CORE_INSTANCE_BYTES;
-
-        int commandPos = 0;
-        for (StripGroup group : batch.strips) {
-            putCommand(out, commandPos, STAGE_STRIP, group.textureId(),
-                    group.instances().size(), stripPos);
-            commandPos += COMMAND_BYTES;
-            for (StripInstance in : group.instances()) {
-                putStripInstance(out, stripPos, in);
-                stripPos += STRIP_INSTANCE_BYTES;
+    public static int writeBatchVertices(CollectedBatch batch, ByteBuffer out, int offset) {
+        int pos = offset;
+        for (int g = 0; g < batch.strips.size(); g++) {
+            List<StripInstance> list = batch.strips.get(g).instances();
+            for (int i = 0; i < list.size(); i++) {
+                pos = writeStripVertices(list.get(i), out, pos);
             }
         }
-        for (CoreGroup group : batch.cores) {
-            putCommand(out, commandPos, STAGE_CORE, group.textureId(),
-                    group.instances().size(), corePos);
-            commandPos += COMMAND_BYTES;
-            for (CoreInstance in : group.instances()) {
-                putCoreInstance(out, corePos, in);
-                corePos += CORE_INSTANCE_BYTES;
+        for (int g = 0; g < batch.cores.size(); g++) {
+            List<CoreInstance> list = batch.cores.get(g).instances();
+            for (int i = 0; i < list.size(); i++) {
+                pos = writeCoreVertices(list.get(i), out, pos);
             }
         }
-        for (GlowGroup group : batch.glows) {
-            putCommand(out, commandPos, STAGE_GLOW, group.textureId(),
-                    group.instances().size(), glowPos);
-            commandPos += COMMAND_BYTES;
-            for (GlowInstance in : group.instances()) {
-                putGlowInstance(out, glowPos, in);
-                glowPos += GLOW_INSTANCE_BYTES;
+        for (int g = 0; g < batch.glows.size(); g++) {
+            List<GlowInstance> list = batch.glows.get(g).instances();
+            for (int i = 0; i < list.size(); i++) {
+                pos = writeGlowVertices(list.get(i), out, pos);
             }
         }
-        return commandCount;
+        return pos;
     }
 
-    public static int flattenedBytes(CollectedBatch batch) {
-        int commandCount = batch.strips.size() + batch.cores.size() + batch.glows.size();
-        return commandCount * COMMAND_BYTES
-                + instanceCount(batch.strips) * STRIP_INSTANCE_BYTES
-                + instanceCount(batch.cores) * CORE_INSTANCE_BYTES
-                + instanceCount(batch.glows) * GLOW_INSTANCE_BYTES;
+    public static int totalVertexCount(CollectedBatch batch) {
+        return instanceCount(batch.strips) * STRIP_VERTICES
+                + instanceCount(batch.cores) * CORE_VERTICES
+                + instanceCount(batch.glows) * GLOW_VERTICES;
     }
 
     public static int expandedVertexBytes(CollectedBatch batch) {
-        return (instanceCount(batch.strips) * 6
-                + instanceCount(batch.cores) * 4
-                + instanceCount(batch.glows) * 4) * VERTEX_BYTES;
-    }
-
-    public static int expandedIndexBytes(CollectedBatch batch) {
-        return (instanceCount(batch.strips) * 12
-                + instanceCount(batch.cores) * 6
-                + instanceCount(batch.glows) * 6) * 2;
+        return totalVertexCount(batch) * VERTEX_BYTES;
     }
 
     private static int instanceCount(List<? extends EngineGroup> groups) {
         int total = 0;
-        for (EngineGroup group : groups) {
-            total += group.instanceCount();
+        for (int i = 0; i < groups.size(); i++) {
+            total += groups.get(i).instanceCount();
         }
         return total;
     }
 
-    private static void putCommand(ByteBuffer out, int pos, int stage, int textureId,
-                                   int instanceCount, int dataOffset) {
-        out.putInt(pos, stage);
-        out.putInt(pos + 4, textureId);
-        out.putInt(pos + 8, instanceCount);
-        out.putInt(pos + 12, dataOffset);
+    public static void fillStripIndices(ByteBuffer out, int instanceCount) {
+        for (int i = 0; i < instanceCount; i++) {
+            appendStripIndices(out, i * STRIP_VERTICES);
+        }
     }
 
-    private static void putStripInstance(ByteBuffer out, int pos, StripInstance in) {
-        out.putFloat(pos, in.posX());
-        out.putFloat(pos + 4, in.posY());
-        out.putFloat(pos + 8, in.angle());
-        out.putFloat(pos + 12, in.rotation1());
-        out.putFloat(pos + 16, in.rotation2());
-        out.putFloat(pos + 20, in.translateX());
-        out.putFloat(pos + 24, in.scaleX());
-        out.putFloat(pos + 28, in.scaleY());
-        out.putFloat(pos + 32, in.halfWidth());
-        out.putFloat(pos + 36, in.innerLength());
-        out.putFloat(pos + 40, in.stripLength());
-        out.putFloat(pos + 44, in.texU());
-        out.putFloat(pos + 48, in.texSpan());
-        out.putFloat(pos + 52, in.texAdvance());
-        out.put(pos + 56, (byte) in.red());
-        out.put(pos + 57, (byte) in.green());
-        out.put(pos + 58, (byte) in.blue());
-        out.put(pos + 59, (byte) in.alphaStart());
-        out.put(pos + 60, (byte) in.alphaMid());
+    public static void fillCoreIndices(ByteBuffer out, int instanceCount) {
+        for (int i = 0; i < instanceCount; i++) {
+            appendCoreIndices(out, i * CORE_VERTICES);
+        }
     }
 
-    private static void putCoreInstance(ByteBuffer out, int pos, CoreInstance in) {
-        out.putFloat(pos, in.posX());
-        out.putFloat(pos + 4, in.posY());
-        out.putFloat(pos + 8, in.angle());
-        out.putFloat(pos + 12, in.coreRotation());
-        out.putFloat(pos + 16, in.omegaRotation());
-        out.putFloat(pos + 20, in.stripLength());
-        out.putFloat(pos + 24, in.halfWidth());
-        out.put(pos + 28, (byte) in.red());
-        out.put(pos + 29, (byte) in.green());
-        out.put(pos + 30, (byte) in.blue());
-        out.put(pos + 31, (byte) in.alpha());
-    }
-
-    private static void putGlowInstance(ByteBuffer out, int pos, GlowInstance in) {
-        out.putFloat(pos, in.posX());
-        out.putFloat(pos + 4, in.posY());
-        out.putFloat(pos + 8, in.angle());
-        out.putFloat(pos + 12, in.coreRotation());
-        out.putFloat(pos + 16, in.scaleX());
-        out.putFloat(pos + 20, in.size());
-        out.putFloat(pos + 24, in.texU0());
-        out.putFloat(pos + 28, in.texV0());
-        out.putFloat(pos + 32, in.texU1());
-        out.putFloat(pos + 36, in.texV1());
-        out.put(pos + 40, (byte) in.red());
-        out.put(pos + 41, (byte) in.green());
-        out.put(pos + 42, (byte) in.blue());
-        out.put(pos + 43, (byte) in.alpha());
+    public static void fillGlowIndices(ByteBuffer out, int instanceCount) {
+        for (int i = 0; i < instanceCount; i++) {
+            appendGlowIndices(out, i * GLOW_VERTICES);
+        }
     }
 
     public static void appendStripIndices(ByteBuffer out, int baseVertex) {
@@ -720,17 +704,16 @@ public final class EngineInstanceCollector {
         out.putShort((short) index);
     }
 
-    private static void putVertex(ByteBuffer out,
+    private static void putVertex(ByteBuffer out, int offset,
                                   float x, float y, float u, float v,
                                   int r, int g, int b, int a) {
-        out.putFloat(x).putFloat(y).putFloat(u).putFloat(v);
-        out.put((byte) r).put((byte) g).put((byte) b).put((byte) a);
-    }
-
-    private static float[] rotate(float x, float y, float angleDegrees) {
-        float radians = angleDegrees * DEG_TO_RAD;
-        float sin = (float) Math.sin(radians);
-        float cos = (float) Math.cos(radians);
-        return new float[]{x * cos - y * sin, x * sin + y * cos};
+        out.putFloat(offset, x);
+        out.putFloat(offset + 4, y);
+        out.putFloat(offset + 8, u);
+        out.putFloat(offset + 12, v);
+        out.put(offset + 16, (byte) r);
+        out.put(offset + 17, (byte) g);
+        out.put(offset + 18, (byte) b);
+        out.put(offset + 19, (byte) a);
     }
 }

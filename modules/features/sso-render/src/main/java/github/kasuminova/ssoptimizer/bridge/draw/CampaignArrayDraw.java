@@ -43,13 +43,18 @@ public final class CampaignArrayDraw {
     }
 
     private static void draw(int mode, int count, PointerSnapshot normal) {
-        int restoreBinding = -1;
-        try {
-            restoreBinding = ClientArrayScratch.prepareClientArrayBuffer(normal);
-            ClientArrayScratch.bindSeparatePointers(SCRATCH.colors(), SCRATCH.xy(), SCRATCH.uv());
-            ClientArrayScratch.drawArrays(mode, count, BridgeSupport.isCompilingDisplayList());
-        } finally {
-            ClientArrayScratch.restoreClientArrayBuffer(restoreBinding);
-        }
+        ClientArrayScratch.drawSeparateArrays(
+                mode,
+                count,
+                SCRATCH.xyBytes(),
+                SCRATCH.xy(),
+                SCRATCH.uvBytes(),
+                SCRATCH.uv(),
+                SCRATCH.colors(),
+                true,
+                false,
+                false,
+                BridgeSupport.isCompilingDisplayList(),
+                normal);
     }
 }

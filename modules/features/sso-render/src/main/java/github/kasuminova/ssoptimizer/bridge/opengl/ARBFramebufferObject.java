@@ -10,7 +10,10 @@ public final class ARBFramebufferObject extends ARBFramebufferObjectGen {
         if (target == org.lwjgl.opengl.ARBFramebufferObject.GL_FRAMEBUFFER) {
             BridgeSupport.setFramebufferBinding(framebuffer);
         }
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.ARBFramebufferObject.glBindFramebuffer(target, framebuffer));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.ARBFramebufferObject.glBindFramebuffer(target, framebuffer);
+            BridgeSupport.onExecutedBindFramebuffer(target, framebuffer);
+        });
     }
 
     public static int glCheckFramebufferStatus(int target) {

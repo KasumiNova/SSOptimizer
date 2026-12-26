@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bridge.memory;
 
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -184,11 +185,12 @@ public final class BufferMapEmulator {
         return new PendingUpload(pending.vbo, target, pending.offset, copy);
     }
 
-    /** 渲染线程上传前后恢复原 target 绑定。 */
+    /** 在渲染线程上传映射快照，并在修改目标绑定后恢复原 target 绑定。 */
     public static void enqueueUpload(final PendingUpload upload) {
         if (upload.data == null) {
             return;
         }
+        final boolean auxNative = BridgeSupport.recordingContext().auxNative;
         BridgeSupport.enqueue(() -> {
             if (staging == null || staging.capacity() < upload.data.length) {
                 staging = BufferUtils.createByteBuffer(
@@ -197,12 +199,51 @@ public final class BufferMapEmulator {
             staging.clear();
             staging.put(upload.data);
             staging.flip();
-            final int query = bindingQueryPname(upload.target);
-            final int prev = GL11.glGetInteger(query);
+            if (!auxNative) {
+                BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+            }
+            final int prev = currentBindingForTarget(upload.target, auxNative);
+            if (prev == upload.vbo) {
+                GL15.glBufferSubData(upload.target, upload.offset, staging);
+                return;
+            }
             GL15.glBindBuffer(upload.target, upload.vbo);
-            GL15.glBufferSubData(upload.target, upload.offset, staging);
-            GL15.glBindBuffer(upload.target, prev);
+            try {
+                GL15.glBufferSubData(upload.target, upload.offset, staging);
+            } finally {
+                GL15.glBindBuffer(upload.target, prev);
+            }
         });
+    }
+
+    private static int currentBindingForTarget(final int target, final boolean auxNative) {
+        if (!auxNative) {
+            if (target == GL15.GL_ARRAY_BUFFER) {
+                return BridgeSupport.executedArrayBufferBinding();
+            }
+            if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && BridgeSupport.executionState().boundVao() == 0) {
+                return BridgeSupport.executionState().vao0ElementArrayBufferBinding();
+            }
+            if (target == GL31.GL_UNIFORM_BUFFER) {
+                final RenderExecutionState state = BridgeSupport.executionState();
+                if (state.isUniformBufferKnown()) {
+                    return state.uniformBufferBinding();
+                }
+                final int binding = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
+                state.onBindGenericBuffer(GL31.GL_UNIFORM_BUFFER, binding);
+                return binding;
+            }
+            if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
+                final RenderExecutionState state = BridgeSupport.executionState();
+                if (state.isShaderStorageBufferKnown()) {
+                    return state.shaderStorageBufferBinding();
+                }
+                final int binding = GL11.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
+                state.onBindGenericBuffer(GL43.GL_SHADER_STORAGE_BUFFER, binding);
+                return binding;
+            }
+        }
+        return GL11.glGetInteger(bindingQueryPname(target));
     }
 
     private static long pendingKey(final int target) {

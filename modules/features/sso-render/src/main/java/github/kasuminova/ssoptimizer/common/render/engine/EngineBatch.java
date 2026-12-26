@@ -14,7 +14,6 @@ import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollecto
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
-import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
@@ -40,7 +39,7 @@ public final class EngineBatch {
         boolean enable = ShipEngineRenderToggle.isEnabled();
         this.enabled = enable;
         if (enable && RenderThreadMode.isEnabled()) {
-            LOGGER.debug("[SSOptimizer] 渲染线程分离模式：引擎合批走渲染队列 native 命令通道");
+            LOGGER.debug("[SSOptimizer] 渲染线程分离模式：引擎合批走渲染队列批处理通道");
         }
     }
 
@@ -59,7 +58,7 @@ public final class EngineBatch {
             }
             return false;
         }
-        if (!GlDispatch.canSubmitOwnedDraw() || !NativeRuntime.isQueueGlReady()) {
+        if (!GlDispatch.canSubmitOwnedDraw()) {
             return false;
         }
         renderQueuedNative(engine, alphaScale);

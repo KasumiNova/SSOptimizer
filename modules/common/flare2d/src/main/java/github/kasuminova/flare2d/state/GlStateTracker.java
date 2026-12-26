@@ -128,6 +128,14 @@ public interface GlStateTracker {
 
     void onLegacyDeleteBuffer(int buffer);
 
+    /** 记录兼容域中的帧缓冲绑定变化（支持 {@code GL_FRAMEBUFFER}、{@code GL_DRAW_FRAMEBUFFER} 与 {@code GL_READ_FRAMEBUFFER}）。 */
+    default void onLegacyBindFramebuffer(int target, int framebuffer) {
+    }
+
+    /** 记录兼容域中的帧缓冲删除操作；当目标帧缓冲正绑定在 Draw 或 Read 槽位时将其归零。 */
+    default void onLegacyDeleteFramebuffer(int framebuffer) {
+    }
+
     void onLegacyActiveTexture(int textureUnit);
 
     void onLegacyBindTexture2d(int textureId);
@@ -203,7 +211,52 @@ public interface GlStateTracker {
 
     int legacyVao0ElementArrayBuffer();
 
+    /** 返回兼容域最近记录的 Draw 帧缓冲 ID；仅在 {@link #isLegacyDrawFramebufferKnown()} 为 {@code true} 时有效。 */
+    default int legacyDrawFramebuffer() {
+        return 0;
+    }
+
+    /** 返回兼容域 Draw 帧缓冲绑定当前是否已知。 */
+    default boolean isLegacyDrawFramebufferKnown() {
+        return false;
+    }
+
+    /** 返回兼容域最近记录的 Read 帧缓冲 ID；仅在 {@link #isLegacyReadFramebufferKnown()} 为 {@code true} 时有效。 */
+    default int legacyReadFramebuffer() {
+        return 0;
+    }
+
+    /** 返回兼容域 Read 帧缓冲绑定当前是否已知。 */
+    default boolean isLegacyReadFramebufferKnown() {
+        return false;
+    }
+
+    /** 返回兼容域最近记录的 {@code GL_UNIFORM_BUFFER} 通用绑定 ID；仅在 {@link #isLegacyUniformBufferKnown()} 为 {@code true} 时有效。 */
+    default int legacyUniformBuffer() {
+        return 0;
+    }
+
+    /** 返回兼容域 {@code GL_UNIFORM_BUFFER} 通用绑定当前是否已知。 */
+    default boolean isLegacyUniformBufferKnown() {
+        return false;
+    }
+
+    /** 返回兼容域最近记录的 {@code GL_SHADER_STORAGE_BUFFER} 通用绑定 ID；仅在 {@link #isLegacyShaderStorageBufferKnown()} 为 {@code true} 时有效。 */
+    default int legacyShaderStorageBuffer() {
+        return 0;
+    }
+
+    /** 返回兼容域 {@code GL_SHADER_STORAGE_BUFFER} 通用绑定当前是否已知。 */
+    default boolean isLegacyShaderStorageBufferKnown() {
+        return false;
+    }
+
     int legacyActiveTextureUnit();
+
+    /** 返回兼容域活跃纹理单元当前是否已知；未知时外部代码若需精确保存活跃单元应向 GL 查询。 */
+    default boolean isLegacyActiveTextureUnitKnown() {
+        return false;
+    }
 
     int legacyBoundTexture2d(int unit);
 

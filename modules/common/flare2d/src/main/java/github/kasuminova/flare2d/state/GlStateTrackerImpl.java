@@ -5,6 +5,9 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL43;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -37,6 +40,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean legacyArrayBufferUnknown;
     private int legacyVao0ElementArrayBuffer;
     private boolean legacyVao0ElementArrayBufferUnknown;
+    private int legacyDrawFramebuffer;
+    private boolean legacyDrawFramebufferUnknown;
+    private int legacyReadFramebuffer;
+    private boolean legacyReadFramebufferUnknown;
+    private int legacyUniformBuffer;
+    private boolean legacyUniformBufferUnknown;
+    private int legacyShaderStorageBuffer;
+    private boolean legacyShaderStorageBufferUnknown;
     private int legacyActiveTextureUnit = GL13.GL_TEXTURE0;
     private boolean legacyActiveTextureUnitUnknown;
     private final int[] legacyBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
@@ -847,6 +858,12 @@ final class GlStateTrackerImpl implements GlStateTracker {
         } else if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && !legacyVaoUnknown && legacyVao == 0) {
             legacyVao0ElementArrayBuffer = buffer;
             legacyVao0ElementArrayBufferUnknown = false;
+        } else if (target == GL31.GL_UNIFORM_BUFFER) {
+            legacyUniformBuffer = buffer;
+            legacyUniformBufferUnknown = false;
+        } else if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
+            legacyShaderStorageBuffer = buffer;
+            legacyShaderStorageBufferUnknown = false;
         }
     }
 
@@ -860,6 +877,41 @@ final class GlStateTrackerImpl implements GlStateTracker {
         }
         if (!legacyVao0ElementArrayBufferUnknown && legacyVao0ElementArrayBuffer == buffer) {
             legacyVao0ElementArrayBuffer = 0;
+        }
+        if (!legacyUniformBufferUnknown && legacyUniformBuffer == buffer) {
+            legacyUniformBuffer = 0;
+        }
+        if (!legacyShaderStorageBufferUnknown && legacyShaderStorageBuffer == buffer) {
+            legacyShaderStorageBuffer = 0;
+        }
+    }
+
+    @Override
+    public void onLegacyBindFramebuffer(final int target, final int framebuffer) {
+        if (target == GL30.GL_FRAMEBUFFER) {
+            legacyDrawFramebuffer = framebuffer;
+            legacyDrawFramebufferUnknown = false;
+            legacyReadFramebuffer = framebuffer;
+            legacyReadFramebufferUnknown = false;
+        } else if (target == GL30.GL_DRAW_FRAMEBUFFER) {
+            legacyDrawFramebuffer = framebuffer;
+            legacyDrawFramebufferUnknown = false;
+        } else if (target == GL30.GL_READ_FRAMEBUFFER) {
+            legacyReadFramebuffer = framebuffer;
+            legacyReadFramebufferUnknown = false;
+        }
+    }
+
+    @Override
+    public void onLegacyDeleteFramebuffer(final int framebuffer) {
+        if (framebuffer == 0) {
+            return;
+        }
+        if (!legacyDrawFramebufferUnknown && legacyDrawFramebuffer == framebuffer) {
+            legacyDrawFramebuffer = 0;
+        }
+        if (!legacyReadFramebufferUnknown && legacyReadFramebuffer == framebuffer) {
+            legacyReadFramebuffer = 0;
         }
     }
 
@@ -1143,6 +1195,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyVaoUnknown = true;
         legacyArrayBufferUnknown = true;
         legacyVao0ElementArrayBufferUnknown = true;
+        legacyDrawFramebufferUnknown = true;
+        legacyReadFramebufferUnknown = true;
+        legacyUniformBufferUnknown = true;
+        legacyShaderStorageBufferUnknown = true;
         legacyActiveTextureUnitUnknown = true;
         legacyBoundTex2dKnownMask = 0;
         legacyTex2dEnableKnownMask = 0;
@@ -1185,6 +1241,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyArrayBufferUnknown = false;
         legacyVao0ElementArrayBuffer = 0;
         legacyVao0ElementArrayBufferUnknown = false;
+        legacyDrawFramebuffer = 0;
+        legacyDrawFramebufferUnknown = false;
+        legacyReadFramebuffer = 0;
+        legacyReadFramebufferUnknown = false;
+        legacyUniformBuffer = 0;
+        legacyUniformBufferUnknown = false;
+        legacyShaderStorageBuffer = 0;
+        legacyShaderStorageBufferUnknown = false;
         legacyActiveTextureUnit = GL13.GL_TEXTURE0;
         legacyActiveTextureUnitUnknown = false;
         Arrays.fill(legacyBoundTex2d, 0);
@@ -1284,8 +1348,53 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public int legacyDrawFramebuffer() {
+        return legacyDrawFramebuffer;
+    }
+
+    @Override
+    public boolean isLegacyDrawFramebufferKnown() {
+        return !legacyDrawFramebufferUnknown;
+    }
+
+    @Override
+    public int legacyReadFramebuffer() {
+        return legacyReadFramebuffer;
+    }
+
+    @Override
+    public boolean isLegacyReadFramebufferKnown() {
+        return !legacyReadFramebufferUnknown;
+    }
+
+    @Override
+    public int legacyUniformBuffer() {
+        return legacyUniformBuffer;
+    }
+
+    @Override
+    public boolean isLegacyUniformBufferKnown() {
+        return !legacyUniformBufferUnknown;
+    }
+
+    @Override
+    public int legacyShaderStorageBuffer() {
+        return legacyShaderStorageBuffer;
+    }
+
+    @Override
+    public boolean isLegacyShaderStorageBufferKnown() {
+        return !legacyShaderStorageBufferUnknown;
+    }
+
+    @Override
     public int legacyActiveTextureUnit() {
         return legacyActiveTextureUnit;
+    }
+
+    @Override
+    public boolean isLegacyActiveTextureUnitKnown() {
+        return !legacyActiveTextureUnitUnknown;
     }
 
     @Override

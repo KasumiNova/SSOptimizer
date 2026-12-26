@@ -30,6 +30,9 @@ public final class GL15 extends GL15Gen {
                 BridgeSupport.executedArrayBufferBinding(buffer, "GL15", recordThread);
             } else if (target == org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER) {
                 BridgeSupport.onExecutedBindElementArrayBuffer(buffer);
+            } else if (target == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER
+                    || target == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
+                BridgeSupport.onExecutedBindGenericBuffer(target, buffer);
             }
         });
     }

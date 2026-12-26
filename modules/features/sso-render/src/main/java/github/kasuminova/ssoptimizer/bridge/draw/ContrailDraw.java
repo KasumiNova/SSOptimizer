@@ -79,25 +79,24 @@ public abstract class ContrailDraw implements DiscardableGlCommand {
         if (queued) {
             ClientArrayScratch.ensureLegacyDomain();
         }
-        int restoreBinding = -1;
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            restoreBinding = ClientArrayScratch.prepareClientArrayBuffer(queued, false, normal);
-            ClientArrayScratch.enableColorVertexTexCoordArrays();
-            ClientArrayScratch.bindInterleavedPointers(vertices, VERTEX_BYTES);
             int count = vertices.limit() / VERTEX_BYTES;
-            ClientArrayScratch.drawArrays(GL11.GL_QUAD_STRIP, count, queued && BridgeSupport.isCompilingDisplayList());
+            ClientArrayScratch.drawInterleavedArrays(
+                    GL11.GL_QUAD_STRIP,
+                    vertices,
+                    count,
+                    VERTEX_BYTES,
+                    queued,
+                    queued && BridgeSupport.isCompilingDisplayList(),
+                    normal);
             int color = vertices.limit() - 4;
             currentColor.r = vertices.get(color);
             currentColor.g = vertices.get(color + 1);
             currentColor.b = vertices.get(color + 2);
             currentColor.a = vertices.get(color + 3);
         } finally {
-            try {
-                ClientArrayScratch.restoreClientArrayBuffer(restoreBinding);
-            } finally {
-                GL11.glPopClientAttrib();
-            }
+            GL11.glPopClientAttrib();
         }
     }
 }

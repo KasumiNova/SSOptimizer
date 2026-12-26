@@ -5,6 +5,9 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -77,6 +80,14 @@ public final class RenderExecutionState {
     private boolean texEnvDefault = true;
     private int boundVao;
     private int vao0ElementArrayBufferBinding;
+    private int drawFramebufferBinding;
+    private boolean drawFramebufferUnknown;
+    private int readFramebufferBinding;
+    private boolean readFramebufferUnknown;
+    private int uniformBufferBinding;
+    private boolean uniformBufferUnknown;
+    private int shaderStorageBufferBinding;
+    private boolean shaderStorageBufferUnknown;
     private final int[] boundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private int boundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
     private int tex2dEnabledMask;
@@ -341,6 +352,38 @@ public final class RenderExecutionState {
 
     public int vao0ElementArrayBufferBinding() {
         return vao0ElementArrayBufferBinding;
+    }
+
+    public int drawFramebufferBinding() {
+        return drawFramebufferBinding;
+    }
+
+    public boolean isDrawFramebufferKnown() {
+        return !drawFramebufferUnknown;
+    }
+
+    public int readFramebufferBinding() {
+        return readFramebufferBinding;
+    }
+
+    public boolean isReadFramebufferKnown() {
+        return !readFramebufferUnknown;
+    }
+
+    public int uniformBufferBinding() {
+        return uniformBufferBinding;
+    }
+
+    public boolean isUniformBufferKnown() {
+        return !uniformBufferUnknown;
+    }
+
+    public int shaderStorageBufferBinding() {
+        return shaderStorageBufferBinding;
+    }
+
+    public boolean isShaderStorageBufferKnown() {
+        return !shaderStorageBufferUnknown;
     }
 
     public int displayListSideEffects(final int list) {
@@ -991,9 +1034,67 @@ public final class RenderExecutionState {
         }
     }
 
+    public void onBindFramebuffer(final int target, final int framebuffer) {
+        if (target == GL30.GL_FRAMEBUFFER) {
+            drawFramebufferBinding = framebuffer;
+            drawFramebufferUnknown = false;
+            readFramebufferBinding = framebuffer;
+            readFramebufferUnknown = false;
+        } else if (target == GL30.GL_DRAW_FRAMEBUFFER) {
+            drawFramebufferBinding = framebuffer;
+            drawFramebufferUnknown = false;
+        } else if (target == GL30.GL_READ_FRAMEBUFFER) {
+            readFramebufferBinding = framebuffer;
+            readFramebufferUnknown = false;
+        } else {
+            return;
+        }
+        if (syncedTracker != null) {
+            syncedTracker.onLegacyBindFramebuffer(target, framebuffer);
+        }
+    }
+
+    public void onDeleteFramebuffer(final int framebuffer) {
+        if (framebuffer == 0) {
+            return;
+        }
+        if (!drawFramebufferUnknown && drawFramebufferBinding == framebuffer) {
+            drawFramebufferBinding = 0;
+        }
+        if (!readFramebufferUnknown && readFramebufferBinding == framebuffer) {
+            readFramebufferBinding = 0;
+        }
+        if (syncedTracker != null) {
+            syncedTracker.onLegacyDeleteFramebuffer(framebuffer);
+        }
+    }
+
+    public void onBindGenericBuffer(final int target, final int buffer) {
+        if (target == GL31.GL_UNIFORM_BUFFER) {
+            uniformBufferBinding = buffer;
+            uniformBufferUnknown = false;
+        } else if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
+            shaderStorageBufferBinding = buffer;
+            shaderStorageBufferUnknown = false;
+        } else {
+            return;
+        }
+        if (syncedTracker != null) {
+            syncedTracker.onLegacyBindBuffer(target, buffer);
+        }
+    }
+
     public void onDeleteBuffer(final int buffer) {
-        if (buffer != 0 && vao0ElementArrayBufferBinding == buffer) {
-            vao0ElementArrayBufferBinding = 0;
+        if (buffer != 0) {
+            if (vao0ElementArrayBufferBinding == buffer) {
+                vao0ElementArrayBufferBinding = 0;
+            }
+            if (!uniformBufferUnknown && uniformBufferBinding == buffer) {
+                uniformBufferBinding = 0;
+            }
+            if (!shaderStorageBufferUnknown && shaderStorageBufferBinding == buffer) {
+                shaderStorageBufferBinding = 0;
+            }
         }
         if (syncedTracker != null) {
             syncedTracker.onLegacyDeleteBuffer(buffer);
@@ -1339,6 +1440,10 @@ public final class RenderExecutionState {
         blendEquationUnknown = true;
         stencilEnableUnknown = true;
         colorMaskUnknown = true;
+        drawFramebufferUnknown = true;
+        readFramebufferUnknown = true;
+        uniformBufferUnknown = true;
+        shaderStorageBufferUnknown = true;
         texEnvDefault = false;
         textureMatrixIdentity = false;
         boundTex2dKnownMask &= 1;
@@ -1386,6 +1491,14 @@ public final class RenderExecutionState {
         texEnvDefault = true;
         boundVao = 0;
         vao0ElementArrayBufferBinding = 0;
+        drawFramebufferBinding = 0;
+        drawFramebufferUnknown = false;
+        readFramebufferBinding = 0;
+        readFramebufferUnknown = false;
+        uniformBufferBinding = 0;
+        uniformBufferUnknown = false;
+        shaderStorageBufferBinding = 0;
+        shaderStorageBufferUnknown = false;
         Arrays.fill(boundTex2d, 0);
         boundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
         tex2dEnabledMask = 0;

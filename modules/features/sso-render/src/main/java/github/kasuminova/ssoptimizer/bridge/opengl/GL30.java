@@ -38,7 +38,10 @@ public final class GL30 extends GL30Gen {
         if (target == org.lwjgl.opengl.GL30.GL_FRAMEBUFFER) {
             BridgeSupport.setFramebufferBinding(framebuffer);
         }
-        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL30.glBindFramebuffer(target, framebuffer));
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL30.glBindFramebuffer(target, framebuffer);
+            BridgeSupport.onExecutedBindFramebuffer(target, framebuffer);
+        });
     }
 
     public static int glCheckFramebufferStatus(int target) {

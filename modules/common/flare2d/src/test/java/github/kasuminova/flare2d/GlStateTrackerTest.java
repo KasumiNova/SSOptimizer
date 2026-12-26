@@ -10,6 +10,9 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL43;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -506,5 +509,109 @@ final class GlStateTrackerTest {
         assertTrue(backend.stencilEnabled);
         tracker.ensureLegacy();
         assertFalse(backend.stencilEnabled);
+    }
+
+    @Test
+    void tracksLegacyFramebufferUniformAndShaderStorageBindings() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        assertTrue(tracker.isLegacyDrawFramebufferKnown());
+        assertTrue(tracker.isLegacyReadFramebufferKnown());
+        assertTrue(tracker.isLegacyUniformBufferKnown());
+        assertTrue(tracker.isLegacyShaderStorageBufferKnown());
+        assertEquals(0, tracker.legacyDrawFramebuffer());
+        assertEquals(0, tracker.legacyReadFramebuffer());
+        assertEquals(0, tracker.legacyUniformBuffer());
+        assertEquals(0, tracker.legacyShaderStorageBuffer());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_FRAMEBUFFER, 12);
+        assertEquals(12, tracker.legacyDrawFramebuffer());
+        assertEquals(12, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 21);
+        assertEquals(21, tracker.legacyDrawFramebuffer());
+        assertEquals(12, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 34);
+        assertEquals(21, tracker.legacyDrawFramebuffer());
+        assertEquals(34, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyDeleteFramebuffer(0);
+        assertEquals(21, tracker.legacyDrawFramebuffer());
+        assertEquals(34, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyDeleteFramebuffer(21);
+        assertEquals(0, tracker.legacyDrawFramebuffer());
+        assertEquals(34, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_FRAMEBUFFER, 34);
+        tracker.onLegacyDeleteFramebuffer(34);
+        assertEquals(0, tracker.legacyDrawFramebuffer());
+        assertEquals(0, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyBindBuffer(GL31.GL_UNIFORM_BUFFER, 55);
+        tracker.onLegacyBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 66);
+        assertEquals(55, tracker.legacyUniformBuffer());
+        assertEquals(66, tracker.legacyShaderStorageBuffer());
+
+        tracker.onLegacyDeleteBuffer(0);
+        assertEquals(55, tracker.legacyUniformBuffer());
+        assertEquals(66, tracker.legacyShaderStorageBuffer());
+
+        tracker.onLegacyDeleteBuffer(55);
+        assertEquals(0, tracker.legacyUniformBuffer());
+        assertEquals(66, tracker.legacyShaderStorageBuffer());
+
+        tracker.onLegacyBindBuffer(GL31.GL_UNIFORM_BUFFER, 66);
+        tracker.onLegacyDeleteBuffer(66);
+        assertEquals(0, tracker.legacyUniformBuffer());
+        assertEquals(0, tracker.legacyShaderStorageBuffer());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_FRAMEBUFFER, 7);
+        tracker.onLegacyBindBuffer(GL31.GL_UNIFORM_BUFFER, 8);
+        tracker.onLegacyBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 9);
+        tracker.invalidateLegacyUnknown();
+        assertFalse(tracker.isLegacyDrawFramebufferKnown());
+        assertFalse(tracker.isLegacyReadFramebufferKnown());
+        assertFalse(tracker.isLegacyUniformBufferKnown());
+        assertFalse(tracker.isLegacyShaderStorageBufferKnown());
+
+        tracker.onLegacyDeleteFramebuffer(7);
+        tracker.onLegacyDeleteBuffer(8);
+        tracker.onLegacyDeleteBuffer(9);
+        assertFalse(tracker.isLegacyDrawFramebufferKnown());
+        assertFalse(tracker.isLegacyReadFramebufferKnown());
+        assertFalse(tracker.isLegacyUniformBufferKnown());
+        assertFalse(tracker.isLegacyShaderStorageBufferKnown());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 15);
+        assertTrue(tracker.isLegacyDrawFramebufferKnown());
+        assertFalse(tracker.isLegacyReadFramebufferKnown());
+        assertEquals(15, tracker.legacyDrawFramebuffer());
+
+        tracker.onLegacyBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 16);
+        assertTrue(tracker.isLegacyReadFramebufferKnown());
+        assertEquals(16, tracker.legacyReadFramebuffer());
+
+        tracker.onLegacyBindBuffer(GL31.GL_UNIFORM_BUFFER, 17);
+        assertTrue(tracker.isLegacyUniformBufferKnown());
+        assertFalse(tracker.isLegacyShaderStorageBufferKnown());
+        assertEquals(17, tracker.legacyUniformBuffer());
+
+        tracker.onLegacyBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 18);
+        assertTrue(tracker.isLegacyShaderStorageBufferKnown());
+        assertEquals(18, tracker.legacyShaderStorageBuffer());
+
+        tracker.invalidateLegacyUnknown();
+        tracker.onContextRecreated();
+        assertTrue(tracker.isLegacyDrawFramebufferKnown());
+        assertTrue(tracker.isLegacyReadFramebufferKnown());
+        assertTrue(tracker.isLegacyUniformBufferKnown());
+        assertTrue(tracker.isLegacyShaderStorageBufferKnown());
+        assertEquals(0, tracker.legacyDrawFramebuffer());
+        assertEquals(0, tracker.legacyReadFramebuffer());
+        assertEquals(0, tracker.legacyUniformBuffer());
+        assertEquals(0, tracker.legacyShaderStorageBuffer());
     }
 }

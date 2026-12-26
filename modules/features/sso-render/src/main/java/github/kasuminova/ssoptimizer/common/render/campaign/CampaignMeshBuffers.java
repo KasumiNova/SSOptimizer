@@ -29,6 +29,14 @@ public final class CampaignMeshBuffers implements CampaignArrayMesh.Vertex {
         return scratch.uv();
     }
 
+    public ByteBuffer xyBytes() {
+        return scratch.xyBytes();
+    }
+
+    public ByteBuffer uvBytes() {
+        return scratch.uvBytes();
+    }
+
     public ByteBuffer colors() {
         return scratch.colors();
     }

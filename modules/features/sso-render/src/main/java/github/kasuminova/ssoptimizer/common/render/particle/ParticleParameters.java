@@ -38,9 +38,39 @@ public final class ParticleParameters {
         }
     }
 
-    public record Vertices(ByteBuffer colors, FloatBuffer positions, FloatBuffer texCoords) {
+    public static final class Vertices {
+        private final ByteBuffer colors;
+        private final ByteBuffer positionBytes;
+        private final ByteBuffer texCoordBytes;
+        private final FloatBuffer positions;
+        private final FloatBuffer texCoords;
+
         private Vertices(int quads) {
-            this(buffer(quads * 16), buffer(quads * 32).asFloatBuffer(), buffer(quads * 32).asFloatBuffer());
+            this.colors = buffer(quads * 16);
+            this.positionBytes = buffer(quads * 32);
+            this.texCoordBytes = buffer(quads * 32);
+            this.positions = this.positionBytes.asFloatBuffer();
+            this.texCoords = this.texCoordBytes.asFloatBuffer();
+        }
+
+        public ByteBuffer colors() {
+            return colors;
+        }
+
+        public FloatBuffer positions() {
+            return positions;
+        }
+
+        public FloatBuffer texCoords() {
+            return texCoords;
+        }
+
+        public ByteBuffer positionBytes() {
+            return positionBytes;
+        }
+
+        public ByteBuffer texCoordBytes() {
+            return texCoordBytes;
         }
 
         public void drawNativeImmediate() {

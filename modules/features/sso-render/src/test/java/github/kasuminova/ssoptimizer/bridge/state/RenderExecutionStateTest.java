@@ -3,6 +3,9 @@ package github.kasuminova.ssoptimizer.bridge.state;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL43;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,5 +80,63 @@ final class RenderExecutionStateTest {
         state.onCallList(2);
         assertFalse(state.isTex2dEnableKnown(0));
         assertFalse(state.isTex2dEnableKnown(1));
+    }
+
+    @Test
+    void tracksFramebufferAndGenericBufferBindingsAcrossDeleteInvalidateAndContextReset() {
+        final RenderExecutionState state = new RenderExecutionState();
+
+        assertTrue(state.isDrawFramebufferKnown());
+        assertTrue(state.isReadFramebufferKnown());
+        assertTrue(state.isUniformBufferKnown());
+        assertTrue(state.isShaderStorageBufferKnown());
+
+        state.onBindFramebuffer(GL30.GL_FRAMEBUFFER, 10);
+        assertEquals(10, state.drawFramebufferBinding());
+        assertEquals(10, state.readFramebufferBinding());
+
+        state.onBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 11);
+        assertEquals(11, state.drawFramebufferBinding());
+        assertEquals(10, state.readFramebufferBinding());
+
+        state.onBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 12);
+        assertEquals(11, state.drawFramebufferBinding());
+        assertEquals(12, state.readFramebufferBinding());
+
+        state.onDeleteFramebuffer(11);
+        assertEquals(0, state.drawFramebufferBinding());
+        assertEquals(12, state.readFramebufferBinding());
+
+        state.onBindGenericBuffer(GL31.GL_UNIFORM_BUFFER, 21);
+        state.onBindGenericBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 22);
+        assertEquals(21, state.uniformBufferBinding());
+        assertEquals(22, state.shaderStorageBufferBinding());
+
+        state.onDeleteBuffer(21);
+        assertEquals(0, state.uniformBufferBinding());
+        assertEquals(22, state.shaderStorageBufferBinding());
+
+        state.onUnknownExternalState();
+        assertFalse(state.isDrawFramebufferKnown());
+        assertFalse(state.isReadFramebufferKnown());
+        assertFalse(state.isUniformBufferKnown());
+        assertFalse(state.isShaderStorageBufferKnown());
+
+        state.onBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 30);
+        state.onBindGenericBuffer(GL31.GL_UNIFORM_BUFFER, 31);
+        assertTrue(state.isDrawFramebufferKnown());
+        assertFalse(state.isReadFramebufferKnown());
+        assertTrue(state.isUniformBufferKnown());
+        assertFalse(state.isShaderStorageBufferKnown());
+
+        state.onContextRecreated();
+        assertTrue(state.isDrawFramebufferKnown());
+        assertTrue(state.isReadFramebufferKnown());
+        assertTrue(state.isUniformBufferKnown());
+        assertTrue(state.isShaderStorageBufferKnown());
+        assertEquals(0, state.drawFramebufferBinding());
+        assertEquals(0, state.readFramebufferBinding());
+        assertEquals(0, state.uniformBufferBinding());
+        assertEquals(0, state.shaderStorageBufferBinding());
     }
 }

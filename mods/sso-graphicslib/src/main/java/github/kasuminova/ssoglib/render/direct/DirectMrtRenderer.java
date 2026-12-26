@@ -7,6 +7,7 @@ import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlExecutionDomain;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.ssoglib.pipeline.MrtFrameBatch;
@@ -33,7 +34,6 @@ import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 
@@ -60,6 +60,10 @@ public final class DirectMrtRenderer {
             | GL11.GL_SCISSOR_BIT
             | GL11.GL_TEXTURE_BIT
             | GL11.GL_STENCIL_BUFFER_BIT;
+    private static final int TRACKED_BASE_ATTRIB_MASK = GL11.GL_VIEWPORT_BIT
+            | GL11.GL_DEPTH_BUFFER_BIT
+            | GL11.GL_SCISSOR_BIT
+            | GL11.GL_POLYGON_BIT;
     private static final int FIXED_FUNCTION_TEXTURE_UNITS = 8;
 
     private final RenderThreadExecutor executor;
@@ -71,8 +75,6 @@ public final class DirectMrtRenderer {
     private GlCapabilitiesProfile fallbackCapabilities;
 
     private final IntBuffer drawBuffers3;
-    private final IntBuffer viewportScratch = BufferUtils.createIntBuffer(4);
-    private final FloatBuffer clearColorScratch = BufferUtils.createFloatBuffer(4);
     private final int[] texSlotScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
     private final SlotBatchPlanner slotPlanner = new SlotBatchPlanner();
     private final BindlessHandleCache bindlessCache = new BindlessHandleCache();
@@ -113,16 +115,6 @@ public final class DirectMrtRenderer {
     private int cachedBlendSrc = -1;
     private int cachedBlendDst = -1;
     private BlendMode cachedBlendMode;
-
-    private boolean frameStencilParamsSaved;
-    private int prevStencilMask;
-    private int prevStencilFunc;
-    private int prevStencilRef;
-    private int prevStencilValueMask;
-    private int prevStencilFail;
-    private int prevStencilDepthFail;
-    private int prevStencilPass;
-    private int prevClearStencil;
 
     private boolean frameSsboBound;
     private int prevGenericSsbo;
@@ -350,23 +342,8 @@ public final class DirectMrtRenderer {
         boolean pushedAttrib = false;
         boolean fboSaved = false;
         int prevDrawFbo = 0;
-        int prevReadFbo = 0;
-        boolean viewportSaved = false;
-        int prevVpX = 0;
-        int prevVpY = 0;
-        int prevVpW = 0;
-        int prevVpH = 0;
-        boolean disabledDepthTest = false;
-        boolean disabledScissorTest = false;
-        boolean disabledCullFace = false;
-        boolean clearColorSaved = false;
-        float prevClearR = 0.0f;
-        float prevClearG = 0.0f;
-        float prevClearB = 0.0f;
-        float prevClearA = 0.0f;
         boolean colorMaskModified = false;
         frameMaxTouchedSlot = 0;
-        frameStencilParamsSaved = false;
         frameSsboBound = false;
         prevGenericSsbo = 0;
         try {
@@ -375,43 +352,40 @@ public final class DirectMrtRenderer {
             }
             stateEntered = true;
             if (useTracker) {
-                prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-                prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+                // 先回到兼容域再压栈，确保 glPushAttrib 保存的是兼容域状态。
+                stateTracker.ensureLegacy();
+                int attribMask = TRACKED_BASE_ATTRIB_MASK;
+                if (batch.clearBeforeRender()) {
+                    attribMask |= GL11.GL_COLOR_BUFFER_BIT;
+                }
+                if (batchHasStencil(batch)) {
+                    attribMask |= GL11.GL_STENCIL_BUFFER_BIT;
+                }
+                GL11.glPushAttrib(attribMask);
+                pushedAttrib = true;
+
+                if (stateTracker.isLegacyDrawFramebufferKnown()) {
+                    prevDrawFbo = stateTracker.legacyDrawFramebuffer();
+                } else {
+                    prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+                    stateTracker.onLegacyBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                }
                 fboSaved = true;
 
-                viewportScratch.clear();
-                GL11.glGetInteger(GL11.GL_VIEWPORT, viewportScratch);
-                prevVpX = viewportScratch.get(0);
-                prevVpY = viewportScratch.get(1);
-                prevVpW = viewportScratch.get(2);
-                prevVpH = viewportScratch.get(3);
-                viewportSaved = true;
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fboId);
             } else {
                 GL11.glPushAttrib(SAVED_ATTRIB_MASK);
                 pushedAttrib = true;
+                GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboId);
             }
 
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboId);
             GL20.glDrawBuffers(drawBuffers3);
             GL11.glViewport(0, 0, batch.viewportWidth(), batch.viewportHeight());
-            if (useTracker) {
-                if (GL11.glIsEnabled(GL11.GL_DEPTH_TEST)) {
-                    GL11.glDisable(GL11.GL_DEPTH_TEST);
-                    disabledDepthTest = true;
-                }
-                if (GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)) {
-                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
-                    disabledScissorTest = true;
-                }
-                if (GL11.glIsEnabled(GL11.GL_CULL_FACE)) {
-                    GL11.glDisable(GL11.GL_CULL_FACE);
-                    disabledCullFace = true;
-                }
-            } else {
-                GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            if (!useTracker) {
                 GL11.glDisable(GL11.GL_STENCIL_TEST);
-                GL11.glDisable(GL11.GL_SCISSOR_TEST);
-                GL11.glDisable(GL11.GL_CULL_FACE);
                 GL11.glEnable(GL11.GL_BLEND);
             }
             GL30.glColorMaski(0, true, true, true, true);
@@ -420,15 +394,6 @@ public final class DirectMrtRenderer {
             colorMaskModified = true;
 
             if (batch.clearBeforeRender()) {
-                if (useTracker) {
-                    clearColorScratch.clear();
-                    GL11.glGetFloat(GL11.GL_COLOR_CLEAR_VALUE, clearColorScratch);
-                    prevClearR = clearColorScratch.get(0);
-                    prevClearG = clearColorScratch.get(1);
-                    prevClearB = clearColorScratch.get(2);
-                    prevClearA = clearColorScratch.get(3);
-                    clearColorSaved = true;
-                }
                 GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
             }
@@ -443,12 +408,7 @@ public final class DirectMrtRenderer {
             try {
                 if (stateEntered) {
                     if (useTracker) {
-                        restoreTrackedGlState(
-                                fboSaved, prevDrawFbo, prevReadFbo,
-                                viewportSaved, prevVpX, prevVpY, prevVpW, prevVpH,
-                                disabledDepthTest, disabledScissorTest, disabledCullFace,
-                                clearColorSaved, prevClearR, prevClearG, prevClearB, prevClearA,
-                                colorMaskModified);
+                        restoreTrackedGlState(pushedAttrib, fboSaved, prevDrawFbo, colorMaskModified);
                     } else {
                         restoreFallbackGlState(pushedAttrib);
                     }
@@ -728,9 +688,6 @@ public final class DirectMrtRenderer {
                     float[] tris = data.stencilTrisXy(stencilIdx);
                     if (tris == null || tris.length < 6) {
                         continue;
-                    }
-                    if (useTracker) {
-                        saveStencilParamsIfNeeded();
                     }
                     if (!stencilClearedOnce || nextStencilRef > 255) {
                         GL11.glStencilMask(0xFF);
@@ -1114,7 +1071,7 @@ public final class DirectMrtRenderer {
                 slottedOrthoUploaded = true;
             }
             if (slotCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
-                bindHighTextureSlotsPreservingActiveUnit(b, slotCount);
+                bindHighTextureSlotsTracked(b, slotCount);
             }
 
             int batchStart = slotPlanner.batchStart(b);
@@ -1136,43 +1093,26 @@ public final class DirectMrtRenderer {
         if (!anyUnknown) {
             return;
         }
-        int prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        try {
-            for (int unit = 0; unit < unitCount; unit++) {
-                if (!stateTracker.isLegacyTexture2dKnown(unit)) {
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-                    int binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                    stateTracker.onLegacyBindTexture2dUnit(unit, binding);
-                }
+        if (stateTracker.domain() == GlExecutionDomain.LEGACY && !stateTracker.isLegacyActiveTextureUnitKnown()) {
+            stateTracker.onLegacyActiveTexture(GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE));
+        }
+        for (int unit = 0; unit < unitCount; unit++) {
+            if (!stateTracker.isLegacyTexture2dKnown(unit)) {
+                stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0 + unit);
+                int binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                stateTracker.onLegacyBindTexture2dUnit(unit, binding);
             }
-        } finally {
-            GL13.glActiveTexture(prevActive);
         }
     }
 
-    private void bindHighTextureSlotsPreservingActiveUnit(int batchIndex, int slotCount) {
-        boolean anyChanged = false;
+    private void bindHighTextureSlotsTracked(int batchIndex, int slotCount) {
         for (int slot = GlStateTracker.MAX_TRACKED_TEX_UNITS; slot < slotCount; slot++) {
-            if (boundSlots[slot] != slotPlanner.batchSlotTexture(batchIndex, slot)) {
-                anyChanged = true;
-                break;
+            int texId = slotPlanner.batchSlotTexture(batchIndex, slot);
+            if (boundSlots[slot] != texId) {
+                stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0 + slot);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
+                boundSlots[slot] = texId;
             }
-        }
-        if (!anyChanged) {
-            return;
-        }
-        int prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        try {
-            for (int slot = GlStateTracker.MAX_TRACKED_TEX_UNITS; slot < slotCount; slot++) {
-                int texId = slotPlanner.batchSlotTexture(batchIndex, slot);
-                if (boundSlots[slot] != texId) {
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
-                    boundSlots[slot] = texId;
-                }
-            }
-        } finally {
-            GL13.glActiveTexture(prevActive);
         }
     }
 
@@ -1361,19 +1301,15 @@ public final class DirectMrtRenderer {
         return cachedBlendMode;
     }
 
-    private void saveStencilParamsIfNeeded() {
-        if (frameStencilParamsSaved) {
-            return;
+    private static boolean batchHasStencil(MrtFrameBatch batch) {
+        int partCount = batch.partCount();
+        for (int p = 0; p < partCount; p++) {
+            MrtFrameData data = batch.part(p);
+            if (data != null && data.stencilCount() > 0) {
+                return true;
+            }
         }
-        prevStencilMask = GL11.glGetInteger(GL11.GL_STENCIL_WRITEMASK);
-        prevStencilFunc = GL11.glGetInteger(GL11.GL_STENCIL_FUNC);
-        prevStencilRef = GL11.glGetInteger(GL11.GL_STENCIL_REF);
-        prevStencilValueMask = GL11.glGetInteger(GL11.GL_STENCIL_VALUE_MASK);
-        prevStencilFail = GL11.glGetInteger(GL11.GL_STENCIL_FAIL);
-        prevStencilDepthFail = GL11.glGetInteger(GL11.GL_STENCIL_PASS_DEPTH_FAIL);
-        prevStencilPass = GL11.glGetInteger(GL11.GL_STENCIL_PASS_DEPTH_PASS);
-        prevClearStencil = GL11.glGetInteger(GL11.GL_STENCIL_CLEAR_VALUE);
-        frameStencilParamsSaved = true;
+        return false;
     }
 
     private void saveGenericSsboIfNeeded(boolean useTracker) {
@@ -1381,71 +1317,57 @@ public final class DirectMrtRenderer {
             return;
         }
         if (useTracker) {
-            prevGenericSsbo = GL11.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
+            if (stateTracker.isLegacyShaderStorageBufferKnown()) {
+                prevGenericSsbo = stateTracker.legacyShaderStorageBuffer();
+            } else {
+                prevGenericSsbo = GL11.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
+                stateTracker.onLegacyBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevGenericSsbo);
+            }
         }
         frameSsboBound = true;
     }
 
-    private void restoreTrackedGlState(boolean fboSaved, int prevDrawFbo, int prevReadFbo,
-                                       boolean viewportSaved, int prevVpX, int prevVpY, int prevVpW, int prevVpH,
-                                       boolean disabledDepthTest, boolean disabledScissorTest, boolean disabledCullFace,
-                                       boolean clearColorSaved, float prevClearR, float prevClearG,
-                                       float prevClearB, float prevClearA,
+    private void restoreTrackedGlState(boolean pushedAttrib,
+                                       boolean fboSaved,
+                                       int prevDrawFbo,
                                        boolean colorMaskModified) {
-        if (frameSsboBound && ssboSupported) {
-            if (ssboBindingSlot >= 0) {
-                GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, 0);
+        try {
+            if (frameSsboBound && ssboSupported) {
+                if (ssboBindingSlot >= 0) {
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, ssboBindingSlot, 0);
+                }
+                GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevGenericSsbo);
             }
-            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevGenericSsbo);
+            if (fboSaved) {
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            }
+            if (colorMaskModified) {
+                // 将 0..2 号缓冲掩码统一置为全 false 并通知跟踪器，使 ensureLegacy 按真实兼容域掩码统一还原所有绘制缓冲。
+                GL30.glColorMaski(0, false, false, false, false);
+                GL30.glColorMaski(1, false, false, false, false);
+                GL30.glColorMaski(2, false, false, false, false);
+                stateTracker.onModernColorMaskChanged(false, false, false, false);
+            }
+            unbindHighTextureUnitsTracked();
+            stateTracker.ensureLegacy();
+        } finally {
+            if (pushedAttrib) {
+                GL11.glPopAttrib();
+            }
         }
-        if (frameStencilParamsSaved) {
-            GL11.glStencilMask(prevStencilMask);
-            GL11.glStencilFunc(prevStencilFunc, prevStencilRef, prevStencilValueMask);
-            GL11.glStencilOp(prevStencilFail, prevStencilDepthFail, prevStencilPass);
-            GL11.glClearStencil(prevClearStencil);
-        }
-        if (clearColorSaved) {
-            GL11.glClearColor(prevClearR, prevClearG, prevClearB, prevClearA);
-        }
-        if (disabledDepthTest) {
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
-        }
-        if (disabledScissorTest) {
-            GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        }
-        if (disabledCullFace) {
-            GL11.glEnable(GL11.GL_CULL_FACE);
-        }
-        if (viewportSaved) {
-            GL11.glViewport(prevVpX, prevVpY, prevVpW, prevVpH);
-        }
-        if (fboSaved) {
-            restoreFramebuffer(prevDrawFbo, prevReadFbo);
-        }
-        if (colorMaskModified) {
-            // 将 0..2 号缓冲掩码统一置为全 false 并通知跟踪器，使 ensureLegacy 按真实兼容域掩码统一还原所有绘制缓冲。
-            GL30.glColorMaski(0, false, false, false, false);
-            GL30.glColorMaski(1, false, false, false, false);
-            GL30.glColorMaski(2, false, false, false, false);
-            stateTracker.onModernColorMaskChanged(false, false, false, false);
-        }
-        stateTracker.ensureLegacy();
-        unbindHighTextureUnitsAfterTracker();
     }
 
-    private void unbindHighTextureUnitsAfterTracker() {
+    private void unbindHighTextureUnitsTracked() {
         if (frameMaxTouchedSlot <= GlStateTracker.MAX_TRACKED_TEX_UNITS) {
             frameMaxTouchedSlot = 0;
             return;
         }
-        int prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         try {
             for (int slot = GlStateTracker.MAX_TRACKED_TEX_UNITS; slot < frameMaxTouchedSlot; slot++) {
-                GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
+                stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0 + slot);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
             }
         } finally {
-            GL13.glActiveTexture(prevActive);
             frameMaxTouchedSlot = 0;
         }
     }

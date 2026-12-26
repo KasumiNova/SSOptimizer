@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cmath>
 #include <cstdint>
 
 #if defined(_WIN32)
@@ -16,11 +15,6 @@
 #include <glad/glad.h>
 
 namespace ssoptimizer::render {
-
-constexpr float DEG_TO_RAD = 0.017453292519943295769f;
-constexpr float TEX_MIN = 0.01f;
-constexpr float TEX_MAX = 0.99f;
-constexpr float TEX_PAD = 0.01f;
 
 inline void drawColoredTexturedImmediate(const GLfloat* vertices,
                                          const GLfloat* texCoords,
@@ -38,16 +32,6 @@ inline void drawColoredTexturedImmediate(const GLfloat* vertices,
         glVertex2f(vertices[coordIndex], vertices[coordIndex + 1]);
     }
     glEnd();
-}
-
-inline void computeSinCos(const float angleDeg, float& sinOut, float& cosOut) {
-    const float radians = angleDeg * DEG_TO_RAD;
-#if defined(__GNUC__) || defined(__clang__)
-    __builtin_sincosf(radians, &sinOut, &cosOut);
-#else
-    sinOut = std::sin(radians);
-    cosOut = std::cos(radians);
-#endif
 }
 
 }

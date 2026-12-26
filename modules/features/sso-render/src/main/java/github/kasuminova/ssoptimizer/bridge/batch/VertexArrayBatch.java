@@ -1,12 +1,18 @@
 package github.kasuminova.ssoptimizer.bridge.batch;
 
+import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.StreamingRingBuffer;
+import github.kasuminova.ssoptimizer.bridge.draw.ClientArrayScratch;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.sprite.ModernSpriteBackend;
 import github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState;
 import github.kasuminova.ssoptimizer.bridge.sprite.SpriteBatchPlanner;
+import org.apache.log4j.Logger;
 import org.lwjgl.opengl.ARBVertexArrayObject;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GLContext;
 
@@ -17,7 +23,10 @@ import java.util.Arrays;
 
 /** 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。 */
 public final class VertexArrayBatch implements VertexSink {
+    private static final Logger LOGGER = Logger.getLogger(VertexArrayBatch.class);
     private static final int INITIAL_VERTEX_CAPACITY = 1024;
+    private static final int DRAW_RING_SEGMENTS = 3;
+    private static final int DRAW_RING_SEGMENT_BYTES = 4 * 1024 * 1024;
     static final int MAX_RETAINED_VERTICES = 1 << 20;
     static final int INTERMEDIATE_FLUSH_VERTICES = 65536;
     static final int INTERMEDIATE_FLUSH_OPS = 16384;
@@ -79,6 +88,13 @@ public final class VertexArrayBatch implements VertexSink {
     private int     spriteCount;
 
     private final ModernSpriteBackend spriteBackend = new ModernSpriteBackend();
+    private final StreamingRingBuffer drawRingBuffer;
+    private final StreamingRingBuffer.BufferWriter drawVboWriter = this::writeDrawBatchToRing;
+    private int pendingUploadPosBytes;
+    private int pendingUploadTexBytes;
+    private int pendingUploadColorBytes;
+    private int pendingUploadNormBytes;
+    private boolean oversizedDrawBatchLogged;
 
     private int vertexCount;
     private int lastBatchVertices;
@@ -149,6 +165,12 @@ public final class VertexArrayBatch implements VertexSink {
     private int openFlags;
 
     public VertexArrayBatch() {
+        final FlareDevice device = BridgeSupport.flareDevice();
+        this.drawRingBuffer = StreamingRingBuffer.create(
+                device.backend(),
+                () -> ClientArrayScratch.effectiveRingCapabilities(device),
+                DRAW_RING_SEGMENT_BYTES * DRAW_RING_SEGMENTS,
+                DRAW_RING_SEGMENTS);
         allocateBuffers(INITIAL_VERTEX_CAPACITY);
     }
 
@@ -1031,13 +1053,22 @@ public final class VertexArrayBatch implements VertexSink {
         final RenderExecutionState execState = BridgeSupport.executionState();
         final boolean avoidClientArrays = BridgeSupport.driverProfile().avoidClientVertexArrays();
         final int streamBinding = BridgeSupport.executedArrayBufferBinding();
-        boolean arrayBufferUnboundForClient = false;
+        int currentArrayBuffer = streamBinding;
         int savedVaoForClient = 0;
         boolean pointersSet = false;
         boolean vertexArrayOn = false;
         boolean texOn = false;
         boolean colorOn = false;
         boolean normOn = false;
+        boolean vboPrepared = false;
+        RingSlice uploadedSlice = null;
+        boolean uploadedHasTex = false;
+        boolean uploadedHasColor = false;
+        boolean uploadedHasNorm = false;
+        long uploadedPosOff = 0L;
+        long uploadedTexOff = 0L;
+        long uploadedColorOff = 0L;
+        long uploadedNormOff = 0L;
         boolean completed = false;
 
         try {
@@ -1052,10 +1083,9 @@ public final class VertexArrayBatch implements VertexSink {
                             texOn = false;
                             colorOn = false;
                             normOn = false;
-                            if (arrayBufferUnboundForClient) {
-                                org.lwjgl.opengl.GL15.glBindBuffer(
-                                        org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
-                                arrayBufferUnboundForClient = false;
+                            if (currentArrayBuffer != streamBinding) {
+                                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, streamBinding);
+                                currentArrayBuffer = streamBinding;
                             }
                             if (savedVaoForClient != 0) {
                                 bindVertexArrayCompat(savedVaoForClient);
@@ -1093,22 +1123,85 @@ public final class VertexArrayBatch implements VertexSink {
                             break;
                         }
                         if (!pointersSet) {
+                            BridgeSupport.flareDevice().stateTracker().ensureLegacy();
+                            if (!vboPrepared) {
+                                vboPrepared = true;
+                                int drawFlagsMask = 0;
+                                int drawVertexEnd = 0;
+                                for (int j = i; j < opCount; j++) {
+                                    final int opBase = j * OP_STRIDE;
+                                    if (ops[opBase] == OP_DRAW) {
+                                        drawFlagsMask |= opFlags[j];
+                                        final int end = ops[opBase + 2] + ops[opBase + 3];
+                                        if (end > drawVertexEnd) {
+                                            drawVertexEnd = end;
+                                        }
+                                    }
+                                }
+                                uploadedHasTex = (drawFlagsMask & FLAG_TEX) != 0;
+                                uploadedHasColor = (drawFlagsMask & FLAG_COLOR) != 0;
+                                uploadedHasNorm = (drawFlagsMask & FLAG_NORM) != 0;
+                                final long posLenL = (long) drawVertexEnd * 12L;
+                                final long texLenL = uploadedHasTex ? (long) drawVertexEnd * 8L : 0L;
+                                final long colorLenL = uploadedHasColor ? (long) drawVertexEnd * 4L : 0L;
+                                final long normLenL = uploadedHasNorm ? (long) drawVertexEnd * 12L : 0L;
+                                final long totalBytesL = posLenL + texLenL + colorLenL + normLenL;
+                                if (totalBytesL > 0L && totalBytesL <= drawRingBuffer.segmentSizeBytes()) {
+                                    pendingUploadPosBytes = (int) posLenL;
+                                    pendingUploadTexBytes = (int) texLenL;
+                                    pendingUploadColorBytes = (int) colorLenL;
+                                    pendingUploadNormBytes = (int) normLenL;
+                                    final int bindingBeforeUpload = currentArrayBuffer;
+                                    currentArrayBuffer = -1;
+                                    uploadedSlice = drawRingBuffer.write((int) totalBytesL, 4, drawVboWriter);
+                                    currentArrayBuffer = drawRingBuffer.lastUploadBoundArrayBuffer()
+                                            ? uploadedSlice.bufferId() : bindingBeforeUpload;
+                                    uploadedPosOff = uploadedSlice.byteOffset();
+                                    uploadedTexOff = uploadedPosOff + pendingUploadPosBytes;
+                                    uploadedColorOff = uploadedTexOff + pendingUploadTexBytes;
+                                    uploadedNormOff = uploadedColorOff + pendingUploadColorBytes;
+                                } else if (totalBytesL > drawRingBuffer.segmentSizeBytes()
+                                        && !oversizedDrawBatchLogged) {
+                                    oversizedDrawBatchLogged = true;
+                                    LOGGER.warn("[SSOptimizer] VertexArrayBatch 单批字节数 (" + totalBytesL
+                                            + ") 超过流式 VBO 单段容量 (" + drawRingBuffer.segmentSizeBytes()
+                                            + ")，回退客户端内存指针路径");
+                                }
+                            }
                             final int boundVao = execState.boundVao();
                             if (boundVao != 0) {
                                 bindVertexArrayCompat(0);
                                 savedVaoForClient = boundVao;
                             }
-                            if (streamBinding != 0 && !arrayBufferUnboundForClient) {
-                                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, 0);
-                                arrayBufferUnboundForClient = true;
-                            }
                             GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
                             vertexArrayOn = true;
-                            GL11.glVertexPointer(3, 0, posBuf);
-                            GL11.glTexCoordPointer(2, 0, texBuf);
-                            GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, colorBuf);
-                            // LWJGL2 双参重载 glNormalPointer(int stride, FloatBuffer)：首参是 stride 而非 type（type 硬编码 GL_FLOAT）
-                            GL11.glNormalPointer(0, normBuf);
+                            if (uploadedSlice != null) {
+                                final int vboId = uploadedSlice.bufferId();
+                                if (currentArrayBuffer != vboId) {
+                                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
+                                    currentArrayBuffer = vboId;
+                                }
+                                GL11.glVertexPointer(3, GL11.GL_FLOAT, 0, uploadedPosOff);
+                                if (uploadedHasTex) {
+                                    GL11.glTexCoordPointer(2, GL11.GL_FLOAT, 0, uploadedTexOff);
+                                }
+                                if (uploadedHasColor) {
+                                    GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, uploadedColorOff);
+                                }
+                                if (uploadedHasNorm) {
+                                    GL11.glNormalPointer(GL11.GL_FLOAT, 0, uploadedNormOff);
+                                }
+                            } else {
+                                if (currentArrayBuffer != 0) {
+                                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+                                    currentArrayBuffer = 0;
+                                }
+                                GL11.glVertexPointer(3, 0, posBuf);
+                                GL11.glTexCoordPointer(2, 0, texBuf);
+                                GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, colorBuf);
+                                // LWJGL2 双参重载 glNormalPointer(int stride, FloatBuffer)：首参是 stride 而非 type（type 硬编码 GL_FLOAT）
+                                GL11.glNormalPointer(0, normBuf);
+                            }
                             pointersSet = true;
                         }
                         final int flags = opFlags[i];
@@ -1286,8 +1379,8 @@ public final class VertexArrayBatch implements VertexSink {
             try {
                 spriteBackend.endSpriteSession(execState);
                 disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
-                if (arrayBufferUnboundForClient) {
-                    org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, streamBinding);
+                if (currentArrayBuffer != streamBinding) {
+                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, streamBinding);
                 }
                 if (savedVaoForClient != 0) {
                     bindVertexArrayCompat(savedVaoForClient);
@@ -1365,8 +1458,26 @@ public final class VertexArrayBatch implements VertexSink {
         }
     }
 
+    private void writeDrawBatchToRing(final ByteBuffer dst, final int dstOffset) {
+        int offset = dstOffset;
+        dst.put(offset, posBytes, 0, pendingUploadPosBytes);
+        offset += pendingUploadPosBytes;
+        if (pendingUploadTexBytes > 0) {
+            dst.put(offset, texBytes, 0, pendingUploadTexBytes);
+            offset += pendingUploadTexBytes;
+        }
+        if (pendingUploadColorBytes > 0) {
+            dst.put(offset, colorBytes, 0, pendingUploadColorBytes);
+            offset += pendingUploadColorBytes;
+        }
+        if (pendingUploadNormBytes > 0) {
+            dst.put(offset, normBytes, 0, pendingUploadNormBytes);
+        }
+    }
+
     void onContextRecreated() {
         spriteBackend.signalContextRecreated();
+        drawRingBuffer.onContextRecreated();
         onExternalStateChange();
     }
 

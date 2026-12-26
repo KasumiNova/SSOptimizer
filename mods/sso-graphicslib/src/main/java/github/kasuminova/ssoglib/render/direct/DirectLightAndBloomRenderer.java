@@ -3,6 +3,7 @@ package github.kasuminova.ssoglib.render.direct;
 import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.GlExecutionDomain;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.ssoglib.pipeline.LightBatchPacker;
@@ -11,7 +12,6 @@ import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import github.kasuminova.ssoglib.render.GlibShaderSources;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.ARBFramebufferObject;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.EXTFramebufferObject;
@@ -26,7 +26,6 @@ import org.lwjgl.opengl.GLContext;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
 
 /**
  * 位于 transformerExclusions 内的原生 OpenGL 全屏光照与 Bloom 渲染器。
@@ -45,6 +44,10 @@ public final class DirectLightAndBloomRenderer {
             | GL11.GL_ENABLE_BIT
             | GL11.GL_SCISSOR_BIT
             | GL11.GL_TEXTURE_BIT;
+    private static final int TRACKED_BASE_ATTRIB_MASK = GL11.GL_VIEWPORT_BIT
+            | GL11.GL_DEPTH_BUFFER_BIT
+            | GL11.GL_SCISSOR_BIT
+            | GL11.GL_POLYGON_BIT;
 
     private final LightFrameData.Pool framePool;
     private final GlStateTracker stateTracker;
@@ -52,8 +55,6 @@ public final class DirectLightAndBloomRenderer {
             .allocateDirect(LightBatchPacker.MAX_UBO_BYTES)
             .order(ByteOrder.nativeOrder());
     private final FloatBuffer uploadFloats = uploadBytes.asFloatBuffer();
-    private final IntBuffer viewportScratch = BufferUtils.createIntBuffer(4);
-    private final FloatBuffer clearColorScratch = BufferUtils.createFloatBuffer(4);
     private final int[] texSlotScratch = new int[5];
 
     private boolean frameUboSaved;
@@ -251,19 +252,6 @@ public final class DirectLightAndBloomRenderer {
         boolean fboSaved = false;
         int prevDrawFbo = 0;
         int prevReadFbo = 0;
-        boolean viewportSaved = false;
-        int prevVpX = 0;
-        int prevVpY = 0;
-        int prevVpW = 0;
-        int prevVpH = 0;
-        boolean disabledDepthTest = false;
-        boolean disabledScissorTest = false;
-        boolean disabledCullFace = false;
-        boolean clearColorSaved = false;
-        float prevClearR = 0.0f;
-        float prevClearG = 0.0f;
-        float prevClearB = 0.0f;
-        float prevClearA = 0.0f;
         frameUboSaved = false;
         prevGenericUbo = 0;
         frameTex1dSaved = false;
@@ -275,39 +263,51 @@ public final class DirectLightAndBloomRenderer {
                 return;
             }
             stateEntered = true;
+            boolean runBloom = data.bloomEnabled() && bloomReady;
             if (useTracker) {
-                if (fboApiMode == FBO_API_CORE) {
-                    prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-                    prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-                } else if (fboApiMode == FBO_API_ARB) {
-                    prevDrawFbo = GL11.glGetInteger(ARBFramebufferObject.GL_DRAW_FRAMEBUFFER_BINDING);
-                    prevReadFbo = GL11.glGetInteger(ARBFramebufferObject.GL_READ_FRAMEBUFFER_BINDING);
-                } else {
-                    prevDrawFbo = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
+                // 先回到兼容域再压栈，确保 glPushAttrib 保存的是兼容域状态。
+                stateTracker.ensureLegacy();
+                int attribMask = TRACKED_BASE_ATTRIB_MASK;
+                if (runBloom || data.extraScreenClear()) {
+                    attribMask |= GL11.GL_COLOR_BUFFER_BIT;
+                }
+                GL11.glPushAttrib(attribMask);
+                pushedAttrib = true;
+
+                if (fboApiMode == FBO_API_EXT) {
+                    if (stateTracker.isLegacyDrawFramebufferKnown()) {
+                        prevDrawFbo = stateTracker.legacyDrawFramebuffer();
+                    } else {
+                        prevDrawFbo = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
+                        stateTracker.onLegacyBindFramebuffer(GL30.GL_FRAMEBUFFER, prevDrawFbo);
+                    }
                     prevReadFbo = prevDrawFbo;
+                    if (!stateTracker.isLegacyReadFramebufferKnown()) {
+                        stateTracker.onLegacyBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+                    }
+                } else {
+                    if (stateTracker.isLegacyDrawFramebufferKnown()) {
+                        prevDrawFbo = stateTracker.legacyDrawFramebuffer();
+                    } else {
+                        prevDrawFbo = GL11.glGetInteger(fboApiMode == FBO_API_CORE
+                                ? GL30.GL_DRAW_FRAMEBUFFER_BINDING
+                                : ARBFramebufferObject.GL_DRAW_FRAMEBUFFER_BINDING);
+                        stateTracker.onLegacyBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                    }
+                    if (stateTracker.isLegacyReadFramebufferKnown()) {
+                        prevReadFbo = stateTracker.legacyReadFramebuffer();
+                    } else {
+                        prevReadFbo = GL11.glGetInteger(fboApiMode == FBO_API_CORE
+                                ? GL30.GL_READ_FRAMEBUFFER_BINDING
+                                : ARBFramebufferObject.GL_READ_FRAMEBUFFER_BINDING);
+                        stateTracker.onLegacyBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+                    }
                 }
                 fboSaved = true;
 
-                viewportScratch.clear();
-                GL11.glGetInteger(GL11.GL_VIEWPORT, viewportScratch);
-                prevVpX = viewportScratch.get(0);
-                prevVpY = viewportScratch.get(1);
-                prevVpW = viewportScratch.get(2);
-                prevVpH = viewportScratch.get(3);
-                viewportSaved = true;
-
-                if (GL11.glIsEnabled(GL11.GL_DEPTH_TEST)) {
-                    GL11.glDisable(GL11.GL_DEPTH_TEST);
-                    disabledDepthTest = true;
-                }
-                if (GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)) {
-                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
-                    disabledScissorTest = true;
-                }
-                if (GL11.glIsEnabled(GL11.GL_CULL_FACE)) {
-                    GL11.glDisable(GL11.GL_CULL_FACE);
-                    disabledCullFace = true;
-                }
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                GL11.glDisable(GL11.GL_CULL_FACE);
 
                 // 显式切回 FBO 0，确保始终从主帧缓冲抓取当前画面。
                 bindFramebuffer(fboApiMode, 0);
@@ -321,7 +321,7 @@ public final class DirectLightAndBloomRenderer {
                         AlphaTestMode.INHERIT,
                         texSlotScratch,
                         1);
-                copyMainScreenTexturePreservingActiveUnit(data);
+                copyMainScreenTextureTracked(data);
             } else {
                 GL11.glPushAttrib(SAVED_ATTRIB_MASK);
                 pushedAttrib = true;
@@ -345,7 +345,6 @@ public final class DirectLightAndBloomRenderer {
                 GL11.glDisable(GL11.GL_CULL_FACE);
             }
 
-            boolean runBloom = data.bloomEnabled() && bloomReady;
             float hdrScale = runBloom ? (1.0f / 16.0f) : 1.0f;
             float visibleU = data.visibleU();
             float visibleV = data.visibleV();
@@ -354,15 +353,6 @@ public final class DirectLightAndBloomRenderer {
                 bindFramebuffer(fboApiMode, data.hdrBufferId());
                 GL11.glViewport(0, 0, data.physW(), data.physH());
                 setColorMask(true, true, true, false, useTracker);
-                if (useTracker) {
-                    clearColorScratch.clear();
-                    GL11.glGetFloat(GL11.GL_COLOR_CLEAR_VALUE, clearColorScratch);
-                    prevClearR = clearColorScratch.get(0);
-                    prevClearG = clearColorScratch.get(1);
-                    prevClearB = clearColorScratch.get(2);
-                    prevClearA = clearColorScratch.get(3);
-                    clearColorSaved = true;
-                }
                 GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
             } else {
@@ -370,15 +360,6 @@ public final class DirectLightAndBloomRenderer {
                 GL11.glViewport(0, 0, data.physW(), data.physH());
                 setColorMask(true, true, true, true, useTracker);
                 if (data.extraScreenClear()) {
-                    if (useTracker) {
-                        clearColorScratch.clear();
-                        GL11.glGetFloat(GL11.GL_COLOR_CLEAR_VALUE, clearColorScratch);
-                        prevClearR = clearColorScratch.get(0);
-                        prevClearG = clearColorScratch.get(1);
-                        prevClearB = clearColorScratch.get(2);
-                        prevClearA = clearColorScratch.get(3);
-                        clearColorSaved = true;
-                    }
                     GL11.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
                     GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
                 }
@@ -398,11 +379,7 @@ public final class DirectLightAndBloomRenderer {
         } finally {
             if (stateEntered) {
                 if (useTracker) {
-                    restoreTrackedGlState(
-                            fboApiMode, fboSaved, prevDrawFbo, prevReadFbo,
-                            viewportSaved, prevVpX, prevVpY, prevVpW, prevVpH,
-                            disabledDepthTest, disabledScissorTest, disabledCullFace,
-                            clearColorSaved, prevClearR, prevClearG, prevClearB, prevClearA);
+                    restoreTrackedGlState(fboApiMode, pushedAttrib, fboSaved, prevDrawFbo, prevReadFbo);
                 } else {
                     restoreFallbackGlState(fboApiMode, pushedAttrib);
                 }
@@ -525,38 +502,27 @@ public final class DirectLightAndBloomRenderer {
         if (!anyUnknown) {
             return;
         }
-        int prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        try {
-            for (int unit = 0; unit < unitCount; unit++) {
-                if (!stateTracker.isLegacyTexture2dKnown(unit)) {
-                    GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-                    int binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                    stateTracker.onLegacyBindTexture2dUnit(unit, binding);
-                }
+        if (stateTracker.domain() == GlExecutionDomain.LEGACY && !stateTracker.isLegacyActiveTextureUnitKnown()) {
+            stateTracker.onLegacyActiveTexture(GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE));
+        }
+        for (int unit = 0; unit < unitCount; unit++) {
+            if (!stateTracker.isLegacyTexture2dKnown(unit)) {
+                stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0 + unit);
+                int binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                stateTracker.onLegacyBindTexture2dUnit(unit, binding);
             }
-        } finally {
-            GL13.glActiveTexture(prevActive);
         }
     }
 
-    private void copyMainScreenTexturePreservingActiveUnit(LightFrameData data) {
-        // enterModern 在单元 0 已绑定同一纹理时不会主动切活跃单元，此处确保拷贝始终写入 GL_TEXTURE0。
-        int activeBeforeCopy = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        if (activeBeforeCopy != GL13.GL_TEXTURE0) {
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        }
-        try {
-            if (data.firstScreenCopy()) {
-                GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA,
-                        0, 0, data.rttWidth(), data.rttHeight(), 0);
-            } else {
-                GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0,
-                        0, 0, 0, 0, data.rttWidth(), data.rttHeight());
-            }
-        } finally {
-            if (activeBeforeCopy != GL13.GL_TEXTURE0) {
-                GL13.glActiveTexture(activeBeforeCopy);
-            }
+    private void copyMainScreenTextureTracked(LightFrameData data) {
+        // enterModern 在单元 0 已绑定同一纹理时不会切换活跃单元，先经跟踪器切到 GL_TEXTURE0。
+        stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
+        if (data.firstScreenCopy()) {
+            GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA,
+                    0, 0, data.rttWidth(), data.rttHeight(), 0);
+        } else {
+            GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0,
+                    0, 0, 0, 0, data.rttWidth(), data.rttHeight());
         }
     }
 
@@ -605,7 +571,12 @@ public final class DirectLightAndBloomRenderer {
 
         if (useUbo) {
             if (useTracker && !frameUboSaved) {
-                prevGenericUbo = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
+                if (stateTracker.isLegacyUniformBufferKnown()) {
+                    prevGenericUbo = stateTracker.legacyUniformBuffer();
+                } else {
+                    prevGenericUbo = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
+                    stateTracker.onLegacyBindBuffer(GL31.GL_UNIFORM_BUFFER, prevGenericUbo);
+                }
                 frameUboSaved = true;
             }
             GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uboId);
@@ -615,22 +586,19 @@ public final class DirectLightAndBloomRenderer {
             GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, uboBinding, uboId);
             GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, useTracker ? prevGenericUbo : 0);
         } else {
-            int prevActive = useTracker ? GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) : GL13.GL_TEXTURE0;
-            GL13.glActiveTexture(GL13.GL_TEXTURE2);
-            try {
-                if (useTracker && !frameTex1dSaved) {
+            if (useTracker) {
+                stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE2);
+                if (!frameTex1dSaved) {
                     prevTex1dUnit2 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_1D);
                     frameTex1dSaved = true;
                 }
-                GL11.glBindTexture(GL11.GL_TEXTURE_1D, dataTexId);
-                if (totalLights > 0) {
-                    GL11.glTexSubImage1D(GL11.GL_TEXTURE_1D, 0, 0, totalLights * 3,
-                            GL11.GL_RGBA, GL11.GL_FLOAT, uploadFloats);
-                }
-            } finally {
-                if (useTracker) {
-                    GL13.glActiveTexture(prevActive);
-                }
+            } else {
+                GL13.glActiveTexture(GL13.GL_TEXTURE2);
+            }
+            GL11.glBindTexture(GL11.GL_TEXTURE_1D, dataTexId);
+            if (totalLights > 0) {
+                GL11.glTexSubImage1D(GL11.GL_TEXTURE_1D, 0, 0, totalLights * 3,
+                        GL11.GL_RGBA, GL11.GL_FLOAT, uploadFloats);
             }
         }
 
@@ -726,43 +694,26 @@ public final class DirectLightAndBloomRenderer {
     }
 
     private void restoreTrackedGlState(int fboApiMode,
-                                       boolean fboSaved, int prevDrawFbo, int prevReadFbo,
-                                       boolean viewportSaved, int prevVpX, int prevVpY, int prevVpW, int prevVpH,
-                                       boolean disabledDepthTest, boolean disabledScissorTest, boolean disabledCullFace,
-                                       boolean clearColorSaved, float prevClearR, float prevClearG,
-                                       float prevClearB, float prevClearA) {
-        if (useUbo && frameUboSaved) {
-            if (uboBinding >= 0) {
-                GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, uboBinding, 0);
+                                       boolean pushedAttrib,
+                                       boolean fboSaved, int prevDrawFbo, int prevReadFbo) {
+        try {
+            if (useUbo && frameUboSaved) {
+                if (uboBinding >= 0) {
+                    GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, uboBinding, 0);
+                }
+                GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevGenericUbo);
             }
-            GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevGenericUbo);
-        }
-        if (clearColorSaved) {
-            GL11.glClearColor(prevClearR, prevClearG, prevClearB, prevClearA);
-        }
-        if (disabledDepthTest) {
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
-        }
-        if (disabledScissorTest) {
-            GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        }
-        if (disabledCullFace) {
-            GL11.glEnable(GL11.GL_CULL_FACE);
-        }
-        if (viewportSaved) {
-            GL11.glViewport(prevVpX, prevVpY, prevVpW, prevVpH);
-        }
-        if (fboSaved) {
-            restoreFramebuffer(fboApiMode, prevDrawFbo, prevReadFbo);
-        }
-        stateTracker.ensureLegacy();
-        if (frameTex1dSaved) {
-            int prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-            try {
-                GL13.glActiveTexture(GL13.GL_TEXTURE2);
+            if (fboSaved) {
+                restoreFramebuffer(fboApiMode, prevDrawFbo, prevReadFbo);
+            }
+            if (frameTex1dSaved) {
+                stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE2);
                 GL11.glBindTexture(GL11.GL_TEXTURE_1D, prevTex1dUnit2);
-            } finally {
-                GL13.glActiveTexture(prevActive);
+            }
+            stateTracker.ensureLegacy();
+        } finally {
+            if (pushedAttrib) {
+                GL11.glPopAttrib();
             }
         }
     }
