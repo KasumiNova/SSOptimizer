@@ -21,6 +21,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -572,6 +573,9 @@ public final class SimulatedGlState {
     private final Set<Integer> pendingDeletePrograms = new HashSet<>();
     private final long[] textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
     private Set<Integer> overflowTextureNames;
+    private final BitSet knownTex2dIds = new BitSet();
+    private final BitSet knownNon2dTexIds = new BitSet();
+    private Map<Integer, Integer> knownAuxTexSlots;
     private final Map<Integer, int[]> texLevel0Params = new HashMap<>();
 
     // 只读实现常量缓存（上下文重建时清空）
@@ -758,10 +762,73 @@ public final class SimulatedGlState {
         }
     }
 
+    private void clearTextureTargets() {
+        if (!knownTex2dIds.isEmpty()) {
+            knownTex2dIds.clear();
+        }
+        if (!knownNon2dTexIds.isEmpty()) {
+            knownNon2dTexIds.clear();
+        }
+        if (knownAuxTexSlots != null && !knownAuxTexSlots.isEmpty()) {
+            knownAuxTexSlots.clear();
+        }
+    }
+
     private void clearTextureNames() {
         Arrays.fill(textureNameWords, 0L);
         if (overflowTextureNames != null) {
             overflowTextureNames.clear();
+        }
+        clearTextureTargets();
+    }
+
+    private void markTexture2d(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        knownTex2dIds.set(texture);
+        knownNon2dTexIds.clear(texture);
+        if (knownAuxTexSlots != null) {
+            knownAuxTexSlots.remove(texture);
+        }
+    }
+
+    private void markNon2dTexture(final int texture, final int auxSlot) {
+        if (texture <= 0) {
+            return;
+        }
+        knownTex2dIds.clear(texture);
+        knownNon2dTexIds.set(texture);
+        if (auxSlot >= 0) {
+            if (knownAuxTexSlots == null) {
+                knownAuxTexSlots = new HashMap<>(16);
+            }
+            knownAuxTexSlots.put(texture, auxSlot);
+        } else if (knownAuxTexSlots != null) {
+            knownAuxTexSlots.remove(texture);
+        }
+    }
+
+    private void clearTextureTarget(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        knownTex2dIds.clear(texture);
+        knownNon2dTexIds.clear(texture);
+        if (knownAuxTexSlots != null) {
+            knownAuxTexSlots.remove(texture);
+        }
+    }
+
+    public void onCreateTexture(final int target, final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        addTextureName(texture);
+        if (target == GL11.GL_TEXTURE_2D) {
+            markTexture2d(texture);
+        } else {
+            markNon2dTexture(texture, auxTexTargetSlot(target));
         }
     }
 
@@ -852,6 +919,11 @@ public final class SimulatedGlState {
         }
         if (texture != 0) {
             addTextureName(texture);
+            if (target == GL11.GL_TEXTURE_2D) {
+                markTexture2d(texture);
+            } else {
+                markNon2dTexture(texture, auxSlot);
+            }
         }
         if (target == GL11.GL_TEXTURE_2D) {
             if (!activeTextureValid) {
@@ -896,37 +968,88 @@ public final class SimulatedGlState {
     }
 
     public void onBindTextureUnit(final int unit, final int texture) {
-        if (texture != 0) {
+        if (texture < 0) {
+            return;
+        }
+        if (texture > 0) {
             addTextureName(texture);
         }
-        // glBindTextureUnit 可以绑定任意目标的 DSA 纹理，不改写当前绑定缓存而是保守令对应单元失效
-        if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
-            final int clearBit = ~(1 << unit);
-            texture2dBindingValidMask &= clearBit;
-            for (int t = 0; t < AUX_TEX_COUNT; t++) {
-                auxTextureValidMask[t] &= clearBit;
-            }
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
             if (secondarySliceMode) {
                 sliceUnknownTex2dBinding = true;
                 sliceTouchedAuxTexBinding = true;
             }
+            return;
         }
-    }
-
-    public void onBindTextures(final int first, final int count) {
-        for (int i = 0; i < count; i++) {
-            final int unit = first + i;
-            if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
-                final int clearBit = ~(1 << unit);
-                texture2dBindingValidMask &= clearBit;
+        final int bit = 1 << unit;
+        if (texture == 0) {
+            // 按 OpenGL 4.4/4.5 规范，将 0 绑定至纹理单元会解绑该单元上的全部目标。
+            texture2dBinding[unit] = 0;
+            texture2dBindingValidMask |= bit;
+            for (int t = 0; t < AUX_TEX_COUNT; t++) {
+                auxTextureBindings[t][unit] = 0;
+                auxTextureValidMask[t] |= bit;
+            }
+            if (secondarySliceMode) {
+                sliceExplicitTex2dBindingMask |= bit;
+                sliceTouchedAuxTexBinding = true;
+            }
+            return;
+        }
+        if (knownTex2dIds.get(texture)) {
+            texture2dBinding[unit] = texture;
+            texture2dBindingValidMask |= bit;
+            if (secondarySliceMode) {
+                sliceExplicitTex2dBindingMask |= bit;
+            }
+            return;
+        }
+        if (knownNon2dTexIds.get(texture)) {
+            // 已知非 2D 纹理（如 TEXTURE_BUFFER、TEXTURE_3D、CUBE_MAP）不改变该单元的 TEXTURE_2D 绑定。
+            final Integer auxSlot = knownAuxTexSlots != null ? knownAuxTexSlots.get(texture) : null;
+            if (auxSlot != null) {
+                auxTextureBindings[auxSlot][unit] = texture;
+                auxTextureValidMask[auxSlot] |= bit;
+            } else {
+                final int clearBit = ~bit;
                 for (int t = 0; t < AUX_TEX_COUNT; t++) {
                     auxTextureValidMask[t] &= clearBit;
                 }
             }
+            if (secondarySliceMode) {
+                sliceTouchedAuxTexBinding = true;
+            }
+            return;
+        }
+        final int clearBit = ~bit;
+        texture2dBindingValidMask &= clearBit;
+        for (int t = 0; t < AUX_TEX_COUNT; t++) {
+            auxTextureValidMask[t] &= clearBit;
         }
         if (secondarySliceMode) {
             sliceUnknownTex2dBinding = true;
             sliceTouchedAuxTexBinding = true;
+        }
+    }
+
+    public void onBindTextures(final int first, final int count, final IntBuffer textures) {
+        if (count <= 0) {
+            return;
+        }
+        final int base = textures != null ? textures.position() : 0;
+        final int limit = textures != null ? textures.limit() : 0;
+        for (int i = 0; i < count; i++) {
+            final int tex = (textures != null && base + i < limit) ? textures.get(base + i) : 0;
+            onBindTextureUnit(first + i, tex);
+        }
+    }
+
+    public void onBindTextures(final int first, final int[] textures) {
+        if (textures == null || textures.length == 0) {
+            return;
+        }
+        for (int i = 0; i < textures.length; i++) {
+            onBindTextureUnit(first + i, textures[i]);
         }
     }
 
@@ -968,6 +1091,7 @@ public final class SimulatedGlState {
             return;
         }
         removeTextureName(texture);
+        clearTextureTarget(texture);
         texLevel0Params.remove(texture);
         fbConstantCache.clear();
         if (secondarySliceMode && sliceTouchedEntryTex2dBinding && sliceEntryTex2dBinding == texture) {
@@ -3540,6 +3664,10 @@ public final class SimulatedGlState {
                 drawBufferValid = true;
                 break;
             case GL11.GL_TEXTURE_BINDING_2D:
+                if (value > 0) {
+                    addTextureName(value);
+                    markTexture2d(value);
+                }
                 if (activeTextureValid) {
                     final int unit = activeTexture - GL13.GL_TEXTURE0;
                     if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
@@ -3766,6 +3894,10 @@ public final class SimulatedGlState {
     }
 
     private void adoptAuxTextureBinding(final int auxSlot, final int value) {
+        if (value > 0) {
+            addTextureName(value);
+            markNon2dTexture(value, auxSlot);
+        }
         if (!activeTextureValid) {
             return;
         }
@@ -3870,6 +4002,10 @@ public final class SimulatedGlState {
         readFramebufferBindingValid = false;
         depthRangeValid = false;
         pixelStoreValidMask = 0;
+        clearTextureTargets();
+        if (!texLevel0Params.isEmpty()) {
+            texLevel0Params.clear();
+        }
         invalidateAfterParallelRender();
     }
 
@@ -4066,6 +4202,7 @@ public final class SimulatedGlState {
         if (delta.touchedEntryTex2dBinding) {
             if (delta.entryTex2dBinding != 0) {
                 addTextureName(delta.entryTex2dBinding);
+                markTexture2d(delta.entryTex2dBinding);
             }
             if (activeTextureValid) {
                 final int unit = activeTexture - GL13.GL_TEXTURE0;
@@ -4112,6 +4249,7 @@ public final class SimulatedGlState {
                     texture2dBindingValidMask |= bit;
                     if (tex != 0) {
                         addTextureName(tex);
+                        markTexture2d(tex);
                     }
                 } else {
                     texture2dBindingValidMask &= ~bit;
@@ -4296,6 +4434,13 @@ public final class SimulatedGlState {
         scissorBoxValid = true;
         System.arraycopy(snapshot.texture2dBinding, 0, texture2dBinding, 0, MAX_TEXTURE_UNITS);
         texture2dBindingValidMask = -1;
+        for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
+            final int tex = texture2dBinding[unit];
+            if (tex > 0) {
+                addTextureName(tex);
+                markTexture2d(tex);
+            }
+        }
         Arrays.fill(auxTextureValidMask, 0);
         samplerBindingValidMask = 0;
         matrixMode = snapshot.matrixMode;

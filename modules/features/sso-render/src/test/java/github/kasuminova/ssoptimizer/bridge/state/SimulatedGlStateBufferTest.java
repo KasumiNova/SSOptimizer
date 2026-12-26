@@ -688,6 +688,64 @@ final class SimulatedGlStateBufferTest {
         assertEquals(16, state.getInteger(GL43.GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS));
     }
 
+    @Test
+    void bindTexturesAndBindTextureUnitTrackKnownTargetsAndZeroUnbinds() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onCreateTexture(GL11.GL_TEXTURE_2D, 101);
+        state.onCreateTexture(GL13.GL_TEXTURE_CUBE_MAP, 202);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 50);
+
+        // 批量绑定：unit 0 -> 已知 2D 纹理 101，unit 1 -> 已知非 2D 纹理 202（不破坏 unit 1 的 2D 绑定），unit 2 -> 0 解绑
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 60);
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 70);
+
+        final IntBuffer buf = IntBuffer.allocate(5);
+        buf.put(1, 101);
+        buf.put(2, 202);
+        buf.put(3, 0);
+        buf.position(1).limit(4);
+        state.onBindTextures(0, 3, buf);
+        assertEquals(1, buf.position());
+        assertEquals(4, buf.limit());
+
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertEquals(101, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(60, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(202, state.getInteger(GL13.GL_TEXTURE_BINDING_CUBE_MAP));
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 传入 null 缓冲区按 GL44 规范将 [first, first + count) 全部解绑为 0，且保持缓存有效
+        state.onBindTextures(0, 2, null);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(0, state.getInteger(GL13.GL_TEXTURE_BINDING_CUBE_MAP));
+
+        // 删除纹理后再次按未知目标绑定该句柄仅使对应单元失效
+        state.onDeleteTexture(101);
+        state.onBindTextureUnit(0, 101);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 复用工作线程切片时 resetForSecondarySlice 必须清空上一切片的纹理目标缓存，避免句柄复用污染
+        final SimulatedGlState slice = new SimulatedGlState();
+        slice.resetForSecondarySlice();
+        slice.onBindTexture(GL11.GL_TEXTURE_2D, 303);
+        slice.resetForSecondarySlice();
+        slice.onBindTextureUnit(0, 303);
+        final SimulatedGlState.SliceStateDelta reusedDelta = new SimulatedGlState.SliceStateDelta();
+        slice.exportSecondarySliceDelta(reusedDelta);
+        assertTrue(reusedDelta.unknownTex2dBinding);
+    }
+
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,
                                          final float[] expected, final boolean direct, final int offset) {
         final int total = offset + 16 + 2;

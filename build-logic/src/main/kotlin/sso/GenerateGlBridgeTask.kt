@@ -505,11 +505,13 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glCreateTextures" && params == listOf("int") -> """
                 |    $sig {
-                |        return BridgeSupport.blockingGetResource(() -> {
-                |            final int texture = $real(p0);
-                |            BridgeSupport.onExecutedCreateTexture(p0, texture);
-                |            return texture;
+                |        final int texture = BridgeSupport.blockingGetResource(() -> {
+                |            final int created = $real(p0);
+                |            BridgeSupport.onExecutedCreateTexture(p0, created);
+                |            return created;
                 |        });
+                |        BridgeSupport.simulatedState().onCreateTexture(p0, texture);
+                |        return texture;
                 |    }
             """.trimMargin()
 
@@ -523,12 +525,34 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |                BridgeSupport.onExecutedCreateTexture(p0, p1.get(i));
                 |            }
                 |        });
+                |        final github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState state = BridgeSupport.simulatedState();
+                |        for (int i = base; i < base + count; i++) {
+                |            state.onCreateTexture(p0, p1.get(i));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glCreateTextures" && params == listOf("int", "int[]") -> """
+                |    $sig {
+                |        if (p1 == null || p1.length == 0) {
+                |            return;
+                |        }
+                |        BridgeSupport.blockingWaitResource(() -> {
+                |            $real(p0, p1);
+                |            for (int tex : p1) {
+                |                BridgeSupport.onExecutedCreateTexture(p0, tex);
+                |            }
+                |        });
+                |        final github.kasuminova.ssoptimizer.bridge.state.SimulatedGlState state = BridgeSupport.simulatedState();
+                |        for (int tex : p1) {
+                |            state.onCreateTexture(p0, tex);
+                |        }
                 |    }
             """.trimMargin()
 
             m == "glBindTextures" && params == listOf("int", "int", "java.nio.IntBuffer") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().onBindTextures(p0, p1);
+                |        BridgeSupport.simulatedState().onBindTextures(p0, p1, p2);
                 |        BridgeSupport.invalidateStateTex2d();
                 |        if (p2 == null) {
                 |            BridgeSupport.enqueue(() -> {
@@ -541,6 +565,39 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
                 |            $real(p0, p1, view);
                 |            BridgeSupport.onExecutedBindTextures(p0, p1, view);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glBindTextures" && params == listOf("int", "java.nio.IntBuffer") -> """
+                |    $sig {
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (java.nio.IntBuffer) null));
+                |            return;
+                |        }
+                |        final int count = p1.remaining();
+                |        BridgeSupport.simulatedState().onBindTextures(p0, count, p1);
+                |        BridgeSupport.invalidateStateTex2d();
+                |        BridgeSupport.enqueueSnapshot(p1, snapshot -> {
+                |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
+                |            $real(p0, view);
+                |            BridgeSupport.onExecutedBindTextures(p0, count, view);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glBindTextures" && params == listOf("int", "int[]") -> """
+                |    $sig {
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (int[]) null));
+                |            return;
+                |        }
+                |        final int[] copy = p1.clone();
+                |        BridgeSupport.simulatedState().onBindTextures(p0, copy);
+                |        BridgeSupport.invalidateStateTex2d();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, copy);
+                |            BridgeSupport.onExecutedBindTextures(p0, copy.length, java.nio.IntBuffer.wrap(copy));
                 |        });
                 |    }
             """.trimMargin()
