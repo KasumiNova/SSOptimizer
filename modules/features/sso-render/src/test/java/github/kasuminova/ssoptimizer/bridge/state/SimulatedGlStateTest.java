@@ -242,9 +242,11 @@ class SimulatedGlStateTest {
     @Test
     void untrackedPnamesReturnNull() {
         final SimulatedGlState state = new SimulatedGlState();
-        assertNull(state.getInteger(GL11.GL_BLEND));
-        assertFalse(state.getInteger(GL11.GL_BLEND, IntBuffer.allocate(4)));
-        assertFalse(state.getFloat(GL11.GL_BLEND, directFloatBuffer(16)));
+        assertNull(state.getInteger(GL11.GL_FOG_COLOR));
+        assertFalse(state.getInteger(GL11.GL_FOG_COLOR, IntBuffer.allocate(4)));
+        assertFalse(state.getFloat(GL11.GL_FOG_COLOR, directFloatBuffer(16)));
+        assertEquals(0, state.getInteger(GL11.GL_BLEND));
+        assertEquals(0.0f, state.getFloat(GL11.GL_BLEND));
     }
 
     @Test
@@ -303,7 +305,8 @@ class SimulatedGlStateTest {
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_SCISSOR_TEST));
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_DEPTH_TEST));
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_CULL_FACE));
-        assertNull(state.getBoolean(GL11.GL_LIGHTING), "未跟踪能力必须回退阻塞通道");
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_DITHER));
+        assertNull(state.getBoolean(GL11.GL_TEXTURE_GEN_S), "未跟踪能力必须回退阻塞通道");
 
         state.onEnable(GL11.GL_BLEND);
         state.onEnable(GL11.GL_STENCIL_TEST);
@@ -490,8 +493,8 @@ class SimulatedGlStateTest {
         assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, state.getInteger(GL14.GL_BLEND_EQUATION));
 
         // 未跟踪能力的 adopt 是 no-op
-        state.adoptBoolean(GL11.GL_LIGHTING, true);
-        assertNull(state.getBoolean(GL11.GL_LIGHTING));
+        state.adoptBoolean(GL11.GL_TEXTURE_GEN_S, true);
+        assertNull(state.getBoolean(GL11.GL_TEXTURE_GEN_S));
     }
 
     @Test

@@ -45,6 +45,7 @@ public final class RenderQueueImpl implements RenderQueue {
     private final MpscBlockingConsumerArrayQueue<RenderTask> submissionQueue =
             new MpscBlockingConsumerArrayQueue<>(SUBMISSION_QUEUE_CAPACITY);
     private final ConcurrentHashMap<String, LongAdder> blockingSites = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, LongAdder> blockingPnames = new ConcurrentHashMap<>();
     private final Object frameLock = new Object();
     private final Thread renderThread;
 
@@ -241,6 +242,11 @@ public final class RenderQueueImpl implements RenderQueue {
         blockingSites.computeIfAbsent(site, k -> new LongAdder()).increment();
     }
 
+    public void recordBlockingPname(final String callName, final int pname) {
+        final String key = callName + "(0x" + Integer.toHexString(pname).toUpperCase(java.util.Locale.ROOT) + ")";
+        blockingPnames.computeIfAbsent(key, k -> new LongAdder()).increment();
+    }
+
     private String topBlockingSites() {
         return blockingSites.entrySet().stream()
                 .sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum()))
@@ -249,9 +255,18 @@ public final class RenderQueueImpl implements RenderQueue {
                 .collect(Collectors.joining(", "));
     }
 
+    private String topBlockingPnames() {
+        return blockingPnames.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum()))
+                .limit(5)
+                .map(e -> e.getKey() + " x" + e.getValue().sum())
+                .collect(Collectors.joining(", "));
+    }
+
     private void onStallTrip() {
+        final String pnamesSummary = blockingPnames.isEmpty() ? "" : " | 穿透 pname top5: " + topBlockingPnames();
         String diagnostics = stallDetector.tripDiagnostics()
-                + " 累计阻塞调用站点 top5: " + topBlockingSites();
+                + " 累计阻塞调用站点 top5: " + topBlockingSites() + pnamesSummary;
         if (stallTripCrash) {
             throw new IllegalStateException("[SSOptimizer] " + diagnostics);
         }

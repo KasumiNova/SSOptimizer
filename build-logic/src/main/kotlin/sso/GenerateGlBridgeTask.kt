@@ -494,6 +494,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glBindTextureUnit" && params == listOf("int", "int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindTextureUnit(p0, p1);
                 |        BridgeSupport.invalidateStateTex2d();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1);
@@ -527,6 +528,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glBindTextures" && params == listOf("int", "int", "java.nio.IntBuffer") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindTextures(p0, p1);
                 |        BridgeSupport.invalidateStateTex2d();
                 |        if (p2 == null) {
                 |            BridgeSupport.enqueue(() -> {
@@ -554,10 +556,33 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glBindProgramPipeline" && params == listOf("int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindProgramPipeline(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
                 |            BridgeSupport.onExecutedBindProgramPipeline(p0);
                 |        });
+                |    }
+            """.trimMargin()
+
+            m == "glDeleteProgramPipelines" && params == listOf("int") -> """
+                |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteProgramPipeline(p0);
+                |        BridgeSupport.enqueue(() -> $real(p0));
+                |    }
+            """.trimMargin()
+
+            m == "glDeleteProgramPipelines" && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {
+                |            BridgeSupport.simulatedState().onDeleteProgramPipeline(p0.get(i));
+                |        }
+                |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
                 |    }
             """.trimMargin()
 
@@ -665,22 +690,172 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glStencilFuncSeparate" || m == "glStencilFuncSeparateATI") && params == listOf("int", "int", "int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateStencilFunc();
+                |        BridgeSupport.simulatedState().onStencilFuncSeparate(p0, p1, p2, p3);
                 |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
                 |    }
             """.trimMargin()
 
             (m == "glStencilOpSeparate" || m == "glStencilOpSeparateATI") && params == listOf("int", "int", "int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateStencilOp();
+                |        BridgeSupport.simulatedState().onStencilOpSeparate(p0, p1, p2, p3);
                 |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
                 |    }
             """.trimMargin()
 
             m == "glStencilMaskSeparate" && params == listOf("int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateStencilMask();
+                |        BridgeSupport.simulatedState().onStencilMaskSeparate(p0, p1);
                 |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glBlendColor" || m == "glBlendColorEXT") && params == listOf("float", "float", "float", "float") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBlendColor(p0, p1, p2, p3);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
+                |    }
+            """.trimMargin()
+
+            m == "glLogicOp" && params == listOf("int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onLogicOp(p0);
+                |        BridgeSupport.enqueue(() -> $real(p0));
+                |    }
+            """.trimMargin()
+
+            m == "glPolygonOffset" && params == listOf("float", "float") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onPolygonOffset(p0, p1);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glBindRenderbuffer" || m == "glBindRenderbufferEXT") && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindRenderbuffer(p0, p1);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glDeleteRenderbuffers" || m == "glDeleteRenderbuffersEXT") && params == listOf("int") -> """
+                |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteRenderbuffer(p0);
+                |        BridgeSupport.enqueue(() -> $real(p0));
+                |    }
+            """.trimMargin()
+
+            (m == "glDeleteRenderbuffers" || m == "glDeleteRenderbuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteRenderbuffers(p0);
+                |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
+                |    }
+            """.trimMargin()
+
+            m == "glBindSampler" && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindSampler(p0, p1);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            m == "glDeleteSamplers" && params == listOf("int") -> """
+                |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteSampler(p0);
+                |        BridgeSupport.enqueue(() -> $real(p0));
+                |    }
+            """.trimMargin()
+
+            m == "glDeleteSamplers" && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        if (BridgeSupport.isRecordingSecondarySlice()) {
+                |            throw github.kasuminova.ssoptimizer.bridge.state.ParallelRecordFallbackException.RESOURCE_DELETE;
+                |        }
+                |        BridgeSupport.simulatedState().onDeleteSamplers(p0);
+                |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
+                |    }
+            """.trimMargin()
+
+            m in setOf(
+                "glFramebufferTexture", "glFramebufferTextureARB", "glFramebufferTexture1D", "glFramebufferTexture2D",
+                "glFramebufferTexture3D", "glFramebufferTextureLayer", "glFramebufferRenderbuffer",
+                "glFramebufferParameteri",
+                "glFramebufferTexture1DEXT", "glFramebufferTexture2DEXT", "glFramebufferTexture3DEXT",
+                "glFramebufferTextureLayerEXT", "glFramebufferRenderbufferEXT"
+            ) && params.isNotEmpty() && params[0] == "int" && method.ret == "void" -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onFramebufferAttachmentChanged(p0);
+                |        BridgeSupport.enqueue(() -> $real($args));
+                |    }
+            """.trimMargin()
+
+            m in setOf(
+                "glNamedFramebufferTexture", "glNamedFramebufferTextureLayer",
+                "glNamedFramebufferRenderbuffer", "glNamedFramebufferParameteri",
+                "glRenderbufferStorage", "glRenderbufferStorageEXT",
+                "glRenderbufferStorageMultisample", "glRenderbufferStorageMultisampleEXT",
+                "glNamedRenderbufferStorage", "glNamedRenderbufferStorageMultisample",
+                "glTexImage2DMultisample", "glTexStorage2D", "glTexStorage2DMultisample"
+            ) && method.ret == "void" -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().invalidateFramebufferConstantsAll();
+                |        BridgeSupport.enqueue(() -> $real($args));
+                |    }
+            """.trimMargin()
+
+            m == "glGenVertexArrays" && params.isEmpty() && method.ret == "int" -> """
+                |    $sig {
+                |        return BridgeSupport.acquireVertexArrayId();
+                |    }
+            """.trimMargin()
+
+            m == "glGenVertexArrays" && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.acquireVertexArrayIds(p0);
+                |    }
+            """.trimMargin()
+
+            (m == "glGenFramebuffers" || m == "glGenFramebuffersEXT") && params.isEmpty() && method.ret == "int" -> """
+                |    $sig {
+                |        return BridgeSupport.acquireFramebufferId();
+                |    }
+            """.trimMargin()
+
+            (m == "glGenFramebuffers" || m == "glGenFramebuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.acquireFramebufferIds(p0);
+                |    }
+            """.trimMargin()
+
+            (m == "glGenRenderbuffers" || m == "glGenRenderbuffersEXT") && params.isEmpty() && method.ret == "int" -> """
+                |    $sig {
+                |        return BridgeSupport.acquireRenderbufferId();
+                |    }
+            """.trimMargin()
+
+            (m == "glGenRenderbuffers" || m == "glGenRenderbuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.acquireRenderbufferIds(p0);
+                |    }
+            """.trimMargin()
+
+            m == "glGenSamplers" && params.isEmpty() && method.ret == "int" -> """
+                |    $sig {
+                |        return BridgeSupport.acquireSamplerId();
+                |    }
+            """.trimMargin()
+
+            m == "glGenSamplers" && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.acquireSamplerIds(p0);
                 |    }
             """.trimMargin()
 

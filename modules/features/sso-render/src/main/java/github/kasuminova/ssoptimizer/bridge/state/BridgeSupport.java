@@ -32,12 +32,8 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.IntSupplier;
 
 /**
  * OpenGL 桥接入口共享的队列、录制上下文、阻塞通道与快照池。录制侧状态按生产者线程隔离，
@@ -72,19 +68,47 @@ public final class BridgeSupport {
     private static volatile RecordingContext mainRecordingContext;
     public static final int BUFFER_ID_STASH_BATCH = 512;
     public static final int BUFFER_ID_STASH_LOW_WATER = 256;
-    private static volatile ConcurrentLinkedQueue<Integer> bufferIdStash = new ConcurrentLinkedQueue<>();
-    private static volatile AtomicInteger bufferIdStashCount = new AtomicInteger();
     public static final int TEXTURE_ID_STASH_BATCH = 1024;
     public static final int TEXTURE_ID_STASH_LOW_WATER = 512;
-    private static volatile ConcurrentLinkedQueue<Integer> textureIdStash = new ConcurrentLinkedQueue<>();
-    private static volatile AtomicInteger textureIdStashCount = new AtomicInteger();
-    private static volatile AtomicBoolean textureIdRefillQueued = new AtomicBoolean();
-    private static final ThreadLocal<IntBuffer> BUFFER_ID_SCRATCH = ThreadLocal.withInitial(
-            () -> ByteBuffer.allocateDirect(BUFFER_ID_STASH_BATCH * Integer.BYTES)
-                    .order(ByteOrder.nativeOrder()).asIntBuffer());
-    private static final ThreadLocal<IntBuffer> TEXTURE_ID_SCRATCH = ThreadLocal.withInitial(
-            () -> ByteBuffer.allocateDirect(TEXTURE_ID_STASH_BATCH * Integer.BYTES)
-                    .order(ByteOrder.nativeOrder()).asIntBuffer());
+    private static final int VAO_ID_STASH_BATCH = 64;
+    private static final int VAO_ID_STASH_LOW_WATER = 32;
+    private static final int FBO_ID_STASH_BATCH = 32;
+    private static final int FBO_ID_STASH_LOW_WATER = 16;
+    private static final int RBO_ID_STASH_BATCH = 32;
+    private static final int RBO_ID_STASH_LOW_WATER = 16;
+    private static final int SAMPLER_ID_STASH_BATCH = 32;
+    private static final int SAMPLER_ID_STASH_LOW_WATER = 16;
+
+    private static final GlIdStash BUFFER_ID_STASH = new GlIdStash(
+            "glGenBuffers", BUFFER_ID_STASH_BATCH, BUFFER_ID_STASH_LOW_WATER, false,
+            org.lwjgl.opengl.GL15::glGenBuffers,
+            org.lwjgl.opengl.GL15::glGenBuffers,
+            org.lwjgl.opengl.GL11::glGetError);
+    private static final GlIdStash TEXTURE_ID_STASH = new GlIdStash(
+            "glGenTextures", TEXTURE_ID_STASH_BATCH, TEXTURE_ID_STASH_LOW_WATER, false,
+            org.lwjgl.opengl.GL11::glGenTextures,
+            org.lwjgl.opengl.GL11::glGenTextures,
+            org.lwjgl.opengl.GL11::glGetError);
+    private static final GlIdStash VAO_ID_STASH = new GlIdStash(
+            "glGenVertexArrays", VAO_ID_STASH_BATCH, VAO_ID_STASH_LOW_WATER, true,
+            BridgeSupport::genVertexArrayOnRenderThread,
+            BridgeSupport::genVertexArraysOnRenderThread,
+            org.lwjgl.opengl.GL11::glGetError);
+    private static final GlIdStash FBO_ID_STASH = new GlIdStash(
+            "glGenFramebuffers", FBO_ID_STASH_BATCH, FBO_ID_STASH_LOW_WATER, true,
+            BridgeSupport::genFramebufferOnRenderThread,
+            BridgeSupport::genFramebuffersOnRenderThread,
+            org.lwjgl.opengl.GL11::glGetError);
+    private static final GlIdStash RBO_ID_STASH = new GlIdStash(
+            "glGenRenderbuffers", RBO_ID_STASH_BATCH, RBO_ID_STASH_LOW_WATER, true,
+            BridgeSupport::genRenderbufferOnRenderThread,
+            BridgeSupport::genRenderbuffersOnRenderThread,
+            org.lwjgl.opengl.GL11::glGetError);
+    private static final GlIdStash SAMPLER_ID_STASH = new GlIdStash(
+            "glGenSamplers", SAMPLER_ID_STASH_BATCH, SAMPLER_ID_STASH_LOW_WATER, true,
+            BridgeSupport::genSamplerOnRenderThread,
+            BridgeSupport::genSamplersOnRenderThread,
+            org.lwjgl.opengl.GL11::glGetError);
     private static volatile int executedArrayBufferBinding;
     private static final FlareGlHost FLARE_HOST = FlareGlHost.createLwjgl3();
     private static final RenderExecutionState EXECUTION_STATE =
@@ -198,11 +222,7 @@ public final class BridgeSupport {
         vertexBatches = new CommandPool<>(VertexBatchCommand::new);
         snapshotGroups = new CommandPool<>(PointerSnapshotGroup::new);
         vertexStreamBuffers = new VertexStreamBufferPool();
-        bufferIdStash = new ConcurrentLinkedQueue<>();
-        bufferIdStashCount = new AtomicInteger();
-        textureIdStash = new ConcurrentLinkedQueue<>();
-        textureIdStashCount = new AtomicInteger();
-        textureIdRefillQueued = new AtomicBoolean();
+        resetAllIdStashes();
     }
 
     public static RenderQueue queue() {
@@ -309,9 +329,20 @@ public final class BridgeSupport {
         ctx.simulatedState.applySecondarySliceDelta(recorder.stateDelta());
     }
 
+    static void rejectBlockingInSecondarySliceInternal() {
+        rejectBlockingInSecondarySlice();
+    }
+
     private static void rejectBlockingInSecondarySlice() {
         if (isRecordingSecondarySlice()) {
             throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
+        }
+    }
+
+    public static void recordBlockingGlPname(final String callName, final int pname) {
+        final RenderQueue q = queue;
+        if (q instanceof RenderQueueImpl impl && !q.isRenderThread()) {
+            impl.recordBlockingPname(callName, pname);
         }
     }
 
@@ -829,230 +860,145 @@ public final class BridgeSupport {
 
     /** stash 空时由渲染线程批量生成，id 唯一性由真实 glGenBuffers 保证。 */
     public static int acquireBufferId() {
-        rejectBlockingInSecondarySlice();
-        if (recordingContext().auxNative) {
-            return callWithSharedContextLock(org.lwjgl.opengl.GL15::glGenBuffers);
-        }
-        Integer stashed = bufferIdStash.poll();
-        if (stashed != null) {
-            bufferIdStashCount.decrementAndGet();
-            return stashed;
-        }
-        int[] generated = blockingGetResource(() -> {
-            // 驱动按平台字节序写入 id，直接缓冲必须使用 nativeOrder
-            final IntBuffer ids = acquireScratchIntBuffer(BUFFER_ID_SCRATCH, BUFFER_ID_STASH_BATCH);
-            org.lwjgl.opengl.GL15.glGenBuffers(ids);
-            final int[] batch = new int[BUFFER_ID_STASH_BATCH];
-            ids.get(0, batch, 0, BUFFER_ID_STASH_BATCH);
-            validateGeneratedBufferIds(batch, org.lwjgl.opengl.GL11::glGetError);
-            return batch;
-        });
-        for (int i = 1; i < generated.length; i++) {
-            bufferIdStash.add(generated[i]);
-            bufferIdStashCount.incrementAndGet();
-        }
-        return generated[0];
+        return BUFFER_ID_STASH.acquireSingle();
     }
 
-    public static void refillBufferIdStashIfLow() {
-        if (bufferIdStashCount.get() >= BUFFER_ID_STASH_LOW_WATER) {
-            return;
-        }
-        final int[] generated = new int[BUFFER_ID_STASH_BATCH];
-        final IntBuffer ids = acquireScratchIntBuffer(BUFFER_ID_SCRATCH, BUFFER_ID_STASH_BATCH);
-        org.lwjgl.opengl.GL15.glGenBuffers(ids);
-        ids.get(0, generated, 0, BUFFER_ID_STASH_BATCH);
-        validateGeneratedBufferIds(generated, org.lwjgl.opengl.GL11::glGetError);
-        for (int id : generated) {
-            bufferIdStash.add(id);
-            bufferIdStashCount.incrementAndGet();
-        }
-    }
-
-    /** LWJGL2 不因 GL 错误自动抛异常，必须拒绝分发驱动生成的无效 id。 */
-    public static void validateGeneratedBufferIds(int[] batch, IntSupplier glErrorSupplier) {
-        validateGeneratedGlIds(batch, "glGenBuffers", glErrorSupplier);
+    public static void acquireBufferIds(final IntBuffer buffers, final int base, final int count) {
+        BUFFER_ID_STASH.acquireInto(buffers, base, count);
     }
 
     /** stash 空时由渲染线程批量生成纹理名，避免每张贴图逐次跨线程同步等待驱动返回。 */
     public static int acquireTextureId() {
-        rejectBlockingInSecondarySlice();
-        if (recordingContext().auxNative) {
-            return callWithSharedContextLock(org.lwjgl.opengl.GL11::glGenTextures);
-        }
-        final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
-        final AtomicInteger stashCount = textureIdStashCount;
-        final Integer stashed = stash.poll();
-        if (stashed != null) {
-            if (stashCount.decrementAndGet() < TEXTURE_ID_STASH_LOW_WATER) {
-                scheduleAsyncTextureIdRefill();
-            }
-            return stashed;
-        }
-        final int[] generated = generateTextureIdBatchBlocking(TEXTURE_ID_STASH_BATCH);
-        for (int i = 1; i < generated.length; i++) {
-            stash.add(generated[i]);
-            stashCount.incrementAndGet();
-        }
-        return generated[0];
+        return TEXTURE_ID_STASH.acquireSingle();
     }
 
     /** 绝对写入 textures[base .. base + count)，保持 LWJGL2 不推进 position 的语义。 */
     public static void acquireTextureIds(IntBuffer textures, int base, int count) {
-        rejectBlockingInSecondarySlice();
-        if (count <= 0) {
-            return;
-        }
-        if (recordingContext().auxNative) {
-            runWithSharedContextLock(() -> {
-                org.lwjgl.opengl.GL11.glGenTextures(textures);
-                validateGeneratedGlIds(textures, base, count, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
-            });
-            return;
-        }
-        if (count > TEXTURE_ID_STASH_BATCH) {
-            blockingWaitResource(() -> {
-                org.lwjgl.opengl.GL11.glGenTextures(textures);
-                validateGeneratedGlIds(textures, base, count, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
-            });
-            return;
-        }
-        final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
-        final AtomicInteger stashCount = textureIdStashCount;
-        int filled = 0;
-        while (filled < count) {
-            final Integer stashed = stash.poll();
-            if (stashed == null) {
-                break;
-            }
-            stashCount.decrementAndGet();
-            textures.put(base + filled, stashed);
-            filled++;
-        }
-        if (filled >= count) {
-            if (stashCount.get() < TEXTURE_ID_STASH_LOW_WATER) {
-                scheduleAsyncTextureIdRefill();
-            }
-            return;
-        }
-        final int[] generated = generateTextureIdBatchBlocking(TEXTURE_ID_STASH_BATCH);
-        int idx = 0;
-        while (filled < count && idx < generated.length) {
-            textures.put(base + filled, generated[idx]);
-            filled++;
-            idx++;
-        }
-        for (int i = idx; i < generated.length; i++) {
-            stash.add(generated[i]);
-            stashCount.incrementAndGet();
-        }
-        if (stashCount.get() < TEXTURE_ID_STASH_LOW_WATER) {
-            scheduleAsyncTextureIdRefill();
+        TEXTURE_ID_STASH.acquireInto(textures, base, count);
+    }
+
+    public static int acquireVertexArrayId() {
+        return VAO_ID_STASH.acquireSingle();
+    }
+
+    public static void acquireVertexArrayIds(final IntBuffer arrays) {
+        VAO_ID_STASH.acquireInto(arrays, arrays.position(), arrays.remaining());
+    }
+
+    public static int acquireFramebufferId() {
+        return FBO_ID_STASH.acquireSingle();
+    }
+
+    public static void acquireFramebufferIds(final IntBuffer framebuffers) {
+        FBO_ID_STASH.acquireInto(framebuffers, framebuffers.position(), framebuffers.remaining());
+    }
+
+    public static int acquireRenderbufferId() {
+        return RBO_ID_STASH.acquireSingle();
+    }
+
+    public static void acquireRenderbufferIds(final IntBuffer renderbuffers) {
+        RBO_ID_STASH.acquireInto(renderbuffers, renderbuffers.position(), renderbuffers.remaining());
+    }
+
+    public static int acquireSamplerId() {
+        return SAMPLER_ID_STASH.acquireSingle();
+    }
+
+    public static void acquireSamplerIds(final IntBuffer samplers) {
+        SAMPLER_ID_STASH.acquireInto(samplers, samplers.position(), samplers.remaining());
+    }
+
+    public static void refillIdStashesIfLow() {
+        BUFFER_ID_STASH.refillIfLowOnRenderThread();
+        TEXTURE_ID_STASH.refillIfLowOnRenderThread();
+        VAO_ID_STASH.refillIfLowOnRenderThread();
+        FBO_ID_STASH.refillIfLowOnRenderThread();
+        RBO_ID_STASH.refillIfLowOnRenderThread();
+        SAMPLER_ID_STASH.refillIfLowOnRenderThread();
+    }
+
+    private static void resetAllIdStashes() {
+        BUFFER_ID_STASH.reset();
+        TEXTURE_ID_STASH.reset();
+        VAO_ID_STASH.reset();
+        FBO_ID_STASH.reset();
+        RBO_ID_STASH.reset();
+        SAMPLER_ID_STASH.reset();
+    }
+
+    private static int genVertexArrayOnRenderThread() {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        return caps.OpenGL30
+                ? org.lwjgl.opengl.GL30.glGenVertexArrays()
+                : org.lwjgl.opengl.ARBVertexArrayObject.glGenVertexArrays();
+    }
+
+    private static void genVertexArraysOnRenderThread(final IntBuffer ids) {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL30) {
+            org.lwjgl.opengl.GL30.glGenVertexArrays(ids);
+        } else {
+            org.lwjgl.opengl.ARBVertexArrayObject.glGenVertexArrays(ids);
         }
     }
 
-    private static void scheduleAsyncTextureIdRefill() {
-        final RenderQueue q = queue;
-        if (q == null || q.isRenderThread()) {
-            return;
+    private static int genFramebufferOnRenderThread() {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL30) {
+            return org.lwjgl.opengl.GL30.glGenFramebuffers();
         }
-        final AtomicBoolean flag = textureIdRefillQueued;
-        if (flag.compareAndSet(false, true)) {
-            try {
-                enqueue(() -> {
-                    try {
-                        refillTextureIdStashIfLow();
-                    } finally {
-                        flag.set(false);
-                    }
-                });
-            } catch (RuntimeException | Error e) {
-                flag.set(false);
-                throw e;
-            }
+        return caps.GL_ARB_framebuffer_object
+                ? org.lwjgl.opengl.ARBFramebufferObject.glGenFramebuffers()
+                : org.lwjgl.opengl.EXTFramebufferObject.glGenFramebuffersEXT();
+    }
+
+    private static void genFramebuffersOnRenderThread(final IntBuffer ids) {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL30) {
+            org.lwjgl.opengl.GL30.glGenFramebuffers(ids);
+        } else if (caps.GL_ARB_framebuffer_object) {
+            org.lwjgl.opengl.ARBFramebufferObject.glGenFramebuffers(ids);
+        } else {
+            org.lwjgl.opengl.EXTFramebufferObject.glGenFramebuffersEXT(ids);
         }
     }
 
-    public static void refillTextureIdStashIfLow() {
-        final ConcurrentLinkedQueue<Integer> stash = textureIdStash;
-        final AtomicInteger stashCount = textureIdStashCount;
-        if (stashCount.get() >= TEXTURE_ID_STASH_LOW_WATER) {
-            return;
+    private static int genRenderbufferOnRenderThread() {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL30) {
+            return org.lwjgl.opengl.GL30.glGenRenderbuffers();
         }
-        final int[] generated = new int[TEXTURE_ID_STASH_BATCH];
-        final IntBuffer ids = acquireScratchIntBuffer(TEXTURE_ID_SCRATCH, TEXTURE_ID_STASH_BATCH);
-        org.lwjgl.opengl.GL11.glGenTextures(ids);
-        ids.get(0, generated, 0, TEXTURE_ID_STASH_BATCH);
-        validateGeneratedGlIds(generated, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
-        for (int id : generated) {
-            stash.add(id);
-            stashCount.incrementAndGet();
+        return caps.GL_ARB_framebuffer_object
+                ? org.lwjgl.opengl.ARBFramebufferObject.glGenRenderbuffers()
+                : org.lwjgl.opengl.EXTFramebufferObject.glGenRenderbuffersEXT();
+    }
+
+    private static void genRenderbuffersOnRenderThread(final IntBuffer ids) {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL30) {
+            org.lwjgl.opengl.GL30.glGenRenderbuffers(ids);
+        } else if (caps.GL_ARB_framebuffer_object) {
+            org.lwjgl.opengl.ARBFramebufferObject.glGenRenderbuffers(ids);
+        } else {
+            org.lwjgl.opengl.EXTFramebufferObject.glGenRenderbuffersEXT(ids);
         }
     }
 
-    private static int[] generateTextureIdBatchBlocking(int batchSize) {
-        return blockingGetResource(() -> {
-            final IntBuffer ids = acquireScratchIntBuffer(TEXTURE_ID_SCRATCH, batchSize);
-            org.lwjgl.opengl.GL11.glGenTextures(ids);
-            final int[] batch = new int[batchSize];
-            ids.get(0, batch, 0, batchSize);
-            validateGeneratedGlIds(batch, "glGenTextures", org.lwjgl.opengl.GL11::glGetError);
-            return batch;
-        });
+    private static int genSamplerOnRenderThread() {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        return caps.OpenGL33
+                ? org.lwjgl.opengl.GL33.glGenSamplers()
+                : org.lwjgl.opengl.ARBSamplerObjects.glGenSamplers();
     }
 
-    private static IntBuffer acquireScratchIntBuffer(final ThreadLocal<IntBuffer> holder, final int count) {
-        IntBuffer buf = holder.get();
-        if (buf.capacity() < count) {
-            buf = ByteBuffer.allocateDirect(count * Integer.BYTES)
-                    .order(ByteOrder.nativeOrder()).asIntBuffer();
-            holder.set(buf);
+    private static void genSamplersOnRenderThread(final IntBuffer ids) {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        if (caps.OpenGL33) {
+            org.lwjgl.opengl.GL33.glGenSamplers(ids);
+        } else {
+            org.lwjgl.opengl.ARBSamplerObjects.glGenSamplers(ids);
         }
-        buf.clear().limit(count);
-        return buf;
-    }
-
-    private static void validateGeneratedGlIds(IntBuffer ids, int base, int count,
-                                               String glCallName, IntSupplier glErrorSupplier) {
-        int invalidCount = 0;
-        int firstInvalidIndex = -1;
-        for (int i = 0; i < count; i++) {
-            if (ids.get(base + i) >= 1) {
-                continue;
-            }
-            if (firstInvalidIndex < 0) {
-                firstInvalidIndex = i;
-            }
-            invalidCount++;
-        }
-        if (invalidCount == 0) {
-            return;
-        }
-        throw new IllegalStateException(String.format(
-                "[SSOptimizer] 真实 %s 批发出 %d/%d 个无效 id（首个下标 %d，glGetError=0x%08X）。"
-                        + "GL 上下文疑似异常（驱动故障或上下文丢失），拒绝分发死 id。",
-                glCallName, invalidCount, count, firstInvalidIndex, glErrorSupplier.getAsInt()));
-    }
-
-    private static void validateGeneratedGlIds(int[] batch, String glCallName, IntSupplier glErrorSupplier) {
-        int invalidCount = 0;
-        int firstInvalidIndex = -1;
-        for (int i = 0; i < batch.length; i++) {
-            if (batch[i] >= 1) {
-                continue;
-            }
-            if (firstInvalidIndex < 0) {
-                firstInvalidIndex = i;
-            }
-            invalidCount++;
-        }
-        if (invalidCount == 0) {
-            return;
-        }
-        throw new IllegalStateException(String.format(
-                "[SSOptimizer] 真实 %s 批发出 %d/%d 个无效 id（首个下标 %d，glGetError=0x%08X）。"
-                        + "GL 上下文疑似异常（驱动故障或上下文丢失），拒绝分发死 id。",
-                glCallName, invalidCount, batch.length, firstInvalidIndex, glErrorSupplier.getAsInt()));
     }
 
     public interface ThrowingTask {
@@ -1253,11 +1199,7 @@ public final class BridgeSupport {
         final RecordingContext ctx = recordingContext();
         ctx.stateDedup.invalidate();
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
-        bufferIdStash = new ConcurrentLinkedQueue<>();
-        bufferIdStashCount = new AtomicInteger();
-        textureIdStash = new ConcurrentLinkedQueue<>();
-        textureIdStashCount = new AtomicInteger();
-        textureIdRefillQueued = new AtomicBoolean();
+        resetAllIdStashes();
         EXECUTION_STATE.onContextRecreated();
         FLARE_HOST.onContextRecreated();
         VertexBatchCommand.onContextRecreated();

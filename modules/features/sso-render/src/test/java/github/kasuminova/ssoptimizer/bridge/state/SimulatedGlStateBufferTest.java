@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
@@ -146,10 +147,11 @@ final class SimulatedGlStateBufferTest {
     @Test
     void capabilityTrackingAndInvalidationMatchStateTransitions() {
         final SimulatedGlState state = new SimulatedGlState();
-        for (final int cap : SimulatedGlState.TRACKED_CAPS) {
-            assertEquals(Boolean.FALSE, state.getBoolean(cap));
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_2D));
+        for (final GlCapRegistry.Entry entry : GlCapRegistry.ENTRIES) {
+            assertEquals(entry.defaultEnabled, state.getBoolean(entry.glEnum));
         }
-        assertNull(state.getBoolean(GL11.GL_LIGHTING));
+        assertNull(state.getBoolean(GL11.GL_TEXTURE_GEN_S));
 
         state.onEnable(GL11.GL_BLEND);
         state.onEnable(GL11.GL_SCISSOR_TEST);
@@ -468,6 +470,106 @@ final class SimulatedGlStateBufferTest {
         main.applySecondarySliceDelta(deltaComplex);
         assertNull(main.getInteger(GL11.GL_BLEND_SRC));
         assertNull(main.getInteger(GL11.GL_STENCIL_FUNC));
+    }
+
+    @Test
+    void separateStencilPixelStoreStackDepthsAndCrossTypeQueriesWork() {
+        final SimulatedGlState state = new SimulatedGlState();
+
+        // 正背面模板独立设置与 GL_STENCIL_BUFFER_BIT push/pop 恢复
+        state.onStencilFuncSeparate(GL11.GL_FRONT, GL11.GL_EQUAL, 2, 0x0F);
+        state.onStencilFuncSeparate(GL11.GL_BACK, GL11.GL_NOTEQUAL, 5, 0xF0);
+        state.onStencilOpSeparate(GL11.GL_BACK, GL11.GL_ZERO, GL11.GL_INVERT, GL11.GL_REPLACE);
+        state.onStencilMaskSeparate(GL11.GL_BACK, 0x33);
+
+        state.onPushAttrib(GL11.GL_STENCIL_BUFFER_BIT);
+        state.onStencilFunc(GL11.GL_NEVER, 0, 0);
+        state.onStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+        state.onStencilMask(0);
+        state.onPopAttrib();
+
+        assertEquals(GL11.GL_EQUAL, state.getInteger(GL11.GL_STENCIL_FUNC));
+        assertEquals(2, state.getInteger(GL11.GL_STENCIL_REF));
+        assertEquals(GL11.GL_NOTEQUAL, state.getInteger(GL20.GL_STENCIL_BACK_FUNC));
+        assertEquals(5, state.getInteger(GL20.GL_STENCIL_BACK_REF));
+        assertEquals(0xF0, state.getInteger(GL20.GL_STENCIL_BACK_VALUE_MASK));
+        assertEquals(0x33, state.getInteger(GL20.GL_STENCIL_BACK_WRITEMASK));
+        assertEquals(GL11.GL_ZERO, state.getInteger(GL20.GL_STENCIL_BACK_FAIL));
+        assertEquals(GL11.GL_INVERT, state.getInteger(GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL));
+        assertEquals(GL11.GL_REPLACE, state.getInteger(GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS));
+
+        // 客户端像素存储状态与 glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT)
+        assertEquals(4, state.getInteger(GL11.GL_UNPACK_ALIGNMENT));
+        state.onPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
+        state.onPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
+        assertEquals(1, state.getInteger(GL11.GL_UNPACK_ALIGNMENT));
+        assertEquals(1, state.getInteger(GL11.GL_CLIENT_ATTRIB_STACK_DEPTH));
+        state.onPopClientAttrib();
+        assertEquals(4, state.getInteger(GL11.GL_UNPACK_ALIGNMENT));
+        assertEquals(0, state.getInteger(GL11.GL_CLIENT_ATTRIB_STACK_DEPTH));
+
+        // 浮点/双精度/向量状态与跨类型查询
+        state.onLineWidth(2.5f);
+        state.onDepthRange(0.25, 0.75);
+        state.onBlendColor(0.1f, 0.2f, 0.3f, 0.4f);
+        state.onPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
+        assertEquals(2.5f, state.getFloat(GL11.GL_LINE_WIDTH), 1e-6f);
+        assertEquals(2.5, state.getDouble(GL11.GL_LINE_WIDTH), 1e-6);
+        assertEquals(Boolean.TRUE, state.getBooleanConverted(GL11.GL_DITHER));
+        assertEquals(1, state.getInteger(GL11.GL_DITHER));
+
+        final DoubleBuffer depthBuf = DoubleBuffer.allocate(4);
+        depthBuf.position(1).limit(3);
+        assertTrue(state.getDouble(GL11.GL_DEPTH_RANGE, depthBuf));
+        assertEquals(1, depthBuf.position());
+        assertEquals(0.25, depthBuf.get(1), 1e-9);
+        assertEquals(0.75, depthBuf.get(2), 1e-9);
+
+        final IntBuffer polyBuf = IntBuffer.allocate(4);
+        assertTrue(state.getInteger(GL11.GL_POLYGON_MODE, polyBuf));
+        assertEquals(GL11.GL_LINE, polyBuf.get(0));
+        assertEquals(GL11.GL_LINE, polyBuf.get(1));
+
+        // 按 FBO 区分的帧缓冲位深常量缓存与删除/附件变更失效
+        state.onBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        state.adoptInteger(GL11.GL_STENCIL_BITS, 8);
+        assertEquals(8, state.getInteger(GL11.GL_STENCIL_BITS));
+        state.onBindFramebuffer(GL30.GL_FRAMEBUFFER, 42);
+        assertNull(state.getInteger(GL11.GL_STENCIL_BITS));
+        state.adoptInteger(GL11.GL_STENCIL_BITS, 0);
+        assertEquals(0, state.getInteger(GL11.GL_STENCIL_BITS));
+        state.onFramebufferAttachmentChanged(GL30.GL_FRAMEBUFFER);
+        assertNull(state.getInteger(GL11.GL_STENCIL_BITS));
+        state.onBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        assertEquals(8, state.getInteger(GL11.GL_STENCIL_BITS));
+
+        // 矩阵栈深度直接查询
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        state.onPushMatrix();
+        state.onPushMatrix();
+        assertEquals(3, state.getInteger(GL11.GL_MODELVIEW_STACK_DEPTH));
+
+        // 归一化浮点状态不可由 getInteger 直接四舍五入，必须返回 null 走权威查询
+        state.onAlphaFunc(GL11.GL_GREATER, 0.5f);
+        state.onClearDepth(0.5);
+        assertNull(state.getInteger(GL11.GL_ALPHA_TEST_REF));
+        assertNull(state.getInteger(GL11.GL_DEPTH_CLEAR_VALUE));
+        assertNull(state.getInteger(GL11.GL_DEPTH_RANGE));
+
+        // 独立子状态切片合并：只改 glLineWidth 与正面模板不得覆盖主线程的 pointSize 与背面模板
+        state.onPointSize(4.0f);
+        state.onStencilFuncSeparate(GL11.GL_BACK, GL11.GL_NOTEQUAL, 5, 0xF0);
+        final SimulatedGlState slice = new SimulatedGlState();
+        slice.resetForSecondarySlice();
+        slice.onLineWidth(3.0f);
+        slice.onStencilFuncSeparate(GL11.GL_FRONT, GL11.GL_ALWAYS, 1, 0x0F);
+        final SimulatedGlState.SliceStateDelta delta = new SimulatedGlState.SliceStateDelta();
+        slice.exportSecondarySliceDelta(delta);
+        state.applySecondarySliceDelta(delta);
+        assertEquals(3.0f, state.getFloat(GL11.GL_LINE_WIDTH), 1e-6f);
+        assertEquals(4.0f, state.getFloat(GL11.GL_POINT_SIZE), 1e-6f);
+        assertEquals(GL11.GL_ALWAYS, state.getInteger(GL11.GL_STENCIL_FUNC));
+        assertEquals(GL11.GL_NOTEQUAL, state.getInteger(GL20.GL_STENCIL_BACK_FUNC));
     }
 
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,

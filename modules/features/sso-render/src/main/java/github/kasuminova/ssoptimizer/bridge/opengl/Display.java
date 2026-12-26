@@ -85,8 +85,7 @@ public final class Display {
         BridgeSupport.flushVertexStream();
         final boolean syncBeforeSwap = PRESENTATION_GUARD.shouldSyncCurrentFrame();
         q.submit(() -> {
-            BridgeSupport.refillBufferIdStashIfLow();
-            BridgeSupport.refillTextureIdStashIfLow();
+            BridgeSupport.refillIdStashesIfLow();
             fireFrameCaptureHook();
             presentOnRenderThread(processMessages);
         });

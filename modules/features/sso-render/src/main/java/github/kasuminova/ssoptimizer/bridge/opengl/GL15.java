@@ -43,12 +43,7 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glGenBuffers(IntBuffer buffers) {
-        BridgeSupport.blockingWaitResource(() -> {
-            org.lwjgl.opengl.GL15.glGenBuffers(buffers);
-            int[] written = new int[buffers.remaining()];
-            buffers.slice().get(written);
-            BridgeSupport.validateGeneratedBufferIds(written, org.lwjgl.opengl.GL11::glGetError);
-        });
+        BridgeSupport.acquireBufferIds(buffers, buffers.position(), buffers.remaining());
     }
 
     public static void glBufferData(int target, long size, int usage) {
