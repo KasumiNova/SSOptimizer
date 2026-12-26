@@ -313,14 +313,40 @@ public abstract class TextureDataMixin {
                 enabledModPaths,
                 !invalidateCache
         );
-        if (!result.isReadyOnDisk()) {
+        if (result.isReadyOnDisk()) {
+            SpriteAPI loaded = ssoGlib$reloadSpriteTexture(filePath, result.status() == NormalBakeExecutor.BakeStatus.BAKED);
+            // 磁盘缓存已生成，即便重载失败也不放行原版 glGetTexImage 重复计算，避免在图集页上冻结主线程。
+            cir.setReturnValue(loaded);
             return;
         }
 
-        SpriteAPI loaded = ssoGlib$reloadSpriteTexture(filePath, result.status() == NormalBakeExecutor.BakeStatus.BAKED);
-        if (loaded != null) {
-            cir.setReturnValue(loaded);
+        if (ssoGlib$isOversizedBackingTexture(spritePath)) {
+            ssoGlib$LOGGER.warn("[SSO-GraphicsLib] 跳过对超大合批底层纹理执行原版 GL 回读法线生成: " + spritePath);
+            cir.setReturnValue(null);
         }
+    }
+
+    @Unique
+    private static boolean ssoGlib$isOversizedBackingTexture(String spritePath) {
+        if (spritePath == null || spritePath.isEmpty()) {
+            return false;
+        }
+        SpriteAPI src = Global.getSettings().getSprite(spritePath);
+        if (src == null) {
+            return false;
+        }
+        float width = src.getWidth();
+        float height = src.getHeight();
+        float texW = src.getTextureWidth();
+        float texH = src.getTextureHeight();
+        if (!Float.isFinite(width) || !Float.isFinite(height)
+                || !Float.isFinite(texW) || !Float.isFinite(texH)
+                || width <= 0.0f || height <= 0.0f || texW <= 0.0f || texH <= 0.0f) {
+            return false;
+        }
+        int backingW = Math.round(width / texW);
+        int backingH = Math.round(height / texH);
+        return backingW >= 4096 || backingH >= 4096;
     }
 
     @Inject(method = "unloadAndPreloadTextures", at = @At("HEAD"), cancellable = true, remap = false)
@@ -1240,6 +1266,8 @@ public abstract class TextureDataMixin {
             vramUsageBytes += ssoGlib$estimateSpriteVram(loaded);
             return loaded;
         }
+        Global.getLogger(TextureData.class).log(Level.WARN,
+                "Loaded normal map sprite is empty or missing for " + cacheRelPath);
         return null;
     }
 

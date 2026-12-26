@@ -10,6 +10,7 @@ final class TargetResolver {
     private static final String MAPPING_SUFFIX = ".tiny.gz";
     private static final String HOST_OBF_JAR = "sso-host-standalone-obf.jar";
     private static final String PAYLOAD_JAR = "payload.jar";
+    private static final String COMPILER_DIRECTIVES_FILE = "compiler-directives.json";
 
     private TargetResolver() {}
 
@@ -22,7 +23,7 @@ final class TargetResolver {
         if (!mappingsDir.equals(mapping.getParent()) || !Files.isRegularFile(mapping)) {
             throw unsupported("dev", profile, availableDevVersions(mappingsDir));
         }
-        return new TargetBundle(home.resolve(PAYLOAD_JAR), null, mapping);
+        return new TargetBundle(home.resolve(PAYLOAD_JAR), null, mapping, null);
     }
 
     static TargetBundle resolveObf(Path home, String profile) throws IOException {
@@ -36,7 +37,11 @@ final class TargetResolver {
             throw unsupported("obf", profile, availableObfVersions(targetsDir));
         }
         Path payload = targetDir.resolve(PAYLOAD_JAR);
-        return new TargetBundle(payload, host, null);
+        Path compilerDirectives = targetDir.resolve(COMPILER_DIRECTIVES_FILE);
+        if (!Files.isRegularFile(compilerDirectives)) {
+            throw new IOException("缺少版本对应的编译器指令文件：" + compilerDirectives + "；请重新部署 SSOptimizer");
+        }
+        return new TargetBundle(payload, host, null, compilerDirectives);
     }
 
     static boolean isValidProfileName(String profile) {

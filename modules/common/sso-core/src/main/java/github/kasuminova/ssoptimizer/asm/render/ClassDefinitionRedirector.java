@@ -78,7 +78,14 @@ public final class ClassDefinitionRedirector {
         final ClassReader reader = new ClassReader(bytes);
         final Hierarchy hierarchy = loaderAncestors(reader.getSuperName(), launchLoader);
         final Set<String> ancestors = hierarchy.names();
-        if (!ancestors.contains(LOADER)) return new RewriteOutcome(bytes, false, null);
+        if (!ancestors.contains(LOADER)) {
+            if ((reader.getAccess() & Opcodes.ACC_FINAL) == 0) {
+                // 非 final 的普通类或接口缓存其类头，避免后续子类解析父类链时反复读取归档字节。
+                headersFor(launchLoader).putIfAbsent(reader.getClassName(),
+                        new ClassHeader(reader.getSuperName(), reader.getInterfaces(), false));
+            }
+            return new RewriteOutcome(bytes, false, null);
+        }
 
         final boolean mayInheritLookup = ancestors.contains(URL_LOADER) && !hierarchy.customLookup();
         final boolean explicitDefinitions = references(bytes, DEFINE_CLASS) || references(bytes, FIND_CLASS);
@@ -178,11 +185,14 @@ public final class ClassDefinitionRedirector {
         return new Hierarchy(ancestors, customLookup);
     }
 
-    private static ClassHeader readHeader(final String type, final ClassLoader launchLoader) throws IOException {
-        final Map<String, ClassHeader> headers;
+    private static Map<String, ClassHeader> headersFor(final ClassLoader launchLoader) {
         synchronized (HEADERS) {
-            headers = HEADERS.computeIfAbsent(launchLoader, ignored -> new ConcurrentHashMap<>());
+            return HEADERS.computeIfAbsent(launchLoader, ignored -> new ConcurrentHashMap<>());
         }
+    }
+
+    private static ClassHeader readHeader(final String type, final ClassLoader launchLoader) throws IOException {
+        final Map<String, ClassHeader> headers = headersFor(launchLoader);
         final ClassHeader cached = headers.get(type);
         if (cached != null) return cached;
         // 读取资源中的继承关系，避免在 Launch transformer 内触发类定义。

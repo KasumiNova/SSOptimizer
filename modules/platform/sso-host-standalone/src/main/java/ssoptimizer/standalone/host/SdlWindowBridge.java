@@ -1537,6 +1537,21 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
 
     private void destroyOnShutdown() {
         try {
+            if (destroyed.get()) {
+                return;
+            }
+            Thread current = Thread.currentThread();
+            // SDL3 窗口、OpenGL 上下文与 SDL_Quit 只能在创建它们的视频/初始化线程上调用；
+            // JVM shutdown hook 运行在独立线程中，跨线程销毁 Win32 HWND 或仍在绑定的 OpenGL 上下文会引发死锁，
+            // 当窗口或 SDL 仍归属其他线程时直接交由操作系统在进程退出时回收。
+            if ((windowHandle != 0L || glContextHandle != 0L) && videoThread != current) {
+                destroyed.set(true);
+                return;
+            }
+            if (sdlInitialized && sdlInitThread != current) {
+                destroyed.set(true);
+                return;
+            }
             destroy();
         } catch (Throwable failure) {
             LOG.warn("JVM 关闭阶段清理 SDL 窗口资源失败", failure);

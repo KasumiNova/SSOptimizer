@@ -296,7 +296,10 @@ class DevToolsPlugin : Plugin<Project> {
                 arg = arg.trimEnd()
             }
             if (arg == directivesPlaceholder) {
-                val directives = resolveCompilerDirectives(workDir)
+                val directives = File(workDir, "compiler-directives.json")
+                if (!directives.isFile) {
+                    throw GradleException("Standalone config 未生成编译器指令文件：${directives.absolutePath}")
+                }
                 arg = "-XX:CompilerDirectivesFile=${preferAsciiRelativePath(gameCore, directives)}"
             } else if (arg.startsWith("-XX:CompilerDirectivesFile=")) {
                 val rawPath = arg.removePrefix("-XX:CompilerDirectivesFile=")
@@ -341,41 +344,6 @@ class DevToolsPlugin : Plugin<Project> {
             }
         }
         return libDir.listFiles().orEmpty().filter { it.isFile && it.extension == "jar" }.sortedBy { it.name }
-    }
-
-    private fun resolveCompilerDirectives(workDir: File): File {
-        val directives = File(workDir, "compiler-directives.json")
-        if (!directives.isFile) {
-            directives.parentFile?.mkdirs()
-            directives.writeText(
-                """
-                [
-                  {
-                    "match": [
-                      "com/fs/starfarer/combat/entities/Ship.advance",
-                      "com/fs/starfarer/combat/entities/Ship.render",
-                      "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
-                      "com/fs/starfarer/campaign/ai/TacticalModule.advance",
-                      "com/fs/starfarer/combat/ai/attack/AttackAIModule.evaluateAttackGroup",
-                      "com/fs/starfarer/combat/ai/attack/AttackAIModule.o00000(ILcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/attack/A;",
-                      "com/fs/starfarer/combat/ai/ThreatEvalAI.evaluateShipThreat",
-                      "com/fs/starfarer/combat/ai/D.new(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/D${'$'}Oo;)V",
-                      "com/fs/starfarer/combat/ai/FiringSolutionEval.computeIncomingWeaponDamage",
-                      "com/fs/starfarer/combat/ai/ooOO.o00000(FFFLcom/fs/starfarer/combat/ai/ooOO${'$'}o;)V",
-                      "com/fs/starfarer/combat/CollisionEngine.checkCollisions",
-                      "com/fs/starfarer/combat/E/oOOO.super(Ljava/util/List;F)V",
-                      "org/dark/shaders/light/LightShader.*",
-                      "org/dark/shaders/util/ShaderLib.renderForeground",
-                      "org/dark/graphics/plugins/ShipDestructionEffects.advance"
-                    ],
-                    "c2": { "Inline": ["-*.*"] }
-                  }
-                ]
-                """.trimIndent() + "\n",
-                StandardCharsets.UTF_8
-            )
-        }
-        return directives
     }
 
     private fun splitCommandArgs(raw: String): List<String> {

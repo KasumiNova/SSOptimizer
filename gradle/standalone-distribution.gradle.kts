@@ -415,6 +415,10 @@ for (flavor in flavors) {
                         into("ssoptimizer/targets/$targetVersion")
                         rename { "sso-host-standalone-obf.jar" }
                     }
+                    from(reobfDir.map { it.file("compiler-directives.json").asFile }) {
+                        into("ssoptimizer/targets/$targetVersion")
+                        rename { "compiler-directives.json" }
+                    }
                 }
             } else {
                 from(devPayload) { into("ssoptimizer"); rename { "payload.jar" } }

@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.mapping.io)
     implementation(libs.asm)
     implementation(libs.asm.tree)
+    implementation(libs.gson)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

@@ -82,7 +82,8 @@ public final class Main {
             manifest.cleanupStaleJars(home);
         }
         if (command.equals("config")) {
-            System.out.println("游戏 JVM 参数：" + JvmSettings.configure(game, work));
+            TargetBundle target = ArchiveProfile.resolveTarget(home, game);
+            System.out.println("游戏 JVM 参数：" + JvmSettings.configure(game, work, target));
             return 0;
         }
         if (command.equals("prepare")) {

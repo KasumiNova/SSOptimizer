@@ -30,6 +30,8 @@ class ObfClassesTest {
         boolean hasFieldViaObjectsEquals(Class<?> target, String expected);
         boolean hasFieldViaRightEquals(Class<?> target, String expected);
         boolean hasMethodViaCachedHandle(Class<?> target, String expected) throws Throwable;
+        boolean hasMemberViaInterfaceGetName(Class<?> target, String expected);
+        boolean hasFieldViaStaticHelpers(Class<?> target, String expected);
     }
 
     @AfterEach
@@ -109,6 +111,80 @@ class ObfClassesTest {
         assertFalse(comparator.hasFieldViaRightEquals(targetClass, "missing.field"));
         assertTrue(comparator.hasMethodViaCachedHandle(targetClass, PRIVATE_METHOD));
         assertFalse(comparator.hasMethodViaCachedHandle(targetClass, "missing.method"));
+        assertTrue(comparator.hasMemberViaInterfaceGetName(targetClass, PRIVATE_FIELD));
+        assertFalse(comparator.hasMemberViaInterfaceGetName(targetClass, "missing.field"));
+        assertTrue(comparator.hasFieldViaStaticHelpers(targetClass, PRIVATE_FIELD));
+        assertFalse(comparator.hasFieldViaStaticHelpers(targetClass, "missing.field"));
+    }
+
+    @Test
+    void skipsNormalizationForPlainClassUsingClassAndCustomGetNameWithEquals() {
+        byte[] plain = plainNonReflectiveClassBytes();
+        assertSame(plain, ObfClasses.normalize(plain, "sample/PlainCaller", true, true));
+        assertSame(plain, ObfClasses.rewriteReflection("sample/PlainCaller", plain));
+        assertFalse(ObfMemberNameComparisons.rewrite(parse(plain)));
+    }
+
+    @Test
+    void skipsAnalyzerForLargeNonReflectiveMethodEvenAlongsideReflectiveMethod() {
+        byte[] largeOnly = largeNonReflectiveClassBytes("sample/LargePlain", false);
+        assertSame(largeOnly, ObfClasses.normalize(largeOnly, "sample/LargePlain", true, true));
+
+        byte[] mixed = largeNonReflectiveClassBytes("sample/LargeMixed", true);
+        byte[] rewritten = ObfClasses.normalize(mixed, "sample/LargeMixed", true, true);
+        assertNotSame(mixed, rewritten);
+        assertSame(rewritten, ObfClasses.normalize(rewritten, "sample/LargeMixed", true, true));
+
+        ClassNode node = parse(rewritten);
+        MethodNode reflective = node.methods.stream()
+                .filter(m -> "hasReflectiveField".equals(m.name))
+                .findFirst()
+                .orElseThrow();
+        MethodNode large = node.methods.stream()
+                .filter(m -> "largeNonReflective".equals(m.name))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(callsComparisonHelper(reflective));
+        assertFalse(callsComparisonHelper(large));
+    }
+
+    @Test
+    void doesNotRewriteEqualsForCachedMethodHandleNotTargetingMemberGetName() {
+        byte[] raw = nonGetNameCachedHandleClassBytes();
+        byte[] rewritten = ObfClasses.normalize(raw, "sample/NonGetNameHandle", true, true);
+        assertNotSame(raw, rewritten);
+        assertSame(rewritten, ObfClasses.normalize(rewritten, "sample/NonGetNameHandle", true, true));
+
+        ClassNode node = parse(rewritten);
+        MethodNode check = node.methods.stream()
+                .filter(m -> "check".equals(m.name))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(callsComparisonHelper(check));
+    }
+
+    @Test
+    void repairsInvalidParameterAndAnnotationAttributeNames() {
+        var cw = new ClassWriter(0);
+        cw.visit(V17, ACC_PUBLIC, "sample/InvalidMeta", null, "java/lang/Object", null);
+        var ann = cw.visitAnnotation("Lsample/CustomAnn;", false);
+        ann.visit("bad.attr", "v");
+        ann.visitEnd();
+        var method = cw.visitMethod(ACC_PUBLIC | ACC_STATIC, "run", "(I)V", null, null);
+        method.visitParameter("bad.param", 0);
+        method.visitCode();
+        method.visitInsn(RETURN);
+        method.visitMaxs(0, 1);
+        method.visitEnd();
+        cw.visitEnd();
+
+        byte[] raw = cw.toByteArray();
+        byte[] fixed = ObfClasses.normalize(raw, "sample/InvalidMeta", true, true);
+        assertNotSame(raw, fixed);
+        ClassNode parsed = parse(fixed);
+        assertEquals(ObfClasses.memberName("bad.attr", true), parsed.invisibleAnnotations.getFirst().values.getFirst());
+        assertNull(parsed.methods.getFirst().parameters.getFirst().name);
+        assertSame(fixed, ObfClasses.normalize(fixed, "sample/InvalidMeta", true, true));
     }
 
     @Test
@@ -360,6 +436,8 @@ class ObfClassesTest {
         emitFieldLoop(cw, "hasFieldViaEquals", false, true);
         emitFieldLoop(cw, "hasFieldViaObjectsEquals", true, true);
         emitFieldLoop(cw, "hasFieldViaRightEquals", false, false);
+        emitMemberInterfaceLoop(cw);
+        emitStaticHelperPairAndLoop(cw, owner);
 
         var m = cw.visitMethod(ACC_PUBLIC, "hasMethodViaCachedHandle", "(Ljava/lang/Class;Ljava/lang/String;)Z", null, new String[]{"java/lang/Throwable"});
         m.visitCode();
@@ -450,6 +528,229 @@ class ObfClassesTest {
         m.visitInsn(IRETURN);
         m.visitMaxs(0, 0);
         m.visitEnd();
+    }
+
+    private static void emitMemberInterfaceLoop(ClassWriter cw) {
+        var m = cw.visitMethod(ACC_PUBLIC, "hasMemberViaInterfaceGetName", "(Ljava/lang/Class;Ljava/lang/String;)Z", null, null);
+        m.visitCode();
+        m.visitVarInsn(ALOAD, 1);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "getDeclaredFields", "()[Ljava/lang/reflect/Field;", false);
+        m.visitVarInsn(ASTORE, 3);
+        m.visitInsn(ICONST_0);
+        m.visitVarInsn(ISTORE, 4);
+        Label loop = new Label(), exit = new Label(), next = new Label();
+        m.visitLabel(loop);
+        m.visitVarInsn(ILOAD, 4);
+        m.visitVarInsn(ALOAD, 3);
+        m.visitInsn(ARRAYLENGTH);
+        m.visitJumpInsn(IF_ICMPGE, exit);
+        m.visitVarInsn(ALOAD, 3);
+        m.visitVarInsn(ILOAD, 4);
+        m.visitInsn(AALOAD);
+        m.visitMethodInsn(INVOKEINTERFACE, "java/lang/reflect/Member", "getName", "()Ljava/lang/String;", true);
+        m.visitVarInsn(ALOAD, 2);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
+        m.visitJumpInsn(IFEQ, next);
+        m.visitInsn(ICONST_1);
+        m.visitInsn(IRETURN);
+        m.visitLabel(next);
+        m.visitIincInsn(4, 1);
+        m.visitJumpInsn(GOTO, loop);
+        m.visitLabel(exit);
+        m.visitInsn(ICONST_0);
+        m.visitInsn(IRETURN);
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+    }
+
+    private static void emitStaticHelperPairAndLoop(ClassWriter cw, String owner) {
+        var outer = cw.visitMethod(ACC_PRIVATE | ACC_STATIC, "outerFieldName", "(Ljava/lang/Object;)Ljava/lang/String;", null, null);
+        outer.visitCode();
+        outer.visitVarInsn(ALOAD, 0);
+        outer.visitMethodInsn(INVOKESTATIC, owner, "innerFieldName", "(Ljava/lang/Object;)Ljava/lang/String;", false);
+        outer.visitInsn(ARETURN);
+        outer.visitMaxs(0, 0);
+        outer.visitEnd();
+
+        var inner = cw.visitMethod(ACC_PRIVATE | ACC_STATIC, "innerFieldName", "(Ljava/lang/Object;)Ljava/lang/String;", null, null);
+        inner.visitCode();
+        inner.visitVarInsn(ALOAD, 0);
+        inner.visitTypeInsn(CHECKCAST, "java/lang/reflect/Field");
+        inner.visitMethodInsn(INVOKEVIRTUAL, "java/lang/reflect/Field", "getName", "()Ljava/lang/String;", false);
+        inner.visitInsn(ARETURN);
+        inner.visitMaxs(0, 0);
+        inner.visitEnd();
+
+        var m = cw.visitMethod(ACC_PUBLIC, "hasFieldViaStaticHelpers", "(Ljava/lang/Class;Ljava/lang/String;)Z", null, null);
+        m.visitCode();
+        m.visitVarInsn(ALOAD, 1);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "getDeclaredFields", "()[Ljava/lang/reflect/Field;", false);
+        m.visitVarInsn(ASTORE, 3);
+        m.visitInsn(ICONST_0);
+        m.visitVarInsn(ISTORE, 4);
+        Label loop = new Label(), exit = new Label(), next = new Label();
+        m.visitLabel(loop);
+        m.visitVarInsn(ILOAD, 4);
+        m.visitVarInsn(ALOAD, 3);
+        m.visitInsn(ARRAYLENGTH);
+        m.visitJumpInsn(IF_ICMPGE, exit);
+        m.visitVarInsn(ALOAD, 3);
+        m.visitVarInsn(ILOAD, 4);
+        m.visitInsn(AALOAD);
+        m.visitMethodInsn(INVOKESTATIC, owner, "outerFieldName", "(Ljava/lang/Object;)Ljava/lang/String;", false);
+        m.visitVarInsn(ALOAD, 2);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
+        m.visitJumpInsn(IFEQ, next);
+        m.visitInsn(ICONST_1);
+        m.visitInsn(IRETURN);
+        m.visitLabel(next);
+        m.visitIincInsn(4, 1);
+        m.visitJumpInsn(GOTO, loop);
+        m.visitLabel(exit);
+        m.visitInsn(ICONST_0);
+        m.visitInsn(IRETURN);
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+    }
+
+    private static byte[] plainNonReflectiveClassBytes() {
+        var cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(V17, ACC_PUBLIC, "sample/PlainCaller", null, "java/lang/Object", null);
+        emitDefaultCtor(cw);
+
+        var m = cw.visitMethod(ACC_PUBLIC, "matches", "(Ljava/lang/Object;Lsample/NamedEntity;Ljava/lang/String;)Z", null, null);
+        m.visitCode();
+        Label mismatch = new Label();
+        m.visitLdcInsn(Type.getType(String.class));
+        m.visitVarInsn(ALOAD, 1);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "isInstance", "(Ljava/lang/Object;)Z", false);
+        m.visitJumpInsn(IFEQ, mismatch);
+        m.visitVarInsn(ALOAD, 1);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "getName", "()Ljava/lang/String;", false);
+        m.visitVarInsn(ALOAD, 3);
+        m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
+        m.visitJumpInsn(IFEQ, mismatch);
+        m.visitVarInsn(ALOAD, 2);
+        m.visitMethodInsn(INVOKEVIRTUAL, "sample/NamedEntity", "getName", "()Ljava/lang/String;", false);
+        m.visitVarInsn(ALOAD, 3);
+        m.visitMethodInsn(INVOKESTATIC, "java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z", false);
+        m.visitInsn(IRETURN);
+        m.visitLabel(mismatch);
+        m.visitInsn(ICONST_0);
+        m.visitInsn(IRETURN);
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] largeNonReflectiveClassBytes(String internalName, boolean includeReflectiveMethod) {
+        var cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cw.visit(V17, ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        emitDefaultCtor(cw);
+
+        if (includeReflectiveMethod) {
+            var rf = cw.visitMethod(ACC_PUBLIC, "hasReflectiveField", "(Ljava/lang/reflect/Field;Ljava/lang/String;)Z", null, null);
+            rf.visitCode();
+            rf.visitVarInsn(ALOAD, 1);
+            rf.visitMethodInsn(INVOKEVIRTUAL, "java/lang/reflect/Field", "getName", "()Ljava/lang/String;", false);
+            rf.visitVarInsn(ALOAD, 2);
+            rf.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
+            rf.visitInsn(IRETURN);
+            rf.visitMaxs(0, 0);
+            rf.visitEnd();
+        }
+
+        var big = cw.visitMethod(ACC_PUBLIC, "largeNonReflective", "(Lsample/NamedEntity;Ljava/lang/String;)I", null, null);
+        big.visitCode();
+        big.visitInsn(ICONST_0);
+        big.visitVarInsn(ISTORE, 3);
+        // 串联大量 try-catch 与分支并在块内调用非反射 getName 和 String.equals，触发流分析时会显著拉高开销。
+        for (int i = 0; i < 120; i++) {
+            Label tryStart = new Label(), tryEnd = new Label(), catchStart = new Label(), next = new Label();
+            big.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/RuntimeException");
+            big.visitLabel(tryStart);
+            big.visitVarInsn(ALOAD, 1);
+            big.visitMethodInsn(INVOKEVIRTUAL, "sample/NamedEntity", "getName", "()Ljava/lang/String;", false);
+            big.visitVarInsn(ALOAD, 2);
+            big.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
+            big.visitJumpInsn(IFEQ, tryEnd);
+            big.visitIincInsn(3, 1);
+            big.visitLabel(tryEnd);
+            big.visitJumpInsn(GOTO, next);
+            big.visitLabel(catchStart);
+            big.visitInsn(POP);
+            big.visitIincInsn(3, -1);
+            big.visitLabel(next);
+        }
+        big.visitVarInsn(ILOAD, 3);
+        big.visitInsn(IRETURN);
+        big.visitMaxs(0, 0);
+        big.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] nonGetNameCachedHandleClassBytes() {
+        String owner = "sample/NonGetNameHandle";
+        var cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(V17, ACC_PUBLIC, owner, null, "java/lang/Object", null);
+        cw.visitField(ACC_PRIVATE | ACC_STATIC | ACC_FINAL, "lowerHandle", "Ljava/lang/invoke/MethodHandle;", null, null).visitEnd();
+        emitDefaultCtor(cw);
+
+        var clinit = cw.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null);
+        clinit.visitCode();
+        Label tryStart = new Label(), tryEnd = new Label(), catchStart = new Label(), done = new Label();
+        clinit.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/Throwable");
+        clinit.visitLabel(tryStart);
+        clinit.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", false);
+        clinit.visitLdcInsn(Type.getType(String.class));
+        clinit.visitLdcInsn("toLowerCase");
+        clinit.visitLdcInsn(Type.getType(String.class));
+        clinit.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType", "(Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
+        clinit.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
+        clinit.visitFieldInsn(PUTSTATIC, owner, "lowerHandle", "Ljava/lang/invoke/MethodHandle;");
+        clinit.visitLabel(tryEnd);
+        clinit.visitJumpInsn(GOTO, done);
+        clinit.visitLabel(catchStart);
+        clinit.visitVarInsn(ASTORE, 0);
+        clinit.visitTypeInsn(NEW, "java/lang/ExceptionInInitializerError");
+        clinit.visitInsn(DUP);
+        clinit.visitVarInsn(ALOAD, 0);
+        clinit.visitMethodInsn(INVOKESPECIAL, "java/lang/ExceptionInInitializerError", "<init>", "(Ljava/lang/Throwable;)V", false);
+        clinit.visitInsn(ATHROW);
+        clinit.visitLabel(done);
+        clinit.visitInsn(RETURN);
+        clinit.visitMaxs(0, 0);
+        clinit.visitEnd();
+
+        var check = cw.visitMethod(ACC_PUBLIC, "check", "(Ljava/lang/String;Ljava/lang/String;)Z", null, new String[]{"java/lang/Throwable"});
+        check.visitCode();
+        check.visitFieldInsn(GETSTATIC, owner, "lowerHandle", "Ljava/lang/invoke/MethodHandle;");
+        check.visitVarInsn(ALOAD, 1);
+        check.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invoke", "(Ljava/lang/String;)Ljava/lang/String;", false);
+        check.visitVarInsn(ALOAD, 2);
+        check.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
+        check.visitInsn(IRETURN);
+        check.visitMaxs(0, 0);
+        check.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static boolean callsComparisonHelper(MethodNode method) {
+        for (AbstractInsnNode insn : method.instructions) {
+            if (insn instanceof MethodInsnNode call
+                    && ObfReflectionNames.INTERNAL_NAME.equals(call.owner)
+                    && "comparison".equals(call.name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ClassNode parse(byte[] bytes) {

@@ -64,7 +64,7 @@ public final class BenchmarkDriver {
                 writeSummary(cfg, 0.0, FrameTimeStats.EMPTY, true);
                 LOGGER.info("[SSO-Bench] startup-only benchmark completed");
                 if (cfg.exitWhenDone()) {
-                    System.exit(0);
+                    exitBenchmarkProcess();
                 }
                 return;
             }
@@ -178,9 +178,24 @@ public final class BenchmarkDriver {
                 totalFrames, stats.frameCount(), stats.avgFps(), stats.p1LowFps(), stats.p01LowFps(), totalElapsedSec));
 
         if (cfg.exitWhenDone()) {
-            System.exit(0);
+            exitBenchmarkProcess();
         }
         resetState();
+    }
+
+    private static void exitBenchmarkProcess() {
+        final Thread watchdog = new Thread(() -> {
+            try {
+                Thread.sleep(5_000L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            LOGGER.warn("[SSO-Bench] JVM shutdown exceeded 5s, halting process");
+            Runtime.getRuntime().halt(0);
+        }, "SSOptimizer-Bench-ExitWatchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+        System.exit(0);
     }
 
     private static void emitEvent(final BenchmarkConfig cfg, final String event, final long wallMs, final long monoNs) {

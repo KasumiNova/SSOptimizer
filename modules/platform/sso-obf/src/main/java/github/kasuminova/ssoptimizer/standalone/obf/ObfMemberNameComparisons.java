@@ -10,85 +10,288 @@ import org.objectweb.asm.tree.analysis.*;
 final class ObfMemberNameComparisons {
     private static final System.Logger LOGGER = System.getLogger(ObfMemberNameComparisons.class.getName());
     private static final String HANDLE = "java/lang/invoke/MethodHandle";
+    private static final String HANDLE_DESC = "Ljava/lang/invoke/MethodHandle;";
+    private static final String LOOKUP = "java/lang/invoke/MethodHandles$Lookup";
+    private static final String FIND_VIRTUAL_DESC = "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;";
     private static final String COMPARISON_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Z)Z";
 
     private ObfMemberNameComparisons() {}
+
+    static boolean isReflectiveGetName(String owner, String name, String desc) {
+        return "getName".equals(name)
+                && "()Ljava/lang/String;".equals(desc)
+                && ("java/lang/reflect/Method".equals(owner)
+                || "java/lang/reflect/Field".equals(owner)
+                || "java/lang/reflect/Member".equals(owner));
+    }
+
+    static boolean isFindVirtual(String owner, String name, String desc) {
+        return LOOKUP.equals(owner) && "findVirtual".equals(name) && FIND_VIRTUAL_DESC.equals(desc);
+    }
+
+    static boolean isHandleInvoke(String owner, String name, String desc) {
+        return HANDLE.equals(owner)
+                && ("invoke".equals(name) || "invokeExact".equals(name))
+                && handleInvokeDescriptor(desc);
+    }
+
+    static boolean isEqualityCall(String owner, String name, String desc) {
+        if ("java/lang/String".equals(owner) && "equals".equals(name) && "(Ljava/lang/Object;)Z".equals(desc)) {
+            return true;
+        }
+        return "(Ljava/lang/Object;Ljava/lang/Object;)Z".equals(desc)
+                && (("java/util/Objects".equals(owner) && "equals".equals(name))
+                || ("kotlin/jvm/internal/Intrinsics".equals(owner) && "areEqual".equals(name)));
+    }
 
     static boolean rewrite(ClassNode owner) {
         if (ObfReflectionNames.INTERNAL_NAME.equals(owner.name)) {
             return false;
         }
-        boolean compares = false;
-        boolean readsName = false;
-        Set<MethodNode> relevant = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (MethodNode method : owner.methods) {
+        int methodCount = owner.methods.size();
+        if (methodCount == 0) {
+            return false;
+        }
+        Set<String> handleFieldCandidates = staticFinalFieldNames(owner, HANDLE_DESC);
+        boolean[] hasEquality = new boolean[methodCount];
+        boolean[] hasDirectName = new boolean[methodCount];
+        boolean[] hasHandleInvoke = new boolean[methodCount];
+        boolean[] isHelperCandidate = new boolean[methodCount];
+        @SuppressWarnings("unchecked")
+        Set<String>[] readHandleFields = new Set[methodCount];
+        @SuppressWarnings("unchecked")
+        Set<String>[] calledOwnWrappers = new Set[methodCount];
+
+        MethodNode clinit = null;
+        boolean clinitHasFindVirtual = false;
+        boolean anyEquality = false;
+        boolean anyDirectName = false;
+        boolean anyHandleInvokeCandidate = false;
+
+        for (int i = 0; i < methodCount; i++) {
+            MethodNode method = owner.methods.get(i);
+            boolean isClinit = "<clinit>".equals(method.name);
+            if (isClinit) {
+                clinit = method;
+            }
+            boolean maybeHelper = (method.access & Opcodes.ACC_STATIC) != 0 && nameDescriptor(method.desc);
+            boolean hasAreturn = false;
+            boolean methodHandleCall = false;
+            Set<String> reads = null;
+            Set<String> ownWrappers = null;
+
             for (AbstractInsnNode instruction : method.instructions) {
-                if (!(instruction instanceof MethodInsnNode call)) continue;
-                boolean equals = isEqualityCall(call);
-                boolean name = call.name.equals("getName") || call.owner.equals(HANDLE);
-                boolean init = call.owner.equals("java/lang/invoke/MethodHandles$Lookup") && call.name.equals("findVirtual");
-                boolean wrapper = call.owner.equals(owner.name) && nameDescriptor(call.desc);
-                compares |= equals;
-                readsName |= name;
-                if (equals || name || init || wrapper) relevant.add(method);
-            }
-        }
-        if (!compares || !readsName) return false;
-        Map<MethodNode, Flow> flows = new IdentityHashMap<>();
-        for (MethodNode method : relevant) {
-            try {
-                flows.put(method, new Flow(owner.name, method));
-            } catch (AnalyzerException unsupported) {
-                LOGGER.log(System.Logger.Level.WARNING, "跳过成员名比较分析：" + owner.name + "." + method.name + method.desc, unsupported);
-                return false;
-            }
-        }
-        Set<String> handles = handles(owner, flows);
-        Set<String> helpers = new HashSet<>();
-        boolean foundNewHelper;
-        do {
-            foundNewHelper = false;
-            for (var entry : flows.entrySet()) {
-                MethodNode method = entry.getKey();
-                if ((method.access & Opcodes.ACC_STATIC) == 0 || !nameDescriptor(method.desc)) continue;
-                boolean found = false;
-                boolean valid = true;
-                for (AbstractInsnNode instruction : method.instructions) {
-                    if (instruction.getOpcode() != Opcodes.ARETURN) continue;
-                    SourceValue value = entry.getValue().top(instruction, 0);
-                    if (value == null) continue;
-                    for (AbstractInsnNode source : value.insns) {
-                        if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
-                        if (!(source instanceof MethodInsnNode call) || !nameCall(owner.name, call, handles, helpers, entry.getValue())) {
-                            valid = false;
-                            break;
-                        }
-                        SourceValue argument = entry.getValue().top(call, 0);
-                        if (!parameter(argument, 0)) {
-                            valid = false;
-                            break;
-                        }
-                        found = true;
-                    }
-                    if (value.insns.isEmpty()) valid = false;
+                int opcode = instruction.getOpcode();
+                if (opcode == Opcodes.ARETURN) {
+                    hasAreturn = true;
+                    continue;
                 }
-                if (valid && found) foundNewHelper |= helpers.add(method.name + method.desc);
+                if (instruction instanceof FieldInsnNode field) {
+                    if (opcode == Opcodes.GETSTATIC
+                            && !handleFieldCandidates.isEmpty()
+                            && owner.name.equals(field.owner)
+                            && handleFieldCandidates.contains(field.name)) {
+                        if (reads == null) reads = new HashSet<>(2);
+                        reads.add(field.name);
+                    }
+                    continue;
+                }
+                if (!(instruction instanceof MethodInsnNode call)) continue;
+
+                if (isEqualityCall(call) && !extended(call)) {
+                    hasEquality[i] = true;
+                    anyEquality = true;
+                } else if (isReflectiveGetName(call)) {
+                    hasDirectName[i] = true;
+                    anyDirectName = true;
+                } else if (isHandleInvokeCall(call)) {
+                    methodHandleCall = true;
+                } else if (isClinit && isFindVirtualCall(call)) {
+                    clinitHasFindVirtual = true;
+                } else if (opcode == Opcodes.INVOKESTATIC
+                        && owner.name.equals(call.owner)
+                        && nameDescriptor(call.desc)) {
+                    if (ownWrappers == null) ownWrappers = new HashSet<>(2);
+                    ownWrappers.add(call.name + call.desc);
+                }
             }
-        } while (foundNewHelper);
+
+            if (methodHandleCall && reads != null) {
+                hasHandleInvoke[i] = true;
+                readHandleFields[i] = reads;
+                anyHandleInvokeCandidate = true;
+            }
+            calledOwnWrappers[i] = ownWrappers;
+            if (maybeHelper && hasAreturn) {
+                isHelperCandidate[i] = true;
+            }
+        }
+
+        boolean mayHaveHandleSource = !handleFieldCandidates.isEmpty() && clinitHasFindVirtual && anyHandleInvokeCandidate;
+        if (!anyEquality || (!anyDirectName && !mayHaveHandleSource)) {
+            return false;
+        }
+
+        Map<MethodNode, Flow> flows = new IdentityHashMap<>();
+        Set<String> handles = Set.of();
+        if (mayHaveHandleSource && clinit != null) {
+            Flow clinitFlow = analyze(owner.name, clinit);
+            if (clinitFlow != null) {
+                flows.put(clinit, clinitFlow);
+                handles = handles(owner, clinit, clinitFlow);
+            }
+        }
+        if (!anyDirectName && handles.isEmpty()) {
+            return false;
+        }
+
+        boolean[] usesConfirmedHandle = new boolean[methodCount];
+        if (!handles.isEmpty()) {
+            for (int i = 0; i < methodCount; i++) {
+                if (hasHandleInvoke[i] && intersects(readHandleFields[i], handles)) {
+                    usesConfirmedHandle[i] = true;
+                }
+            }
+        }
+
+        Set<String> helpers = resolveHelpers(
+                owner, flows, handles, isHelperCandidate, hasDirectName, usesConfirmedHandle, calledOwnWrappers);
 
         boolean changed = false;
-        for (var entry : flows.entrySet()) {
-            changed |= rewriteMethod(owner.name, entry.getKey(), entry.getValue(), handles, helpers);
+        for (int i = 0; i < methodCount; i++) {
+            if (!hasEquality[i]) continue;
+            if (!hasDirectName[i]
+                    && !usesConfirmedHandle[i]
+                    && (helpers.isEmpty() || !intersects(calledOwnWrappers[i], helpers))) {
+                continue;
+            }
+            MethodNode method = owner.methods.get(i);
+            Flow flow = flows.get(method);
+            if (flow == null) {
+                flow = analyze(owner.name, method);
+                if (flow == null) continue;
+                flows.put(method, flow);
+            }
+            changed |= rewriteMethod(owner.name, method, flow, handles, helpers);
         }
         return changed;
     }
 
+    private static Set<String> resolveHelpers(ClassNode owner, Map<MethodNode, Flow> flows, Set<String> handles,
+                                              boolean[] isHelperCandidate, boolean[] hasDirectName,
+                                              boolean[] usesConfirmedHandle, Set<String>[] calledOwnWrappers) {
+        int methodCount = owner.methods.size();
+        Set<String> helpers = new HashSet<>();
+        Set<String> frontier = null;
+        // 第一轮只分析直接读取反射名称或已确认 MethodHandle 的静态方法，后续轮次只扩展调用了新增 helper 的方法。
+        for (int i = 0; i < methodCount; i++) {
+            if (!isHelperCandidate[i] || (!hasDirectName[i] && !usesConfirmedHandle[i])) continue;
+            MethodNode method = owner.methods.get(i);
+            Flow flow = getOrAnalyze(owner.name, method, flows);
+            if (flow != null && isValidHelper(owner.name, method, flow, handles, helpers)) {
+                String key = method.name + method.desc;
+                if (helpers.add(key)) {
+                    if (frontier == null) frontier = new HashSet<>(4);
+                    frontier.add(key);
+                }
+            }
+        }
+        while (frontier != null && !frontier.isEmpty()) {
+            Set<String> nextFrontier = null;
+            for (int i = 0; i < methodCount; i++) {
+                if (!isHelperCandidate[i] || !intersects(calledOwnWrappers[i], frontier)) continue;
+                MethodNode method = owner.methods.get(i);
+                String key = method.name + method.desc;
+                if (helpers.contains(key)) continue;
+                Flow flow = getOrAnalyze(owner.name, method, flows);
+                if (flow != null && isValidHelper(owner.name, method, flow, handles, helpers)) {
+                    if (helpers.add(key)) {
+                        if (nextFrontier == null) nextFrontier = new HashSet<>(4);
+                        nextFrontier.add(key);
+                    }
+                }
+            }
+            frontier = nextFrontier;
+        }
+        return helpers.isEmpty() ? Set.of() : helpers;
+    }
+
+    private static Flow getOrAnalyze(String ownerName, MethodNode method, Map<MethodNode, Flow> flows) {
+        Flow existing = flows.get(method);
+        if (existing != null) {
+            return existing;
+        }
+        Flow computed = analyze(ownerName, method);
+        if (computed != null) {
+            flows.put(method, computed);
+        }
+        return computed;
+    }
+
+    private static boolean isValidHelper(String ownerName, MethodNode method, Flow flow,
+                                         Set<String> handles, Set<String> helpers) {
+        boolean found = false;
+        boolean valid = true;
+        for (AbstractInsnNode instruction : method.instructions) {
+            if (instruction.getOpcode() != Opcodes.ARETURN) continue;
+            SourceValue value = flow.top(instruction, 0);
+            if (value == null) continue;
+            for (AbstractInsnNode source : value.insns) {
+                if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
+                if (!(source instanceof MethodInsnNode call) || !nameCall(ownerName, call, handles, helpers, flow)) {
+                    valid = false;
+                    break;
+                }
+                SourceValue argument = flow.top(call, 0);
+                if (!parameter(argument, 0)) {
+                    valid = false;
+                    break;
+                }
+                found = true;
+            }
+            if (value.insns.isEmpty()) valid = false;
+        }
+        return valid && found;
+    }
+
+    private static Flow analyze(String ownerName, MethodNode method) {
+        try {
+            return new Flow(ownerName, method);
+        } catch (AnalyzerException unsupported) {
+            LOGGER.log(System.Logger.Level.WARNING, "跳过成员名比较分析：" + ownerName + "." + method.name + method.desc, unsupported);
+            return null;
+        }
+    }
+
+    private static boolean intersects(Set<String> a, Set<String> b) {
+        if (a == null || a.isEmpty() || b == null || b.isEmpty()) {
+            return false;
+        }
+        for (String item : a) {
+            if (b.contains(item)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isReflectiveGetName(MethodInsnNode call) {
+        int opcode = call.getOpcode();
+        return (opcode == Opcodes.INVOKEVIRTUAL || opcode == Opcodes.INVOKEINTERFACE)
+                && isReflectiveGetName(call.owner, call.name, call.desc);
+    }
+
+    private static boolean isHandleInvokeCall(MethodInsnNode call) {
+        return call.getOpcode() == Opcodes.INVOKEVIRTUAL && isHandleInvoke(call.owner, call.name, call.desc);
+    }
+
+    private static boolean isFindVirtualCall(MethodInsnNode call) {
+        return call.getOpcode() == Opcodes.INVOKEVIRTUAL && isFindVirtual(call.owner, call.name, call.desc);
+    }
+
     private static boolean isEqualityCall(MethodInsnNode call) {
-        if (call.getOpcode() == Opcodes.INVOKEVIRTUAL
-                && "java/lang/String".equals(call.owner)
-                && "equals".equals(call.name)
-                && "(Ljava/lang/Object;)Z".equals(call.desc)) {
-            return true;
+        if (call.getOpcode() == Opcodes.INVOKEVIRTUAL) {
+            return "java/lang/String".equals(call.owner)
+                    && "equals".equals(call.name)
+                    && "(Ljava/lang/Object;)Z".equals(call.desc);
         }
         if (call.getOpcode() == Opcodes.INVOKESTATIC && "(Ljava/lang/Object;Ljava/lang/Object;)Z".equals(call.desc)) {
             return ("java/util/Objects".equals(call.owner) && "equals".equals(call.name))
@@ -189,13 +392,10 @@ final class ObfMemberNameComparisons {
 
     private static boolean nameCall(String owner, MethodInsnNode call, Set<String> handles, Set<String> helpers, Flow flow) {
         if (call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals(owner)) return helpers.contains(call.name + call.desc);
-        if (call.name.equals("getName") && call.desc.equals("()Ljava/lang/String;")
-                && Set.of("java/lang/reflect/Method", "java/lang/reflect/Field", "java/lang/reflect/Member").contains(call.owner)
-                && (call.getOpcode() == Opcodes.INVOKEVIRTUAL || call.getOpcode() == Opcodes.INVOKEINTERFACE)) {
+        if (isReflectiveGetName(call)) {
             return true;
         }
-        if (!call.owner.equals(HANDLE) || !(call.name.equals("invoke") || call.name.equals("invokeExact"))
-                || call.getOpcode() != Opcodes.INVOKEVIRTUAL || !handleInvokeDescriptor(call.desc)) {
+        if (!isHandleInvokeCall(call)) {
             return false;
         }
         SourceValue handle = flow.top(call, 1);
@@ -205,32 +405,40 @@ final class ObfMemberNameComparisons {
                 && field.owner.equals(owner) && handles.contains(field.name);
     }
 
-    private static Set<String> handles(ClassNode owner, Map<MethodNode, Flow> flows) {
-        Set<String> memberClassFields = staticFinalFields(owner, flows, "Ljava/lang/Class;", ObfMemberNameComparisons::isMemberClassSource);
-        return staticFinalFields(owner, flows, "Ljava/lang/invoke/MethodHandle;",
+    private static Set<String> handles(ClassNode owner, MethodNode clinit, Flow clinitFlow) {
+        Set<String> memberClassFields = staticFinalFields(owner, clinit, clinitFlow, "Ljava/lang/Class;",
+                ObfMemberNameComparisons::isMemberClassSource);
+        return staticFinalFields(owner, clinit, clinitFlow, HANDLE_DESC,
                 (source, flow) -> source instanceof MethodInsnNode call && getNameHandle(owner.name, call, flow, memberClassFields));
     }
 
-    private static Set<String> staticFinalFields(ClassNode owner, Map<MethodNode, Flow> flows,
-                                                 String descriptor, BiPredicate<AbstractInsnNode, Flow> sourceMatcher) {
-        Set<String> candidates = new HashSet<>();
+    private static Set<String> staticFinalFieldNames(ClassNode owner, String descriptor) {
+        Set<String> candidates = null;
         for (FieldNode field : owner.fields) {
             if (field.desc.equals(descriptor)
                     && (field.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) {
+                if (candidates == null) candidates = new HashSet<>(4);
                 candidates.add(field.name);
             }
         }
+        return candidates == null ? Set.of() : candidates;
+    }
+
+    private static Set<String> staticFinalFields(ClassNode owner, MethodNode clinit, Flow clinitFlow,
+                                                 String descriptor, BiPredicate<AbstractInsnNode, Flow> sourceMatcher) {
+        Set<String> candidates = staticFinalFieldNames(owner, descriptor);
         if (candidates.isEmpty()) return Set.of();
         Set<String> valid = new HashSet<>();
         Set<String> invalid = new HashSet<>();
         for (MethodNode method : owner.methods) {
-            Flow flow = flows.get(method);
+            boolean isClinit = method == clinit;
+            Flow flow = isClinit ? clinitFlow : null;
             for (AbstractInsnNode instruction : method.instructions) {
                 if (!(instruction instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.PUTSTATIC
                         || !field.owner.equals(owner.name) || !candidates.contains(field.name)) continue;
                 SourceValue value = flow == null ? null : flow.top(field, 0);
                 boolean found = false;
-                boolean good = method.name.equals("<clinit>") && value != null && !value.insns.isEmpty();
+                boolean good = isClinit && value != null && !value.insns.isEmpty();
                 if (value != null) {
                     for (AbstractInsnNode source : value.insns) {
                         if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
@@ -247,8 +455,7 @@ final class ObfMemberNameComparisons {
     }
 
     private static boolean getNameHandle(String owner, MethodInsnNode call, Flow flow, Set<String> memberClassFields) {
-        if (!call.owner.equals("java/lang/invoke/MethodHandles$Lookup") || !call.name.equals("findVirtual")
-                || !call.desc.equals("(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;")) {
+        if (!isFindVirtual(call.owner, call.name, call.desc)) {
             return false;
         }
         if (!literal(flow.top(call, 1), "getName")) return false;
@@ -280,16 +487,27 @@ final class ObfMemberNameComparisons {
     }
 
     private static boolean handleInvokeDescriptor(String descriptor) {
-        Type[] arguments = Type.getArgumentTypes(descriptor);
-        Type ret = Type.getReturnType(descriptor);
-        return arguments.length == 1 && arguments[0].getSort() == Type.OBJECT
-                && (ret.equals(Type.getType(String.class)) || ret.equals(Type.getType(Object.class)));
+        int returnStart = singleObjectArgReturnStart(descriptor);
+        if (returnStart < 0) return false;
+        int len = descriptor.length() - returnStart;
+        return (len == "Ljava/lang/String;".length() && descriptor.regionMatches(returnStart, "Ljava/lang/String;", 0, len))
+                || (len == "Ljava/lang/Object;".length() && descriptor.regionMatches(returnStart, "Ljava/lang/Object;", 0, len));
     }
 
     private static boolean nameDescriptor(String descriptor) {
-        Type[] arguments = Type.getArgumentTypes(descriptor);
-        return arguments.length == 1 && arguments[0].getSort() == Type.OBJECT
-                && Type.getReturnType(descriptor).equals(Type.getType(String.class));
+        int returnStart = singleObjectArgReturnStart(descriptor);
+        if (returnStart < 0) return false;
+        int len = descriptor.length() - returnStart;
+        return len == "Ljava/lang/String;".length() && descriptor.regionMatches(returnStart, "Ljava/lang/String;", 0, len);
+    }
+
+    private static int singleObjectArgReturnStart(String descriptor) {
+        if (!descriptor.startsWith("(L")) return -1;
+        int semi = descriptor.indexOf(';', 2);
+        if (semi <= 2 || semi + 1 >= descriptor.length() || descriptor.charAt(semi + 1) != ')') {
+            return -1;
+        }
+        return semi + 2;
     }
 
     private static boolean memberClass(String name) {

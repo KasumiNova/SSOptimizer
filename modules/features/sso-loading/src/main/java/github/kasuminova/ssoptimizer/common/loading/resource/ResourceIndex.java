@@ -10,6 +10,7 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -540,7 +541,18 @@ public final class ResourceIndex {
                 return new ByteArrayInputStream(cached);
             }
         }
-        return new BufferedInputStream(new FileInputStream(node.toFile(snapshot.rootDir)));
+        try {
+            return new BufferedInputStream(new FileInputStream(node.toFile(snapshot.rootDir)));
+        } catch (final FileNotFoundException e) {
+            if (snapshot.evictDynamicIfPresent(path)) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isSafeRelativePath(final String normalized) {
+        return !normalized.isEmpty() && !"..".equals(normalized) && !normalized.startsWith("../");
     }
 
     private static void warmupSnapshotsParallel(final State current, final List<RootDescriptor> directoryRoots) {
@@ -907,6 +919,7 @@ public final class ResourceIndex {
         private final int[] nonIndexedSpecIndices;
         private final int[] unindexedDirectorySpecIndices;
         private final Map<String, Object> routes;
+        private volatile ConcurrentHashMap<String, RootSlot> dynamicRoutes;
 
         private RouteTable(final State ownerState,
                            final long sourceVersion,
@@ -939,11 +952,15 @@ public final class ResourceIndex {
             final int[] nonIndexed = locationFilter != null
                     ? this.unindexedDirectorySpecIndices
                     : this.nonIndexedSpecIndices;
-            return findFirstMerged(hit, nonIndexed,
+            final InputStream stream = findFirstMerged(hit, nonIndexed,
                     slot -> slot.matches(includeExcluded, locationFilter)
                             ? openFromSnapshot(slot.snapshot, lookup) : null,
                     specIdx -> fallback == null ? null
                             : fallback.open(specIdx, relPath, includeExcluded, locationFilter));
+            if (stream != null) {
+                return stream;
+            }
+            return probeDynamicOpen(lookup, includeExcluded, locationFilter);
         }
 
         public void openAll(final String relPath,
@@ -982,7 +999,7 @@ public final class ResourceIndex {
                                   final RouteFallback fallback) {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
-            return findFirstMerged(hit, this.nonIndexedSpecIndices,
+            final File found = findFirstMerged(hit, this.nonIndexedSpecIndices,
                     slot -> {
                         if (!slot.matches(includeExcluded, null)) {
                             return null;
@@ -991,6 +1008,11 @@ public final class ResourceIndex {
                         return node == null ? null : node.toFile(slot.snapshot.rootDir);
                     },
                     specIdx -> fallback == null ? null : fallback.findFile(specIdx, relPath, includeExcluded));
+            if (found != null) {
+                return found;
+            }
+            final DynamicMatch match = probeDynamicMatch(lookup, includeExcluded, null);
+            return match == null ? null : match.node.toFile(match.slot.snapshot.rootDir);
         }
 
         /**
@@ -999,12 +1021,27 @@ public final class ResourceIndex {
          */
         public FileMetadata findFirstFileMetadata(final String relPath) {
             final LookupPath lookup = lookupPath(relPath);
-            final Object hit = this.routes.get(lookup.lowercase());
-            if (hit == null) {
-                return null;
-            }
+            final String lower = lookup.lowercase();
             final int[] nonIndexed = this.nonIndexedSpecIndices;
             final int firstNonIndexed = nonIndexed.length == 0 ? Integer.MAX_VALUE : nonIndexed[0];
+            final Object hit = this.routes.get(lower);
+            if (hit == null) {
+                final ConcurrentHashMap<String, RootSlot> dynamic = this.dynamicRoutes;
+                final RootSlot slot = dynamic == null ? null : dynamic.get(lower);
+                if (slot == null || slot.specIndex >= firstNonIndexed) {
+                    return null;
+                }
+                final IndexedNode node = slot.snapshot.lookupLiveDynamic(lookup);
+                if (node == null || node.isDirectory()) {
+                    dynamic.remove(lower, slot);
+                    return null;
+                }
+                return new FileMetadata(
+                        slot.snapshot.resolveNormalizedPath(node.relPath),
+                        node.lastModified,
+                        node.size
+                );
+            }
 
             if (hit instanceof RootSlot slot) {
                 if (slot.specIndex >= firstNonIndexed) {
@@ -1312,6 +1349,119 @@ public final class ResourceIndex {
             }
         }
 
+        private record DynamicMatch(RootSlot slot, IndexedNode node) {
+        }
+
+        private ConcurrentHashMap<String, RootSlot> getOrCreateDynamicRoutes() {
+            ConcurrentHashMap<String, RootSlot> map = this.dynamicRoutes;
+            if (map == null) {
+                synchronized (this) {
+                    map = this.dynamicRoutes;
+                    if (map == null) {
+                        map = new ConcurrentHashMap<>();
+                        this.dynamicRoutes = map;
+                    }
+                }
+            }
+            return map;
+        }
+
+        private InputStream probeDynamicOpen(final LookupPath lookup,
+                                             final boolean includeExcluded,
+                                             final String locationFilter) throws IOException {
+            if (!isSafeRelativePath(lookup.normalized)) {
+                return null;
+            }
+            final String lower = lookup.lowercase();
+            final ConcurrentHashMap<String, RootSlot> dynamic = this.dynamicRoutes;
+            if (dynamic != null) {
+                final RootSlot cachedSlot = dynamic.get(lower);
+                if (cachedSlot != null && cachedSlot.matches(includeExcluded, locationFilter)) {
+                    final InputStream stream = openLiveDynamic(cachedSlot, lookup, dynamic, lower);
+                    if (stream != null) {
+                        return stream;
+                    }
+                }
+            }
+
+            // 按 specIndex 升序扫描，确保高优先级目录新建父目录时仍覆盖低优先级目录。
+            for (final RootSlot slot : this.indexedSlots) {
+                if (!slot.matches(includeExcluded, locationFilter)) {
+                    continue;
+                }
+                final IndexedNode node = slot.snapshot.probeAndRegisterDynamicFile(lookup);
+                if (node == null) {
+                    continue;
+                }
+                try {
+                    final InputStream stream = new BufferedInputStream(
+                            new FileInputStream(node.toFile(slot.snapshot.rootDir)));
+                    if (includeExcluded && locationFilter == null) {
+                        getOrCreateDynamicRoutes().putIfAbsent(lower, slot);
+                    }
+                    return stream;
+                } catch (final FileNotFoundException e) {
+                    slot.snapshot.evictDynamicIfPresent(lookup);
+                    if (dynamic != null) {
+                        dynamic.remove(lower, slot);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static InputStream openLiveDynamic(final RootSlot slot,
+                                                   final LookupPath lookup,
+                                                   final ConcurrentHashMap<String, RootSlot> dynamic,
+                                                   final String lower) throws IOException {
+            final IndexedNode live = slot.snapshot.lookupLiveDynamic(lookup);
+            if (live == null) {
+                dynamic.remove(lower, slot);
+                return null;
+            }
+            try {
+                return new BufferedInputStream(new FileInputStream(live.toFile(slot.snapshot.rootDir)));
+            } catch (final FileNotFoundException e) {
+                slot.snapshot.evictDynamicIfPresent(lookup);
+                dynamic.remove(lower, slot);
+                return null;
+            }
+        }
+
+        private DynamicMatch probeDynamicMatch(final LookupPath lookup,
+                                               final boolean includeExcluded,
+                                               final String locationFilter) {
+            if (!isSafeRelativePath(lookup.normalized)) {
+                return null;
+            }
+            final String lower = lookup.lowercase();
+            final ConcurrentHashMap<String, RootSlot> dynamic = this.dynamicRoutes;
+            if (dynamic != null) {
+                final RootSlot cachedSlot = dynamic.get(lower);
+                if (cachedSlot != null && cachedSlot.matches(includeExcluded, locationFilter)) {
+                    final IndexedNode live = cachedSlot.snapshot.lookupLiveDynamic(lookup);
+                    if (live != null) {
+                        return new DynamicMatch(cachedSlot, live);
+                    }
+                    dynamic.remove(lower, cachedSlot);
+                }
+            }
+
+            for (final RootSlot slot : this.indexedSlots) {
+                if (!slot.matches(includeExcluded, locationFilter)) {
+                    continue;
+                }
+                final IndexedNode node = slot.snapshot.probeAndRegisterDynamicFile(lookup);
+                if (node != null) {
+                    if (includeExcluded && locationFilter == null) {
+                        getOrCreateDynamicRoutes().putIfAbsent(lower, slot);
+                    }
+                    return new DynamicMatch(slot, node);
+                }
+            }
+            return null;
+        }
+
         private static String stripRootPrefix(final String absolutePath, final String rootAbsolute) {
             String result = absolutePath;
             if (result.length() > rootAbsolute.length()) {
@@ -1334,6 +1484,7 @@ public final class ResourceIndex {
         private final Map<String, IndexedNode>       lowercaseEntries;
         private final Map<String, IndexedNode[]>     children;
         private volatile ConcurrentMap<String, byte[]> prefetched;
+        private volatile ConcurrentHashMap<String, IndexedNode> dynamicEntries;
 
         private RootSnapshot(final File rootDir,
                              final Map<String, IndexedNode> entries,
@@ -1399,7 +1550,72 @@ public final class ResourceIndex {
                     return lowerExact;
                 }
             }
-            return lowercaseEntries.isEmpty() ? null : lowercaseEntries.get(lower);
+            final IndexedNode mixed = lowercaseEntries.isEmpty() ? null : lowercaseEntries.get(lower);
+            if (mixed != null) {
+                return mixed;
+            }
+            return lookupLiveDynamic(path);
+        }
+
+        private ConcurrentHashMap<String, IndexedNode> getOrCreateDynamicEntries() {
+            ConcurrentHashMap<String, IndexedNode> map = this.dynamicEntries;
+            if (map == null) {
+                synchronized (this) {
+                    map = this.dynamicEntries;
+                    if (map == null) {
+                        map = new ConcurrentHashMap<>();
+                        this.dynamicEntries = map;
+                    }
+                }
+            }
+            return map;
+        }
+
+        private IndexedNode lookupLiveDynamic(final LookupPath path) {
+            final ConcurrentHashMap<String, IndexedNode> dynamic = this.dynamicEntries;
+            if (dynamic == null) {
+                return null;
+            }
+            final String lower = path.lowercase();
+            final IndexedNode node = dynamic.get(lower);
+            if (node == null) {
+                return null;
+            }
+            final File file = node.toFile(rootDir);
+            if (!file.isFile()) {
+                dynamic.remove(lower, node);
+                return null;
+            }
+            final long currentModified = file.lastModified();
+            final long currentSize = file.length();
+            if (currentModified == node.lastModified && currentSize == node.size) {
+                return node;
+            }
+            final IndexedNode refreshed = new IndexedNode(node.relPath, currentModified, currentSize);
+            dynamic.replace(lower, node, refreshed);
+            return refreshed;
+        }
+
+        private IndexedNode probeAndRegisterDynamicFile(final LookupPath path) {
+            if (rootDir == null || !isSafeRelativePath(path.normalized)) {
+                return null;
+            }
+            final IndexedNode live = lookupLiveDynamic(path);
+            if (live != null) {
+                return live;
+            }
+            final Entry direct = directEntry(rootDir, path.normalized);
+            if (direct == null || direct.directory()) {
+                return null;
+            }
+            final IndexedNode node = new IndexedNode(path.normalized, direct.lastModified(), direct.size());
+            getOrCreateDynamicEntries().put(path.lowercase(), node);
+            return node;
+        }
+
+        private boolean evictDynamicIfPresent(final LookupPath path) {
+            final ConcurrentHashMap<String, IndexedNode> dynamic = this.dynamicEntries;
+            return dynamic != null && dynamic.remove(path.lowercase()) != null;
         }
 
         private IndexedNode[] childrenNodes(final String relDir) {

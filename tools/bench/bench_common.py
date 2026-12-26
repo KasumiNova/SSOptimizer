@@ -69,9 +69,11 @@ DRM_SIZE_RE = re.compile(r"^\s*([0-9]+)\s*([KMG]?i?B)?\s*$", re.I)
 
 _NVIDIA_SMI_CHECKED = False
 _NVIDIA_SMI_BIN: str | None = None
-_NVIDIA_CACHE_MONO = 0.0
+_NVIDIA_CACHE_MONO: float | None = None
+_NVIDIA_CACHE_HAS_APPS = False
 _NVIDIA_CACHE_PID_VRAM: dict[int, float] = {}
 _NVIDIA_CACHE_SYS_VRAM: float | None = None
+NVIDIA_CACHE_TTL_SEC = 2.0
 
 
 def _win_no_window_flags() -> int:
@@ -334,49 +336,60 @@ _NVIDIA_WARNED_GPU = False
 _WIN_GPU_WARNED = False
 
 
-def query_nvidia_smi_vram_cached(force: bool = False) -> tuple[dict[int, float], float | None]:
-    global _NVIDIA_CACHE_MONO, _NVIDIA_CACHE_PID_VRAM, _NVIDIA_CACHE_SYS_VRAM
+def query_nvidia_smi_vram_cached(
+    force: bool = False,
+    *,
+    include_apps: bool = False,
+    min_interval_sec: float = NVIDIA_CACHE_TTL_SEC,
+) -> tuple[dict[int, float], float | None]:
+    global _NVIDIA_CACHE_MONO, _NVIDIA_CACHE_HAS_APPS, _NVIDIA_CACHE_PID_VRAM, _NVIDIA_CACHE_SYS_VRAM
     global _NVIDIA_WARNED_APPS, _NVIDIA_WARNED_GPU
     smi = _find_nvidia_smi()
     if smi is None:
         return {}, None
 
     now = time.monotonic()
-    if not force and (now - _NVIDIA_CACHE_MONO) < 1.0:
+    if (
+        not force
+        and _NVIDIA_CACHE_MONO is not None
+        and (now - _NVIDIA_CACHE_MONO) < min_interval_sec
+        and (not include_apps or _NVIDIA_CACHE_HAS_APPS)
+    ):
         return _NVIDIA_CACHE_PID_VRAM, _NVIDIA_CACHE_SYS_VRAM
 
     pid_map: dict[int, float] = {}
     sys_vram: float | None = None
     flags = _win_no_window_flags()
 
-    try:
-        proc_apps = subprocess.run(
-            [smi, "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=3,
-            creationflags=flags,
-            check=False,
-        )
-        if proc_apps.returncode == 0:
-            for line in proc_apps.stdout.splitlines():
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) < 2:
-                    continue
-                try:
-                    pid = int(parts[0])
-                    mem_mb = float(parts[1])
-                except ValueError:
-                    continue
-                if mem_mb > 0:
-                    pid_map[pid] = pid_map.get(pid, 0.0) + mem_mb
-    except (OSError, subprocess.SubprocessError) as exc:
-        if not _NVIDIA_WARNED_APPS:
-            _NVIDIA_WARNED_APPS = True
-            print(f"[warn] nvidia-smi 查询进程显存失败，将改用系统显存或 SectorBench 报告补全: {exc}", file=sys.stderr)
+    if include_apps:
+        try:
+            proc_apps = subprocess.run(
+                [smi, "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+                creationflags=flags,
+                check=False,
+            )
+            if proc_apps.returncode == 0:
+                for line in proc_apps.stdout.splitlines():
+                    parts = [p.strip() for p in line.split(",")]
+                    if len(parts) < 2:
+                        continue
+                    try:
+                        pid = int(parts[0])
+                        mem_mb = float(parts[1])
+                    except ValueError:
+                        continue
+                    if mem_mb > 0:
+                        pid_map[pid] = pid_map.get(pid, 0.0) + mem_mb
+        except (OSError, subprocess.SubprocessError) as exc:
+            if not _NVIDIA_WARNED_APPS:
+                _NVIDIA_WARNED_APPS = True
+                print(f"[warn] nvidia-smi 查询进程显存失败，将改用系统显存或 SectorBench 报告补全: {exc}", file=sys.stderr)
 
     try:
         proc_gpu = subprocess.run(
@@ -405,6 +418,7 @@ def query_nvidia_smi_vram_cached(force: bool = False) -> tuple[dict[int, float],
             print(f"[warn] nvidia-smi 查询总显存失败: {exc}", file=sys.stderr)
 
     _NVIDIA_CACHE_MONO = now
+    _NVIDIA_CACHE_HAS_APPS = include_apps
     _NVIDIA_CACHE_PID_VRAM = pid_map
     _NVIDIA_CACHE_SYS_VRAM = sys_vram
     return pid_map, sys_vram
@@ -684,14 +698,16 @@ def read_pid_metrics(pid: int) -> tuple[float, float, float, float] | None:
 def sample_tree(
     root_pid: int,
     per_pid_max_cpu: dict[int, float],
+    query_vram: bool = True,
 ) -> tuple[float, float, float, float, dict[int, tuple[float, float, float, float]]]:
     pids = list_descendant_pids(root_pid)
     snapshot: dict[int, tuple[float, float, float, float]] = {}
     total_rss = total_vram = total_gtt = 0.0
 
     nv_pid_vram: dict[int, float] = {}
-    if IS_WINDOWS or PRIMARY_VRAM_USED_SYSFS is None:
-        nv_pid_vram, _ = query_nvidia_smi_vram_cached()
+    if query_vram and (IS_WINDOWS or PRIMARY_VRAM_USED_SYSFS is None):
+        # Windows 上 OpenGL 游戏进程不会出现在 --query-compute-apps 结果中，仅刷新总显存缓存。
+        nv_pid_vram, _ = query_nvidia_smi_vram_cached(include_apps=not IS_WINDOWS)
 
     for pid in pids:
         m = read_pid_metrics(pid)

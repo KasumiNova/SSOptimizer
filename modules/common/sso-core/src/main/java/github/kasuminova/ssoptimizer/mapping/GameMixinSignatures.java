@@ -184,6 +184,17 @@ public final class GameMixinSignatures {
         public static final String GET_PLAYER_FACTION = "getPlayerFaction";
         public static final String GET_FACTION = "getFaction";
         public static final String GET_ALL_FACTIONS = "getAllFactions";
+        public static final String READ_RESOLVE = "readResolve()Ljava/lang/Object;";
+        public static final String GET_RELATION =
+                "getRelation(Ljava/lang/String;Ljava/lang/String;)Lcom/fs/starfarer/campaign/FactionManager$Relation;";
+    }
+
+    public static final class Memory {
+        public static final String TARGET_CLASS = "com.fs.starfarer.campaign.rules.Memory";
+        public static final String SET = "set(Ljava/lang/String;Ljava/lang/Object;)V";
+        public static final String SET_WITH_EXPIRE = "set(Ljava/lang/String;Ljava/lang/Object;F)V";
+        public static final String CLEAR = "clear()V";
+        public static final String READ_RESOLVE = "readResolve()Ljava/lang/Object;";
     }
 
     public static final class BaseTiledTerrain {
@@ -230,6 +241,10 @@ public final class GameMixinSignatures {
                 "Lcom/fs/starfarer/campaign/fleet/CampaignFleet;getFleetPoints()I";
         public static final String PICK_ENCOUNTER_OPTION =
                 "pickEncounterOption(Lcom/fs/starfarer/api/campaign/FleetEncounterContextPlugin;Lcom/fs/starfarer/api/campaign/CampaignFleetAPI;Z)Lcom/fs/starfarer/api/campaign/ai/CampaignFleetAIAPI$EncounterOption;";
+        public static final String IS_HOSTILE_TO =
+                "isHostileTo(Lcom/fs/starfarer/api/campaign/CampaignFleetAPI;Z)Z";
+        public static final String HAS_ENOUGH_STUFF_AROUND =
+                "hasEnoughStuffAround(Lcom/fs/starfarer/api/campaign/SectorEntityToken;FZZZLcom/fs/starfarer/api/campaign/BattleAPI;)Z";
     }
 
     public static final class DModManager {

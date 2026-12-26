@@ -46,6 +46,7 @@ public final class MappingSubsetMain {
         Path output = null;
         final List<Path> scans = new ArrayList<>();
         final List<Path> namedGames = new ArrayList<>();
+        final List<Path> compilerDirectives = new ArrayList<>();
         MappingSubsetProjector.ProjectionMode mode = MappingSubsetProjector.ProjectionMode.MINIMAL;
 
         for (int i = 1; i < args.length; i += 2) {
@@ -69,6 +70,7 @@ public final class MappingSubsetMain {
                 }
                 case "--scan" -> scans.add(Path.of(value));
                 case "--named-game" -> namedGames.add(Path.of(value));
+                case "--compiler-directives" -> compilerDirectives.add(Path.of(value));
                 case "--mode" -> mode = MappingSubsetProjector.ProjectionMode.parse(value);
                 default -> throw new IllegalArgumentException("未知的 project 参数: " + option);
             }
@@ -85,7 +87,7 @@ public final class MappingSubsetMain {
         }
 
         final MappingSubsetProjector.ProjectionStats stats =
-                MappingSubsetProjector.projectToFile(full, output, scans, namedGames, mode);
+                MappingSubsetProjector.projectToFile(full, output, scans, namedGames, compilerDirectives, mode);
         out.printf("Mapping subset projected (%s): classes=%d, fields=%d, methods=%d, gzipBytes=%d, seeds=%d, closure=%d -> %s%n",
                 mode.cliValue(),
                 stats.classCount(),
@@ -155,7 +157,7 @@ public final class MappingSubsetMain {
 
     private static void printUsage(final PrintStream err) {
         err.println("用法:");
-        err.println("  project --full <mappings.tiny[.gz]> --output <subset.tiny.gz> --scan <dir-or-jar> [--scan ...] [--named-game <jar-or-dir> ...] [--mode minimal|closure-members]");
+        err.println("  project --full <mappings.tiny[.gz]> --output <subset.tiny.gz> --scan <dir-or-jar> [--scan ...] [--named-game <jar-or-dir> ...] [--compiler-directives <json> ...] [--mode minimal|closure-members]");
         err.println("  verify-reobf --full-jar <jarA> --subset-jar <jarB>");
     }
 }

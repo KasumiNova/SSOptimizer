@@ -32,6 +32,9 @@ val stride = project(":modules:common:stride")
 val strideJar = provider { stride.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 val flare2d = project(":modules:common:flare2d")
 val flare2dJar = provider { flare2d.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
+val compilerDirectivesTemplate = rootProject.file(
+    "modules/platform/sso-standalone/src/main/resources/ssoptimizer/compiler-directives-named.json"
+)
 
 val allJobs = mutableListOf<TaskProvider<JavaExec>>()
 
@@ -117,7 +120,34 @@ for (target in targets) {
             }
         }
     }
+    val directivesDest = output.map { it.file("compiler-directives.json").asFile }
+    val directivesJob = tasks.register<JavaExec>("reobfCompilerDirectives$suffix") {
+        group = "distribution"
+        description = "将编译器指令投影为 Starsector $targetVersion ($targetAbi)"
+        if (fetchTask != null) {
+            dependsOn(fetchTask)
+        }
+        classpath(toolClasspath)
+        mainClass.set("github.kasuminova.ssoptimizer.reobf.CompilerDirectivesReobf")
+        inputs.files(mappingProvider, compilerDirectivesTemplate)
+        outputs.file(directivesDest)
+        doFirst {
+            val mappingFile = mappingProvider.get()
+            if (!mappingFile.isFile) {
+                throw GradleException("目标 $targetVersion ($targetAbi) 的映射文件不存在：${mappingFile.absolutePath}")
+            }
+            if (!compilerDirectivesTemplate.isFile) {
+                throw GradleException("编译器指令模板文件不存在：${compilerDirectivesTemplate.absolutePath}")
+            }
+            args(
+                "--mapping", mappingFile.absolutePath,
+                "--input", compilerDirectivesTemplate.absolutePath,
+                "--output", directivesDest.get().absolutePath
+            )
+        }
+    }
     allJobs.addAll(targetJobs)
+    allJobs.add(directivesJob)
 }
 
 tasks.register("reobfRelease") {

@@ -20,3 +20,4 @@ modules/internal/sso-app/ssoptimizer-texture-composition.tsv
 __pycache__/
 local.properties
 dev-resources/
+tools/bench/results

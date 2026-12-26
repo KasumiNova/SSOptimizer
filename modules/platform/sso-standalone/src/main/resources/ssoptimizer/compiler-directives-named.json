@@ -1,0 +1,45 @@
+[
+  {
+    "match": [
+      "com/fs/starfarer/combat/ai/attack/AttackAIModule.evaluateAttackGroup(ILcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/attack/AttackingGroup;",
+      "com/fs/starfarer/combat/ai/attack/AttackAIModule.initWeaponGroupEvaluations()V",
+      "com/fs/starfarer/combat/ai/BehaviorModule.advance(F)V",
+      "com/fs/starfarer/combat/ai/VentModule.advance(FLcom/fs/starfarer/combat/entities/Ship;)V",
+      "com/fs/starfarer/combat/ai/PhaseCloakShieldAI.advance(FLcom/fs/starfarer/combat/ai/ThreatEvalAI;Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/combat/entities/Ship;)V",
+      "com/fs/starfarer/combat/ai/OmniShieldAngleAI.advance(FLcom/fs/starfarer/combat/ai/ThreatEvalAI;Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/combat/entities/Ship;)V",
+      "com/fs/starfarer/CombatRadarHud/RadarRibbonIconManager.advance(F)V",
+      "com/fs/starfarer/CombatRadarHud/RadarRibbonIconManager.addRadarIcon(Ljava/lang/Object;)V",
+      "com/fs/starfarer/combat/warroom/WarroomMapRenderer.advance(F)V",
+      "com/fs/starfarer/CombatHudPanels/ShipStatusList.advanceImpl(F)V",
+      "com/fs/starfarer/combat/ai/movement/maneuvers/RetreatManeuver.computeRetreatFacing()F"
+    ],
+    "c2": {
+      "Exclude": true
+    }
+  },
+  {
+    "match": [
+      "com/fs/starfarer/combat/entities/Ship.advance(F)V",
+      "com/fs/starfarer/combat/entities/Ship.render(Lcom/fs/starfarer/api/combat/CombatEngineLayers;Lcom/fs/starfarer/combat/CombatViewport;Z)V",
+      "com/fs/starfarer/combat/entities/Ship.applyDamageInner(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/combat/Damage;ZFLjava/lang/Object;)Lcom/fs/starfarer/combat/entities/ship/ApplyDamageResult;",
+      "com/fs/starfarer/combat/entities/Ship.applyDamageInner(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/combat/Damage;ZZFLjava/lang/Object;)Lcom/fs/starfarer/combat/entities/ship/ApplyDamageResult;",
+      "com/fs/starfarer/combat/entities/terrain/Planet.render3d(Lorg/lwjgl/util/vector/Vector2f;F)V",
+      "com/fs/starfarer/campaign/ai/TacticalModule.advance(F)V",
+      "com/fs/starfarer/combat/ai/ThreatEvalAI.evaluateShipThreat(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/ThreatEvalAI$ThreatData;)V",
+      "com/fs/starfarer/combat/ai/FiringSolutionEval.computeIncomingWeaponDamage(FFFLcom/fs/starfarer/combat/ai/FiringSolutionEval$WeaponDamageProfile;)V",
+      "com/fs/starfarer/combat/CollisionEngine.checkCollisions(Ljava/util/List;F)V",
+      "com/fs/starfarer/combat/CollisionEngine.checkBeamCollisions(Ljava/util/List;Ljava/util/List;F)V",
+      "com/fs/starfarer/combat/ai/movement/maneuvers/StrafeTargetManeuverV2.executeFacing(Z)V",
+      "com/fs/starfarer/combat/ai/BasicShipAI.pickManeuver()V",
+      "com/fs/starfarer/combat/ai/BasicShipAI.advance(F)V",
+      "com/fs/starfarer/combat/ai/AIUtils.getBestManeuverTarget(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/AIUtils$ManeuverSide;Z)Lcom/fs/starfarer/combat/ai/AIUtils$ManeuverTargetData;",
+      "com/fs/starfarer/combat/ai/AIUtils.getBestManeuverTarget(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/AIUtils$ManeuverSide;ZLcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/AIUtils$ManeuverTargetData;",
+      "com/fs/starfarer/combat/CombatEngine.advanceInner(FLcom/fs/starfarer/util/InputEventList;)V"
+    ],
+    "c2": {
+      "Inline": [
+        "-*.*"
+      ]
+    }
+  }
+]

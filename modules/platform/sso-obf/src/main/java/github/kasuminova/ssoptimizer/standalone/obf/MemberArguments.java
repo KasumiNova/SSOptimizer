@@ -116,49 +116,70 @@ final class MemberArguments {
                 && TRANSLATE_DESC.equals(translate.desc);
     }
 
+    static boolean isTarget(String owner, String name, String desc) {
+        return target(owner, name, desc) != null;
+    }
+
     private static Target target(MethodInsnNode call) {
         if (call.getOpcode() != Opcodes.INVOKEVIRTUAL) return null;
-        return switch (call.owner) {
-            case "java/lang/Class" -> switch (call.name + call.desc) {
-                case "getField(Ljava/lang/String;)Ljava/lang/reflect/Field;" -> new Target(0, "publicFieldName", false);
-                case "getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;" -> new Target(0, "declaredFieldName", false);
-                case "getMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" -> new Target(1, "publicMethodName", false);
-                case "getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" -> new Target(1, "declaredMethodName", false);
+        return target(call.owner, call.name, call.desc);
+    }
+
+    private static Target target(String owner, String name, String desc) {
+        return switch (owner) {
+            case "java/lang/Class" -> switch (name) {
+                case "getField" -> "(Ljava/lang/String;)Ljava/lang/reflect/Field;".equals(desc)
+                        ? new Target(0, "publicFieldName", false) : null;
+                case "getDeclaredField" -> "(Ljava/lang/String;)Ljava/lang/reflect/Field;".equals(desc)
+                        ? new Target(0, "declaredFieldName", false) : null;
+                case "getMethod" -> "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;".equals(desc)
+                        ? new Target(1, "publicMethodName", false) : null;
+                case "getDeclaredMethod" -> "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;".equals(desc)
+                        ? new Target(1, "declaredMethodName", false) : null;
                 default -> null;
             };
-            case "java/lang/invoke/MethodHandles$Lookup" -> switch (call.name + call.desc) {
-                case "findGetter(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",
-                        "findSetter(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",
-                        "findStaticGetter(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",
-                        "findStaticSetter(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;",
-                        "findVarHandle(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;",
-                        "findStaticVarHandle(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;" ->
-                        new Target(1, "fieldName", false);
-                case "findVirtual(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;" ->
-                        new Target(1, "methodName", true);
-                case "findStatic(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;" ->
-                        new Target(1, "methodName", false);
-                case "findSpecial(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;" ->
-                        new Target(2, "methodName", false);
+            case "java/lang/invoke/MethodHandles$Lookup" -> switch (name) {
+                case "findGetter", "findSetter", "findStaticGetter", "findStaticSetter" ->
+                        "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;".equals(desc)
+                                ? new Target(1, "fieldName", false) : null;
+                case "findVarHandle", "findStaticVarHandle" ->
+                        "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;".equals(desc)
+                                ? new Target(1, "fieldName", false) : null;
+                case "findVirtual" ->
+                        "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;".equals(desc)
+                                ? new Target(1, "methodName", true) : null;
+                case "findStatic" ->
+                        "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;".equals(desc)
+                                ? new Target(1, "methodName", false) : null;
+                case "findSpecial" ->
+                        "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;".equals(desc)
+                                ? new Target(2, "methodName", false) : null;
                 default -> null;
             };
-            case "com/thoughtworks/xstream/XStream" -> switch (call.name + call.desc) {
-                case "aliasField(Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V",
-                        "useAttributeFor(Ljava/lang/Class;Ljava/lang/String;)V",
-                        "omitField(Ljava/lang/Class;Ljava/lang/String;)V",
-                        "addImplicitCollection(Ljava/lang/Class;Ljava/lang/String;)V",
-                        "addImplicitArray(Ljava/lang/Class;Ljava/lang/String;)V" ->
-                        new Target(0, "fieldName", false);
-                case "aliasAttribute(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)V",
-                        "addImplicitCollection(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)V",
-                        "addImplicitArray(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)V" ->
-                        new Target(1, "fieldName", false);
-                case "addImplicitCollection(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)V",
-                        "addImplicitArray(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)V",
-                        "addImplicitMap(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V" ->
-                        new Target(2, "fieldName", false);
-                case "addImplicitMap(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V" ->
-                        new Target(3, "fieldName", false);
+            case "com/thoughtworks/xstream/XStream" -> switch (name) {
+                case "aliasField" -> "(Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V".equals(desc)
+                        ? new Target(0, "fieldName", false) : null;
+                case "useAttributeFor", "omitField" -> "(Ljava/lang/Class;Ljava/lang/String;)V".equals(desc)
+                        ? new Target(0, "fieldName", false) : null;
+                case "aliasAttribute" -> "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)V".equals(desc)
+                        ? new Target(1, "fieldName", false) : null;
+                case "addImplicitCollection" -> switch (desc) {
+                    case "(Ljava/lang/Class;Ljava/lang/String;)V" -> new Target(0, "fieldName", false);
+                    case "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)V" -> new Target(1, "fieldName", false);
+                    case "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)V" -> new Target(2, "fieldName", false);
+                    default -> null;
+                };
+                case "addImplicitArray" -> switch (desc) {
+                    case "(Ljava/lang/Class;Ljava/lang/String;)V" -> new Target(0, "fieldName", false);
+                    case "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)V" -> new Target(1, "fieldName", false);
+                    case "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)V" -> new Target(2, "fieldName", false);
+                    default -> null;
+                };
+                case "addImplicitMap" -> switch (desc) {
+                    case "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V" -> new Target(2, "fieldName", false);
+                    case "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)V" -> new Target(3, "fieldName", false);
+                    default -> null;
+                };
                 default -> null;
             };
             default -> null;

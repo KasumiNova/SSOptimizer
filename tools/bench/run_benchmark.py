@@ -1172,18 +1172,43 @@ def build_command(
 
 
 def scan_dir_stats(directory: Path) -> tuple[int, int]:
+    file_count, total_bytes, _ = scan_bc_dir_state(directory)
+    return file_count, total_bytes
+
+
+def scan_bc_dir_state(directory: Path) -> tuple[int, int, bool]:
     if not directory.is_dir():
-        return 0, 0
+        return 0, 0, False
     file_count = total_bytes = 0
+    has_tmp = False
     for root, _dirs, files in os.walk(directory):
         for fn in files:
+            if fn.endswith(".tmp"):
+                has_tmp = True
             try:
                 st = (Path(root) / fn).stat()
             except OSError:
                 continue
             file_count += 1
             total_bytes += st.st_size
-    return file_count, total_bytes
+    return file_count, total_bytes, has_tmp
+
+
+def read_log_text(path: Path) -> str:
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        parts: list[str] = []
+        for line in raw.splitlines(keepends=True):
+            try:
+                parts.append(line.decode("utf-8"))
+            except UnicodeDecodeError:
+                parts.append(line.decode("gb18030", errors="replace"))
+        return "".join(parts)
 
 
 def _handle_termination_signal(signum: int, _frame: Any) -> None:
@@ -1220,7 +1245,7 @@ def print_failure_diagnostics(run_out_dir: Path, res: dict[str, Any]) -> None:
         log_path = run_out_dir / log_name
         if not log_path.is_file():
             continue
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = read_log_text(log_path).splitlines()
         print(f"--- {log_path} ---", file=sys.stderr)
         if res.get("timedOut"):
             snippet = lines[-30:]
@@ -1321,10 +1346,28 @@ def run_single(
     base_sys_vram_mb = read_sysfs_vram_mb()
     peak_sys_vram_mb = base_sys_vram_mb or 0.0
 
+    def update_peak_sys_vram(force: bool = False) -> None:
+        nonlocal peak_sys_vram_mb
+        _, cur_sys_vram = bc.query_nvidia_smi_vram_cached(force=force)
+        if cur_sys_vram is not None and cur_sys_vram > peak_sys_vram_mb:
+            peak_sys_vram_mb = cur_sys_vram
+
     global ACTIVE_CHILD_PROC
     events_path = run_out_dir / "events.jsonl"
+    summary_path = run_out_dir / "bench-summary.json"
     deadline_mono = spawn_mono + timeout_sec
     combat_budget_applied = startup_only
+    completed_mono: float | None = None
+    forced_exit_after_complete = False
+    terminal_event = "TITLE_READY" if startup_only else "COMBAT_END"
+    combat_sample_interval_sec = 1.0
+    last_sample_mono: float | None = None
+    last_events_sig: tuple[int, int] | None = None
+    ev_map: dict[str, Any] = {}
+    measure_start_seen = False
+    title_ready_vram_sampled = False
+    pre_combat_vram_sampled = False
+    post_combat_vram_sampled = False
     with open(stdout_path, "wb") as log_fh:
         proc = spawn_process_group(cmd, cwd, env, log_fh)
         ACTIVE_CHILD_PROC = proc
@@ -1333,27 +1376,103 @@ def run_single(
             while True:
                 now_ms = int(time.time() * 1000)
                 now_mono = time.monotonic()
-                tree_cpu, tree_rss, tree_vram, tree_gtt, snap = sample_tree(proc.pid, per_pid_max_cpu)
-                if bc.IS_WINDOWS:
-                    _, cur_sys_vram = bc.query_nvidia_smi_vram_cached()
-                    if cur_sys_vram is not None and cur_sys_vram > peak_sys_vram_mb:
-                        peak_sys_vram_mb = cur_sys_vram
-                samples.append({
-                    "wallMs": now_ms,
-                    "treeCpuSec": tree_cpu, "treeRssMb": tree_rss, "treeVramMb": tree_vram, "treeGttMb": tree_gtt,
-                    "perPidRss": {pid: vals[1] for pid, vals in snap.items()},
-                    "perPidVram": {pid: vals[2] for pid, vals in snap.items()},
-                    "perPidGtt": {pid: vals[3] for pid, vals in snap.items()},
-                })
-                if not combat_budget_applied and events_path.is_file():
+                try:
+                    ev_stat = events_path.stat()
+                    ev_sig: tuple[int, int] | None = (ev_stat.st_mtime_ns, ev_stat.st_size)
+                except OSError:
+                    ev_sig = None
+                if ev_sig is None:
+                    ev_map = {}
+                    last_events_sig = None
+                elif ev_sig != last_events_sig:
                     ev_map = parse_events(events_path)
-                    if "TITLE_READY" in ev_map:
-                        combat_budget_applied = True
-                        # 启动完成后单独给予战斗预热+采样时长与充裕缓冲，避免慢启动设备在采样中途被误杀。
-                        combat_deadline = now_mono + duration_sec + 180
-                        if combat_deadline > deadline_mono:
-                            deadline_mono = combat_deadline
-                if proc.poll() is not None:
+                    last_events_sig = ev_sig
+
+                has_title_ready = "TITLE_READY" in ev_map
+                has_combat_enter = "COMBAT_ENTER" in ev_map
+                has_combat_measure_start = "COMBAT_MEASURE_START" in ev_map
+                has_combat_end = "COMBAT_END" in ev_map
+
+                if not combat_budget_applied and has_title_ready:
+                    combat_budget_applied = True
+                    # 启动完成后单独给予战斗预热+采样时长与充裕缓冲，避免慢启动设备在采样中途被误杀。
+                    combat_deadline = now_mono + duration_sec + 180
+                    if combat_deadline > deadline_mono:
+                        deadline_mono = combat_deadline
+                if (
+                    completed_mono is None
+                    and terminal_event in ev_map
+                    and summary_path.is_file()
+                    and summary_path.stat().st_size > 0
+                ):
+                    completed_mono = now_mono
+
+                in_combat_window = (not startup_only) and has_combat_enter and (not has_combat_end)
+                proc_alive = proc.poll() is None
+
+                if bc.IS_WINDOWS:
+                    if startup_only:
+                        if has_title_ready and not title_ready_vram_sampled and proc_alive:
+                            update_peak_sys_vram(force=True)
+                            title_ready_vram_sampled = True
+                    else:
+                        # 仅在进入战斗前（TITLE_READY 触发后、尚未进入采样）与离开战斗后各做一次单点系统显存查询，
+                        # 战斗预热与采样窗口内完全停止外部 nvidia-smi 轮询，避免干扰帧时间。
+                        if (
+                            has_title_ready
+                            and not pre_combat_vram_sampled
+                            and not has_combat_measure_start
+                            and not has_combat_end
+                            and proc_alive
+                        ):
+                            update_peak_sys_vram(force=True)
+                            pre_combat_vram_sampled = True
+                        if has_combat_end and not post_combat_vram_sampled and proc_alive:
+                            update_peak_sys_vram(force=True)
+                            post_combat_vram_sampled = True
+
+                just_started_measure = has_combat_measure_start and not measure_start_seen
+                if just_started_measure:
+                    measure_start_seen = True
+
+                should_sample_tree = (
+                    (not in_combat_window)
+                    or last_sample_mono is None
+                    or just_started_measure
+                    or (now_mono - last_sample_mono) >= combat_sample_interval_sec
+                )
+                if should_sample_tree and (proc_alive or not samples):
+                    query_vram = not (
+                        bc.IS_WINDOWS
+                        and (in_combat_window or has_combat_end or (startup_only and has_title_ready))
+                    )
+                    tree_cpu, tree_rss, tree_vram, tree_gtt, snap = sample_tree(
+                        proc.pid, per_pid_max_cpu, query_vram=query_vram
+                    )
+                    if bc.IS_WINDOWS and query_vram:
+                        update_peak_sys_vram(force=False)
+                    samples.append({
+                        "wallMs": now_ms,
+                        "treeCpuSec": tree_cpu, "treeRssMb": tree_rss, "treeVramMb": tree_vram, "treeGttMb": tree_gtt,
+                        "perPidRss": {pid: vals[1] for pid, vals in snap.items()},
+                        "perPidVram": {pid: vals[2] for pid, vals in snap.items()},
+                        "perPidGtt": {pid: vals[3] for pid, vals in snap.items()},
+                    })
+                    last_sample_mono = now_mono
+
+                if not proc_alive:
+                    break
+                if completed_mono is not None and (now_mono - completed_mono) >= 15.0:
+                    print(
+                        f"[warn] target={target} phase={phase_name} 基准输出已完成但进程超过 15s 未退出，强制清理进程树",
+                        file=sys.stderr,
+                    )
+                    forced_exit_after_complete = True
+                    terminate_process_tree(proc, force=False)
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        terminate_process_tree(proc, force=True)
                     break
                 if now_mono > deadline_mono:
                     timed_out = True
@@ -1373,19 +1492,18 @@ def run_single(
                 terminate_process_tree(proc, force=True)
                 proc.wait()
 
-    exit_code = proc.returncode
+    exit_code = 0 if forced_exit_after_complete else proc.returncode
     total_wall_s = time.monotonic() - spawn_mono
 
     game_log_src = bench_dir / "logs" / "starsector.log"
     game_log_text = ""
     if game_log_src.exists():
         shutil.copy2(game_log_src, run_out_dir / "starsector.log")
-        game_log_text = (run_out_dir / "starsector.log").read_text(encoding="utf-8", errors="replace")
+        game_log_text = read_log_text(run_out_dir / "starsector.log")
     if "基准测试统计数据" not in game_log_text and stdout_path.exists():
-        game_log_text = stdout_path.read_text(encoding="utf-8", errors="replace")
+        game_log_text = read_log_text(stdout_path)
 
     events = parse_events(run_out_dir / "events.jsonl")
-    summary_path = run_out_dir / "bench-summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
     game_pid = summary.get("pid") or (events["TITLE_READY"].get("pid") if "TITLE_READY" in events else None)
 
@@ -1460,14 +1578,10 @@ def run_sso_background_bake(
     last_activity_mono: float | None = None
     last_bc_stats = (0, 0)
     expected_atlas_pages = upgraded_atlas_pages = 0
-    per_pid_max_cpu: dict[int, float] = {}
-    prev_cpu_sec = 0.0
-    prev_cpu_mono = spawn_mono
-    recent_cores: list[float] = []
     timed_out = False
 
     atlas_queued_re = re.compile(r"舰船/武器图集页后台 BC7 压缩入队：(\d+)")
-    atlas_upgraded_re = re.compile(r"图集页已原地升级为 BC7 压缩纹理")
+    atlas_upgraded_re = re.compile(r"图集页已原地升级为 BC7 压缩纹理:\s*(\S+)")
 
     global ACTIVE_CHILD_PROC
     with open(stdout_path, "wb") as log_fh:
@@ -1476,42 +1590,38 @@ def run_sso_background_bake(
         try:
             while True:
                 now_mono = time.monotonic()
-                tree_cpu, _rss, _vram, _gtt, _snap = sample_tree(proc.pid, per_pid_max_cpu)
-                inst_cores = max(0.0, (tree_cpu - prev_cpu_sec) / max(0.05, now_mono - prev_cpu_mono))
-                prev_cpu_sec, prev_cpu_mono = tree_cpu, now_mono
-                recent_cores.append(inst_cores)
-                if len(recent_cores) > 5:
-                    recent_cores.pop(0)
-
                 if title_ready_mono is None and "TITLE_READY" in parse_events(run_out_dir / "events.jsonl"):
                     title_ready_mono = last_activity_mono = now_mono
                     print(f"[bake] TITLE_READY 用时 {now_mono - spawn_mono:.2f}s，开始监测后台 BC7 压缩进度...")
 
                 if title_ready_mono is not None:
-                    cur_bc_stats = scan_dir_stats(bc_dir)
-                    if cur_bc_stats != last_bc_stats:
+                    bc_files, bc_bytes, has_tmp = scan_bc_dir_state(bc_dir)
+                    cur_bc_stats = (bc_files, bc_bytes)
+                    if cur_bc_stats != last_bc_stats or has_tmp:
                         last_bc_stats = cur_bc_stats
                         last_activity_mono = now_mono
 
+                    # 优先选择单一主日志源，避免同时拼接 starsector.log 与 process.log 造成入队批次重复累计。
                     log_text = ""
-                    if stdout_path.exists():
-                        log_text = stdout_path.read_text(encoding="utf-8", errors="replace")
                     if log_file.exists():
-                        log_text += "\n" + log_file.read_text(encoding="utf-8", errors="replace")
+                        log_text = read_log_text(log_file)
+                    if not log_text and stdout_path.exists():
+                        log_text = read_log_text(stdout_path)
                     if log_text:
-                        qm = atlas_queued_re.search(log_text)
-                        if qm:
-                            expected_atlas_pages = max(expected_atlas_pages, int(qm.group(1)))
-                        cur_upgraded = len(atlas_upgraded_re.findall(log_text))
+                        queued_matches = atlas_queued_re.findall(log_text)
+                        if queued_matches:
+                            expected_atlas_pages = max(expected_atlas_pages, sum(int(m) for m in queued_matches))
+                        cur_upgraded = len(set(atlas_upgraded_re.findall(log_text)))
                         if cur_upgraded > upgraded_atlas_pages:
                             upgraded_atlas_pages = cur_upgraded
                             last_activity_mono = now_mono
 
                     since_title = now_mono - title_ready_mono
                     quiet_sec = now_mono - (last_activity_mono or title_ready_mono)
-                    avg_recent_cores = sum(recent_cores) / len(recent_cores)
                     atlas_done = expected_atlas_pages == 0 or upgraded_atlas_pages >= expected_atlas_pages
-                    if since_title >= 10.0 and quiet_sec >= 8.0 and atlas_done and avg_recent_cores < 2.0:
+                    # 主菜单背景战斗在解锁帧率下会持续占用多核，不能用总 CPU 占用判断压缩是否结束，
+                    # 改为依据图集升级计数与 BC7 缓存目录静默时长判定。
+                    if since_title >= 10.0 and quiet_sec >= 12.0 and atlas_done and not has_tmp:
                         print(
                             f"[bake] 完成: files={last_bc_stats[0]}, size={last_bc_stats[1] / (1024*1024):.1f} MiB, "
                             f"atlas={upgraded_atlas_pages}/{expected_atlas_pages}, "
@@ -1611,11 +1721,22 @@ def format_markdown_report(
     def g(target: str, phase: str, *keys: str, default: Any = None) -> Any:
         return bc.nested_get(results.get(target, {}).get(phase, {}), *keys, default=default)
 
+    def fmt_vram(target: str, section: str) -> str:
+        val = g(target, "warm", section, "peakVramMb")
+        if isinstance(val, (int, float)) and val > 0:
+            return bc.fmt_mib_or_gib(float(val))
+        # 启动期只可回退到仅启动就退出的 cold 阶段系统总显存增量，避免混入战斗期峰值。
+        delta_phase = "cold" if section == "startup" else "warm"
+        fallback = g(target, delta_phase, "sysVramDeltaMb")
+        if isinstance(fallback, (int, float)) and fallback > 0:
+            return f"{bc.fmt_mib_or_gib(float(fallback))} (系统增量)"
+        return "N/A"
+
     rows = [
         ("首次启动耗时（冷缓存）", lambda t: bc.fmt_s(g(t, "cold", "startup", "wallSec"))),
         ("二次启动耗时（热缓存）", lambda t: bc.fmt_s(g(t, "warm", "startup", "wallSec"))),
         ("启动期峰值物理内存 (RSS)", lambda t: bc.fmt_gib(g(t, "warm", "startup", "peakRssMb"))),
-        ("启动期峰值显存 (VRAM)", lambda t: bc.fmt_mib_or_gib(g(t, "warm", "startup", "peakVramMb"))),
+        ("启动期峰值显存 (VRAM)", lambda t: fmt_vram(t, "startup")),
         ("战斗平均帧率 (Avg)", lambda t: bc.fmt_fps(g(t, "warm", "summary", "avgFps"))),
         ("战斗中位帧率 (P50)", lambda t: bc.fmt_fps(g(t, "warm", "summary", "medianFps"))),
         ("战斗 1% Low 帧率", lambda t: bc.fmt_fps(g(t, "warm", "summary", "p1LowFps"))),
@@ -1624,7 +1745,7 @@ def format_markdown_report(
         ("战斗 P95 / P99 帧时间", lambda t: bc.fmt_pair_ms(g(t, "warm", "summary", "p95FrameMs"), g(t, "warm", "summary", "p99FrameMs"))),
         ("战斗期 CPU 占用（均核）", lambda t: bc.fmt_cpu(g(t, "warm", "combatSys", "avgCores"), threads)),
         ("战斗期峰值物理内存 (RSS)", lambda t: bc.fmt_gib(g(t, "warm", "combatSys", "peakRssMb"))),
-        ("战斗期峰值显存 (VRAM)", lambda t: bc.fmt_mib_or_gib(g(t, "warm", "combatSys", "peakVramMb"))),
+        ("战斗期峰值显存 (VRAM)", lambda t: fmt_vram(t, "combatSys")),
         ("战斗期峰值 GTT", lambda t: bc.fmt_mib_or_gib(g(t, "warm", "combatSys", "peakGttMb"))),
     ]
 

@@ -61,7 +61,7 @@ final class GameProcess {
                               List<String> gameArguments, RuntimeLibraryManifest manifest, GameProcessLog log) throws Exception {
         Path agent = home.resolve("agent.jar");
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
-        var settings = JvmSettings.read(game, work);
+        var settings = JvmSettings.read(game, work, target);
         var platform = PlatformFiles.inspect(game, home);
         var cp = new ArrayList<Path>();
         if (manifest != null) {

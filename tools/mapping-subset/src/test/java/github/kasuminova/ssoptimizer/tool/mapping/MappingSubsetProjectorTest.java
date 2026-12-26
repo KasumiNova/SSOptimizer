@@ -275,6 +275,51 @@ class MappingSubsetProjectorTest {
         assertNotNull(btn.getMethod("containsMouse", "()Z"), "串联改名 containsMouse -> isMouseOver 必须一并保留，防止反向重混淆冲突");
     }
 
+    @Test
+    void projectsCompilerDirectivesSeedsWithoutPullingUnrelatedMethods() throws IOException {
+        final String fullTiny = """
+                tiny\t2\t0\tobf\tnamed
+                c\ta/Ai\tcom/fs/game/OnlyInDirectives
+                \tm\t(La/Arg;)La/Ret;\tvoid.new\tcomputeTarget
+                \tm\t()V\tx\tunrelatedMethod
+                c\ta/Arg\tcom/fs/game/DirectiveArg
+                c\ta/Ret\tcom/fs/game/DirectiveRet
+                c\ta/Unused\tcom/fs/game/UnusedClass
+                """;
+        final Path fullPath = tempDir.resolve("directives-full.tiny");
+        Files.writeString(fullPath, fullTiny, StandardCharsets.UTF_8);
+
+        final Path emptyScanDir = Files.createDirectory(tempDir.resolve("empty-scan"));
+        final Path directivesJson = tempDir.resolve("directives.json");
+        Files.writeString(directivesJson, """
+                [
+                  {
+                    "match": [
+                      "com/fs/game/OnlyInDirectives.computeTarget(Lcom/fs/game/DirectiveArg;)Lcom/fs/game/DirectiveRet;"
+                    ],
+                    "c2": { "Exclude": true }
+                  }
+                ]
+                """, StandardCharsets.UTF_8);
+
+        final Path outPath = tempDir.resolve("directives-subset.tiny.gz");
+        MappingSubsetProjector.projectToFile(
+                fullPath,
+                outPath,
+                List.of(emptyScanDir),
+                List.of(),
+                List.of(directivesJson),
+                MappingSubsetProjector.ProjectionMode.MINIMAL);
+
+        final MemoryMappingTree subset = MappingSubsetProjector.readTinyTree(outPath);
+        final MappingTree.ClassMapping owner = findNamedClass(subset, "com/fs/game/OnlyInDirectives");
+        assertNotNull(owner.getMethod("void.new", "(La/Arg;)La/Ret;"));
+        assertNull(owner.getMethod("x", "()V"));
+        assertNotNull(findNamedClass(subset, "com/fs/game/DirectiveArg"));
+        assertNotNull(findNamedClass(subset, "com/fs/game/DirectiveRet"));
+        assertNull(subset.getClass("a/Unused"));
+    }
+
     private static MappingTree.ClassMapping findNamedClass(final MemoryMappingTree tree, final String named) {
         final int namedIdx = tree.getNamespaceId("named");
         for (MappingTree.ClassMapping cls : tree.getClasses()) {

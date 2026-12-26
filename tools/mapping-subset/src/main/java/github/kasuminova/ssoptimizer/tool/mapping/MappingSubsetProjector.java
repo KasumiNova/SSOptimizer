@@ -1,5 +1,10 @@
 package github.kasuminova.ssoptimizer.tool.mapping;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import net.fabricmc.mappingio.MappingReader;
@@ -197,6 +202,7 @@ public final class MappingSubsetProjector {
         final Set<String> candidateClasses = new LinkedHashSet<>();
         final Set<String> fieldNames = new LinkedHashSet<>();
         final Set<String> methodNames = new LinkedHashSet<>();
+        final Map<String, Set<MemberSignature>> exactMethods = new LinkedHashMap<>();
     }
 
     private MappingSubsetProjector() {
@@ -241,14 +247,27 @@ public final class MappingSubsetProjector {
                                                 final List<Path> scanInputs,
                                                 final List<Path> namedGameInputs,
                                                 final ProjectionMode mode) throws IOException {
+        return projectToFile(fullMappingPath, outputPath, scanInputs, namedGameInputs, List.of(), mode);
+    }
+
+    /**
+     * 执行完整投影并将最小子集写出到 {@code outputPath}（Tiny v2 UTF-8 + GZIP），额外纳入编译器指令模板引用的类与方法。
+     */
+    public static ProjectionStats projectToFile(final Path fullMappingPath,
+                                                final Path outputPath,
+                                                final List<Path> scanInputs,
+                                                final List<Path> namedGameInputs,
+                                                final List<Path> compilerDirectivesInputs,
+                                                final ProjectionMode mode) throws IOException {
         Objects.requireNonNull(fullMappingPath, "fullMappingPath");
         Objects.requireNonNull(outputPath, "outputPath");
         Objects.requireNonNull(scanInputs, "scanInputs");
         Objects.requireNonNull(namedGameInputs, "namedGameInputs");
+        Objects.requireNonNull(compilerDirectivesInputs, "compilerDirectivesInputs");
         Objects.requireNonNull(mode, "mode");
 
         final MemoryMappingTree fullTree = readTinyTree(fullMappingPath);
-        final ProjectionOutput projected = project(fullTree, scanInputs, namedGameInputs, mode);
+        final ProjectionOutput projected = project(fullTree, scanInputs, namedGameInputs, compilerDirectivesInputs, mode);
         final long gzipBytes = writeTinyGzip(projected.subsetTree(), outputPath);
         return new ProjectionStats(
                 projected.classCount(),
@@ -275,14 +294,27 @@ public final class MappingSubsetProjector {
                                            final List<Path> scanInputs,
                                            final List<Path> namedGameInputs,
                                            final ProjectionMode mode) throws IOException {
+        return project(fullTree, scanInputs, namedGameInputs, List.of(), mode);
+    }
+
+    /**
+     * 在内存中执行子集投影，返回裁剪后的 {@link MemoryMappingTree} 与统计信息，额外纳入编译器指令模板引用的类与方法。
+     */
+    public static ProjectionOutput project(final MemoryMappingTree fullTree,
+                                           final List<Path> scanInputs,
+                                           final List<Path> namedGameInputs,
+                                           final List<Path> compilerDirectivesInputs,
+                                           final ProjectionMode mode) throws IOException {
         Objects.requireNonNull(fullTree, "fullTree");
         Objects.requireNonNull(scanInputs, "scanInputs");
         Objects.requireNonNull(namedGameInputs, "namedGameInputs");
+        Objects.requireNonNull(compilerDirectivesInputs, "compilerDirectivesInputs");
         Objects.requireNonNull(mode, "mode");
 
         final FullMappingIndex fullIndex = new FullMappingIndex(fullTree);
         final Map<String, GameClassInfo> gameGraph = loadGameGraph(namedGameInputs, fullIndex.namedToClass.keySet());
         final ScanReferences scanRefs = scanAllInputs(scanInputs, fullIndex.namedToClass.keySet(), gameGraph);
+        scanCompilerDirectivesInputs(compilerDirectivesInputs, scanRefs);
 
         final Set<String> seedClasses = new LinkedHashSet<>();
         for (String candidate : scanRefs.candidateClasses) {
@@ -360,6 +392,8 @@ public final class MappingSubsetProjector {
                     }
                 }
 
+                final Set<MemberSignature> exactClassMethods =
+                        scanRefs.exactMethods.getOrDefault(className, Set.of());
                 final Set<MemberSignature> retainedMethodSrcSigs = new HashSet<>();
                 for (MappingTree.MethodMapping m : cls.getMethods()) {
                     final String mn = resolvedName(m, fullIndex.namedIndex);
@@ -377,6 +411,7 @@ public final class MappingSubsetProjector {
                     }
                     final boolean keep = mode == ProjectionMode.CLOSURE_MEMBERS
                             || scanRefs.methodNames.contains(methodName)
+                            || exactClassMethods.contains(sig)
                             || retainedMethodSrcSigs.contains(sig)
                             || JvmMemberNames.isInvalid(method.getSrcName(), true)
                             || (seedHierarchyClasses.contains(className) && isInterfaceOrAbstractMethod(gameInfo, methodName, methodDesc));
@@ -862,6 +897,81 @@ public final class MappingSubsetProjector {
             forEachClassBytes(input, bytes -> scanClassBytes(bytes, refs, mappedClasses, gameGraph));
         }
         return refs;
+    }
+
+    private static void scanCompilerDirectivesInputs(final List<Path> compilerDirectivesInputs,
+                                                     final ScanReferences refs) throws IOException {
+        for (Path directivesFile : compilerDirectivesInputs) {
+            if (!Files.isRegularFile(directivesFile)) {
+                throw new IOException("编译器指令文件不存在: " + directivesFile);
+            }
+            String content = Files.readString(directivesFile, StandardCharsets.UTF_8);
+            if (content.startsWith("\ufeff")) {
+                content = content.substring(1);
+            }
+            final JsonElement root;
+            try {
+                root = JsonParser.parseString(content);
+            } catch (final JsonParseException e) {
+                throw new IllegalArgumentException("无法解析编译器指令 JSON (" + directivesFile + "): " + e.getMessage(), e);
+            }
+            if (!root.isJsonArray()) {
+                throw new IllegalArgumentException("编译器指令顶层必须是 JSON 数组: " + directivesFile);
+            }
+            final JsonArray blocks = root.getAsJsonArray();
+            for (int blockIndex = 0; blockIndex < blocks.size(); blockIndex++) {
+                final JsonElement element = blocks.get(blockIndex);
+                if (!element.isJsonObject()) {
+                    throw new IllegalArgumentException("编译器指令第 " + blockIndex + " 项必须是 JSON 对象: " + directivesFile);
+                }
+                final JsonObject block = element.getAsJsonObject();
+                if (!block.has("match")) {
+                    throw new IllegalArgumentException("编译器指令第 " + blockIndex + " 项缺少 match 字段: " + directivesFile);
+                }
+                final JsonElement match = block.get("match");
+                if (match.isJsonPrimitive() && match.getAsJsonPrimitive().isString()) {
+                    addCompilerDirectiveMatch(match.getAsString(), refs, directivesFile);
+                } else if (match.isJsonArray()) {
+                    final JsonArray arr = match.getAsJsonArray();
+                    if (arr.isEmpty()) {
+                        throw new IllegalArgumentException("编译器指令第 " + blockIndex + " 项的 match 不能为空数组: " + directivesFile);
+                    }
+                    for (int i = 0; i < arr.size(); i++) {
+                        final JsonElement item = arr.get(i);
+                        if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                            throw new IllegalArgumentException("编译器指令第 " + blockIndex + " 项的 match[" + i + "] 必须是字符串: " + directivesFile);
+                        }
+                        addCompilerDirectiveMatch(item.getAsString(), refs, directivesFile);
+                    }
+                } else {
+                    throw new IllegalArgumentException("编译器指令第 " + blockIndex + " 项的 match 必须是字符串或字符串数组: " + directivesFile);
+                }
+            }
+        }
+    }
+
+    private static void addCompilerDirectiveMatch(final String entry,
+                                                  final ScanReferences refs,
+                                                  final Path sourceFile) {
+        final int paren = entry.indexOf('(');
+        if (paren <= 0) {
+            throw new IllegalArgumentException("编译器指令条目缺少方法描述符 (" + sourceFile + "): " + entry);
+        }
+        final int dot = entry.lastIndexOf('.', paren - 1);
+        if (dot <= 0 || dot + 1 >= paren) {
+            throw new IllegalArgumentException("编译器指令条目格式无效 (" + sourceFile + "): " + entry);
+        }
+        final String owner = entry.substring(0, dot);
+        final String methodName = entry.substring(dot + 1, paren);
+        final String descriptor = entry.substring(paren);
+        if (owner.isEmpty() || methodName.isEmpty() || descriptor.indexOf(')') < 0) {
+            throw new IllegalArgumentException("编译器指令条目格式不完整 (" + sourceFile + "): " + entry);
+        }
+        refs.candidateClasses.add(owner);
+        extractClassesFromDescriptor(descriptor, refs.candidateClasses);
+        refs.exactMethods
+                .computeIfAbsent(owner, ignored -> new LinkedHashSet<>())
+                .add(new MemberSignature(methodName, descriptor));
     }
 
     private static void scanClassBytes(final byte[] bytes,

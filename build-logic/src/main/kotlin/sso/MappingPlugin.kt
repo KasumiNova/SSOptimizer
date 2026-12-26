@@ -71,6 +71,10 @@ class MappingPlugin : Plugin<Project> {
             ":modules:features:sso-save",
             ":modules:platform:sso-app"
         )
+        val compilerDirectivesTemplate = project.layout.projectDirectory
+            .file("modules/platform/sso-standalone/src/main/resources/ssoptimizer/compiler-directives-named.json")
+            .asFile
+
         project.tasks.register("updateSubsetMapping", JavaExec::class.java) {
             group = "mapping"
             description = "根据当前全量映射与项目产物重新投影写入公开最小映射子集"
@@ -116,10 +120,14 @@ class MappingPlugin : Plugin<Project> {
                 }
 
                 val mode = project.providers.gradleProperty("ssoptimizer.subset.mode").orElse("minimal").get()
+                if (!compilerDirectivesTemplate.isFile) {
+                    throw GradleException("编译器指令模板文件不存在：${compilerDirectivesTemplate.absolutePath}")
+                }
                 val arguments = mutableListOf(
                     "project",
                     "--full", resolved.file.absolutePath,
                     "--output", ext.subsetFile.get().asFile.absolutePath,
+                    "--compiler-directives", compilerDirectivesTemplate.absolutePath,
                     "--mode", mode
                 )
                 for (namedJar in workspace.namedCoreJars.files.sortedBy { it.name }) {
@@ -136,7 +144,7 @@ class MappingPlugin : Plugin<Project> {
 
         project.tasks.register("verifySubsetReobf") {
             group = "verification"
-            description = "分别使用全量映射与公开最小子集执行重混淆并校验 payload.jar 与 host.jar 字节码完全等价"
+            description = "分别使用全量映射与公开最小子集执行重混淆并校验 payload.jar、host.jar 与 compiler-directives.json 完全等价"
             mustRunAfter("updateSubsetMapping")
             dependsOn(
                 ":modules:platform:sso-app:standalonePayload",
@@ -144,6 +152,7 @@ class MappingPlugin : Plugin<Project> {
                 ":modules:common:sso-util:jar",
                 ":modules:common:stride:jar",
                 ":modules:common:flare2d:jar",
+                ":tools:reobf:jar",
                 ":tools:mapping-subset:jar",
                 ":prepareNamedGameJars",
                 ":prepareLwjglyCompileJar"
@@ -242,7 +251,45 @@ class MappingPlugin : Plugin<Project> {
                     runReobf(subset, inputJar, subsetOut)
                     runVerify(name, fullOut, subsetOut)
                 }
-                project.logger.lifecycle("✓ verifySubsetReobf 通过：全量映射与公开子集产出的 payload.jar、host.jar 字节码完全等价。")
+
+                if (!compilerDirectivesTemplate.isFile) {
+                    throw GradleException("编译器指令模板文件不存在：${compilerDirectivesTemplate.absolutePath}")
+                }
+                val fullDirectivesOut = File(fullDir, "compiler-directives.json")
+                val subsetDirectivesOut = File(subsetDir, "compiler-directives.json")
+                for ((mappingFile, outFile) in listOf(resolved.file to fullDirectivesOut, subset to subsetDirectivesOut)) {
+                    runJavaTool(
+                        javaBin = javaBin,
+                        jvmArgs = emptyList(),
+                        classpath = reobfClasspath,
+                        mainClass = "github.kasuminova.ssoptimizer.reobf.CompilerDirectivesReobf",
+                        args = listOf(
+                            "--mapping", mappingFile.absolutePath,
+                            "--input", compilerDirectivesTemplate.absolutePath,
+                            "--output", outFile.absolutePath
+                        ),
+                        errorPrefix = "CompilerDirectivesReobf 执行失败 (mapping=${mappingFile.name})"
+                    )
+                }
+                val fullDirectivesBytes = Files.readAllBytes(fullDirectivesOut.toPath())
+                val subsetDirectivesBytes = Files.readAllBytes(subsetDirectivesOut.toPath())
+                if (!fullDirectivesBytes.contentEquals(subsetDirectivesBytes)) {
+                    val minLen = minOf(fullDirectivesBytes.size, subsetDirectivesBytes.size)
+                    var firstDiff = minLen
+                    for (i in 0 until minLen) {
+                        if (fullDirectivesBytes[i] != subsetDirectivesBytes[i]) {
+                            firstDiff = i
+                            break
+                        }
+                    }
+                    throw GradleException(
+                        "verifySubsetReobf 失败 (compiler-directives.json)：全量映射与公开子集产出字节不一致 " +
+                            "(full=${fullDirectivesBytes.size} bytes, subset=${subsetDirectivesBytes.size} bytes, firstDiffOffset=$firstDiff, " +
+                            "full=${fullDirectivesOut.absolutePath}, subset=${subsetDirectivesOut.absolutePath})"
+                    )
+                }
+                project.logger.lifecycle("[compiler-directives.json] 逐字节等价性验证通过：共 ${fullDirectivesBytes.size} 字节，零差异。")
+                project.logger.lifecycle("✓ verifySubsetReobf 通过：全量映射与公开子集产出的 payload.jar、host.jar、compiler-directives.json 完全等价。")
             }
         }
     }
