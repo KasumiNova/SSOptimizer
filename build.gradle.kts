@@ -3,6 +3,7 @@ plugins {
     id("sso.mapping")
     id("sso.game-workspace")
     id("sso.devtools")
+    id("sso.gl-audit")
 }
 
 group = "github.kasuminova.ssoptimizer"
@@ -96,8 +97,13 @@ tasks.register("bootstrapDev") {
 
 tasks.register("qualityGateLocal") {
     group = "dev workflow"
-    description = "Run all quality gates (tests + diagnostics)"
-    dependsOn("test", "doctor")
+    description = "Run all quality gates (tests + diagnostics + GL call audit)"
+    dependsOn(gradle.includedBuild("build-logic").task(":test"), "auditGlCalls", "doctor")
+    subprojects.forEach { sub ->
+        sub.plugins.withId("java") {
+            dependsOn(sub.tasks.named("test"))
+        }
+    }
     doLast {
         println("✓ All local quality gates passed")
     }

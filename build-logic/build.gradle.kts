@@ -36,5 +36,9 @@ gradlePlugin {
             id = "sso.devtools"
             implementationClass = "sso.DevToolsPlugin"
         }
+        register("ssoGlAudit") {
+            id = "sso.gl-audit"
+            implementationClass = "sso.GlCallAuditPlugin"
+        }
     }
 }

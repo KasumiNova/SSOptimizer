@@ -1,0 +1,756 @@
+{
+  "entries": [
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.mixin.DistortionShaderMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "适配 GraphicsLib 扭曲着色器的 FBO 与矩阵栈切换",
+      "verifyScope": "T3/T8"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.mixin.LightShaderMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "拦截 GraphicsLib 光照与后处理清屏及像素缩放查询",
+      "verifyScope": "T3/T8"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.mixin.ShaderLibMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "拦截 GraphicsLib 初始化能力检测、窗口缩放与主 FBO 绑定",
+      "verifyScope": "T3/T8"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.mixin.TextureDataMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "管理 GraphicsLib 法线与材质纹理销毁及删除前通知",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.render.GlibRuntimeBridge",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "追踪并释放 GraphicsLib 关联的 Renderbuffer 对象",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.render.direct.DirectGlUtil",
+      "category": "legacy-migrate",
+      "targetPhase": "P2",
+      "responsibility": "编译链接 GraphicsLib 自定义 GLSL 着色器程序",
+      "verifyScope": "T3/T5"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.render.direct.DirectLightAndBloomRenderer",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "执行 GraphicsLib 现代光照、法线混合与 Bloom 多通道绘制",
+      "verifyScope": "T3/T5/T9"
+    },
+    {
+      "module": ":mods:sso-graphicslib",
+      "className": "github.kasuminova.ssoglib.render.direct.DirectMrtRenderer",
+      "category": "legacy-migrate",
+      "targetPhase": "P2",
+      "responsibility": "执行 GraphicsLib 多附件 MRT 与模板遮罩批量绘制，作为 P2 RenderPass 验证路径",
+      "verifyScope": "T3/T5/T6/T9"
+    },
+    {
+      "module": ":mods:sso-magiclib",
+      "className": "github.kasuminova.ssomagiclib.render.direct.DirectTrailRenderer",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "执行 MagicLib 拖尾条带的实例化着色器合批绘制",
+      "verifyScope": "T1/T5/T9"
+    },
+    {
+      "module": ":modules:common:flare2d",
+      "className": "github.kasuminova.flare2d.backend.Lwjgl3GlBackend",
+      "category": "gl-backend",
+      "targetPhase": "keep",
+      "responsibility": "Flare2D 唯一的 LWJGL 3 OpenGL 底层后端实现",
+      "verifyScope": "T1-T9"
+    },
+    {
+      "module": ":modules:common:sso-core",
+      "className": "github.kasuminova.ssoptimizer.mixin.core.InputStateModifierSyncMixin",
+      "category": "direct-required",
+      "targetPhase": "keep",
+      "responsibility": "通过 Display.isActive 查询窗口焦点以同步修饰键状态",
+      "verifyScope": "T8"
+    },
+    {
+      "module": ":modules:features:sso-automation",
+      "className": "github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "在 Display.update 渲染线程回调中采集调试帧状态、错误与截图",
+      "verifyScope": "T3/T8"
+    },
+    {
+      "module": ":modules:features:sso-automation",
+      "className": "github.kasuminova.ssoptimizer.common.bench.FramebufferCapture",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "读取前/后缓冲像素生成自动化验收截图",
+      "verifyScope": "T3/T8"
+    },
+    {
+      "module": ":modules:features:sso-font",
+      "className": "github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "探测当前 GL 上下文能力以决定字形图集格式与上限",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":modules:features:sso-font",
+      "className": "github.kasuminova.ssoptimizer.common.font.emit.DirectTextEmitter",
+      "category": "direct-required",
+      "targetPhase": "keep",
+      "responsibility": "非分离 Direct 模式下直接提交 TTF 动态字形图集文字绘制",
+      "verifyScope": "T8"
+    },
+    {
+      "module": ":modules:features:sso-ime",
+      "className": "github.kasuminova.ssoptimizer.common.ime.core.ImeCandidatePanelRenderer",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "绘制游戏内输入法候选框背景、边框与高亮底色",
+      "verifyScope": "T1/T8"
+    },
+    {
+      "module": ":modules:features:sso-ime",
+      "className": "github.kasuminova.ssoptimizer.common.ime.core.ImeCaretLocator",
+      "category": "direct-required",
+      "targetPhase": "keep",
+      "responsibility": "读取 Display 宽高以计算候选框屏幕定位与边缘夹紧",
+      "verifyScope": "T8"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionOverlayRenderer",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "绘制启动期 BC 纹理压缩进度叠加界面",
+      "verifyScope": "T1/T8"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "探测驱动对 BC7/S3TC 纹理压缩扩展与渲染器字符串的支持",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "探测驱动对非二次幂纹理（NPOT）的支持",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploadHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "执行像素解包参数设置与 2D 纹理整图/子区上传",
+      "verifyScope": "T5"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "创建纹理对象、设置采样参数并上传压缩/未压缩纹理数据",
+      "verifyScope": "T5"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "保存与恢复当前 2D 纹理绑定以安全执行后台驻留上传",
+      "verifyScope": "T2/T5"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureContextTracker",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "追踪纹理所属 GL 上下文纪元并在重建时失效旧驻留句柄",
+      "verifyScope": "T5/T6"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "按需驻留、原地 BC 升级以及删除占位纹理",
+      "verifyScope": "T5"
+    },
+    {
+      "module": ":modules:features:sso-loading",
+      "className": "github.kasuminova.ssoptimizer.common.loading.texture.residency.VramProbe",
+      "category": "native-interop",
+      "targetPhase": "keep",
+      "responsibility": "通过厂商扩展查询显存总量与剩余容量，用于按需驻留预算",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.batch.DrawCommand",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "Bridge 顶点批回放器对原版客户端数组绘制指令的解释执行",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.batch.ImmediateVertexSink",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "开放图元与显示列表编译期的逐条即时模式 GL 解释器",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshot",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "回放端绑定已捕获的客户端顶点/颜色/法线/纹理坐标指针快照",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.batch.PointerSnapshotGroup",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "回放客户端指针快照组时恢复对应的 ARRAY_BUFFER 绑定",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.batch.VertexArrayBatch",
+      "category": "bridge-interpreter",
+      "targetPhase": "P3",
+      "responsibility": "解释 Bridge 顶点字节流、调度 Sprite 现代批次与传统顶点数组提交",
+      "verifyScope": "T1/T2/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.ClientArrayScratch",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "复用的 2D 客户端顶点数组临时提交辅助，待迁入 Flare2D 动态几何提交",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "在渲染线程提交星系与战斗尾迹条带顶点绘制",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.EngineNativeExecutor",
+      "category": "legacy-migrate",
+      "targetPhase": "P1",
+      "responsibility": "执行引擎尾焰实例化/索引绘制，作为 P1 第二条核心迁移路径",
+      "verifyScope": "T1/T2/T5/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.FontAtlasGl",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "在渲染线程管理 TTF 动态字形图集纹理创建与 PBO 局部上传",
+      "verifyScope": "T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.GluSphereMeshCache",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "缓存 GLU Sphere 静态 VAO/VBO 网格并在渲染线程绘制",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.ParticleBatchGl",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "在渲染线程提交战斗粒子合批顶点数据",
+      "verifyScope": "T1/T5/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.SaveOverlayFrames",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "在渲染线程保存/回放存读档进度覆盖层的离屏帧缓冲快照",
+      "verifyScope": "T3/T8"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.ShipMaskDraw",
+      "category": "native-interop",
+      "targetPhase": "P4",
+      "responsibility": "适配 GLU 细分器回调以构建舰船遮罩多边形",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.draw.WeaponAtlasTextureUpload",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "在渲染线程创建并增量上传舰船与武器合图纹理",
+      "verifyScope": "T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.memory.BufferMapEmulator",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "模拟分离模式下的 glMapBuffer/glUnmapBuffer 阴影写回",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.memory.NativeSyncOpsImpl",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "原生层共享同步路径的 GL flush 衔接",
+      "verifyScope": "T5/T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.memory.RealSyncOpsImpl",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "执行真实的 GL32 fence 同步与 GL42 内存屏障",
+      "verifyScope": "T5/T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBBindlessTexture",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_bindless_texture 桥接镜像子类，追踪驻留状态与纹理依赖",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBCLEvent",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_cl_event 桥接镜像子类，处理同步对象创建",
+      "verifyScope": "T4/T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBFramebufferObject",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_framebuffer_object 桥接镜像子类，同步 FBO 状态跟踪",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.ARBVertexBufferObject",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 ARB_vertex_buffer_object 桥接镜像子类，维护缓冲绑定与删除状态",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.Display",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 Display 桥接镜像，协调窗口创建、帧交换、上下文重建与渲染线程背压",
+      "verifyScope": "T6/T8"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.EXTFramebufferObject",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 EXT_framebuffer_object 桥接镜像子类，同步 FBO 绑定状态",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL11",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL11 桥接镜像子类，负责顶点流录制、模拟查询、显示列表与状态去重",
+      "verifyScope": "T2/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL12",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL12 桥接镜像子类，处理 3D 纹理与范围元素绘制",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL13",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL13 桥接镜像子类，追踪活动纹理单元与压缩纹理上传",
+      "verifyScope": "T2/T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL14",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL14 桥接镜像子类，追踪混合方程、分离混合与 MultiDraw",
+      "verifyScope": "T2/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL15",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL15 桥接镜像子类，追踪 VBO/EBO/PBO 绑定、映射与删除",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL20",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL20 桥接镜像子类，追踪着色器程序绑定、Uniform 查询与 DrawBuffers",
+      "verifyScope": "T2/T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL30",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL30 桥接镜像子类，追踪 VAO、读写 FBO 与索引写掩码",
+      "verifyScope": "T2/T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL31",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL31 桥接镜像子类，处理 UBO 索引查询",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL33",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL33 桥接镜像子类，处理采样器与查询对象读取",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GL40",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GL40 桥接镜像子类，处理按缓冲索引混合状态与子程序查询",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.GLContext",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 GLContext 桥接镜像，转发能力查询与上下文绑定",
+      "verifyScope": "T6/T8"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.NVBindlessTexture",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 NV_bindless_texture 桥接镜像子类，追踪常驻句柄与纹理依赖",
+      "verifyScope": "T4/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.SharedDrawable",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 SharedDrawable 桥接镜像，协调辅助原生上下文互斥与生命周期",
+      "verifyScope": "T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.opengl.Util",
+      "category": "bridge-mirror",
+      "targetPhase": "keep",
+      "responsibility": "手写 Util 桥接镜像，处理 glGetError 检查与错误码翻译",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.sprite.ModernSpriteBackend",
+      "category": "legacy-migrate",
+      "targetPhase": "P1",
+      "responsibility": "执行 Sprite 实例化与 VBO 批绘制，作为 P1 首条核心迁移路径",
+      "verifyScope": "T1/T2/T5/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.state.BridgeSupport",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "Bridge 运行时中枢：管理 FlareDevice 宿主实例、对象 ID 分配、查询同步与辅助上下文互斥",
+      "verifyScope": "T2/T3/T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.state.GlStateSnapshot",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "在上下文重建或初始化时抓取驱动状态快照供录制端基线对齐",
+      "verifyScope": "T2/T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.state.GluSupport",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "拦截并桥接 GLU Sphere 绘制到渲染线程网格缓存",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.state.RenderExecutionState",
+      "category": "bridge-interpreter",
+      "targetPhase": "P3",
+      "responsibility": "回放端矩阵/属性栈与显示列表解释器，P1~P3 将移除其与 GlStateTracker 重合的状态镜像",
+      "verifyScope": "T2/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.bridge.state.UniformLookup",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "在渲染线程执行并缓存着色器 Uniform 位置查询",
+      "verifyScope": "T3/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.EffectVertices",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "通过即时模式提交自定义特效顶点，待迁入 Flare2D 动态几何",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "查询最大纹理尺寸与渲染器字符串以初始化舰船武器合图",
+      "verifyScope": "T5/T8"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.campaign.CampaignContrailBatchHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "战役大地图舰队尾迹合批状态设置与顶点数组提交",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.campaign.CampaignEngineGlowRenderHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "战役大地图引擎光晕合批状态设置与客户端数组绘制",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.campaign.CampaignMeshBuffers",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "战役合批网格的客户端顶点指针绑定与 glDrawArrays 提交",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "战斗尾迹合批混合状态切换与提交协调",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.engine.EngineBatch",
+      "category": "legacy-migrate",
+      "targetPhase": "P1",
+      "responsibility": "引擎尾焰批次混合状态设置，随 P1 引擎迁移并入 Flare2D 管线描述",
+      "verifyScope": "T1/T2"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.hud.RadarCompositeCache",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "雷达离屏 FBO 合成缓存管理与绘制",
+      "verifyScope": "T3/T5"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.particle.DynamicParticleGroupRenderHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "动态粒子组矩阵平移压栈与绘制协调",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "战斗粒子顶点数组组装与非分离回退绘制",
+      "verifyScope": "T1/T8/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.particle.ParticleParallelCoordinator",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "并行粒子合批后的矩阵压栈与混合状态切换",
+      "verifyScope": "T1/T7/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.queue.RenderQueueImpl",
+      "category": "bridge-interpreter",
+      "targetPhase": "keep",
+      "responsibility": "渲染队列可选 GL 错误探针，在渲染线程检查 Display.isCreated 与 glGetError",
+      "verifyScope": "T6"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.shield.ShieldRenderHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "护盾网格矩阵变换、混合状态与绘制提交",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.strip.ArcStripRenderHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "电弧条带线宽、抗锯齿与混合状态控制",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.strip.TexturedStripRenderHelper",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "贴图条带混合状态设置与绘制",
+      "verifyScope": "T1/T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCache",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "使用 GLU 细分与即时模式绘制舰船遮罩缓存",
+      "verifyScope": "T4"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.mixin.render.DetailedSmokeParticleMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "精细烟雾粒子混合状态设置，待随粒子合批迁入 Flare2D",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.mixin.render.GenericTextureParticleMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "通用贴图粒子渲染状态设置，待随粒子合批迁入 Flare2D",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.mixin.render.NebulaParticleMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "星云粒子混合方程状态设置，待随粒子合批迁入 Flare2D",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.mixin.render.NegativeParticleMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "负相粒子减法混合状态设置，待随粒子合批迁入 Flare2D",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.mixin.render.SmoothParticleMixin",
+      "category": "legacy-migrate",
+      "targetPhase": "P4",
+      "responsibility": "平滑粒子混合状态设置，待随粒子合批迁入 Flare2D",
+      "verifyScope": "T1/T9"
+    },
+    {
+      "module": ":modules:features:sso-render",
+      "className": "github.kasuminova.ssoptimizer.mixin.render.SpriteAtlasMixin",
+      "category": "direct-required",
+      "targetPhase": "keep",
+      "responsibility": "重定向原版 Sprite UV 坐标，包含 Direct 模式下对原版 GL11.glTexCoord2f 的必需分支",
+      "verifyScope": "T1/T8"
+    },
+    {
+      "module": ":modules:features:sso-save",
+      "className": "github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator",
+      "category": "direct-required",
+      "targetPhase": "keep",
+      "responsibility": "检查 Display 创建、当前上下文状态与 GL 能力以决定是否绘制存读档进度条",
+      "verifyScope": "T8"
+    },
+    {
+      "module": ":modules:platform:sso-host-standalone",
+      "className": "ssoptimizer.standalone.host.SdlSharedContext",
+      "category": "window-host",
+      "targetPhase": "keep",
+      "responsibility": "Standalone SDL3 共享 GL 上下文线程能力绑定",
+      "verifyScope": "T6/T8"
+    },
+    {
+      "module": ":modules:platform:sso-host-standalone",
+      "className": "ssoptimizer.standalone.host.SdlWindowBridge",
+      "category": "window-host",
+      "targetPhase": "keep",
+      "responsibility": "Standalone SDL3 主窗口 OpenGL 上下文创建、能力绑定与清屏管理",
+      "verifyScope": "T6/T8"
+    }
+  ]
+}
