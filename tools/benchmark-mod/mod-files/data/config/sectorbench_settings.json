@@ -31,6 +31,8 @@
 
   # 是否允许在混战模式中纳入带 RESTRICTED 标签的船体（默认 false）
   "includeRestrictedInModded": false,
+  # 混战模式纳入随机船池的单船最大 FP（fleetPoints，默认 100，设为 0 或负数表示不限制）
+  "maxModdedFleetPoints": 100,
   # 混战模式舰船池洗牌使用的固定随机种子（同模组集下保持一致以复现出场顺序）
   "rosterSeed": 20260980,
   # 战场上保留的残骸总 DP 占当前目标战场规模的比例（默认 0.5 即一半，超出时按出现顺序清理最早残骸）

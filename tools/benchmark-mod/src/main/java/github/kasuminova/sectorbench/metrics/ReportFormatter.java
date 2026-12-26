@@ -227,6 +227,7 @@ public final class ReportFormatter {
         o.put("effectiveCameraWidth", round1(c.effectiveCameraWidth()));
         o.put("mapWidth", round1(c.mapWidth()));
         o.put("mapHeight", round1(c.mapHeight()));
+        o.put("maxModdedFleetPoints", c.maxModdedFleetPoints());
         o.put("rosterSeed", c.rosterSeed());
         o.put("wreckRetentionRatio", round2(c.wreckRetentionRatio()));
         return o;

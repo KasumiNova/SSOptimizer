@@ -18,12 +18,11 @@ import java.util.Map;
 import java.util.Random;
 
 public final class ModdedRosterBuilder {
-    private static final Logger LOG = Global.getLogger(ModdedRosterBuilder.class);
-
     private ModdedRosterBuilder() {
     }
 
-    public static RosterPools build(long seed, boolean includeRestricted) {
+    public static RosterPools build(long seed, boolean includeRestricted, int maxFleetPoints) {
+        Logger log = Global.getLogger(ModdedRosterBuilder.class);
         List<String> allIds = new ArrayList<>(Global.getSettings().getAllVariantIds());
         Collections.sort(allIds);
 
@@ -36,10 +35,10 @@ public final class ModdedRosterBuilder {
             try {
                 variant = Global.getSettings().getVariant(variantId);
             } catch (RuntimeException e) {
-                LOG.debug("跳过无法解析的变体: " + variantId, e);
+                log.debug("跳过无法解析的变体: " + variantId, e);
                 continue;
             }
-            if (!isEligibleCombatVariant(variant, includeRestricted)) {
+            if (!isEligibleCombatVariant(variant, includeRestricted, maxFleetPoints)) {
                 continue;
             }
             String hullId = variant.getHullSpec().getHullId();
@@ -49,7 +48,7 @@ public final class ModdedRosterBuilder {
         }
 
         if (variantByHull.isEmpty()) {
-            LOG.warn("未扫描到可用模组战斗变体，回退到原版固定编队");
+            log.warn("未扫描到可用模组战斗变体，回退到原版固定编队");
             return VanillaRoster.pools();
         }
 
@@ -74,17 +73,26 @@ public final class ModdedRosterBuilder {
                 grouped.get(HullBucket.DESTROYER),
                 grouped.get(HullBucket.FRIGATE));
 
-        LOG.info("SectorBench 混战船池构建完成: 扫描变体 " + allIds.size()
+        log.info("SectorBench 混战船池构建完成: 扫描变体 " + allIds.size()
                 + " 个，纳入唯一战斗船体 " + pools.totalCount()
                 + " 种 [主 " + pools.variantsFor(HullBucket.CAPITAL).size()
                 + " / 巡 " + pools.variantsFor(HullBucket.CRUISER).size()
                 + " / 驱 " + pools.variantsFor(HullBucket.DESTROYER).size()
                 + " / 护 " + pools.variantsFor(HullBucket.FRIGATE).size()
-                + "] (seed=" + seed + ")");
+                + "] (seed=" + seed
+                + ", maxFP=" + (maxFleetPoints > 0 ? maxFleetPoints : "unlimited") + ")");
         return pools;
     }
 
-    private static boolean isEligibleCombatVariant(ShipVariantAPI variant, boolean includeRestricted) {
+    static boolean isFleetPointsWithinLimit(int fleetPoints, int maxFleetPoints) {
+        if (fleetPoints <= 0) {
+            return false;
+        }
+        return maxFleetPoints <= 0 || fleetPoints <= maxFleetPoints;
+    }
+
+    private static boolean isEligibleCombatVariant(
+            ShipVariantAPI variant, boolean includeRestricted, int maxFleetPoints) {
         if (variant == null
                 || variant.isEmptyHullVariant()
                 || variant.isFighter()
@@ -100,7 +108,7 @@ public final class ModdedRosterBuilder {
         if (size == null || size == ShipAPI.HullSize.FIGHTER || size == ShipAPI.HullSize.DEFAULT) {
             return false;
         }
-        if (hull.getFleetPoints() <= 0) {
+        if (!isFleetPointsWithinLimit(hull.getFleetPoints(), maxFleetPoints)) {
             return false;
         }
         if (!includeRestricted && (hull.hasTag(Tags.RESTRICTED) || variant.hasTag(Tags.RESTRICTED))) {

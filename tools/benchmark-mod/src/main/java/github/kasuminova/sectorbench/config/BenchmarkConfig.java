@@ -23,6 +23,7 @@ public final class BenchmarkConfig {
     public static final float DEFAULT_MAP_HEIGHT = 14000f;
 
     public static final boolean DEFAULT_INCLUDE_RESTRICTED = false;
+    public static final int DEFAULT_MAX_MODDED_FLEET_POINTS = 100;
     public static final long DEFAULT_ROSTER_SEED = 20260980L;
     public static final float DEFAULT_WRECK_RETENTION_RATIO = 0.5f;
     public static final boolean DEFAULT_EXPORT_REPORT = true;
@@ -50,6 +51,7 @@ public final class BenchmarkConfig {
     private final float mapHeight;
 
     private final boolean includeRestrictedInModded;
+    private final int maxModdedFleetPoints;
     private final long rosterSeed;
     private final float wreckRetentionRatio;
     private final boolean exportReportToCommon;
@@ -89,6 +91,7 @@ public final class BenchmarkConfig {
         this.mapHeight = clampFloat(builder.mapHeight, 6000f, 40000f);
 
         this.includeRestrictedInModded = builder.includeRestrictedInModded;
+        this.maxModdedFleetPoints = Math.max(0, builder.maxModdedFleetPoints);
         this.rosterSeed = builder.rosterSeed;
         this.wreckRetentionRatio = clampFloat(builder.wreckRetentionRatio, 0f, 2.0f);
         this.exportReportToCommon = builder.exportReportToCommon;
@@ -183,6 +186,10 @@ public final class BenchmarkConfig {
         return includeRestrictedInModded;
     }
 
+    public int maxModdedFleetPoints() {
+        return maxModdedFleetPoints;
+    }
+
     public long rosterSeed() {
         return rosterSeed;
     }
@@ -248,6 +255,7 @@ public final class BenchmarkConfig {
         private float mapHeight = DEFAULT_MAP_HEIGHT;
 
         private boolean includeRestrictedInModded = DEFAULT_INCLUDE_RESTRICTED;
+        private int maxModdedFleetPoints = DEFAULT_MAX_MODDED_FLEET_POINTS;
         private long rosterSeed = DEFAULT_ROSTER_SEED;
         private float wreckRetentionRatio = DEFAULT_WRECK_RETENTION_RATIO;
         private boolean exportReportToCommon = DEFAULT_EXPORT_REPORT;
@@ -343,6 +351,11 @@ public final class BenchmarkConfig {
 
         public Builder includeRestrictedInModded(boolean value) {
             this.includeRestrictedInModded = value;
+            return this;
+        }
+
+        public Builder maxModdedFleetPoints(int value) {
+            this.maxModdedFleetPoints = value;
             return this;
         }
 

@@ -23,7 +23,8 @@ public final class BenchmarkMissionSetup {
     public static void define(MissionDefinitionAPI api, BenchmarkMode mode) {
         BenchmarkConfig config = BenchmarkConfigLoader.loadFromGame();
         RosterPools pools = mode.isModdedRoster()
-                ? ModdedRosterBuilder.build(config.rosterSeed(), config.includeRestrictedInModded())
+                ? ModdedRosterBuilder.build(
+                        config.rosterSeed(), config.includeRestrictedInModded(), config.maxModdedFleetPoints())
                 : VanillaRoster.pools();
 
         api.initFleet(FleetSide.PLAYER, "SB-A", FleetGoal.ATTACK, false, 5);

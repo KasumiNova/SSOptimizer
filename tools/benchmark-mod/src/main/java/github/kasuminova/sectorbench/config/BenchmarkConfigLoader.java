@@ -61,6 +61,7 @@ public final class BenchmarkConfigLoader {
         readFloat(json, "mapWidth", warn, builder::mapWidth);
         readFloat(json, "mapHeight", warn, builder::mapHeight);
         readBoolean(json, "includeRestrictedInModded", warn, builder::includeRestrictedInModded);
+        readInt(json, "maxModdedFleetPoints", warn, builder::maxModdedFleetPoints);
         readLong(json, "rosterSeed", warn, builder::rosterSeed);
         readFloat(json, "wreckRetentionRatio", warn, builder::wreckRetentionRatio);
         readBoolean(json, "exportReportToCommon", warn, builder::exportReportToCommon);
