@@ -10,16 +10,23 @@ import com.fs.starfarer.renderers.fx.DetailedSmokeParticle;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedList;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public final class ParticleRingBuffer {
 
     private static final int DEFAULT_INITIAL_CAPACITY = 16;
 
+    private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
     private BaseParticle[] elements;
     private int head;
     private int size;
     private int unknownParticleCount;
+    private boolean retired;
+    private long evictCount;
+    private long resetEpoch;
+    private long compactEpoch;
 
     public ParticleRingBuffer() {
         this(DEFAULT_INITIAL_CAPACITY);
@@ -31,80 +38,157 @@ public final class ParticleRingBuffer {
     }
 
     public int size() {
-        return size;
+        rwLock.readLock().lock();
+        try {
+            return size;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public int sizeIfActive() {
+        rwLock.readLock().lock();
+        try {
+            return retired ? -1 : size;
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     public boolean isEmpty() {
-        return size == 0;
+        rwLock.readLock().lock();
+        try {
+            return size == 0;
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     public BaseParticle get(int logicalIndex) {
-        if (logicalIndex < 0 || logicalIndex >= size) {
-            throw new IndexOutOfBoundsException("index " + logicalIndex + " out of [0, " + size + ")");
+        rwLock.readLock().lock();
+        try {
+            return getUnlocked(logicalIndex);
+        } finally {
+            rwLock.readLock().unlock();
         }
-        return elements[(head + logicalIndex) & (elements.length - 1)];
     }
 
     public void add(BaseParticle particle, int limit) {
-        if (limit <= 0) {
-            clear();
-            return;
+        tryAdd(particle, limit);
+    }
+
+    public boolean tryAdd(BaseParticle particle, int limit) {
+        if (particle == null) {
+            DynamicParticleGroupRenderHelper.logNullParticleIgnored("ParticleRingBuffer.add", 1);
+            return true;
         }
-        int mask = elements.length - 1;
-        if (size >= limit && size > 0) {
-            BaseParticle evicted = elements[head];
-            elements[head] = null;
-            if (unknownParticleCount > 0 && !isKnownPureParticle(evicted)) {
-                unknownParticleCount--;
+        rwLock.writeLock().lock();
+        try {
+            if (retired) {
+                return false;
             }
-            head = (head + 1) & mask;
-            size--;
+            if (limit <= 0) {
+                clearUnlocked();
+                return true;
+            }
+            int mask = elements.length - 1;
+            if (size >= limit && size > 0) {
+                BaseParticle evicted = elements[head];
+                elements[head] = null;
+                if (unknownParticleCount > 0 && !isKnownPureParticle(evicted)) {
+                    unknownParticleCount--;
+                }
+                head = (head + 1) & mask;
+                size--;
+                evictCount++;
+            }
+            if (size == elements.length) {
+                grow();
+                mask = elements.length - 1;
+            }
+            elements[(head + size) & mask] = particle;
+            if (!isKnownPureParticle(particle)) {
+                unknownParticleCount++;
+            }
+            size++;
+            return true;
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        if (size == elements.length) {
-            grow();
-            mask = elements.length - 1;
-        }
-        elements[(head + size) & mask] = particle;
-        if (!isKnownPureParticle(particle)) {
-            unknownParticleCount++;
-        }
-        size++;
     }
 
     public void advance(float amount) {
-        int count = size;
-        if (count == 0) {
-            return;
+        tryAdvance(amount);
+    }
+
+    public boolean tryAdvance(float amount) {
+        BaseParticle[] customSnapshot = null;
+        long snapEvictCount = 0L;
+        long snapResetEpoch = 0L;
+        long snapCompactEpoch = 0L;
+
+        rwLock.writeLock().lock();
+        try {
+            if (retired) {
+                return false;
+            }
+            int count = size;
+            if (count == 0) {
+                return true;
+            }
+            if (unknownParticleCount == 0) {
+                advanceKnownPureInPlaceUnlocked(amount);
+                return true;
+            }
+            // 含自定义粒子时释放写锁后再调用 advance，避免自定义逻辑重入 add 或引发 AB-BA 死锁。
+            customSnapshot = snapshotUnlocked();
+            snapEvictCount = evictCount;
+            snapResetEpoch = resetEpoch;
+            snapCompactEpoch = compactEpoch;
+        } finally {
+            rwLock.writeLock().unlock();
         }
+
+        for (int i = 0; i < customSnapshot.length; i++) {
+            customSnapshot[i].advance(amount);
+        }
+
+        rwLock.writeLock().lock();
+        try {
+            if (retired || resetEpoch != snapResetEpoch) {
+                return true;
+            }
+            if (compactEpoch != snapCompactEpoch) {
+                compactExpiredUnlocked();
+                return true;
+            }
+            long evicted = evictCount - snapEvictCount;
+            int remainingFromSnap = evicted >= customSnapshot.length
+                    ? 0
+                    : customSnapshot.length - (int) evicted;
+            compactPrefixUnlocked(remainingFromSnap);
+            return true;
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    private void advanceKnownPureInPlaceUnlocked(float amount) {
+        int count = size;
         BaseParticle[] arr = elements;
         int h = head;
         int write;
         if (h + count <= arr.length) {
             int end = h + count;
             int w = h;
-            if (unknownParticleCount == 0) {
-                for (int r = h; r < end; r++) {
-                    BaseParticle particle = arr[r];
-                    particle.advance(amount);
-                    if (!particle.isExpired()) {
-                        if (w != r) {
-                            arr[w] = particle;
-                        }
-                        w++;
+            for (int r = h; r < end; r++) {
+                BaseParticle particle = arr[r];
+                particle.advance(amount);
+                if (!particle.isExpired()) {
+                    if (w != r) {
+                        arr[w] = particle;
                     }
-                }
-            } else {
-                for (int r = h; r < end; r++) {
-                    BaseParticle particle = arr[r];
-                    particle.advance(amount);
-                    if (!particle.isExpired()) {
-                        if (w != r) {
-                            arr[w] = particle;
-                        }
-                        w++;
-                    } else if (!isKnownPureParticle(particle)) {
-                        unknownParticleCount--;
-                    }
+                    w++;
                 }
             }
             Arrays.fill(arr, w, end, null);
@@ -112,29 +196,14 @@ public final class ParticleRingBuffer {
         } else {
             int mask = arr.length - 1;
             write = 0;
-            if (unknownParticleCount == 0) {
-                for (int read = 0; read < count; read++) {
-                    BaseParticle particle = arr[(h + read) & mask];
-                    particle.advance(amount);
-                    if (!particle.isExpired()) {
-                        if (write != read) {
-                            arr[(h + write) & mask] = particle;
-                        }
-                        write++;
+            for (int read = 0; read < count; read++) {
+                BaseParticle particle = arr[(h + read) & mask];
+                particle.advance(amount);
+                if (!particle.isExpired()) {
+                    if (write != read) {
+                        arr[(h + write) & mask] = particle;
                     }
-                }
-            } else {
-                for (int read = 0; read < count; read++) {
-                    BaseParticle particle = arr[(h + read) & mask];
-                    particle.advance(amount);
-                    if (!particle.isExpired()) {
-                        if (write != read) {
-                            arr[(h + write) & mask] = particle;
-                        }
-                        write++;
-                    } else if (!isKnownPureParticle(particle)) {
-                        unknownParticleCount--;
-                    }
+                    write++;
                 }
             }
             for (int i = write; i < count; i++) {
@@ -146,11 +215,12 @@ public final class ParticleRingBuffer {
             head = 0;
             unknownParticleCount = 0;
         }
+        compactEpoch++;
     }
 
     /**
      * 仅推进逻辑区间 {@code [logicalStart, logicalEnd)} 内的粒子，不修改底层数组结构；
-     * 供多个工作线程并发推进互不重叠的区间。
+     * 调用方必须已在整个并行区间期间持有 {@link #beginParallelRead()}。
      */
     void advanceRange(int logicalStart, int logicalEnd, float amount) {
         int len = logicalEnd - logicalStart;
@@ -172,6 +242,18 @@ public final class ParticleRingBuffer {
     }
 
     void compactExpired() {
+        rwLock.writeLock().lock();
+        try {
+            if (retired) {
+                return;
+            }
+            compactExpiredUnlocked();
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    private void compactExpiredUnlocked() {
         int count = size;
         if (count == 0) {
             return;
@@ -242,9 +324,94 @@ public final class ParticleRingBuffer {
             head = 0;
             unknownParticleCount = 0;
         }
+        compactEpoch++;
+    }
+
+    private void compactPrefixUnlocked(int prefixLen) {
+        int count = size;
+        if (count == 0 || prefixLen <= 0) {
+            return;
+        }
+        int checkCount = Math.min(prefixLen, count);
+        BaseParticle[] arr = elements;
+        int h = head;
+        int write;
+        if (h + count <= arr.length) {
+            int checkEnd = h + checkCount;
+            int totalEnd = h + count;
+            int w = h;
+            for (int r = h; r < checkEnd; r++) {
+                BaseParticle particle = arr[r];
+                if (!particle.isExpired()) {
+                    if (w != r) {
+                        arr[w] = particle;
+                    }
+                    w++;
+                } else if (!isKnownPureParticle(particle)) {
+                    unknownParticleCount--;
+                }
+            }
+            int tailCount = totalEnd - checkEnd;
+            if (tailCount > 0) {
+                if (w != checkEnd) {
+                    System.arraycopy(arr, checkEnd, arr, w, tailCount);
+                }
+                w += tailCount;
+            }
+            Arrays.fill(arr, w, totalEnd, null);
+            write = w - h;
+        } else {
+            int mask = arr.length - 1;
+            write = 0;
+            for (int read = 0; read < checkCount; read++) {
+                BaseParticle particle = arr[(h + read) & mask];
+                if (!particle.isExpired()) {
+                    if (write != read) {
+                        arr[(h + write) & mask] = particle;
+                    }
+                    write++;
+                } else if (!isKnownPureParticle(particle)) {
+                    unknownParticleCount--;
+                }
+            }
+            for (int read = checkCount; read < count; read++) {
+                if (write != read) {
+                    arr[(h + write) & mask] = arr[(h + read) & mask];
+                }
+                write++;
+            }
+            for (int i = write; i < count; i++) {
+                arr[(h + i) & mask] = null;
+            }
+        }
+        size = write;
+        if (write == 0) {
+            head = 0;
+            unknownParticleCount = 0;
+        }
+        compactEpoch++;
     }
 
     public void drainTo(LinkedList<BaseParticle> target) {
+        rwLock.writeLock().lock();
+        try {
+            drainUnlocked(target);
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public void drainAndRetire(Collection<BaseParticle> target) {
+        rwLock.writeLock().lock();
+        try {
+            drainUnlocked(target);
+            retired = true;
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    private void drainUnlocked(Collection<BaseParticle> target) {
         int count = size;
         if (count == 0) {
             return;
@@ -263,32 +430,56 @@ public final class ParticleRingBuffer {
         size = 0;
         head = 0;
         unknownParticleCount = 0;
+        resetEpoch++;
     }
 
     public void loadFrom(LinkedList<BaseParticle> source) {
-        clear();
-        if (source == null || source.isEmpty()) {
-            return;
-        }
-        int incoming = source.size();
-        if (incoming > elements.length) {
-            elements = new BaseParticle[tableSizeFor(incoming)];
-        }
-        int i = 0;
-        int unknown = 0;
-        for (BaseParticle particle : source) {
-            elements[i++] = particle;
-            if (!isKnownPureParticle(particle)) {
-                unknown++;
+        rwLock.writeLock().lock();
+        try {
+            clearUnlocked();
+            if (source == null || source.isEmpty()) {
+                return;
             }
+            int incoming = source.size();
+            if (incoming > elements.length) {
+                elements = new BaseParticle[tableSizeFor(incoming)];
+            }
+            int i = 0;
+            int unknown = 0;
+            int skippedNulls = 0;
+            for (BaseParticle particle : source) {
+                if (particle == null) {
+                    skippedNulls++;
+                    continue;
+                }
+                elements[i++] = particle;
+                if (!isKnownPureParticle(particle)) {
+                    unknown++;
+                }
+            }
+            head = 0;
+            size = i;
+            unknownParticleCount = unknown;
+            resetEpoch++;
+            source.clear();
+            if (skippedNulls > 0) {
+                DynamicParticleGroupRenderHelper.logNullParticleIgnored("ParticleRingBuffer.loadFrom", skippedNulls);
+            }
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        head = 0;
-        size = i;
-        unknownParticleCount = unknown;
-        source.clear();
     }
 
     public void clear() {
+        rwLock.writeLock().lock();
+        try {
+            clearUnlocked();
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    private void clearUnlocked() {
         if (size > 0) {
             BaseParticle[] arr = elements;
             int firstEnd = Math.min(arr.length, head + size);
@@ -301,6 +492,7 @@ public final class ParticleRingBuffer {
         }
         head = 0;
         unknownParticleCount = 0;
+        resetEpoch++;
     }
 
     public static boolean isParticleVisible(
@@ -332,7 +524,67 @@ public final class ParticleRingBuffer {
     }
 
     boolean isAllKnownPureParticles() {
+        rwLock.readLock().lock();
+        try {
+            return unknownParticleCount == 0;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    int probeParallelAdvanceSize() {
+        rwLock.readLock().lock();
+        try {
+            if (retired || unknownParticleCount != 0) {
+                return -1;
+            }
+            return size;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    void beginParallelRead() {
+        rwLock.readLock().lock();
+    }
+
+    void endParallelRead() {
+        rwLock.readLock().unlock();
+    }
+
+    boolean isRetiredUnlocked() {
+        return retired;
+    }
+
+    int sizeUnlocked() {
+        return size;
+    }
+
+    boolean isAllKnownPureParticlesUnlocked() {
         return unknownParticleCount == 0;
+    }
+
+    BaseParticle getUnlocked(int logicalIndex) {
+        if (logicalIndex < 0 || logicalIndex >= size) {
+            throw new IndexOutOfBoundsException("index " + logicalIndex + " out of [0, " + size + ")");
+        }
+        return elements[(head + logicalIndex) & (elements.length - 1)];
+    }
+
+    BaseParticle[] snapshotUnlocked() {
+        int count = size;
+        BaseParticle[] snapshot = new BaseParticle[count];
+        if (count == 0) {
+            return snapshot;
+        }
+        BaseParticle[] arr = elements;
+        int firstLen = Math.min(count, arr.length - head);
+        System.arraycopy(arr, head, snapshot, 0, firstLen);
+        int secondLen = count - firstLen;
+        if (secondLen > 0) {
+            System.arraycopy(arr, 0, snapshot, firstLen, secondLen);
+        }
+        return snapshot;
     }
 
     BaseParticle[] rawElements() {
@@ -344,21 +596,36 @@ public final class ParticleRingBuffer {
     }
 
     int capacity() {
-        return elements.length;
+        rwLock.readLock().lock();
+        try {
+            return elements.length;
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     int headIndex() {
-        return head;
+        rwLock.readLock().lock();
+        try {
+            return head;
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     int nonNullSlotCount() {
-        int count = 0;
-        for (BaseParticle element : elements) {
-            if (element != null) {
-                count++;
+        rwLock.readLock().lock();
+        try {
+            int count = 0;
+            for (BaseParticle element : elements) {
+                if (element != null) {
+                    count++;
+                }
             }
+            return count;
+        } finally {
+            rwLock.readLock().unlock();
         }
-        return count;
     }
 
     private void grow() {
@@ -375,7 +642,6 @@ public final class ParticleRingBuffer {
             System.arraycopy(elements, head, grown, 0, tailLen);
             System.arraycopy(elements, 0, grown, tailLen, size - tailLen);
         }
-        Arrays.fill(elements, null);
         elements = grown;
         head = 0;
     }

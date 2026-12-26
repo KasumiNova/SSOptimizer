@@ -136,7 +136,7 @@ PAGE_CSS = """
   .ms-val { font-size:13.5px; font-weight:700; color:#f1f5f9; }
   .mini-stat.is-hi .ms-val { color:#7dd3fc; }
   .ms-val small { font-size:10px; font-weight:500; color:#94a3b8; }
-  .ms-sub { margin-top:2px; font-size:10.5px; color:#64748b; }
+  .ms-sub { margin-top:2px; font-size:10px; color:#64748b; white-space:nowrap; letter-spacing:-0.01em; }
   .mini-stat.is-hi .ms-sub { color:#93c5fd; }
   .stack-legend { display:inline-flex; align-items:center; gap:10px; font-size:10.8px; color:#94a3b8; }
   .sq { width:8px; height:8px; border-radius:2px; display:inline-block; margin-right:4px; }
@@ -282,6 +282,8 @@ def build_line_chart_svg(
         y_max = 60.0
     elif peak_fps <= 76.0:
         y_max = 80.0
+    elif peak_fps <= 96.0:
+        y_max = 100.0
     elif peak_fps <= 116.0:
         y_max = 120.0
     else:
@@ -358,13 +360,22 @@ def build_line_chart_svg(
     labels.sort(key=lambda item: item[1], reverse=True)
     placed_ys: list[float] = []
     min_gap = 25 if len(labels) <= 5 else 24
-    for _tid, avg_v, col, tag, is_sso in labels:
+    max_ly = gy + gh - 8.0
+    for _tid, avg_v, _col, _tag, _is_sso in labels:
         raw_y = gy + gh - (min(y_max, avg_v) / y_max) * gh
-        ly = max(gy + 12, raw_y)
-        for py in placed_ys:
-            if abs(ly - py) < min_gap:
-                ly = py + min_gap
+        ly = max(gy + 12.0, raw_y)
+        if placed_ys and ly - placed_ys[-1] < min_gap:
+            ly = placed_ys[-1] + min_gap
         placed_ys.append(ly)
+    if placed_ys and placed_ys[-1] > max_ly:
+        placed_ys[-1] = max_ly
+        for idx in range(len(placed_ys) - 2, -1, -1):
+            if placed_ys[idx + 1] - placed_ys[idx] < min_gap:
+                placed_ys[idx] = max(gy + 12.0, placed_ys[idx + 1] - min_gap)
+            else:
+                break
+    for (_tid, avg_v, col, tag, is_sso), ly in zip(labels, placed_ys):
+        raw_y = gy + gh - (min(y_max, avg_v) / y_max) * gh
         px = gx + gw + 14
         bg = "rgba(30, 58, 108, 0.42)" if is_sso else "rgba(15, 23, 42, 0.82)"
         parts.append(
@@ -451,7 +462,13 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
     mission = str(env.get("mission", "gl_benchmark"))
     is_sectorbench = mission.startswith("sb_")
     glib_ver = str(env.get("graphicsLibVersion") or "1.10.1")
-    has_sso_glib = any("graphicslib" in m.lower() for m in (env.get("ssoMods") or []))
+    sso_mods_lower = [m.lower() for m in (env.get("ssoMods") or [])]
+    has_sso_glib = any("graphicslib" in m for m in sso_mods_lower)
+    has_sso_magic = any("magiclib" in m for m in sso_mods_lower)
+    addon_names = [
+        *(["sso-graphicslib"] if has_sso_glib else []),
+        *(["sso-magiclib"] if has_sso_magic else []),
+    ]
 
     battle_size = 1000 if is_sectorbench else 400
     if not is_sectorbench:
@@ -570,7 +587,7 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
         gl_list = nested_get(res, t, "warm", "graphicsLibStats", default=[])
         sb_frames = nested_get(res, t, "warm", "sectorBench", "overallFrames", default={})
         if sb_frames.get("simSpeedPct") is not None:
-            sub_txt = f"速{float(sb_frames['simSpeedPct']):.0f}% · ±{float(sb_frames.get('stdevFrameMs', 0.0)):.1f}ms"
+            sub_txt = f"速{float(sb_frames['simSpeedPct']):.0f}%·±{float(sb_frames.get('stdevFrameMs', 0.0)):.1f}ms"
         elif gl_list:
             sub_txt = f"波动 {gl_list[-1]['glStdevMs']:.2f}ms"
         else:
@@ -599,19 +616,25 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
         mini_left_title = "0.1% Low 极低帧与 SectorBench 仿真速度 / 帧波动核对"
         mini_left_right = f"{battle_size} DP · 均同屏约 {avg_ships} 舰 / {avg_fighters} 战机"
         vopt_cache_str, warm_badge = f"{vopt_cache_mb / 1024:.2f} GiB", default_warm_badge
+        sso_addon_summary = (
+            "单包 + Glib/MagicLib 扩展 · 零预处理"
+            if (has_sso_glib and has_sso_magic)
+            else ("单包 + sso-graphicslib · 零预处理" if has_sso_glib else "单一独立包 · 零预处理 · 统一架构")
+        )
+        sso_addon_footer = f" · SSO 含 {' + '.join(addon_names)}" if addon_names else ""
         comp_rows = [
             ("", "FR + VramOpt", f"2 组件 + 需跑离线 DDSCreator ({vopt_bake:.0f}s)"),
             ("", "星核满配(4件套)", "4 组件 + 3 Agent + 改原版 JAR"),
             ("warn", "多优化叠用实测", f"较单装 FR 反降 {sc_diff_fr:.1f} FPS ({sc_fps:.1f} vs {fr_fps:.1f})"),
             ("win", "仿真速度保真", f"SSO {best_sim_speed:.1f}% 满速（原版仅 {van_sim_speed:.1f}%）"),
-            ("win", f"SSOptimizer {ver}", "单包 + sso-graphicslib · 零预处理" if has_sso_glib else "单一独立包 · 零预处理 · 统一架构"),
+            ("win", f"SSOptimizer {ver}", sso_addon_summary),
         ]
         bc_notes = [
             "纹理懒加载 + C++ 原生多线程 BC7 + sso-graphicslib 免上传注册",
             f"{atlas_pages} 页 8K 舰船武器图集原地热升级，后台总烘焙仅 {sso_bake_sec:.1f} s",
             f"Zstd 磁盘缓存仅 {sso_bc_mb:.0f} MiB（{sso_bc_files:,} 份），免装 .NET 离线工具",
         ]
-        footer_left = f"测试环境：Starsector 0.98a-RC8 · {mod_count} 模组（含 GraphicsLib {glib_ver}）· SectorBench sb_modded_std ({battle_size} DP){' · SSO 含 sso-graphicslib 0.1.0' if has_sso_glib else ''} · 显存采集自 amdgpu fdinfo"
+        footer_left = f"测试环境：Starsector 0.98a-RC8 · {mod_count} 模组（含 GraphicsLib {glib_ver}）· SectorBench sb_modded_std ({battle_size} DP){sso_addon_footer} · 显存采集自 amdgpu fdinfo"
         degrade_items = [
             ("星核引擎 (满配)", f"与 FR 叠用时渲染/图元多处报 SKIPPED_STRUCTURAL 跳过；满配均帧较单装 FR 反降 {sc_diff_fr:.1f} FPS，均核仅 {val('starcore_full','warm','combatSys','avgCores'):.2f} 核。"),
             ("Hypernova", f"按官方默认关闭实验性 textures.lazy.enabled（标注不稳定），本轮仅生效资源索引与启动加速；需离线生成 manifest（{hn_manifest:.1f} s）。"),

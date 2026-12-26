@@ -32,10 +32,10 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
     private CombatViewport viewport;
 
     @Unique
-    private transient DynamicParticleGroup[] ssoptimizer$additiveGroups;
+    private transient volatile DynamicParticleGroup[] ssoptimizer$additiveGroups;
 
     @Unique
-    private transient DynamicParticleGroup[] ssoptimizer$allGroups;
+    private transient volatile DynamicParticleGroup[] ssoptimizer$allGroups;
 
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
     private void ssoptimizer$initAdditiveGroups(CallbackInfo ci) {
@@ -46,6 +46,15 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
     private DynamicParticleGroup[] ssoptimizer$ensureAdditiveGroups() {
         DynamicParticleGroup[] additive = this.ssoptimizer$additiveGroups;
         DynamicParticleGroup[] normal = this.groups;
+        if (additive != null && additive.length == normal.length) {
+            return additive;
+        }
+        return ssoptimizer$ensureAdditiveGroupsSlow(normal);
+    }
+
+    @Unique
+    private synchronized DynamicParticleGroup[] ssoptimizer$ensureAdditiveGroupsSlow(DynamicParticleGroup[] normal) {
+        DynamicParticleGroup[] additive = this.ssoptimizer$additiveGroups;
         if (additive == null || additive.length != normal.length) {
             additive = new DynamicParticleGroup[normal.length];
             for (int i = 0; i < normal.length; i++) {

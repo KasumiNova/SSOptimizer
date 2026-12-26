@@ -28,48 +28,82 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
     private int limit;
 
     @Unique
-    private transient ParticleRingBuffer ssoptimizer$ring;
+    private transient volatile ParticleRingBuffer ssoptimizer$ring;
 
     @Unique
-    private transient boolean ssoptimizer$externalListExposed;
+    private transient volatile boolean ssoptimizer$externalListExposed;
 
     @Unique
-    private transient boolean ssoptimizer$pendingRestoreFromList;
+    private transient volatile boolean ssoptimizer$pendingRestoreFromList;
 
     @Unique
-    private ParticleRingBuffer ssoptimizer$ensureRing() {
-        if (this.ssoptimizer$ring == null) {
+    private synchronized ParticleRingBuffer ssoptimizer$ensureRingLocked() {
+        if (this.ssoptimizer$externalListExposed) {
+            return null;
+        }
+        ParticleRingBuffer ring = this.ssoptimizer$ring;
+        if (ring == null) {
             int initCap = (this.limit > 0 && this.limit < 64) ? this.limit : 16;
-            this.ssoptimizer$ring = new ParticleRingBuffer(initCap);
+            ring = new ParticleRingBuffer(initCap);
         }
         if (this.ssoptimizer$pendingRestoreFromList) {
-            this.ssoptimizer$pendingRestoreFromList = false;
             if (this.particles != null && !this.particles.isEmpty()) {
-                this.ssoptimizer$ring.loadFrom(this.particles);
+                ring.loadFrom(this.particles);
             }
+            this.ssoptimizer$ring = ring;
+            this.ssoptimizer$pendingRestoreFromList = false;
+        } else {
+            this.ssoptimizer$ring = ring;
         }
-        return this.ssoptimizer$ring;
+        return ring;
     }
 
     @Overwrite(remap = false)
     public int size() {
-        if (this.ssoptimizer$externalListExposed || this.ssoptimizer$pendingRestoreFromList) {
-            return this.particles != null ? this.particles.size() : 0;
+        if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+            ParticleRingBuffer ring = this.ssoptimizer$ring;
+            if (ring != null) {
+                int count = ring.sizeIfActive();
+                if (count >= 0) {
+                    return count;
+                }
+            } else if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+                return 0;
+            }
         }
-        return this.ssoptimizer$ring != null ? this.ssoptimizer$ring.size() : 0;
+        synchronized (this) {
+            if (this.ssoptimizer$externalListExposed || this.ssoptimizer$pendingRestoreFromList) {
+                return this.particles != null ? this.particles.size() : 0;
+            }
+            ParticleRingBuffer current = this.ssoptimizer$ring;
+            return current != null ? current.size() : 0;
+        }
     }
 
     @Overwrite(remap = false)
     public boolean isEmpty() {
-        if (this.ssoptimizer$externalListExposed || this.ssoptimizer$pendingRestoreFromList) {
-            return this.particles == null || this.particles.isEmpty();
-        }
-        return this.ssoptimizer$ring == null || this.ssoptimizer$ring.isEmpty();
+        return size() == 0;
     }
 
     @Overwrite(remap = false)
     public void add(BaseParticle particle) {
-        if (this.ssoptimizer$externalListExposed) {
+        if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+            ParticleRingBuffer ring = this.ssoptimizer$ring;
+            if (ring != null && ring.tryAdd(particle, this.limit)) {
+                return;
+            }
+        }
+        synchronized (this) {
+            if (!this.ssoptimizer$externalListExposed) {
+                ParticleRingBuffer ring = ssoptimizer$ensureRingLocked();
+                if (ring != null && ring.tryAdd(particle, this.limit)) {
+                    return;
+                }
+            }
+            if (particle == null) {
+                DynamicParticleGroupRenderHelper.logNullParticleIgnored("DynamicParticleGroup.add", 1);
+                return;
+            }
             if (this.particles == null) {
                 this.particles = new LinkedList<>();
             }
@@ -77,81 +111,115 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
                 this.particles.removeFirst();
             }
             this.particles.add(particle);
-            return;
         }
-        ssoptimizer$ensureRing().add(particle, this.limit);
     }
 
     @Overwrite(remap = false)
     public void advance(float amount) {
-        if (this.ssoptimizer$externalListExposed) {
-            DynamicParticleGroupRenderHelper.advanceListInPlace(this.particles, amount);
-            return;
+        if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+            ParticleRingBuffer ring = this.ssoptimizer$ring;
+            if (ring != null) {
+                if (ring.tryAdvance(amount)) {
+                    return;
+                }
+            } else if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+                return;
+            }
         }
-        if (this.ssoptimizer$pendingRestoreFromList) {
-            ssoptimizer$ensureRing();
-        }
-        if (this.ssoptimizer$ring != null && !this.ssoptimizer$ring.isEmpty()) {
-            this.ssoptimizer$ring.advance(amount);
+        while (true) {
+            ParticleRingBuffer ring;
+            synchronized (this) {
+                if (this.ssoptimizer$externalListExposed) {
+                    DynamicParticleGroupRenderHelper.advanceListInPlace(this.particles, amount);
+                    return;
+                }
+                ring = this.ssoptimizer$pendingRestoreFromList
+                        ? ssoptimizer$ensureRingLocked()
+                        : this.ssoptimizer$ring;
+                if (ring == null) {
+                    return;
+                }
+            }
+            if (ring.tryAdvance(amount)) {
+                return;
+            }
         }
     }
 
     @Overwrite(remap = false)
     public void render(float dx, float dy) {
-        if (this.ssoptimizer$externalListExposed) {
-            DynamicParticleGroupRenderHelper.renderList(this.particles, dx, dy);
-            return;
+        if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+            ParticleRingBuffer ring = this.ssoptimizer$ring;
+            if (ring != null) {
+                if (DynamicParticleGroupRenderHelper.tryRenderRing(ring, dx, dy)) {
+                    return;
+                }
+            } else if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
+                return;
+            }
         }
-        if (this.ssoptimizer$pendingRestoreFromList) {
-            ssoptimizer$ensureRing();
-        }
-        if (this.ssoptimizer$ring != null && !this.ssoptimizer$ring.isEmpty()) {
-            DynamicParticleGroupRenderHelper.renderRing(this.ssoptimizer$ring, dx, dy);
+        while (true) {
+            ParticleRingBuffer ring;
+            synchronized (this) {
+                if (this.ssoptimizer$externalListExposed) {
+                    DynamicParticleGroupRenderHelper.renderList(this.particles, dx, dy);
+                    return;
+                }
+                ring = this.ssoptimizer$pendingRestoreFromList
+                        ? ssoptimizer$ensureRingLocked()
+                        : this.ssoptimizer$ring;
+                if (ring == null) {
+                    return;
+                }
+            }
+            if (DynamicParticleGroupRenderHelper.tryRenderRing(ring, dx, dy)) {
+                return;
+            }
         }
     }
 
     @Overwrite(remap = false)
-    public List<BaseParticle> getParticles() {
+    public synchronized List<BaseParticle> getParticles() {
         if (!this.ssoptimizer$externalListExposed) {
             if (this.particles == null) {
                 this.particles = new LinkedList<>();
             }
-            if (this.ssoptimizer$ring != null && !this.ssoptimizer$ring.isEmpty()) {
+            ParticleRingBuffer ring = this.ssoptimizer$ring;
+            if (ring != null) {
                 this.particles.clear();
-                this.ssoptimizer$ring.drainTo(this.particles);
+                ring.drainAndRetire(this.particles);
             }
-            this.ssoptimizer$ring = null;
             this.ssoptimizer$pendingRestoreFromList = false;
             this.ssoptimizer$externalListExposed = true;
+            this.ssoptimizer$ring = null;
         }
         return this.particles;
     }
 
     /** XStream 序列化前将环形缓冲同步回原 {@code particles} 链表；不加 @Unique 以保留字面方法名。 */
-    private Object writeReplace() {
-        if (!this.ssoptimizer$externalListExposed
-                && this.ssoptimizer$ring != null
-                && !this.ssoptimizer$ring.isEmpty()) {
+    private synchronized Object writeReplace() {
+        ParticleRingBuffer ring = this.ssoptimizer$ring;
+        if (!this.ssoptimizer$externalListExposed && ring != null) {
             if (this.particles == null) {
                 this.particles = new LinkedList<>();
             } else {
                 this.particles.clear();
             }
-            this.ssoptimizer$ring.drainTo(this.particles);
+            ring.drainAndRetire(this.particles);
+            this.ssoptimizer$pendingRestoreFromList = !this.particles.isEmpty();
             this.ssoptimizer$ring = null;
-            this.ssoptimizer$pendingRestoreFromList = true;
         }
         return this;
     }
 
     /** XStream 反序列化后重置瞬态状态并由 {@code particles} 懒恢复回环形缓冲；不加 @Unique。 */
-    private Object readResolve() {
+    private synchronized Object readResolve() {
         this.ssoptimizer$ring = null;
-        this.ssoptimizer$externalListExposed = false;
         if (this.particles == null) {
             this.particles = new LinkedList<>();
         }
         this.ssoptimizer$pendingRestoreFromList = !this.particles.isEmpty();
+        this.ssoptimizer$externalListExposed = false;
         return this;
     }
 
@@ -161,7 +229,7 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
             return null;
         }
         if (this.ssoptimizer$pendingRestoreFromList) {
-            ssoptimizer$ensureRing();
+            return ssoptimizer$ensureRingLocked();
         }
         return this.ssoptimizer$ring;
     }

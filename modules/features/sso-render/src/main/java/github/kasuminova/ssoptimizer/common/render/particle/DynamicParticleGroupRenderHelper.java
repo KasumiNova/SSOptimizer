@@ -6,40 +6,101 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
+import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Iterator;
 import java.util.LinkedList;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * {@code DynamicParticleGroup} 的渲染与就地推进辅助；放在非 Mixin 类中以统一接受
  * {@code RenderThreadRedirectTransformer} 对 GL11 调用的自动重定向。
  */
 public final class DynamicParticleGroupRenderHelper {
+    private static final Logger LOGGER = Logger.getLogger(DynamicParticleGroupRenderHelper.class);
+    private static final long NULL_LOG_INTERVAL_NANOS = 5_000_000_000L;
+    private static final AtomicLong LAST_NULL_LOG_NANOS =
+            new AtomicLong(System.nanoTime() - NULL_LOG_INTERVAL_NANOS);
     static final float CULL_MARGIN = 1024.0f;
 
     private DynamicParticleGroupRenderHelper() {
     }
 
     public static void renderRing(ParticleRingBuffer ring, float dx, float dy) {
-        int size = ring.size();
-        if (size == 0) {
-            return;
-        }
+        tryRenderRing(ring, dx, dy);
+    }
+
+    public static boolean tryRenderRing(ParticleRingBuffer ring, float dx, float dy) {
         ViewportAPI viewport = resolveCombatCullViewport(dx, dy);
-        if (ParticleParallelCoordinator.tryRenderSingleGroupParallel(ring, dx, dy, viewport)) {
-            return;
+        BaseParticle[] customSnapshot = null;
+        ring.beginParallelRead();
+        boolean readLocked = true;
+        try {
+            if (ring.isRetiredUnlocked()) {
+                return false;
+            }
+            int size = ring.sizeUnlocked();
+            if (size == 0) {
+                return true;
+            }
+            if (ring.isAllKnownPureParticlesUnlocked()) {
+                if (size >= ParticleParallelCoordinator.MIN_PARALLEL_SINGLE_GROUP_RENDER
+                        && ParticleParallelCoordinator.canParallelPackRender()) {
+                    BaseParticle first = ring.getUnlocked(0);
+                    ParticleParameters.Kind kind = ParticleParallelCoordinator.resolveKnownKind(first);
+                    if (kind != null) {
+                        readLocked = false;
+                        ParticleParallelCoordinator.renderSingleGroupParallelConsumingReadLock(
+                                ring, size, first, kind, dx, dy, viewport);
+                        return true;
+                    }
+                }
+                renderRingArray(ring.rawElements(), ring.rawHead(), size, dx, dy, viewport);
+                return true;
+            }
+            // 自定义粒子可能在其 render 中重入写回粒子组，先复制快照并释放读锁再渲染。
+            customSnapshot = ring.snapshotUnlocked();
+        } finally {
+            if (readLocked) {
+                ring.endParallelRead();
+            }
         }
-        renderRingSerial(ring, dx, dy, viewport);
+        renderRingArray(customSnapshot, 0, customSnapshot.length, dx, dy, viewport);
+        return true;
     }
 
     static void renderRingSerial(ParticleRingBuffer ring, float dx, float dy, ViewportAPI viewport) {
-        int size = ring.size();
-        if (size == 0) {
-            return;
+        tryRenderRingSerial(ring, dx, dy, viewport);
+    }
+
+    static boolean tryRenderRingSerial(ParticleRingBuffer ring, float dx, float dy, ViewportAPI viewport) {
+        BaseParticle[] customSnapshot = null;
+        ring.beginParallelRead();
+        try {
+            if (ring.isRetiredUnlocked()) {
+                return false;
+            }
+            int size = ring.sizeUnlocked();
+            if (size == 0) {
+                return true;
+            }
+            if (ring.isAllKnownPureParticlesUnlocked()) {
+                renderRingArray(ring.rawElements(), ring.rawHead(), size, dx, dy, viewport);
+                return true;
+            }
+            // 自定义粒子可能在其 render 中重入写回粒子组，先复制快照并释放读锁再渲染。
+            customSnapshot = ring.snapshotUnlocked();
+        } finally {
+            ring.endParallelRead();
         }
-        BaseParticle[] arr = ring.rawElements();
-        int head = ring.rawHead();
+        renderRingArray(customSnapshot, 0, customSnapshot.length, dx, dy, viewport);
+        return true;
+    }
+
+    private static void renderRingArray(
+            BaseParticle[] arr, int head, int size, float dx, float dy, ViewportAPI viewport
+    ) {
         int firstEnd = Math.min(arr.length, head + size);
         int secondEnd = size - (firstEnd - head);
 
@@ -108,29 +169,65 @@ public final class DynamicParticleGroupRenderHelper {
         if (particles == null || particles.isEmpty()) {
             return;
         }
-        BaseParticle first = particles.get(0);
+        BaseParticle first = null;
+        for (BaseParticle particle : particles) {
+            if (particle != null) {
+                first = particle;
+                break;
+            }
+        }
+        if (first == null) {
+            logNullParticleIgnored("renderList", particles.size());
+            return;
+        }
         GL11.glPushMatrix();
         GL11.glTranslatef(dx, dy, 0.0f);
         first.preBatch();
+        int nullCount = 0;
         for (BaseParticle particle : particles) {
+            if (particle == null) {
+                nullCount++;
+                continue;
+            }
             particle.render();
         }
         first.postBatch();
         GL11.glTranslatef(-dx, -dy, 0.0f);
         GL11.glPopMatrix();
+        if (nullCount > 0) {
+            logNullParticleIgnored("renderList", nullCount);
+        }
     }
 
     public static void advanceListInPlace(LinkedList<BaseParticle> particles, float amount) {
         if (particles == null || particles.isEmpty()) {
             return;
         }
+        int nullCount = 0;
         Iterator<BaseParticle> iterator = particles.iterator();
         while (iterator.hasNext()) {
             BaseParticle particle = iterator.next();
+            if (particle == null) {
+                iterator.remove();
+                nullCount++;
+                continue;
+            }
             particle.advance(amount);
             if (particle.isExpired()) {
                 iterator.remove();
             }
+        }
+        if (nullCount > 0) {
+            logNullParticleIgnored("advanceListInPlace", nullCount);
+        }
+    }
+
+    public static void logNullParticleIgnored(String source, int count) {
+        long now = System.nanoTime();
+        long last = LAST_NULL_LOG_NANOS.get();
+        if (now - last >= NULL_LOG_INTERVAL_NANOS
+                && LAST_NULL_LOG_NANOS.compareAndSet(last, now)) {
+            LOGGER.warn("[SSOptimizer] " + source + " 收到 " + count + " 个 null 粒子引用，已跳过");
         }
     }
 
