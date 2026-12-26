@@ -5,7 +5,6 @@ import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -15,7 +14,6 @@ import java.util.Objects;
 
 public final class SaveOverlayFrames {
     private static final Logger LOGGER = Logger.getLogger(SaveOverlayFrames.class);
-    private static final boolean RENDER_THREAD_ENABLED = RenderThreadMode.isEnabled();
     private static final SaveOverlayFrames INSTANCE = new SaveOverlayFrames();
 
     private Object contextToken;
@@ -38,7 +36,7 @@ public final class SaveOverlayFrames {
     }
 
     public boolean isProducer() {
-        return RENDER_THREAD_ENABLED && BridgeSupport.installedQueue() != null && GlDispatch.isMainRecordingThread();
+        return BridgeSupport.installedQueue() != null && GlDispatch.isMainRecordingThread();
     }
 
     public void restoreBackground(final Object dialog) {

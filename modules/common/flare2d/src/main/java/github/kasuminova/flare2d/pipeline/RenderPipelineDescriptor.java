@@ -3,8 +3,10 @@ package github.kasuminova.flare2d.pipeline;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.ColorMask;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
+import github.kasuminova.flare2d.state.StencilState;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Objects;
@@ -25,7 +27,10 @@ public final class RenderPipelineDescriptor {
     private final BlendMode blendMode;
     private final boolean dynamicBlend;
     private final StencilMode stencilMode;
+    private final StencilState stencilState;
+    private final ColorMask colorMask;
     private final AlphaTestMode alphaTestMode;
+    private final Standard2DProfile standard2dProfile;
     private final int textureSlotCount;
     private final int texSlotAttributeByteOffset;
 
@@ -43,8 +48,11 @@ public final class RenderPipelineDescriptor {
         this.verticesPerInstance = builder.verticesPerInstance;
         this.blendMode = Objects.requireNonNull(builder.blendMode, "blendMode");
         this.dynamicBlend = builder.dynamicBlend;
-        this.stencilMode = Objects.requireNonNull(builder.stencilMode, "stencilMode");
+        this.stencilState = Objects.requireNonNull(builder.stencilState, "stencilState");
+        this.stencilMode = this.stencilState.mode();
+        this.colorMask = builder.colorMask;
         this.alphaTestMode = Objects.requireNonNull(builder.alphaTestMode, "alphaTestMode");
+        this.standard2dProfile = Objects.requireNonNull(builder.standard2dProfile, "standard2dProfile");
         if (builder.textureSlotCount < 0 || builder.textureSlotCount > MAX_PIPELINE_TEXTURE_SLOTS) {
             throw new IllegalArgumentException(
                     "textureSlotCount 必须在 [0, " + MAX_PIPELINE_TEXTURE_SLOTS + "] 范围内: " + builder.textureSlotCount
@@ -102,8 +110,21 @@ public final class RenderPipelineDescriptor {
         return stencilMode;
     }
 
+    public StencilState stencilState() {
+        return stencilState;
+    }
+
+    /** 返回管线声明的颜色写入掩码；为 {@code null} 表示沿用兼容域当前掩码。 */
+    public ColorMask colorMask() {
+        return colorMask;
+    }
+
     public AlphaTestMode alphaTestMode() {
         return alphaTestMode;
+    }
+
+    public Standard2DProfile standard2dProfile() {
+        return standard2dProfile;
     }
 
     public int textureSlotCount() {
@@ -136,8 +157,10 @@ public final class RenderPipelineDescriptor {
         private int verticesPerInstance = 4;
         private BlendMode blendMode = BlendMode.ALPHA;
         private boolean dynamicBlend;
-        private StencilMode stencilMode = StencilMode.INHERIT;
+        private StencilState stencilState = StencilState.INHERIT;
+        private ColorMask colorMask;
         private AlphaTestMode alphaTestMode = AlphaTestMode.INHERIT;
+        private Standard2DProfile standard2dProfile = Standard2DProfile.NONE;
         private int textureSlotCount = 1;
         private int texSlotAttributeByteOffset = -1;
 
@@ -160,6 +183,11 @@ public final class RenderPipelineDescriptor {
             return this;
         }
 
+        public Builder primitiveTopology(final PrimitiveTopology topology) {
+            this.primitiveMode = Objects.requireNonNull(topology, "topology").glMode();
+            return this;
+        }
+
         public Builder verticesPerInstance(final int verticesPerInstance) {
             this.verticesPerInstance = verticesPerInstance;
             return this;
@@ -176,12 +204,27 @@ public final class RenderPipelineDescriptor {
         }
 
         public Builder stencilMode(final StencilMode stencilMode) {
-            this.stencilMode = stencilMode;
+            this.stencilState = StencilState.fromMode(stencilMode);
+            return this;
+        }
+
+        public Builder stencilState(final StencilState stencilState) {
+            this.stencilState = Objects.requireNonNull(stencilState, "stencilState");
+            return this;
+        }
+
+        public Builder colorMask(final ColorMask colorMask) {
+            this.colorMask = colorMask;
             return this;
         }
 
         public Builder alphaTestMode(final AlphaTestMode alphaTestMode) {
             this.alphaTestMode = alphaTestMode;
+            return this;
+        }
+
+        public Builder standard2dProfile(final Standard2DProfile profile) {
+            this.standard2dProfile = Objects.requireNonNull(profile, "profile");
             return this;
         }
 

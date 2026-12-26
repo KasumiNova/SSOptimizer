@@ -7,7 +7,6 @@ import github.kasuminova.ssoptimizer.common.font.AnimatedFontSize;
 import github.kasuminova.ssoptimizer.common.font.FloatingTextFont;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.TtfGlyphProvider;
-import github.kasuminova.ssoptimizer.common.font.emit.DirectTextEmitter;
 import github.kasuminova.ssoptimizer.common.font.emit.TextStreamEmitter;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
@@ -15,7 +14,6 @@ import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutDiagnostics;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
 import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
@@ -127,8 +125,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             ci.cancel();
             return;
         }
-        if (this.displayListToken != null
-                || (!RenderThreadMode.isEnabled() && !FontGlyphSources.isTtfManaged(this.font))) {
+        if (this.displayListToken != null) {
             return;
         }
         ci.cancel();
@@ -210,7 +207,6 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$renderWithLayoutEngine(final CallbackInfo ci) {
-        final boolean direct = !RenderThreadMode.isEnabled();
         if (renderText != null && font == null) {
             ci.cancel();
             if (SSOPTIMIZER$NULL_FONT_LOGGED.compareAndSet(false, true)) {
@@ -221,10 +217,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         if (font == null || renderText == null) {
             return;
         }
-        final GlyphProvider provider = ssoptimizer$resolveProvider(direct);
-        if (direct && !provider.usesAtlasTexture()) {
-            return;
-        }
+        final GlyphProvider provider = ssoptimizer$resolveProvider();
         ci.cancel();
         if (renderText.isEmpty()) {
             return;
@@ -323,10 +316,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         final float offsetY = layout.resolveOffsetY(drawY);
 
         provider.flushPendingUploads();
-        if (direct) {
-            DirectTextEmitter.emit(layout, offsetX, offsetY, shadowColor, strokeColor, fillColor,
-                    blendSrcFactor, blendDstFactor);
-        } else if (provider.usesAtlasTexture()) {
+        if (provider.usesAtlasTexture()) {
             TextStreamEmitter.emit(layout, offsetX, offsetY, shadowColor, strokeColor, fillColor,
                     blendSrcFactor, blendDstFactor);
         } else {
@@ -340,7 +330,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     }
 
     @Unique
-    private GlyphProvider ssoptimizer$resolveProvider(final boolean direct) {
+    private GlyphProvider ssoptimizer$resolveProvider() {
         final int sourceRev = FontGlyphSources.sourceRevision();
         GlyphProvider base;
         if (ssoptimizer$boundProvider != null
@@ -349,9 +339,6 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                 && ssoptimizer$boundSourceRevision == sourceRev
                 && !GlDispatch.isRenderThread()) {
             base = ssoptimizer$boundProvider;
-            if (direct) {
-                FontGlyphSources.prepareDirectDraw(base);
-            }
         } else {
             base = FontGlyphSources.resolve(font, ssoptimizer$floatingGlyphs);
             if (!GlDispatch.isRenderThread()) {
@@ -361,7 +348,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                 ssoptimizer$boundSourceRevision = sourceRev;
             }
         }
-        if (!ssoptimizer$floatingGlyphs && !direct && base instanceof TtfGlyphProvider ttf
+        if (!ssoptimizer$floatingGlyphs && base instanceof TtfGlyphProvider ttf
                 && GlDispatch.isMainRecordingThread() && ssoptimizer$isAnimated(ttf)) {
             return ttf.floatingTextGlyphs();
         }

@@ -28,6 +28,9 @@ public interface GlBackend {
 
     void enableVertexAttribArray(int location);
 
+    default void disableVertexAttribArray(final int location) {
+    }
+
     void vertexAttribPointer(int location, int components, int glType, boolean normalized, int strideBytes, long byteOffset);
 
     void vertexAttribIPointer(int location, int components, int glType, int strideBytes, long byteOffset);
@@ -94,6 +97,16 @@ public interface GlBackend {
      * @throws IllegalStateException 链接失败时自动销毁临时程序并抛出包含链接日志的异常
      */
     int linkProgram(int vertexShader, int fragmentShader, List<String> fragDataOutputs);
+
+    /**
+     * 链接顶点与片元着色器，支持在链接前按顺序绑定片元输出与顶点属性 location 名称（用于 GLSL 1.20 兼容路径）。
+     */
+    default int linkProgram(final int vertexShader,
+                            final int fragmentShader,
+                            final List<String> fragDataOutputs,
+                            final List<String> attributeBindings) {
+        return linkProgram(vertexShader, fragmentShader, fragDataOutputs);
+    }
 
     void deleteShader(int shader);
 
@@ -269,6 +282,37 @@ public interface GlBackend {
      * @throws UnsupportedOperationException 当前上下文不支持 {@code baseInstance} 绘制
      */
     void drawArraysInstancedBaseInstance(int mode, int first, int count, int instanceCount, int baseInstance);
+
+    /** 供 Flare2D Tier 2A 兼容 VBO 回放路径使用的固定管线顶点数组开关与指针。 */
+    default void enableClientState(final int array) {
+    }
+
+    default void disableClientState(final int array) {
+    }
+
+    default void vertexPointer(final int size, final int type, final int stride, final long byteOffset) {
+    }
+
+    default void texCoordPointer(final int size, final int type, final int stride, final long byteOffset) {
+    }
+
+    default void colorPointer(final int size, final int type, final int stride, final long byteOffset) {
+    }
+
+    default void matrixMode(final int mode) {
+    }
+
+    default void pushMatrix() {
+    }
+
+    default void popMatrix() {
+    }
+
+    default void loadIdentity() {
+    }
+
+    default void loadMatrixf(final float[] matrix) {
+    }
 
     /**
      * 返回基于标准 LWJGL 3 的后端实现。

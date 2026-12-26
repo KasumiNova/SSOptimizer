@@ -24,7 +24,6 @@ import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 
@@ -490,7 +489,7 @@ public final class ShipWeaponAtlas {
 
     private static int resolvePageSize() {
         final GlCapabilitiesProfile caps = RenderThreadExecutorImpl.shared().invokeAndWait(
-                () -> GlBackend.lwjgl3().probeCapabilities());
+                () -> BridgeSupport.flareDevice().capabilities());
         final int maxTextureSize = caps.maxTextureSize();
         final GlDriverProfile driverProfile = resolveDriverProfile(caps);
         final int driverCap = driverProfile.maxSafeAtlasTextureSize();

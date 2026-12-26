@@ -10,18 +10,14 @@ import java.util.function.Supplier;
  * 默认取值供独立单元测试使用，宿主在安装渲染队列前绑定实际配置来源。
  */
 public final class GlBridgeRuntime {
-    private static volatile BooleanSupplier renderThreadEnabledSupplier = () -> true;
     private static volatile BooleanSupplier loadingFinishedSupplier = () -> false;
     private static volatile boolean spriteInstancedEnabled = true;
     private static volatile boolean spriteStatsEnabled;
+    private static volatile boolean forceModernPipelineOnIntel;
     private static volatile Runnable frameCaptureCallback;
     private static volatile Supplier<Path> nativeLibraryResolver;
 
     private GlBridgeRuntime() {
-    }
-
-    public static void configureRenderThreadEnabled(final BooleanSupplier supplier) {
-        renderThreadEnabledSupplier = Objects.requireNonNull(supplier, "supplier");
     }
 
     public static void configureLoadingFinished(final BooleanSupplier supplier) {
@@ -31,6 +27,10 @@ public final class GlBridgeRuntime {
     public static void configureSpriteOptions(final boolean instancedEnabled, final boolean statsEnabled) {
         spriteInstancedEnabled = instancedEnabled;
         spriteStatsEnabled = statsEnabled;
+    }
+
+    public static void configureForceModernPipelineOnIntel(final boolean forceModern) {
+        forceModernPipelineOnIntel = forceModern;
     }
 
     public static void setSpriteStatsEnabled(final boolean statsEnabled) {
@@ -45,10 +45,6 @@ public final class GlBridgeRuntime {
         nativeLibraryResolver = resolver;
     }
 
-    public static boolean isRenderThreadEnabled() {
-        return renderThreadEnabledSupplier.getAsBoolean();
-    }
-
     public static boolean isLoadingFinished() {
         return loadingFinishedSupplier.getAsBoolean();
     }
@@ -59,6 +55,10 @@ public final class GlBridgeRuntime {
 
     public static boolean isSpriteStatsEnabled() {
         return spriteStatsEnabled;
+    }
+
+    public static boolean isForceModernPipelineOnIntel() {
+        return forceModernPipelineOnIntel;
     }
 
     public static void fireFrameCapture() {

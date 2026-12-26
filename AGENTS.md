@@ -7,11 +7,11 @@
 - `:modules:api:sso-api`：对外最小接口层，包含 `api.automation`（`FrameCaptureHook`、`SavePhaseTelemetry`）、`api.debug`（`DebugScript`、`DebugContext`）、`api.mod`（`SsoModInitializer`、`SsoModContext` 等）、`api.render`（`RenderThreadExecutor`）、`api.geometry`（`PolygonTriangulator`）与 `api.symbol`（`RuntimeSymbolTranslator`），零实现、零第三方依赖。
 - `:modules:common:sso-util`：纯 Java 25 零游戏依赖工具库（SHA-256 摘要、原子写文件、位运算、快速数学、数据结构、耳切三角化、虚拟线程、缓冲池、JSON 预处理、`JvmMemberNames`、`ResourcePaths`、`GameVersionReader`），供功能模块与启动/重映射链共同复用。
 - `:modules:common:stride`：纯 Java 25 零依赖高性能帧内调度库（`github.kasuminova.stride`，`JobScheduler` / `StrideSchedulerImpl`），基于 128 字节缓存行隔离、零分配环形槽位、批尾汇总扣减、引导区间切分、64 位休眠位图树状级联唤醒与自适应等待。
-- `:modules:common:flare2d`：零游戏依赖的通用 2D OpenGL 渲染底座（`github.kasuminova.flare2d`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`），提供双域状态跟踪器、声明式管线、共享持久化环形流缓冲、共享静态 Quad EBO、命令编码器与跨 `CommandSegment` 顺序回放合批能力，以及 `OrderedSlotBatch` / `CommandEncoderPool` / `FrozenFramePlan` 并行编排原语。
-- `:modules:common:flare2d-glbridge`：零游戏类与零 SSO 核心依赖的通用 LWJGL 渲染线程分离与兼容桥层（`github.kasuminova.flare2d.bridge.opengl`，独立打包为 `ssoptimizer/lib/flare2d-glbridge-<version>.jar`，含构建期生成 LWJGL 镜像 `mirror/`、渲染队列与复合命令段调度、`SimulatedGlState` 状态仿真、异步句柄预取池、`VertexStream` 兼容层、`GlBridgeRuntime` 运行期钩子与原生同步库 `native-render`）。
-- `:modules:common:sso-core`：共享运行时基础设施：ASM/Mixin 基座（`HybridWeaverTransformer`、`AsmCommonSuperClassResolver`、`AbstractSsoMixinConfigPlugin`）、`ServiceRegistry`、统一配置与日志降噪、`NativeRuntime` / `RenderThreadMode`、`SharedFrameWorkers`。
+- `:modules:common:flare2d`：零游戏依赖的通用 2D OpenGL 渲染底座（`github.kasuminova.flare2d`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`），提供双域状态跟踪器（含模板与颜色掩码追踪）、声明式管线、共享持久化环形流缓冲、共享静态 Quad EBO、托管 2D 纹理与离屏颜色附件、三级回放后端（Tier 1 现代 GL 3.3+、Tier 2A 标准 2D VBO+EBO 兼容加速、Tier 2B GL 2.1 无 VAO 自定义着色器）、命令编码器与跨 `CommandSegment` 顺序回放合批能力，以及 `OrderedSlotBatch` / `CommandEncoderPool` / `FrozenFramePlan` 并行编排原语。
+- `:modules:common:flare2d-glbridge`：零游戏类与零 SSO 核心依赖的通用 LWJGL 渲染线程分离与兼容桥层（`github.kasuminova.flare2d.bridge.opengl`，独立打包为 `ssoptimizer/lib/flare2d-glbridge-<version>.jar`，含构建期生成 LWJGL 镜像 `mirror/`、渲染队列与复合命令段调度、`SimulatedGlState` 状态仿真、异步句柄预取池、`VertexStream` 兼容层、`SpriteBatchBridge`、`GlBridgeRuntime` 运行期钩子与原生同步库 `native-render`）。
+- `:modules:common:sso-core`：共享运行时基础设施：ASM/Mixin 基座（`HybridWeaverTransformer`、`AsmCommonSuperClassResolver`、`AbstractSsoMixinConfigPlugin`）、`ServiceRegistry`、统一配置与日志降噪、`NativeRuntime` / `GameLoadingState`、`SharedFrameWorkers`。
 - `:modules:features:*`（9 个功能优化模块，各自维护独立 `mixins.ssoptimizer.<module>.json`）：
-  - `sso-render`（纯 Starsector 游戏渲染优化：图集、战役/战斗尾迹、引擎尾焰、粒子、条带、护盾、贴花、雷达、船体遮罩与并行舰船录制；禁止存放泛用型渲染框架）
+  - `sso-render`（纯 Starsector 游戏渲染优化：图集、战役/战斗尾迹、引擎尾焰、粒子、条带、护盾、贴花、雷达、船体遮罩与并行舰船录制；全面通过 Flare2D 与 `BridgeSupport` 渲染，禁止直接引用 `org.lwjgl.opengl.*` 或调用 `flare2d.bridge.opengl.mirror.*`，由 `auditGlCalls` 硬门禁校验，禁止存放泛用型渲染框架）
   - `sso-campaign`（战役大地图、舰队缓存、经济与市场推进优化）
   - `sso-combat`（战斗并行 AI、自动开火、碰撞网格 BVH、NaN 防护、战斗容器）
   - `sso-loading`（纹理压缩与缓存、驻留与懒加载、解码与并行预加载、资源索引、Spec/脚本/音频并行加载）
@@ -43,7 +43,7 @@
 1. 对游戏类的行为改写（方法调用重定向、字段访问重定向、方法头/尾注入、Accessor）**必须使用 Mixin**，注册进所属模块的 `src/main/resources/mixins.ssoptimizer.<module>.json`（由 `sso-app` 构建期自动汇总至 `META-INF/ssoptimizer-mixins.list` 供 `StandaloneTweaker` 加载）。
 2. 仅当 Mixin 在技术上不可实现时才允许使用 ASM 处理器（`asm/` 包 + `HybridWeaverTransformer`），且须在处理器 javadoc 中写明原因（如跨指令上下文匹配或全局类改写）。
 3. 禁止为同一目标同时注册 Mixin 与 ASM 处理器造成重复改写。
-4. 执行顺序：ASM transformer（`HybridWeaverTransformer`、`RenderThreadRedirectTransformer`）先于 Mixin。渲染线程分离开启时，Mixin 看到的 GL 调用已被改写为 `github/kasuminova/flare2d/bridge/opengl/mirror/GL11` 等调用，关闭时仍是原始 LWJGL 调用；非分离模式（Direct 模式）仅保证安全运行与原版回退，不为其单独维护第二套批处理优化，渲染批处理类 Mixin 仅在分离模式开启时织入（`BRIDGE_ONLY_MIXINS`），仅确有功能必需的极少数 Mixin 才保留 Direct 变体。
+4. 执行顺序：ASM transformer（`HybridWeaverTransformer`、`RenderThreadRedirectTransformer`）先于 Mixin。渲染线程分离为项目常驻基础能力，Mixin 看到的游戏 GL 调用已被改写为 `github/kasuminova/flare2d/bridge/opengl/mirror/GL11` 等桥接调用；不再维护 Direct 双轨变体或平行固定管线回退，硬件能力与 Windows Intel 兼容保护由 Flare2D 三级回放后端统一处理。
 5. 功能开关：ASM 处理器在 `SharedBootstrap` 注册时读取，Mixin 在各模块 `AbstractSsoMixinConfigPlugin` 子类织入期读取。
 6. ASM 处理器严禁手写大段业务字节码：构造 `ClassWriter` 必须复用 `AsmCommonSuperClassResolver.newClassWriter(...)`；凡可表达为 Java 的业务逻辑应下沉至纯 Java 静态辅助类，ASM 仅保留最小必要的字段改写与静态委托桩。
 7. 面向同一游戏目标类的多个小型 Mixin 与微型 Bridge 接口应按目标类合理归并，禁止为每个局部改动拆出 10~20 行的碎片文件或纯单行转发门面类。

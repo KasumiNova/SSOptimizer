@@ -9,7 +9,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
 
@@ -96,12 +95,6 @@ public final class FontGlyphSources {
         return sourceRevision;
     }
 
-    public static void prepareDirectDraw(final GlyphProvider provider) {
-        if (!RenderThreadMode.isEnabled() && provider instanceof TtfGlyphProvider) {
-            sharedAtlas().beginDirectDraw();
-        }
-    }
-
     public static GlyphProvider resolve(final BitmapFont font) {
         return resolve(font, false);
     }
@@ -114,13 +107,9 @@ public final class FontGlyphSources {
         registerConfigListener();
         final GlyphProvider provider = providerFor(font);
         if (provider instanceof TtfGlyphProvider ttf) {
-            if (RenderThreadMode.isEnabled()) {
-                ttf.startWarmup();
-                if (floatingText && GlDispatch.isMainRecordingThread()) {
-                    return ttf.floatingTextGlyphs();
-                }
-            } else {
-                sharedAtlas().beginDirectDraw();
+            ttf.startWarmup();
+            if (floatingText && GlDispatch.isMainRecordingThread()) {
+                return ttf.floatingTextGlyphs();
             }
         }
         return provider;
@@ -217,11 +206,7 @@ public final class FontGlyphSources {
             if (sharedAtlas == null) {
                 final DynamicGlyphAtlas created = new DynamicGlyphAtlas();
                 created.setNearestFilter(activeProfile.useNearestFilter());
-                if (RenderThreadMode.isEnabled()) {
-                    GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
-                } else {
-                    WindowPlatformBridges.registerWindowDestroyedListener(created::onContextRecreated);
-                }
+                GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
                 sharedAtlas = created;
             }
             return sharedAtlas;

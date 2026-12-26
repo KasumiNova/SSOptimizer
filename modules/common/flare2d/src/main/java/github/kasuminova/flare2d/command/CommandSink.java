@@ -120,9 +120,24 @@ public interface CommandSink {
         throw new UnsupportedOperationException("当前 CommandSink 不支持显式多纹理索引绘制");
     }
 
+    /** 消费一条 1 分量浮点 Uniform 更新条目。 */
+    default void onUniform1f(RenderPipeline pipeline, String uniformName, float x) {
+        throw new UnsupportedOperationException("当前 CommandSink 不支持 uniform1f");
+    }
+
+    /** 消费一条 2 分量浮点 Uniform 更新条目。 */
+    default void onUniform2f(RenderPipeline pipeline, String uniformName, float x, float y) {
+        throw new UnsupportedOperationException("当前 CommandSink 不支持 uniform2f");
+    }
+
     /** 消费一条 4 分量浮点 Uniform 更新条目。 */
     default void onUniform4f(RenderPipeline pipeline, String uniformName, float x, float y, float z, float w) {
         throw new UnsupportedOperationException("当前 CommandSink 不支持 uniform4f");
+    }
+
+    /** 消费一条 4x4 浮点矩阵 Uniform 更新条目。 */
+    default void onUniformMatrix4f(RenderPipeline pipeline, String uniformName, float[] matrix16) {
+        throw new UnsupportedOperationException("当前 CommandSink 不支持 uniformMatrix4f");
     }
 
     /** 消费一条缓冲子区间更新条目。 */

@@ -123,7 +123,7 @@ public final class StandaloneTweaker implements ITweaker {
                     }
                 }
                 Class<?> sharedBootstrap = startPayload(loader);
-                StandaloneStage.setRenderThreadEnabled(queryRenderThreadEnabled(sharedBootstrap));
+                StandaloneStage.setRenderThreadEnabled(true);
                 scriptSandbox = queryScriptSandbox(sharedBootstrap);
                 enterDefiningLoader = bindEnterDefiningLoader(sharedBootstrap);
                 exitDefiningLoader = bindExitDefiningLoader(sharedBootstrap);
@@ -208,18 +208,6 @@ public final class StandaloneTweaker implements ITweaker {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("Cannot read loading.scriptSandbox from " + SHARED, e);
-        }
-    }
-
-    private static boolean queryRenderThreadEnabled(Class<?> sharedBootstrap) {
-        try {
-            return (boolean) MethodHandles.publicLookup()
-                    .findStatic(sharedBootstrap, "isRenderThreadEnabled", MethodType.methodType(boolean.class))
-                    .invokeExact();
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable e) {
-            throw new IllegalStateException("Cannot read render thread mode from " + SHARED, e);
         }
     }
 

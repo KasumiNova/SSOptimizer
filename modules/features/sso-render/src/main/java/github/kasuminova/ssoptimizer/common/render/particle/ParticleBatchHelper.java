@@ -1,16 +1,19 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
-import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Vertices;
+import org.apache.log4j.Logger;
 
 import java.awt.Color;
-import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class ParticleBatchHelper {
     static final int MAX_PARTICLES = 16384;
+
+    private static final Logger LOGGER = Logger.getLogger(ParticleBatchHelper.class);
+    private static final long REJECT_LOG_INTERVAL_NANOS = 5_000_000_000L;
+    private static final AtomicLong LAST_REJECT_LOG_NANOS =
+            new AtomicLong(System.nanoTime() - REJECT_LOG_INTERVAL_NANOS);
 
     private static final ThreadLocal<BatchSet> FALLBACK_BATCHES = ThreadLocal.withInitial(BatchSet::new);
     private static volatile PrimaryOwner primaryOwner;
@@ -78,13 +81,21 @@ public final class ParticleBatchHelper {
     public static void beginGenericTextureBatch() { currentBatches().generic.begin(); }
     public static void beginNebulaBatch() { currentBatches().nebula.begin(); }
 
+    public static boolean isSmoothBatchActive() { return currentBatches().smooth.isActive(); }
+    public static boolean isNegativeBatchActive() { return currentBatches().negative.isActive(); }
+    public static boolean isSmokeBatchActive() { return currentBatches().smoke.isActive(); }
+    public static boolean isGenericTextureBatchActive() { return currentBatches().generic.isActive(); }
+    public static boolean isNebulaBatchActive() { return currentBatches().nebula.isActive(); }
+
+    public static boolean hasPendingSmoothBatch() { return currentBatches().smooth.hasPending(); }
+
     public static void addSmoothParticle(int r, int g, int b, int a, float x, float y,
                                          float offsetX, float offsetY, float size) {
         addSmoothParticle(ParticleParameters.rgba(r, g, b, a), x, y, offsetX, offsetY, size);
     }
 
     public static void addSmoothParticle(int color, float x, float y, float offsetX, float offsetY, float size) {
-        currentBatches().smooth.writable().axis(color, x + offsetX, y + offsetY, size);
+        currentBatches().smooth.writable(ParticleBatchGl.maxQuadsPerBatch()).axis(color, x + offsetX, y + offsetY, size);
     }
 
     public static void addNegativeParticle(int r, int g, int b, int a, float x, float y,
@@ -93,7 +104,7 @@ public final class ParticleBatchHelper {
     }
 
     public static void addNegativeParticle(int color, float x, float y, float offsetX, float offsetY, float size) {
-        currentBatches().negative.writable().axis(color, x + offsetX, y + offsetY, size);
+        currentBatches().negative.writable(ParticleBatchGl.maxQuadsPerBatch()).axis(color, x + offsetX, y + offsetY, size);
     }
 
     public static void addSmokeParticle(int r, int g, int b, int a, float x, float y, float angle,
@@ -103,7 +114,7 @@ public final class ParticleBatchHelper {
 
     public static void addSmokeParticle(int color, float x, float y, float angle,
                                         float offsetX, float offsetY, float size) {
-        currentBatches().smoke.writable().smoke(color, x, y, angle, offsetX, offsetY, size);
+        currentBatches().smoke.writable(ParticleBatchGl.maxQuadsPerBatch()).smoke(color, x, y, angle, offsetX, offsetY, size);
     }
 
     public static void addGenericTextureParticle(int r, int g, int b, int a, int blendSrc, int blendDst,
@@ -118,9 +129,10 @@ public final class ParticleBatchHelper {
                                                  float width, float height, float tw, float th, int renderCount) {
         Batch batch = currentBatches().generic;
         batch.blend(blendSrc, blendDst);
+        int maxQuads = ParticleBatchGl.maxQuadsPerBatch();
         for (int first = 0; first < renderCount; ) {
-            ParticleParameters params = batch.writable();
-            int count = Math.min(renderCount - first, MAX_PARTICLES - params.quadCount());
+            ParticleParameters params = batch.writable(maxQuads);
+            int count = Math.min(renderCount - first, maxQuads - params.quadCount());
             params.generic(color, x, y, angle, offsetX, offsetY, width, height, tw, th, first, count);
             first += count;
         }
@@ -138,7 +150,8 @@ public final class ParticleBatchHelper {
                                          float width, float height, float u0, float v0, float u1, float v1) {
         Batch batch = currentBatches().nebula;
         batch.blend(blendSrc, blendDst);
-        batch.writable().nebula(color, x, y, angle, offsetX, offsetY, width, height, u0, v0, u1, v1);
+        batch.writable(ParticleBatchGl.maxQuadsPerBatch())
+                .nebula(color, x, y, angle, offsetX, offsetY, width, height, u0, v0, u1, v1);
     }
 
     public static void flushSmoothBatch() { currentBatches().smooth.flush(); }
@@ -148,14 +161,21 @@ public final class ParticleBatchHelper {
     public static void flushNebulaBatch() { currentBatches().nebula.flush(); }
 
     static void submitPacked(ParticleParameters params) {
-        if (GlDispatch.canSubmitOwnedDraw()) {
-            ParticleBatchGl.submit(params);
+        if (ParticleBatchGl.trySubmit(params)) {
             return;
         }
-        try {
-            drawOnCallingThread(params);
-        } finally {
-            params.release();
+        int quadCount = params.quadCount();
+        Kind kind = params.kind();
+        params.release();
+        logRejectedSubmit(kind, quadCount);
+    }
+
+    private static void logRejectedSubmit(Kind kind, int quadCount) {
+        long now = System.nanoTime();
+        long last = LAST_REJECT_LOG_NANOS.get();
+        if (now - last >= REJECT_LOG_INTERVAL_NANOS
+                && LAST_REJECT_LOG_NANOS.compareAndSet(last, now)) {
+            LOGGER.warn("[SSOptimizer] 粒子批次提交被当前录制状态拒绝，已跳过该批（kind=" + kind + ", quads=" + quadCount + "）");
         }
     }
 
@@ -173,6 +193,7 @@ public final class ParticleBatchHelper {
     private static final class Batch {
         private final Kind kind;
         private ParticleParameters pending;
+        private boolean active;
         private int src = -1;
         private int dst = -1;
 
@@ -186,21 +207,30 @@ public final class ParticleBatchHelper {
                 pending = null;
             }
             src = dst = -1;
+            active = ParticleBatchGl.canSubmitOnRecordingThread();
+        }
+
+        boolean isActive() {
+            return active;
+        }
+
+        boolean hasPending() {
+            return pending != null && !pending.isEmpty();
         }
 
         void blend(int newSrc, int newDst) {
             if (newSrc == src && newDst == dst) {
                 return;
             }
-            flush();
-            GL11.glBlendFunc(newSrc, newDst);
+            flushPending();
+            BridgeSupport.recordLegacyBlendFunc(newSrc, newDst);
             src = newSrc;
             dst = newDst;
         }
 
-        ParticleParameters writable() {
-            if (pending != null && pending.quadCount() == MAX_PARTICLES) {
-                flush();
+        ParticleParameters writable(int maxQuads) {
+            if (pending != null && pending.quadCount() >= maxQuads) {
+                flushPending();
             }
             if (pending == null) {
                 pending = kind.acquire();
@@ -209,6 +239,15 @@ public final class ParticleBatchHelper {
         }
 
         void flush() {
+            try {
+                flushPending();
+            } finally {
+                active = false;
+                src = dst = -1;
+            }
+        }
+
+        private void flushPending() {
             if (pending == null) {
                 return;
             }
@@ -216,36 +255,5 @@ public final class ParticleBatchHelper {
             pending = null;
             submitPacked(params);
         }
-    }
-
-    private static void drawOnCallingThread(ParticleParameters params) {
-        Vertices vertices = params.expand();
-        ByteBuffer colors = vertices.colors();
-        FloatBuffer positions = vertices.positions(), uv = vertices.texCoords();
-        int numVertices = positions.remaining() / 2;
-        if (params.smooth()) {
-            GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
-            for (int i = 0; i < numVertices; i++) {
-                GL11.glColor4ub(colors.get(i * 4), colors.get(i * 4 + 1), colors.get(i * 4 + 2), colors.get(i * 4 + 3));
-                GL11.glTexCoord2f(uv.get(i * 2), uv.get(i * 2 + 1));
-                GL11.glVertex2f(positions.get(i * 2), positions.get(i * 2 + 1));
-            }
-            GL11.glEnd();
-            return;
-        }
-        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-        try {
-            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_COLOR_ARRAY);
-            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_TEXTURE_COORD_ARRAY);
-            GL11.glColorPointer(4, true, 0, colors);
-            GL11.glVertexPointer(2, 0, positions);
-            GL11.glTexCoordPointer(2, 0, uv);
-            GL11.glDrawArrays(org.lwjgl.opengl.GL11.GL_QUADS, 0, numVertices);
-        } finally {
-            GL11.glPopClientAttrib();
-        }
-        int last = colors.limit() - 4;
-        GL11.glColor4ub(colors.get(last), colors.get(last + 1), colors.get(last + 2), colors.get(last + 3));
     }
 }

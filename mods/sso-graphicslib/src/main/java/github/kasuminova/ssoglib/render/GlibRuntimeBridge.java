@@ -44,6 +44,7 @@ public final class GlibRuntimeBridge {
 
     private static final RenderThreadExecutor FALLBACK_EXECUTOR = new RenderThreadExecutor() {
         @Override
+        @Deprecated(forRemoval = true)
         public boolean isRenderThreadEnabled() {
             return false;
         }
@@ -211,7 +212,7 @@ public final class GlibRuntimeBridge {
      * 分离模式下删除命令经 bridge.opengl.GL11 入队，由本体在渲染线程真正删除前触发。
      */
     public static void notifyDirectTextureDeleteIfSync(int textureId) {
-        if (textureId <= 0 || renderThreadExecutor.isRenderThreadEnabled() || LOCAL_TEXTURE_DELETE_LISTENERS.isEmpty()) {
+        if (textureId <= 0 || renderThreadExecutor != FALLBACK_EXECUTOR || LOCAL_TEXTURE_DELETE_LISTENERS.isEmpty()) {
             return;
         }
         for (IntConsumer listener : LOCAL_TEXTURE_DELETE_LISTENERS) {

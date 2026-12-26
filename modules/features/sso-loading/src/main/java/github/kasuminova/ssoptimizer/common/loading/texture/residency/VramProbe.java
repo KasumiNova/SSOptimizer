@@ -1,8 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,27 +15,16 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class VramProbe {
-    private static final int GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048;
-    private static final int GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
-    private static final int GL_TEXTURE_FREE_MEMORY_ATI = 0x87FB;
-
     private static final Path DRM_SYSFS_ROOT = Path.of("/sys/class/drm");
     private static final Path PROC_SELF_FDINFO = Path.of("/proc/self/fdinfo");
 
     private static final Logger LOGGER = Logger.getLogger(VramProbe.class);
-    private static final AtomicBoolean FAILURE_LOGGED = new AtomicBoolean(false);
     private static final AtomicBoolean UNSUPPORTED_LOGGED = new AtomicBoolean(false);
 
     private VramProbe() {
     }
 
     public static String queryStatus() {
-        if (!RenderThreadMode.isEnabled()) {
-            final String glStatus = queryViaGl();
-            if (glStatus != null) {
-                return glStatus;
-            }
-        }
         final List<Path> drmCards = listDrmCards(DRM_SYSFS_ROOT);
         final String sysfsBody = querySysfsBody(drmCards);
         final String procStatus = queryProcFdinfo(PROC_SELF_FDINFO, drmCards);
@@ -48,42 +35,9 @@ public final class VramProbe {
             return "vram " + procStatus + " (fdinfo)";
         }
         if (UNSUPPORTED_LOGGED.compareAndSet(false, true)) {
-            LOGGER.debug("[SSOptimizer] VRAM 探测不可用：驱动不支持 GL_NVX_gpu_memory_info / "
-                    + "GL_ATI_meminfo，且非 Linux DRM sysfs 环境");
+            LOGGER.debug("[SSOptimizer] VRAM 探测不可用：非 Linux DRM sysfs 环境");
         }
         return null;
-    }
-
-    private static String queryViaGl() {
-        try {
-            final String extensions = GL11.glGetString(GL11.GL_EXTENSIONS);
-            if (extensions == null || extensions.isBlank()) {
-                return null;
-            }
-            boolean hasAti = false;
-            for (final String token : extensions.trim().split("\\s+")) {
-                if ("GL_NVX_gpu_memory_info".equals(token)) {
-                    final int totalKb = GL11.glGetInteger(GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX);
-                    final int freeKb = GL11.glGetInteger(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX);
-                    return "vram free=" + (freeKb / 1024L) + "MiB total=" + (totalKb / 1024L)
-                            + "MiB (GL_NVX_gpu_memory_info)";
-                }
-                if ("GL_ATI_meminfo".equals(token)) {
-                    hasAti = true;
-                }
-            }
-            if (hasAti) {
-                final int freeKb = GL11.glGetInteger(GL_TEXTURE_FREE_MEMORY_ATI);
-                return "vram free~" + (freeKb / 1024L) + "MiB (GL_ATI_meminfo, 池化近似)";
-            }
-            return null;
-        } catch (Throwable t) {
-            if (FAILURE_LOGGED.compareAndSet(false, true)) {
-                LOGGER.warn("[SSOptimizer] VRAM GL 探测失败（当前线程无 GL 上下文或驱动异常），"
-                        + "改用 sysfs 通道: " + t);
-            }
-            return null;
-        }
     }
 
     private static List<Path> listDrmCards(final Path drmRoot) {

@@ -1,9 +1,12 @@
 package github.kasuminova.flare2d.pass;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.texture.TextureUploads;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
+import java.util.Arrays;
 import java.util.Objects;
 
 final class RenderTargetImpl implements RenderTarget {
@@ -12,6 +15,7 @@ final class RenderTargetImpl implements RenderTarget {
     private final GlBackend backend;
     private final RenderTargetDescriptor descriptor;
     private final int[] drawBuffers;
+    private final int[] managedTextures;
 
     private boolean ready;
     private int fboId;
@@ -26,6 +30,7 @@ final class RenderTargetImpl implements RenderTarget {
         for (int i = 0; i < count; i++) {
             this.drawBuffers[i] = GL30.GL_COLOR_ATTACHMENT0 + i;
         }
+        this.managedTextures = descriptor.usesManagedColorAttachments() ? new int[count] : EMPTY_DRAW_BUFFERS;
     }
 
     @Override
@@ -46,6 +51,14 @@ final class RenderTargetImpl implements RenderTarget {
     @Override
     public int colorAttachmentCount() {
         return descriptor.colorAttachmentCount();
+    }
+
+    @Override
+    public int colorAttachmentTextureId(final int index) {
+        if (descriptor.usesManagedColorAttachments()) {
+            return managedTextures[index];
+        }
+        return descriptor.colorAttachmentTexture(index);
     }
 
     @Override
@@ -84,8 +97,21 @@ final class RenderTargetImpl implements RenderTarget {
         final int prevRenderbuffer = needStencil ? backend.getInteger(GL30.GL_RENDERBUFFER_BINDING) : 0;
         int createdRbo = 0;
         int createdFbo = 0;
+        final int count = descriptor.colorAttachmentCount();
+        final int[] createdTextures = descriptor.usesManagedColorAttachments() ? new int[count] : EMPTY_DRAW_BUFFERS;
         boolean succeeded = false;
         try {
+            if (descriptor.usesManagedColorAttachments()) {
+                final GlCapabilitiesProfile caps = backend.probeCapabilities();
+                for (int i = 0; i < count; i++) {
+                    createdTextures[i] = TextureUploads.upload2d(
+                            backend,
+                            caps == null ? GlCapabilitiesProfile.UNKNOWN : caps,
+                            descriptor.managedColorAttachment(i),
+                            null
+                    );
+                }
+            }
             if (needStencil) {
                 createdRbo = backend.createRenderbuffer();
                 backend.bindRenderbuffer(GL30.GL_RENDERBUFFER, createdRbo);
@@ -99,13 +125,15 @@ final class RenderTargetImpl implements RenderTarget {
 
             createdFbo = backend.createFramebuffer();
             backend.bindFramebuffer(GL30.GL_FRAMEBUFFER, createdFbo);
-            final int count = descriptor.colorAttachmentCount();
             for (int i = 0; i < count; i++) {
+                final int attachmentTex = descriptor.usesManagedColorAttachments()
+                        ? createdTextures[i]
+                        : descriptor.colorAttachmentTexture(i);
                 backend.framebufferTexture2d(
                         GL30.GL_FRAMEBUFFER,
                         GL30.GL_COLOR_ATTACHMENT0 + i,
                         GL11.GL_TEXTURE_2D,
-                        descriptor.colorAttachmentTexture(i),
+                        attachmentTex,
                         0
                 );
             }
@@ -127,6 +155,9 @@ final class RenderTargetImpl implements RenderTarget {
                 );
             }
 
+            if (descriptor.usesManagedColorAttachments()) {
+                System.arraycopy(createdTextures, 0, managedTextures, 0, count);
+            }
             fboId = createdFbo;
             stencilRbId = createdRbo;
             preparedContextEpoch = contextEpoch;
@@ -144,6 +175,11 @@ final class RenderTargetImpl implements RenderTarget {
                 }
                 if (createdRbo != 0) {
                     backend.deleteRenderbuffer(createdRbo);
+                }
+                for (final int tex : createdTextures) {
+                    if (tex != 0) {
+                        backend.deleteTexture(tex);
+                    }
                 }
             }
         }
@@ -163,6 +199,7 @@ final class RenderTargetImpl implements RenderTarget {
         ready = false;
         fboId = 0;
         stencilRbId = 0;
+        Arrays.fill(managedTextures, 0);
         preparedContextEpoch = 0;
     }
 
@@ -175,6 +212,12 @@ final class RenderTargetImpl implements RenderTarget {
         if (stencilRbId != 0) {
             backend.deleteRenderbuffer(stencilRbId);
             stencilRbId = 0;
+        }
+        for (int i = 0; i < managedTextures.length; i++) {
+            if (managedTextures[i] != 0) {
+                backend.deleteTexture(managedTextures[i]);
+                managedTextures[i] = 0;
+            }
         }
         ready = false;
         preparedContextEpoch = 0;

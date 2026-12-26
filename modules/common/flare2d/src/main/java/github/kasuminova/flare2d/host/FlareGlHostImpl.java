@@ -17,8 +17,15 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.ColorMask;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
+import github.kasuminova.flare2d.state.StencilState;
+import github.kasuminova.flare2d.texture.CompressedMipLevel;
+import github.kasuminova.flare2d.texture.Texture2DDescriptor;
+import github.kasuminova.flare2d.texture.TextureFilter;
+import github.kasuminova.flare2d.texture.TextureUploads;
+import github.kasuminova.flare2d.texture.TextureWrap;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -34,6 +41,7 @@ import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 final class FlareGlHostImpl implements FlareGlHost {
     static final int DEFAULT_RING_BUFFER_BYTES = 8 * 1024 * 1024;
@@ -47,16 +55,18 @@ final class FlareGlHostImpl implements FlareGlHost {
     private final GlBackend backend;
     private final GlStateTracker stateTracker;
     private final StreamingRingBuffer ringBuffer;
-    private final List<RenderPipeline> registeredPipelines = new ArrayList<>();
-    private final List<RenderTarget> registeredTargets = new ArrayList<>();
+    private final List<RenderPipeline> registeredPipelines = new CopyOnWriteArrayList<>();
+    private final List<RenderTarget> registeredTargets = new CopyOnWriteArrayList<>();
     private final IdentityHashMap<RenderPipeline, Integer> pipelineBoundEbos = new IdentityHashMap<>();
     private final int maxBatchInstances;
     private final FlareDevice publicView;
     private final ReplaySessionImpl replaySession;
+    private final Tier2ReplayHelper tier2Helper;
 
     private int sharedQuadEboId;
     private int sharedQuadEboCapacityQuads;
     private volatile boolean persistentBufferMappingDisabled;
+    private volatile boolean legacyFallbackEnabled;
     private GlCapabilitiesProfile capabilities = GlCapabilitiesProfile.UNKNOWN;
     private boolean capabilitiesProbed;
     private int contextEpoch = 1;
@@ -72,6 +82,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         this.maxBatchInstances = maxBatchInstances;
         this.stateTracker = GlStateTracker.create(backend);
         this.ringBuffer = StreamingRingBuffer.create(backend, this::ringCapabilities, ringBufferBytes, ringSegments);
+        this.tier2Helper = new Tier2ReplayHelper(backend, stateTracker);
         this.replaySession = new ReplaySessionImpl();
         this.publicView = new PublicFlareDeviceView();
     }
@@ -109,6 +120,32 @@ final class FlareGlHostImpl implements FlareGlHost {
     @Override
     public void setPersistentBufferMappingDisabled(final boolean disabled) {
         this.persistentBufferMappingDisabled = disabled;
+    }
+
+    @Override
+    public void setLegacyFallbackEnabled(final boolean enabled) {
+        this.legacyFallbackEnabled = enabled;
+    }
+
+    @Override
+    public boolean isLegacyFallbackEnabled() {
+        return legacyFallbackEnabled;
+    }
+
+    private boolean shouldUseTier2(final RenderPipelineDescriptor desc) {
+        final boolean preferTier2 = legacyFallbackEnabled || !capabilities().gl33();
+        if (!preferTier2) {
+            return false;
+        }
+        if (tier2Helper.isTier2A(desc) || tier2Helper.isTier2B(desc)) {
+            return true;
+        }
+        if (!capabilities().gl33()) {
+            throw new UnsupportedOperationException(
+                    "当前驱动不支持 OpenGL 3.3 且管线未提供标准 2D 语义或 GL 2.1 兼容着色器: " + desc.name()
+            );
+        }
+        return false;
     }
 
     private GlCapabilitiesProfile ringCapabilities() {
@@ -172,6 +209,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
         registeredPipelines.remove(pipeline);
         pipelineBoundEbos.remove(pipeline);
+        tier2Helper.unregisterPipeline(pipeline);
         if (replaySession.activePipeline == pipeline) {
             replaySession.clearActiveBatch();
         }
@@ -344,6 +382,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         replaySession.closeActiveRenderPassIfAny();
         replaySession.clearActiveBatch();
         pipelineBoundEbos.clear();
+        tier2Helper.onContextRecreated();
         sharedQuadEboId = 0;
         sharedQuadEboCapacityQuads = 0;
         contextEpoch++;
@@ -364,6 +403,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         replaySession.closeActiveRenderPassIfAny();
         replaySession.clearActiveBatch();
         pipelineBoundEbos.clear();
+        tier2Helper.close();
         if (sharedQuadEboId != 0) {
             backend.deleteBuffer(sharedQuadEboId);
             sharedQuadEboId = 0;
@@ -423,6 +463,42 @@ final class FlareGlHostImpl implements FlareGlHost {
         @Override
         public int contextEpoch() {
             return FlareGlHostImpl.this.contextEpoch();
+        }
+
+        @Override
+        public int uploadTexture2D(final Texture2DDescriptor descriptor, final ByteBuffer pixels) {
+            stateTracker.ensureLegacy();
+            return TextureUploads.upload2d(backend, capabilities(), descriptor, pixels);
+        }
+
+        @Override
+        public int uploadCompressedTexture2D(final Texture2DDescriptor descriptor,
+                                             final int glInternalFormat,
+                                             final List<CompressedMipLevel> levels) {
+            stateTracker.ensureLegacy();
+            return TextureUploads.uploadCompressed2d(backend, capabilities(), descriptor, glInternalFormat, levels);
+        }
+
+        @Override
+        public int replaceTexture2DCompressedInPlace(final int textureId,
+                                                     final TextureFilter minFilter,
+                                                     final TextureFilter magFilter,
+                                                     final TextureWrap wrapS,
+                                                     final TextureWrap wrapT,
+                                                     final int glInternalFormat,
+                                                     final List<CompressedMipLevel> levels) {
+            stateTracker.ensureLegacy();
+            return TextureUploads.replaceCompressedInPlace(
+                    backend, capabilities(), textureId, minFilter, magFilter, wrapS, wrapT, glInternalFormat, levels);
+        }
+
+        @Override
+        public void deleteTexture2D(final int textureId) {
+            if (textureId <= 0) {
+                return;
+            }
+            stateTracker.ensureLegacy();
+            backend.deleteTexture(textureId);
         }
 
         @Override
@@ -526,6 +602,27 @@ final class FlareGlHostImpl implements FlareGlHost {
                 flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
                 final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+                final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
+                if (texCount > 0) {
+                    singleTextureScratch[0] = resolveSingleTexture(textureId);
+                }
+                final int[] boundTextures = texCount > 0 ? singleTextureScratch : null;
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2A(desc)) {
+                        tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, texCount,
+                                dataPage, offset, byteLength, vertexCount);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = 0;
+                        }
+                    } else {
+                        tier2Helper.drawArraysTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, texCount,
+                                dataPage, offset, byteLength, vertexCount);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                        }
+                    }
+                    return;
+                }
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
@@ -534,18 +631,15 @@ final class FlareGlHostImpl implements FlareGlHost {
                     stateTracker.onModernArrayBufferBound(slice.bufferId());
                 }
 
-                final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
-                if (texCount > 0) {
-                    singleTextureScratch[0] = resolveSingleTexture(textureId);
-                }
                 preparePipeline(pipeline, slice.bufferId(), slice.byteOffset());
                 stateTracker.enterModern(
                         pipeline.programId(),
                         pipeline.vaoId(),
                         effectiveBlend,
-                        desc.stencilMode(),
+                        desc.stencilState(),
+                        desc.colorMask(),
                         desc.alphaTestMode(),
-                        texCount > 0 ? singleTextureScratch : null,
+                        boundTextures,
                         texCount
                 );
                 if (activeRenderPass != null) {
@@ -569,6 +663,23 @@ final class FlareGlHostImpl implements FlareGlHost {
                 flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
                 final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+                final int[] boundTextures = textureCount > 0 ? textures : null;
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2A(desc)) {
+                        tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, textureCount,
+                                dataPage, offset, byteLength, vertexCount);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = 0;
+                        }
+                    } else {
+                        tier2Helper.drawArraysTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, textureCount,
+                                dataPage, offset, byteLength, vertexCount);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                        }
+                    }
+                    return;
+                }
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
@@ -581,9 +692,10 @@ final class FlareGlHostImpl implements FlareGlHost {
                         pipeline.programId(),
                         pipeline.vaoId(),
                         effectiveBlend,
-                        desc.stencilMode(),
+                        desc.stencilState(),
+                        desc.colorMask(),
                         desc.alphaTestMode(),
-                        textureCount > 0 ? textures : null,
+                        boundTextures,
                         textureCount
                 );
                 if (activeRenderPass != null) {
@@ -625,34 +737,54 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
 
                 final int eboId = sharedQuadEbo(Math.min(quadCount, MAX_SHARED_SHORT_QUADS));
-                final boolean useBaseVertex = capabilities().drawElementsBaseVertex();
+                final boolean useTier2 = shouldUseTier2(desc);
+                final boolean useBaseVertex = !useTier2 && capabilities().drawElementsBaseVertex();
                 int remainingQuads = quadCount;
                 int srcOffset = offset;
                 while (remainingQuads > 0) {
                     final int chunkQuads = Math.min(remainingQuads, MAX_SHARED_SHORT_QUADS);
                     final int chunkBytes = chunkQuads * quadBytes;
                     final int copyOffset = srcOffset;
-                    stateTracker.captureLegacyArrayBufferIfUnknown();
-                    final RingSlice slice = ringBuffer.write(chunkBytes, stride,
-                            (dst, baseOff) -> dst.put(baseOff, dataPage, copyOffset, chunkBytes));
-                    if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                        stateTracker.onModernArrayBufferBound(slice.bufferId());
+                    if (useTier2) {
+                        if (tier2Helper.isTier2A(desc)) {
+                            tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
+                                    eboId, chunkQuads * 6, GL11.GL_UNSIGNED_SHORT, 0L,
+                                    dataPage, copyOffset, chunkBytes);
+                            if (activeRenderPass != null) {
+                                activeRenderPass.currentProgramId = 0;
+                            }
+                        } else {
+                            tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, boundTexCount,
+                                    eboId, chunkQuads * 6, GL11.GL_UNSIGNED_SHORT, 0L,
+                                    dataPage, copyOffset, chunkBytes);
+                            if (activeRenderPass != null) {
+                                activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                            }
+                        }
+                    } else {
+                        stateTracker.captureLegacyArrayBufferIfUnknown();
+                        final RingSlice slice = ringBuffer.write(chunkBytes, stride,
+                                (dst, baseOff) -> dst.put(baseOff, dataPage, copyOffset, chunkBytes));
+                        if (ringBuffer.lastUploadBoundArrayBuffer()) {
+                            stateTracker.onModernArrayBufferBound(slice.bufferId());
+                        }
+                        submitIndexedInternal(
+                                pipeline,
+                                slice,
+                                eboId,
+                                chunkQuads * 6,
+                                GL11.GL_UNSIGNED_SHORT,
+                                0L,
+                                0,
+                                useBaseVertex,
+                                effectiveBlend,
+                                desc.stencilState(),
+                                desc.colorMask(),
+                                desc.alphaTestMode(),
+                                boundTextures,
+                                boundTexCount
+                        );
                     }
-                    submitIndexed(
-                            pipeline,
-                            slice,
-                            eboId,
-                            chunkQuads * 6,
-                            GL11.GL_UNSIGNED_SHORT,
-                            0L,
-                            0,
-                            useBaseVertex,
-                            effectiveBlend,
-                            desc.stencilMode(),
-                            desc.alphaTestMode(),
-                            boundTextures,
-                            boundTexCount
-                    );
                     remainingQuads -= chunkQuads;
                     srcOffset += chunkBytes;
                 }
@@ -676,6 +808,29 @@ final class FlareGlHostImpl implements FlareGlHost {
                 flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
                 final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+                final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
+                if (texCount > 0) {
+                    singleTextureScratch[0] = resolveSingleTexture(textureId);
+                }
+                final int[] boundTextures = texCount > 0 ? singleTextureScratch : null;
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2A(desc)) {
+                        tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, texCount,
+                                elementBufferId, indexCount, indexType, indicesOffset,
+                                dataPage, offset, byteLength);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = 0;
+                        }
+                    } else {
+                        tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, texCount,
+                                elementBufferId, indexCount, indexType, indicesOffset,
+                                dataPage, offset, byteLength);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                        }
+                    }
+                    return;
+                }
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
@@ -684,11 +839,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     stateTracker.onModernArrayBufferBound(slice.bufferId());
                 }
 
-                final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
-                if (texCount > 0) {
-                    singleTextureScratch[0] = resolveSingleTexture(textureId);
-                }
-                submitIndexed(
+                submitIndexedInternal(
                         pipeline,
                         slice,
                         elementBufferId,
@@ -698,9 +849,10 @@ final class FlareGlHostImpl implements FlareGlHost {
                         0,
                         true,
                         effectiveBlend,
-                        desc.stencilMode(),
+                        desc.stencilState(),
+                        desc.colorMask(),
                         desc.alphaTestMode(),
-                        texCount > 0 ? singleTextureScratch : null,
+                        boundTextures,
                         texCount
                 );
             }
@@ -724,6 +876,25 @@ final class FlareGlHostImpl implements FlareGlHost {
                 flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
                 final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+                final int[] boundTextures = textureCount > 0 ? textures : null;
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2A(desc)) {
+                        tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, textureCount,
+                                elementBufferId, indexCount, indexType, indicesOffset,
+                                dataPage, offset, byteLength);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = 0;
+                        }
+                    } else {
+                        tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, textureCount,
+                                elementBufferId, indexCount, indexType, indicesOffset,
+                                dataPage, offset, byteLength);
+                        if (activeRenderPass != null) {
+                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                        }
+                    }
+                    return;
+                }
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
@@ -731,7 +902,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (ringBuffer.lastUploadBoundArrayBuffer()) {
                     stateTracker.onModernArrayBufferBound(slice.bufferId());
                 }
-                submitIndexed(
+                submitIndexedInternal(
                         pipeline,
                         slice,
                         elementBufferId,
@@ -741,11 +912,45 @@ final class FlareGlHostImpl implements FlareGlHost {
                         0,
                         capabilities().drawElementsBaseVertex(),
                         effectiveBlend,
-                        desc.stencilMode(),
+                        desc.stencilState(),
+                        desc.colorMask(),
                         desc.alphaTestMode(),
-                        textureCount > 0 ? textures : null,
+                        boundTextures,
                         textureCount
                 );
+            }
+
+            @Override
+            public void onUniform1f(final RenderPipeline pipeline, final String uniformName, final float x) {
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2B(desc)) {
+                        tier2Helper.applyUniform1fTier2B(pipeline, contextEpoch, uniformName, x);
+                    }
+                    return;
+                }
+                final int loc = prepareTier1Uniform(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniform1f(loc, x);
+                }
+            }
+
+            @Override
+            public void onUniform2f(final RenderPipeline pipeline, final String uniformName,
+                                    final float x, final float y) {
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2B(desc)) {
+                        tier2Helper.applyUniform2fTier2B(pipeline, contextEpoch, uniformName, x, y);
+                    }
+                    return;
+                }
+                final int loc = prepareTier1Uniform(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniform2f(loc, x, y);
+                }
             }
 
             @Override
@@ -756,6 +961,40 @@ final class FlareGlHostImpl implements FlareGlHost {
                                     final float z,
                                     final float w) {
                 flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2B(desc)) {
+                        tier2Helper.applyUniform4fTier2B(pipeline, contextEpoch, uniformName, x, y, z, w);
+                    }
+                    return;
+                }
+                final int loc = prepareTier1Uniform(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniform4f(loc, x, y, z, w);
+                }
+            }
+
+            @Override
+            public void onUniformMatrix4f(final RenderPipeline pipeline,
+                                          final String uniformName,
+                                          final float[] matrix16) {
+                flushOpenBatch();
+                final RenderPipelineDescriptor desc = pipeline.descriptor();
+                if (shouldUseTier2(desc)) {
+                    if (tier2Helper.isTier2A(desc)) {
+                        tier2Helper.recordTier2AMatrix(pipeline, uniformName, matrix16);
+                    } else if (tier2Helper.isTier2B(desc)) {
+                        tier2Helper.applyUniformMatrix4fTier2B(pipeline, contextEpoch, uniformName, matrix16);
+                    }
+                    return;
+                }
+                final int loc = prepareTier1Uniform(pipeline, uniformName);
+                if (loc >= 0) {
+                    backend.uniformMatrix4fv(loc, false, matrix16);
+                }
+            }
+
+            private int prepareTier1Uniform(final RenderPipeline pipeline, final String uniformName) {
                 stateTracker.captureLegacyArrayBufferIfUnknown();
                 final int vboId = ringBuffer.ensureInitialized();
                 if (ringBuffer.lastUploadBoundArrayBuffer()) {
@@ -767,8 +1006,8 @@ final class FlareGlHostImpl implements FlareGlHost {
                     stateTracker.captureLegacyProgramIfUnknown();
                     backend.useProgram(pipeline.programId());
                     stateTracker.onModernProgramBound(pipeline.programId());
-                    backend.uniform4f(loc, x, y, z, w);
                 }
+                return loc;
             }
 
             @Override
@@ -1117,6 +1356,39 @@ final class FlareGlHostImpl implements FlareGlHost {
                                   final AlphaTestMode alphaTest,
                                   final int[] textures,
                                   final int textureCount) {
+            final RenderPipelineDescriptor desc = Objects.requireNonNull(pipeline, "pipeline").descriptor();
+            submitIndexedInternal(
+                    pipeline,
+                    slice,
+                    elementBufferId,
+                    indexCount,
+                    indexType,
+                    indicesOffset,
+                    vertexOffsetInSlice,
+                    useBaseVertex,
+                    blend,
+                    stencil == null ? desc.stencilState() : StencilState.fromMode(stencil),
+                    desc.colorMask(),
+                    alphaTest,
+                    textures,
+                    textureCount
+            );
+        }
+
+        private void submitIndexedInternal(final RenderPipeline pipeline,
+                                           final RingSlice slice,
+                                           final int elementBufferId,
+                                           final int indexCount,
+                                           final int indexType,
+                                           final long indicesOffset,
+                                           final int vertexOffsetInSlice,
+                                           final boolean useBaseVertex,
+                                           final BlendMode blend,
+                                           final StencilState stencil,
+                                           final ColorMask colorMask,
+                                           final AlphaTestMode alphaTest,
+                                           final int[] textures,
+                                           final int textureCount) {
             Objects.requireNonNull(pipeline, "pipeline");
             Objects.requireNonNull(slice, "slice");
             if (vertexOffsetInSlice < 0) {
@@ -1140,6 +1412,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     pipeline.vaoId(),
                     blend,
                     stencil,
+                    colorMask,
                     alphaTest,
                     textures,
                     textureCount

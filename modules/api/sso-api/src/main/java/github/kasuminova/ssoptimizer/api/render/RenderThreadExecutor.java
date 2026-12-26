@@ -6,17 +6,18 @@ import java.util.function.Supplier;
 /**
  * 提供给 SSOMod 的渲染线程原子提交通道与纹理生命周期查询接口。
  *
- * <p>当渲染线程分离开启时，绕过桥接层直接调用原生 OpenGL 的扩展渲染代码必须通过本接口调度到真实 GL 上下文线程执行，
+ * <p>绕过桥接层直接调用原生 OpenGL 的扩展渲染代码必须通过本接口调度到真实 GL 上下文线程执行，
  * 避免在游戏主线程直接触碰 OpenGL 上下文导致崩溃或与录制队列乱序。
- * 未开启渲染线程分离时，所有提交与等待方法在当前调用线程同步执行。
  */
 public interface RenderThreadExecutor {
 
     /**
-     * 返回当前是否启用了渲染线程分离模式。
+     * 渲染线程分离已成为常驻能力，不再支持关闭。
      *
-     * @return 启用渲染线程分离且渲染队列已就绪时返回 {@code true}
+     * @return 渲染队列已安装时返回 {@code true}
+     * @deprecated 渲染线程分离已常驻启用，本方法计划在后续版本移除。
      */
+    @Deprecated(forRemoval = true)
     boolean isRenderThreadEnabled();
 
     /**

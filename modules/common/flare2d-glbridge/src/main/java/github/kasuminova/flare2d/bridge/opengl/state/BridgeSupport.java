@@ -3,9 +3,17 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.state.BlendEquation;
+import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.bridge.opengl.batch.ClientPointerState;
 import github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand;
 import github.kasuminova.flare2d.bridge.opengl.batch.ImmediateVertexSink;
+import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
+import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL14;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.memory.NativeSyncOpsImpl;
 import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshotGroup;
 import github.kasuminova.flare2d.bridge.opengl.memory.RealSyncOps;
@@ -1153,15 +1161,270 @@ public final class BridgeSupport {
         final String version = org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VERSION);
         final GlDriverProfile detected = GlDriverProfile.detect(osName, vendor, renderer, version);
         driverProfile = detected;
+        final boolean forceModernOnIntel = GlBridgeRuntime.isForceModernPipelineOnIntel();
         FLARE_HOST.setPersistentBufferMappingDisabled(detected.avoidPersistentBufferMapping());
+        FLARE_HOST.setLegacyFallbackEnabled(detected.isWindowsIntel() && !forceModernOnIntel);
         applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock() : null);
         if (detected.isWindowsIntel()) {
-            LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
-                    + ")：已启用 Windows Intel 核显/独显兼容保护（共享上下文互斥 + 非 Sprite 图元直出"
-                    + " + Sprite VBO/非持久缓冲 + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
+            if (forceModernOnIntel) {
+                LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
+                        + ")：已启用 render.forceModernPipelineOnIntel 验证开关，Flare2D 管线强制走 Tier 1 现代着色器"
+                        + "（仍保留共享上下文互斥 + 非持久缓冲 + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
+            } else {
+                LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
+                        + ")：已启用 Windows Intel 核显/独显兼容保护（共享上下文互斥 + Flare2D Tier 2A/2B 兼容加速"
+                        + " + Sprite VBO/非持久缓冲 + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
+            }
         } else {
             LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary() + ")");
         }
+    }
+
+    /** 返回当前主窗口像素缩放因子，供业务模块无需直接依赖 {@code mirror.Display}。 */
+    public static float displayPixelScaleFactor() {
+        return Display.getPixelScaleFactor();
+    }
+
+    /** 经桥接队列安全删除一个 OpenGL 纹理对象，供业务模块无需直接依赖 {@code mirror.GL11}。 */
+    public static void deleteTextureAsync(final int textureId) {
+        if (textureId > 0) {
+            GL11.glDeleteTextures(textureId);
+        }
+    }
+
+    /** 记录在渲染线程或共享上下文直接创建的 2D 纹理，避免业务模块引用 {@code GL_TEXTURE_2D}。 */
+    public static void onExecutedCreateTexture2d(final int textureId) {
+        onExecutedCreateTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
+    }
+
+    /**
+     * 在渲染线程同步固定管线尾部颜色与可选纹理坐标，供与原版固定管线交错的现代绘制器调用，
+     * 避免业务模块直接依赖 {@link LegacyFixedFunctionDraw}。
+     */
+    public static void syncLegacyTrailingVertexState(final byte r, final byte g, final byte b, final byte a,
+                                                     final boolean updateTexCoord, final float u, final float v) {
+        LegacyFixedFunctionDraw.color4ub(r, g, b, a);
+        if (updateTexCoord) {
+            LegacyFixedFunctionDraw.texCoord2f(u, v);
+        }
+        GlDispatch.onExternalGlStateChange();
+    }
+
+    private static final ThreadLocal<FloatBuffer> TEX_MATRIX_SCRATCH =
+            ThreadLocal.withInitial(() -> FloatBuffer.allocate(16));
+
+    /**
+     * 在录制线程依据当前 {@link SimulatedGlState} 检查现代管线前置条件并构造兼容混合模式；
+     * 若当前状态绑定了自定义程序、激活了非零纹理单元、开启了雾效/光照、使用了非单位纹理矩阵
+     * 或不满足纹理启用条件，则返回 {@code null}。
+     */
+    public static BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled) {
+        final RecordingContext ctx = recordingContext();
+        final SimulatedGlState sim = ctx.simulatedState;
+        final Integer program = sim.getInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+        if (program == null || program != 0) {
+            return null;
+        }
+        final Integer pipelineBinding = sim.getInteger(org.lwjgl.opengl.GL41.GL_PROGRAM_PIPELINE_BINDING);
+        if (pipelineBinding == null || pipelineBinding != 0) {
+            return null;
+        }
+        final Integer activeTex = sim.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
+        if (activeTex == null || activeTex != org.lwjgl.opengl.GL13.GL_TEXTURE0) {
+            return null;
+        }
+        if (requireTexture2dEnabled) {
+            if (!Boolean.TRUE.equals(sim.getBoolean(org.lwjgl.opengl.GL11.GL_TEXTURE_2D))) {
+                return null;
+            }
+            if (!isTextureMatrixIdentity(sim)) {
+                return null;
+            }
+        }
+        if (!Boolean.FALSE.equals(sim.getBoolean(org.lwjgl.opengl.GL11.GL_FOG))) {
+            return null;
+        }
+        if (!Boolean.FALSE.equals(sim.getBoolean(org.lwjgl.opengl.GL11.GL_LIGHTING))) {
+            return null;
+        }
+        final Boolean alphaTest = sim.getBoolean(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+        if (alphaTest == null) {
+            return null;
+        }
+        if (alphaTest) {
+            final Integer alphaFunc = sim.getInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC);
+            final Float alphaRef = sim.getFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF);
+            if (alphaFunc == null || alphaFunc != org.lwjgl.opengl.GL11.GL_NOTEQUAL
+                    || alphaRef == null || alphaRef != 0.0f) {
+                return null;
+            }
+        }
+        final Boolean blendEnabled = sim.getBoolean(org.lwjgl.opengl.GL11.GL_BLEND);
+        if (blendEnabled == null) {
+            return null;
+        }
+        if (!blendEnabled) {
+            return BlendMode.DISABLED;
+        }
+        final Integer srcRgb = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB);
+        final Integer dstRgb = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB);
+        final Integer srcAlpha = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA);
+        final Integer dstAlpha = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA);
+        if (srcRgb == null || dstRgb == null || srcAlpha == null || dstAlpha == null) {
+            return null;
+        }
+        final Integer eqRgbObj = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_EQUATION);
+        final Integer eqAlphaObj = sim.getInteger(org.lwjgl.opengl.GL20.GL_BLEND_EQUATION_ALPHA);
+        final int eqRgb = (eqRgbObj != null && eqAlphaObj != null) ? eqRgbObj : BlendMode.INHERIT_EQUATION;
+        final int eqAlpha = (eqRgbObj != null && eqAlphaObj != null) ? eqAlphaObj : BlendMode.INHERIT_EQUATION;
+        return cachedBlendMode(srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha);
+    }
+
+    private static BlendMode cachedBlendMode(final int srcRgb, final int dstRgb,
+                                             final int srcAlpha, final int dstAlpha,
+                                             final int eqRgb, final int eqAlpha) {
+        if (srcRgb == srcAlpha && dstRgb == dstAlpha && eqRgb == eqAlpha) {
+            if (srcRgb == org.lwjgl.opengl.GL11.GL_SRC_ALPHA) {
+                if (dstRgb == org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA) {
+                    if (eqRgb == org.lwjgl.opengl.GL14.GL_FUNC_ADD) {
+                        return BlendMode.ALPHA;
+                    }
+                    if (eqRgb == org.lwjgl.opengl.GL14.GL_FUNC_REVERSE_SUBTRACT) {
+                        return BlendMode.REVERSE_SUBTRACT_ALPHA;
+                    }
+                    if (eqRgb == BlendMode.INHERIT_EQUATION) {
+                        return BlendMode.ALPHA_INHERIT_EQUATION;
+                    }
+                } else if (dstRgb == org.lwjgl.opengl.GL11.GL_ONE) {
+                    if (eqRgb == org.lwjgl.opengl.GL14.GL_FUNC_ADD) {
+                        return BlendMode.ADDITIVE;
+                    }
+                    if (eqRgb == org.lwjgl.opengl.GL14.GL_FUNC_REVERSE_SUBTRACT) {
+                        return BlendMode.REVERSE_SUBTRACT_ADDITIVE;
+                    }
+                    if (eqRgb == BlendMode.INHERIT_EQUATION) {
+                        return BlendMode.ADDITIVE_INHERIT_EQUATION;
+                    }
+                }
+            } else if (srcRgb == org.lwjgl.opengl.GL11.GL_ONE
+                    && dstRgb == org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA
+                    && eqRgb == org.lwjgl.opengl.GL14.GL_FUNC_ADD) {
+                return BlendMode.PREMULTIPLIED_ALPHA;
+            }
+        }
+        return new BlendMode(true, srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha);
+    }
+
+    private static boolean isTextureMatrixIdentity(final SimulatedGlState sim) {
+        final FloatBuffer mat = TEX_MATRIX_SCRATCH.get();
+        mat.clear();
+        if (!sim.getFloat(org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX, mat)) {
+            return false;
+        }
+        return mat.get(0) == 1.0f && mat.get(1) == 0.0f && mat.get(2) == 0.0f && mat.get(3) == 0.0f
+                && mat.get(4) == 0.0f && mat.get(5) == 1.0f && mat.get(6) == 0.0f && mat.get(7) == 0.0f
+                && mat.get(8) == 0.0f && mat.get(9) == 0.0f && mat.get(10) == 1.0f && mat.get(11) == 0.0f
+                && mat.get(12) == 0.0f && mat.get(13) == 0.0f && mat.get(14) == 0.0f && mat.get(15) == 1.0f;
+    }
+
+    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（纹理单元 0）。 */
+    public static int currentRecordingTexture2d() {
+        final Integer bound = recordingContext().simulatedState.getInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+        return bound != null ? bound : 0;
+    }
+
+    /** 返回当前录制线程上是否开启了混合。 */
+    public static boolean isRecordingBlendEnabled() {
+        return Boolean.TRUE.equals(recordingContext().simulatedState.getBoolean(org.lwjgl.opengl.GL11.GL_BLEND));
+    }
+
+    /** 返回当前录制线程上是否开启了 2D 纹理采样。 */
+    public static boolean isRecordingTexture2dEnabled() {
+        return Boolean.TRUE.equals(recordingContext().simulatedState.getBoolean(org.lwjgl.opengl.GL11.GL_TEXTURE_2D));
+    }
+
+    /** 返回当前录制线程上记录的深度遮罩、模板与裁剪是否未处于 Display List 编译期。 */
+    public static boolean isRecordingCompilingDisplayList() {
+        return recordingContext().isRecordingDisplayList();
+    }
+
+    /** 在录制线程同步 2D 纹理启用与混合状态到模拟队列，供与游戏原版交错的绘制边界保持兼容状态一致。 */
+    public static void recordLegacyTextureBlend(final boolean enableTexture2d,
+                                                final boolean enableBlend,
+                                                final BlendFactor src,
+                                                final BlendFactor dst,
+                                                final BlendEquation eq) {
+        if (enableTexture2d) {
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        } else {
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        }
+        if (enableBlend) {
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+            if (src != null && dst != null) {
+                GL11.glBlendFunc(src.glFactor(), dst.glFactor());
+            }
+            if (eq != null && eq != BlendEquation.INHERIT) {
+                GL14.glBlendEquation(eq.glEquation());
+            }
+        } else {
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
+        }
+    }
+
+    /** 在录制线程直接记录一条兼容性颜色更新，避免业务模块直接导入 {@code mirror.GL11}。 */
+    public static void recordColor4ub(final byte r, final byte g, final byte b, final byte a) {
+        GL11.glColor4ub(r, g, b, a);
+    }
+
+    /** 在录制线程记录一条兼容纹理绑定更新（单元 0）。 */
+    public static void recordBindTexture2d(final int textureId) {
+        GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
+    }
+
+    /** 在录制线程记录一条兼容混合因子更新（支持游戏或第三方模组传入的任意 OpenGL 混合因子）。 */
+    public static void recordLegacyBlendFunc(final int srcFactor, final int dstFactor) {
+        GL11.glBlendFunc(srcFactor, dstFactor);
+    }
+
+    /** 在录制线程压栈当前矩阵。 */
+    public static void recordPushMatrix() {
+        GL11.glPushMatrix();
+    }
+
+    /** 在录制线程弹栈当前矩阵。 */
+    public static void recordPopMatrix() {
+        GL11.glPopMatrix();
+    }
+
+    /** 在录制线程应用平移变换。 */
+    public static void recordTranslatef(final float x, final float y, final float z) {
+        GL11.glTranslatef(x, y, z);
+    }
+
+    /** 在录制线程关闭兼容域模板测试（用于与游戏原版 {@code ship.clipToBounds} 配套收尾）。 */
+    public static void recordDisableStencilTest() {
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
+    }
+
+    /**
+     * 在录制线程临时进入模板值写 1 且带 Alpha 剔除的状态，用于包裹游戏原版
+     * {@code ship.renderSlotCovers} 这类会继续发出兼容 GL 绘制的方法。
+     */
+    public static void recordStencilWriteOneBegin() {
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+        GL11.glAlphaFunc(org.lwjgl.opengl.GL11.GL_NOTEQUAL, 0.0f);
+        GL11.glStencilFunc(org.lwjgl.opengl.GL11.GL_NEVER, 1, 1);
+        GL11.glStencilOp(org.lwjgl.opengl.GL11.GL_REPLACE,
+                org.lwjgl.opengl.GL11.GL_REPLACE,
+                org.lwjgl.opengl.GL11.GL_REPLACE);
+    }
+
+    /** 退出由 {@link #recordStencilWriteOneBegin()} 开启的兼容域模板与 Alpha 测试状态。 */
+    public static void recordStencilWriteOneEnd() {
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+        GL11.glDisable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
     }
 
     /** 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。 */

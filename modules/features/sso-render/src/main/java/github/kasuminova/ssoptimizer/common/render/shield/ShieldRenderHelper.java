@@ -1,25 +1,25 @@
 package github.kasuminova.ssoptimizer.common.render.shield;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.parallel.CommandEncoderPool;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.ssoptimizer.common.render.EffectVertices;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
+import java.nio.ByteBuffer;
 
 public final class ShieldRenderHelper {
     private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class);
+    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
 
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT);
-
-    private static final int GL_TEXTURE_2D          = 3553;
-    private static final int GL_BLEND               = 3042;
-    private static final int GL_SRC_ALPHA           = 770;
-    private static final int GL_ONE                 = 1;
-    private static final int GL_ONE_MINUS_SRC_ALPHA = 771;
 
     static {
         SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT));
@@ -62,129 +62,223 @@ public final class ShieldRenderHelper {
     }
 
     public static void render(final Params p) {
-        float arcDeg = (p.arc + 10.0F) * p.chargeLevel;
-        if (arcDeg <= 0.0F) {
+        final float arcDeg = (p.arc + 10.0F) * p.chargeLevel;
+        final int count = p.segmentCount;
+        if (arcDeg <= 0.0F || count < 2 || p.segmentAlpha == null) {
             return;
         }
-        renderImmediate(p, arcDeg);
-    }
 
-    private static void renderImmediate(final Params p, final float arcDeg) {
-        float damageMult = p.chargeDamageMult * p.amount;
-        float startDeg = p.facing - arcDeg / 2.0F;
+        final float damageMult = p.chargeDamageMult * p.amount;
+        final float startDeg = p.facing - arcDeg / 2.0F;
+        final double startRad = Math.toRadians(startDeg);
+        final float cosStart = (float) Math.cos(startRad);
+        final float sinStart = (float) Math.sin(startRad);
+        final float offsetX = p.offsetX;
+        final float offsetY = p.offsetY;
 
-        p.innerTexture.bind();
-        GL11.glEnable(GL_TEXTURE_2D);
-        GL11.glEnable(GL_BLEND);
-        GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        GL11.glPushMatrix();
-        GL11.glTranslatef(p.offsetX, p.offsetY, 0.0F);
-        GL11.glRotatef(startDeg, 0.0F, 0.0F, 1.0F);
+        final int innerTexId = p.innerColor != null ? resolveTextureId(p.innerTexture) : 0;
+        final int bandTexId = p.ringColor != null ? resolveTextureId(p.bandTexture) : 0;
 
-        var fan = new Fan(arcDeg, p.radius, p.innerAngle, damageMult, p.segmentAlphaMax, p.innerColor);
-        emit(p, fan.color(), fan::emit);
+        final int maxDrawBytes = Standard2DPipelines.maxDrawBytes();
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = pool.acquire();
+        final CommandSegment segment;
+        try {
+            if (p.innerColor != null) {
+                final Fan fan = new Fan(arcDeg, p.radius, p.innerAngle, damageMult, p.segmentAlphaMax, p.innerColor);
+                encodeFan(encoder, fan, p.segmentAlpha, count, innerTexId, offsetX, offsetY, cosStart, sinStart, maxDrawBytes);
+            }
+            if (p.ringColor != null) {
+                float bandWidth = 5.0F;
+                if (p.shipFighter) {
+                    bandWidth = 3.0F;
+                }
+                if (p.shipFrigate) {
+                    bandWidth = 4.0F;
+                }
+                bandWidth = bandWidth + bandWidth * p.effectStrength * p.effectSizeMult * p.effectBrightness;
 
-        GL11.glPopMatrix();
-        renderBandImmediate(p, arcDeg, damageMult, startDeg);
-    }
-
-    private static void renderBandImmediate(final Params p, final float arcDeg,
-                                            final float damageMult, final float startDeg) {
-        float bandWidth = 5.0F;
-        if (p.shipFighter) {
-            bandWidth = 3.0F;
+                final float bandArcRad = ShieldArcGeometry.bandArcRadians(startDeg, arcDeg);
+                final float scale = p.textureScale + p.textureScale * p.effectStrength * p.effectRadiusMult * p.effectBrightness;
+                final Band band = new Band(bandArcRad, p.radius, bandWidth, scale, p.ringAngle, damageMult,
+                        p.segmentAlphaMax, p.ringColor);
+                final BlendMode bandBlend = p.renderAdditive ? BlendMode.ADDITIVE : BlendMode.ALPHA;
+                encodeBand(encoder, band, p.segmentAlpha, count, bandBlend, bandTexId,
+                        offsetX, offsetY, cosStart, sinStart, maxDrawBytes);
+            }
+            if (encoder.isEmpty()) {
+                pool.releaseUnused(encoder);
+                return;
+            }
+            segment = pool.sealToPool(encoder);
+        } catch (RuntimeException | Error failure) {
+            if (!encoder.isSealed()) {
+                pool.releaseUnused(encoder);
+            }
+            throw failure;
         }
-        if (p.shipFrigate) {
-            bandWidth = 4.0F;
+
+        boolean submitted = false;
+        try {
+            BridgeSupport.submitCommandSegment(segment);
+            submitted = true;
+        } finally {
+            if (!submitted) {
+                segment.release();
+            }
         }
-        bandWidth = bandWidth + bandWidth * p.effectStrength * p.effectSizeMult * p.effectBrightness;
-
-        float bandArcRad = ShieldArcGeometry.bandArcRadians(startDeg, arcDeg);
-
-        GL11.glPushMatrix();
-        GL11.glTranslatef(p.offsetX, p.offsetY, 0.0F);
-        GL11.glRotatef(startDeg, 0.0F, 0.0F, 1.0F);
-        GL11.glEnable(GL_TEXTURE_2D);
-        p.bandTexture.bind();
-        GL11.glEnable(GL_BLEND);
-        if (p.renderAdditive) {
-            GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        } else {
-            GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        }
-
-        float scale = p.textureScale + p.textureScale * p.effectStrength * p.effectRadiusMult * p.effectBrightness;
-        var band = new Band(bandArcRad, p.radius, bandWidth, scale, p.ringAngle, damageMult,
-                p.segmentAlphaMax, p.ringColor);
-        emit(p, band.color(), band::emit);
-        GL11.glPopMatrix();
     }
 
-    @FunctionalInterface
-    private interface Segments {
-        void emit(EffectVertices out, float[] alpha, int count);
+    private static int resolveTextureId(final TextureObject tex) {
+        if (tex == null) {
+            return 0;
+        }
+        if (tex.getClass() == TextureObject.class) {
+            return tex.getTextureId();
+        }
+        tex.bind();
+        return BridgeSupport.currentRecordingTexture2d();
     }
 
-    private static void emit(Params p, Color color, Segments geometry) {
-        int count = p.segmentCount;
-        if (enabled && count > 0 && GlDispatch.canSubmitOwnedDraw() && color != null && color.getClass() == Color.class) {
-            float[] alpha = new float[count];
-            System.arraycopy(p.segmentAlpha, 0, alpha, 0, count);
-            EffectVertices.submit(out -> geometry.emit(out, alpha, count));
-        } else {
-            geometry.emit(EffectVertices.RECORDED, p.segmentAlpha, count);
+    private static void encodeFan(final CommandEncoder encoder,
+                                  final Fan fan,
+                                  final float[] alpha,
+                                  final int count,
+                                  final int textureId,
+                                  final float offsetX,
+                                  final float offsetY,
+                                  final float cosStart,
+                                  final float sinStart,
+                                  final int maxDrawBytes) {
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleFan();
+        final int maxPerimeterPerChunk = Math.max(2, maxDrawBytes / VERTEX_BYTES - 1);
+        for (int pass = 0; pass < 2; pass++) {
+            final int currentPass = pass;
+            int start = 0;
+            while (start < count) {
+                final int chunkPerimeter = Math.min(count - start, maxPerimeterPerChunk);
+                if (chunkPerimeter < 2) {
+                    break;
+                }
+                final int blockStart = start;
+                encoder.drawArrays(pipeline, BlendMode.ADDITIVE, textureId, chunkPerimeter + 1,
+                        (dst, byteOffset) -> fan.writePass(dst, byteOffset, alpha, blockStart, chunkPerimeter, count,
+                                currentPass, offsetX, offsetY, cosStart, sinStart));
+                if (start + chunkPerimeter >= count) {
+                    break;
+                }
+                start += chunkPerimeter - 1;
+            }
+        }
+    }
+
+    private static void encodeBand(final CommandEncoder encoder,
+                                   final Band band,
+                                   final float[] alpha,
+                                   final int count,
+                                   final BlendMode blend,
+                                   final int textureId,
+                                   final float offsetX,
+                                   final float offsetY,
+                                   final float cosStart,
+                                   final float sinStart,
+                                   final int maxDrawBytes) {
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
+        final int maxPairsPerChunk = Math.max(2, maxDrawBytes / (VERTEX_BYTES * 2));
+        int start = 0;
+        while (start < count) {
+            final int chunkPairs = Math.min(count - start, maxPairsPerChunk);
+            if (chunkPairs < 2) {
+                break;
+            }
+            final int blockStart = start;
+            encoder.drawArrays(pipeline, blend, textureId, chunkPairs * 2,
+                    (dst, byteOffset) -> band.writeStrip(dst, byteOffset, alpha, blockStart, chunkPairs, count,
+                            offsetX, offsetY, cosStart, sinStart));
+            if (start + chunkPairs >= count) {
+                break;
+            }
+            start += chunkPairs - 1;
         }
     }
 
     record Fan(float arc, float radius, float angle, float damage, float alphaMax, Color color) {
-        void emit(EffectVertices out, float[] alpha, int count) {
-            float delta = (float) Math.toRadians(arc) / (count - 1);
-            float r = radius * 1.07F;
-            for (int pass = 0; pass < 2; pass++) {
-                float phase = (pass == 0 ? angle : -angle) - (float) Math.toRadians(arc / 2.0F);
-                out.begin(org.lwjgl.opengl.GL11.GL_TRIANGLE_FAN);
-                try {
-                    setColor(out, color, 0);
-                    out.uv(0.5F, 0.5F);
-                    out.vertex(0.0F, 0.0F);
-                    for (int k = 0; k < count; k++) {
-                        setColor(out, color, ShieldArcGeometry.fanVertexAlpha(k, count, arc,
-                                damage, alpha[k], alphaMax, color.getAlpha()));
-                        float a = k * delta;
-                        out.uv(0.5F + (float) Math.cos(a + phase) / 2.0F,
-                                0.5F + (float) Math.sin(a + phase) / 2.0F);
-                        out.vertex(r * (float) Math.cos(a), r * (float) Math.sin(a));
-                    }
-                } finally {
-                    out.end();
-                }
+        void writePass(final ByteBuffer dst, final int byteOffset, final float[] alpha, final int count, final int pass) {
+            writePass(dst, byteOffset, alpha, 0, count, count, pass, 0.0F, 0.0F, 1.0F, 0.0F);
+        }
+
+        void writePass(final ByteBuffer dst, final int byteOffset, final float[] alpha,
+                       final int startIndex, final int perimeterCount, final int totalCount, final int pass,
+                       final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
+            final float delta = (float) Math.toRadians(arc) / (totalCount - 1);
+            final float r = radius * 1.07F;
+            final float phase = (pass == 0 ? angle : -angle) - (float) Math.toRadians(arc / 2.0F);
+            final int red = color.getRed();
+            final int green = color.getGreen();
+            final int blue = color.getBlue();
+            final int colorAlpha = color.getAlpha();
+
+            int p = byteOffset;
+            putVertex(dst, p, offsetX, offsetY, 0.5F, 0.5F, Standard2DPipelines.packAbgr(red, green, blue, 0));
+            p += VERTEX_BYTES;
+
+            final int endIndex = startIndex + perimeterCount;
+            for (int k = startIndex; k < endIndex; k++) {
+                final int vertexAlpha = ShieldArcGeometry.fanVertexAlpha(k, totalCount, arc,
+                        damage, alpha[k], alphaMax, colorAlpha);
+                final float a = k * delta;
+                final float lx = r * (float) Math.cos(a);
+                final float ly = r * (float) Math.sin(a);
+                final float wx = offsetX + lx * cosStart - ly * sinStart;
+                final float wy = offsetY + lx * sinStart + ly * cosStart;
+                final float u = 0.5F + (float) Math.cos(a + phase) / 2.0F;
+                final float v = 0.5F + (float) Math.sin(a + phase) / 2.0F;
+                putVertex(dst, p, wx, wy, u, v, Standard2DPipelines.packAbgr(red, green, blue, vertexAlpha));
+                p += VERTEX_BYTES;
             }
         }
     }
 
     record Band(float arc, float radius, float width, float scale, float angle,
                 float damage, float alphaMax, Color color) {
-        void emit(EffectVertices out, float[] alpha, int count) {
-            float delta = arc / (count - 1);
-            out.begin(org.lwjgl.opengl.GL11.GL_QUAD_STRIP);
-            try {
-                for (int k = 0; k < count; k++) {
-                    float r = radius + scale * (float) Math.sin(angle * 10.0F + k * delta * 10.0F);
-                    setColor(out, color, ShieldArcGeometry.bandAlpha(k, count, arc, damage, alpha[k], alphaMax));
-                    float c = (float) Math.cos(delta * k);
-                    float s = (float) Math.sin(delta * k);
-                    out.uv(0.0F, 0.0F);
-                    out.vertex(c * r, s * r);
-                    out.uv(0.0F, 1.0F);
-                    out.vertex(c * (r - width), s * (r - width));
-                }
-            } finally {
-                out.end();
+        void writeStrip(final ByteBuffer dst, final int byteOffset, final float[] alpha, final int count) {
+            writeStrip(dst, byteOffset, alpha, 0, count, count, 0.0F, 0.0F, 1.0F, 0.0F);
+        }
+
+        void writeStrip(final ByteBuffer dst, final int byteOffset, final float[] alpha,
+                        final int startIndex, final int pairCount, final int totalCount,
+                        final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
+            final float delta = arc / (totalCount - 1);
+            final int red = color.getRed();
+            final int green = color.getGreen();
+            final int blue = color.getBlue();
+
+            int p = byteOffset;
+            final int endIndex = startIndex + pairCount;
+            for (int k = startIndex; k < endIndex; k++) {
+                final float r = radius + scale * (float) Math.sin(angle * 10.0F + k * delta * 10.0F);
+                final int abgr = Standard2DPipelines.packAbgr(red, green, blue,
+                        ShieldArcGeometry.bandAlpha(k, totalCount, arc, damage, alpha[k], alphaMax));
+                final float c = (float) Math.cos(delta * k);
+                final float s = (float) Math.sin(delta * k);
+                final float dx = c * cosStart - s * sinStart;
+                final float dy = c * sinStart + s * cosStart;
+                final float rInner = r - width;
+
+                putVertex(dst, p, offsetX + dx * r, offsetY + dy * r, 0.0F, 0.0F, abgr);
+                p += VERTEX_BYTES;
+                putVertex(dst, p, offsetX + dx * rInner, offsetY + dy * rInner, 0.0F, 1.0F, abgr);
+                p += VERTEX_BYTES;
             }
         }
     }
 
-    private static void setColor(EffectVertices out, Color color, int alpha) {
-        out.color((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) alpha);
+    private static void putVertex(final ByteBuffer dst, final int offset,
+                                  final float x, final float y, final float u, final float v, final int abgr) {
+        dst.putFloat(offset, x);
+        dst.putFloat(offset + 4, y);
+        dst.putFloat(offset + 8, u);
+        dst.putFloat(offset + 12, v);
+        dst.putInt(offset + 16, abgr);
     }
 }

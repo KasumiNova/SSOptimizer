@@ -3,7 +3,9 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.SmokeParticle;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.state.BlendEquation;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -13,6 +15,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 
@@ -49,22 +54,27 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
         ParticleBatchHelper.beginSmoothBatch();
     }
 
-    @Overwrite(remap = false)
-    public void render() {
-        BaseParticle base = (BaseParticle) (Object) this;
-        if (base.getBrightnessOverride() == 0.0f || base.getBrightnessMult() == 0.0f) {
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$render(CallbackInfo ci) {
+        if (!ParticleBatchHelper.isSmoothBatchActive()) {
             return;
         }
-        ParticleBatchHelper.addSmoothParticle(
-                ssoptimizer$packedBrightnessRgba(base.getBrightness()),
-                base.getX(), base.getY(), ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
+        BaseParticle base = (BaseParticle) (Object) this;
+        if (base.getBrightnessOverride() != 0.0f && base.getBrightnessMult() != 0.0f) {
+            ParticleBatchHelper.addSmoothParticle(
+                    ssoptimizer$packedBrightnessRgba(base.getBrightness()),
+                    base.getX(), base.getY(), ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
+        }
+        ci.cancel();
     }
 
     @Overwrite(remap = false)
     public void postBatch() {
-        ssoptimizer$configureBatch();
+        if (ParticleBatchHelper.hasPendingSmoothBatch()) {
+            ssoptimizer$configureBatch();
+        }
         ParticleBatchHelper.flushSmoothBatch();
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
     }
 
     @Override
@@ -101,12 +111,11 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
 
     @Unique
     private void ssoptimizer$configureBatch() {
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        int destinationBlend = (Object) this instanceof SmokeParticle
-                ? org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA
-                : org.lwjgl.opengl.GL11.GL_ONE;
-        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, destinationBlend);
+        BlendFactor destinationBlend = (Object) this instanceof SmokeParticle
+                ? BlendFactor.ONE_MINUS_SRC_ALPHA
+                : BlendFactor.ONE;
+        BridgeSupport.recordLegacyTextureBlend(
+                true, true, BlendFactor.SRC_ALPHA, destinationBlend, BlendEquation.INHERIT);
         TextureObject texture = ssoptimizer$override != null ? ssoptimizer$override : ssoptimizer$texture;
         texture.bind();
     }

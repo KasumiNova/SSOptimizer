@@ -6,7 +6,6 @@ import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.ProbeSiteCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import org.apache.log4j.Logger;
 
 import java.util.concurrent.Callable;
@@ -52,7 +51,7 @@ public final class GlDispatch {
 
     /** 专用绘制命令允许在主线程普通录制段或并行次级切片录制段提交。 */
     public static boolean canSubmitOwnedDraw() {
-        if (!GlBridgeRuntime.isRenderThreadEnabled() || BridgeSupport.installedQueue() == null) {
+        if (BridgeSupport.installedQueue() == null) {
             return false;
         }
         final RecordingContext context = BridgeSupport.recordingContext();

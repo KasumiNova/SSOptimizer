@@ -5,7 +5,6 @@ import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
@@ -133,20 +132,8 @@ final class TextureContextTracker {
     }
 
     static int captureBoundTexture(final int target) {
-        final int bindingParameter = bindingParameterForTarget(target);
-        if (bindingParameter == Integer.MIN_VALUE) {
-            return Integer.MIN_VALUE;
-        }
-        if (RenderThreadMode.isEnabled()) {
-            // 查询绑定会 drain 全管线，直接返回哨兵使 restore 空转。
-            return Integer.MIN_VALUE;
-        }
-        try {
-            return GlBackend.lwjgl3().getInteger(bindingParameter);
-        } catch (RuntimeException e) {
-            LOGGER.warn("[SSOptimizer] Failed to query the current texture binding for target " + target, e);
-            return Integer.MIN_VALUE;
-        }
+        // 查询绑定会 drain 全管线，直接返回哨兵使 restore 空转。
+        return Integer.MIN_VALUE;
     }
 
     static void restoreBoundTexture(final int target,
@@ -154,12 +141,7 @@ final class TextureContextTracker {
         if (previousBinding == Integer.MIN_VALUE) {
             return;
         }
-        final int textureId = Math.max(previousBinding, 0);
-        if (RenderThreadMode.isEnabled()) {
-            GL11.glBindTexture(target, textureId);
-        } else {
-            GlBackend.lwjgl3().bindTexture(target, textureId);
-        }
+        GL11.glBindTexture(target, Math.max(previousBinding, 0));
     }
 
     private static int bindingParameterForTarget(final int target) {
@@ -280,14 +262,9 @@ final class TextureContextTracker {
     private static void reloadTextureInPlace(final com.fs.graphics.TextureObject texture,
                                              final int target,
                                              final String resourcePath) throws IOException {
-        final int textureId;
-        if (RenderThreadMode.isEnabled()) {
-            final IntBuffer ids = BufferUtils.createIntBuffer(1);
-            GL11.glGenTextures(ids);
-            textureId = ids.get(0);
-        } else {
-            textureId = GlBackend.lwjgl3().createTexture();
-        }
+        final IntBuffer ids = BufferUtils.createIntBuffer(1);
+        GL11.glGenTextures(ids);
+        final int textureId = ids.get(0);
         TextureResidency.setTextureId(texture, textureId);
 
         try {

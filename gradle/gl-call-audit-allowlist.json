@@ -321,14 +321,6 @@
       "verifyScope": "T3/T8"
     },
     {
-      "module": ":modules:features:sso-font",
-      "className": "github.kasuminova.ssoptimizer.common.font.emit.DirectTextEmitter",
-      "category": "direct-required",
-      "targetPhase": "keep",
-      "responsibility": "非分离 Direct 模式下直接提交 TTF 动态字形图集文字绘制",
-      "verifyScope": "T8"
-    },
-    {
       "module": ":modules:features:sso-ime",
       "className": "github.kasuminova.ssoptimizer.common.ime.core.ImeCandidatePanelRenderer",
       "category": "direct-required",
@@ -345,52 +337,12 @@
       "verifyScope": "T8"
     },
     {
-      "module": ":modules:features:sso-loading",
-      "className": "github.kasuminova.ssoptimizer.common.loading.texture.residency.VramProbe",
-      "category": "native-interop",
-      "targetPhase": "keep",
-      "responsibility": "通过厂商扩展查询显存总量与剩余容量，用于按需驻留预算",
-      "verifyScope": "T5/T8"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.common.render.hud.RadarCompositeCache",
-      "category": "direct-required",
-      "targetPhase": "keep",
-      "responsibility": "雷达离屏 FBO 合成缓存，与原版 Sprite.renderAtCenter 共享录制流",
-      "verifyScope": "T3/T5"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskDraw",
-      "category": "native-interop",
-      "targetPhase": "keep",
-      "responsibility": "继承 GLU 细分器回调适配器（纯 CPU 几何剖分，无 OpenGL 调用）将结果写入 VertexSink",
-      "verifyScope": "T4"
-    },
-    {
       "module": ":modules:features:sso-render",
       "className": "github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCache",
       "category": "native-interop",
       "targetPhase": "keep",
-      "responsibility": "纯 CPU GLU 凹多边形细分回退与 Direct 模式船体遮罩即时绘制",
+      "responsibility": "纯 CPU GLU 凹/自交多边形一次性剖分回退（零 OpenGL GPU 调用，绘制统一走 Flare2D 现代管线）",
       "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:features:sso-render",
-      "className": "github.kasuminova.ssoptimizer.mixin.render.SpriteAtlasMixin",
-      "category": "direct-required",
-      "targetPhase": "keep",
-      "responsibility": "重定向原版 Sprite UV 坐标，包含 Direct 模式下对原版 GL11.glTexCoord2f 的必需分支",
-      "verifyScope": "T1/T8"
-    },
-    {
-      "module": ":modules:features:sso-save",
-      "className": "github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator",
-      "category": "direct-required",
-      "targetPhase": "keep",
-      "responsibility": "检查 Display 创建、当前上下文状态与 GL 能力以决定是否绘制存读档进度条",
-      "verifyScope": "T8"
     },
     {
       "module": ":modules:platform:sso-host-standalone",

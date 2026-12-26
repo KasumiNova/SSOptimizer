@@ -44,6 +44,18 @@ public interface FlareGlHost extends AutoCloseable {
     }
 
     /**
+     * 配置是否启用二级兼容回放路径（Tier 2A 标准 2D VBO+EBO 与 Tier 2B GL 2.1 无 VAO 自定义着色器）。
+     * 用于在 Windows Intel 等需规避 GL 3.3 兼容上下文缺陷的驱动上仍维持全量合批加速。
+     */
+    default void setLegacyFallbackEnabled(boolean enabled) {
+    }
+
+    /** 返回当前是否启用了二级兼容回放路径。 */
+    default boolean isLegacyFallbackEnabled() {
+        return false;
+    }
+
+    /**
      * 获取或按需扩容设备共享的静态四边形索引缓冲（每四边形 6 个 {@code GL_UNSIGNED_SHORT} 索引，单批上限 16383 个四边形）。
      * 仅限渲染线程调用；上下文重建时自动重置。
      */

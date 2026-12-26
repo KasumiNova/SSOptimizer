@@ -171,6 +171,23 @@ public final class VertexLayout {
             return this;
         }
 
+        public Builder attribute(final int location,
+                                 final int components,
+                                 final VertexFormat format,
+                                 final boolean normalized,
+                                 final int byteOffset,
+                                 final int divisor) {
+            Objects.requireNonNull(format, "format");
+            return attribute(location, components, format.glType(), normalized, byteOffset, divisor);
+        }
+
+        public Builder ubyteNormalizedAttribute(final int location,
+                                                final int components,
+                                                final int byteOffset,
+                                                final int divisor) {
+            return attribute(location, components, VertexFormat.UNSIGNED_BYTE, true, byteOffset, divisor);
+        }
+
         public Builder floatAttribute(final int location,
                                       final int components,
                                       final int byteOffset,

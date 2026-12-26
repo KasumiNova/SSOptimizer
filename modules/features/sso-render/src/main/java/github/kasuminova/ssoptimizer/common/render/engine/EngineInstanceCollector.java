@@ -540,6 +540,55 @@ public final class EngineInstanceCollector {
         return pos;
     }
 
+    public static int writeStripAsQuads(StripInstance in, ByteBuffer out, int offset) {
+        float halfWidth = in.halfWidth();
+        float rad2 = in.rotation2() * DEG_TO_RAD;
+        float sin2 = (float) Math.sin(rad2);
+        float cos2 = (float) Math.cos(rad2);
+        float rad1 = in.rotation1() * DEG_TO_RAD;
+        float sin1 = (float) Math.sin(rad1);
+        float cos1 = (float) Math.cos(rad1);
+        float radA = in.angle() * DEG_TO_RAD;
+        float sinA = (float) Math.sin(radA);
+        float cosA = (float) Math.cos(radA);
+
+        for (int vi = 0; vi < STRIP_VERTICES; vi++) {
+            float px = vi < 2 ? 0.0f : (vi < 4 ? in.innerLength() : in.stripLength());
+            float py = (vi & 1) == 0 ? -halfWidth : halfWidth;
+            float u = vi < 2 ? in.texU() : (vi < 4 ? in.texU() + in.texSpan() : in.texU() + in.texAdvance());
+            float v = (vi & 1) == 0 ? TEX_MIN : TEX_MAX;
+            int alpha = vi < 2 ? in.alphaStart() : (vi < 4 ? in.alphaMid() : 0);
+
+            float x = px * in.scaleX() + in.translateX();
+            float y = py * in.scaleY();
+            float rx = x * cos2 - y * sin2;
+            float ry = x * sin2 + y * cos2;
+            x = rx * cos1 - ry * sin1;
+            y = rx * sin1 + ry * cos1;
+            rx = x * cosA - y * sinA;
+            ry = x * sinA + y * cosA;
+
+            float wx = in.posX() + rx;
+            float wy = in.posY() + ry;
+            switch (vi) {
+                case 0 -> putVertex(out, offset, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                case 1 -> putVertex(out, offset + VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                case 2 -> {
+                    putVertex(out, offset + 3 * VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                    putVertex(out, offset + 4 * VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                }
+                case 3 -> {
+                    putVertex(out, offset + 2 * VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                    putVertex(out, offset + 5 * VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                }
+                case 4 -> putVertex(out, offset + 7 * VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                case 5 -> putVertex(out, offset + 6 * VERTEX_BYTES, wx, wy, u, v, in.red(), in.green(), in.blue(), alpha);
+                default -> throw new IllegalStateException("Unexpected strip vertex index: " + vi);
+            }
+        }
+        return offset + 8 * VERTEX_BYTES;
+    }
+
     public static void expandCoreVertices(CoreInstance in, ByteBuffer out) {
         out.position(writeCoreVertices(in, out, out.position()));
     }
@@ -573,6 +622,37 @@ public final class EngineInstanceCollector {
             pos += VERTEX_BYTES;
         }
         return pos;
+    }
+
+    public static int writeCoreAsQuads(CoreInstance in, ByteBuffer out, int offset) {
+        float radOmega = in.omegaRotation() * DEG_TO_RAD;
+        float sinOmega = (float) Math.sin(radOmega);
+        float cosOmega = (float) Math.cos(radOmega);
+        float radCore = in.coreRotation() * DEG_TO_RAD;
+        float sinCore = (float) Math.sin(radCore);
+        float cosCore = (float) Math.cos(radCore);
+        float radA = in.angle() * DEG_TO_RAD;
+        float sinA = (float) Math.sin(radA);
+        float cosA = (float) Math.cos(radA);
+
+        for (int vi = 0; vi < CORE_VERTICES; vi++) {
+            float px = vi < 2 ? 0.0f : in.stripLength();
+            float py = (vi & 1) == 0 ? -in.halfWidth() : in.halfWidth();
+            float u = vi < 2 ? TEX_PAD : 1.0f - TEX_PAD;
+            float v = (vi & 1) == 0 ? TEX_MIN : TEX_MAX;
+
+            float x = (px * cosOmega - py * sinOmega) * 0.9f;
+            float y = px * sinOmega + py * cosOmega;
+            float rx = x * cosCore - y * sinCore;
+            float ry = x * sinCore + y * cosCore;
+            x = rx * cosA - ry * sinA;
+            y = rx * sinA + ry * cosA;
+
+            int slot = vi == 2 ? 3 : (vi == 3 ? 2 : vi);
+            putVertex(out, offset + slot * VERTEX_BYTES,
+                    in.posX() + x, in.posY() + y, u, v, in.red(), in.green(), in.blue(), in.alpha());
+        }
+        return offset + 4 * VERTEX_BYTES;
     }
 
     public static void expandGlowVertices(GlowInstance in, ByteBuffer out) {

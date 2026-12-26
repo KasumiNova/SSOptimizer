@@ -1,13 +1,18 @@
 package github.kasuminova.ssoptimizer.common.render.strip;
 
 import com.fs.graphics.TextureObject;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
-import github.kasuminova.ssoptimizer.common.render.EffectVertices;
 import com.fs.starfarer.prototype.Utils;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.parallel.CommandEncoderPool;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 import java.awt.Color;
+import java.nio.ByteBuffer;
 
 public final class ArcStripRenderHelper {
     static final int MAX_ENTRIES = 1024;
@@ -15,6 +20,12 @@ public final class ArcStripRenderHelper {
     static final int MAX_ARC_SEGMENTS = 32768;
     static final int MAX_CACHED_SEGMENTS = 4096;
 
+    static final float FEATHER_WIDTH = 0.75F;
+    static final int DASH_VERTICES_PER_SEGMENT = 18;
+
+    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int SOLID_VERTEX_BYTES = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
+    private static final int DASH_BYTES_PER_SEGMENT = DASH_VERTICES_PER_SEGMENT * SOLID_VERTEX_BYTES;
     private static final double MAX_CHORD_ERROR_PX = 0.25;
     private static final float[] EMPTY = new float[0];
     private static final ThreadLocal<Long2ObjectOpenHashMap<float[]>> DIRECTION_CACHE =
@@ -24,157 +35,524 @@ public final class ArcStripRenderHelper {
     }
 
     public static void renderArc(
-            TextureObject texture,
-            float x, float y,
-            float startAngle, float endAngle,
-            float segmentLength,
-            float radius, float width,
-            Color color,
-            int alphaStart, int alphaEnd,
-            float alphaMult,
-            boolean additive) {
-        float startRad = (float) Math.toRadians(startAngle);
-        float endRad = (float) Math.toRadians(endAngle);
-        float span = Utils.normalizeAngle(endRad - startRad);
-        float count = arcSegmentCount(span, radius, segmentLength);
-        float step = span / count;
-
-        GL11.glPushMatrix();
-        GL11.glTranslatef(x, y, 0.0F);
-        GL11.glRotatef(startAngle, 0.0F, 0.0F, 1.0F);
-        if (texture != null) {
-            GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            texture.bind();
-        } else {
-            GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            GL11.glEnable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
-            GL11.glHint(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH_HINT, org.lwjgl.opengl.GL11.GL_NICEST);
-            GL11.glLineWidth(width);
+            final TextureObject texture,
+            final float x, final float y,
+            final float startAngle, final float endAngle,
+            final float segmentLength,
+            final float radius, final float width,
+            final Color color,
+            final int alphaStart, final int alphaEnd,
+            final float alphaMult,
+            final boolean additive) {
+        if (color == null) {
+            return;
         }
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
-                additive ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
+        final float startRad = (float) Math.toRadians(startAngle);
+        final float endRad = (float) Math.toRadians(endAngle);
+        final float span = Utils.normalizeAngle(endRad - startRad);
+        final float count = arcSegmentCount(span, radius, segmentLength);
+        final float step = span / count;
+        if (!isValidArc(count, step)) {
+            return;
+        }
 
-        int mode = texture != null ? org.lwjgl.opengl.GL11.GL_TRIANGLE_STRIP : lineMode(startAngle, endAngle);
-        new Arc(mode, count, step, radius, width, color, null, 1, alphaStart, alphaEnd, alphaMult).draw();
-
-        GL11.glPopMatrix();
-        if (texture == null) {
-            GL11.glDisable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
+        final float cosStart = (float) Math.cos(startRad);
+        final float sinStart = (float) Math.sin(startRad);
+        final BlendMode blend = additive ? BlendMode.ADDITIVE : BlendMode.ALPHA;
+        if (texture != null) {
+            submitTexturedArc(texture, x, y, cosStart, sinStart, count, step, radius, width,
+                    color, alphaStart, alphaEnd, alphaMult, blend);
+        } else {
+            final boolean closed = isClosedCircle(startAngle, endAngle);
+            submitSolidArc(x, y, cosStart, sinStart, count, step, radius, width, closed,
+                    color, alphaStart, alphaEnd, alphaMult, blend);
         }
     }
 
     public static void renderLineArc(
-            float x, float y,
-            float startAngle, float endAngle,
-            float segmentLength,
-            float radius, float lineWidth,
-            Color color, Color dashColor,
+            final float x, final float y,
+            final float startAngle, final float endAngle,
+            final float segmentLength,
+            final float radius, final float lineWidth,
+            final Color color, final Color dashColor,
             int dashSegments,
-            int alphaStart, int alphaEnd,
-            float alphaMult,
-            boolean additive) {
-        float startRad = (float) Math.toRadians(startAngle);
-        float endRad = (float) Math.toRadians(endAngle);
-        float span = Utils.normalizeAngle(endRad - startRad);
+            final int alphaStart, final int alphaEnd,
+            final float alphaMult,
+            final boolean additive) {
+        if (color == null) {
+            return;
+        }
+        final float startRad = (float) Math.toRadians(startAngle);
+        final float endRad = (float) Math.toRadians(endAngle);
+        final float span = Utils.normalizeAngle(endRad - startRad);
         dashSegments = normalizeDashSegments(dashSegments);
-        float count = lineArcSegmentCount(span, radius, segmentLength, dashSegments, dashColor != null);
-        float step = span / count;
-
-        GL11.glPushMatrix();
-        GL11.glTranslatef(x, y, 0.0F);
-        GL11.glRotatef(startAngle, 0.0F, 0.0F, 1.0F);
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
-        GL11.glHint(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH_HINT, org.lwjgl.opengl.GL11.GL_NICEST);
-        GL11.glLineWidth(lineWidth);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
-                additive ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
-
-        int mode = dashColor == null ? lineMode(startAngle, endAngle) : org.lwjgl.opengl.GL11.GL_LINES;
-        new Arc(mode, count, step, radius, lineWidth, color, dashColor, dashSegments,
-                alphaStart, alphaEnd, alphaMult).draw();
-
-        GL11.glPopMatrix();
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_LINE_SMOOTH);
-    }
-
-    private static int lineMode(float startAngle, float endAngle) {
-        return Math.abs(startAngle - endAngle) >= 360.0F
-                ? org.lwjgl.opengl.GL11.GL_LINE_LOOP
-                : org.lwjgl.opengl.GL11.GL_LINE_STRIP;
-    }
-
-    record Arc(int mode, float count, float step, float radius, float width,
-               Color color, Color dash, int dashSegments, int alphaStart, int alphaEnd,
-               float alphaMult) implements EffectVertices.Mesh {
-        void draw() {
-            if (GlDispatch.canSubmitOwnedDraw() && color != null && color.getClass() == Color.class
-                    && (dash == null || dash.getClass() == Color.class)) {
-                EffectVertices.submit(this);
-            } else {
-                emit(EffectVertices.RECORDED);
-            }
+        final float count = lineArcSegmentCount(span, radius, segmentLength, dashSegments, dashColor != null);
+        final float step = span / count;
+        if (!isValidArc(count, step)) {
+            return;
         }
 
-        @Override
-        public void emit(EffectVertices out) {
-            if (!Float.isFinite(count) || count <= 0.0F || !Float.isFinite(step)) {
+        final float cosStart = (float) Math.cos(startRad);
+        final float sinStart = (float) Math.sin(startRad);
+        final BlendMode blend = additive ? BlendMode.ADDITIVE : BlendMode.ALPHA;
+        if (dashColor == null) {
+            final boolean closed = isClosedCircle(startAngle, endAngle);
+            submitSolidArc(x, y, cosStart, sinStart, count, step, radius, lineWidth, closed,
+                    color, alphaStart, alphaEnd, alphaMult, blend);
+        } else {
+            submitDashedArc(x, y, cosStart, sinStart, count, step, radius, lineWidth,
+                    color, dashColor, dashSegments, alphaStart, alphaEnd, alphaMult, blend);
+        }
+    }
+
+    private static boolean isClosedCircle(final float startAngle, final float endAngle) {
+        return Math.abs(startAngle - endAngle) >= 360.0F;
+    }
+
+    private static boolean isValidArc(final float count, final float step) {
+        return Float.isFinite(count) && count > 0.0F && (int) count > 0 && Float.isFinite(step);
+    }
+
+    private static int arcAlpha(final int i, final float count,
+                                final int alphaStart, final int alphaEnd, final float alphaMult) {
+        final float pos = 1.0F - 2.0F * Math.min(i / count, (count - i) / count);
+        return (int) (((int) ((alphaEnd - alphaStart) * pos) + alphaStart) * alphaMult);
+    }
+
+    private static void submitTexturedArc(final TextureObject texture,
+                                          final float x, final float y,
+                                          final float cosStart, final float sinStart,
+                                          final float count, final float step,
+                                          final float radius, final float width,
+                                          final Color color,
+                                          final int alphaStart, final int alphaEnd, final float alphaMult,
+                                          final BlendMode blend) {
+        final int textureId = resolveTextureId(texture);
+        final float[] dirs = directions(step, count);
+        final int totalSteps = (int) count + 1;
+        final float inner = radius - width;
+        final int maxPairsPerChunk = Math.max(2, Standard2DPipelines.maxDrawBytes() / (TEX_VERTEX_BYTES * 2));
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
+
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = pool.acquire();
+        final CommandSegment segment;
+        try {
+            int startStep = 0;
+            while (startStep < totalSteps) {
+                final int chunkSteps = Math.min(totalSteps - startStep, maxPairsPerChunk);
+                if (chunkSteps < 2) {
+                    break;
+                }
+                final int blockStart = startStep;
+                encoder.drawArrays(pipeline, blend, textureId, chunkSteps * 2,
+                        (dst, dstOffset) -> writeTexturedArcStrip(dst, dstOffset, dirs,
+                                x, y, cosStart, sinStart, count, radius, inner,
+                                color, alphaStart, alphaEnd, alphaMult, blockStart, chunkSteps));
+                if (startStep + chunkSteps >= totalSteps) {
+                    break;
+                }
+                startStep += chunkSteps - 1;
+            }
+            if (encoder.isEmpty()) {
+                pool.releaseUnused(encoder);
                 return;
             }
-            float[] directions = directions(step, count);
-            float mid = radius - width / 2.0F;
-            float inner = radius - width;
-            Color current = dash;
-            float dashLength = dash == null ? 0.0F : (int) (count / Math.min(dashSegments, (int) count));
-            out.begin(mode);
-            try {
-                for (int i = 0; i < (int) count + 1; i++) {
-                    float pos = 1.0F - 2.0F * Math.min(i / count, (count - i) / count);
-                    int alpha = (int) (((int) ((alphaEnd - alphaStart) * pos) + alphaStart) * alphaMult);
-                    float c = directions[i * 2];
-                    float s = directions[i * 2 + 1];
-                    if (dash == null) {
-                        setColor(out, color, alpha);
-                        if (mode == org.lwjgl.opengl.GL11.GL_TRIANGLE_STRIP) {
-                            out.uv(0.0F, 0.0F);
-                            out.vertex(c * radius, s * radius);
-                            out.uv(0.0F, 1.0F);
-                            out.vertex(c * inner, s * inner);
-                        } else {
-                            out.vertex(c * mid, s * mid);
-                        }
-                    } else {
-                        if (i == 0) dashVertex(out, current, alpha, c * mid, s * mid);
-                        dashVertex(out, current, alpha, c * mid, s * mid);
-                        if (i % dashLength == 0.0F) current = current == dash ? color : dash;
-                        if (i != (int) count) dashVertex(out, current, alpha, c * mid, s * mid);
-                    }
-                }
-            } finally {
-                out.end();
+            segment = pool.sealToPool(encoder);
+        } catch (RuntimeException | Error failure) {
+            if (!encoder.isSealed()) {
+                pool.releaseUnused(encoder);
             }
+            throw failure;
         }
+        submitSegment(segment);
+    }
 
-        private static void dashVertex(EffectVertices out, Color color, int alpha, float x, float y) {
-            byte r = (byte) color.getRed(), g = (byte) color.getGreen(), b = (byte) color.getBlue();
-            out.color(r, g, b, (byte) (color.getAlpha() * (alpha / 255.0F)));
-            out.vertex(x, y);
-        }
+    private static void writeTexturedArcStrip(final ByteBuffer dst, final int dstOffset,
+                                              final float[] dirs,
+                                              final float x, final float y,
+                                              final float cosStart, final float sinStart,
+                                              final float count, final float radius, final float inner,
+                                              final Color color,
+                                              final int alphaStart, final int alphaEnd, final float alphaMult,
+                                              final int startStep, final int stepCount) {
+        final int red = color.getRed();
+        final int green = color.getGreen();
+        final int blue = color.getBlue();
+        int p = dstOffset;
+        final int endStep = startStep + stepCount;
+        for (int i = startStep; i < endStep; i++) {
+            final int abgr = Standard2DPipelines.packAbgr(red, green, blue,
+                    arcAlpha(i, count, alphaStart, alphaEnd, alphaMult));
+            final float c = dirs[i * 2];
+            final float s = dirs[i * 2 + 1];
+            final float dx = c * cosStart - s * sinStart;
+            final float dy = c * sinStart + s * cosStart;
 
-        private static void setColor(EffectVertices out, Color color, int alpha) {
-            out.color((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) alpha);
+            dst.putFloat(p, x + dx * radius);
+            dst.putFloat(p + 4, y + dy * radius);
+            dst.putFloat(p + 8, 0.0F);
+            dst.putFloat(p + 12, 0.0F);
+            dst.putInt(p + 16, abgr);
+            p += TEX_VERTEX_BYTES;
+
+            dst.putFloat(p, x + dx * inner);
+            dst.putFloat(p + 4, y + dy * inner);
+            dst.putFloat(p + 8, 0.0F);
+            dst.putFloat(p + 12, 1.0F);
+            dst.putInt(p + 16, abgr);
+            p += TEX_VERTEX_BYTES;
         }
     }
 
-    static float arcSegmentCount(float span, float radius, float segmentLength) {
+    private static void submitSolidArc(final float x, final float y,
+                                       final float cosStart, final float sinStart,
+                                       final float count, final float step,
+                                       final float radius, final float width,
+                                       final boolean closed,
+                                       final Color color,
+                                       final int alphaStart, final int alphaEnd, final float alphaMult,
+                                       final BlendMode blend) {
+        final float[] dirs = directions(step, count);
+        final int n = (int) count;
+        final int totalSteps = closed ? n + 2 : n + 1;
+        final float mid = radius - width * 0.5F;
+        final float halfW = Math.max(width * 0.5F, 0.5F);
+        final float rOuterFeather = mid + halfW + FEATHER_WIDTH;
+        final float rOuterCore = mid + halfW;
+        final float rInnerCore = Math.max(0.0F, mid - halfW);
+        final float rInnerFeather = Math.max(0.0F, mid - halfW - FEATHER_WIDTH);
+
+        final int maxPairsPerChunk = Math.max(2, Standard2DPipelines.maxDrawBytes() / (SOLID_VERTEX_BYTES * 2));
+        final RenderPipeline pipeline = Standard2DPipelines.solidWorldTriangleStrip();
+
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = pool.acquire();
+        final CommandSegment segment;
+        try {
+            // 外羽化裙边、实心主体、内羽化裙边 3 条带连续绘制，模拟平滑抗锯齿圆弧。
+            encodeSolidBandStrip(encoder, pipeline, blend, dirs, x, y, cosStart, sinStart,
+                    count, n, totalSteps, rOuterFeather, rOuterCore, true, false,
+                    color, alphaStart, alphaEnd, alphaMult, maxPairsPerChunk);
+            encodeSolidBandStrip(encoder, pipeline, blend, dirs, x, y, cosStart, sinStart,
+                    count, n, totalSteps, rOuterCore, rInnerCore, false, false,
+                    color, alphaStart, alphaEnd, alphaMult, maxPairsPerChunk);
+            encodeSolidBandStrip(encoder, pipeline, blend, dirs, x, y, cosStart, sinStart,
+                    count, n, totalSteps, rInnerCore, rInnerFeather, false, true,
+                    color, alphaStart, alphaEnd, alphaMult, maxPairsPerChunk);
+            if (encoder.isEmpty()) {
+                pool.releaseUnused(encoder);
+                return;
+            }
+            segment = pool.sealToPool(encoder);
+        } catch (RuntimeException | Error failure) {
+            if (!encoder.isSealed()) {
+                pool.releaseUnused(encoder);
+            }
+            throw failure;
+        }
+        submitSegment(segment);
+    }
+
+    private static void encodeSolidBandStrip(final CommandEncoder encoder,
+                                             final RenderPipeline pipeline,
+                                             final BlendMode blend,
+                                             final float[] dirs,
+                                             final float x, final float y,
+                                             final float cosStart, final float sinStart,
+                                             final float count, final int n, final int totalSteps,
+                                             final float radiusA, final float radiusB,
+                                             final boolean zeroAlphaA, final boolean zeroAlphaB,
+                                             final Color color,
+                                             final int alphaStart, final int alphaEnd, final float alphaMult,
+                                             final int maxPairsPerChunk) {
+        int startStep = 0;
+        while (startStep < totalSteps) {
+            final int chunkSteps = Math.min(totalSteps - startStep, maxPairsPerChunk);
+            if (chunkSteps < 2) {
+                break;
+            }
+            final int blockStart = startStep;
+            encoder.drawArrays(pipeline, blend, 0, chunkSteps * 2,
+                    (dst, dstOffset) -> writeSolidBandStrip(dst, dstOffset, dirs,
+                            x, y, cosStart, sinStart, count, n,
+                            radiusA, radiusB, zeroAlphaA, zeroAlphaB,
+                            color, alphaStart, alphaEnd, alphaMult, blockStart, chunkSteps));
+            if (startStep + chunkSteps >= totalSteps) {
+                break;
+            }
+            startStep += chunkSteps - 1;
+        }
+    }
+
+    static int writeSolidArcStrips(final ByteBuffer dst, final int dstOffset,
+                                   final float x, final float y, final float startAngle,
+                                   final float count, final float step,
+                                   final float radius, final float width,
+                                   final boolean closed,
+                                   final Color color,
+                                   final int alphaStart, final int alphaEnd, final float alphaMult) {
+        if (color == null || !isValidArc(count, step)) {
+            return 0;
+        }
+        final float[] dirs = directions(step, count);
+        final int n = (int) count;
+        final int totalSteps = closed ? n + 2 : n + 1;
+        final double startRad = Math.toRadians(startAngle);
+        final float cosStart = (float) Math.cos(startRad);
+        final float sinStart = (float) Math.sin(startRad);
+
+        final float mid = radius - width * 0.5F;
+        final float halfW = Math.max(width * 0.5F, 0.5F);
+        final float rOuterFeather = mid + halfW + FEATHER_WIDTH;
+        final float rOuterCore = mid + halfW;
+        final float rInnerCore = Math.max(0.0F, mid - halfW);
+        final float rInnerFeather = Math.max(0.0F, mid - halfW - FEATHER_WIDTH);
+
+        final int stripBytes = totalSteps * 2 * SOLID_VERTEX_BYTES;
+        writeSolidBandStrip(dst, dstOffset, dirs, x, y, cosStart, sinStart, count, n,
+                rOuterFeather, rOuterCore, true, false, color, alphaStart, alphaEnd, alphaMult, 0, totalSteps);
+        writeSolidBandStrip(dst, dstOffset + stripBytes, dirs, x, y, cosStart, sinStart, count, n,
+                rOuterCore, rInnerCore, false, false, color, alphaStart, alphaEnd, alphaMult, 0, totalSteps);
+        writeSolidBandStrip(dst, dstOffset + stripBytes * 2, dirs, x, y, cosStart, sinStart, count, n,
+                rInnerCore, rInnerFeather, false, true, color, alphaStart, alphaEnd, alphaMult, 0, totalSteps);
+        return totalSteps * 2 * 3;
+    }
+
+    private static void writeSolidBandStrip(final ByteBuffer dst, final int dstOffset,
+                                            final float[] dirs,
+                                            final float x, final float y,
+                                            final float cosStart, final float sinStart,
+                                            final float count, final int n,
+                                            final float radiusA, final float radiusB,
+                                            final boolean zeroAlphaA, final boolean zeroAlphaB,
+                                            final Color color,
+                                            final int alphaStart, final int alphaEnd, final float alphaMult,
+                                            final int startStep, final int stepCount) {
+        final int red = color.getRed();
+        final int green = color.getGreen();
+        final int blue = color.getBlue();
+        final int zeroAbgr = Standard2DPipelines.packAbgr(red, green, blue, 0);
+
+        int p = dstOffset;
+        final int endStep = startStep + stepCount;
+        for (int stepIdx = startStep; stepIdx < endStep; stepIdx++) {
+            final int i = stepIdx <= n ? stepIdx : 0;
+            final int fullAbgr = Standard2DPipelines.packAbgr(red, green, blue,
+                    arcAlpha(i, count, alphaStart, alphaEnd, alphaMult));
+            final int abgrA = zeroAlphaA ? zeroAbgr : fullAbgr;
+            final int abgrB = zeroAlphaB ? zeroAbgr : fullAbgr;
+
+            final float c = dirs[i * 2];
+            final float s = dirs[i * 2 + 1];
+            final float dx = c * cosStart - s * sinStart;
+            final float dy = c * sinStart + s * cosStart;
+
+            p = putSolidVertex(dst, p, x + dx * radiusA, y + dy * radiusA, abgrA);
+            p = putSolidVertex(dst, p, x + dx * radiusB, y + dy * radiusB, abgrB);
+        }
+    }
+
+    private static void submitDashedArc(final float x, final float y,
+                                        final float cosStart, final float sinStart,
+                                        final float count, final float step,
+                                        final float radius, final float width,
+                                        final Color color, final Color dashColor, final int dashSegments,
+                                        final int alphaStart, final int alphaEnd, final float alphaMult,
+                                        final BlendMode blend) {
+        final float[] dirs = directions(step, count);
+        final int totalSegments = (int) count;
+        final int dashLength = computeDashLength(count, totalSegments, dashSegments);
+        final int maxSegmentsPerChunk = Math.max(1, Standard2DPipelines.maxDrawBytes() / DASH_BYTES_PER_SEGMENT);
+        final RenderPipeline pipeline = Standard2DPipelines.solidWorldTriangles();
+
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = pool.acquire();
+        final CommandSegment segment;
+        try {
+            int startSeg = 0;
+            while (startSeg < totalSegments) {
+                final int chunkSegs = Math.min(totalSegments - startSeg, maxSegmentsPerChunk);
+                final int blockStart = startSeg;
+                encoder.drawArrays(pipeline, blend, 0, chunkSegs * DASH_VERTICES_PER_SEGMENT,
+                        (dst, dstOffset) -> writeDashedArcChunk(dst, dstOffset, dirs,
+                                x, y, cosStart, sinStart, count, radius, width,
+                                color, dashColor, dashLength, alphaStart, alphaEnd, alphaMult,
+                                blockStart, chunkSegs));
+                startSeg += chunkSegs;
+            }
+            if (encoder.isEmpty()) {
+                pool.releaseUnused(encoder);
+                return;
+            }
+            segment = pool.sealToPool(encoder);
+        } catch (RuntimeException | Error failure) {
+            if (!encoder.isSealed()) {
+                pool.releaseUnused(encoder);
+            }
+            throw failure;
+        }
+        submitSegment(segment);
+    }
+
+    static int writeDashedArcVertices(final ByteBuffer dst, final int dstOffset,
+                                      final float x, final float y, final float startAngle,
+                                      final float count, final float step,
+                                      final float radius, final float width,
+                                      final Color color, final Color dashColor, final int dashSegments,
+                                      final int alphaStart, final int alphaEnd, final float alphaMult) {
+        if (color == null || dashColor == null || !isValidArc(count, step)) {
+            return 0;
+        }
+        final float[] dirs = directions(step, count);
+        final int totalSegments = (int) count;
+        final int dashLength = computeDashLength(count, totalSegments, normalizeDashSegments(dashSegments));
+        final double startRad = Math.toRadians(startAngle);
+        final float cosStart = (float) Math.cos(startRad);
+        final float sinStart = (float) Math.sin(startRad);
+        writeDashedArcChunk(dst, dstOffset, dirs, x, y, cosStart, sinStart, count, radius, width,
+                color, dashColor, dashLength, alphaStart, alphaEnd, alphaMult, 0, totalSegments);
+        return totalSegments * DASH_VERTICES_PER_SEGMENT;
+    }
+
+    private static int computeDashLength(final float count, final int totalSegments, final int dashSegments) {
+        final int clamped = Math.min(normalizeDashSegments(dashSegments), totalSegments);
+        return Math.max(1, (int) (count / clamped));
+    }
+
+    private static void writeDashedArcChunk(final ByteBuffer dst, final int dstOffset,
+                                            final float[] dirs,
+                                            final float x, final float y,
+                                            final float cosStart, final float sinStart,
+                                            final float count, final float radius, final float width,
+                                            final Color color, final Color dashColor, final int dashLength,
+                                            final int alphaStart, final int alphaEnd, final float alphaMult,
+                                            final int startSeg, final int segmentCount) {
+        final float mid = radius - width * 0.5F;
+        final float halfW = Math.max(width * 0.5F, 0.5F);
+        final float rOuterFeather = mid + halfW + FEATHER_WIDTH;
+        final float rOuterCore = mid + halfW;
+        final float rInnerCore = Math.max(0.0F, mid - halfW);
+        final float rInnerFeather = Math.max(0.0F, mid - halfW - FEATHER_WIDTH);
+
+        final int solidR = color.getRed();
+        final int solidG = color.getGreen();
+        final int solidB = color.getBlue();
+        final int solidA = color.getAlpha();
+        final int solidZero = Standard2DPipelines.packAbgr(solidR, solidG, solidB, 0);
+
+        final int dashR = dashColor.getRed();
+        final int dashG = dashColor.getGreen();
+        final int dashB = dashColor.getBlue();
+        final int dashA = dashColor.getAlpha();
+        final int dashZero = Standard2DPipelines.packAbgr(dashR, dashG, dashB, 0);
+
+        int p = dstOffset;
+        final int endSeg = startSeg + segmentCount;
+        for (int i = startSeg; i < endSeg; i++) {
+            // 原虚线从 dash 开始，在 i % dashLength == 0 时切换一次；因此偶数块使用 color，奇数块使用 dashColor。
+            final boolean useSolid = ((i / dashLength) & 1) == 0;
+            final int r = useSolid ? solidR : dashR;
+            final int g = useSolid ? solidG : dashG;
+            final int b = useSolid ? solidB : dashB;
+            final int colorAlpha = useSolid ? solidA : dashA;
+            final int zeroAbgr = useSolid ? solidZero : dashZero;
+
+            final int a0 = arcAlpha(i, count, alphaStart, alphaEnd, alphaMult);
+            final int a1 = arcAlpha(i + 1, count, alphaStart, alphaEnd, alphaMult);
+            final int col0 = Standard2DPipelines.packAbgr(r, g, b, (int) (colorAlpha * (a0 / 255.0F)));
+            final int col1 = Standard2DPipelines.packAbgr(r, g, b, (int) (colorAlpha * (a1 / 255.0F)));
+
+            final float c0 = dirs[i * 2];
+            final float s0 = dirs[i * 2 + 1];
+            final float dx0 = c0 * cosStart - s0 * sinStart;
+            final float dy0 = c0 * sinStart + s0 * cosStart;
+
+            final float c1 = dirs[(i + 1) * 2];
+            final float s1 = dirs[(i + 1) * 2 + 1];
+            final float dx1 = c1 * cosStart - s1 * sinStart;
+            final float dy1 = c1 * sinStart + s1 * cosStart;
+
+            final float of0x = x + dx0 * rOuterFeather;
+            final float of0y = y + dy0 * rOuterFeather;
+            final float oc0x = x + dx0 * rOuterCore;
+            final float oc0y = y + dy0 * rOuterCore;
+            final float ic0x = x + dx0 * rInnerCore;
+            final float ic0y = y + dy0 * rInnerCore;
+            final float if0x = x + dx0 * rInnerFeather;
+            final float if0y = y + dy0 * rInnerFeather;
+
+            final float of1x = x + dx1 * rOuterFeather;
+            final float of1y = y + dy1 * rOuterFeather;
+            final float oc1x = x + dx1 * rOuterCore;
+            final float oc1y = y + dy1 * rOuterCore;
+            final float ic1x = x + dx1 * rInnerCore;
+            final float ic1y = y + dy1 * rInnerCore;
+            final float if1x = x + dx1 * rInnerFeather;
+            final float if1y = y + dy1 * rInnerFeather;
+
+            // 外羽化带
+            p = putSolidQuad(dst, p, of0x, of0y, zeroAbgr, oc0x, oc0y, col0, of1x, of1y, zeroAbgr, oc1x, oc1y, col1);
+            // 实心主体带
+            p = putSolidQuad(dst, p, oc0x, oc0y, col0, ic0x, ic0y, col0, oc1x, oc1y, col1, ic1x, ic1y, col1);
+            // 内羽化带
+            p = putSolidQuad(dst, p, ic0x, ic0y, col0, if0x, if0y, zeroAbgr, ic1x, ic1y, col1, if1x, if1y, zeroAbgr);
+        }
+    }
+
+    private static int putSolidQuad(final ByteBuffer dst, final int offset,
+                                    final float a0x, final float a0y, final int a0Col,
+                                    final float b0x, final float b0y, final int b0Col,
+                                    final float a1x, final float a1y, final int a1Col,
+                                    final float b1x, final float b1y, final int b1Col) {
+        int p = offset;
+        p = putSolidVertex(dst, p, a0x, a0y, a0Col);
+        p = putSolidVertex(dst, p, b0x, b0y, b0Col);
+        p = putSolidVertex(dst, p, a1x, a1y, a1Col);
+        p = putSolidVertex(dst, p, b0x, b0y, b0Col);
+        p = putSolidVertex(dst, p, b1x, b1y, b1Col);
+        p = putSolidVertex(dst, p, a1x, a1y, a1Col);
+        return p;
+    }
+
+    private static int putSolidVertex(final ByteBuffer dst, final int offset,
+                                      final float x, final float y, final int abgr) {
+        dst.putFloat(offset, x);
+        dst.putFloat(offset + 4, y);
+        dst.putInt(offset + 8, abgr);
+        return offset + SOLID_VERTEX_BYTES;
+    }
+
+    private static int resolveTextureId(final TextureObject texture) {
+        if (texture == null) {
+            return 0;
+        }
+        if (texture.getClass() == TextureObject.class) {
+            return texture.getTextureId();
+        }
+        texture.bind();
+        return BridgeSupport.currentRecordingTexture2d();
+    }
+
+    private static void submitSegment(final CommandSegment segment) {
+        boolean submitted = false;
+        try {
+            BridgeSupport.submitCommandSegment(segment);
+            submitted = true;
+        } finally {
+            if (!submitted) {
+                segment.release();
+            }
+        }
+    }
+
+    static float arcSegmentCount(final float span, final float radius, final float segmentLength) {
         if (!Float.isFinite(span) || !Float.isFinite(radius)
                 || !Float.isFinite(segmentLength)
                 || span <= 0.0F || radius <= 0.0F || segmentLength <= 0.0F) {
             return -1.0F;
         }
-        double raw = Math.ceil((double) span * (double) radius / (double) segmentLength);
+        final double raw = Math.ceil((double) span * (double) radius / (double) segmentLength);
         if (raw <= ADAPTIVE_SEGMENT_THRESHOLD) {
             float count = (float) Math.ceil(span * radius / segmentLength);
             if ((int) count % 4 != 0) {
@@ -186,14 +564,14 @@ public final class ArcStripRenderHelper {
     }
 
     static float lineArcSegmentCount(
-            float span, float radius, float segmentLength, int dashSegments, boolean dashed) {
+            final float span, final float radius, final float segmentLength, final int dashSegments, final boolean dashed) {
         if (!Float.isFinite(span) || !Float.isFinite(radius)
                 || !Float.isFinite(segmentLength)
                 || span <= 0.0F || radius <= 0.0F || segmentLength <= 0.0F) {
             return -1.0F;
         }
-        int align = dashed ? normalizeDashSegments(dashSegments) : 4;
-        double raw = Math.ceil((double) span * (double) radius / (double) segmentLength);
+        final int align = dashed ? normalizeDashSegments(dashSegments) : 4;
+        final double raw = Math.ceil((double) span * (double) radius / (double) segmentLength);
         if (raw <= ADAPTIVE_SEGMENT_THRESHOLD) {
             float count = (float) Math.ceil(span * radius / segmentLength);
             if ((int) count % align != 0) {
@@ -204,20 +582,20 @@ public final class ArcStripRenderHelper {
         return adaptiveSegmentCount(span, radius, raw, align);
     }
 
-    private static float adaptiveSegmentCount(float span, float radius, double raw, int align) {
-        double sagittaLimit = Math.ceil(
+    private static float adaptiveSegmentCount(final float span, final float radius, final double raw, final int align) {
+        final double sagittaLimit = Math.ceil(
                 (double) span * Math.sqrt((double) radius / (8.0 * MAX_CHORD_ERROR_PX)));
-        int target = (int) Math.min(raw, Math.min(
+        final int target = (int) Math.min(raw, Math.min(
                 (double) MAX_ARC_SEGMENTS,
                 Math.max((double) ADAPTIVE_SEGMENT_THRESHOLD, sagittaLimit)));
         return (float) alignToCap(target, align);
     }
 
-    private static int alignToCap(int target, int align) {
+    private static int alignToCap(final int target, final int align) {
         if (align <= 1 || target % align == 0) {
             return Math.min(target, MAX_ARC_SEGMENTS);
         }
-        int up = (target / align + 1) * align;
+        final int up = (target / align + 1) * align;
         if (up > 0 && up <= MAX_ARC_SEGMENTS) {
             return up;
         }
@@ -227,20 +605,20 @@ public final class ArcStripRenderHelper {
         return MAX_ARC_SEGMENTS;
     }
 
-    static int normalizeDashSegments(int dashSegments) {
+    static int normalizeDashSegments(final int dashSegments) {
         return dashSegments <= 0 ? 1 : dashSegments;
     }
 
-    static float[] directions(float step, float count) {
+    static float[] directions(final float step, final float count) {
         if (!Float.isFinite(step) || !Float.isFinite(count) || count < 0.0F) {
             return EMPTY;
         }
-        int n = (int) count;
+        final int n = (int) count;
         if (n > MAX_CACHED_SEGMENTS) {
             return computeDirections(step, n);
         }
-        long key = (long) Float.floatToRawIntBits(step) << 32 | n & 0xFFFFFFFFL;
-        var cache = DIRECTION_CACHE.get();
+        final long key = (long) Float.floatToRawIntBits(step) << 32 | n & 0xFFFFFFFFL;
+        final var cache = DIRECTION_CACHE.get();
         float[] entry = cache.get(key);
         if (entry != null) {
             return entry;
@@ -252,10 +630,10 @@ public final class ArcStripRenderHelper {
         return entry;
     }
 
-    private static float[] computeDirections(float step, int n) {
-        float[] entry = new float[(n + 1) * 2];
+    private static float[] computeDirections(final float step, final int n) {
+        final float[] entry = new float[(n + 1) * 2];
         for (int i = 0; i <= n; i++) {
-            float angle = step * i;
+            final float angle = step * i;
             entry[i * 2] = (float) Math.cos(angle);
             entry[i * 2 + 1] = (float) Math.sin(angle);
         }
@@ -269,5 +647,4 @@ public final class ArcStripRenderHelper {
     static void clearCache() {
         DIRECTION_CACHE.remove();
     }
-
 }

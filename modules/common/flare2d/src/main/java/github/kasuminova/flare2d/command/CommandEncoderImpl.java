@@ -30,6 +30,9 @@ final class CommandEncoderImpl implements CommandEncoder {
     private static final byte KIND_UNIFORM_4F = 14;
     private static final byte KIND_EXTERNAL = 15;
     private static final byte KIND_CHILD_SEGMENT = 16;
+    private static final byte KIND_UNIFORM_1F = 17;
+    private static final byte KIND_UNIFORM_2F = 18;
+    private static final byte KIND_UNIFORM_MAT4F = 19;
 
     private static final int INITIAL_ENTRY_CAPACITY = 64;
     private static final int INITIAL_DATA_CAPACITY = 4096;
@@ -462,6 +465,35 @@ final class CommandEncoderImpl implements CommandEncoder {
     }
 
     @Override
+    public void uniform1f(final RenderPipeline pipeline, final String uniformName, final float x) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(uniformName, "uniformName");
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_UNIFORM_1F;
+        pipelines[idx] = pipeline;
+        objArgs[idx] = uniformName;
+        intArg0[idx] = Float.floatToRawIntBits(x);
+    }
+
+    @Override
+    public void uniform2f(final RenderPipeline pipeline, final String uniformName, final float x, final float y) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(uniformName, "uniformName");
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_UNIFORM_2F;
+        pipelines[idx] = pipeline;
+        objArgs[idx] = uniformName;
+        intArg0[idx] = Float.floatToRawIntBits(x);
+        intArg1[idx] = Float.floatToRawIntBits(y);
+    }
+
+    @Override
     public void uniform4f(final RenderPipeline pipeline,
                           final String uniformName,
                           final float x,
@@ -481,6 +513,26 @@ final class CommandEncoderImpl implements CommandEncoder {
         intArg1[idx] = Float.floatToRawIntBits(y);
         intArg2[idx] = Float.floatToRawIntBits(z);
         intArg3[idx] = Float.floatToRawIntBits(w);
+    }
+
+    @Override
+    public void uniformMatrix4f(final RenderPipeline pipeline,
+                                final String uniformName,
+                                final float[] matrix16) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(uniformName, "uniformName");
+        Objects.requireNonNull(matrix16, "matrix16");
+        if (matrix16.length != 16) {
+            throw new IllegalArgumentException("uniformMatrix4f 需要 16 个浮点元素: " + matrix16.length);
+        }
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_UNIFORM_MAT4F;
+        pipelines[idx] = pipeline;
+        objArgs[idx] = uniformName;
+        auxObjArgs[idx] = Arrays.copyOf(matrix16, 16);
     }
 
     @Override
@@ -1075,6 +1127,17 @@ final class CommandEncoderImpl implements CommandEncoder {
                                 intArg3[i]
                         );
                     }
+                    case KIND_UNIFORM_1F -> sink.onUniform1f(
+                            pipelines[i],
+                            (String) objArgs[i],
+                            Float.intBitsToFloat(intArg0[i])
+                    );
+                    case KIND_UNIFORM_2F -> sink.onUniform2f(
+                            pipelines[i],
+                            (String) objArgs[i],
+                            Float.intBitsToFloat(intArg0[i]),
+                            Float.intBitsToFloat(intArg1[i])
+                    );
                     case KIND_UNIFORM_4F -> sink.onUniform4f(
                             pipelines[i],
                             (String) objArgs[i],
@@ -1082,6 +1145,11 @@ final class CommandEncoderImpl implements CommandEncoder {
                             Float.intBitsToFloat(intArg1[i]),
                             Float.intBitsToFloat(intArg2[i]),
                             Float.intBitsToFloat(intArg3[i])
+                    );
+                    case KIND_UNIFORM_MAT4F -> sink.onUniformMatrix4f(
+                            pipelines[i],
+                            (String) objArgs[i],
+                            (float[]) auxObjArgs[i]
                     );
                     case KIND_UPLOAD_BUFFER -> sink.onUploadBuffer(
                             intArg0[i],

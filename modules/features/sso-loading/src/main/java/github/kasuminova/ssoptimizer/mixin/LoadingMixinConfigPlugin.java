@@ -3,17 +3,7 @@ package github.kasuminova.ssoptimizer.mixin;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
-import java.util.Set;
-
 public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
-    private static final Set<String> BRIDGE_ONLY_MIXINS = Set.of(
-            "loading.TextureLoaderUploadMixin"
-    );
-
-    private static final Set<String> DIRECT_ONLY_MIXINS = Set.of(
-            "loading.TextureLoaderUploadDirectMixin"
-    );
-
     private static final String OGG_DECODER_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.OggDecoderMixin";
     private static final String SCRIPT_STORE_DEFERRED_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.ScriptStoreDeferredLoadingMixin";
     private static final String BASE_STATE_TEX_COMPRESS_OVERLAY_MIXIN =
@@ -22,10 +12,6 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
             MIXIN_PACKAGE_PREFIX + "loading.CombatStateTexCompressOverlayMixin";
     private static final String TEXTURE_MANAGER_MIXIN =
             MIXIN_PACKAGE_PREFIX + "loading.TextureManagerMixin";
-
-    public LoadingMixinConfigPlugin() {
-        super(BRIDGE_ONLY_MIXINS, DIRECT_ONLY_MIXINS);
-    }
 
     @Override
     protected boolean shouldApplyModuleMixin(final String targetClassName, final String mixinClassName) {

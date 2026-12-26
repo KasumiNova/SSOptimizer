@@ -5,7 +5,6 @@ import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackExcep
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import org.apache.log4j.Logger;
@@ -126,22 +125,7 @@ public final class TextureBinding {
     }
 
     private static void bindTextureDeduped(final int target, final int textureId, final boolean countStats) {
-        if (RenderThreadMode.isEnabled()) {
-            GL11.glBindTexture(target, textureId);
-            if (countStats) {
-                BIND_STATS_REAL.incrementAndGet();
-            }
-            return;
-        }
-        final GlBackend backend = GlBackend.lwjgl3();
-        if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D
-                && backend.getInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D) == textureId) {
-            if (countStats) {
-                BIND_STATS_DEDUPED.incrementAndGet();
-            }
-            return;
-        }
-        backend.bindTexture(target, textureId);
+        GL11.glBindTexture(target, textureId);
         if (countStats) {
             BIND_STATS_REAL.incrementAndGet();
         }

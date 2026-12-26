@@ -74,7 +74,8 @@ public final class CampaignTrailPairs implements CampaignArrayMesh {
         }
     }
 
-    public int mode() { return org.lwjgl.opengl.GL11.GL_QUAD_STRIP; }
+    @Override
+    public MeshKind kind() { return MeshKind.QUAD_STRIP; }
 
     public int vertexCount() { return pairs * 2; }
 

@@ -27,6 +27,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private static final int DIRTY_ALPHA_TEST_FUNC = 1 << 9;
     private static final int DIRTY_COLOR_MASK = 1 << 10;
     private static final int DIRTY_VAO0_ELEMENT_ARRAY_BUFFER = 1 << 11;
+    private static final int DIRTY_STENCIL_PARAMS = 1 << 12;
 
     private final GlBackend backend;
 
@@ -74,6 +75,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     private boolean legacyStencilEnabled;
     private boolean legacyStencilEnableUnknown;
+    private int legacyStencilFunc = GL11.GL_ALWAYS;
+    private int legacyStencilRef;
+    private int legacyStencilReadMask = 0xFF;
+    private int legacyStencilWriteMask = 0xFF;
+    private int legacyStencilFail = GL11.GL_KEEP;
+    private int legacyStencilDepthFail = GL11.GL_KEEP;
+    private int legacyStencilDepthPass = GL11.GL_KEEP;
+    private boolean legacyStencilParamsUnknown = true;
 
     private boolean legacyColorMaskRed = true;
     private boolean legacyColorMaskGreen = true;
@@ -120,6 +129,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     private boolean modernStencilEnabled;
     private boolean modernStencilEnableKnown;
+    private int modernStencilFunc;
+    private int modernStencilRef;
+    private int modernStencilReadMask;
+    private int modernStencilWriteMask;
+    private int modernStencilFail;
+    private int modernStencilDepthFail;
+    private int modernStencilDepthPass;
+    private boolean modernStencilParamsKnown;
 
     private boolean modernColorMaskRed;
     private boolean modernColorMaskGreen;
@@ -161,6 +178,27 @@ final class GlStateTrackerImpl implements GlStateTracker {
                             final AlphaTestMode alphaTest,
                             final int[] textures,
                             final int textureCount) {
+        enterModern(
+                program,
+                vao,
+                blend,
+                stencil == null ? StencilState.INHERIT : StencilState.fromMode(stencil),
+                null,
+                alphaTest,
+                textures,
+                textureCount
+        );
+    }
+
+    @Override
+    public void enterModern(final int program,
+                            final int vao,
+                            final BlendMode blend,
+                            final StencilState stencil,
+                            final ColorMask colorMask,
+                            final AlphaTestMode alphaTest,
+                            final int[] textures,
+                            final int textureCount) {
         if (textureCount < 0 || textureCount > MAX_TRACKED_TEX_UNITS) {
             throw new IllegalArgumentException("textureCount 超出范围 [0, " + MAX_TRACKED_TEX_UNITS + "]: " + textureCount);
         }
@@ -193,7 +231,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
             applyModernBlend(blend);
         }
 
-        applyModernStencil(stencil == null ? StencilMode.INHERIT : stencil);
+        applyModernStencil(stencil == null ? StencilState.INHERIT : stencil);
+        applyModernColorMask(colorMask);
         applyModernAlphaTest(alphaTest == null ? AlphaTestMode.INHERIT : alphaTest);
 
         for (int unit = 0; unit < textureCount; unit++) {
@@ -265,8 +304,9 @@ final class GlStateTrackerImpl implements GlStateTracker {
         }
     }
 
-    private void applyModernStencil(final StencilMode stencil) {
-        if (stencil == StencilMode.DISABLED) {
+    private void applyModernStencil(final StencilState stencil) {
+        final StencilMode mode = stencil.mode();
+        if (mode == StencilMode.DISABLED) {
             captureLegacyStencilEnableIfUnknown();
             if (!modernStencilEnableKnown || modernStencilEnabled) {
                 backend.disable(GL11.GL_STENCIL_TEST);
@@ -276,13 +316,49 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
             return;
         }
-        if (stencil == StencilMode.ENABLED) {
+        if (mode == StencilMode.ENABLED) {
             captureLegacyStencilEnableIfUnknown();
             if (!modernStencilEnableKnown || !modernStencilEnabled) {
                 backend.enable(GL11.GL_STENCIL_TEST);
                 modernStencilEnabled = true;
                 modernStencilEnableKnown = true;
                 dirtyMask |= DIRTY_STENCIL_ENABLE;
+            }
+            if (stencil.overrideParameters()) {
+                captureLegacyStencilParamsIfUnknown();
+                final int func = stencil.func().glFunc();
+                final int ref = stencil.ref();
+                final int readMask = stencil.readMask();
+                final int writeMask = stencil.writeMask();
+                final int sfail = stencil.stencilFail().glOp();
+                final int dpfail = stencil.depthFail().glOp();
+                final int dppass = stencil.depthPass().glOp();
+                if (!modernStencilParamsKnown
+                        || modernStencilFunc != func
+                        || modernStencilRef != ref
+                        || modernStencilReadMask != readMask) {
+                    backend.stencilFunc(func, ref, readMask);
+                    modernStencilFunc = func;
+                    modernStencilRef = ref;
+                    modernStencilReadMask = readMask;
+                    dirtyMask |= DIRTY_STENCIL_PARAMS;
+                }
+                if (!modernStencilParamsKnown || modernStencilWriteMask != writeMask) {
+                    backend.stencilMask(writeMask);
+                    modernStencilWriteMask = writeMask;
+                    dirtyMask |= DIRTY_STENCIL_PARAMS;
+                }
+                if (!modernStencilParamsKnown
+                        || modernStencilFail != sfail
+                        || modernStencilDepthFail != dpfail
+                        || modernStencilDepthPass != dppass) {
+                    backend.stencilOp(sfail, dpfail, dppass);
+                    modernStencilFail = sfail;
+                    modernStencilDepthFail = dpfail;
+                    modernStencilDepthPass = dppass;
+                    dirtyMask |= DIRTY_STENCIL_PARAMS;
+                }
+                modernStencilParamsKnown = true;
             }
             return;
         }
@@ -300,6 +376,97 @@ final class GlStateTrackerImpl implements GlStateTracker {
                 }
             }
             dirtyMask &= ~DIRTY_STENCIL_ENABLE;
+        }
+        if ((dirtyMask & DIRTY_STENCIL_PARAMS) != 0) {
+            if (!legacyStencilParamsUnknown) {
+                restoreStencilParamsTo(
+                        legacyStencilFunc, legacyStencilRef, legacyStencilReadMask, legacyStencilWriteMask,
+                        legacyStencilFail, legacyStencilDepthFail, legacyStencilDepthPass
+                );
+            }
+            dirtyMask &= ~DIRTY_STENCIL_PARAMS;
+        }
+    }
+
+    private void restoreStencilParamsTo(final int func, final int ref, final int readMask, final int writeMask,
+                                        final int sfail, final int dpfail, final int dppass) {
+        if (!modernStencilParamsKnown || modernStencilFunc != func || modernStencilRef != ref || modernStencilReadMask != readMask) {
+            backend.stencilFunc(func, ref, readMask);
+            modernStencilFunc = func;
+            modernStencilRef = ref;
+            modernStencilReadMask = readMask;
+        }
+        if (!modernStencilParamsKnown || modernStencilWriteMask != writeMask) {
+            backend.stencilMask(writeMask);
+            modernStencilWriteMask = writeMask;
+        }
+        if (!modernStencilParamsKnown || modernStencilFail != sfail || modernStencilDepthFail != dpfail || modernStencilDepthPass != dppass) {
+            backend.stencilOp(sfail, dpfail, dppass);
+            modernStencilFail = sfail;
+            modernStencilDepthFail = dpfail;
+            modernStencilDepthPass = dppass;
+        }
+        modernStencilParamsKnown = true;
+    }
+
+    private void captureLegacyStencilParamsIfUnknown() {
+        if (!legacyStencilParamsUnknown) {
+            return;
+        }
+        legacyStencilFunc = backend.getInteger(GL11.GL_STENCIL_FUNC);
+        legacyStencilRef = backend.getInteger(GL11.GL_STENCIL_REF);
+        legacyStencilReadMask = backend.getInteger(GL11.GL_STENCIL_VALUE_MASK);
+        legacyStencilWriteMask = backend.getInteger(GL11.GL_STENCIL_WRITEMASK);
+        legacyStencilFail = backend.getInteger(GL11.GL_STENCIL_FAIL);
+        legacyStencilDepthFail = backend.getInteger(GL11.GL_STENCIL_PASS_DEPTH_FAIL);
+        legacyStencilDepthPass = backend.getInteger(GL11.GL_STENCIL_PASS_DEPTH_PASS);
+        legacyStencilParamsUnknown = false;
+        if (domain == GlExecutionDomain.MODERN && (dirtyMask & DIRTY_STENCIL_PARAMS) == 0) {
+            modernStencilFunc = legacyStencilFunc;
+            modernStencilRef = legacyStencilRef;
+            modernStencilReadMask = legacyStencilReadMask;
+            modernStencilWriteMask = legacyStencilWriteMask;
+            modernStencilFail = legacyStencilFail;
+            modernStencilDepthFail = legacyStencilDepthFail;
+            modernStencilDepthPass = legacyStencilDepthPass;
+            modernStencilParamsKnown = true;
+        }
+    }
+
+    private void applyModernColorMask(final ColorMask mask) {
+        if (mask == null) {
+            if ((dirtyMask & DIRTY_COLOR_MASK) != 0) {
+                if (!legacyColorMaskUnknown) {
+                    if (!modernColorMaskKnown
+                            || modernColorMaskRed != legacyColorMaskRed
+                            || modernColorMaskGreen != legacyColorMaskGreen
+                            || modernColorMaskBlue != legacyColorMaskBlue
+                            || modernColorMaskAlpha != legacyColorMaskAlpha) {
+                        backend.colorMask(legacyColorMaskRed, legacyColorMaskGreen, legacyColorMaskBlue, legacyColorMaskAlpha);
+                        modernColorMaskRed = legacyColorMaskRed;
+                        modernColorMaskGreen = legacyColorMaskGreen;
+                        modernColorMaskBlue = legacyColorMaskBlue;
+                        modernColorMaskAlpha = legacyColorMaskAlpha;
+                        modernColorMaskKnown = true;
+                    }
+                }
+                dirtyMask &= ~DIRTY_COLOR_MASK;
+            }
+            return;
+        }
+        captureLegacyColorMaskIfUnknown();
+        if (!modernColorMaskKnown
+                || modernColorMaskRed != mask.red()
+                || modernColorMaskGreen != mask.green()
+                || modernColorMaskBlue != mask.blue()
+                || modernColorMaskAlpha != mask.alpha()) {
+            backend.colorMask(mask.red(), mask.green(), mask.blue(), mask.alpha());
+            modernColorMaskRed = mask.red();
+            modernColorMaskGreen = mask.green();
+            modernColorMaskBlue = mask.blue();
+            modernColorMaskAlpha = mask.alpha();
+            modernColorMaskKnown = true;
+            dirtyMask |= DIRTY_COLOR_MASK;
         }
     }
 
@@ -552,6 +719,20 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
         }
 
+        if ((dirtyMask & DIRTY_STENCIL_PARAMS) != 0) {
+            final int restoreFunc = legacyStencilParamsUnknown ? GL11.GL_ALWAYS : legacyStencilFunc;
+            final int restoreRef = legacyStencilParamsUnknown ? 0 : legacyStencilRef;
+            final int restoreReadMask = legacyStencilParamsUnknown ? 0xFF : legacyStencilReadMask;
+            final int restoreWriteMask = legacyStencilParamsUnknown ? 0xFF : legacyStencilWriteMask;
+            final int restoreFail = legacyStencilParamsUnknown ? GL11.GL_KEEP : legacyStencilFail;
+            final int restoreDepthFail = legacyStencilParamsUnknown ? GL11.GL_KEEP : legacyStencilDepthFail;
+            final int restoreDepthPass = legacyStencilParamsUnknown ? GL11.GL_KEEP : legacyStencilDepthPass;
+            restoreStencilParamsTo(
+                    restoreFunc, restoreRef, restoreReadMask, restoreWriteMask,
+                    restoreFail, restoreDepthFail, restoreDepthPass
+            );
+        }
+
         if ((dirtyMask & DIRTY_STENCIL_ENABLE) != 0) {
             final boolean restoreStencil = !legacyStencilEnableUnknown && legacyStencilEnabled;
             if (!modernStencilEnableKnown || modernStencilEnabled != restoreStencil) {
@@ -628,6 +809,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
         }
 
+        // 兼容域侧不逐条拦截 glStencilFunc/Op/Mask，退出现代域后无条件重置基线，覆盖“先覆盖后 INHERIT”路径。
+        legacyStencilParamsUnknown = true;
         dirtyMask = 0;
         dirtyTexUnitMask = 0;
         dirtyTex2dEnableMask = 0;
@@ -672,6 +855,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
         modernStencilEnabled = legacyStencilEnabled;
         modernStencilEnableKnown = !legacyStencilEnableUnknown;
+        modernStencilFunc = legacyStencilFunc;
+        modernStencilRef = legacyStencilRef;
+        modernStencilReadMask = legacyStencilReadMask;
+        modernStencilWriteMask = legacyStencilWriteMask;
+        modernStencilFail = legacyStencilFail;
+        modernStencilDepthFail = legacyStencilDepthFail;
+        modernStencilDepthPass = legacyStencilDepthPass;
+        modernStencilParamsKnown = !legacyStencilParamsUnknown;
 
         modernColorMaskRed = legacyColorMaskRed;
         modernColorMaskGreen = legacyColorMaskGreen;
@@ -1433,6 +1624,16 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void captureLegacyMatrixModeIfUnknown() {
+        if (!legacyMatrixModeUnknown) {
+            return;
+        }
+        final int queried = backend.getInteger(GL11.GL_MATRIX_MODE);
+        legacyMatrixMode = queried != 0 ? queried : GL11.GL_MODELVIEW;
+        legacyMatrixModeUnknown = false;
+    }
+
+    @Override
     public void invalidateLegacyUnknown() {
         legacyProgramUnknown = true;
         legacyVaoUnknown = true;
@@ -1451,6 +1652,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyAlphaTestEnableUnknown = true;
         legacyAlphaFuncUnknown = true;
         legacyStencilEnableUnknown = true;
+        legacyStencilParamsUnknown = true;
         legacyColorMaskUnknown = true;
         legacyFogEnabled = false;
         legacyTexEnvDefault = false;
@@ -1470,6 +1672,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             modernAlphaTestEnableKnown = false;
             modernAlphaFuncKnown = false;
             modernStencilEnableKnown = false;
+            modernStencilParamsKnown = false;
             modernColorMaskKnown = false;
         }
     }
@@ -1519,6 +1722,14 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
         legacyStencilEnabled = false;
         legacyStencilEnableUnknown = false;
+        legacyStencilFunc = GL11.GL_ALWAYS;
+        legacyStencilRef = 0;
+        legacyStencilReadMask = 0xFF;
+        legacyStencilWriteMask = 0xFF;
+        legacyStencilFail = GL11.GL_KEEP;
+        legacyStencilDepthFail = GL11.GL_KEEP;
+        legacyStencilDepthPass = GL11.GL_KEEP;
+        legacyStencilParamsUnknown = true;
 
         legacyColorMaskRed = true;
         legacyColorMaskGreen = true;

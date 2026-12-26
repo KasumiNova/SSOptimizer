@@ -1,12 +1,14 @@
 package github.kasuminova.flare2d.pass;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import github.kasuminova.flare2d.texture.Texture2DDescriptor;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 /**
- * 不可变的离屏渲染目标声明描述，定义外部颜色附件纹理、尺寸与可选模板附件。
+ * 不可变的离屏渲染目标声明描述，支持外部传入颜色附件纹理或由 Flare2D 托管创建 2D 颜色附件纹理。
  */
 @ExperimentalFlareApi
 public final class RenderTargetDescriptor {
@@ -14,6 +16,7 @@ public final class RenderTargetDescriptor {
     private final int width;
     private final int height;
     private final int[] colorAttachments;
+    private final List<Texture2DDescriptor> managedColorAttachments;
     private final boolean stencilAttachment;
 
     private RenderTargetDescriptor(final Builder builder) {
@@ -28,17 +31,34 @@ public final class RenderTargetDescriptor {
         }
         this.width = builder.width;
         this.height = builder.height;
-        if (builder.colorAttachments == null || builder.colorAttachments.length == 0) {
-            throw new IllegalArgumentException("离屏渲染目标至少需要 1 个颜色附件纹理");
+        final boolean hasExternal = builder.colorAttachments != null && builder.colorAttachments.length > 0;
+        final boolean hasManaged = builder.managedColorAttachments != null && !builder.managedColorAttachments.isEmpty();
+        if (hasExternal == hasManaged) {
+            throw new IllegalArgumentException("离屏渲染目标必须在外部颜色附件与托管颜色附件中二选一且至少提供 1 个");
         }
-        for (int i = 0; i < builder.colorAttachments.length; i++) {
-            if (builder.colorAttachments[i] <= 0) {
-                throw new IllegalArgumentException(
-                        "颜色附件纹理 ID 必须为正整数: index=" + i + ", textureId=" + builder.colorAttachments[i]
-                );
+        if (hasExternal) {
+            for (int i = 0; i < builder.colorAttachments.length; i++) {
+                if (builder.colorAttachments[i] <= 0) {
+                    throw new IllegalArgumentException(
+                            "颜色附件纹理 ID 必须为正整数: index=" + i + ", textureId=" + builder.colorAttachments[i]
+                    );
+                }
             }
+            this.colorAttachments = Arrays.copyOf(builder.colorAttachments, builder.colorAttachments.length);
+            this.managedColorAttachments = List.of();
+        } else {
+            for (final Texture2DDescriptor tex : builder.managedColorAttachments) {
+                Objects.requireNonNull(tex, "managedColorAttachment");
+                if (tex.width() != this.width || tex.height() != this.height) {
+                    throw new IllegalArgumentException(
+                            "托管颜色附件尺寸必须与渲染目标一致: target=" + this.width + "x" + this.height
+                                    + ", attachment=" + tex.width() + "x" + tex.height()
+                    );
+                }
+            }
+            this.colorAttachments = new int[0];
+            this.managedColorAttachments = List.copyOf(builder.managedColorAttachments);
         }
-        this.colorAttachments = Arrays.copyOf(builder.colorAttachments, builder.colorAttachments.length);
         this.stencilAttachment = builder.stencilAttachment;
     }
 
@@ -54,12 +74,20 @@ public final class RenderTargetDescriptor {
         return height;
     }
 
+    public boolean usesManagedColorAttachments() {
+        return !managedColorAttachments.isEmpty();
+    }
+
     public int colorAttachmentCount() {
-        return colorAttachments.length;
+        return usesManagedColorAttachments() ? managedColorAttachments.size() : colorAttachments.length;
     }
 
     public int colorAttachmentTexture(final int index) {
         return colorAttachments[index];
+    }
+
+    public Texture2DDescriptor managedColorAttachment(final int index) {
+        return managedColorAttachments.get(index);
     }
 
     public boolean hasStencilAttachment() {
@@ -77,6 +105,7 @@ public final class RenderTargetDescriptor {
         private int width;
         private int height;
         private int[] colorAttachments;
+        private List<Texture2DDescriptor> managedColorAttachments;
         private boolean stencilAttachment;
 
         private Builder(final String name) {
@@ -91,6 +120,14 @@ public final class RenderTargetDescriptor {
 
         public Builder colorAttachments(final int... textureIds) {
             this.colorAttachments = Objects.requireNonNull(textureIds, "textureIds");
+            this.managedColorAttachments = null;
+            return this;
+        }
+
+        public Builder managedColorAttachments(final Texture2DDescriptor... descriptors) {
+            Objects.requireNonNull(descriptors, "descriptors");
+            this.managedColorAttachments = List.of(descriptors);
+            this.colorAttachments = null;
             return this;
         }
 

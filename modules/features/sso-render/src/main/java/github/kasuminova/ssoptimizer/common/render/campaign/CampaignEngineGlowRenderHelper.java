@@ -7,11 +7,11 @@ import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.fleet.CampaignFleetMemberView;
 import com.fs.starfarer.prototype.Utils;
-import github.kasuminova.ssoptimizer.common.render.campaign.CampaignArrayDraw;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
+import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -19,14 +19,16 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public final class CampaignEngineGlowRenderHelper {
+    private static final Logger LOGGER = Logger.getLogger(CampaignEngineGlowRenderHelper.class);
     public static final float HIT_GLOW_LOD_MARGIN = 3000.0f;
     private static final int MAX_VERTICES = 8192;
     private static final float HEAD_BACKOFF = 3.0f;
-    private static final ThreadLocal<CampaignMeshBuffers> DIRECT = ThreadLocal.withInitial(CampaignMeshBuffers::new);
 
-    private CampaignEngineGlowRenderHelper() {}
+    private CampaignEngineGlowRenderHelper() {
+    }
 
-    public record GlowScales(float sizeScale, float lengthScale) {}
+    public record GlowScales(float sizeScale, float lengthScale) {
+    }
 
     public static GlowScales computeScales(float fullBrightness, float accelBrightness) {
         float sizeScale = 1.0f + 0.75f * (1.0f - accelBrightness);
@@ -49,74 +51,80 @@ public final class CampaignEngineGlowRenderHelper {
                 || !shouldSkipHitGlow(fleet.isInCurrentLocation(), fleet.getLocation(), viewport);
 
         hitGlow.setAlphaMult(alphaMult);
-        GL11.glPushMatrix();
-        try {
-            GL11.glRotatef(facing, 0.0f, 0.0f, 1.0f);
-            GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-            GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE);
-            glowTexture.bind();
-            if (slots.isEmpty()) {
-                return;
-            }
-            boolean drewTexturedHitGlow = false;
-            GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-            try {
-                enableArrays();
-                Color engineColor = view.getEngineColor().getCurr();
-                byte er = (byte) engineColor.getRed();
-                byte eg = (byte) engineColor.getGreen();
-                byte eb = (byte) engineColor.getBlue();
-                byte eZero = (byte) (engineColor.getAlpha() * 0.0f);
-                byte eFull = (byte) (engineColor.getAlpha() * alphaMult);
-                encodeSlots(slots, geometryCache,
-                        view.getEngineWidthMult().getCurr(), view.getEngineHeightMult().getCurr(),
-                        fullBrightness, scales.lengthScale(), er, eg, eb, eZero, eFull,
-                        CampaignEngineGlowRenderHelper::draw);
-                GL11.glColor4ub(er, eg, eb, eZero);
+        BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, null);
+        glowTexture.bind();
+        if (slots.isEmpty()) {
+            return;
+        }
 
-                if (drawHitGlow) {
-                    Color hitColor = view.getEngineGlowColor().getCurr();
-                    hitGlow.setColor(hitColor);
-                    byte hr = (byte) hitColor.getRed();
-                    byte hg = (byte) hitColor.getGreen();
-                    byte hb = (byte) hitColor.getBlue();
-                    byte ha = (byte) (int) (hitColor.getAlpha() * alphaMult);
-                    TextureObject hitTexture = hitGlow.getTexture();
-                    if (hitTexture == null) {
-                        encodeHitGlowQuads(hitGlow, slots, scales.sizeScale(),
-                                view.getEngineGlowSizeMult().getCurr(), false, hr, hg, hb, ha,
-                                CampaignEngineGlowRenderHelper::draw);
-                    } else {
-                        hitTexture.bind();
-                        GL11.glBlendFunc(hitGlow.getBlendSrc(), hitGlow.getBlendDest());
-                        encodeHitGlowQuads(hitGlow, slots, scales.sizeScale(),
-                                view.getEngineGlowSizeMult().getCurr(), true, hr, hg, hb, ha,
-                                CampaignEngineGlowRenderHelper::draw);
-                        GL11.glColor4ub(hr, hg, hb, ha);
-                        drewTexturedHitGlow = true;
-                    }
-                }
-            } finally {
-                GL11.glPopClientAttrib();
+        final Consumer<CampaignArrayMesh> submitter = createMeshSubmitter(facing);
+        boolean drewTexturedHitGlow = false;
+        Color engineColor = view.getEngineColor().getCurr();
+        byte er = (byte) engineColor.getRed();
+        byte eg = (byte) engineColor.getGreen();
+        byte eb = (byte) engineColor.getBlue();
+        byte eZero = (byte) (engineColor.getAlpha() * 0.0f);
+        byte eFull = (byte) (engineColor.getAlpha() * alphaMult);
+        encodeSlots(slots, geometryCache,
+                view.getEngineWidthMult().getCurr(), view.getEngineHeightMult().getCurr(),
+                fullBrightness, scales.lengthScale(), er, eg, eb, eZero, eFull,
+                submitter);
+        BridgeSupport.recordColor4ub(er, eg, eb, eZero);
+
+        if (drawHitGlow) {
+            Color hitColor = view.getEngineGlowColor().getCurr();
+            hitGlow.setColor(hitColor);
+            byte hr = (byte) hitColor.getRed();
+            byte hg = (byte) hitColor.getGreen();
+            byte hb = (byte) hitColor.getBlue();
+            byte ha = (byte) (int) (hitColor.getAlpha() * alphaMult);
+            TextureObject hitTexture = hitGlow.getTexture();
+            if (hitTexture == null) {
+                encodeHitGlowQuads(hitGlow, slots, scales.sizeScale(),
+                        view.getEngineGlowSizeMult().getCurr(), false, hr, hg, hb, ha,
+                        submitter);
+            } else {
+                hitTexture.bind();
+                applySpriteBlend(hitGlow.getBlendSrc(), hitGlow.getBlendDest());
+                encodeHitGlowQuads(hitGlow, slots, scales.sizeScale(),
+                        view.getEngineGlowSizeMult().getCurr(), true, hr, hg, hb, ha,
+                        submitter);
+                BridgeSupport.recordColor4ub(hr, hg, hb, ha);
+                drewTexturedHitGlow = true;
             }
-            if (drewTexturedHitGlow) {
-                GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
-            }
-        } finally {
-            GL11.glPopMatrix();
+        }
+        if (drewTexturedHitGlow) {
+            BridgeSupport.recordLegacyTextureBlend(true, false, null, null, null);
         }
     }
 
-    private static void enableArrays() {
-        GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_COLOR_ARRAY);
-        GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_VERTEX_ARRAY);
-        GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_TEXTURE_COORD_ARRAY);
+    private static Consumer<CampaignArrayMesh> createMeshSubmitter(final float facing) {
+        if (facing == 0.0f) {
+            return CampaignArrayDraw::submit;
+        }
+        final float radians = facing * Utils.degreesToRadians;
+        final float cos = (float) Math.cos(radians);
+        final float sin = (float) Math.sin(radians);
+        return mesh -> CampaignArrayDraw.submit(new RotatedMesh(mesh, cos, sin));
     }
 
-    private static void draw(CampaignArrayMesh mesh) {
-        if (GlDispatch.canSubmitOwnedDraw()) CampaignArrayDraw.submit(mesh);
-        else DIRECT.get().drawRecorded(mesh);
+    private static void applySpriteBlend(final int glSrc, final int glDst) {
+        final BlendFactor src = resolveBlendFactor(glSrc);
+        final BlendFactor dst = resolveBlendFactor(glDst);
+        if (src == null || dst == null) {
+            LOGGER.warn("[SSOptimizer] 战役引擎光晕遇到未识别的 Sprite 混合因子: src=" + glSrc + ", dst=" + glDst);
+            return;
+        }
+        BridgeSupport.recordLegacyTextureBlend(true, true, src, dst, null);
+    }
+
+    private static BlendFactor resolveBlendFactor(final int glFactor) {
+        for (final BlendFactor factor : BlendFactor.values()) {
+            if (factor.glFactor() == glFactor) {
+                return factor;
+            }
+        }
+        return null;
     }
 
     static void encodeSlots(List<?> slots, GlowGeometryCache cache, float widthMult, float heightMult,
@@ -157,35 +165,20 @@ public final class CampaignEngineGlowRenderHelper {
     }
 
     private record GlowQuads(GlowSlot[] slots, int count, int zero, int full) implements CampaignArrayMesh {
-        public int mode() { return org.lwjgl.opengl.GL11.GL_QUADS; }
-        public int vertexCount() { return count * 8; }
+        @Override
+        public MeshKind kind() {
+            return MeshKind.QUADS;
+        }
+
+        @Override
+        public int vertexCount() {
+            return count * 8;
+        }
+
+        @Override
         public void expand(Vertex out) {
             for (int i = 0; i < count; i++) slots[i].expand(out, zero, full);
         }
-    }
-
-    static void renderHitGlowSprites(Sprite hitGlow, List<?> slots, Color color, float sizeScale,
-                                     float glowSizeMult, float alphaMult) {
-        if (slots.isEmpty()) return;
-        hitGlow.setColor(color);
-        byte r = (byte) color.getRed(), g = (byte) color.getGreen(), b = (byte) color.getBlue();
-        byte a = (byte) (int) (color.getAlpha() * alphaMult);
-        TextureObject texture = hitGlow.getTexture();
-        if (texture == null) {
-            encodeHitGlowQuads(hitGlow, slots, sizeScale, glowSizeMult, false, r, g, b, a, CampaignEngineGlowRenderHelper::draw);
-            return;
-        }
-        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-        try {
-            enableArrays();
-            texture.bind();
-            GL11.glBlendFunc(hitGlow.getBlendSrc(), hitGlow.getBlendDest());
-            encodeHitGlowQuads(hitGlow, slots, sizeScale, glowSizeMult, true, r, g, b, a, CampaignEngineGlowRenderHelper::draw);
-            GL11.glColor4ub(r, g, b, a);
-        } finally {
-            GL11.glPopClientAttrib();
-        }
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
     }
 
     static void encodeHitGlowQuads(Sprite hitGlow, List<?> slots, float sizeScale, float glowSizeMult,
@@ -218,8 +211,17 @@ public final class CampaignEngineGlowRenderHelper {
 
     private record HitQuads(float[] points, int used, int offsetX, int offsetY,
                             float u0, float v0, float u1, float v1, int rgba) implements CampaignArrayMesh {
-        public int mode() { return org.lwjgl.opengl.GL11.GL_QUADS; }
-        public int vertexCount() { return used / 3 * 4; }
+        @Override
+        public MeshKind kind() {
+            return MeshKind.QUADS;
+        }
+
+        @Override
+        public int vertexCount() {
+            return used / 3 * 4;
+        }
+
+        @Override
         public void expand(Vertex out) {
             for (int i = 0; i < used; i += 3) {
                 float size = points[i + 2];
@@ -230,6 +232,24 @@ public final class CampaignEngineGlowRenderHelper {
                 out.put(x + size, y + size, u1, v1, rgba);
                 out.put(x + size, y, u1, v0, rgba);
             }
+        }
+    }
+
+    private record RotatedMesh(CampaignArrayMesh delegate, float cos, float sin) implements CampaignArrayMesh {
+        @Override
+        public MeshKind kind() {
+            return delegate.kind();
+        }
+
+        @Override
+        public int vertexCount() {
+            return delegate.vertexCount();
+        }
+
+        @Override
+        public void expand(final Vertex out) {
+            delegate.expand((x, y, u, v, rgba) ->
+                    out.put(x * cos - y * sin, x * sin + y * cos, u, v, rgba));
         }
     }
 

@@ -1,17 +1,20 @@
 package github.kasuminova.ssoptimizer.common.render.strip;
 
 import com.fs.starfarer.prototype.Utils;
-import github.kasuminova.ssoptimizer.common.render.EffectMeshSamples;
-import org.lwjgl.opengl.GL11;
-import java.awt.Color;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.awt.Color;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ArcStripRenderHelperTest {
+    private static final int SOLID_STRIDE = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
 
     private static final float FULL_CIRCLE_SPAN =
             Utils.normalizeAngle((float) Math.toRadians(360.0) - (float) Math.toRadians(0.0));
@@ -21,18 +24,18 @@ class ArcStripRenderHelperTest {
         ArcStripRenderHelper.clearCache();
     }
 
-    private static float[] vanillaDirections(float step, int count) {
-        float[] result = new float[(count + 1) * 2];
+    private static float[] vanillaDirections(final float step, final int count) {
+        final float[] result = new float[(count + 1) * 2];
         for (float f = 0.0F; f < count + 1; f++) {
-            float angle = step * f;
-            int i = (int) f;
+            final float angle = step * f;
+            final int i = (int) f;
             result[i * 2] = (float) Math.cos(angle);
             result[i * 2 + 1] = (float) Math.sin(angle);
         }
         return result;
     }
 
-    private static void assertDirectionsBitwiseEqual(float[] expected, float[] actual, String context) {
+    private static void assertDirectionsBitwiseEqual(final float[] expected, final float[] actual, final String context) {
         assertEquals(expected.length, actual.length, context + ": 方向表长度不一致");
         for (int i = 0; i < expected.length; i++) {
             assertEquals(Float.floatToRawIntBits(expected[i]), Float.floatToRawIntBits(actual[i]),
@@ -42,11 +45,11 @@ class ArcStripRenderHelperTest {
 
     @Test
     void directionsMatchImmediateTrigonometryBitwise() {
-        float[] spans = {FULL_CIRCLE_SPAN, 1.0F, 3.7F, 0.5F, 2.0F};
+        final float[] spans = {FULL_CIRCLE_SPAN, 1.0F, 3.7F, 0.5F, 2.0F};
         for (float span : spans) {
             for (int count : new int[]{36, 40, 52, 104, 256, 1024}) {
-                float step = span / count;
-                float[] cached = ArcStripRenderHelper.directions(step, count);
+                final float step = span / count;
+                final float[] cached = ArcStripRenderHelper.directions(step, count);
                 assertDirectionsBitwiseEqual(vanillaDirections(step, count), cached,
                         "span=" + span + " count=" + count);
             }
@@ -55,18 +58,18 @@ class ArcStripRenderHelperTest {
 
     @Test
     void cachedVertexSequenceMatchesVanillaLoop() {
-        float radius = 137.0F;
-        float width = 1.75F;
-        float count = ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, radius, 6.0F);
-        float step = FULL_CIRCLE_SPAN / count;
-        float midRadius = radius - width / 2.0F;
+        final float radius = 137.0F;
+        final float width = 1.75F;
+        final float count = ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, radius, 6.0F);
+        final float step = FULL_CIRCLE_SPAN / count;
+        final float midRadius = radius - width / 2.0F;
 
-        float[] directions = ArcStripRenderHelper.directions(step, count);
+        final float[] directions = ArcStripRenderHelper.directions(step, count);
         for (float f = 0.0F; f < count + 1; f++) {
-            int i = (int) f;
-            float angle = step * f;
-            float expectedX = (float) Math.cos(angle) * midRadius;
-            float expectedY = (float) Math.sin(angle) * midRadius;
+            final int i = (int) f;
+            final float angle = step * f;
+            final float expectedX = (float) Math.cos(angle) * midRadius;
+            final float expectedY = (float) Math.sin(angle) * midRadius;
             assertEquals(Float.floatToRawIntBits(expectedX),
                     Float.floatToRawIntBits(directions[i * 2] * midRadius),
                     "顶点 " + i + " X 必须位级一致");
@@ -77,36 +80,99 @@ class ArcStripRenderHelperTest {
     }
 
     @Test
-    void dashedArcChangesColorAtSharedEndpoints() {
-        var out = new EffectMeshSamples();
-        Color solid = new Color(255, 0, 0, 160), dash = new Color(0, 0, 255, 80);
-        new ArcStripRenderHelper.Arc(GL11.GL_LINES, 4, 0.25f, 9, 2,
-                solid, dash, 2, 64, 192, 1f).emit(out);
-        var points = out.primitives.getFirst().vertices();
-        int[] index = {0, 0, 0, 1, 1, 2, 2, 3, 3, 4};
-        boolean[] blue = {true, true, false, false, false, false, true, true, true, true};
-        assertEquals(index.length, points.size());
-        for (int i = 0; i < points.size(); i++) {
-            var vertex = points.get(i);
-            int k = index[i];
-            assertEquals((float) Math.cos(0.25f * k) * 8f, vertex.x());
-            assertEquals((float) Math.sin(0.25f * k) * 8f, vertex.y());
-            int alpha = 64 + 64 * Math.abs(k - 2);
-            int expected = blue[i] ? 0x0000ff00 : 0xff000000;
-            expected |= (int) ((blue[i] ? dash : solid).getAlpha() * (alpha / 255f));
-            assertEquals(expected, vertex.rgba());
-            assertTrue(Float.isNaN(vertex.u()));
+    void dashedArcChangesColorAtDashBoundariesWithFeatherEdges() {
+        final Color solid = new Color(255, 0, 0, 160);
+        final Color dash = new Color(0, 0, 255, 80);
+        final int segments = 4;
+        final ByteBuffer buf = ByteBuffer.allocate(segments * ArcStripRenderHelper.DASH_VERTICES_PER_SEGMENT * SOLID_STRIDE)
+                .order(ByteOrder.LITTLE_ENDIAN);
+
+        final int vertices = ArcStripRenderHelper.writeDashedArcVertices(
+                buf, 0, 0f, 0f, 0f, segments, 0.25f, 9f, 2f, solid, dash, 2, 64, 192, 1f);
+        assertEquals(segments * ArcStripRenderHelper.DASH_VERTICES_PER_SEGMENT, vertices);
+
+        final float rOuterCore = 9.0f;
+        final float rInnerCore = 7.0f;
+        final float rOuterFeather = rOuterCore + ArcStripRenderHelper.FEATHER_WIDTH;
+        final float rInnerFeather = rInnerCore - ArcStripRenderHelper.FEATHER_WIDTH;
+
+        for (int seg = 0; seg < segments; seg++) {
+            final boolean useSolid = seg < 2;
+            final Color active = useSolid ? solid : dash;
+            final int alpha0 = 64 + 64 * Math.abs(seg - 2);
+            final int alpha1 = 64 + 64 * Math.abs(seg + 1 - 2);
+            final int col0 = Standard2DPipelines.packAbgr(active.getRed(), active.getGreen(), active.getBlue(),
+                    (int) (active.getAlpha() * (alpha0 / 255f)));
+            final int col1 = Standard2DPipelines.packAbgr(active.getRed(), active.getGreen(), active.getBlue(),
+                    (int) (active.getAlpha() * (alpha1 / 255f)));
+            final int zeroCol = Standard2DPipelines.packAbgr(active.getRed(), active.getGreen(), active.getBlue(), 0);
+
+            final float c0 = (float) Math.cos(0.25f * seg);
+            final float s0 = (float) Math.sin(0.25f * seg);
+            final float c1 = (float) Math.cos(0.25f * (seg + 1));
+            final float s1 = (float) Math.sin(0.25f * (seg + 1));
+
+            final int base = seg * ArcStripRenderHelper.DASH_VERTICES_PER_SEGMENT * SOLID_STRIDE;
+            // 外羽化带起点外缘（alpha=0）与内缘（col0）
+            assertEquals(c0 * rOuterFeather, buf.getFloat(base), 1e-5);
+            assertEquals(s0 * rOuterFeather, buf.getFloat(base + 4), 1e-5);
+            assertEquals(zeroCol, buf.getInt(base + 8));
+
+            final int coreBase = base + 6 * SOLID_STRIDE;
+            // 实心主体带：oc0, ic0, oc1, ic0, ic1, oc1
+            assertEquals(c0 * rOuterCore, buf.getFloat(coreBase), 1e-5);
+            assertEquals(s0 * rOuterCore, buf.getFloat(coreBase + 4), 1e-5);
+            assertEquals(col0, buf.getInt(coreBase + 8));
+
+            assertEquals(c0 * rInnerCore, buf.getFloat(coreBase + SOLID_STRIDE), 1e-5);
+            assertEquals(s0 * rInnerCore, buf.getFloat(coreBase + SOLID_STRIDE + 4), 1e-5);
+            assertEquals(col0, buf.getInt(coreBase + SOLID_STRIDE + 8));
+
+            assertEquals(c1 * rOuterCore, buf.getFloat(coreBase + 2 * SOLID_STRIDE), 1e-5);
+            assertEquals(s1 * rOuterCore, buf.getFloat(coreBase + 2 * SOLID_STRIDE + 4), 1e-5);
+            assertEquals(col1, buf.getInt(coreBase + 2 * SOLID_STRIDE + 8));
+
+            final int innerFeatherBase = base + 12 * SOLID_STRIDE;
+            assertEquals(c0 * rInnerFeather, buf.getFloat(innerFeatherBase + SOLID_STRIDE), 1e-5);
+            assertEquals(s0 * rInnerFeather, buf.getFloat(innerFeatherBase + SOLID_STRIDE + 4), 1e-5);
+            assertEquals(zeroCol, buf.getInt(innerFeatherBase + SOLID_STRIDE + 8));
         }
     }
 
     @Test
+    void solidArcExpandsThreeFeatherStripsAndClosesFullCircle() {
+        final Color color = new Color(40, 120, 220, 255);
+        final int count = 4;
+        final int steps = count + 2;
+        final ByteBuffer buf = ByteBuffer.allocate(steps * 2 * 3 * SOLID_STRIDE).order(ByteOrder.LITTLE_ENDIAN);
+
+        final int vertices = ArcStripRenderHelper.writeSolidArcStrips(
+                buf, 0, 10f, 20f, 0f, count, FULL_CIRCLE_SPAN / count, 10f, 2f, true, color, 100, 200, 1f);
+        assertEquals(steps * 2 * 3, vertices);
+
+        final int stripBytes = steps * 2 * SOLID_STRIDE;
+        // 外羽化带第 0 对：外缘 alpha=0，内缘 alpha=200
+        assertEquals(Standard2DPipelines.packAbgr(40, 120, 220, 0), buf.getInt(8));
+        assertEquals(Standard2DPipelines.packAbgr(40, 120, 220, 200), buf.getInt(SOLID_STRIDE + 8));
+
+        // 闭合全圆：主体带首尾两对顶点坐标与颜色完全一致
+        final int coreStart = stripBytes;
+        final int coreLastPair = stripBytes + (steps - 1) * 2 * SOLID_STRIDE;
+        assertEquals(buf.getFloat(coreStart), buf.getFloat(coreLastPair), 1e-5);
+        assertEquals(buf.getFloat(coreStart + 4), buf.getFloat(coreLastPair + 4), 1e-5);
+        assertEquals(buf.getInt(coreStart + 8), buf.getInt(coreLastPair + 8));
+        assertEquals(buf.getFloat(coreStart + SOLID_STRIDE), buf.getFloat(coreLastPair + SOLID_STRIDE), 1e-5);
+        assertEquals(buf.getFloat(coreStart + SOLID_STRIDE + 4), buf.getFloat(coreLastPair + SOLID_STRIDE + 4), 1e-5);
+    }
+
+    @Test
     void sameKeyReturnsSameInstanceDistinctKeysCreateEntries() {
-        float stepA = FULL_CIRCLE_SPAN / 36.0F;
-        float[] first = ArcStripRenderHelper.directions(stepA, 36.0F);
-        float[] second = ArcStripRenderHelper.directions(stepA, 36.0F);
+        final float stepA = FULL_CIRCLE_SPAN / 36.0F;
+        final float[] first = ArcStripRenderHelper.directions(stepA, 36.0F);
+        final float[] second = ArcStripRenderHelper.directions(stepA, 36.0F);
         assertSame(first, second, "同 (step, count) 必须复用同一缓存条目");
 
-        int sizeBefore = ArcStripRenderHelper.cacheSize();
+        final int sizeBefore = ArcStripRenderHelper.cacheSize();
         ArcStripRenderHelper.directions(FULL_CIRCLE_SPAN / 40.0F, 40.0F);
         ArcStripRenderHelper.directions(1.0F / 36.0F, 36.0F);
         assertEquals(sizeBefore + 2, ArcStripRenderHelper.cacheSize(),
@@ -129,7 +195,7 @@ class ArcStripRenderHelperTest {
     @Test
     void lineArcSegmentCountMatchesVanillaRounding() {
         for (float radius = 1.0F; radius <= 500.0F; radius += 3.0F) {
-            float base = (float) Math.ceil(FULL_CIRCLE_SPAN * radius / 6.0F);
+            final float base = (float) Math.ceil(FULL_CIRCLE_SPAN * radius / 6.0F);
             float expectedPlain = base;
             if ((int) expectedPlain % 4 != 0) {
                 expectedPlain = (int) expectedPlain / 4 * 4 + 4;
@@ -161,7 +227,7 @@ class ArcStripRenderHelperTest {
 
     @Test
     void negativeCountYieldsZeroVertices() {
-        float[] directions = ArcStripRenderHelper.directions(1.0F, -3.0F);
+        final float[] directions = ArcStripRenderHelper.directions(1.0F, -3.0F);
         assertEquals(0, directions.length, "负段数必须等价于原版的零顶点输出");
     }
 
@@ -173,35 +239,35 @@ class ArcStripRenderHelperTest {
         assertTrue(ArcStripRenderHelper.cacheSize() <= ArcStripRenderHelper.MAX_ENTRIES,
                 "缓存条目数不得超过上限");
 
-        float step = 9876.5F;
-        float[] uncached = ArcStripRenderHelper.directions(step, 36.0F);
+        final float step = 9876.5F;
+        final float[] uncached = ArcStripRenderHelper.directions(step, 36.0F);
         assertDirectionsBitwiseEqual(vanillaDirections(step, 36), uncached, "满缓存后的新键");
     }
 
     @Test
     void oversizedRadiusUsesAdaptiveSubdivisionBoundedByChordError() {
-        float radius = 3_000_000.0F;
-        float segmentLength = 8.0F;
+        final float radius = 3_000_000.0F;
+        final float segmentLength = 8.0F;
 
-        float arcCount = ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, radius, segmentLength);
+        final float arcCount = ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, radius, segmentLength);
         assertTrue(arcCount >= ArcStripRenderHelper.ADAPTIVE_SEGMENT_THRESHOLD
                         && arcCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
                 "超大半径自适应段数必须在阈值与上限之间，实际=" + arcCount);
         assertEquals(0, (int) arcCount % 4, "圆弧段数必须 4 对齐");
-        double arcSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * arcCount)));
+        final double arcSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * arcCount)));
         assertTrue(arcSagitta <= 0.25 + 1e-3, "圆弧弦高误差必须不超过 0.25px，实际=" + arcSagitta);
 
-        int dash = 12;
-        float dashedCount = ArcStripRenderHelper.lineArcSegmentCount(
+        final int dash = 12;
+        final float dashedCount = ArcStripRenderHelper.lineArcSegmentCount(
                 FULL_CIRCLE_SPAN, radius, segmentLength, dash, true);
         assertTrue(dashedCount >= ArcStripRenderHelper.ADAPTIVE_SEGMENT_THRESHOLD
                         && dashedCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
                 "超大半径虚线段数必须在阈值与上限之间，实际=" + dashedCount);
         assertEquals(0, (int) dashedCount % dash, "虚线段数必须按 dashSegments 对齐");
-        double dashSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * dashedCount)));
+        final double dashSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * dashedCount)));
         assertTrue(dashSagitta <= 0.25 + 1e-3, "虚线圆弧弦高误差必须不超过 0.25px，实际=" + dashSagitta);
 
-        float extremeCount = ArcStripRenderHelper.lineArcSegmentCount(
+        final float extremeCount = ArcStripRenderHelper.lineArcSegmentCount(
                 FULL_CIRCLE_SPAN, 1_000_000_000.0F, 1.0F, dash, true);
         assertTrue(extremeCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
                 "极端半径不得突破 MAX_ARC_SEGMENTS，实际=" + extremeCount);
@@ -211,9 +277,9 @@ class ArcStripRenderHelperTest {
 
     @Test
     void directionsAboveCacheThresholdComputesCorrectlyWithoutCaching() {
-        int largeCount = ArcStripRenderHelper.MAX_CACHED_SEGMENTS + 16;
-        float step = FULL_CIRCLE_SPAN / largeCount;
-        float[] dirs = ArcStripRenderHelper.directions(step, largeCount);
+        final int largeCount = ArcStripRenderHelper.MAX_CACHED_SEGMENTS + 16;
+        final float step = FULL_CIRCLE_SPAN / largeCount;
+        final float[] dirs = ArcStripRenderHelper.directions(step, largeCount);
         assertDirectionsBitwiseEqual(vanillaDirections(step, largeCount), dirs,
                 "超过缓存上限的大段数方向表");
         assertEquals(0, ArcStripRenderHelper.cacheSize(),
@@ -240,25 +306,26 @@ class ArcStripRenderHelperTest {
         assertEquals(0, ArcStripRenderHelper.directions(0.1F, Float.POSITIVE_INFINITY).length);
         assertEquals(0, ArcStripRenderHelper.directions(0.1F, Float.NaN).length);
 
-        Color solid = new Color(255, 255, 255, 255);
-        Color dash = new Color(0, 128, 255, 255);
-        for (float badCount : new float[]{0.0F, -1.0F, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
-            var outSolid = new EffectMeshSamples();
-            new ArcStripRenderHelper.Arc(GL11.GL_TRIANGLE_STRIP, badCount, 0.1F, 100.0F, 4.0F,
-                    solid, null, 1, 255, 255, 1.0F).emit(outSolid);
-            assertTrue(outSolid.primitives.isEmpty(), "非法段数 " + badCount + " 不得发出任何实线图元");
+        final Color solid = new Color(255, 255, 255, 255);
+        final Color dash = new Color(0, 128, 255, 255);
+        final ByteBuffer empty = ByteBuffer.allocate(0).order(ByteOrder.LITTLE_ENDIAN);
 
-            var outDash = new EffectMeshSamples();
-            new ArcStripRenderHelper.Arc(GL11.GL_LINES, badCount, 0.1F, 100.0F, 4.0F,
-                    solid, dash, 4, 255, 255, 1.0F).emit(outDash);
-            assertTrue(outDash.primitives.isEmpty(), "非法段数 " + badCount + " 不得发出任何虚线图元");
+        for (float badCount : new float[]{0.0F, -1.0F, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            assertEquals(0, ArcStripRenderHelper.writeSolidArcStrips(
+                    empty, 0, 0f, 0f, 0f, badCount, 0.1F, 100.0F, 4.0F, false, solid, 255, 255, 1.0F),
+                    "非法段数 " + badCount + " 不得发出任何实线顶点");
+            assertEquals(0, ArcStripRenderHelper.writeDashedArcVertices(
+                    empty, 0, 0f, 0f, 0f, badCount, 0.1F, 100.0F, 4.0F, solid, dash, 4, 255, 255, 1.0F),
+                    "非法段数 " + badCount + " 不得发出任何虚线顶点");
         }
 
         for (float badStep : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
-            var out = new EffectMeshSamples();
-            new ArcStripRenderHelper.Arc(GL11.GL_LINE_STRIP, 8.0F, badStep, 100.0F, 4.0F,
-                    solid, null, 1, 255, 255, 1.0F).emit(out);
-            assertTrue(out.primitives.isEmpty(), "非法步长 " + badStep + " 不得发出任何图元");
+            assertEquals(0, ArcStripRenderHelper.writeSolidArcStrips(
+                    empty, 0, 0f, 0f, 0f, 8.0F, badStep, 100.0F, 4.0F, false, solid, 255, 255, 1.0F),
+                    "非法步长 " + badStep + " 不得发出任何实线顶点");
+            assertEquals(0, ArcStripRenderHelper.writeDashedArcVertices(
+                    empty, 0, 0f, 0f, 0f, 8.0F, badStep, 100.0F, 4.0F, solid, dash, 4, 255, 255, 1.0F),
+                    "非法步长 " + badStep + " 不得发出任何虚线顶点");
         }
     }
 }

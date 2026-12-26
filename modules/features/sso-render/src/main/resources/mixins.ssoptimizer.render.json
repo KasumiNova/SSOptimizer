@@ -45,7 +45,6 @@
     "render.TexturedStripRendererMixin",
     "warroom.TaskIconManagerMixin",
     "render.CombatStateTraversalMixin",
-    "render.CombatStateTraversalDirectMixin",
     "render.BatchQuadMixin",
     "render.DamageRegionMixin",
     "render.ShipDamageDecalMixin",

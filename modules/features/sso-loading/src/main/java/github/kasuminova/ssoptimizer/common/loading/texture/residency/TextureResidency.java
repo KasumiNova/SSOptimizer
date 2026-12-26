@@ -12,7 +12,6 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelC
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TextureUploader;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.TextureObjectAccessor;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
@@ -335,9 +334,7 @@ public final class TextureResidency {
         final int previousBinding;
         if (restoreBinding) {
             if (target == TARGET_2D) {
-                previousBinding = RenderThreadMode.isEnabled()
-                        ? GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D)
-                        : GlBackend.lwjgl3().getInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+                previousBinding = GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
             } else {
                 previousBinding = TextureContextTracker.captureBoundTexture(target);
             }
@@ -489,11 +486,7 @@ public final class TextureResidency {
     }
 
     private static void bindTextureForCurrentMode(final int target, final int textureId) {
-        if (RenderThreadMode.isEnabled()) {
-            GL11.glBindTexture(target, textureId);
-        } else {
-            GlBackend.lwjgl3().bindTexture(target, textureId);
-        }
+        GL11.glBindTexture(target, textureId);
     }
 
     static int ensureTextureReady(final com.fs.graphics.TextureObject texture,

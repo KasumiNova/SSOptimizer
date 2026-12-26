@@ -28,7 +28,10 @@ object GlCallBytecodeScanner {
         "org/lwjgl/util/glu/"
     )
 
-    fun scanClassesDir(classesDir: File): Map<String, Set<GlCallSite>> {
+    fun scanClassesDir(classesDir: File): Map<String, Set<GlCallSite>> =
+        scanClassesDir(classesDir, TARGET_PREFIXES)
+
+    fun scanClassesDir(classesDir: File, prefixes: List<String>): Map<String, Set<GlCallSite>> {
         if (!classesDir.isDirectory) {
             return emptyMap()
         }
@@ -36,7 +39,7 @@ object GlCallBytecodeScanner {
         classesDir.walkTopDown()
             .filter { it.isFile && it.name.endsWith(".class") }
             .forEach { classFile ->
-                val classHits = scanClassBytes(classFile.readBytes())
+                val classHits = scanClassBytes(classFile.readBytes(), prefixes)
                 if (classHits.isNotEmpty()) {
                     val topLevel = topLevelClassName(classHits.first().sourceClass)
                     hits.computeIfAbsent(topLevel) { TreeSet() }.addAll(classHits)
@@ -45,7 +48,10 @@ object GlCallBytecodeScanner {
         return hits
     }
 
-    fun scanClassBytes(bytes: ByteArray): List<GlCallSite> {
+    fun scanClassBytes(bytes: ByteArray): List<GlCallSite> =
+        scanClassBytes(bytes, TARGET_PREFIXES)
+
+    fun scanClassBytes(bytes: ByteArray, prefixes: List<String>): List<GlCallSite> {
         val result = mutableListOf<GlCallSite>()
         val reader = ClassReader(bytes)
         var currentClass = ""
@@ -76,13 +82,13 @@ object GlCallBytecodeScanner {
                         desc: String,
                         isInterface: Boolean
                     ) {
-                        if (isTrackedGlOwner(owner)) {
+                        if (matchesAnyPrefix(owner, prefixes)) {
                             result.add(GlCallSite(currentClass, name, owner.replace('/', '.'), methodName))
                         }
                     }
 
                     override fun visitFieldInsn(opcode: Int, owner: String, fieldName: String, desc: String) {
-                        if (isTrackedGlOwner(owner)) {
+                        if (matchesAnyPrefix(owner, prefixes)) {
                             result.add(GlCallSite(currentClass, name, owner.replace('/', '.'), fieldName))
                         }
                     }
@@ -93,15 +99,15 @@ object GlCallBytecodeScanner {
                         bsmHandle: Handle,
                         vararg bsmArgs: Any
                     ) {
-                        inspectBootstrapArg(currentClass, name, bsmHandle, result)
+                        inspectBootstrapArg(currentClass, name, bsmHandle, prefixes, result)
                         for (arg in bsmArgs) {
-                            inspectBootstrapArg(currentClass, name, arg, result)
+                            inspectBootstrapArg(currentClass, name, arg, prefixes, result)
                         }
                     }
 
                     override fun visitLdcInsn(value: Any?) {
                         if (value is ConstantDynamic || value is Handle) {
-                            inspectBootstrapArg(currentClass, name, value, result)
+                            inspectBootstrapArg(currentClass, name, value, prefixes, result)
                         }
                     }
                 }
@@ -114,25 +120,29 @@ object GlCallBytecodeScanner {
         currentClass: String,
         methodName: String,
         arg: Any?,
+        prefixes: List<String>,
         out: MutableList<GlCallSite>
     ) {
         when (arg) {
             is Handle -> {
-                if (isTrackedGlOwner(arg.owner)) {
+                if (matchesAnyPrefix(arg.owner, prefixes)) {
                     out.add(GlCallSite(currentClass, methodName, arg.owner.replace('/', '.'), arg.name))
                 }
             }
             is ConstantDynamic -> {
-                inspectBootstrapArg(currentClass, methodName, arg.bootstrapMethod, out)
+                inspectBootstrapArg(currentClass, methodName, arg.bootstrapMethod, prefixes, out)
                 for (i in 0 until arg.bootstrapMethodArgumentCount) {
-                    inspectBootstrapArg(currentClass, methodName, arg.getBootstrapMethodArgument(i), out)
+                    inspectBootstrapArg(currentClass, methodName, arg.getBootstrapMethodArgument(i), prefixes, out)
                 }
             }
         }
     }
 
     fun isTrackedGlOwner(internalOwner: String): Boolean =
-        TARGET_PREFIXES.any { internalOwner.startsWith(it) }
+        matchesAnyPrefix(internalOwner, TARGET_PREFIXES)
+
+    private fun matchesAnyPrefix(internalOwner: String, prefixes: List<String>): Boolean =
+        prefixes.any { internalOwner.startsWith(it) }
 
     fun topLevelClassName(fqcn: String): String {
         val dollarIndex = fqcn.indexOf('$')

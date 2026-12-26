@@ -6,12 +6,8 @@ import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
 import github.kasuminova.ssoptimizer.common.save.SaveOverlayFrames;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
-import org.lwjgl.LWJGLException;
-import org.lwjgl.opengl.Display;
-import org.lwjgl.opengl.GLContext;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
@@ -189,9 +185,8 @@ public final class SaveProgressOverlayCoordinator {
             return;
         }
 
-        final SaveOverlayFrames frames = RenderThreadMode.isEnabled()
-                ? SaveOverlayFrames.getInstance() : null;
-        if (frames != null && !frames.isProducer()) {
+        final SaveOverlayFrames frames = SaveOverlayFrames.getInstance();
+        if (!frames.isProducer()) {
             return;
         }
 
@@ -211,11 +206,7 @@ public final class SaveProgressOverlayCoordinator {
             return;
         }
 
-        if (frames == null) {
-            if (!hasCurrentOpenGlContext()) {
-                return;
-            }
-        } else if (Global.getSettings().getBoolean("updateDisplayDuringSavingOrLoading")) {
+        if (Global.getSettings().getBoolean("updateDisplayDuringSavingOrLoading")) {
             frames.restoreBackground(currentDialog);
         }
         replayFrame(currentDialog, snapshot, sequence, now);
@@ -254,9 +245,6 @@ public final class SaveProgressOverlayCoordinator {
         }
         if (isStreamDialog(progressDialog)) {
             return false;
-        }
-        if (!RenderThreadMode.isEnabled()) {
-            return hasCurrentOpenGlContext();
         }
         final SaveOverlayFrames frames = SaveOverlayFrames.getInstance();
         if (!frames.isProducer()) {
@@ -373,18 +361,6 @@ public final class SaveProgressOverlayCoordinator {
             cachedRenderIntervalNanos = resolvedIntervalNanos;
             cachedRenderIntervalExpiresAtNanos = refreshedNow + RENDER_INTERVAL_CACHE_NANOS;
             return cachedRenderIntervalNanos;
-        }
-    }
-
-    private static boolean hasCurrentOpenGlContext() {
-        if (!Display.isCreated()) {
-            return false;
-        }
-        try {
-            return Display.isCurrent() && GLContext.getCapabilities() != null;
-        } catch (final LWJGLException | RuntimeException e) {
-            LOGGER.warn("[SSOptimizer] 检查保存进度界面 OpenGL 上下文失败", e);
-            return false;
         }
     }
 

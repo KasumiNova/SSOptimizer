@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -414,14 +413,12 @@ public final class ClassDefinitionRedirector {
             if (glRewritten != current && dependenciesAccessible(loader, glRewritten, BRIDGE_PREFIX)) {
                 current = glRewritten;
             }
-            if (RenderThreadMode.isEnabled() || UrlClassDefinition.hasClassNormalizer()) {
-                final RewriteOutcome nested = rewriteBytes(current, loader);
-                if (nested.bytes() != current && dependenciesAccessible(loader, nested.bytes(), ASM_RENDER_PREFIX)) {
-                    if (nested.injectedLookup()) {
-                        recordGeneratedLookup(loader, nested.internalName());
-                    }
-                    current = nested.bytes();
+            final RewriteOutcome nested = rewriteBytes(current, loader);
+            if (nested.bytes() != current && dependenciesAccessible(loader, nested.bytes(), ASM_RENDER_PREFIX)) {
+                if (nested.injectedLookup()) {
+                    recordGeneratedLookup(loader, nested.internalName());
                 }
+                current = nested.bytes();
             }
             return current;
         } catch (IOException | LinkageError | RuntimeException ex) {

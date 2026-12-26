@@ -30,8 +30,10 @@ class SsoConfigTest {
         assertEquals(6, data.getInt(SsoConfigSchema.RUNTIME_WORKER_THREADS));
         assertEquals(8, data.getInt(SsoConfigSchema.LOADING_TEX_COMPRESS_THREADS));
         assertEquals("fonts:MiSans-Regular.ttf#0", data.getString(SsoConfigSchema.FONT_CJK_FONT));
-        assertEquals(SsoConfigSchema.RENDER_THREAD_SEPARATION.defaultValue(),
-                data.getBoolean(SsoConfigSchema.RENDER_THREAD_SEPARATION));
+        assertEquals(SsoConfigSchema.RENDER_WEAPON_ATLAS.defaultValue(),
+                data.getBoolean(SsoConfigSchema.RENDER_WEAPON_ATLAS));
+        assertEquals(SsoConfigSchema.RENDER_FORCE_MODERN_ON_INTEL.defaultValue(),
+                data.getBoolean(SsoConfigSchema.RENDER_FORCE_MODERN_ON_INTEL));
         assertEquals(SsoConfigSchema.LOADING_SPEC_PREFETCH_MB.defaultValue(),
                 data.getInt(SsoConfigSchema.LOADING_SPEC_PREFETCH_MB));
     }

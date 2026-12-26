@@ -7,9 +7,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * 渲染线程分离模式开启时，RenderThreadRedirectTransformer 先于 Mixin 把 traverse 内的
- * GL11.glFinish 改写为 bridge 调用，因此本 Mixin 以 bridge 的 GL11 为目标，仅在该模式开启时织入。
- * 模式关闭时由 CombatStateTraversalDirectMixin 处理原始 LWJGL 调用。
+ * RenderThreadRedirectTransformer 先于 Mixin 把 traverse 内的 GL11.glFinish 改写为 bridge 调用，
+ * 因此本 Mixin 直接以 bridge 的 GL11 为重定向目标。
  */
 @Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED)
 public abstract class CombatStateTraversalMixin {

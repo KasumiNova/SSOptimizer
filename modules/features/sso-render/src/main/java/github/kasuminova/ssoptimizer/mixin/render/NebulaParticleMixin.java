@@ -2,8 +2,8 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL14;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -13,6 +13,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 
@@ -72,17 +75,18 @@ public abstract class NebulaParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        if (ssoptimizer$negative) {
-            GL14.glBlendEquation(org.lwjgl.opengl.GL14.GL_FUNC_REVERSE_SUBTRACT);
-        }
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        BridgeSupport.recordLegacyTextureBlend(
+                true, true, null, null,
+                ssoptimizer$negative ? BlendEquation.REVERSE_SUBTRACT : BlendEquation.INHERIT);
         ssoptimizer$texture.bind();
         ParticleBatchHelper.beginNebulaBatch();
     }
 
-    @Overwrite(remap = false)
-    public void render() {
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$render(CallbackInfo ci) {
+        if (!ParticleBatchHelper.isNebulaBatchActive()) {
+            return;
+        }
         BaseParticle base = (BaseParticle) (Object) this;
         float brightness = ssoptimizer$computeBrightness(base);
         final float tileFrac = ssoptimizer$tileCols == 2 ? 0.5f : 0.25f;
@@ -96,15 +100,15 @@ public abstract class NebulaParticleMixin implements ParticlePackable {
                 ssoptimizer$offsetX, ssoptimizer$offsetY,
                 ssoptimizer$width, ssoptimizer$height,
                 u0, v0, u0 + tileFrac, v0 + tileFrac);
+        ci.cancel();
     }
 
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushNebulaBatch();
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        if (ssoptimizer$negative) {
-            GL14.glBlendEquation(org.lwjgl.opengl.GL14.GL_FUNC_ADD);
-        }
+        BridgeSupport.recordLegacyTextureBlend(
+                false, true, null, null,
+                ssoptimizer$negative ? BlendEquation.ADD : BlendEquation.INHERIT);
     }
 
     @Override

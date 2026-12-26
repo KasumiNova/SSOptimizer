@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -66,8 +65,8 @@ public final class RenderThreadRedirector {
     }
 
     public static byte[] redirect(final String internalClassName, final byte[] classBytes) {
-        if (!RenderThreadMode.isEnabled() || classBytes == null) {
-            return classBytes;
+        if (classBytes == null) {
+            return null;
         }
         if (internalClassName != null && isExcluded(internalClassName.replace('.', '/'))) {
             return classBytes;
@@ -90,7 +89,7 @@ public final class RenderThreadRedirector {
     }
 
     public static Map<String, byte[]> redirectAll(final Map<String, byte[]> bytecodes) {
-        if (!RenderThreadMode.isEnabled() || bytecodes == null || bytecodes.isEmpty()) {
+        if (bytecodes == null || bytecodes.isEmpty()) {
             return bytecodes;
         }
         Map<String, byte[]> result = new LinkedHashMap<>(bytecodes.size());

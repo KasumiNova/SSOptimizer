@@ -31,6 +31,13 @@ abstract class ModuleAuditInput {
 }
 
 abstract class AuditGlCallsTask : DefaultTask() {
+    companion object {
+        private const val SSO_RENDER_MODULE = ":modules:features:sso-render"
+        val SSO_RENDER_FORBIDDEN_PREFIXES = listOf(
+            "org/lwjgl/opengl/",
+            "github/kasuminova/flare2d/bridge/opengl/mirror/"
+        )
+    }
 
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -66,12 +73,19 @@ abstract class AuditGlCallsTask : DefaultTask() {
         }
 
         val scanned = TreeMap<ModuleClassKey, MutableSet<GlCallSite>>()
+        val renderForbiddenHits = TreeMap<ModuleClassKey, MutableSet<GlCallSite>>()
         for (input in moduleInputs.get().sortedBy { it.modulePath.get() }) {
             val modulePath = input.modulePath.get()
             for (classesDir in input.classesDirs.files) {
                 val moduleHits = GlCallBytecodeScanner.scanClassesDir(classesDir)
                 for ((className, sites) in moduleHits) {
                     scanned.computeIfAbsent(ModuleClassKey(modulePath, className)) { TreeSet() }.addAll(sites)
+                }
+                if (modulePath == SSO_RENDER_MODULE) {
+                    val forbidden = GlCallBytecodeScanner.scanClassesDir(classesDir, SSO_RENDER_FORBIDDEN_PREFIXES)
+                    for ((className, sites) in forbidden) {
+                        renderForbiddenHits.computeIfAbsent(ModuleClassKey(modulePath, className)) { TreeSet() }.addAll(sites)
+                    }
                 }
             }
         }
@@ -86,9 +100,17 @@ abstract class AuditGlCallsTask : DefaultTask() {
             }
         }
 
-        if (failOnViolation.get() && report.hasFailures) {
+        if (failOnViolation.get() && (report.hasFailures || renderForbiddenHits.isNotEmpty())) {
             val message = buildString {
                 appendLine("LWJGL 直接调用字节码审计未通过（白名单：${allowlistPath.name}）：")
+                if (renderForbiddenHits.isNotEmpty()) {
+                    appendLine("  [sso-render 禁止直接调用 org.lwjgl.opengl.* 或 bridge mirror.*] 共 ${renderForbiddenHits.size} 个类：")
+                    for ((key, sites) in renderForbiddenHits) {
+                        val sample = sites.take(4).joinToString("; ") { "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}" }
+                        val more = if (sites.size > 4) " ... (+${sites.size - 4})" else ""
+                        appendLine("    - $key [$sample$more]")
+                    }
+                }
                 if (report.unauthorized.isNotEmpty()) {
                     appendLine("  [未登记的直接调用] 共 ${report.unauthorized.size} 个类：")
                     for (item in report.unauthorized) {

@@ -5,17 +5,16 @@ import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import org.apache.log4j.Logger;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * {@code DynamicParticleGroup} 的渲染与就地推进辅助；放在非 Mixin 类中以统一接受
- * {@code RenderThreadRedirectTransformer} 对 GL11 调用的自动重定向。
+ * {@code DynamicParticleGroup} 的渲染与就地推进辅助，通过 {@link BridgeSupport} 录制矩阵状态。
  */
 public final class DynamicParticleGroupRenderHelper {
     private static final Logger LOGGER = Logger.getLogger(DynamicParticleGroupRenderHelper.class);
@@ -106,8 +105,8 @@ public final class DynamicParticleGroupRenderHelper {
 
         if (viewport == null) {
             BaseParticle first = arr[head];
-            GL11.glPushMatrix();
-            GL11.glTranslatef(dx, dy, 0.0f);
+            BridgeSupport.recordPushMatrix();
+            BridgeSupport.recordTranslatef(dx, dy, 0.0f);
             first.preBatch();
             for (int i = head; i < firstEnd; i++) {
                 arr[i].render();
@@ -116,8 +115,8 @@ public final class DynamicParticleGroupRenderHelper {
                 arr[i].render();
             }
             first.postBatch();
-            GL11.glTranslatef(-dx, -dy, 0.0f);
-            GL11.glPopMatrix();
+            BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+            BridgeSupport.recordPopMatrix();
             return;
         }
 
@@ -137,8 +136,8 @@ public final class DynamicParticleGroupRenderHelper {
             }
             if (batchAnchor == null) {
                 batchAnchor = arr[head];
-                GL11.glPushMatrix();
-                GL11.glTranslatef(dx, dy, 0.0f);
+                BridgeSupport.recordPushMatrix();
+                BridgeSupport.recordTranslatef(dx, dy, 0.0f);
                 batchAnchor.preBatch();
             }
             particle.render();
@@ -152,16 +151,16 @@ public final class DynamicParticleGroupRenderHelper {
             }
             if (batchAnchor == null) {
                 batchAnchor = arr[head];
-                GL11.glPushMatrix();
-                GL11.glTranslatef(dx, dy, 0.0f);
+                BridgeSupport.recordPushMatrix();
+                BridgeSupport.recordTranslatef(dx, dy, 0.0f);
                 batchAnchor.preBatch();
             }
             particle.render();
         }
         if (batchAnchor != null) {
             batchAnchor.postBatch();
-            GL11.glTranslatef(-dx, -dy, 0.0f);
-            GL11.glPopMatrix();
+            BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+            BridgeSupport.recordPopMatrix();
         }
     }
 
@@ -180,8 +179,8 @@ public final class DynamicParticleGroupRenderHelper {
             logNullParticleIgnored("renderList", particles.size());
             return;
         }
-        GL11.glPushMatrix();
-        GL11.glTranslatef(dx, dy, 0.0f);
+        BridgeSupport.recordPushMatrix();
+        BridgeSupport.recordTranslatef(dx, dy, 0.0f);
         first.preBatch();
         int nullCount = 0;
         for (BaseParticle particle : particles) {
@@ -192,8 +191,8 @@ public final class DynamicParticleGroupRenderHelper {
             particle.render();
         }
         first.postBatch();
-        GL11.glTranslatef(-dx, -dy, 0.0f);
-        GL11.glPopMatrix();
+        BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+        BridgeSupport.recordPopMatrix();
         if (nullCount > 0) {
             logNullParticleIgnored("renderList", nullCount);
         }

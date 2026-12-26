@@ -22,7 +22,7 @@ import java.nio.ByteBuffer;
 import java.util.HashMap;
 
 /**
- * GL 上传调用的织入目标随渲染线程模式变化，见 TextureLoaderUploadMixin 与 TextureLoaderUploadDirectMixin。
+ * GL 上传调用的织入目标由 TextureLoaderUploadMixin 处理。
  */
 @Mixin(targets = GameClassNames.TEXTURE_LOADER_DOTTED)
 public abstract class TextureLoaderMixin {

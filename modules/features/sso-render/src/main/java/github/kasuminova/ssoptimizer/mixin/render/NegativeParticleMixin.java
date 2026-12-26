@@ -2,8 +2,9 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL14;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.state.BlendEquation;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -13,6 +14,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 
@@ -48,10 +52,8 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        GL14.glBlendEquation(org.lwjgl.opengl.GL14.GL_FUNC_REVERSE_SUBTRACT);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
-        GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE);
+        BridgeSupport.recordLegacyTextureBlend(
+                true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, BlendEquation.REVERSE_SUBTRACT);
         if (ssoptimizer$override != null) {
             ssoptimizer$override.bind();
         } else {
@@ -60,19 +62,22 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
         ParticleBatchHelper.beginNegativeBatch();
     }
 
-    @Overwrite(remap = false)
-    public void render() {
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$render(CallbackInfo ci) {
+        if (!ParticleBatchHelper.isNegativeBatchActive()) {
+            return;
+        }
         BaseParticle base = (BaseParticle) (Object) this;
         ParticleBatchHelper.addNegativeParticle(
                 ssoptimizer$packedRgba(base.getBrightness()),
                 base.getX(), base.getY(), ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
+        ci.cancel();
     }
 
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushNegativeBatch();
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL14.glBlendEquation(org.lwjgl.opengl.GL14.GL_FUNC_ADD);
+        BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.ADD);
     }
 
     @Override

@@ -1,7 +1,12 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
 public interface CampaignArrayMesh {
-    int mode();
+    enum MeshKind {
+        QUADS,
+        QUAD_STRIP
+    }
+
+    MeshKind kind();
     int vertexCount();
     void expand(Vertex out);
 

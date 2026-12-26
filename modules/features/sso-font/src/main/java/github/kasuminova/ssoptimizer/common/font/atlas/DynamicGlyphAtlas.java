@@ -35,8 +35,6 @@ public final class DynamicGlyphAtlas {
     private long accessTick;
     private volatile boolean hasDirtyPages;
     private volatile int textureGeneration;
-    private Thread directOwner;
-    private Object directContext;
     private boolean nearestFilter;
 
     public DynamicGlyphAtlas() {
@@ -76,22 +74,6 @@ public final class DynamicGlyphAtlas {
         }
         if (hadEntries) {
             textureGeneration++;
-        }
-    }
-
-    public synchronized void beginDirectDraw() {
-        final Object context = GLContext.currentContextToken();
-        if (directContext != null && directContext != context) {
-            pendingDeleteTextures.clear();
-            onContextRecreated();
-        }
-        directContext = context;
-        directOwner = Thread.currentThread();
-        if (!pendingDeleteTextures.isEmpty()) {
-            for (final int texture : pendingDeleteTextures) {
-                FontAtlasGl.deleteTexture(texture);
-            }
-            pendingDeleteTextures.clear();
         }
     }
 
@@ -219,16 +201,6 @@ public final class DynamicGlyphAtlas {
         if (pendingDeleteTextures.isEmpty()) {
             return;
         }
-        if (directOwner != null) {
-            if (Thread.currentThread() != directOwner) {
-                return;
-            }
-            for (final int texture : pendingDeleteTextures) {
-                FontAtlasGl.deleteTexture(texture);
-            }
-            pendingDeleteTextures.clear();
-            return;
-        }
         if (!GlDispatch.isMainRecordingThread() && !GlDispatch.isRenderThread()) {
             return;
         }
@@ -315,7 +287,7 @@ public final class DynamicGlyphAtlas {
         if (recycledPages.isEmpty()) {
             page = new GlyphAtlasPage(
                     pageSize,
-                    directContext == null ? null : () -> Thread.currentThread() == directOwner,
+                    null,
                     nearestFilter);
         } else {
             page = recycledPages.remove(recycledPages.size() - 1);

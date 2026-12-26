@@ -154,10 +154,6 @@ final class ContrailBatch extends ContrailDraw {
         submitRecorded();
     }
 
-    void drawDirect() {
-        draw(false);
-    }
-
     @Override
     protected void releaseParameters() {
         headerUsed = 0;

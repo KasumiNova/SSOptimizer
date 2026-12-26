@@ -5,18 +5,17 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
-import github.kasuminova.flare2d.command.CommandSegment;
-import github.kasuminova.flare2d.parallel.FrozenFramePlan;
-import github.kasuminova.flare2d.state.BlendMode;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.parallel.FrozenFramePlan;
+import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.stride.JobScheduler;
 
@@ -33,7 +32,7 @@ public final class ContrailBatchHelper {
     static final int MIN_SLICE_SEGMENTS = 128;
     static final int MAX_SLICE_SEGMENTS = 512;
 
-    // 仅在主线程 !renderingContrails 保护内复用，重入时回退为局部计划实例。
+    // 仅在主线程 !renderingContrails 保护内复用，重入时改用局部计划实例。
     private static boolean renderingContrails;
     private static final ContrailBucketPlan MAIN_PLAN = new ContrailBucketPlan();
     private static final ContrailFrozenSnapshot MAIN_FROZEN_SNAPSHOT = new ContrailFrozenSnapshot();
@@ -42,13 +41,15 @@ public final class ContrailBatchHelper {
     }
 
     public static boolean renderContrails(Map<?, ?> groups, float alphaScale) {
-        boolean queued = RenderThreadMode.isEnabled();
-        if (queued ? !GlDispatch.canSubmitOwnedDraw() : RetainedListManager.isRecordingList()) {
+        if (!GlDispatch.canSubmitOwnedDraw() || !ContrailDraw.canBeginRecording()) {
             return false;
         }
 
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
+        final BlendMode baseBlend = BridgeSupport.resolveRecordingBlendMode(true);
+        if (baseBlend == null) {
+            return false;
+        }
         if (groups == null || groups.isEmpty()) {
             return true;
         }
@@ -114,7 +115,7 @@ public final class ContrailBatchHelper {
 
             int orderedCount = plan.buildOrderedBuckets();
             if (ownsMainPlan
-                    && canParallelRecord(queued)
+                    && canParallelRecord()
                     && plan.totalGroups() >= MIN_PARALLEL_GROUPS
                     && plan.totalSegments() >= MIN_PARALLEL_SEGMENTS) {
                 JobScheduler scheduler = SharedFrameWorkers.get();
@@ -123,13 +124,13 @@ public final class ContrailBatchHelper {
                     int sliceTarget = computeSliceSegmentTarget(plan.totalSegments(), workers);
                     int taskCount = plan.buildParallelTasks(sliceTarget);
                     if (taskCount >= 2) {
-                        renderBucketsParallel(plan, orderedCount, taskCount, alphaScale, scheduler);
+                        renderBucketsParallel(plan, orderedCount, taskCount, alphaScale, baseBlend, scheduler);
                         return true;
                     }
                 }
             }
 
-            renderBucketsSerial(plan, orderedCount, alphaScale, queued);
+            renderBucketsSerial(plan, orderedCount, alphaScale);
             return true;
         } finally {
             if (ownsMainPlan) {
@@ -145,21 +146,18 @@ public final class ContrailBatchHelper {
     private static void renderBucketsSerial(
             ContrailBucketPlan plan,
             int orderedCount,
-            float alphaScale,
-            boolean queued
+            float alphaScale
     ) {
         boolean blendSet = false;
         boolean activeGlow = false;
         TextureObject boundTexture = null;
-        try (ContrailRecorder recorder = new ContrailRecorder(alphaScale,
-                queued ? ContrailBatch::enqueue : ContrailBatch::drawDirect)) {
+        try (ContrailRecorder recorder = new ContrailRecorder(alphaScale, ContrailBatch::enqueue)) {
             for (int o = 0; o < orderedCount; o++) {
                 ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
                 TextureObject texture = (TextureObject) bucket.texture;
                 if (!blendSet || activeGlow != bucket.glow) {
                     recorder.flush();
-                    GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
-                            bucket.glow ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    applyBucketBlend(bucket.glow);
                     blendSet = true;
                     activeGlow = bucket.glow;
                 }
@@ -175,7 +173,7 @@ public final class ContrailBatchHelper {
                     recorder.capture(group, group.ssoptimizer$getSegments());
                 }
             }
-            recorder.finish(queued);
+            recorder.finish(true);
         }
     }
 
@@ -184,13 +182,13 @@ public final class ContrailBatchHelper {
             int orderedCount,
             int taskCount,
             float alphaScale,
+            BlendMode baseBlend,
             JobScheduler scheduler
     ) {
         final ContrailDraw.CurrentColor currentColor = new ContrailDraw.CurrentColor();
         MAIN_FROZEN_SNAPSHOT.extractTasks(plan, taskCount);
-        final boolean modernParallel = ContrailDraw.canEncodeModernForContrailBuckets();
-        final BlendMode nonGlowBlend = modernParallel ? ContrailDraw.resolveContrailBlendMode(false) : null;
-        final BlendMode glowBlend = modernParallel ? ContrailDraw.resolveContrailBlendMode(true) : null;
+        final BlendMode nonGlowBlend = ContrailDraw.resolveBucketBlendMode(baseBlend, false);
+        final BlendMode glowBlend = ContrailDraw.resolveBucketBlendMode(baseBlend, true);
 
         final ParallelPublishState publisher = new ParallelPublishState(currentColor);
         try (FrozenFramePlan<FrozenSliceTask, EncodedContrailSlice> framePlan = new FrozenFramePlan<>(
@@ -210,9 +208,6 @@ public final class ContrailBatchHelper {
                 }
             }
             framePlan.finish();
-            publisher.flushPendingLegacy();
-        } finally {
-            publisher.close();
         }
         if (publisher.anySubmitted) {
             currentColor.restore(true);
@@ -289,35 +284,47 @@ public final class ContrailBatchHelper {
         }
         final BlendMode blendMode = task.blendMode();
         if (blendMode == null) {
-            return EncodedContrailSlice.ofLegacy(task.bucketIndex(), task.glow(), task.texture(), encoded);
+            return EncodedContrailSlice.ofBatches(task.bucketIndex(), task.glow(), task.texture(), encoded);
         }
         if (encoded.size() == 1) {
             final ContrailBatch only = encoded.get(0);
-            if (ContrailDraw.canEncodeModernVertexCount(only.vertexCount())) {
-                final ContrailDraw.EncodedSegment seg = ContrailDraw.encodeBatchToSegment(only, blendMode);
-                return EncodedContrailSlice.ofSingleSegment(
-                        task.bucketIndex(), task.glow(), task.texture(), seg.segment(), seg.lastRgba());
+            if (only.vertexCount() < 3) {
+                only.discard();
+                return null;
             }
-            return EncodedContrailSlice.ofLegacy(task.bucketIndex(), task.glow(), task.texture(), encoded);
+            final ContrailDraw.EncodedSegment seg = ContrailDraw.encodeBatchToSegment(only, blendMode);
+            return EncodedContrailSlice.ofSingleSegment(
+                    task.bucketIndex(), task.glow(), task.texture(), seg.segment(), seg.lastRgba());
         }
-        final List<Object> mixed = new ArrayList<>(encoded.size());
+        final List<Object> segments = new ArrayList<>(encoded.size());
         try {
             for (int i = 0, n = encoded.size(); i < n; i++) {
                 final ContrailBatch batch = encoded.get(i);
                 encoded.set(i, null);
-                if (ContrailDraw.canEncodeModernVertexCount(batch.vertexCount())) {
-                    final ContrailDraw.EncodedSegment seg = ContrailDraw.encodeBatchToSegment(batch, blendMode);
-                    mixed.add(seg);
-                } else {
-                    mixed.add(batch);
+                if (batch.vertexCount() < 3) {
+                    batch.discard();
+                    continue;
                 }
+                segments.add(ContrailDraw.encodeBatchToSegment(batch, blendMode));
             }
-            return EncodedContrailSlice.ofMixed(task.bucketIndex(), task.glow(), task.texture(), mixed);
+            if (segments.isEmpty()) {
+                return null;
+            }
+            return EncodedContrailSlice.ofItems(task.bucketIndex(), task.glow(), task.texture(), segments);
         } catch (Throwable failure) {
             discardBatchList(encoded);
-            releaseMixedItems(mixed);
+            releaseSliceItems(segments);
             throw failure;
         }
+    }
+
+    private static void applyBucketBlend(final boolean glow) {
+        BridgeSupport.recordLegacyTextureBlend(
+                true,
+                true,
+                BlendFactor.SRC_ALPHA,
+                glow ? BlendFactor.ONE : BlendFactor.ONE_MINUS_SRC_ALPHA,
+                null);
     }
 
     private static void releaseEncodedSlice(final EncodedContrailSlice slice) {
@@ -330,12 +337,12 @@ public final class ContrailBatchHelper {
             seg.release();
         }
         if (slice.items != null) {
-            releaseMixedItems(slice.items);
+            releaseSliceItems(slice.items);
             slice.items = null;
         }
     }
 
-    private static void releaseMixedItems(final List<Object> items) {
+    private static void releaseSliceItems(final List<Object> items) {
         for (int i = 0, n = items.size(); i < n; i++) {
             final Object item = items.get(i);
             items.set(i, null);
@@ -366,8 +373,8 @@ public final class ContrailBatchHelper {
         return Math.clamp(perSlice, MIN_SLICE_SEGMENTS, MAX_SLICE_SEGMENTS);
     }
 
-    private static boolean canParallelRecord(boolean queued) {
-        if (!queued || !SsoConfig.getBoolean(SsoConfigSchema.RENDER_COMBAT_CONTRAIL_PARALLEL)) {
+    private static boolean canParallelRecord() {
+        if (!SsoConfig.getBoolean(SsoConfigSchema.RENDER_COMBAT_CONTRAIL_PARALLEL)) {
             return false;
         }
         if (BridgeSupport.installedQueue() == null
@@ -434,17 +441,17 @@ public final class ContrailBatchHelper {
             return new EncodedContrailSlice(bucketIndex, glow, texture, segment, lastRgba, null);
         }
 
-        static EncodedContrailSlice ofLegacy(final int bucketIndex,
-                                             final boolean glow,
-                                             final TextureObject texture,
-                                             final List<ContrailBatch> batches) {
+        static EncodedContrailSlice ofBatches(final int bucketIndex,
+                                              final boolean glow,
+                                              final TextureObject texture,
+                                              final List<ContrailBatch> batches) {
             final List<Object> items = new ArrayList<>(batches.size());
             items.addAll(batches);
             batches.clear();
             return new EncodedContrailSlice(bucketIndex, glow, texture, null, 0, items);
         }
 
-        static EncodedContrailSlice ofMixed(final int bucketIndex,
+        static EncodedContrailSlice ofItems(final int bucketIndex,
                                             final boolean glow,
                                             final TextureObject texture,
                                             final List<Object> items) {
@@ -452,15 +459,11 @@ public final class ContrailBatchHelper {
         }
     }
 
-    private static final class ParallelPublishState implements AutoCloseable {
+    private static final class ParallelPublishState {
         private final ContrailDraw.CurrentColor currentColor;
-        private final BucketBatchMerger legacyMerger = new BucketBatchMerger();
         private boolean blendSet;
         private boolean activeGlow;
         private TextureObject boundTexture;
-        private int activeBucket = -1;
-        private boolean activeBucketGlow;
-        private TextureObject activeBucketTexture;
         boolean anySubmitted;
 
         ParallelPublishState(final ContrailDraw.CurrentColor currentColor) {
@@ -468,14 +471,7 @@ public final class ContrailBatchHelper {
         }
 
         void publish(final EncodedContrailSlice slice) {
-            if (slice.bucketIndex != activeBucket) {
-                flushPendingLegacy();
-                activeBucket = slice.bucketIndex;
-                activeBucketGlow = slice.glow;
-                activeBucketTexture = slice.texture;
-            }
             if (slice.singleSegment != null) {
-                flushPendingLegacy();
                 applyBucketState(slice.glow, slice.texture);
                 final CommandSegment seg = slice.singleSegment;
                 slice.singleSegment = null;
@@ -491,24 +487,11 @@ public final class ContrailBatchHelper {
                 final Object item = items.get(i);
                 items.set(i, null);
                 if (item instanceof ContrailDraw.EncodedSegment seg) {
-                    flushPendingLegacy();
                     applyBucketState(slice.glow, slice.texture);
                     submitPublishedSegment(seg.segment(), seg.lastRgba());
                     anySubmitted = true;
-                } else if (item instanceof ContrailBatch batch) {
-                    legacyMerger.accept(batch, this::submitLegacyBatch);
                 }
             }
-        }
-
-        void flushPendingLegacy() {
-            legacyMerger.flush(this::submitLegacyBatch);
-        }
-
-        private void submitLegacyBatch(final ContrailBatch batch) {
-            applyBucketState(activeBucketGlow, activeBucketTexture);
-            batch.enqueue();
-            anySubmitted = true;
         }
 
         private void submitPublishedSegment(final CommandSegment segment, final int lastRgba) {
@@ -521,17 +504,12 @@ public final class ContrailBatchHelper {
                     segment.release();
                 }
             }
-            if (currentColor.hasLegacyPending()) {
-                GlDispatch.submit(() -> currentColor.setRgba(lastRgba), GlDispatch.STATE_IMPACT_NONE);
-            } else {
-                currentColor.setRgba(lastRgba);
-            }
+            currentColor.setRgba(lastRgba);
         }
 
         private void applyBucketState(final boolean glow, final TextureObject texture) {
             if (!blendSet || activeGlow != glow) {
-                GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_ALPHA,
-                        glow ? org.lwjgl.opengl.GL11.GL_ONE : org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA);
+                applyBucketBlend(glow);
                 blendSet = true;
                 activeGlow = glow;
             }
@@ -539,11 +517,6 @@ public final class ContrailBatchHelper {
                 texture.bind();
                 boundTexture = texture;
             }
-        }
-
-        @Override
-        public void close() {
-            legacyMerger.close();
         }
     }
 

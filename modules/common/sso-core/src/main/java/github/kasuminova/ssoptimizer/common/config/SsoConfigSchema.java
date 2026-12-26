@@ -20,12 +20,12 @@ import static github.kasuminova.ssoptimizer.common.config.ConfigEffect.RESTART_R
 /** 全仓玩家可配置项的唯一注册表，按功能分类有序声明所有选项及其默认值。 */
 public final class SsoConfigSchema {
     // 渲染与性能
-    public static final ConfigOption RENDER_THREAD_SEPARATION = boolOpt(
-            "render.threadSeparation", RENDER, RESTART_REQUIRED, true,
-            "渲染线程分离", "将 OpenGL 渲染调用移至独立渲染线程，降低主线程绘制阻塞。");
     public static final ConfigOption RENDER_SPRITE_INSTANCED = boolOpt(
             "render.spriteInstanced", RENDER, RESTART_REQUIRED, true,
             "Sprite 实例化合批", "使用 Instanced Shader 合并同类精灵绘制调用，降低 GPU 提交开销。").asAdvanced();
+    public static final ConfigOption RENDER_FORCE_MODERN_ON_INTEL = boolOpt(
+            "render.forceModernPipelineOnIntel", RENDER, RESTART_REQUIRED, false,
+            "Intel 核显强制现代管线", "在 Windows Intel 驱动上强制启用 GL 3.3 现代着色器管线（跳过兼容 VBO 路径），用于实机验证。").asAdvanced();
     public static final ConfigOption RENDER_SHIP_ENGINE_BATCH = boolOpt(
             "render.shipEngineBatch", RENDER, RESTART_REQUIRED, true,
             "舰船引擎合批渲染", "批量提交舰船引擎尾焰与光晕几何，减少战斗中大量引擎的绘制开销。").asAdvanced();
@@ -232,7 +232,7 @@ public final class SsoConfigSchema {
             "纹理绑定统计日志", "每 10 秒输出纹理绑定次数、去重命中率与图集命中统计。").asAdvanced();
 
     private static final List<ConfigOption> ALL_OPTIONS = List.of(
-            RENDER_THREAD_SEPARATION, RENDER_SPRITE_INSTANCED, RENDER_SHIP_ENGINE_BATCH,
+            RENDER_SPRITE_INSTANCED, RENDER_FORCE_MODERN_ON_INTEL, RENDER_SHIP_ENGINE_BATCH,
             RENDER_SHIELD_OPT, RENDER_SHIP_MASK_TESS, RENDER_WARROOM_TASKS,
             RENDER_CONTRAIL_LOD, RENDER_CONTRAIL_MAX_POINTS, RENDER_COMBAT_CONTRAIL_PARALLEL,
             RENDER_WEAPON_ATLAS, RENDER_PARALLEL_SHIP_RECORD,

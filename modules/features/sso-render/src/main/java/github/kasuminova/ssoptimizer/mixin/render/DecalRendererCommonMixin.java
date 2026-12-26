@@ -9,11 +9,11 @@ import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.entities.ship.ArmorGrid;
 import com.fs.starfarer.renderers.damage.DamageDecal;
 import com.fs.starfarer.renderers.damage.ShipDamageDecal;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -74,10 +74,10 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     private TextureObject ssoptimizer$glowTexture;
 
     @Unique
-    private int ssoptimizer$baseBlendSrc = GL11.GL_SRC_ALPHA;
+    private int ssoptimizer$baseBlendSrc = BlendFactor.SRC_ALPHA.glFactor();
 
     @Unique
-    private int ssoptimizer$baseBlendDst = GL11.GL_ONE_MINUS_SRC_ALPHA;
+    private int ssoptimizer$baseBlendDst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
 
     @Unique
     private float ssoptimizer$pendingOffscreenDt;
@@ -96,8 +96,8 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
                 this.ship.getHullStyle().getDamageDecalSheet());
         this.ssoptimizer$glowTexture = TextureManager.getTexture(
                 this.ship.getHullStyle().getDamageDecalGlowSheet());
-        this.ssoptimizer$baseBlendSrc = GL11.GL_SRC_ALPHA;
-        this.ssoptimizer$baseBlendDst = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        this.ssoptimizer$baseBlendSrc = BlendFactor.SRC_ALPHA.glFactor();
+        this.ssoptimizer$baseBlendDst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
     }
 
     @Overwrite(remap = false)
@@ -112,19 +112,23 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
 
     @Overwrite(remap = false)
     public void setNormalBlend() {
-        this.ssoptimizer$baseBlendSrc = GL11.GL_SRC_ALPHA;
-        this.ssoptimizer$baseBlendDst = GL11.GL_ONE_MINUS_SRC_ALPHA;
+        final int src = BlendFactor.SRC_ALPHA.glFactor();
+        final int dst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
+        this.ssoptimizer$baseBlendSrc = src;
+        this.ssoptimizer$baseBlendDst = dst;
         for (int i = 0, n = this.spriteBatches.size(); i < n; i++) {
-            this.spriteBatches.get(i).setBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            this.spriteBatches.get(i).setBlendFunc(src, dst);
         }
     }
 
     @Overwrite(remap = false)
     public void setAdditiveBlend() {
-        this.ssoptimizer$baseBlendSrc = GL11.GL_SRC_ALPHA;
-        this.ssoptimizer$baseBlendDst = GL11.GL_ONE;
+        final int src = BlendFactor.SRC_ALPHA.glFactor();
+        final int dst = BlendFactor.ONE.glFactor();
+        this.ssoptimizer$baseBlendSrc = src;
+        this.ssoptimizer$baseBlendDst = dst;
         for (int i = 0, n = this.spriteBatches.size(); i < n; i++) {
-            this.spriteBatches.get(i).setBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            this.spriteBatches.get(i).setBlendFunc(src, dst);
         }
     }
 

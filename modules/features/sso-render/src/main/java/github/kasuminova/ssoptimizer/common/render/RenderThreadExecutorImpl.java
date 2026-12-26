@@ -1,13 +1,9 @@
 package github.kasuminova.ssoptimizer.common.render;
 
-import github.kasuminova.flare2d.backend.GlBackend;
-import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
-import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.bridge.opengl.state.TextureDeleteNotifier;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -33,14 +29,16 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
     }
 
     @Override
+    @Deprecated(forRemoval = true)
+    @SuppressWarnings("removal")
     public boolean isRenderThreadEnabled() {
-        return RenderThreadMode.isEnabled() && BridgeSupport.installedQueue() != null;
+        return BridgeSupport.installedQueue() != null;
     }
 
     @Override
     public void submit(final Runnable command) {
         Objects.requireNonNull(command, "command");
-        if (!isRenderThreadEnabled()) {
+        if (BridgeSupport.installedQueue() == null) {
             command.run();
             return;
         }
@@ -58,7 +56,7 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
     @Override
     public <T> T invokeAndWait(final Supplier<T> task) {
         Objects.requireNonNull(task, "task");
-        if (!isRenderThreadEnabled()) {
+        if (BridgeSupport.installedQueue() == null) {
             return task.get();
         }
         try {
@@ -79,7 +77,7 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
     @Override
     public void runAndWait(final Runnable task) {
         Objects.requireNonNull(task, "task");
-        if (!isRenderThreadEnabled()) {
+        if (BridgeSupport.installedQueue() == null) {
             task.run();
             return;
         }
@@ -121,16 +119,11 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
         if (textureId <= 0) {
             return;
         }
-        if (isRenderThreadEnabled()) {
-            GL11.glDeleteTextures(textureId);
-            return;
-        }
-        TextureDeleteNotifier.notifyBeforeDelete(textureId);
-        GlBackend.lwjgl3().deleteTexture(textureId);
+        BridgeSupport.deleteTextureAsync(textureId);
     }
 
     @Override
     public float displayPixelScaleFactor() {
-        return Display.getPixelScaleFactor();
+        return BridgeSupport.displayPixelScaleFactor();
     }
 }

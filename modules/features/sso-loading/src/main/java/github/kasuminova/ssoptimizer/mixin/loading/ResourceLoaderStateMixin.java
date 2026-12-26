@@ -5,7 +5,7 @@ import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
@@ -83,7 +83,7 @@ public abstract class ResourceLoaderStateMixin {
     @Inject(method = "init", at = @At("RETURN"), remap = false)
     private void ssoptimizer$markLoadingFinished(final CallbackInfo ci) {
         StartupSoundLoadScheduler.awaitStartupSession();
-        RenderThreadMode.markLoadingFinished();
+        GameLoadingState.markLoadingFinished();
         SoundMonoNoticeAggregator.flushPending();
         ResourceIndex.releasePrefetchCache();
         JaninoScriptCompilerCoordinator.releaseInMemoryCache();

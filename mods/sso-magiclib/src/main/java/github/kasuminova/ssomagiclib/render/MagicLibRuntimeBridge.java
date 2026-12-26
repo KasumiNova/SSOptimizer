@@ -27,6 +27,7 @@ public final class MagicLibRuntimeBridge {
 
     private static final RenderThreadExecutor FALLBACK_EXECUTOR = new RenderThreadExecutor() {
         @Override
+        @Deprecated(forRemoval = true)
         public boolean isRenderThreadEnabled() {
             return false;
         }

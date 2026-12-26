@@ -6,7 +6,6 @@ import github.kasuminova.ssoptimizer.api.mod.SsoModMetadata;
 import github.kasuminova.ssoptimizer.api.mod.SsoModRecord;
 import github.kasuminova.ssoptimizer.api.mod.SsoModState;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
 import org.apache.log4j.Logger;
 
@@ -94,7 +93,6 @@ public final class SsoModBootstrap {
                     .ssoVersion(ssoVersion)
                     .gameProfile(gameProfile)
                     .targetNamespace(targetNamespace)
-                    .renderThreadEnabled(RenderThreadMode.isEnabled())
                     .scriptSandboxEnabled(scriptSandboxEnabled)
                     .ssoHomeDir(ssoHome)
                     .gameRootDir(gameRoot)

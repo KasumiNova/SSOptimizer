@@ -19,7 +19,6 @@ final class SsoModContextImpl implements SsoModContext {
     private final String ssoVersion;
     private final String gameProfile;
     private final String targetNamespace;
-    private final boolean renderThreadEnabled;
     private final boolean scriptSandboxEnabled;
     private final Path ssoHomeDir;
     private final Path gameRootDir;
@@ -34,7 +33,6 @@ final class SsoModContextImpl implements SsoModContext {
         this.ssoVersion = Objects.requireNonNull(builder.ssoVersion, "ssoVersion");
         this.gameProfile = Objects.requireNonNull(builder.gameProfile, "gameProfile");
         this.targetNamespace = Objects.requireNonNull(builder.targetNamespace, "targetNamespace");
-        this.renderThreadEnabled = builder.renderThreadEnabled;
         this.scriptSandboxEnabled = builder.scriptSandboxEnabled;
         this.ssoHomeDir = Objects.requireNonNull(builder.ssoHomeDir, "ssoHomeDir");
         this.gameRootDir = Objects.requireNonNull(builder.gameRootDir, "gameRootDir");
@@ -74,8 +72,9 @@ final class SsoModContextImpl implements SsoModContext {
     }
 
     @Override
+    @Deprecated(forRemoval = true)
     public boolean isRenderThreadEnabled() {
-        return renderThreadEnabled;
+        return true;
     }
 
     @Override
@@ -149,7 +148,6 @@ final class SsoModContextImpl implements SsoModContext {
         private String ssoVersion;
         private String gameProfile;
         private String targetNamespace;
-        private boolean renderThreadEnabled;
         private boolean scriptSandboxEnabled;
         private Path ssoHomeDir;
         private Path gameRootDir;
@@ -162,7 +160,6 @@ final class SsoModContextImpl implements SsoModContext {
         Builder ssoVersion(final String value) { this.ssoVersion = value; return this; }
         Builder gameProfile(final String value) { this.gameProfile = value; return this; }
         Builder targetNamespace(final String value) { this.targetNamespace = value; return this; }
-        Builder renderThreadEnabled(final boolean value) { this.renderThreadEnabled = value; return this; }
         Builder scriptSandboxEnabled(final boolean value) { this.scriptSandboxEnabled = value; return this; }
         Builder ssoHomeDir(final Path value) { this.ssoHomeDir = value; return this; }
         Builder gameRootDir(final Path value) { this.gameRootDir = value; return this; }

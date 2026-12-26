@@ -173,6 +173,11 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void disableVertexAttribArray(final int location) {
+        GL20.glDisableVertexAttribArray(location);
+    }
+
+    @Override
     public void vertexAttribPointer(final int location, final int components, final int glType,
                                     final boolean normalized, final int strideBytes, final long byteOffset) {
         GL20.glVertexAttribPointer(location, components, glType, normalized, strideBytes, byteOffset);
@@ -336,12 +341,28 @@ final class Lwjgl3GlBackend implements GlBackend {
 
     @Override
     public int linkProgram(final int vertexShader, final int fragmentShader, final List<String> fragDataOutputs) {
+        return linkProgram(vertexShader, fragmentShader, fragDataOutputs, List.of());
+    }
+
+    @Override
+    public int linkProgram(final int vertexShader,
+                           final int fragmentShader,
+                           final List<String> fragDataOutputs,
+                           final List<String> attributeBindings) {
         final int program = GL20.glCreateProgram();
         if (program == 0) {
             throw new IllegalStateException("glCreateProgram 返回 0");
         }
         GL20.glAttachShader(program, vertexShader);
         GL20.glAttachShader(program, fragmentShader);
+        if (attributeBindings != null && !attributeBindings.isEmpty()) {
+            for (int i = 0; i < attributeBindings.size(); i++) {
+                final String attrName = attributeBindings.get(i);
+                if (attrName != null && !attrName.isEmpty()) {
+                    GL20.glBindAttribLocation(program, i, attrName);
+                }
+            }
+        }
         if (fragDataOutputs != null && !fragDataOutputs.isEmpty()) {
             for (int i = 0; i < fragDataOutputs.size(); i++) {
                 final String outName = fragDataOutputs.get(i);
@@ -949,5 +970,56 @@ final class Lwjgl3GlBackend implements GlBackend {
         } else {
             throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_ARB_base_instance 或 OpenGL 4.2");
         }
+    }
+
+    @Override
+    public void enableClientState(final int array) {
+        GL11.glEnableClientState(array);
+    }
+
+    @Override
+    public void disableClientState(final int array) {
+        GL11.glDisableClientState(array);
+    }
+
+    @Override
+    public void vertexPointer(final int size, final int type, final int stride, final long byteOffset) {
+        GL11.glVertexPointer(size, type, stride, byteOffset);
+    }
+
+    @Override
+    public void texCoordPointer(final int size, final int type, final int stride, final long byteOffset) {
+        GL11.glTexCoordPointer(size, type, stride, byteOffset);
+    }
+
+    @Override
+    public void colorPointer(final int size, final int type, final int stride, final long byteOffset) {
+        GL11.glColorPointer(size, type, stride, byteOffset);
+    }
+
+    @Override
+    public void matrixMode(final int mode) {
+        GL11.glMatrixMode(mode);
+    }
+
+    @Override
+    public void pushMatrix() {
+        GL11.glPushMatrix();
+    }
+
+    @Override
+    public void popMatrix() {
+        GL11.glPopMatrix();
+    }
+
+    @Override
+    public void loadIdentity() {
+        GL11.glLoadIdentity();
+    }
+
+    @Override
+    public void loadMatrixf(final float[] matrix) {
+        Objects.requireNonNull(matrix, "matrix");
+        GL11.glLoadMatrixf(matrix);
     }
 }

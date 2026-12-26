@@ -13,7 +13,6 @@ import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
@@ -112,11 +111,7 @@ public final class TextureCompressionOverlayRenderer {
             RenderStateUtils.beginFullScreenOverlay(uiSize[0], uiSize[1], 1000.0f);
             try {
                 // beginFullScreenOverlay 已压栈 GL_ENABLE_BIT，endScreenOverlay 弹出时自动恢复原有裁切状态。
-                if (RenderThreadMode.isEnabled()) {
-                    GL11.glDisable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
-                } else {
-                    GlBackend.lwjgl3().disable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
-                }
+                GL11.glDisable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
                 drawOverlay(uiSize[0], uiSize[1], clampedProgress, alpha, statusText, snapshot.completed(), renderer);
             } finally {
                 RenderStateUtils.endScreenOverlay();

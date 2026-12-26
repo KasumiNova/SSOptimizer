@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
+import com.fs.graphics.TextureObject;
+
 public interface AtlasUvState {
     boolean ssoptimizer$isAtlasRemapped();
 
@@ -10,4 +12,14 @@ public interface AtlasUvState {
     boolean ssoptimizer$ensureAtlasRemapped(String renderMethod);
 
     int ssoptimizer$resolveSpriteTextureId();
+
+    TextureObject ssoptimizer$rawTexture();
+
+    float ssoptimizer$rawTexX();
+
+    float ssoptimizer$rawTexY();
+
+    float ssoptimizer$rawTexWidth();
+
+    float ssoptimizer$rawTexHeight();
 }

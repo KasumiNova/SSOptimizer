@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteStreamEmitter;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
@@ -186,7 +186,7 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
                 | (drawColor.getGreen() << 16)
                 | (drawColor.getBlue() << 8)
                 | ((int) (drawColor.getAlpha() * alphaMult) & 0xFF);
-        GL11.streamSprite(textureId, bindTexture, clamp, rgba, blendSrc, blendDest,
+        SpriteBatchBridge.streamSprite(textureId, bindTexture, clamp, rgba, blendSrc, blendDest,
                 x, y, w, h, cx, cy, angle, u, v, tw, th);
     }
 
@@ -243,7 +243,7 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
         final int texId = ((AtlasUvState) this).ssoptimizer$resolveSpriteTextureId();
         int nextLastTexId = lastTexId;
         if (nextLastTexId != texId) {
-            GL11.recordSpriteBatchState(batchCtx, true, texId, blendSrcOverride, blendDestOverride);
+            SpriteBatchBridge.recordBatchState(batchCtx, true, texId, blendSrcOverride, blendDestOverride);
             nextLastTexId = texId;
         }
         final int flags = VertexStream.SPRITE_FLAG_BIND_TEXTURE
@@ -251,7 +251,7 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
         final float w = width;
         final float h = height;
         final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
-        GL11.appendSpriteBatchItem(batchCtx, flags, texId, rgba, blendSrcOverride, blendDestOverride,
+        SpriteBatchBridge.appendBatchItem(batchCtx, flags, texId, rgba, blendSrcOverride, blendDestOverride,
                 xOff - w * 0.5f + offsetX, yOff - h * 0.5f + offsetY, w, h,
                 hasCenter ? centerX : w * 0.5f,
                 hasCenter ? centerY : h * 0.5f,

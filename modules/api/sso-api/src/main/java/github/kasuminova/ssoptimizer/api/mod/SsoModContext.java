@@ -23,7 +23,12 @@ public interface SsoModContext {
     /** 返回当前宿主命名空间（{@code obf} 或 {@code named}）。 */
     String targetNamespace();
 
-    /** 返回当前是否开启渲染线程分离。 */
+    /**
+     * 渲染线程分离已成为常驻能力，本方法恒返回 {@code true}。
+     *
+     * @deprecated 渲染线程分离已常驻启用，本方法计划在后续版本移除。
+     */
+    @Deprecated(forRemoval = true)
     boolean isRenderThreadEnabled();
 
     /** 返回当前是否开启第三方模组脚本沙盒。 */

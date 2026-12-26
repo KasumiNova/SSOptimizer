@@ -1,11 +1,15 @@
 package github.kasuminova.ssoptimizer.common.render.tessellation;
 
 import com.fs.starfarer.combat.Bounds;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
-import github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskDraw;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.pipeline.PrimitiveTopology;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
 import org.apache.log4j.Logger;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.glu.GLU;
 import org.lwjgl.util.glu.GLUtessellatorCallbackAdapter;
 import org.lwjgl.util.glu.tessellation.GLUtessellatorImpl;
@@ -28,51 +32,118 @@ public final class ShipMaskMeshCache {
     private static final long WARN_INTERVAL_NS = 10_000_000_000L;
     private static final int SHARED_CONTOUR_CACHE_MAX = 512;
     private static final float[] EMPTY_TRIANGLES = new float[0];
-    private static final GluMaskCallback GLU_CALLBACK = new GluMaskCallback();
+    private static final int GL_TRIANGLES_MODE = PrimitiveTopology.TRIANGLES.glMode();
 
     private final PolygonTriangulator triangulator;
     private final boolean shareByContour;
     private final WeakHashMap<Bounds, CachedMesh> cache = new WeakHashMap<>();
     private final Map<ContourKey, float[]> sharedContourCache;
 
-    ShipMaskMeshCache(PolygonTriangulator triangulator) {
+    ShipMaskMeshCache(final PolygonTriangulator triangulator) {
         this(triangulator, false);
     }
 
-    ShipMaskMeshCache(PolygonTriangulator triangulator, boolean shareByContour) {
+    ShipMaskMeshCache(final PolygonTriangulator triangulator, final boolean shareByContour) {
         this.triangulator = triangulator;
         this.shareByContour = shareByContour;
         this.sharedContourCache = shareByContour
                 ? new LinkedHashMap<>(64, 0.75f, true) {
                     @Override
-                    protected boolean removeEldestEntry(Map.Entry<ContourKey, float[]> eldest) {
+                    protected boolean removeEldestEntry(final Map.Entry<ContourKey, float[]> eldest) {
                         return size() > SHARED_CONTOUR_CACHE_MAX;
                     }
                 }
                 : null;
     }
 
-    public static void render(Bounds bounds, float r, float g, float b) {
-        CachedMesh mesh = INSTANCE.capture(bounds);
-        if (!GlDispatch.canSubmitOwnedDraw()) {
-            draw(mesh, r, g, b, null);
+    public static void render(final Bounds bounds, final float r, final float g, final float b) {
+        final CachedMesh mesh = INSTANCE.capture(bounds);
+        final float[] triangles = mesh.resolve();
+        if (triangles == null) {
+            mesh.warnings.warn((mesh.contour.length >>> 1) - 1);
             return;
         }
-        float[] triangles = mesh.triangles;
-        if (triangles == null) {
-            ShipMaskDraw.submit(target -> draw(mesh, r, g, b, target));
-        } else if (triangles.length != 0) {
-            ShipMaskDraw.submitTriangles(triangles, r, g, b);
+        if (triangles.length != 0) {
+            submitTriangles(triangles, r, g, b);
         }
     }
 
-    CachedMesh capture(Bounds bounds) {
-        List<Bounds.BoundsSegment> segments = bounds.origSegments;
-        long fingerprint = computeFingerprint(segments);
+    public static void renderWithGlu(final Bounds bounds, final float r, final float g, final float b) {
+        final float[] xy = extractVertices(bounds.origSegments);
+        if (xy.length == 0) {
+            return;
+        }
+        final float[] triangles = triangulateWithGlu(xy);
+        if (triangles == null || triangles.length == 0) {
+            return;
+        }
+        submitTriangles(triangles, r, g, b);
+    }
+
+    private static void submitTriangles(final float[] triangles, final float r, final float g, final float b) {
+        final int vertexCount = triangles.length >>> 1;
+        if (vertexCount < 3) {
+            return;
+        }
+        final int abgr = Standard2DPipelines.packAbgr(
+                clampByte(r), clampByte(g), clampByte(b), 255);
+        final BlendMode blend = resolveMaskBlendMode();
+        final RenderPipeline pipeline = Standard2DPipelines.solidWorldTriangles();
+        final int maxVerticesPerDraw = Math.max(3,
+                (Standard2DPipelines.maxDrawBytes() / Standard2DPipelines.POS_COLOR_VERTEX_BYTES / 3) * 3);
+
+        final CommandEncoder encoder = Standard2DPipelines.encoderPool().acquire();
+        boolean sealed = false;
+        final CommandSegment segment;
+        try {
+            int offsetVertex = 0;
+            while (offsetVertex < vertexCount) {
+                final int batchVertices = Math.min(vertexCount - offsetVertex, maxVerticesPerDraw);
+                final int startFloat = offsetVertex * 2;
+                encoder.drawArrays(pipeline, blend, 0, batchVertices, (dst, off) -> {
+                    for (int i = 0; i < batchVertices; i++) {
+                        final int dstPos = off + i * Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
+                        final int srcPos = startFloat + i * 2;
+                        dst.putFloat(dstPos, triangles[srcPos]);
+                        dst.putFloat(dstPos + 4, triangles[srcPos + 1]);
+                        dst.putInt(dstPos + 8, abgr);
+                    }
+                });
+                offsetVertex += batchVertices;
+            }
+            segment = Standard2DPipelines.encoderPool().sealToPool(encoder);
+            sealed = true;
+        } finally {
+            if (!sealed) {
+                Standard2DPipelines.encoderPool().releaseUnused(encoder);
+            }
+        }
+        Standard2DPipelines.submitSegment(segment);
+    }
+
+    private static BlendMode resolveMaskBlendMode() {
+        final BlendMode blend = BridgeSupport.resolveRecordingBlendMode(false);
+        if (blend != null) {
+            return blend;
+        }
+        return BridgeSupport.isRecordingBlendEnabled() ? BlendMode.ALPHA : BlendMode.DISABLED;
+    }
+
+    private static int clampByte(final float c) {
+        final int v = Math.round(c * 255.0f);
+        if (v <= 0) {
+            return 0;
+        }
+        return Math.min(255, v);
+    }
+
+    CachedMesh capture(final Bounds bounds) {
+        final List<Bounds.BoundsSegment> segments = bounds.origSegments;
+        final long fingerprint = computeFingerprint(segments);
         synchronized (cache) {
             CachedMesh mesh = cache.get(bounds);
             if (mesh == null || mesh.fingerprint != fingerprint) {
-                WarningWindow warnings = mesh == null ? new WarningWindow() : mesh.warnings;
+                final WarningWindow warnings = mesh == null ? new WarningWindow() : mesh.warnings;
                 mesh = new CachedMesh(fingerprint, extractVertices(segments), warnings, triangulator, this);
                 cache.put(bounds, mesh);
             }
@@ -98,47 +169,25 @@ public final class ShipMaskMeshCache {
         }
     }
 
-    private static void draw(CachedMesh mesh, float r, float g, float b, ShipMaskDraw target) {
-        float[] triangles = mesh.resolve();
-        if (triangles == null) {
-            mesh.warnings.warn((mesh.contour.length >>> 1) - 1);
-            renderWithGlu(mesh.contour, r, g, b, target == null ? GLU_CALLBACK : target);
-        } else if (triangles.length != 0) {
-            if (target != null) {
-                target.triangles(triangles, r, g, b);
-            } else {
-                GL11.glColor3f(r, g, b);
-                GL11.glBegin(GL11.GL_TRIANGLES);
-                try {
-                    for (int i = 0; i < triangles.length; i += 2) {
-                        GL11.glVertex2f(triangles[i], triangles[i + 1]);
-                    }
-                } finally {
-                    GL11.glEnd();
-                }
-            }
-        }
-    }
-
-    private static float[] extractVertices(List<Bounds.BoundsSegment> segments) {
+    private static float[] extractVertices(final List<Bounds.BoundsSegment> segments) {
         if (segments.isEmpty()) {
             return EMPTY_TRIANGLES;
         }
-        float[] xy = new float[(segments.size() + 1) * 2];
-        Bounds.BoundsSegment first = segments.get(0);
+        final float[] xy = new float[(segments.size() + 1) * 2];
+        final Bounds.BoundsSegment first = segments.get(0);
         xy[0] = first.p1.x;
         xy[1] = first.p1.y;
         for (int i = 0; i < segments.size(); i++) {
-            Bounds.BoundsSegment seg = segments.get(i);
+            final Bounds.BoundsSegment seg = segments.get(i);
             xy[(i + 1) * 2] = seg.p2.x;
             xy[(i + 1) * 2 + 1] = seg.p2.y;
         }
         return xy;
     }
 
-    static long computeFingerprint(List<Bounds.BoundsSegment> segments) {
+    static long computeFingerprint(final List<Bounds.BoundsSegment> segments) {
         long hash = segments.size();
-        for (Bounds.BoundsSegment seg : segments) {
+        for (final Bounds.BoundsSegment seg : segments) {
             hash = hash * 31 + Float.floatToRawIntBits(seg.p1.x);
             hash = hash * 31 + Float.floatToRawIntBits(seg.p1.y);
             hash = hash * 31 + Float.floatToRawIntBits(seg.p2.x);
@@ -147,65 +196,32 @@ public final class ShipMaskMeshCache {
         return hash;
     }
 
-    static float[] triangulateWithGlu(float[] xy) {
+    static float[] triangulateWithGlu(final float[] xy) {
         if (xy == null || xy.length < 6) {
             return EMPTY_TRIANGLES;
         }
-        GluTriangleCapture capture = new GluTriangleCapture(Math.max(18, xy.length * 3));
-        GLUtessellatorImpl tess = (GLUtessellatorImpl) GLU.gluNewTess();
+        final GluTriangleCapture capture = new GluTriangleCapture(Math.max(18, xy.length * 3));
+        final GLUtessellatorImpl tess = (GLUtessellatorImpl) GLU.gluNewTess();
         try {
             tess.gluTessCallback(GLU.GLU_TESS_BEGIN, capture);
             tess.gluTessCallback(GLU.GLU_TESS_VERTEX, capture);
             tess.gluTessCallback(GLU.GLU_TESS_END, capture);
             tess.gluTessCallback(GLU.GLU_TESS_COMBINE, capture);
-            // 注册 GLU_TESS_EDGE_FLAG 强制 GLU 仅输出独立 GL_TRIANGLES。
+            // 注册 GLU_TESS_EDGE_FLAG 强制 GLU 仅输出独立三角形。
             tess.gluTessCallback(GLU.GLU_TESS_EDGE_FLAG, capture);
             tess.gluTessProperty(GLU.GLU_TESS_WINDING_RULE, GLU.GLU_TESS_WINDING_ODD);
             tess.gluTessBeginPolygon(null);
             tess.gluTessBeginContour();
             for (int i = 0; i < xy.length; i += 2) {
-                double[] data = {xy[i], xy[i + 1], 0.0};
+                final double[] data = {xy[i], xy[i + 1], 0.0};
                 tess.gluTessVertex(data, 0, data);
             }
             tess.gluTessEndContour();
             tess.gluTessEndPolygon();
             return capture.finish();
         } catch (Throwable t) {
-            LOGGER.warn("SSOptimizer: GLU 一次性三角化捕获异常，回退逐帧 GLU 绘制", t);
+            LOGGER.warn("SSOptimizer: GLU CPU 三角化捕获异常，跳过该轮廓蒙版", t);
             return null;
-        } finally {
-            tess.gluDeleteTess();
-        }
-    }
-
-    public static void renderWithGlu(Bounds bounds, float r, float g, float b) {
-        float[] xy = extractVertices(bounds.origSegments);
-        if (xy.length == 0) {
-            return;
-        }
-        if (GlDispatch.canSubmitOwnedDraw()) {
-            ShipMaskDraw.submit(target -> renderWithGlu(xy, r, g, b, target));
-        } else {
-            renderWithGlu(xy, r, g, b, GLU_CALLBACK);
-        }
-    }
-
-    private static void renderWithGlu(float[] xy, float r, float g, float b, GLUtessellatorCallbackAdapter callback) {
-        GLUtessellatorImpl tess = (GLUtessellatorImpl) GLU.gluNewTess();
-        try {
-            tess.gluTessCallback(GLU.GLU_TESS_VERTEX, callback);
-            tess.gluTessCallback(GLU.GLU_TESS_BEGIN, callback);
-            tess.gluTessCallback(GLU.GLU_TESS_END, callback);
-            tess.gluTessCallback(GLU.GLU_TESS_COMBINE, GLU_CALLBACK);
-            tess.gluTessProperty(GLU.GLU_TESS_WINDING_RULE, GLU.GLU_TESS_WINDING_ODD);
-            tess.gluTessBeginPolygon(null);
-            tess.gluTessBeginContour();
-            for (int i = 0; i < xy.length; i += 2) {
-                double[] data = {xy[i], xy[i + 1], 0.0, r, g, b};
-                tess.gluTessVertex(data, 0, data);
-            }
-            tess.gluTessEndContour();
-            tess.gluTessEndPolygon();
         } finally {
             tess.gluDeleteTess();
         }
@@ -217,28 +233,28 @@ public final class ShipMaskMeshCache {
         private int currentType = -1;
         private boolean invalidPrimitive;
 
-        private GluTriangleCapture(int initialCapacity) {
+        private GluTriangleCapture(final int initialCapacity) {
             this.coords = new float[initialCapacity];
         }
 
         @Override
-        public void begin(int type) {
+        public void begin(final int type) {
             this.currentType = type;
-            if (type != GL11.GL_TRIANGLES) {
+            if (type != GL_TRIANGLES_MODE) {
                 this.invalidPrimitive = true;
             }
         }
 
         @Override
-        public void edgeFlag(boolean boundaryEdge) {
+        public void edgeFlag(final boolean boundaryEdge) {
         }
 
         @Override
-        public void vertex(Object vertexData) {
-            if (invalidPrimitive || currentType != GL11.GL_TRIANGLES) {
+        public void vertex(final Object vertexData) {
+            if (invalidPrimitive || currentType != GL_TRIANGLES_MODE) {
                 return;
             }
-            double[] vertex = (double[]) vertexData;
+            final double[] vertex = (double[]) vertexData;
             if (length + 2 > coords.length) {
                 coords = Arrays.copyOf(coords, coords.length * 2);
             }
@@ -252,7 +268,7 @@ public final class ShipMaskMeshCache {
         }
 
         @Override
-        public void combine(double[] coords, Object[] data, float[] weight, Object[] outData) {
+        public void combine(final double[] coords, final Object[] data, final float[] weight, final Object[] outData) {
             for (int i = 0; i < outData.length; i++) {
                 outData[i] = new double[]{coords[0], coords[1], coords[2]};
             }
@@ -266,32 +282,6 @@ public final class ShipMaskMeshCache {
                 return EMPTY_TRIANGLES;
             }
             return length == coords.length ? coords : Arrays.copyOf(coords, length);
-        }
-    }
-
-    private static final class GluMaskCallback extends GLUtessellatorCallbackAdapter {
-        @Override
-        public void begin(int type) {
-            GL11.glBegin(type);
-        }
-
-        @Override
-        public void end() {
-            GL11.glEnd();
-        }
-
-        @Override
-        public void vertex(Object vertexData) {
-            double[] coords = (double[]) vertexData;
-            GL11.glVertex3d(coords[0], coords[1], coords[2]);
-            GL11.glColor3d(coords[3], coords[4], coords[5]);
-        }
-
-        @Override
-        public void combine(double[] coords, Object[] data, float[] weight, Object[] outData) {
-            for (int i = 0; i < outData.length; i++) {
-                outData[i] = new double[]{coords[0], coords[1], coords[2], 1.0, 1.0, 1.0};
-            }
         }
     }
 
@@ -330,8 +320,8 @@ public final class ShipMaskMeshCache {
         private volatile float[] triangles;
         private boolean resolved;
 
-        private CachedMesh(long fingerprint, float[] contour, WarningWindow warnings,
-                           PolygonTriangulator triangulator, ShipMaskMeshCache owner) {
+        private CachedMesh(final long fingerprint, final float[] contour, final WarningWindow warnings,
+                           final PolygonTriangulator triangulator, final ShipMaskMeshCache owner) {
             this.fingerprint = fingerprint;
             this.contour = contour;
             this.warnings = warnings;
@@ -365,11 +355,11 @@ public final class ShipMaskMeshCache {
     private static final class WarningWindow {
         private long lastWarn = Long.MIN_VALUE;
 
-        synchronized void warn(int segmentCount) {
-            long now = System.nanoTime();
+        synchronized void warn(final int segmentCount) {
+            final long now = System.nanoTime();
             if (lastWarn == Long.MIN_VALUE || now - lastWarn >= WARN_INTERVAL_NS) {
                 lastWarn = now;
-                LOGGER.warn("SSOptimizer: 船体蒙版耳切与 GLU 缓存三角化均失败，回退逐帧 GLU 剖分；轮廓段数 " + segmentCount);
+                LOGGER.warn("SSOptimizer: 船体蒙版耳切与 GLU 缓存三角化均失败，跳过该轮廓绘制；轮廓段数 " + segmentCount);
             }
         }
     }

@@ -23,7 +23,6 @@ import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import github.kasuminova.ssoptimizer.common.runtime.LayerDirtyFlusher;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
 
@@ -114,7 +113,7 @@ public final class ParallelShipSliceCoordinator {
     }
 
     public static boolean canAttemptParallelFrame() {
-        if (!enabled || !RenderThreadMode.isEnabled()) {
+        if (!enabled) {
             return false;
         }
         if (BridgeSupport.installedQueue() == null

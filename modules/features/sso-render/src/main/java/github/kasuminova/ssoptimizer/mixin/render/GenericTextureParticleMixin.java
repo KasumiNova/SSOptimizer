@@ -2,7 +2,9 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.state.BlendEquation;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -12,6 +14,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 
@@ -68,14 +73,16 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        BridgeSupport.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
         ssoptimizer$texture.bind();
         ParticleBatchHelper.beginGenericTextureBatch();
     }
 
-    @Overwrite(remap = false)
-    public void render() {
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$render(CallbackInfo ci) {
+        if (!ParticleBatchHelper.isGenericTextureBatchActive()) {
+            return;
+        }
         BaseParticle base = (BaseParticle) (Object) this;
         float brightness = ssoptimizer$computeBrightness(base);
         ParticleBatchHelper.addGenericTextureParticle(
@@ -86,12 +93,13 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
                 ssoptimizer$width, ssoptimizer$height,
                 ssoptimizer$tw, ssoptimizer$th,
                 ssoptimizer$renderCount);
+        ci.cancel();
     }
 
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushGenericTextureBatch();
-        GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
     }
 
     @Override
@@ -101,7 +109,7 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
 
     @Override
     public boolean ssoptimizer$isAdditiveBlend() {
-        return ssoptimizer$dst == org.lwjgl.opengl.GL11.GL_ONE;
+        return ssoptimizer$dst == BlendFactor.ONE.glFactor();
     }
 
     @Override

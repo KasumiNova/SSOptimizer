@@ -6,6 +6,13 @@ import github.kasuminova.flare2d.pass.RenderTarget;
 import github.kasuminova.flare2d.pass.RenderTargetDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.texture.CompressedMipLevel;
+import github.kasuminova.flare2d.texture.Texture2DDescriptor;
+import github.kasuminova.flare2d.texture.TextureFilter;
+import github.kasuminova.flare2d.texture.TextureWrap;
+
+import java.nio.ByteBuffer;
+import java.util.List;
 
 /**
  * 面向业务模块与 SSOMod 的 Flare2D 公开设备接口。
@@ -54,6 +61,40 @@ public interface FlareDevice extends AutoCloseable {
 
     /** 返回当前上下文纪元编号，每次上下文重建后递增。 */
     int contextEpoch();
+
+    /**
+     * 在渲染线程创建并上传未压缩 2D 纹理（{@code pixels} 为 {@code null} 时仅分配存储）。
+     * 自动保护并恢复像素解包参数与既有纹理绑定。
+     */
+    default int uploadTexture2D(final Texture2DDescriptor descriptor, final ByteBuffer pixels) {
+        throw new UnsupportedOperationException("当前 FlareDevice 未实现 uploadTexture2D");
+    }
+
+    /** 在渲染线程创建并上传多级压缩 2D 纹理。 */
+    default int uploadCompressedTexture2D(final Texture2DDescriptor descriptor,
+                                          final int glInternalFormat,
+                                          final List<CompressedMipLevel> levels) {
+        throw new UnsupportedOperationException("当前 FlareDevice 未实现 uploadCompressedTexture2D");
+    }
+
+    /**
+     * 在渲染线程原地将既有 2D 纹理替换为压缩 mip 链。
+     * 返回 {@code 0} 表示成功，{@code -1} 表示纹理已不存在，其余值表示 OpenGL 错误码。
+     */
+    default int replaceTexture2DCompressedInPlace(final int textureId,
+                                                  final TextureFilter minFilter,
+                                                  final TextureFilter magFilter,
+                                                  final TextureWrap wrapS,
+                                                  final TextureWrap wrapT,
+                                                  final int glInternalFormat,
+                                                  final List<CompressedMipLevel> levels) {
+        throw new UnsupportedOperationException("当前 FlareDevice 未实现 replaceTexture2DCompressedInPlace");
+    }
+
+    /** 在渲染线程销毁 2D 纹理。 */
+    default void deleteTexture2D(final int textureId) {
+        throw new UnsupportedOperationException("当前 FlareDevice 未实现 deleteTexture2D");
+    }
 
     /** 在有效 OpenGL 上下文中释放全部已注册管线与设备托管资源。 */
     @Override

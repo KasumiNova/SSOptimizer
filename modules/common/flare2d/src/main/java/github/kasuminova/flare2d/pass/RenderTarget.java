@@ -21,6 +21,11 @@ public interface RenderTarget extends AutoCloseable {
 
     int colorAttachmentCount();
 
+    /** 返回指定下标颜色附件的底层纹理 ID（默认后备缓冲或尚未就绪的托管附件返回 {@code 0}）。 */
+    default int colorAttachmentTextureId(final int index) {
+        return 0;
+    }
+
     boolean hasStencilAttachment();
 
     /** 返回底层帧缓冲 ID；默认后备缓冲或尚未就绪的离屏目标返回 {@code 0}。 */

@@ -156,9 +156,24 @@ public interface CommandEncoder {
     );
 
     /**
+     * 录制一条指定管线的 1 分量浮点 Uniform 更新命令。
+     */
+    void uniform1f(RenderPipeline pipeline, String uniformName, float x);
+
+    /**
+     * 录制一条指定管线的 2 分量浮点 Uniform 更新命令。
+     */
+    void uniform2f(RenderPipeline pipeline, String uniformName, float x, float y);
+
+    /**
      * 录制一条指定管线的 4 分量浮点 Uniform 更新命令。
      */
     void uniform4f(RenderPipeline pipeline, String uniformName, float x, float y, float z, float w);
+
+    /**
+     * 录制一条指定管线的 4x4 列主序浮点矩阵 Uniform 更新命令（录制期拷贝 16 个 float 快照）。
+     */
+    void uniformMatrix4f(RenderPipeline pipeline, String uniformName, float[] matrix16);
 
     /**
      * 预留连续 CPU 数据页空间并录制一条缓冲子区间更新命令。

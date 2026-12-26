@@ -35,6 +35,27 @@ public interface RenderPipeline extends AutoCloseable {
      */
     boolean prepare(int vertexBufferId, long baseByteOffset, int contextEpoch);
 
+    /**
+     * 供 Tier 2B（GL 2.0/2.1 无 VAO 兼容路径）编译并准备 {@link ShaderSource#hasGl21Fallback()} 程序。
+     *
+     * @return 若本次调用执行了兼容程序编译则返回 {@code true}
+     */
+    default boolean prepareFallbackGl21(final int contextEpoch) {
+        throw new UnsupportedOperationException("当前管线不支持 GL 2.1 兼容程序路径");
+    }
+
+    default boolean isFallbackReady() {
+        return false;
+    }
+
+    default int fallbackProgramId() {
+        return 0;
+    }
+
+    default int fallbackUniformLocation(final String name) {
+        throw new IllegalStateException("GL 2.1 兼容管线尚未就绪");
+    }
+
     /** 上下文重建后作废旧句柄，供下次使用时自动重建。 */
     void onContextRecreated();
 

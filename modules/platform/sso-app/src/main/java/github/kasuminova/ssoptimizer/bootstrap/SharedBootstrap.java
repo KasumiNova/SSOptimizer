@@ -43,7 +43,7 @@ import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
 import github.kasuminova.ssoptimizer.common.runtime.NativeLibraryResolver;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.common.runtime.RuntimeSymbolTranslatorImpl;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -96,10 +96,6 @@ public final class SharedBootstrap {
         return SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_SANDBOX);
     }
 
-    public static boolean isRenderThreadEnabled() {
-        return RenderThreadMode.isEnabled();
-    }
-
     public static ClassLoader enterDefiningLoader(final ClassLoader loader) {
         return RenderThreadRedirectTransformer.enterDefiningLoader(loader);
     }
@@ -132,9 +128,7 @@ public final class SharedBootstrap {
         DebugServerBootstrap.startIfEnabled();
         LOGGER.debug("[SSOptimizer] 共享处理器注册完成: "
                 + HybridWeaverTransformer.getProcessorCount() + " 个处理器");
-        LOGGER.info("[SSOptimizer] Loaded (Java " + Runtime.version()
-                + ", renderThread=" + (RenderThreadMode.isEnabled() ? "on" : "off")
-                + ")");
+        LOGGER.info("[SSOptimizer] Loaded (Java " + Runtime.version() + ")");
     }
 
     private static void registerModuleServices() {
@@ -143,10 +137,8 @@ public final class SharedBootstrap {
         RenderThreadExecutorImpl.registerPendingUpgradePredicate(ShipWeaponAtlas::isTexturePendingUpgrade);
         RenderThreadExecutorImpl.registerPendingUpgradePredicate(TextureResidency::isTexturePendingUpgrade);
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
-        if (RenderThreadMode.isEnabled()) {
-            ServiceRegistry.register(FlareDevice.class, BridgeSupport.flareDevice());
-            ServiceRegistry.register(FlareGlHost.class, BridgeSupport.flareHost());
-        }
+        ServiceRegistry.register(FlareDevice.class, BridgeSupport.flareDevice());
+        ServiceRegistry.register(FlareGlHost.class, BridgeSupport.flareHost());
         ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
             @Override
             public int workerCount() {
@@ -185,8 +177,10 @@ public final class SharedBootstrap {
     }
 
     private static void configureGlBridgeRuntime() {
-        GlBridgeRuntime.configureRenderThreadEnabled(RenderThreadMode::isEnabled);
-        GlBridgeRuntime.configureLoadingFinished(RenderThreadMode::isLoadingFinished);
+        GlBridgeRuntime.configureLoadingFinished(GameLoadingState::isLoadingFinished);
+        GlBridgeRuntime.configureForceModernPipelineOnIntel(
+                SsoConfig.getBoolean(SsoConfigSchema.RENDER_FORCE_MODERN_ON_INTEL)
+        );
         GlBridgeRuntime.configureSpriteOptions(
                 SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED),
                 SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS)
@@ -203,13 +197,9 @@ public final class SharedBootstrap {
     }
 
     private static void installRenderThreadSeparation() {
-        if (!RenderThreadMode.isEnabled()) {
-            return;
-        }
         RenderQueueImpl queue = new RenderQueueImpl();
         GL11.install(queue);
-        LOGGER.debug("[SSOptimizer] 渲染线程分离模式已启用：RenderQueue 已安装，"
-                + "GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
+        LOGGER.debug("[SSOptimizer] 独立渲染线程已安装：GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }
 
     static void registerEngineProcessors(BiConsumer<String, AsmClassProcessor> registrator,

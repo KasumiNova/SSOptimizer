@@ -46,6 +46,32 @@ class GlCallAuditTest {
     }
 
     @Test
+    fun scansForbiddenBridgeMirrorAndOpenGlCallsInSsoRender() {
+        val cw = ClassWriter(0)
+        cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "example/render/MirrorCaller", null, "java/lang/Object", null)
+        val mv = cw.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "run", "()V", null, null)
+        mv.visitCode()
+        mv.visitMethodInsn(
+            Opcodes.INVOKESTATIC,
+            "github/kasuminova/flare2d/bridge/opengl/mirror/GL11",
+            "glPushMatrix",
+            "()V",
+            false
+        )
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/util/glu/GLU", "gluNewTess", "()Ljava/lang/Object;", false)
+        mv.visitInsn(Opcodes.POP)
+        mv.visitInsn(Opcodes.RETURN)
+        mv.visitMaxs(2, 0)
+        mv.visitEnd()
+        cw.visitEnd()
+
+        val forbidden = GlCallBytecodeScanner.scanClassBytes(cw.toByteArray(), AuditGlCallsTask.SSO_RENDER_FORBIDDEN_PREFIXES)
+        assertEquals(1, forbidden.size)
+        assertEquals("github.kasuminova.flare2d.bridge.opengl.mirror.GL11", forbidden.first().targetOwner)
+        assertEquals("glPushMatrix", forbidden.first().targetMember)
+    }
+
+    @Test
     fun rejectsMalformedNullWildcardNestedDuplicateAndInvalidPhaseInAllowlist() {
         assertThrows(IllegalArgumentException::class.java) {
             GlCallAuditAllowlistParser.parseJson("""{"entries":[null]}""")

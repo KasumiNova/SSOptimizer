@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.apache.log4j.Logger;
 
@@ -39,9 +38,6 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
         if (basicClass == null) {
             return null;
         }
-        final boolean redirectGl = RenderThreadMode.isEnabled();
-        if (!redirectGl && !UrlClassDefinition.hasClassNormalizer()) return basicClass;
-
         String className = transformedName != null ? transformedName : name;
         if (className == null) {
             return basicClass;

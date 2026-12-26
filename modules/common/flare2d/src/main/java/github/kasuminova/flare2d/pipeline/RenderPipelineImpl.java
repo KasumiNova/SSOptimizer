@@ -20,6 +20,11 @@ final class RenderPipelineImpl implements RenderPipeline {
     private int boundVertexBufferId;
     private long boundBaseByteOffset = -1L;
 
+    private final Map<String, Integer> fallbackUniformLocations = new HashMap<>();
+    private boolean fallbackReady;
+    private int fallbackProgramId;
+    private int fallbackPreparedContextEpoch;
+
     RenderPipelineImpl(final GlBackend backend, final RenderPipelineDescriptor descriptor) {
         this.backend = Objects.requireNonNull(backend, "backend");
         this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
@@ -158,6 +163,77 @@ final class RenderPipelineImpl implements RenderPipeline {
     }
 
     @Override
+    public boolean prepareFallbackGl21(final int contextEpoch) {
+        if (fallbackReady && fallbackPreparedContextEpoch == contextEpoch && fallbackProgramId != 0) {
+            return false;
+        }
+        final ShaderSource shader = descriptor.shader();
+        if (!shader.hasGl21Fallback()) {
+            throw new IllegalStateException("管线未提供 GL 2.1 兼容着色器源码: " + descriptor.name());
+        }
+        int vertexShader = 0;
+        int fragmentShader = 0;
+        int createdProgram = 0;
+        boolean boundProgram = false;
+        boolean succeeded = false;
+        try {
+            vertexShader = backend.compileShader(GL20.GL_VERTEX_SHADER, shader.fallbackVertexSource());
+            fragmentShader = backend.compileShader(GL20.GL_FRAGMENT_SHADER, shader.fallbackFragmentSource());
+            createdProgram = backend.linkProgram(
+                    vertexShader, fragmentShader, shader.fragDataOutputs(), shader.attributeBindings());
+            backend.useProgram(createdProgram);
+            boundProgram = true;
+            bindTextureSamplerUniforms(createdProgram, shader.textureSamplerUniforms(), descriptor.textureSlotCount());
+            fallbackUniformLocations.clear();
+            fallbackProgramId = createdProgram;
+            fallbackPreparedContextEpoch = contextEpoch;
+            fallbackReady = true;
+            succeeded = true;
+            return true;
+        } finally {
+            if (vertexShader != 0) {
+                backend.deleteShader(vertexShader);
+            }
+            if (fragmentShader != 0) {
+                backend.deleteShader(fragmentShader);
+            }
+            if (!succeeded) {
+                if (boundProgram) {
+                    backend.useProgram(0);
+                }
+                if (createdProgram != 0) {
+                    backend.deleteProgram(createdProgram);
+                }
+            }
+        }
+    }
+
+    @Override
+    public boolean isFallbackReady() {
+        return fallbackReady;
+    }
+
+    @Override
+    public int fallbackProgramId() {
+        return fallbackProgramId;
+    }
+
+    @Override
+    public int fallbackUniformLocation(final String name) {
+        Objects.requireNonNull(name, "name");
+        if (!fallbackReady || fallbackProgramId == 0) {
+            throw new IllegalStateException("GL 2.1 兼容管线尚未就绪，无法查询 uniform: " + descriptor.name() + "." + name);
+        }
+        final Integer cached = fallbackUniformLocations.get(name);
+        if (cached != null) {
+            return cached;
+        }
+        final int location = backend.getUniformLocation(fallbackProgramId, name);
+        fallbackUniformLocations.put(name, location);
+        return location;
+    }
+
+    @Override
     public void onContextRecreated() {
         ready = false;
         programId = 0;
@@ -166,6 +242,10 @@ final class RenderPipelineImpl implements RenderPipeline {
         boundVertexBufferId = 0;
         boundBaseByteOffset = -1L;
         uniformLocations.clear();
+        fallbackReady = false;
+        fallbackProgramId = 0;
+        fallbackPreparedContextEpoch = 0;
+        fallbackUniformLocations.clear();
     }
 
     @Override
@@ -178,10 +258,17 @@ final class RenderPipelineImpl implements RenderPipeline {
             backend.deleteProgram(programId);
             programId = 0;
         }
+        if (fallbackProgramId != 0) {
+            backend.deleteProgram(fallbackProgramId);
+            fallbackProgramId = 0;
+        }
         ready = false;
         preparedContextEpoch = 0;
         boundVertexBufferId = 0;
         boundBaseByteOffset = -1L;
         uniformLocations.clear();
+        fallbackReady = false;
+        fallbackPreparedContextEpoch = 0;
+        fallbackUniformLocations.clear();
     }
 }

@@ -46,6 +46,33 @@ public interface GlStateTracker {
     );
 
     /**
+     * 进入或保持在现代域，支持完整声明式 {@link StencilState} 与 {@link ColorMask}。
+     *
+     * @param stencil   模板测试完整状态，为 {@code null} 时按 {@link StencilState#INHERIT} 处理
+     * @param colorMask 颜色通道写入掩码，为 {@code null} 时沿用兼容域当前掩码
+     */
+    default void enterModern(
+            final int program,
+            final int vao,
+            final BlendMode blend,
+            final StencilState stencil,
+            final ColorMask colorMask,
+            final AlphaTestMode alphaTest,
+            final int[] textures,
+            final int textureCount
+    ) {
+        enterModern(
+                program,
+                vao,
+                blend,
+                stencil == null ? StencilMode.INHERIT : stencil.mode(),
+                alphaTest,
+                textures,
+                textureCount
+        );
+    }
+
+    /**
      * 确保当前回到兼容域。
      * 若已在 {@link GlExecutionDomain#LEGACY} 则不执行任何 GL 调用；
      * 若处于 {@link GlExecutionDomain#MODERN} 则依据脏位图逐项还原受污染的兼容域状态。
@@ -129,6 +156,10 @@ public interface GlStateTracker {
 
     /** 若兼容域中默认 VAO 0 上的 {@code GL_ELEMENT_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
     default void captureLegacyVao0ElementArrayBufferIfUnknown() {
+    }
+
+    /** 若兼容域中 {@code GL_MATRIX_MODE} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    default void captureLegacyMatrixModeIfUnknown() {
     }
 
     /** 若兼容域中指定纹理单元的 2D 绑定为未知，在覆盖前按需读取一次驱动权威值建立基线。 */

@@ -1,19 +1,18 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasRenderDiag;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
+import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -119,28 +118,15 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         ssoptimizer$ensureAtlasRemapped("renderWithCorners");
     }
 
-    @Group(name = "atlasOrigin", min = 1)
-    @Redirect(method = {"renderNoBlendOrRotate(FFZ)V", "renderAtCenterWithCornerColors(FF)V"},
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glTexCoord2f(FF)V"),
-            remap = false, require = 0, expect = 0)
-    private void ssoptimizer$texCoordWithAtlasOrigin(final float u, final float v) {
-        if (this.ssoptimizer$ensureAtlasRemapped("texCoordOriginFixup")) {
-            GL11.glTexCoord2f(u + this.texX, v + this.texY);
-        } else {
-            GL11.glTexCoord2f(u, v);
-        }
-    }
-
-    @Group(name = "atlasOrigin", min = 1)
     @Redirect(method = {"renderNoBlendOrRotate(FFZ)V", "renderAtCenterWithCornerColors(FF)V"},
             at = @At(value = "INVOKE",
                     target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"),
-            remap = false, require = 0, expect = 0)
+            remap = false)
     private void ssoptimizer$texCoordWithAtlasOriginBridged(final float u, final float v) {
         if (this.ssoptimizer$ensureAtlasRemapped("texCoordOriginFixup")) {
-            github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glTexCoord2f(u + this.texX, v + this.texY);
+            SpriteBatchBridge.setTexCoord2f(u + this.texX, v + this.texY);
         } else {
-            github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glTexCoord2f(u, v);
+            SpriteBatchBridge.setTexCoord2f(u, v);
         }
     }
 
@@ -182,7 +168,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         }
         final String path = this.texture.getTexturePath();
         if (path == null) {
-            if (RenderThreadMode.isLoadingFinished()) {
+            if (GameLoadingState.isLoadingFinished()) {
                 this.ssoptimizer$checkedTexture = this.texture;
                 this.ssoptimizer$atlasTextureId = 0;
             }
@@ -191,7 +177,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (!path.equals(this.ssoptimizer$diagCheckedPath)) {
             final boolean atlased = ShipWeaponAtlas.lookup(path) != null;
             // 加载完成前的未命中不缓存，避免遮蔽随后创建的图集。
-            if (atlased || RenderThreadMode.isLoadingFinished()) {
+            if (atlased || GameLoadingState.isLoadingFinished()) {
                 this.ssoptimizer$diagCheckedPath = path;
                 this.ssoptimizer$diagAtlased = atlased;
                 if (!atlased) {
@@ -203,7 +189,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
                 return false;
             }
         } else if (!this.ssoptimizer$diagAtlased) {
-            if (RenderThreadMode.isLoadingFinished()) {
+            if (GameLoadingState.isLoadingFinished()) {
                 this.ssoptimizer$checkedTexture = this.texture;
                 this.ssoptimizer$atlasTextureId = 0;
             }
@@ -230,6 +216,31 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             return this.ssoptimizer$atlasTextureId;
         }
         return current.getTextureId();
+    }
+
+    @Override
+    public TextureObject ssoptimizer$rawTexture() {
+        return this.texture;
+    }
+
+    @Override
+    public float ssoptimizer$rawTexX() {
+        return this.texX;
+    }
+
+    @Override
+    public float ssoptimizer$rawTexY() {
+        return this.texY;
+    }
+
+    @Override
+    public float ssoptimizer$rawTexWidth() {
+        return this.texWidth;
+    }
+
+    @Override
+    public float ssoptimizer$rawTexHeight() {
+        return this.texHeight;
     }
 
     private boolean ssoptimizer$cacheOriginAndRemap(final TextureObject source) {
@@ -289,7 +300,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (region == null) {
             this.ssoptimizer$clearAtlasOriginCache();
             this.ssoptimizer$atlasTextureId = 0;
-            this.ssoptimizer$checkedTexture = RenderThreadMode.isLoadingFinished() ? source : null;
+            this.ssoptimizer$checkedTexture = GameLoadingState.isLoadingFinished() ? source : null;
             return false;
         }
         final float srcW = source.getImageWidth() / source.getUScale();

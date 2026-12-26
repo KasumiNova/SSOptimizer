@@ -1,8 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 
 import java.nio.ByteBuffer;
 
@@ -24,21 +22,11 @@ public final class TextureUploadHelper {
                                     final int format,
                                     final int type,
                                     final ByteBuffer pixels) {
-        if (RenderThreadMode.isEnabled()) {
-            prepareUnpackStateBridge();
-            try {
-                GL11.glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
-            } finally {
-                restoreUnpackStateBridge();
-            }
-            return;
-        }
-        final GlBackend backend = GlBackend.lwjgl3();
-        prepareUnpackStateDirect(backend);
+        prepareUnpackStateBridge();
         try {
-            backend.texImage2d(target, level, internalFormat, width, height, format, type, pixels);
+            GL11.glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
         } finally {
-            restoreUnpackStateDirect(backend);
+            restoreUnpackStateBridge();
         }
     }
 
@@ -51,21 +39,11 @@ public final class TextureUploadHelper {
                                        final int format,
                                        final int type,
                                        final ByteBuffer pixels) {
-        if (RenderThreadMode.isEnabled()) {
-            prepareUnpackStateBridge();
-            try {
-                GL11.glTexSubImage2D(target, level, xOffset, yOffset, width, height, format, type, pixels);
-            } finally {
-                restoreUnpackStateBridge();
-            }
-            return;
-        }
-        final GlBackend backend = GlBackend.lwjgl3();
-        prepareUnpackStateDirect(backend);
+        prepareUnpackStateBridge();
         try {
-            backend.texSubImage2d(target, level, xOffset, yOffset, width, height, format, type, pixels);
+            GL11.glTexSubImage2D(target, level, xOffset, yOffset, width, height, format, type, pixels);
         } finally {
-            restoreUnpackStateDirect(backend);
+            restoreUnpackStateBridge();
         }
     }
 
@@ -81,19 +59,5 @@ public final class TextureUploadHelper {
         GL11.glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
         GL11.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
         GL11.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    }
-
-    private static void prepareUnpackStateDirect(final GlBackend backend) {
-        backend.pixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        backend.pixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-        backend.pixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-        backend.pixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    }
-
-    private static void restoreUnpackStateDirect(final GlBackend backend) {
-        backend.pixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        backend.pixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-        backend.pixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-        backend.pixelStorei(GL_UNPACK_ALIGNMENT, 4);
     }
 }

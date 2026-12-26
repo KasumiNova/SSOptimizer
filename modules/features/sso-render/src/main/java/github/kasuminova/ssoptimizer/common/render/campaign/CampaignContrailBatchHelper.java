@@ -2,9 +2,9 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.loading.specs.EngineSlot;
-import github.kasuminova.ssoptimizer.common.render.campaign.CampaignArrayDraw;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.state.BlendFactor;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -14,9 +14,6 @@ import java.util.Map;
 public final class CampaignContrailBatchHelper {
     private static final int    MAX_VERTICES              = 262_144;
     private static final int    MAX_PAIRS                 = MAX_VERTICES / 2;
-    private static final int    GL_SRC_ALPHA              = 770;
-    private static final int    GL_ONE                    = 1;
-    private static final int    GL_ONE_MINUS_SRC_ALPHA    = 771;
     private static final float  FULL_BRIGHTNESS_LENGTH    = 50.0f;
     private static final float  FULL_BRIGHTNESS_LENGTH_SQ = FULL_BRIGHTNESS_LENGTH * FULL_BRIGHTNESS_LENGTH;
     private static final int    MAX_ESTIMATED_PAIRS       = 4096;
@@ -29,11 +26,13 @@ public final class CampaignContrailBatchHelper {
     }
 
     public static boolean tryRenderContrails(Map<Object, ContrailEngineV2.Contrail> contrails, float alphaMult) {
-        if (!GlDispatch.canSubmitOwnedDraw()) {
+        if (!GlDispatch.canSubmitOwnedDraw() || !CampaignArrayDraw.canBeginRecording()) {
             return false;
         }
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-        GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+        BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
+        if (BridgeSupport.resolveRecordingBlendMode(true) == null) {
+            return false;
+        }
         if (contrails.isEmpty()) {
             return true;
         }
@@ -41,41 +40,32 @@ public final class CampaignContrailBatchHelper {
         final QueuedPairs queued = QUEUED.get();
         queued.reset(estimatePairCount(contrails));
 
-        GL11.glPushClientAttrib(org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-        try {
-            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_COLOR_ARRAY);
-            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_VERTEX_ARRAY);
-            GL11.glEnableClientState(org.lwjgl.opengl.GL11.GL_TEXTURE_COORD_ARRAY);
-
-            ContrailEngineV2.ContrailPoint fadeSource = null;
-            Object activeBlend = UNSET_BLEND;
-            boolean textureBound = false;
-            for (ContrailEngineV2.Contrail contrail : contrails.values()) {
-                EngineSlot.BlendMode blend = contrail.blendMode;
-                if (activeBlend != blend) {
-                    queued.flush();
-                    applyBlendMode(blend);
-                    activeBlend = blend;
-                }
-
-                if (contrail.points.size() > 1) {
-                    if (!textureBound) {
-                        contrail.tex.bind();
-                        textureBound = true;
-                    }
-                    fadeSource = encodeContrailQueued(contrail, alphaMult, fadeSource, queued);
-                } else {
-                    for (ContrailEngineV2.ContrailPoint point : contrail.points) {
-                        point.maxBrightness = 0.0f;
-                    }
-                }
+        ContrailEngineV2.ContrailPoint fadeSource = null;
+        Object activeBlend = UNSET_BLEND;
+        boolean textureBound = false;
+        for (ContrailEngineV2.Contrail contrail : contrails.values()) {
+            EngineSlot.BlendMode blend = contrail.blendMode;
+            if (activeBlend != blend) {
+                queued.flush();
+                applyBlendMode(blend);
+                activeBlend = blend;
             }
 
-            queued.flush();
-            queued.restoreCurrentColor();
-        } finally {
-            GL11.glPopClientAttrib();
+            if (contrail.points.size() > 1) {
+                if (!textureBound) {
+                    contrail.tex.bind();
+                    textureBound = true;
+                }
+                fadeSource = encodeContrailQueued(contrail, alphaMult, fadeSource, queued);
+            } else {
+                for (ContrailEngineV2.ContrailPoint point : contrail.points) {
+                    point.maxBrightness = 0.0f;
+                }
+            }
         }
+
+        queued.flush();
+        queued.restoreCurrentColor();
         return true;
     }
 
@@ -684,11 +674,12 @@ public final class CampaignContrailBatchHelper {
     }
 
     private static void applyBlendMode(EngineSlot.BlendMode blendMode) {
-        if (blendMode == EngineSlot.BlendMode.GLOW) {
-            GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        } else {
-            GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        }
+        BridgeSupport.recordLegacyTextureBlend(
+                true,
+                true,
+                BlendFactor.SRC_ALPHA,
+                blendMode == EngineSlot.BlendMode.GLOW ? BlendFactor.ONE : BlendFactor.ONE_MINUS_SRC_ALPHA,
+                null);
     }
 
     private static int estimatePairCount(final Map<Object, ContrailEngineV2.Contrail> contrails) {
@@ -760,16 +751,17 @@ public final class CampaignContrailBatchHelper {
             if (pending == null) return;
             CampaignTrailPairs batch = pending;
             pending = null;
-            if (GlDispatch.canSubmitOwnedDraw()) {
-                CampaignArrayDraw.submit(batch);
-            } else {
-                new CampaignMeshBuffers().drawRecorded(batch);
-            }
+            CampaignArrayDraw.submit(batch);
         }
 
         void restoreCurrentColor() {
-            if (hasColor) GL11.glColor4ub((byte) (lastColor >>> 24), (byte) (lastColor >>> 16),
-                    (byte) (lastColor >>> 8), (byte) lastColor);
+            if (hasColor) {
+                BridgeSupport.recordColor4ub(
+                        (byte) (lastColor >>> 24),
+                        (byte) (lastColor >>> 16),
+                        (byte) (lastColor >>> 8),
+                        (byte) lastColor);
+            }
         }
     }
 }

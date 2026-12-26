@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import java.nio.ByteBuffer;
 
 /**
- * 渲染线程分离模式开启时，RenderThreadRedirectTransformer 先于 Mixin 把纹理上传改写为 bridge 的 GL11 调用，
- * 因此本 Mixin 以 bridge 的 GL11 为目标，仅在该模式开启时织入。模式关闭时由 TextureLoaderUploadDirectMixin 处理原始 LWJGL 调用。
+ * RenderThreadRedirectTransformer 先于 Mixin 把纹理上传改写为 bridge 的 GL11 调用，
+ * 因此本 Mixin 直接以 bridge 的 GL11 为织入目标。
  */
 @Mixin(targets = GameClassNames.TEXTURE_LOADER_DOTTED)
 public abstract class TextureLoaderUploadMixin {

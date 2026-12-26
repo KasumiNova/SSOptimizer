@@ -28,7 +28,6 @@
     "loading.TextureLoaderMixin",
     "loading.TextureManagerMixin",
     "loading.TextureLoaderUploadMixin",
-    "loading.TextureLoaderUploadDirectMixin",
     "loading.StarfarerSettingsApiImplMixin",
     "loading.StarfarerLauncherJarPathMixin",
     "loading.TextureObjectMixin",

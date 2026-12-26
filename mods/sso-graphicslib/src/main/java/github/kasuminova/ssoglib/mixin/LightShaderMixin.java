@@ -725,10 +725,8 @@ public abstract class LightShaderMixin {
                         try {
                             executor.submit(() -> renderer.renderBatchAndRecycle(preBatch));
                         } catch (RuntimeException | Error failure) {
-                            if (executor.isRenderThreadEnabled()) {
-                                preBatch.recyclePartsAndReset(ssoGlib$framePool);
-                                ssoGlib$batchPool.recycle(preBatch);
-                            }
+                            preBatch.recyclePartsAndReset(ssoGlib$framePool);
+                            ssoGlib$batchPool.recycle(preBatch);
                             throw failure;
                         }
                         cleared = true;
@@ -756,10 +754,8 @@ public abstract class LightShaderMixin {
                 try {
                     executor.submit(() -> renderer.renderBatchAndRecycle(finalBatch));
                 } catch (RuntimeException | Error failure) {
-                    if (executor.isRenderThreadEnabled()) {
-                        finalBatch.recyclePartsAndReset(ssoGlib$framePool);
-                        ssoGlib$batchPool.recycle(finalBatch);
-                    }
+                    finalBatch.recyclePartsAndReset(ssoGlib$framePool);
+                    ssoGlib$batchPool.recycle(finalBatch);
                     throw failure;
                 }
             }

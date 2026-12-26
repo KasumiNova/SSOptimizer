@@ -5,7 +5,10 @@ import com.fs.graphics.TextureObject;
 import com.fs.graphics.util.RenderStateUtils;
 import com.fs.starfarer.combat.entities.Engine.EngineGlowType;
 import com.fs.starfarer.loading.specs.EngineSlot;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
@@ -14,7 +17,6 @@ import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollecto
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
@@ -29,10 +31,6 @@ import java.util.List;
 public final class EngineBatch {
     private static final Logger LOGGER = Logger.getLogger(EngineBatch.class);
     private static final EngineBatch INSTANCE = new EngineBatch();
-    private static final int GL_TEXTURE_2D = 0x0DE1;
-    private static final int GL_BLEND = 0x0BE2;
-    private static final int GL_SRC_ALPHA = 0x0302;
-    private static final int GL_ONE = 1;
 
     private final boolean enabled;
     private volatile boolean buildingListLogged;
@@ -41,8 +39,8 @@ public final class EngineBatch {
     private EngineBatch() {
         boolean enable = ShipEngineRenderToggle.isEnabled();
         this.enabled = enable;
-        if (enable && RenderThreadMode.isEnabled()) {
-            LOGGER.debug("[SSOptimizer] 渲染线程分离模式：引擎合批走渲染队列批处理通道");
+        if (enable) {
+            LOGGER.debug("[SSOptimizer] 引擎合批已启用，走渲染队列批处理通道");
         }
     }
 
@@ -51,7 +49,7 @@ public final class EngineBatch {
     }
 
     public boolean tryRender(EngineBridge engine, float alphaScale) {
-        if (!enabled || !RenderThreadMode.isEnabled()) {
+        if (!enabled) {
             return false;
         }
         if (RetainedListManager.isRecordingList()) {
@@ -61,24 +59,22 @@ public final class EngineBatch {
             }
             return false;
         }
-        if (!GlDispatch.canSubmitOwnedDraw()) {
+        if (!GlDispatch.canSubmitOwnedDraw() || !EngineNativeExecutor.INSTANCE.canBeginRecording()) {
             return false;
         }
-        renderQueuedNative(engine, alphaScale);
-        return true;
-    }
-
-    private void renderQueuedNative(EngineBridge engine, float alphaScale) {
+        BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, null);
+        final BlendMode blend = BridgeSupport.isRecordingSecondarySlice()
+                ? BlendMode.ADDITIVE_INHERIT_EQUATION
+                : BridgeSupport.resolveRecordingBlendMode(true);
+        if (blend == null) {
+            return false;
+        }
         CollectedBatch batch = captureAndEncodeFrozen(engine, alphaScale);
-        github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glEnable(GL_TEXTURE_2D);
-        github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glEnable(GL_BLEND);
-        github.kasuminova.flare2d.bridge.opengl.mirror.GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         if (batch != null && !batch.isEmpty()) {
             logBatchStats(batch);
-            if (!EngineNativeExecutor.INSTANCE.trySubmitModernSegment(batch)) {
-                GlDispatch.submit(new EngineNativeRenderCommand(batch));
-            }
+            EngineNativeExecutor.INSTANCE.submitBatch(batch, blend);
         }
+        return true;
     }
 
     void logBatchStats(CollectedBatch batch) {

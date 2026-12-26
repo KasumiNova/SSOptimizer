@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
 import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirector;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoDirectoryResourceFinderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceClassLoaderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceIClassLoaderAccessor;
@@ -451,12 +450,11 @@ public final class JaninoScriptCompilerCoordinator {
         }
 
         final Path modsDir = Path.of(System.getProperty("com.fs.starfarer.settings.paths.mods", "./mods"));
-        final String versionDir = RenderThreadMode.isEnabled() ? "v2-rt" : "v2";
         return modsDir.resolve("ssoptimizer")
                       .resolve("cache")
                       .resolve("scripts")
                       .resolve("janino")
-                      .resolve(versionDir)
+                      .resolve("v2-rt")
                       .toAbsolutePath()
                       .normalize();
     }

@@ -3,9 +3,10 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.Sprite;
 import com.fs.starfarer.combat.entities.ship.WeaponDamageEffect;
 import com.fs.starfarer.renderers.damage.DamageDecal;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteStreamEmitter;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
@@ -68,7 +69,7 @@ public abstract class WeaponDamageEffectMixin {
         }
         final float stepX = this.decalSize / 3.0f;
         final float stepY = this.decalSize * 1.75f;
-        final RecordingContext batchCtx = GL11.tryBeginSpriteBatch();
+        final RecordingContext batchCtx = SpriteBatchBridge.tryBeginBatch();
 
         float xOff = -stepX;
         float yOff = 0.0f;
@@ -82,7 +83,7 @@ public abstract class WeaponDamageEffectMixin {
                 final float baseAlpha = state.ssoptimizer$getInverseAlpha() * DecalMath.INV_255 * alphaMult * 0.75f;
                 lastBaseTexId = ((SpriteStreamEmitter) base).ssoptimizer$emitCenterWithAlpha(
                         batchCtx, baseAlpha,
-                        org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA,
+                        BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor(),
                         xOff, yOff, lastBaseTexId);
             }
 
@@ -119,7 +120,7 @@ public abstract class WeaponDamageEffectMixin {
                         if (glow != null) {
                             lastGlowTexId = ((SpriteStreamEmitter) glow).ssoptimizer$emitCenterWithGlow(
                                     batchCtx, glowLevel,
-                                    org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE,
+                                    BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor(),
                                     xOff, yOff, lastGlowTexId);
                         }
                     }

@@ -501,9 +501,6 @@ public final class DirectMrtRenderer {
         backend.bufferData(GL43.GL_SHADER_STORAGE_BUFFER, (long) ssboGpuCapacityHandles * Long.BYTES, GL15.GL_STREAM_DRAW);
 
         hostDeleteSubscription = executor.registerTextureDeleteListener(this::onTextureDeletingOnGlThread);
-        if (!executor.isRenderThreadEnabled()) {
-            localDeleteSubscription = GlibRuntimeBridge.registerLocalTextureDeleteListener(this::onTextureDeletingOnGlThread);
-        }
         bindlessActive = true;
     }
 

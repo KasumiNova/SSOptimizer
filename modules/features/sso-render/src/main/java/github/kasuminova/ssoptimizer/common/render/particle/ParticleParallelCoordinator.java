@@ -14,10 +14,8 @@ import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
-import github.kasuminova.ssoptimizer.common.runtime.RenderThreadMode;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -121,7 +119,7 @@ public final class ParticleParallelCoordinator {
     }
 
     private static boolean canParallelAdvance() {
-        if (!RenderThreadMode.isEnabled() || advancingParticles || ProfilerStateTracker.isProfilerEnabled()) {
+        if (advancingParticles || ProfilerStateTracker.isProfilerEnabled()) {
             return false;
         }
         return !SharedFrameWorkers.isWorkerThread() && !SharedFrameWorkers.isBatchActive();
@@ -481,13 +479,13 @@ public final class ParticleParallelCoordinator {
     }
 
     public static boolean canParallelPackRender() {
-        if (renderingParticles || !RenderThreadMode.isEnabled()) {
+        if (renderingParticles) {
             return false;
         }
         if (BridgeSupport.installedQueue() == null
                 || !BridgeSupport.isMainRecordingThread()
                 || BridgeSupport.isRecordingSecondarySlice()
-                || BridgeSupport.isCompilingDisplayList()) {
+                || BridgeSupport.isRecordingCompilingDisplayList()) {
             return false;
         }
         if (RetainedListManager.isRecordingList()
@@ -498,7 +496,8 @@ public final class ParticleParallelCoordinator {
         if (SharedFrameWorkers.isWorkerThread() || SharedFrameWorkers.isBatchActive()) {
             return false;
         }
-        return GlDispatch.canSubmitOwnedDraw();
+        return GlDispatch.canSubmitOwnedDraw()
+                && BridgeSupport.resolveRecordingBlendMode(false) != null;
     }
 
     public static void renderParticleGroups(DynamicParticleGroup[] groups, float dx, float dy) {
@@ -792,21 +791,31 @@ public final class ParticleParallelCoordinator {
             return;
         }
 
+        boolean fallbackSerial = false;
         boolean needsPerSegmentBlend = (kind == Kind.GENERIC || kind == Kind.NEBULA);
-        GL11.glPushMatrix();
-        GL11.glTranslatef(dx, dy, 0.0f);
+        BridgeSupport.recordPushMatrix();
+        BridgeSupport.recordTranslatef(dx, dy, 0.0f);
         first.preBatch();
         try {
-            submitLastSrc = -1;
-            submitLastDst = -1;
-            SegmentConsumer consumer = needsPerSegmentBlend
-                    ? ParticleParallelCoordinator::submitSegmentWithBlend
-                    : ParticleParallelCoordinator::submitSegmentFixedBlend;
-            drainMergedSegments(chunks, startSlot, slotCount, needsPerSegmentBlend, consumer);
+            if (!ParticleBatchGl.canSubmitOnRecordingThread()
+                    || ParticleBatchGl.maxQuadsPerBatch() < ParticleBatchHelper.MAX_PARTICLES) {
+                releaseChunkRange(chunks, startSlot, slotCount);
+                fallbackSerial = true;
+            } else {
+                submitLastSrc = -1;
+                submitLastDst = -1;
+                SegmentConsumer consumer = needsPerSegmentBlend
+                        ? ParticleParallelCoordinator::submitSegmentWithBlend
+                        : ParticleParallelCoordinator::submitSegmentFixedBlend;
+                drainMergedSegments(chunks, startSlot, slotCount, needsPerSegmentBlend, consumer);
+            }
         } finally {
             first.postBatch();
-            GL11.glTranslatef(-dx, -dy, 0.0f);
-            GL11.glPopMatrix();
+            BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+            BridgeSupport.recordPopMatrix();
+        }
+        if (fallbackSerial) {
+            DynamicParticleGroupRenderHelper.renderRingSerial(ring, dx, dy, viewport);
         }
     }
 
@@ -814,7 +823,7 @@ public final class ParticleParallelCoordinator {
         boolean submitted = false;
         try {
             if (src != submitLastSrc || dst != submitLastDst) {
-                GL11.glBlendFunc(src, dst);
+                BridgeSupport.recordLegacyBlendFunc(src, dst);
                 submitLastSrc = src;
                 submitLastDst = dst;
             }
