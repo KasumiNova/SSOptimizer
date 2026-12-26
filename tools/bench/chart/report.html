@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SSOptimizer @@VERSION@@ · @@TITLE@@</title>
+    <link rel="icon" href="@@LOGO@@" />
+    <!-- Rubik
+@@LICENSE@@
+-->
+    <style>
+      @@STYLE@@
+    </style>
+  </head>
+  <body>
+    <main>
+      <div id="cover">
+        <div id="mast">
+          <header>
+            <div class="brand">
+              <img src="@@LOGO@@" alt="" />
+              <strong>SSOptimizer</strong>
+              <b>@@VERSION@@</b>
+              <i></i>
+              <span>@@TITLE@@</span>
+            </div>
+            <div class="edition">
+              <span style="text-transform:uppercase">@@SUITE@@</span>
+              <time>@@DATE@@</time>
+            </div>
+          </header>
+          <div class="hgroup">
+            <h1 id="headline"></h1>
+            <div class="hero">
+              <div class="big">
+                <div id="ratio"></div>
+                <span id="unit">×</span>
+              </div>
+              <div class="context">
+                <div class="hardcopy" id="comp"></div>
+                <div class="switch live" id="mode" role="group" aria-label="选择主指标对应的 SSO 配置"></div>
+                <strong id="comparison">
+                  <span id="from"></span>
+                  <svg viewBox="0 0 44 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                    <path d="M0 12h41M30 1l11 11-11 11" />
+                  </svg>
+                  <span id="to"></span>
+                  <b>FPS</b>
+                </strong>
+              </div>
+            </div>
+            <div class="meta">@@META@@</div>
+          </div>
+          <div class="kpis" id="kpis" aria-live="polite"></div>
+        </div>
+        <div class="spec">
+          <span>
+            <svg viewBox="0 0 24 24">
+              <rect x="5" y="5" width="14" height="14" rx="2" />
+              <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M9 9h6v6H9z" />
+            </svg>
+            @@CPU@@
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="5" width="20" height="13" rx="2" />
+              <circle cx="8" cy="11.5" r="3" />
+              <circle cx="16" cy="11.5" r="3" />
+              <path d="M6 18v2h10v-2" />
+            </svg>
+            @@GPU@@
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="15" rx="2" />
+              <path d="M7 9l3 3-3 3m6 0h4" />
+            </svg>
+            @@SYSTEM@@
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24">
+              <rect x="1.5" y="6" width="21" height="11" rx="1" />
+              <path d="M5 9v5m4-5v5m5-5v5m4-5v5M5 17v3m4-3v3m5-3v3m4-3v3" />
+            </svg>
+            @@JAVA@@
+          </span>
+        </div>
+        <section id="trend">
+          <div class="line">
+            <div>
+              <h2>战斗帧率走势</h2>
+              <p class="sub">@@TREND@@</p>
+            </div>
+            <div class="switch live" id="filter" role="group" aria-label="显示哪些帧率曲线">
+              <button data-show="all">全部</button>
+              <button data-show="pair">对比基线</button>
+              <button data-show="others">非 SSO 组</button>
+            </div>
+            <div class="hardcopy sub">FPS ↑</div>
+          </div>
+          <div class="plot">
+            <div id="scope">
+              <svg id="trace" role="img" tabindex="0" aria-label="战斗帧率曲线，可用左右键查看每秒数据"></svg>
+              <div id="tip" hidden></div>
+            </div>
+            <div id="legend">
+              <div class="legend-top">
+                <span>测试方案</span>
+                <span>平均 FPS</span>
+              </div>
+              <div class="legend-body"></div>
+            </div>
+          </div>
+          <div class="chartfoot live">
+            <span>点击图例筛选曲线，沿横轴滑动查看各组帧率。</span>
+            <span id="toggle"></span>
+          </div>
+        </section>
+      </div>
+      <section id="test">
+        <div class="line">
+          <div>
+            <h2>战斗表现与资源占用</h2>
+            <p class="sub" id="verdict"></p>
+          </div>
+          <div id="tabs" class="switch live" role="group" aria-label="数据维度">
+            <button data-tab="0">核心指标</button>
+            <button data-tab="1">帧时间</button>
+            <button data-tab="2">资源占用</button>
+          </div>
+        </div>
+        <div id="table"></div>
+      </section>
+      <section class="start">
+        <div class="line">
+          <div>
+            <h2>启动耗时与预处理</h2>
+            <p class="sub" id="startline"></p>
+          </div>
+          <div class="sub seconds">秒 ↓</div>
+        </div>
+        <div class="matrix">
+          <div>
+            <h3>二次启动</h3>
+            <div class="startkey">
+              <span class="key">
+                <i style="--color:#8999b5"></i>
+                已有缓存，从启动到标题界面就绪
+              </span>
+            </div>
+            <div id="warm"></div>
+          </div>
+          <div id="first-block">
+            <h3>首次等待</h3>
+            <div class="startkey">
+              <span class="key">
+                <i style="--color:#697184"></i>
+                离线预处理
+              </span>
+              <span class="key">
+                <i style="--color:#99b8e0"></i>
+                冷启动
+              </span>
+            </div>
+            <div id="first"></div>
+          </div>
+        </div>
+        <p class="note" id="startnote"></p>
+      </section>
+      <section id="bc">
+        <div>
+          <h2>BC7 纹理压缩</h2>
+          <div class="cols" id="bake"></div>
+        </div>
+        <div class="extra" id="extra"></div>
+      </section>
+
+      <footer>
+        <p>
+          <b>测试条件</b>
+          @@CONDITIONS@@
+        </p>
+        @@CONFIG@@
+        <p>
+          <b>统计口径</b>
+          @@METHOD@@
+        </p>
+        <div class="end">
+          <strong>SSOptimizer @@VERSION@@</strong>
+          <span>@@SUITE@@　 /　 @@DATE@@</span>
+        </div>
+      </footer>
+    </main>
+    <script id="data" type="application/json">
+      @@DATA@@
+    </script>
+    <script>
+      @@SCRIPT@@
+    </script>
+  </body>
+</html>

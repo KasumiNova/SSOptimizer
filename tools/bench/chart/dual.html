@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1080" />
+    <title>SSOptimizer @@VERSION@@ · @@TITLE@@</title>
+    <link rel="icon" href="@@LOGO@@" />
+    <!-- Rubik
+@@LICENSE@@
+-->
+    <style>
+      @@STYLE@@
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand"><img src="@@LOGO@@" alt="" />SSOptimizer <b>@@VERSION@@</b><span>SECTORBENCH　 @@DATE@@</span></div>
+        <h1>@@TITLE@@</h1>
+        <div class="context">@@META@@</div>
+      </header>
+      <section class="hero">
+        <div class="heading"><h2>战斗平均帧率</h2><span>无优化基线　→　SSO BC7</span></div>
+        <div class="pair"></div>
+      </section>
+      <section class="speed">
+        <h2>现实 1 分钟，战斗平均推进多久？</h2>
+        <p>战斗推进速度达到 100% 时，现实每过 1 秒，战斗也推进 1 秒。</p>
+        <div class="pair"></div>
+      </section>
+      <template id="battle">
+        <section class="battle">
+          <div class="heading"><h2></h2><span></span></div>
+          <div class="specs"><p></p><p>战斗帧率　FPS ↑</p></div>
+          <svg class="chart" width="960" height="304" role="img"></svg>
+          <table>
+            <colgroup>
+              <col style="width:218px"><col style="width:110px"><col style="width:158px">
+              <col style="width:119px"><col style="width:124px"><col style="width:114px"><col style="width:117px">
+            </colgroup>
+            <thead><tr>
+              <th>测试方案</th><th>平均帧率<small>FPS ↑</small></th><th>战斗推进速度<small>100% 为正常速度</small></th>
+              <th>1% Low<small>FPS ↑</small></th><th>0.1% Low<small>FPS ↑</small></th><th>P99 帧时<small>毫秒 ↓</small></th><th>显存<small>GiB ↓</small></th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+      </template>
+      <section class="start">
+        <div class="heading"><h2>启动要等多久？</h2><span>耗时越短越好　·　秒 ↓</span></div>
+        <p id="summary"></p>
+        <table>
+          <colgroup>
+            <col style="width:196px"><col style="width:145px"><col style="width:237px"><col style="width:145px"><col style="width:237px">
+          </colgroup>
+          <thead>
+            <tr><th rowspan="2">测试方案</th><th class="split" colspan="2">笔记本</th><th class="split" colspan="2">台式机</th></tr>
+            <tr><th class="split">首次等待</th><th>二次启动</th><th class="split">首次等待</th><th>二次启动</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p class="fine"></p>
+      </section>
+      <footer>
+        <h3>测试说明</h3>
+        <p><b>场景</b><span>@@SCENE@@</span></p>
+        @@NOTES@@
+        <div class="end"><strong>SSOptimizer　@@VERSION@@</strong><span>SectorBench　 /　 @@DATE@@</span></div>
+      </footer>
+    </main>
+    <script id="data" type="application/json">
+      @@DATA@@
+    </script>
+    <script>
+      @@SCRIPT@@
+    </script>
+  </body>
+</html>

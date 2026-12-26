@@ -28,6 +28,7 @@ SSOptimizer Linux 基准测试一键工具 (bench.sh)
   verify    依次执行 doctor + smoke
   run       一键全量跑分（自动开启 --resume 断点续跑，输出到 results/bench_<时间戳>）
   all       依次执行 install -> doctor -> smoke -> run
+  chart     从已有跑分目录生成单设备报告或双设备海报，不启动游戏
   help      显示本帮助信息
 
 默认测试参数:
@@ -39,6 +40,8 @@ SSOptimizer Linux 基准测试一键工具 (bench.sh)
 常用示例:
   ./bench.sh install --source-game /path/to/starsector --download-missing
   ./bench.sh verify
+  ./bench.sh chart --report-dir ./results/desktop
+  ./bench.sh chart --laptop-dir ./results/laptop --desktop-dir ./results/desktop
   ./bench.sh run
   ./bench.sh run --targets vanilla sso sso_bc --out-dir ./results/custom
   ./bench.sh all --source-game /path/to/starsector --download-missing
@@ -179,6 +182,9 @@ fi
 PYTHON_BIN="$(find_python3)"
 
 case "$CMD" in
+  chart)
+    exec "$PYTHON_BIN" "$SCRIPT_DIR/render_benchmark_chart.py" "$@"
+    ;;
   install)
     run_install "$@"
     ;;

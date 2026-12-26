@@ -37,6 +37,7 @@ function Show-Usage {
     Write-Host "  verify    依次执行 doctor + smoke"
     Write-Host "  run       一键全量跑分（自动开启 --resume 断点续跑，输出到 results\bench_<时间戳>）"
     Write-Host "  all       依次执行 install -> doctor -> smoke -> run"
+    Write-Host "  chart     从已有跑分目录生成单设备报告或双设备海报，不启动游戏"
     Write-Host "  help      显示本帮助信息"
     Write-Host ""
     Write-Host "默认测试参数:"
@@ -48,6 +49,8 @@ function Show-Usage {
     Write-Host "常用示例:"
     Write-Host "  .\bench.ps1 install --source-game `"D:\Games\Starsector`" --download-missing"
     Write-Host "  .\bench.ps1 verify"
+    Write-Host "  .\bench.ps1 chart --report-dir .\results\desktop"
+    Write-Host "  .\bench.ps1 chart --laptop-dir .\results\laptop --desktop-dir .\results\desktop"
     Write-Host "  .\bench.ps1 run"
     Write-Host "  .\bench.ps1 run --targets vanilla sso sso_bc --out-dir .\results\custom"
     Write-Host "  .\bench.ps1 all --source-game `"D:\Games\Starsector`" --download-missing"
@@ -213,6 +216,10 @@ if (-not (Test-Path -LiteralPath $RunnerPy -PathType Leaf)) {
 $PyInfo = Find-Python3
 
 switch ($cmdLower) {
+    "chart" {
+        $RunnerPy = Join-Path $ScriptDir "render_benchmark_chart.py"
+        exit (Invoke-BenchPython $PyInfo $RestArgs)
+    }
     "install" {
         exit (Run-Install $PyInfo $RestArgs)
     }
