@@ -1,5 +1,6 @@
 package github.kasuminova.ssoglib.pipeline;
 
+import github.kasuminova.flare2d.parallel.SlotState;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.Arrays;
@@ -15,7 +16,7 @@ public final class MrtSliceWorkspace {
     private MrtFrameData[] sliceFrames = new MrtFrameData[0];
     private BarrelCaptureSprite[] barrelCaptures = new BarrelCaptureSprite[0];
     private Vector2f[] scratchPositions = new Vector2f[0];
-    private boolean[] sliceFallbackNeeded = new boolean[0];
+    private SlotState[] sliceStates = new SlotState[0];
     private int plannedSliceCount;
 
     public int[] ensureShipWeightBuffer(int shipCount) {
@@ -110,10 +111,11 @@ public final class MrtSliceWorkspace {
         sliceFrames = Arrays.copyOf(sliceFrames, sliceCount);
         barrelCaptures = Arrays.copyOf(barrelCaptures, sliceCount);
         scratchPositions = Arrays.copyOf(scratchPositions, sliceCount);
-        sliceFallbackNeeded = Arrays.copyOf(sliceFallbackNeeded, sliceCount);
+        sliceStates = Arrays.copyOf(sliceStates, sliceCount);
         for (int i = oldLen; i < sliceCount; i++) {
             barrelCaptures[i] = new BarrelCaptureSprite();
             scratchPositions[i] = new Vector2f();
+            sliceStates[i] = SlotState.PENDING;
         }
     }
 
@@ -121,7 +123,7 @@ public final class MrtSliceWorkspace {
         ensureSliceCapacity(sliceCount);
         for (int i = 0; i < sliceCount; i++) {
             sliceFrames[i] = pool.acquire();
-            sliceFallbackNeeded[i] = false;
+            sliceStates[i] = SlotState.PENDING;
         }
     }
 
@@ -133,7 +135,7 @@ public final class MrtSliceWorkspace {
         for (int i = 0; i < sliceCount; i++) {
             MrtFrameData slice = sliceFrames[i];
             sliceFrames[i] = null;
-            sliceFallbackNeeded[i] = false;
+            sliceStates[i] = SlotState.PENDING;
             if (slice == null) {
                 continue;
             }
@@ -153,7 +155,7 @@ public final class MrtSliceWorkspace {
                 sliceFrames[i] = null;
                 pool.recycle(slice);
             }
-            sliceFallbackNeeded[i] = false;
+            sliceStates[i] = SlotState.CANCELLED;
         }
     }
 
@@ -165,18 +167,36 @@ public final class MrtSliceWorkspace {
         return scratchPositions[sliceIndex];
     }
 
+    public void markSliceCompleted(int sliceIndex, boolean nonEmpty) {
+        sliceStates[sliceIndex] = nonEmpty ? SlotState.READY : SlotState.EMPTY;
+    }
+
     public void markSliceFallbackNeeded(int sliceIndex) {
-        sliceFallbackNeeded[sliceIndex] = true;
+        sliceStates[sliceIndex] = SlotState.FAILED;
     }
 
     public boolean isSliceFallbackNeeded(int sliceIndex) {
-        return sliceFallbackNeeded[sliceIndex];
+        SlotState state = sliceStates[sliceIndex];
+        return state == SlotState.FAILED || state == SlotState.CANCELLED || state == SlotState.PENDING;
+    }
+
+    public SlotState sliceState(int sliceIndex) {
+        return sliceStates[sliceIndex];
+    }
+
+    public void cancelPending(int sliceCount) {
+        int limit = Math.min(sliceCount, sliceStates.length);
+        for (int i = 0; i < limit; i++) {
+            if (sliceStates[i] == SlotState.PENDING) {
+                sliceStates[i] = SlotState.CANCELLED;
+            }
+        }
     }
 
     public void resetAll() {
         for (int i = 0; i < barrelCaptures.length; i++) {
             sliceFrames[i] = null;
-            sliceFallbackNeeded[i] = false;
+            sliceStates[i] = SlotState.PENDING;
             barrelCaptures[i].endCapture();
         }
         plannedSliceCount = 0;

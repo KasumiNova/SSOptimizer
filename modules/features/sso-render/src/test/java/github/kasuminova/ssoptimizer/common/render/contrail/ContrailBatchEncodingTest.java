@@ -3,8 +3,8 @@ package github.kasuminova.ssoptimizer.common.render.contrail;
 import com.fs.graphics.TextureObject;
 import com.fs.starfarer.combat.entities.ContrailEngine;
 import com.fs.starfarer.loading.specs.EngineSlot;
+import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
 import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
-import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchHelper.ContrailTaskSlot;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
 import org.junit.jupiter.api.Test;
@@ -227,36 +227,43 @@ class ContrailBatchEncodingTest {
             serialDraws.forEach(ContrailBatch::discard);
         }
 
-        ContrailTaskSlot[] slots = {new ContrailTaskSlot(), new ContrailTaskSlot(), new ContrailTaskSlot()};
+        OrderedSlotBatch<List<ContrailBatch>> slots = new OrderedSlotBatch<>(3);
+        slots.reserve(3);
         ContrailDraw.CurrentColor sharedColor = new ContrailDraw.CurrentColor();
-        for (int s = 0; s < slots.length; s++) {
-            try (ContrailRecorder rec = new ContrailRecorder(0.85f, sharedColor, slots[s]::addBatch)) {
+        for (int s = 0; s < 3; s++) {
+            List<ContrailBatch> list = new ArrayList<>();
+            try (ContrailRecorder rec = new ContrailRecorder(0.85f, sharedColor, list::add)) {
                 for (int g = s * 4; g < (s + 1) * 4; g++) {
                     rec.capture(groups.get(g), groups.get(g).segments);
                 }
                 rec.flush();
             }
+            slots.completeReady(s, list);
         }
 
         List<ContrailBatch> mergedDraws = new ArrayList<>();
         try {
-            boolean submitted = ContrailBatchHelper.drainMergedBucketBatches(slots, 0, slots.length, mergedDraws::add);
+            boolean submitted = ContrailBatchHelper.drainMergedBucketBatches(slots, 0, 3, mergedDraws::add);
             assertTrue(submitted);
             assertEquals(1, mergedDraws.size());
             assertArrayEquals(serialBytes, copyBytes(mergedDraws.getFirst().expand()));
         } finally {
             mergedDraws.forEach(ContrailBatch::discard);
+            slots.reset(ContrailBatchHelper::discardBatchList);
         }
 
         FakeSegment repeated = segment(1f, 2f, 1f, 0f, 2f, 1f, 0.5f, 1f, 0.5f);
         FakeGroup large = new FakeGroup(new ArrayList<>(), Color.WHITE, 1.0f, null);
         List<Object> halfPlus = Collections.nCopies(70_000, repeated);
-        ContrailTaskSlot[] overflowSlots = {new ContrailTaskSlot(), new ContrailTaskSlot()};
-        for (ContrailTaskSlot slot : overflowSlots) {
-            try (ContrailRecorder rec = new ContrailRecorder(1.0f, slot::addBatch)) {
+        OrderedSlotBatch<List<ContrailBatch>> overflowSlots = new OrderedSlotBatch<>(2);
+        overflowSlots.reserve(2);
+        for (int s = 0; s < 2; s++) {
+            List<ContrailBatch> list = new ArrayList<>();
+            try (ContrailRecorder rec = new ContrailRecorder(1.0f, list::add)) {
                 rec.capture(large, halfPlus);
                 rec.flush();
             }
+            overflowSlots.completeReady(s, list);
         }
         List<Integer> vertexCounts = new ArrayList<>();
         ContrailBatchHelper.drainMergedBucketBatches(overflowSlots, 0, 2, batch -> {
@@ -269,20 +276,22 @@ class ContrailBatchEncodingTest {
         assertEquals(List.of(140_000, 140_000), vertexCounts);
 
         ContrailBatch.drainPoolForTest();
-        ContrailTaskSlot[] failingSlots = {new ContrailTaskSlot(), new ContrailTaskSlot()};
-        for (ContrailTaskSlot slot : failingSlots) {
-            try (ContrailRecorder rec = new ContrailRecorder(1.0f, slot::addBatch)) {
+        OrderedSlotBatch<List<ContrailBatch>> failingSlots = new OrderedSlotBatch<>(2);
+        failingSlots.reserve(2);
+        for (int s = 0; s < 2; s++) {
+            List<ContrailBatch> list = new ArrayList<>();
+            try (ContrailRecorder rec = new ContrailRecorder(1.0f, list::add)) {
                 rec.capture(groups.getFirst(), groups.getFirst().segments);
                 rec.flush();
             }
+            failingSlots.completeReady(s, list);
         }
         assertThrows(IllegalStateException.class, () ->
                 ContrailBatchHelper.drainMergedBucketBatches(failingSlots, 0, 2, batch -> {
                     batch.discard();
                     throw new IllegalStateException("simulated failure");
                 }));
-        assertFalse(failingSlots[0].hasNonEmptyBatch());
-        assertFalse(failingSlots[1].hasNonEmptyBatch());
+        assertFalse(failingSlots.hasReadyInRange(0, 2));
         assertTrue(ContrailBatch.pooledCount() >= 1);
     }
 

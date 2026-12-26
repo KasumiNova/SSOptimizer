@@ -1,10 +1,9 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
+import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
 import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchEncodingTest.FakeGroup;
-import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchHelper.ContrailTaskSlot;
-import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -113,54 +112,42 @@ class ContrailBucketPlanTest {
         }
 
         float alphaScale = 0.75f;
-        ContrailTaskSlot[] slots = new ContrailTaskSlot[taskCount];
-        for (int i = 0; i < taskCount; i++) {
-            slots[i] = new ContrailTaskSlot();
-        }
         ContrailDraw.CurrentColor sharedColor = new ContrailDraw.CurrentColor();
-        ContrailBucketPlan.Bucket[] taskBuckets = plan.taskBuckets();
-        int[] taskStarts = plan.taskGroupStarts();
-        int[] taskEnds = plan.taskGroupEnds();
+        ContrailFrozenSnapshot frozen = new ContrailFrozenSnapshot();
+        frozen.extractTasks(plan, taskCount);
+        OrderedSlotBatch<List<ContrailBatch>> slots = new OrderedSlotBatch<>(taskCount);
+        ContrailBatchHelper.encodeFrozenTasksParallel(frozen, slots, alphaScale, sharedColor, SharedFrameWorkers.get());
 
-        SharedFrameWorkers.get().executeRanges(taskCount, 1, (lo, hi) -> {
-            for (int t = lo; t < hi; t++) {
-                ContrailTaskSlot slot = slots[t];
-                slot.discardAll();
-                try (ContrailRecorder rec = new ContrailRecorder(alphaScale, sharedColor, slot::addBatch)) {
-                    ContrailGroupAccessor[] bucketGroups = taskBuckets[t].groups;
-                    for (int g = taskStarts[t]; g < taskEnds[t]; g++) {
-                        rec.capture(bucketGroups[g], bucketGroups[g].ssoptimizer$getSegments());
+        try {
+            for (int o = 0; o < orderedCount; o++) {
+                ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
+                List<ContrailBatch> serialDraws = new ArrayList<>();
+                List<ContrailBatch> parallelDraws = new ArrayList<>();
+                try (ContrailRecorder serial = new ContrailRecorder(alphaScale, serialDraws::add)) {
+                    for (int g = 0; g < bucket.groupCount; g++) {
+                        serial.capture(bucket.groups[g], bucket.groups[g].ssoptimizer$getSegments());
                     }
-                    rec.flush();
+                    serial.flush();
+
+                    ContrailBatchHelper.drainMergedBucketBatches(
+                            slots, plan.bucketTaskStart(o), plan.bucketTaskCount(o), parallelDraws::add);
+
+                    assertEquals(serialDraws.size(), parallelDraws.size());
+                    for (int i = 0; i < serialDraws.size(); i++) {
+                        assertArrayEquals(
+                                copyBytes(serialDraws.get(i).expand()),
+                                copyBytes(parallelDraws.get(i).expand()),
+                                "bucket " + o + " batch " + i
+                        );
+                    }
+                } finally {
+                    serialDraws.forEach(ContrailBatch::discard);
+                    parallelDraws.forEach(ContrailBatch::discard);
                 }
             }
-        });
-
-        for (int o = 0; o < orderedCount; o++) {
-            ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
-            List<ContrailBatch> serialDraws = new ArrayList<>();
-            List<ContrailBatch> parallelDraws = new ArrayList<>();
-            try (ContrailRecorder serial = new ContrailRecorder(alphaScale, serialDraws::add)) {
-                for (int g = 0; g < bucket.groupCount; g++) {
-                    serial.capture(bucket.groups[g], bucket.groups[g].ssoptimizer$getSegments());
-                }
-                serial.flush();
-
-                ContrailBatchHelper.drainMergedBucketBatches(
-                        slots, plan.bucketTaskStart(o), plan.bucketTaskCount(o), parallelDraws::add);
-
-                assertEquals(serialDraws.size(), parallelDraws.size());
-                for (int i = 0; i < serialDraws.size(); i++) {
-                    assertArrayEquals(
-                            copyBytes(serialDraws.get(i).expand()),
-                            copyBytes(parallelDraws.get(i).expand()),
-                            "bucket " + o + " batch " + i
-                    );
-                }
-            } finally {
-                serialDraws.forEach(ContrailBatch::discard);
-                parallelDraws.forEach(ContrailBatch::discard);
-            }
+        } finally {
+            slots.reset(ContrailBatchHelper::discardBatchList);
+            frozen.reset();
         }
         plan.reset();
     }

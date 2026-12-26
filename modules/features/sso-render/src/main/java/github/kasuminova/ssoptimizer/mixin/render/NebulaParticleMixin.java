@@ -115,18 +115,43 @@ public abstract class NebulaParticleMixin implements ParticlePackable {
     @Override
     public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
         BaseParticle base = (BaseParticle) (Object) this;
-        float brightness = ssoptimizer$computeBrightness(base);
+        float brightness = ssoptimizer$computeBrightnessReadOnly(base);
         final float tileFrac = ssoptimizer$tileCols == 2 ? 0.5f : 0.25f;
         final float u0 = ssoptimizer$tileX * tileFrac;
         final float v0 = ssoptimizer$tileY * tileFrac;
+        int argb = this.ssoptimizer$color.getRGB();
+        int rgba = ((argb & 0x00FFFFFF) << 8) | (((int) (((argb >>> 24) & 255) * brightness)) & 255);
 
         sink.addNebula(
-                ssoptimizer$packedRgba(brightness),
+                rgba,
                 ssoptimizer$src, ssoptimizer$dst,
                 base.getX(), base.getY(), base.getAngle(),
                 ssoptimizer$offsetX, ssoptimizer$offsetY,
                 ssoptimizer$width, ssoptimizer$height,
                 u0, v0, u0 + tileFrac, v0 + tileFrac);
+    }
+
+    @Override
+    public void ssoptimizer$syncPostAdvanceState() {
+        if (!fullyFadedIn && ((BaseParticle) (Object) this).getBrightness() >= 1.0f) {
+            fullyFadedIn = true;
+        }
+    }
+
+    @Unique
+    private float ssoptimizer$computeBrightnessReadOnly(BaseParticle base) {
+        float brightness = base.getBrightness();
+        boolean faded = fullyFadedIn || brightness >= 1.0f;
+        if (faded && ssoptimizer$fullBrightnessFraction > 0.0f) {
+            brightness = base.getAge() / base.getMaxAge();
+            if (brightness <= ssoptimizer$fullBrightnessFraction) {
+                brightness = 1.0f;
+            } else {
+                brightness = 1.0f - (brightness - ssoptimizer$fullBrightnessFraction)
+                        / (1.0f - ssoptimizer$fullBrightnessFraction);
+            }
+        }
+        return brightness;
     }
 
     @Unique

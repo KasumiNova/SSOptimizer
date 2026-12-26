@@ -107,15 +107,40 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
     @Override
     public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
         BaseParticle base = (BaseParticle) (Object) this;
-        float brightness = ssoptimizer$computeBrightness(base);
+        float brightness = ssoptimizer$computeBrightnessReadOnly(base);
+        int argb = this.ssoptimizer$color.getRGB();
+        int rgba = ((argb & 0x00FFFFFF) << 8) | (((int) (((argb >>> 24) & 255) * brightness)) & 255);
         sink.addGeneric(
-                ssoptimizer$packedRgba(brightness),
+                rgba,
                 ssoptimizer$src, ssoptimizer$dst,
                 base.getX(), base.getY(), base.getAngle(),
                 ssoptimizer$offsetX, ssoptimizer$offsetY,
                 ssoptimizer$width, ssoptimizer$height,
                 ssoptimizer$tw, ssoptimizer$th,
                 ssoptimizer$renderCount);
+    }
+
+    @Override
+    public void ssoptimizer$syncPostAdvanceState() {
+        if (!fullyFadedIn && ((BaseParticle) (Object) this).getBrightness() >= 1.0f) {
+            fullyFadedIn = true;
+        }
+    }
+
+    @Unique
+    private float ssoptimizer$computeBrightnessReadOnly(BaseParticle base) {
+        float brightness = base.getBrightness();
+        boolean faded = fullyFadedIn || brightness >= 1.0f;
+        if (faded && ssoptimizer$fullBrightnessFraction > 0.0f) {
+            brightness = base.getAge() / base.getMaxAge();
+            if (brightness > ssoptimizer$fullBrightnessFraction) {
+                brightness = 1.0f - (brightness - ssoptimizer$fullBrightnessFraction)
+                        / (1.0f - ssoptimizer$fullBrightnessFraction);
+            } else {
+                brightness = 1.0f;
+            }
+        }
+        return brightness;
     }
 
     @Unique

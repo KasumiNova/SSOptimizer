@@ -107,6 +107,9 @@ public final class ParticleRingBuffer {
                 mask = elements.length - 1;
             }
             elements[(head + size) & mask] = particle;
+            if (particle instanceof ParticlePackable packable) {
+                packable.ssoptimizer$syncPostAdvanceState();
+            }
             if (!isKnownPureParticle(particle)) {
                 unknownParticleCount++;
             }
@@ -150,7 +153,11 @@ public final class ParticleRingBuffer {
         }
 
         for (int i = 0; i < customSnapshot.length; i++) {
-            customSnapshot[i].advance(amount);
+            BaseParticle particle = customSnapshot[i];
+            particle.advance(amount);
+            if (particle instanceof ParticlePackable packable) {
+                packable.ssoptimizer$syncPostAdvanceState();
+            }
         }
 
         rwLock.writeLock().lock();
@@ -184,6 +191,9 @@ public final class ParticleRingBuffer {
             for (int r = h; r < end; r++) {
                 BaseParticle particle = arr[r];
                 particle.advance(amount);
+                if (particle instanceof ParticlePackable packable) {
+                    packable.ssoptimizer$syncPostAdvanceState();
+                }
                 if (!particle.isExpired()) {
                     if (w != r) {
                         arr[w] = particle;
@@ -199,6 +209,9 @@ public final class ParticleRingBuffer {
             for (int read = 0; read < count; read++) {
                 BaseParticle particle = arr[(h + read) & mask];
                 particle.advance(amount);
+                if (particle instanceof ParticlePackable packable) {
+                    packable.ssoptimizer$syncPostAdvanceState();
+                }
                 if (!particle.isExpired()) {
                     if (write != read) {
                         arr[(h + write) & mask] = particle;
@@ -233,11 +246,19 @@ public final class ParticleRingBuffer {
         int firstLen = Math.min(len, cap - physStart);
         int firstEnd = physStart + firstLen;
         for (int i = physStart; i < firstEnd; i++) {
-            arr[i].advance(amount);
+            BaseParticle particle = arr[i];
+            particle.advance(amount);
+            if (particle instanceof ParticlePackable packable) {
+                packable.ssoptimizer$syncPostAdvanceState();
+            }
         }
         int secondLen = len - firstLen;
         for (int i = 0; i < secondLen; i++) {
-            arr[i].advance(amount);
+            BaseParticle particle = arr[i];
+            particle.advance(amount);
+            if (particle instanceof ParticlePackable packable) {
+                packable.ssoptimizer$syncPostAdvanceState();
+            }
         }
     }
 

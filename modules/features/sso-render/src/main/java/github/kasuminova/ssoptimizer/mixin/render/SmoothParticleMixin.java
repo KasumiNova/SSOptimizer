@@ -78,8 +78,11 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
         if (base.getBrightnessOverride() == 0.0f || base.getBrightnessMult() == 0.0f) {
             return;
         }
+        Color current = this.ssoptimizer$color;
+        int rgba = current == null ? 0
+                : ParticleBatchHelper.brightnessRgbaFromArgb(current.getRGB(), base.getBrightness());
         sink.addSmooth(
-                ssoptimizer$packedBrightnessRgba(base.getBrightness()),
+                rgba,
                 base.getX() + ssoptimizer$offsetX, base.getY() + ssoptimizer$offsetY, ssoptimizer$size);
     }
 

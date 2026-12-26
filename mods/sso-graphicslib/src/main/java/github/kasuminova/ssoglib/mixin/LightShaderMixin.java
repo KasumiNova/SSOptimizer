@@ -661,21 +661,26 @@ public abstract class LightShaderMixin {
                         scheduler.executeRanges(sliceCount, 1, (sliceStart, sliceEnd) -> {
                             for (int sliceIdx = sliceStart; sliceIdx < sliceEnd; sliceIdx++) {
                                 MrtFrameData sliceFrame = workspace.sliceFrame(sliceIdx);
-                                // 调度器支持失败重跑，入口复位确保单个切片多次执行幂等。
                                 sliceFrame.reset();
                                 BarrelCaptureSprite sliceBarrel = workspace.barrelCapture(sliceIdx);
                                 Vector2f sliceScratchPos = workspace.scratchPos(sliceIdx);
                                 int startShip = workspace.sliceStart(sliceIdx);
                                 int endShip = workspace.sliceEnd(sliceIdx);
+                                boolean failed = false;
                                 for (int i = startShip; i < endShip; i++) {
                                     if (!ssoGlib$packShipDirectWorker(sliceFrame, sortBuf.get(i), sortBuf.getCacheEntry(i),
                                             sliceBarrel, sliceScratchPos, defaultMatBrightness, normalFlatness, triangulator)) {
                                         workspace.markSliceFallbackNeeded(sliceIdx);
+                                        failed = true;
                                         break;
                                     }
                                 }
+                                if (!failed) {
+                                    workspace.markSliceCompleted(sliceIdx, !sliceFrame.isEmpty());
+                                }
                             }
                         });
+                        workspace.cancelPending(sliceCount);
                         for (int sliceIdx = 0; sliceIdx < sliceCount; sliceIdx++) {
                             if (workspace.isSliceFallbackNeeded(sliceIdx)) {
                                 MrtFrameData sliceFrame = workspace.sliceFrame(sliceIdx);
@@ -687,6 +692,7 @@ public abstract class LightShaderMixin {
                                             ssoGlib$barrelCapture, ssoGlib$scratchPos, defaultMatBrightness, normalFlatness,
                                             triangulator, loadMaterial, loadNormal, loadSurface, autoGenNormals);
                                 }
+                                workspace.markSliceCompleted(sliceIdx, !sliceFrame.isEmpty());
                             }
                         }
                         workspace.detachSliceFramesInto(batch, ssoGlib$framePool, sliceCount);

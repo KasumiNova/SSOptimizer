@@ -5,6 +5,8 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
+import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
+import github.kasuminova.flare2d.parallel.SlotState;
 import github.kasuminova.ssoptimizer.bridge.draw.ContrailDraw;
 import github.kasuminova.ssoptimizer.bridge.opengl.GL11;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
@@ -19,7 +21,6 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor
 import github.kasuminova.stride.JobScheduler;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -34,79 +35,10 @@ public final class ContrailBatchHelper {
     // 仅在主线程 !renderingContrails 保护内复用，重入时回退为局部计划实例。
     private static boolean renderingContrails;
     private static final ContrailBucketPlan MAIN_PLAN = new ContrailBucketPlan();
-    private static ContrailTaskSlot[] mainTaskSlots = new ContrailTaskSlot[32];
+    private static final ContrailFrozenSnapshot MAIN_FROZEN_SNAPSHOT = new ContrailFrozenSnapshot();
+    private static final OrderedSlotBatch<List<ContrailBatch>> MAIN_SLOT_BATCH = new OrderedSlotBatch<>(32);
 
     private ContrailBatchHelper() {
-    }
-
-    static final class ContrailTaskSlot {
-        private ContrailBatch first;
-        private ArrayList<ContrailBatch> overflow;
-        private int overflowReadIndex;
-
-        void addBatch(ContrailBatch batch) {
-            if (first == null) {
-                first = batch;
-                return;
-            }
-            if (overflow == null) {
-                overflow = new ArrayList<>(2);
-            }
-            overflow.add(batch);
-        }
-
-        boolean hasNonEmptyBatch() {
-            if (first != null && !first.empty()) {
-                return true;
-            }
-            if (overflow != null) {
-                for (int i = overflowReadIndex, n = overflow.size(); i < n; i++) {
-                    ContrailBatch batch = overflow.get(i);
-                    if (batch != null && !batch.empty()) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        ContrailBatch pollBatch() {
-            if (first != null) {
-                ContrailBatch batch = first;
-                first = null;
-                return batch;
-            }
-            if (overflow != null && overflowReadIndex < overflow.size()) {
-                ContrailBatch batch = overflow.get(overflowReadIndex);
-                overflow.set(overflowReadIndex, null);
-                overflowReadIndex++;
-                if (overflowReadIndex == overflow.size()) {
-                    overflow.clear();
-                    overflowReadIndex = 0;
-                }
-                return batch;
-            }
-            return null;
-        }
-
-        void discardAll() {
-            if (first != null) {
-                ContrailBatch batch = first;
-                first = null;
-                batch.discard();
-            }
-            if (overflow != null && !overflow.isEmpty()) {
-                for (int i = overflowReadIndex, n = overflow.size(); i < n; i++) {
-                    ContrailBatch batch = overflow.get(i);
-                    if (batch != null) {
-                        overflow.set(i, null);
-                        batch.discard();
-                    }
-                }
-                overflow.clear();
-                overflowReadIndex = 0;
-            }
-        }
     }
 
     public static boolean renderContrails(Map<?, ?> groups, float alphaScale) {
@@ -148,7 +80,6 @@ public final class ContrailBatchHelper {
             plan = new ContrailBucketPlan();
         }
 
-        int taskCount = 0;
         try {
             for (Object value : groups.values()) {
                 ContrailGroupAccessor group = (ContrailGroupAccessor) value;
@@ -190,7 +121,7 @@ public final class ContrailBatchHelper {
                 int workers = scheduler.parallelism();
                 if (workers > 1) {
                     int sliceTarget = computeSliceSegmentTarget(plan.totalSegments(), workers);
-                    taskCount = plan.buildParallelTasks(sliceTarget);
+                    int taskCount = plan.buildParallelTasks(sliceTarget);
                     if (taskCount >= 2) {
                         renderBucketsParallel(plan, orderedCount, taskCount, alphaScale, scheduler);
                         return true;
@@ -202,7 +133,8 @@ public final class ContrailBatchHelper {
             return true;
         } finally {
             if (ownsMainPlan) {
-                discardSlotRange(mainTaskSlots, 0, taskCount);
+                MAIN_SLOT_BATCH.reset(ContrailBatchHelper::discardBatchList);
+                MAIN_FROZEN_SNAPSHOT.reset();
             }
             plan.reset();
             if (ownsMainPlan) {
@@ -255,32 +187,9 @@ public final class ContrailBatchHelper {
             float alphaScale,
             JobScheduler scheduler
     ) {
-        ensureTaskSlotCapacity(taskCount);
         final ContrailDraw.CurrentColor currentColor = new ContrailDraw.CurrentColor();
-        final ContrailBucketPlan.Bucket[] taskBuckets = plan.taskBuckets();
-        final int[] taskStarts = plan.taskGroupStarts();
-        final int[] taskEnds = plan.taskGroupEnds();
-        final ContrailTaskSlot[] slots = mainTaskSlots;
-
-        scheduler.executeRanges(taskCount, 1, (lo, hi) -> {
-            for (int t = lo; t < hi; t++) {
-                ContrailTaskSlot slot = slots[t];
-                slot.discardAll();
-                try (ContrailRecorder workerRecorder = new ContrailRecorder(alphaScale, currentColor, slot::addBatch)) {
-                    ContrailBucketPlan.Bucket bucket = taskBuckets[t];
-                    ContrailGroupAccessor[] bucketGroups = bucket.groups;
-                    int end = taskEnds[t];
-                    for (int g = taskStarts[t]; g < end; g++) {
-                        ContrailGroupAccessor group = bucketGroups[g];
-                        workerRecorder.capture(group, group.ssoptimizer$getSegments());
-                    }
-                    workerRecorder.flush();
-                } catch (Throwable error) {
-                    slot.discardAll();
-                    throw error;
-                }
-            }
-        });
+        MAIN_FROZEN_SNAPSHOT.extractTasks(plan, taskCount);
+        encodeFrozenTasksParallel(MAIN_FROZEN_SNAPSHOT, MAIN_SLOT_BATCH, alphaScale, currentColor, scheduler);
 
         boolean blendSet = false;
         boolean activeGlow = false;
@@ -289,8 +198,7 @@ public final class ContrailBatchHelper {
         for (int o = 0; o < orderedCount; o++) {
             int startSlot = plan.bucketTaskStart(o);
             int slotCount = plan.bucketTaskCount(o);
-            if (!hasAnyNonEmptyBatch(slots, startSlot, slotCount)) {
-                discardSlotRange(slots, startSlot, slotCount);
+            if (!MAIN_SLOT_BATCH.hasReadyInRange(startSlot, slotCount)) {
                 continue;
             }
             ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
@@ -305,7 +213,7 @@ public final class ContrailBatchHelper {
                 texture.bind();
                 boundTexture = texture;
             }
-            if (drainMergedBucketBatches(slots, startSlot, slotCount, ContrailBatch::enqueue)) {
+            if (drainMergedBucketBatches(MAIN_SLOT_BATCH, startSlot, slotCount, ContrailBatch::enqueue)) {
                 anySubmitted = true;
             }
         }
@@ -314,21 +222,86 @@ public final class ContrailBatchHelper {
         }
     }
 
+    static void encodeFrozenTasksParallel(final ContrailFrozenSnapshot snapshot,
+                                          final OrderedSlotBatch<List<ContrailBatch>> slots,
+                                          final float alphaScale,
+                                          final ContrailDraw.CurrentColor currentColor,
+                                          final JobScheduler scheduler) {
+        final int taskCount = snapshot.taskCount();
+        slots.reset(ContrailBatchHelper::discardBatchList);
+        slots.reserve(taskCount);
+        try {
+            scheduler.executeRanges(taskCount, 1, (lo, hi) -> {
+                for (int t = lo; t < hi; t++) {
+                    final List<ContrailBatch> encoded = new ArrayList<>(2);
+                    try (ContrailRecorder workerRecorder = new ContrailRecorder(alphaScale, currentColor, encoded::add)) {
+                        final int end = snapshot.taskGroupEnd(t);
+                        for (int g = snapshot.taskGroupStart(t); g < end; g++) {
+                            workerRecorder.captureFrozenGroup(snapshot, g);
+                        }
+                        workerRecorder.flush();
+                        if (encoded.isEmpty()) {
+                            slots.completeEmpty(t);
+                        } else {
+                            slots.completeReady(t, encoded);
+                        }
+                    } catch (Throwable error) {
+                        discardBatchList(encoded);
+                        slots.fail(t, error);
+                    }
+                }
+            });
+            slots.cancelPending();
+            final int failedIdx = slots.firstFailedSlot();
+            if (failedIdx >= 0) {
+                final Throwable root = slots.failure(failedIdx);
+                for (int i = failedIdx + 1; i < taskCount; i++) {
+                    if (slots.state(i) == SlotState.FAILED) {
+                        final Throwable extra = slots.failure(i);
+                        if (extra != null && extra != root) {
+                            root.addSuppressed(extra);
+                        }
+                    }
+                }
+                slots.releaseRemaining(ContrailBatchHelper::discardBatchList, root);
+                if (root instanceof RuntimeException runtime) {
+                    throw runtime;
+                }
+                if (root instanceof Error error) {
+                    throw error;
+                }
+                throw new IllegalStateException("[SSOptimizer] 尾迹冻结并行编码失败", root);
+            }
+        } catch (Throwable failure) {
+            slots.cancelPending();
+            slots.releaseRemaining(ContrailBatchHelper::discardBatchList, failure);
+            throw failure;
+        }
+    }
+
     static boolean drainMergedBucketBatches(
-            ContrailTaskSlot[] slots,
-            int startSlot,
-            int slotCount,
-            Consumer<ContrailBatch> consumer
+            final OrderedSlotBatch<List<ContrailBatch>> slots,
+            final int startSlot,
+            final int slotCount,
+            final Consumer<ContrailBatch> consumer
     ) {
         ContrailBatch merged = null;
         boolean submitted = false;
+        List<ContrailBatch> currentList = null;
         try {
             for (int i = 0; i < slotCount; i++) {
-                ContrailTaskSlot slot = slots[startSlot + i];
-                ContrailBatch next;
-                while ((next = slot.pollBatch()) != null) {
-                    if (next.empty()) {
-                        next.discard();
+                currentList = slots.takePayload(startSlot + i);
+                if (currentList == null) {
+                    continue;
+                }
+                final int count = currentList.size();
+                for (int j = 0; j < count; j++) {
+                    final ContrailBatch next = currentList.get(j);
+                    currentList.set(j, null);
+                    if (next == null || next.empty()) {
+                        if (next != null) {
+                            next.discard();
+                        }
                         continue;
                     }
                     if (merged == null) {
@@ -337,15 +310,16 @@ public final class ContrailBatchHelper {
                         merged.appendFrom(next);
                         next.discard();
                     } else {
-                        ContrailBatch toSubmit = merged;
+                        final ContrailBatch toSubmit = merged;
                         merged = next;
                         consumer.accept(toSubmit);
                         submitted = true;
                     }
                 }
+                currentList = null;
             }
             if (merged != null) {
-                ContrailBatch toSubmit = merged;
+                final ContrailBatch toSubmit = merged;
                 merged = null;
                 consumer.accept(toSubmit);
                 submitted = true;
@@ -355,7 +329,25 @@ public final class ContrailBatchHelper {
             if (merged != null) {
                 merged.discard();
             }
-            discardSlotRange(slots, startSlot, slotCount);
+            if (currentList != null) {
+                discardBatchList(currentList);
+            }
+            for (int i = 0; i < slotCount; i++) {
+                discardBatchList(slots.takePayload(startSlot + i));
+            }
+        }
+    }
+
+    static void discardBatchList(final List<ContrailBatch> batches) {
+        if (batches == null) {
+            return;
+        }
+        for (int i = 0, n = batches.size(); i < n; i++) {
+            final ContrailBatch batch = batches.get(i);
+            if (batch != null) {
+                batches.set(i, null);
+                batch.discard();
+            }
         }
     }
 
@@ -381,40 +373,6 @@ public final class ContrailBatchHelper {
             return false;
         }
         return !SharedFrameWorkers.isWorkerThread() && !SharedFrameWorkers.isBatchActive();
-    }
-
-    private static boolean hasAnyNonEmptyBatch(ContrailTaskSlot[] slots, int startSlot, int slotCount) {
-        for (int i = 0; i < slotCount; i++) {
-            if (slots[startSlot + i].hasNonEmptyBatch()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void discardSlotRange(ContrailTaskSlot[] slots, int startSlot, int slotCount) {
-        int limit = Math.min(slots.length, startSlot + slotCount);
-        for (int i = startSlot; i < limit; i++) {
-            ContrailTaskSlot slot = slots[i];
-            if (slot != null) {
-                slot.discardAll();
-            }
-        }
-    }
-
-    private static void ensureTaskSlotCapacity(int required) {
-        if (required > mainTaskSlots.length) {
-            int next = mainTaskSlots.length;
-            while (next < required) {
-                next <<= 1;
-            }
-            mainTaskSlots = Arrays.copyOf(mainTaskSlots, next);
-        }
-        for (int i = 0; i < required; i++) {
-            if (mainTaskSlots[i] == null) {
-                mainTaskSlots[i] = new ContrailTaskSlot();
-            }
-        }
     }
 
     static boolean isBoundsOutsideViewport(

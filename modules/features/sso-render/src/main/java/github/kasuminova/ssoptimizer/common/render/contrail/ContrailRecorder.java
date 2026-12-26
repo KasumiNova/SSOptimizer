@@ -49,6 +49,64 @@ final class ContrailRecorder implements AutoCloseable {
         }
     }
 
+    /** 供 Stride 工作线程调用：仅读取冻结 SOA 数组，不接触任何活游戏对象。 */
+    void captureFrozenGroup(final ContrailFrozenSnapshot snapshot, final int groupIndex) {
+        final int totalSegs = snapshot.groupSegCount(groupIndex);
+        if (totalSegs <= 0) {
+            return;
+        }
+        final int argb = snapshot.groupArgb(groupIndex);
+        final float duration = snapshot.groupDuration(groupIndex);
+        final boolean hasTail = snapshot.groupHasTail(groupIndex);
+        final float tailX = snapshot.groupTailX(groupIndex);
+        final float tailY = snapshot.groupTailY(groupIndex);
+        final float[] src = snapshot.segFloats();
+        final int baseOffset = snapshot.groupSegFloatOffset(groupIndex);
+        final int lastSegOffset = baseOffset + (totalSegs - 1) * ContrailBatch.SEGMENT_FLOATS;
+
+        int index = 0;
+        while (index < totalSegs) {
+            final ContrailBatch batch = prepareBatchForGroup();
+            final int slotLimit = batch.remainingSegmentSlotsForNewGroup();
+            final int copySegs = Math.min(totalSegs - index, slotLimit);
+            final float[] dst = batch.prepareGroupFloats(copySegs, hasTail);
+            int fp = batch.floatUsed();
+            final int copyFloats = copySegs * ContrailBatch.SEGMENT_FLOATS;
+            System.arraycopy(src, baseOffset + index * ContrailBatch.SEGMENT_FLOATS, dst, fp, copyFloats);
+            fp += copyFloats;
+            index += copySegs;
+
+            boolean wroteTail = false;
+            if (index == totalSegs && hasTail && copySegs < slotLimit) {
+                fp = writeFrozenTail(dst, fp, tailX, tailY, src, lastSegOffset);
+                wroteTail = true;
+            }
+
+            batch.commitGroup(fp, copySegs, wroteTail, argb, duration);
+            if (index == totalSegs && hasTail && !wroteTail) {
+                final ContrailBatch tailBatch = prepareBatchForGroup();
+                final float[] tailDst = tailBatch.prepareGroupFloats(0, true);
+                final int tailFp = writeFrozenTail(tailDst, tailBatch.floatUsed(), tailX, tailY, src, lastSegOffset);
+                tailBatch.commitGroup(tailFp, 0, true, argb, duration);
+            }
+        }
+    }
+
+    private static int writeFrozenTail(final float[] dst,
+                                       final int fp,
+                                       final float tailX,
+                                       final float tailY,
+                                       final float[] src,
+                                       final int lastSegOffset) {
+        dst[fp] = tailX;
+        dst[fp + 1] = tailY;
+        dst[fp + 2] = src[lastSegOffset + 2];
+        dst[fp + 3] = src[lastSegOffset + 3];
+        dst[fp + 4] = src[lastSegOffset + 4];
+        dst[fp + 5] = src[lastSegOffset + 5];
+        return fp + ContrailBatch.TAIL_FLOATS;
+    }
+
     private void captureArray(int argb, float duration, Vector2f tail, Object[] elements, int size) {
         boolean hasTail = tail != null;
         ContrailSegmentAccessor last = null;

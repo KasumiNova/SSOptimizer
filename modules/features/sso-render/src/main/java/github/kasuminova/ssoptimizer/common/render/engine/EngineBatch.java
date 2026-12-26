@@ -69,12 +69,12 @@ public final class EngineBatch {
     }
 
     private void renderQueuedNative(EngineBridge engine, float alphaScale) {
-        EngineNativeRenderCommand command = captureInputs(engine, alphaScale);
+        CollectedBatch batch = captureAndEncodeFrozen(engine, alphaScale);
         github.kasuminova.ssoptimizer.bridge.opengl.GL11.glEnable(GL_TEXTURE_2D);
         github.kasuminova.ssoptimizer.bridge.opengl.GL11.glEnable(GL_BLEND);
         github.kasuminova.ssoptimizer.bridge.opengl.GL11.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        if (command.hasSlots()) {
-            GlDispatch.submit(command);
+        if (batch != null && !batch.isEmpty()) {
+            GlDispatch.submit(new EngineNativeRenderCommand(batch));
         }
     }
 
@@ -108,7 +108,7 @@ public final class EngineBatch {
                 stripCount, coreCount, glowCount, sample));
     }
 
-    private EngineNativeRenderCommand captureInputs(EngineBridge engine, float alphaScale) {
+    private CollectedBatch captureAndEncodeFrozen(EngineBridge engine, float alphaScale) {
         EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
         List<EngineSlot> engineSlots = owner.ssoptimizer$getEngineLocations();
         boolean fighter = owner.ssoptimizer$isFighter();
@@ -202,7 +202,12 @@ public final class EngineBatch {
                     slotAccessor.ssoptimizer$getGlowSizeMult(),
                     slotAccessor.ssoptimizer$getGlowType() == EngineGlowType.PRIMARY));
         }
-        return new EngineNativeRenderCommand(frame, slots);
+        if (slots.isEmpty()) {
+            return null;
+        }
+        CollectedBatch batch = new CollectedBatch();
+        EngineInstanceCollector.collect(frame, slots, batch);
+        return batch;
     }
 
     private static Color snapshotColor(Color color) {

@@ -6,6 +6,8 @@ import com.fs.graphics.particle.DynamicParticleGroup;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.renderers.damage.DebrisParticleSystem;
 import com.fs.starfarer.renderers.damage.ExplosionParticleSystem;
+import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
+import github.kasuminova.flare2d.parallel.SlotState;
 import github.kasuminova.ssoptimizer.bridge.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.bridge.state.GlDispatch;
 import github.kasuminova.ssoptimizer.bridge.state.RetainedListManager;
@@ -68,6 +70,7 @@ public final class ParticleParallelCoordinator {
     private static int[] renderTaskEnds = new int[64];
     private static Kind[] renderTaskKinds = new Kind[64];
     private static ParticleChunkBuffer[] renderChunks = new ParticleChunkBuffer[64];
+    private static final OrderedSlotBatch<ParticleChunkBuffer> RENDER_SLOT_BATCH = new OrderedSlotBatch<>(64);
     private static ParticleRingBuffer[] groupRings = new ParticleRingBuffer[32];
     private static Kind[] groupKinds = new Kind[32];
     private static BaseParticle[] groupFirstParticles = new BaseParticle[32];
@@ -647,6 +650,9 @@ public final class ParticleParallelCoordinator {
         final int[] ends = renderTaskEnds;
         final Kind[] kinds = renderTaskKinds;
         final ParticleChunkBuffer[] chunks = renderChunks;
+        final OrderedSlotBatch<ParticleChunkBuffer> slotBatch = RENDER_SLOT_BATCH;
+        slotBatch.reset(ParticleChunkBuffer::releaseAll);
+        slotBatch.reserve(totalTasks);
 
         SharedFrameWorkers.get().executeRanges(totalTasks, 1, (lo, hi) -> {
             for (int t = lo; t < hi; t++) {
@@ -656,12 +662,21 @@ public final class ParticleParallelCoordinator {
                 try {
                     packRingRange(rings[t], starts[t], ends[t], expectedKind,
                             dx, dy, useCull, viewMinX, viewMinY, viewMaxX, viewMaxY, margin, chunk);
+                    if (chunk.isAborted()) {
+                        slotBatch.fail(t, new IllegalStateException("非已知纯粒子，回退主线程串行渲染"));
+                    } else if (chunk.segmentCount() == 0) {
+                        slotBatch.completeEmpty(t);
+                    } else {
+                        slotBatch.completeReady(t, chunk);
+                    }
                 } catch (Throwable unexpected) {
                     chunk.abortAndRelease();
+                    slotBatch.fail(t, unexpected);
                     logUnexpectedPackError(unexpected);
                 }
             }
         });
+        slotBatch.cancelPending();
     }
 
     static void packRingRange(
@@ -762,13 +777,14 @@ public final class ParticleParallelCoordinator {
     ) {
         boolean anySegments = false;
         for (int i = 0; i < slotCount; i++) {
-            ParticleChunkBuffer chunk = chunks[startSlot + i];
-            if (chunk.isAborted()) {
+            final int slotIdx = startSlot + i;
+            final SlotState state = RENDER_SLOT_BATCH.state(slotIdx);
+            if (state == SlotState.FAILED || state == SlotState.CANCELLED || state == SlotState.PENDING) {
                 releaseChunkRange(chunks, startSlot, slotCount);
                 DynamicParticleGroupRenderHelper.renderRingSerial(ring, dx, dy, viewport);
                 return;
             }
-            if (chunk.segmentCount() > 0) {
+            if (state == SlotState.READY) {
                 anySegments = true;
             }
         }
@@ -921,6 +937,7 @@ public final class ParticleParallelCoordinator {
     }
 
     private static void cleanupRenderScratch(int totalTasks, int groupCount) {
+        RENDER_SLOT_BATCH.reset(ParticleChunkBuffer::releaseAll);
         for (int i = 0; i < totalTasks; i++) {
             if (i < renderChunks.length && renderChunks[i] != null) {
                 renderChunks[i].releaseAll();

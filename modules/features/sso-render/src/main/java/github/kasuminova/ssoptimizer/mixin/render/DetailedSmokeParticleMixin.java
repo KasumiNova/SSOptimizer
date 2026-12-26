@@ -74,8 +74,10 @@ public abstract class DetailedSmokeParticleMixin implements ParticlePackable {
     @Override
     public void ssoptimizer$packInto(ParticleChunkBuffer sink) {
         BaseParticle base = (BaseParticle) (Object) this;
+        int argb = this.ssoptimizer$color.getRGB();
+        int rgba = ((argb & 0x00FFFFFF) << 8) | (((int) (((argb >>> 24) & 255) * base.getBrightness())) & 255);
         sink.addSmoke(
-                ssoptimizer$packedRgba(base.getBrightness()),
+                rgba,
                 base.getX(), base.getY(), base.getAngle(),
                 ssoptimizer$offsetX, ssoptimizer$offsetY, ssoptimizer$size);
     }
