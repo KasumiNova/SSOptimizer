@@ -317,12 +317,6 @@ public final class BridgeSupport {
         return parallelRenderActive && SLICE_RECORDING_CONTEXT.get().sliceRecorder != null;
     }
 
-    public static void invalidateMainContextAfterParallelRender() {
-        final RecordingContext ctx = recordingContext();
-        ctx.stateDedup.invalidate();
-        ctx.simulatedState.invalidateAfterParallelRender();
-    }
-
     public static void applySecondarySliceState(final SecondarySliceRecorder recorder) {
         final RecordingContext ctx = recordingContext();
         ctx.stateDedup.invalidate();

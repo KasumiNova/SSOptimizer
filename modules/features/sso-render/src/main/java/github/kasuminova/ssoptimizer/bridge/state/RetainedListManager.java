@@ -178,7 +178,8 @@ public final class RetainedListManager {
                 bytes, bytes.length, token.mutatesState, token.mutatesMatrices, token.embedsTextures, token.spriteCount);
         if (token.mutatesState || token.mutatesMatrices) {
             ctx.stateDedup.invalidate();
-            ctx.simulatedState.invalidateAfterRetainedListReplay(token.mutatesMatrices);
+            ctx.simulatedState.invalidateAfterRetainedListReplay(
+                    token.mutatesState, token.mutatesMatrices, token.embedsTextures);
         }
         if (stream.length() >= BridgeSupport.deferredGlEndThresholdBytes) {
             BridgeSupport.flushVertexStream(ctx);

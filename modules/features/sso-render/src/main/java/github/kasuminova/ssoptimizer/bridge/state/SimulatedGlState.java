@@ -252,6 +252,17 @@ public final class SimulatedGlState {
         boolean pointSizeValid;
         int shadeModel;
         boolean shadeModelValid;
+        long sliceTouchedMask;
+        long sliceCapTouchedMask;
+        boolean sliceTouchedEntryTex2dBinding;
+        int sliceEntryTex2dBinding;
+        boolean sliceTouchedEntryTex2dEnabled;
+        boolean sliceEntryTex2dEnabled;
+        int sliceExplicitTex2dBindingMask;
+        int sliceExplicitTex2dEnabledMask;
+        boolean sliceUnknownTex2dBinding;
+        boolean sliceUnknownTex2dEnabled;
+        boolean sliceTouchedAuxTexBinding;
     }
 
     private static final class ClientAttribSnap {
@@ -260,6 +271,7 @@ public final class SimulatedGlState {
         boolean arrayBufferBindingValid;
         final int[] pixelStoreValues = new int[PIXEL_STORE_COUNT];
         int pixelStoreValidMask;
+        long sliceTouchedMask;
     }
 
     /** 并行次级切片录制期间产生的状态变更摘要，供主线程按提交顺序精确合入。 */
@@ -974,8 +986,14 @@ public final class SimulatedGlState {
         }
         for (int depth = 0; depth < attribDepth; depth++) {
             final AttribSnap snap = attribStack[depth];
+            if ((snap.mask & GL11.GL_TEXTURE_BIT) == 0) {
+                continue;
+            }
+            if (secondarySliceMode && snap.sliceTouchedEntryTex2dBinding && snap.sliceEntryTex2dBinding == texture) {
+                snap.sliceEntryTex2dBinding = 0;
+            }
             final int validMask = snap.texture2dBindingValidMask;
-            if (validMask == 0 || (snap.mask & GL11.GL_TEXTURE_BIT) == 0) {
+            if (validMask == 0) {
                 continue;
             }
             for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
@@ -2279,10 +2297,58 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onPushAttrib(final int mask) {
-        if (secondarySliceMode) {
-            sliceComplexAttrib = true;
+    private static long sliceTouchMaskForPushAttrib(final int mask) {
+        long bits = 0L;
+        if ((mask & GL11.GL_VIEWPORT_BIT) != 0) {
+            bits |= SLICE_TOUCH_VIEWPORT | SLICE_TOUCH_DEPTH_RANGE;
         }
+        if ((mask & GL11.GL_SCISSOR_BIT) != 0) {
+            bits |= SLICE_TOUCH_SCISSOR_BOX;
+        }
+        if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
+            bits |= SLICE_TOUCH_ACTIVE_TEXTURE;
+        }
+        if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
+            bits |= SLICE_TOUCH_DRAW_BUFFER
+                    | SLICE_TOUCH_BLEND_FUNC
+                    | SLICE_TOUCH_BLEND_EQ
+                    | SLICE_TOUCH_ALPHA_FUNC
+                    | SLICE_TOUCH_COLOR_MASK
+                    | SLICE_TOUCH_LOGIC_OP
+                    | SLICE_TOUCH_BLEND_COLOR
+                    | SLICE_TOUCH_CLEAR_COLOR;
+        }
+        if ((mask & GL11.GL_DEPTH_BUFFER_BIT) != 0) {
+            bits |= SLICE_TOUCH_DEPTH_MASK | SLICE_TOUCH_DEPTH_FUNC | SLICE_TOUCH_CLEAR_DEPTH;
+        }
+        if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
+            bits |= SLICE_TOUCH_STENCIL_FUNC_FRONT
+                    | SLICE_TOUCH_STENCIL_FUNC_BACK
+                    | SLICE_TOUCH_STENCIL_MASK_FRONT
+                    | SLICE_TOUCH_STENCIL_MASK_BACK
+                    | SLICE_TOUCH_STENCIL_OP_FRONT
+                    | SLICE_TOUCH_STENCIL_OP_BACK
+                    | SLICE_TOUCH_CLEAR_STENCIL;
+        }
+        if ((mask & GL11.GL_POLYGON_BIT) != 0) {
+            bits |= SLICE_TOUCH_CULL_FACE
+                    | SLICE_TOUCH_FRONT_FACE
+                    | SLICE_TOUCH_POLYGON_MODE
+                    | SLICE_TOUCH_POLYGON_OFFSET;
+        }
+        if ((mask & GL11.GL_LINE_BIT) != 0) {
+            bits |= SLICE_TOUCH_LINE_WIDTH;
+        }
+        if ((mask & GL11.GL_POINT_BIT) != 0) {
+            bits |= SLICE_TOUCH_POINT_SIZE;
+        }
+        if ((mask & GL11.GL_LIGHTING_BIT) != 0) {
+            bits |= SLICE_TOUCH_SHADE_MODEL;
+        }
+        return bits;
+    }
+
+    public void onPushAttrib(final int mask) {
         if (displayLists.isCompiling()) {
             displayLists.pushAttrib(mask, LIST_SIDE_ATTRIB_UNPAIRED);
             if (displayLists.isCompileOnly()) {
@@ -2290,10 +2356,26 @@ public final class SimulatedGlState {
             }
         }
         if (attribDepth >= MAX_ATTRIB_STACK) {
+            if (secondarySliceMode) {
+                sliceComplexAttrib = true;
+            }
             return;
         }
         final AttribSnap snap = attribStack[attribDepth++];
         snap.mask = mask;
+        if (secondarySliceMode) {
+            snap.sliceTouchedMask = sliceTouchedMask;
+            snap.sliceCapTouchedMask = sliceCapTouchedMask;
+            snap.sliceTouchedEntryTex2dBinding = sliceTouchedEntryTex2dBinding;
+            snap.sliceEntryTex2dBinding = sliceEntryTex2dBinding;
+            snap.sliceTouchedEntryTex2dEnabled = sliceTouchedEntryTex2dEnabled;
+            snap.sliceEntryTex2dEnabled = sliceEntryTex2dEnabled;
+            snap.sliceExplicitTex2dBindingMask = sliceExplicitTex2dBindingMask;
+            snap.sliceExplicitTex2dEnabledMask = sliceExplicitTex2dEnabledMask;
+            snap.sliceUnknownTex2dBinding = sliceUnknownTex2dBinding;
+            snap.sliceUnknownTex2dEnabled = sliceUnknownTex2dEnabled;
+            snap.sliceTouchedAuxTexBinding = sliceTouchedAuxTexBinding;
+        }
 
         if ((mask & GL11.GL_VIEWPORT_BIT) != 0) {
             snap.viewportValid = viewportValid;
@@ -2416,9 +2498,6 @@ public final class SimulatedGlState {
     }
 
     public void onPopAttrib() {
-        if (secondarySliceMode) {
-            sliceComplexAttrib = true;
-        }
         if (displayLists.isCompiling()) {
             displayLists.popAttrib(LIST_SIDE_ATTRIB_UNPAIRED);
             if (displayLists.isCompileOnly()) {
@@ -2426,7 +2505,12 @@ public final class SimulatedGlState {
             }
         }
         if (attribDepth == 0) {
-            warnUnpairedPopOnce();
+            if (secondarySliceMode) {
+                // 弹出进入并行切片前由主线程压入的栈帧时无法在局部恢复，交由合并阶段做保守失效。
+                sliceComplexAttrib = true;
+            } else {
+                warnUnpairedPopOnce();
+            }
             return;
         }
         final AttribSnap snap = attribStack[--attribDepth];
@@ -2571,18 +2655,43 @@ public final class SimulatedGlState {
             shadeModelValid = snap.shadeModelValid;
             if (shadeModelValid) shadeModel = snap.shadeModel;
         }
+        if (secondarySliceMode) {
+            final long coveredTouch = sliceTouchMaskForPushAttrib(mask);
+            if (coveredTouch != 0L) {
+                sliceTouchedMask = (sliceTouchedMask & ~coveredTouch) | (snap.sliceTouchedMask & coveredTouch);
+            }
+            if (coveredCaps != 0L) {
+                sliceCapTouchedMask = (sliceCapTouchedMask & ~coveredCaps) | (snap.sliceCapTouchedMask & coveredCaps);
+            }
+            if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
+                sliceTouchedEntryTex2dBinding = snap.sliceTouchedEntryTex2dBinding;
+                sliceEntryTex2dBinding = snap.sliceEntryTex2dBinding;
+                sliceExplicitTex2dBindingMask = snap.sliceExplicitTex2dBindingMask;
+                sliceUnknownTex2dBinding = snap.sliceUnknownTex2dBinding;
+                sliceTouchedAuxTexBinding = snap.sliceTouchedAuxTexBinding;
+            }
+            if ((mask & (GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT)) != 0) {
+                sliceTouchedEntryTex2dEnabled = snap.sliceTouchedEntryTex2dEnabled;
+                sliceEntryTex2dEnabled = snap.sliceEntryTex2dEnabled;
+                sliceExplicitTex2dEnabledMask = snap.sliceExplicitTex2dEnabledMask;
+                sliceUnknownTex2dEnabled = snap.sliceUnknownTex2dEnabled;
+            }
+        }
     }
 
     /** glPushClientAttrib 簿记：追踪 CLIENT_VERTEX_ARRAY_BIT 与 CLIENT_PIXEL_STORE_BIT。 */
     public void onPushClientAttrib(final int mask) {
-        if (secondarySliceMode) {
-            sliceComplexAttrib = true;
-        }
         if (clientDepth >= MAX_ATTRIB_STACK) {
+            if (secondarySliceMode) {
+                sliceComplexAttrib = true;
+            }
             return;
         }
         final ClientAttribSnap snap = clientStack[clientDepth++];
         snap.mask = mask;
+        if (secondarySliceMode) {
+            snap.sliceTouchedMask = sliceTouchedMask;
+        }
         if ((mask & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0 && arrayBufferBindingValid) {
             snap.arrayBufferBinding = arrayBufferBinding;
             snap.arrayBufferBindingValid = true;
@@ -2598,11 +2707,10 @@ public final class SimulatedGlState {
     }
 
     public void onPopClientAttrib() {
-        if (secondarySliceMode) {
-            sliceComplexAttrib = true;
-        }
         if (clientDepth == 0) {
-            if (!unpairedClientPopWarned) {
+            if (secondarySliceMode) {
+                sliceComplexAttrib = true;
+            } else if (!unpairedClientPopWarned) {
                 unpairedClientPopWarned = true;
                 LOGGER.warn("[SSOptimizer] GL client attrib 栈下溢（无配对 push 的 pop），"
                         + "按 GL 规范为空操作，簿记保持不变");
@@ -2615,10 +2723,18 @@ public final class SimulatedGlState {
             if (arrayBufferBindingValid) {
                 arrayBufferBinding = snap.arrayBufferBinding;
             }
+            if (secondarySliceMode) {
+                sliceTouchedMask = (sliceTouchedMask & ~SLICE_TOUCH_ARRAY_BUFFER)
+                        | (snap.sliceTouchedMask & SLICE_TOUCH_ARRAY_BUFFER);
+            }
         }
         if ((snap.mask & GL11.GL_CLIENT_PIXEL_STORE_BIT) != 0) {
             System.arraycopy(snap.pixelStoreValues, 0, pixelStoreValues, 0, PIXEL_STORE_COUNT);
             pixelStoreValidMask = snap.pixelStoreValidMask;
+            if (secondarySliceMode) {
+                sliceTouchedMask = (sliceTouchedMask & ~SLICE_TOUCH_PIXEL_STORE)
+                        | (snap.sliceTouchedMask & SLICE_TOUCH_PIXEL_STORE);
+            }
         }
     }
 
@@ -3660,11 +3776,15 @@ public final class SimulatedGlState {
         }
     }
 
-    /** 并行舰船录制段拼接完成后（复杂 attrib 栈或保留列表重放时的保守失效），保留视口、矩阵栈与对象名簿记。 */
+    /** 并行舰船录制段拼接完成后（未配平 attrib 栈时的保守失效），保留视口、矩阵栈与对象名簿记。 */
     public void invalidateAfterParallelRender() {
         activeTextureValid = false;
         texture2dBindingValidMask = 0;
         Arrays.fill(auxTextureValidMask, 0);
+        invalidateVolatileNonTextureState();
+    }
+
+    private void invalidateVolatileNonTextureState() {
         tex2dEnabledValidMask = 0;
         capValidBits = 0L;
         blendFuncValidMask = 0;
@@ -3695,8 +3815,17 @@ public final class SimulatedGlState {
         shadeModelValid = false;
     }
 
-    public void invalidateAfterRetainedListReplay(final boolean mutatesMatrices) {
-        invalidateAfterParallelRender();
+    public void invalidateAfterRetainedListReplay(final boolean mutatesState,
+                                                  final boolean mutatesMatrices,
+                                                  final boolean embedsTextures) {
+        if (embedsTextures) {
+            activeTextureValid = false;
+            texture2dBindingValidMask = 0;
+            Arrays.fill(auxTextureValidMask, 0);
+        }
+        if (mutatesState) {
+            invalidateVolatileNonTextureState();
+        }
         if (mutatesMatrices) {
             matrixModeValid = false;
             matrixStackDepthValid = false;
@@ -3748,7 +3877,7 @@ public final class SimulatedGlState {
     public void exportSecondarySliceDelta(final SliceStateDelta out) {
         out.touchedMask = sliceTouchedMask;
         out.capTouchedMask = sliceCapTouchedMask;
-        out.complexAttrib = sliceComplexAttrib;
+        out.complexAttrib = sliceComplexAttrib || attribDepth > 0 || clientDepth > 0;
         out.touchedEntryTex2dBinding = sliceTouchedEntryTex2dBinding;
         out.entryTex2dBinding = sliceEntryTex2dBinding;
         out.touchedEntryTex2dEnabled = sliceTouchedEntryTex2dEnabled;
