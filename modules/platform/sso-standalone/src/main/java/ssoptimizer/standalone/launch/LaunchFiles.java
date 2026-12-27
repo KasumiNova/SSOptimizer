@@ -84,6 +84,8 @@ public final class LaunchFiles {
 
         var preparedMods = new ArrayList<Path>();
         for (var mod : selection.archives()) {
+            plan.setProperty("mod.id." + preparedMods.size(), mod.modId());
+            plan.setProperty("mod.name." + preparedMods.size(), selection.enabledNames().get(mod.modId()));
             plan.setProperty("mod.source." + preparedMods.size(), mod.path().toString());
             plan.setProperty("mod.root." + preparedMods.size(), mod.modRoot().toString());
             if (!mod.declaredPath().equals(mod.path())) {

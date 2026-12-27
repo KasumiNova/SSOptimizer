@@ -193,6 +193,7 @@ public final class ContrailBatchHelper {
         final ParallelPublishState publisher = new ParallelPublishState(currentColor);
         try (FrozenFramePlan<FrozenSliceTask, EncodedContrailSlice> framePlan = new FrozenFramePlan<>(
                 scheduler,
+                "render.contrail.batch",
                 2,
                 task -> encodeFrozenSlice(MAIN_FROZEN_SNAPSHOT, task, alphaScale, currentColor),
                 publisher::publish,
@@ -227,6 +228,7 @@ public final class ContrailBatchHelper {
         try (BucketBatchMerger merger = new BucketBatchMerger();
              FrozenFramePlan<FrozenSliceTask, EncodedContrailSlice> framePlan = new FrozenFramePlan<>(
                      scheduler,
+                     "render.contrail.batch",
                      2,
                      task -> encodeFrozenSlice(snapshot, task, alphaScale, currentColor),
                      slice -> {

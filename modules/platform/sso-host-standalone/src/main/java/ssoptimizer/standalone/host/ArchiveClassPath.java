@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 
 import java.io.ByteArrayInputStream;
@@ -44,6 +45,8 @@ final class ArchiveClassPath extends URLStreamHandler {
             return this;
         }
     };
+    private static volatile Map<Path, ModClassIndex.Owner> modOwners = Map.of();
+    private final ModClassIndex.Owner owner;
     private final Roots roots;
     private final URL origin;
     private final URL definition;
@@ -55,6 +58,10 @@ final class ArchiveClassPath extends URLStreamHandler {
     private volatile JarFile jar;
     private volatile Set<String> topSegments;
     private volatile boolean opened;
+
+    static void installModOwners(Map<Path, ModClassIndex.Owner> owners) {
+        modOwners = owners;
+    }
 
     static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer) throws IOException {
@@ -136,6 +143,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         this.origin = origin;
         this.prefix = origin.toExternalForm() + "!/";
         Path path = path(origin);
+        owner = modOwners.isEmpty() ? null : modOwners.getOrDefault(path, ModClassIndex.Owner.UNKNOWN);
         definition = roots.originals.getOrDefault(path, path).toUri().toURL();
         directory = origin.getPath().endsWith("/") ? new URLClassLoader(new URL[]{origin}, null) : null;
         game = roots.game.contains(path);
@@ -358,7 +366,11 @@ final class ArchiveClassPath extends URLStreamHandler {
                 @Override public URL getJarFileURL() { return definition; }
                 @Override public JarFile getJarFile() { return currentJar; }
                 @Override public JarEntry getJarEntry() { return entry; }
-                @Override public InputStream getInputStream() { return new ByteArrayInputStream(bytes); }
+                @Override public InputStream getInputStream() {
+                    // URL 探测也会打开连接，只有实际读取类字节才计入来源。
+                    if (owner != null) ModClassIndex.SHARED.record(name, owner);
+                    return new ByteArrayInputStream(bytes);
+                }
                 @Override public int getContentLength() { return bytes.length; }
                 @Override public long getContentLengthLong() { return bytes.length; }
             };

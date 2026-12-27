@@ -78,7 +78,7 @@ public final class ParallelAiDispatcher {
                 parallelPhaseActive = true;
                 AiPhaseCacheEpoch.beginReadOnlyWindow();
                 try {
-                    executor.executeBatch(PLANNER.dispatchBuffer(), batchCount);
+                    executor.executeBatch("combat.ai", PLANNER.dispatchBuffer(), batchCount);
                 } finally {
                     AiPhaseCacheEpoch.endReadOnlyWindow();
                     parallelPhaseActive = false;

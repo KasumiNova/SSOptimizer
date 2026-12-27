@@ -164,7 +164,7 @@ public final class SharedBootstrap {
                     return;
                 }
                 Objects.requireNonNull(consumer, "consumer");
-                SharedFrameWorkers.get().executeRanges(count, minGrain, consumer::accept);
+                SharedFrameWorkers.get().executeRanges("mod.frame_range", count, minGrain, consumer::accept);
             }
         });
         ServiceRegistry.register(PolygonTriangulator.class, new EarClippingTriangulator()::triangulate);

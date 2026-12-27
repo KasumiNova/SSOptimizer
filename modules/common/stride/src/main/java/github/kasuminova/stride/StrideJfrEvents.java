@@ -23,9 +23,27 @@ final class StrideJfrEvents {
         int schedulerId;
         long batchId;
         long parentBatchId;
+        String tag;
         int taskCount;
         int workerCount;
         String outcome;
+    }
+
+    @Name("stride.BatchSummary")
+    @Label("Stride Batch Summary")
+    @Category({"SSOptimizer", "Stride"})
+    @Description("Per-frame or periodic aggregated Stride batch metrics grouped by call-site tag.")
+    @StackTrace(false)
+    @Enabled(false)
+    static final class StrideBatchSummaryEvent extends Event {
+        int schedulerId;
+        long frameId;
+        String tag;
+        int batchCount;
+        long totalTasks;
+        long totalDurationNs;
+        long maxDurationNs;
+        int smallBatchCount;
     }
 
     @Name("stride.Slice")

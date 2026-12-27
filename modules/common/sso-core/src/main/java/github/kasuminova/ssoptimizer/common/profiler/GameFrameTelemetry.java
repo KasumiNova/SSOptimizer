@@ -4,10 +4,12 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.ModManagerAPI;
 import com.fs.starfarer.api.ModSpecAPI;
 import com.fs.starfarer.api.SettingsAPI;
+import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import jdk.jfr.FlightRecorder;
 import org.apache.log4j.Logger;
 
@@ -319,6 +321,7 @@ public final class GameFrameTelemetry {
         final boolean recordEvent = frame.recordEvent;
 
         flushFrameWaitTotals(frame);
+        SharedFrameWorkers.flushTelemetrySummary(frameId);
         runFrameEndHooks();
         maybeEmitMemoryStats(frame);
 
@@ -631,6 +634,20 @@ public final class GameFrameTelemetry {
                 : Digests.sha256Hex(modHashInput.toString().getBytes(StandardCharsets.UTF_8));
         event.modsSummary = summary.toString();
         event.commit();
+    }
+
+    // 停止前只写一次，包含录制前及录制中读取的类，也不受滚动丢弃早期 Chunk 的影响。
+    static void emitModClasses() {
+        final long session = activeSessionId;
+        if (session == MISSING_ID || !new SsoJfrEvents.SsoModClassEvent().isEnabled()) return;
+        ModClassIndex.SHARED.forEachOwner((className, owner) -> {
+            final var event = new SsoJfrEvents.SsoModClassEvent();
+            event.sessionId = session;
+            event.modId = owner.id();
+            event.modName = owner.name();
+            event.className = className;
+            event.commit();
+        });
     }
 
     static void emitModCodeSourceEvents() {

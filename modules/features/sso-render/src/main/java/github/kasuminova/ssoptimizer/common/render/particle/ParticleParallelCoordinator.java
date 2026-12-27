@@ -267,7 +267,7 @@ public final class ParticleParallelCoordinator {
                         final boolean[] wholes = advTaskWhole;
                         final boolean[] retiredFlags = advTaskRetired;
                         try {
-                            scheduler.executeRanges(taskCount, 1, (lo, hi) -> {
+                            scheduler.executeRanges("render.particle.advance", taskCount, 1, (lo, hi) -> {
                                 for (int t = lo; t < hi; t++) {
                                     if (wholes[t]) {
                                         retiredFlags[t] = !tasks[t].tryAdvance(amount);
@@ -288,7 +288,7 @@ public final class ParticleParallelCoordinator {
                         }
                         if (splitCount >= 2 && splitParticles >= MIN_PARALLEL_COMPACT_PARTICLES) {
                             final ParticleRingBuffer[] toCompact = splitRings;
-                            scheduler.executeIndexed(splitCount, idx -> toCompact[idx].compactExpired());
+                            scheduler.executeIndexed("render.particle.compact", splitCount, idx -> toCompact[idx].compactExpired());
                         } else {
                             for (int i = 0; i < splitCount; i++) {
                                 splitRings[i].compactExpired();
@@ -662,7 +662,7 @@ public final class ParticleParallelCoordinator {
         slotBatch.reset(ParticleChunkBuffer::releaseAll);
         slotBatch.reserve(totalTasks);
 
-        SharedFrameWorkers.get().executeRanges(totalTasks, 1, (lo, hi) -> {
+        SharedFrameWorkers.get().executeRanges("render.particle.pack", totalTasks, 1, (lo, hi) -> {
             for (int t = lo; t < hi; t++) {
                 ParticleChunkBuffer chunk = chunks[t];
                 Kind expectedKind = kinds[t];

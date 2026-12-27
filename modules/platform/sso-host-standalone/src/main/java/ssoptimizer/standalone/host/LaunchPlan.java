@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.host;
 
+import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.lang.invoke.MethodHandle;
@@ -66,6 +68,7 @@ final class LaunchPlan {
     final List<Path> archives;
     final List<Path> mods;
     final List<Path> modSources;
+    final Map<Path, ModClassIndex.Owner> modOwners;
     final Set<Path> modRoots;
     final List<SsoModEntry> ssoMods;
     final List<Path> activeSsoModJars;
@@ -124,6 +127,7 @@ final class LaunchPlan {
         }
 
         ssoMods = readSsoMods(p);
+        var owners = new HashMap<Path, ModClassIndex.Owner>();
         var ssoJars = new ArrayList<Path>();
         for (SsoModEntry ssoMod : ssoMods) {
             if (!ssoMod.isActive()) {
@@ -132,6 +136,7 @@ final class LaunchPlan {
             for (Path jar : ssoMod.jars()) {
                 replacements.put(jar, jar);
                 sources.put(jar, jar);
+                owners.merge(jar, new ModClassIndex.Owner("sso:" + ssoMod.id(), ssoMod.name()), ModClassIndex.Owner::merge);
                 ssoJars.add(jar);
                 order.add(jar);
             }
@@ -147,12 +152,15 @@ final class LaunchPlan {
                 roots.add(path(p, "mod.root." + i));
             }
             Path named = mods.get(i);
+            owners.merge(named, new ModClassIndex.Owner(p.getProperty("mod.id." + i),
+                    p.getProperty("mod.name." + i)), ModClassIndex.Owner::merge);
             replacements.put(source, named);
             replacements.put(named, named);
             sources.put(named, source);
             sources.put(source, source);
             declared(p, "mod.declared." + i, source, aliases);
         }
+        modOwners = Map.copyOf(owners);
         modSources = new CopyOnWriteArrayList<>(modOriginList);
         modRoots = roots;
         prepared = replacements;

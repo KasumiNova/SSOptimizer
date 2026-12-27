@@ -97,7 +97,7 @@ public final class ContrailAdvanceHelper {
         final ArrayList<Object> collectedRemovals = new ArrayList<>(8);
         final ContrailGroupAccessor[] groupsRef = snapshot;
         try {
-            scheduler.executeRanges(count, MIN_PARALLEL_CHUNK, (start, end) -> {
+            scheduler.executeRanges("render.contrail.advance", count, MIN_PARALLEL_CHUNK, (start, end) -> {
                 final ArrayList<Object> localRemovals = SCRATCH_REMOVALS.get();
                 localRemovals.clear();
                 try {

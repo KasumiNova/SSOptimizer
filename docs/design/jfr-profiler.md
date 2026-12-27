@@ -141,7 +141,7 @@ P0 先对可按元数据读取任意事件的现成 Rust 解析库（包括 `jfr
 
 例如 `CombatEngine.advance` 标为战斗推进，`ParticleBatchGl.encodeSegment` 标为粒子编码，`VertexStream.replayBody` 标为 Legacy 回放，`StreamingRingBufferImpl.write` 标为流缓冲写入。`glFenceSync` 是栅栏创建，`waitForCompletion` 的采样命中只证明在相关路径中。二者都不能直接认定为 GPU 阻塞。
 
-每个维度的互斥视图只给一个样本分配一个主标签。路径包含视图允许多标签重叠。模组归属需要可信类来源或显式本地索引，分别显示直接执行者和上游调用者。不得按第三方模组身份改变游戏行为，也不凭包名直接宣布性能责任。
+每个维度的互斥视图只给一个样本分配一个主标签。路径包含视图允许多标签重叠。模组归属默认从录制的 `sso.ModClass` 读取，未内嵌索引的录制可由命令行显式提供类名清单，分别显示直接执行者和上游调用者。不得按第三方模组身份改变游戏行为，也不凭包名直接宣布性能责任。
 
 ## 5. 游戏端采集规范
 
@@ -165,7 +165,8 @@ P0 先对可按元数据读取任意事件的现成 Rust 解析库（包括 `jfr
 | --- | --- | --- |
 | `sso.Session` | 周期点（`beginChunk`），`sessionId, schemaVersion, build, gameBuild, namespace, preset, enabledGroups, thresholds` | 录制开始、配置切换及每个新 Chunk 开头重发。滚动丢头部后仍可恢复会话设置 |
 | `sso.Environment` | 周期点（`beginChunk`），`sessionId, osName, osArch, cpuCores, javaVersion, glVendor, glRenderer, glVersion, flareTier, widthPx, heightPx, uiScale, vsync, maxFps, ssoFlagsDigest, modCount, modListSha256, modsSummary` | 记录脱敏的硬件、显示、Flare2D 后端层级、关键 SSO 开关与已启用模组摘要（不含本地绝对路径），直接支撑第 6.5 节自动可比性校验 |
-| `sso.ModCodeSource` | 周期点（`beginChunk`），`sessionId, modId, modVersion, jarName, packagePrefixes` | 记录脱敏的模组 ID、JAR 文件名（不含父路径）与类来源前缀，支撑第 4.3 节基于可信类来源的模组耗时归属 |
+| `sso.ModCodeSource` | 周期点（`beginChunk`），`sessionId, modId, modName, modVersion, jarName, packagePrefixes` | 启用模组元数据。包名前缀仅描述插件入口，不用于匹配方法 |
+| `sso.ModClass` | 录制停止前的快照，每类一个事件，`sessionId, modId, modName, className` | 宿主为实际读取的类字节记录唯一归档归属，运行时类名使用 JVM 内部格式。涵盖游戏模组和以 `sso:` 区分的宿主扩展，不写目录。同名多来源保持未归属 |
 | `sso.Phase` | 区间或带方向的边界，`phaseId, kind` | 启动、主菜单、战役、战斗、存读档。嵌套阶段保留父 ID |
 | `sso.LoadStage`、`sso.SaveStage` | 区间，`phaseId, stageKind, itemCount, detailTag` | 启动加载子阶段（资源索引、Spec、纹理压缩与解码、音频、脚本、Mod 初始化）与存读档子阶段（对接 `SavePhaseTelemetry`、XStream、XML 异步写、瓦片压缩），支撑加载与存读档瀑布图 |
 | `sso.Frame` | 区间，`frameId, phaseId, simDeltaNs, paused, timeScale, status` | 一次主循环迭代，记录该帧实际累计战斗推进量和暂停状态 |
@@ -177,7 +178,8 @@ P0 先对可按元数据读取任意事件的现成 Rust 解析库（包括 `jfr
 | `flare2d.Present` | 区间，`submissionId, action, outcome` | 标记实际调用、跳过、重绑和异常。仅衡量主机调用及返回时刻 |
 | `flare2d.Wait` | 区间，`reason, frameId?, targetKind, targetId?, result` | 帧尾回压、队列空闲、同步读回、CPU 信号、GPU 栅栏、恢复窗口同步等 |
 | `flare2d.Stats` | 增量，`submissionId, draws, batches, breaksByReason, uploadedBytes, wraps, fencesCreated, fenceWaitNs, stateChanges, blockingCalls, topBlockingSite, topBlockingPname` | 在回放端按提交结算一次，同时汇出 `RenderQueueImpl` 的同步 GL 读回站点与 pname 增量。编码侧计数与实际 GL 提交分列 |
-| `stride.Batch` | 区间，`schedulerId, batchId, parentBatchId?, taskCount, workerCount, outcome` | 批次发布至汇合，包含主线程参与执行的区段 |
+| `stride.BatchSummary` | 增量，`schedulerId, frameId?, tag, batchCount, totalTasks, totalDurationNs, maxDurationNs, smallBatchCount` | 帧分析档位默认启用；按帧与调用点静态标签汇总批次数、任务数、总耗时、最大耗时与小批次（任务数 ≤ 4）计数，控制帧内高频短批次的录制体积 |
+| `stride.Batch` | 区间，`schedulerId, batchId, parentBatchId?, tag, taskCount, workerCount, outcome` | 批次发布至汇合，包含主线程参与执行的区段；帧分析档位默认仅记录 ≥ 250 μs 的慢批次，详细诊断档位放开零阈值全量记录 |
 | `stride.Slice`、`stride.Wait` | 区间，`batchId, kind, workCount, result` | 详细模式区分工作、汇合、自旋、休眠和空闲。没有子区段时只报告总汇合跨度 |
 | `sso.Link` | 点，`frameId, targetKind, ownerId, targetId, role` | 由知道业务归属的调用侧记录显式关联，用于补足通用库无法识别的游戏语义 |
 | `sso.WaitTotal` | 增量，`ownerKind, ownerId, threadKey, reason, exclusiveNs, count` | 基础帧分析按线程与完整帧或提交结算互斥等待。区间明细与汇总并存时只选一种计量 |

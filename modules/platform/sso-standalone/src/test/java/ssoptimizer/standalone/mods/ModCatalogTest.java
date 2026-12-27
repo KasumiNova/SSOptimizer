@@ -53,6 +53,7 @@ class ModCatalogTest {
         var requested = ModCatalog.enabledIds(mods);
         var selected = ModCatalog.selection(mods, requested);
         assertEquals(List.of("scripts", "art"), selected.enabledIds());
+        assertEquals(Map.of("art", "Art", "scripts", "Scripts"), selected.enabledNames());
         assertEquals(List.of("sample.Plugin"), selected.plugins());
         assertTrue(ModCatalog.selection(mods, List.of("removed")).enabledIds().isEmpty());
     }

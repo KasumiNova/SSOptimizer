@@ -25,9 +25,9 @@ public final class ModCatalog {
     }
 
     public record Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds,
-                            Map<String, String> enabledVersions) {
+                            Map<String, String> enabledVersions, Map<String, String> enabledNames) {
         public Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds) {
-            this(archives, plugins, enabledIds, Map.of());
+            this(archives, plugins, enabledIds, Map.of(), Map.of());
         }
     }
 
@@ -52,7 +52,7 @@ public final class ModCatalog {
                 String id = stringOrNull(info.get("id"));
                 if (id == null || id.isBlank() || !enabled.contains(id)) continue;
                 String name = stringOrNull(info.get("name"));
-                if (name == null) name = id;
+                if (name == null || name.isBlank()) name = id;
                 String version = extractVersion(info.get("version"));
                 String sort = stringOrNull(info.get("sortString"));
                 Mod mod = new Mod(id, name, version, (sort == null || sort.isEmpty()) ? name : sort, dir, info);
@@ -100,13 +100,16 @@ public final class ModCatalog {
             }
         }
         var enabledVersions = new LinkedHashMap<String, String>();
+        var enabledNames = new LinkedHashMap<String, String>();
         for (String id : enabled) {
             Mod mod = selected.get(id);
             if (mod != null) {
                 enabledVersions.put(id, mod.version);
+                enabledNames.put(id, mod.name);
             }
         }
-        return new Selection(List.copyOf(archives), List.copyOf(plugins), List.copyOf(enabled), Map.copyOf(enabledVersions));
+        return new Selection(List.copyOf(archives), List.copyOf(plugins), List.copyOf(enabled),
+                Map.copyOf(enabledVersions), Map.copyOf(enabledNames));
     }
 
     public static List<String> enabledIds(Path modsDir) throws IOException {

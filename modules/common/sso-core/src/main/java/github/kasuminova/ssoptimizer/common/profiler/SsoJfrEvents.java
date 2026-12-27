@@ -78,6 +78,19 @@ public final class SsoJfrEvents {
         public String packagePrefixes;
     }
 
+    @Name("sso.ModClass")
+    @Label("SSOptimizer Mod Class")
+    @Category({"SSOptimizer", "Metadata"})
+    @Description("Unique archive owner of a class read by the SSO host, using its runtime JVM internal name.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class SsoModClassEvent extends Event {
+        public long sessionId;
+        public String modId;
+        public String modName;
+        public String className;
+    }
+
     @Name("sso.Phase")
     @Label("SSOptimizer Game Phase")
     @Category({"SSOptimizer", "Lifecycle"})

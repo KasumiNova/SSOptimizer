@@ -90,6 +90,20 @@ public final class SharedFrameWorkers {
         }
     }
 
+    public static void flushTelemetrySummary(final long frameId) {
+        final JobScheduler local = instance;
+        if (local != null) {
+            local.flushTelemetrySummary(frameId);
+        }
+    }
+
+    public static void clearTelemetrySummary() {
+        final JobScheduler local = instance;
+        if (local != null) {
+            local.clearTelemetrySummary();
+        }
+    }
+
     public static boolean isBatchActive() {
         final JobScheduler local = instance;
         return local != null && local.isBatchActive();

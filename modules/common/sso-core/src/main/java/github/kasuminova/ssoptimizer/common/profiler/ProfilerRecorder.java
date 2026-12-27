@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.profiler;
 
+import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import jdk.jfr.FlightRecorder;
 import jdk.jfr.Recording;
 import org.apache.log4j.Logger;
@@ -26,6 +27,7 @@ public final class ProfilerRecorder {
     private static final Logger LOGGER = Logger.getLogger(ProfilerRecorder.class);
     private static final DateTimeFormatter FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
     private static final long MAX_RECORDING_SIZE_BYTES = 256L * 1024L * 1024L;
+    private static final long STRIDE_BATCH_FRAME_THRESHOLD_MICROS = 250L;
 
     private final Object stateLock = new Object();
     private final Clock clock;
@@ -370,13 +372,15 @@ public final class ProfilerRecorder {
         final Recording recording = new Recording();
         try {
             final String enabledGroups = configureRecording(recording, event, preset, intervalMs);
+            final String thresholds = formatSessionThresholds(preset, intervalMs);
             GameFrameTelemetry.prepareSession(
                     event,
                     preset,
                     intervalMs,
                     enabledGroups,
-                    "intervalMs=" + intervalMs
+                    thresholds
             );
+            SharedFrameWorkers.clearTelemetrySummary();
             recording.start();
         } catch (final RuntimeException e) {
             GameFrameTelemetry.endSession();
@@ -398,6 +402,8 @@ public final class ProfilerRecorder {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
+            SharedFrameWorkers.flushTelemetrySummary(GameFrameTelemetry.currentFrameId());
+            GameFrameTelemetry.emitModClasses();
             recording.stop();
             recording.dump(normalized);
             return normalized;
@@ -468,6 +474,7 @@ public final class ProfilerRecorder {
         recording.enable("sso.Session").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.Environment").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.ModCodeSource").with("period", "beginChunk").withoutStackTrace();
+        recording.enable("sso.ModClass").withoutStackTrace();
         recording.enable("sso.Phase").withoutStackTrace();
 
         final StringBuilder groups = new StringBuilder("basic,jvm_pause,thread_lifecycle");
@@ -485,16 +492,30 @@ public final class ProfilerRecorder {
             recording.enable("flare2d.Replay").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("flare2d.Present").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("flare2d.Stats").withoutStackTrace();
-            recording.enable("stride.Batch").withThreshold(Duration.ZERO).withoutStackTrace();
-            groups.append(",frame,flare2d,stride_batch");
+            recording.enable("stride.BatchSummary").withoutStackTrace();
+            recording.enable("stride.Batch")
+                    .withThreshold(Duration.ofNanos(STRIDE_BATCH_FRAME_THRESHOLD_MICROS * 1_000L))
+                    .withoutStackTrace();
+            groups.append(",frame,flare2d,stride_summary,stride_batch");
         }
         if (preset.includesDetailedEvents()) {
             recording.enable("flare2d.Wait").withThreshold(Duration.ZERO).withStackTrace();
+            recording.enable("stride.Batch").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("stride.Slice").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("stride.Wait").withThreshold(Duration.ZERO).withoutStackTrace();
             groups.append(",detailed_wait,stride_slice");
         }
         return groups.toString();
+    }
+
+    private static String formatSessionThresholds(final ProfilerPreset preset, final int intervalMs) {
+        if (preset.includesDetailedEvents()) {
+            return "intervalMs=" + intervalMs + ",strideBatchThresholdUs=0";
+        }
+        if (preset.includesFrameEvents()) {
+            return "intervalMs=" + intervalMs + ",strideBatchThresholdUs=" + STRIDE_BATCH_FRAME_THRESHOLD_MICROS;
+        }
+        return "intervalMs=" + intervalMs;
     }
 
     private static Availability checkAvailability() {

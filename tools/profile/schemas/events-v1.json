@@ -17,11 +17,12 @@
         "sso.Session",
         "sso.Environment",
         "sso.ModCodeSource",
+        "sso.ModClass",
         "sso.Phase"
       ]
     },
     "FRAME": {
-      "description": "Default preset. Adds frame boundaries, combat sim delta, coarse work phases, queue submissions, replay/present spans, exclusive wait totals, render/memory/scene stats, load/save stages, and Stride batches.",
+      "description": "Default preset. Adds frame boundaries, combat sim delta, coarse work phases, queue submissions, replay/present spans, exclusive wait totals, render/memory/scene stats, load/save stages, per-frame Stride tag summaries, and slow Stride batches (>= 250 us).",
       "extends": "BASIC",
       "customEvents": [
         "sso.LoadStage",
@@ -36,11 +37,12 @@
         "flare2d.Replay",
         "flare2d.Present",
         "flare2d.Stats",
+        "stride.BatchSummary",
         "stride.Batch"
       ]
     },
     "DETAILED": {
-      "description": "Deep diagnostic preset. Adds per-span waits, Stride slices/waits, and selective stack traces on blocking sync/wait events.",
+      "description": "Deep diagnostic preset. Lowers stride.Batch threshold to 0, adds per-span waits, Stride slices/waits, and selective stack traces on blocking sync/wait events.",
       "extends": "FRAME",
       "customEvents": [
         "flare2d.Wait",
@@ -115,6 +117,19 @@
         "modVersion": "string",
         "jarName": "string",
         "packagePrefixes": "string"
+      }
+    },
+    {
+      "name": "sso.ModClass",
+      "module": "sso-core",
+      "kind": "point",
+      "preset": "BASIC",
+      "description": "At recording stop, one entry per unambiguous runtime class read from a managed mod archive. Internal names use slashes. No file paths.",
+      "fields": {
+        "sessionId": "long",
+        "modId": "string",
+        "modName": "string",
+        "className": "string"
       }
     },
     {
@@ -305,14 +320,32 @@
       }
     },
     {
+      "name": "stride.BatchSummary",
+      "module": "stride",
+      "kind": "delta",
+      "preset": "FRAME",
+      "fields": {
+        "schedulerId": "int",
+        "frameId": "long",
+        "tag": "string",
+        "batchCount": "int",
+        "totalTasks": "long",
+        "totalDurationNs": "long",
+        "maxDurationNs": "long",
+        "smallBatchCount": "int"
+      }
+    },
+    {
       "name": "stride.Batch",
       "module": "stride",
       "kind": "span",
       "preset": "FRAME",
+      "thresholdUsInFramePreset": 250,
       "fields": {
         "schedulerId": "int",
         "batchId": "long",
         "parentBatchId": "long",
+        "tag": "string",
         "taskCount": "int",
         "workerCount": "int",
         "outcome": "string"

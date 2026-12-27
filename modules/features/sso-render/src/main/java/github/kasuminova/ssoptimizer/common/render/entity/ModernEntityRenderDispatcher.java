@@ -386,9 +386,10 @@ public final class ModernEntityRenderDispatcher {
 
         try {
             if (serialCount == 0) {
-                scheduler.executeIndexed(parallelCount, t -> encodeParallelTask(t, viewport, readyTexGen, statsEnabled));
+                scheduler.executeIndexed("render.entity.parallel", parallelCount, t -> encodeParallelTask(t, viewport, readyTexGen, statsEnabled));
             } else {
                 scheduler.executeWithCallerWork(
+                        "render.entity.mixed",
                         parallelCount,
                         t -> encodeParallelTask(t, viewport, readyTexGen, statsEnabled),
                         () -> captureAllSafeSerialSlots(serialCount, viewport, statsEnabled)

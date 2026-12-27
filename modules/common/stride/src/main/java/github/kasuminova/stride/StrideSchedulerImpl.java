@@ -42,6 +42,8 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
     private static final VarHandle PUBLISHED_EPOCH;
     private static final VarHandle PARKED_MASK;
+    private static final StrideJfrEvents.StrideBatchEvent BATCH_PROBE = new StrideJfrEvents.StrideBatchEvent();
+    private static final StrideJfrEvents.StrideBatchSummaryEvent SUMMARY_PROBE = new StrideJfrEvents.StrideBatchSummaryEvent();
 
     static {
         try {
@@ -63,6 +65,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     private final long callerSpinNanos;
     private final StrideBatchSlot[] slots;
     private final StrideWorkerThread[] workers;
+    private final StrideTagSummaryTable tagSummary = new StrideTagSummaryTable();
     private final AtomicBoolean callerBusy = new AtomicBoolean();
     private volatile Thread activeCallerThread;
 
@@ -101,6 +104,11 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
     @Override
     public void executeBatch(final Runnable[] tasks, final int count) {
+        executeBatch(UNTAGGED, tasks, count);
+    }
+
+    @Override
+    public void executeBatch(final String tag, final Runnable[] tasks, final int count) {
         ensureOpen();
         if (count <= 0) {
             return;
@@ -126,11 +134,16 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             }
             return;
         }
-        dispatch(StrideBatchSlot.MODE_BATCH, tasks, null, null, count, 1, null);
+        dispatch(tag, StrideBatchSlot.MODE_BATCH, tasks, null, null, count, 1, null);
     }
 
     @Override
     public void executeIndexed(final int count, final IntConsumer task) {
+        executeIndexed(UNTAGGED, count, task);
+    }
+
+    @Override
+    public void executeIndexed(final String tag, final int count, final IntConsumer task) {
         ensureOpen();
         if (count <= 0) {
             return;
@@ -142,11 +155,16 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             }
             return;
         }
-        dispatch(StrideBatchSlot.MODE_INDEXED, null, task, null, count, 1, null);
+        dispatch(tag, StrideBatchSlot.MODE_INDEXED, null, task, null, count, 1, null);
     }
 
     @Override
     public void executeRanges(final int count, final int minGrain, final RangeConsumer task) {
+        executeRanges(UNTAGGED, count, minGrain, task);
+    }
+
+    @Override
+    public void executeRanges(final String tag, final int count, final int minGrain, final RangeConsumer task) {
         ensureOpen();
         if (count <= 0) {
             return;
@@ -159,11 +177,19 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             task.accept(0, count);
             return;
         }
-        dispatch(StrideBatchSlot.MODE_RANGES, null, null, task, count, minGrain, null);
+        dispatch(tag, StrideBatchSlot.MODE_RANGES, null, null, task, count, minGrain, null);
     }
 
     @Override
     public void executeWithCallerWork(final int count,
+                                      final IntConsumer parallelTask,
+                                      final Runnable callerWork) {
+        executeWithCallerWork(UNTAGGED, count, parallelTask, callerWork);
+    }
+
+    @Override
+    public void executeWithCallerWork(final String tag,
+                                      final int count,
                                       final IntConsumer parallelTask,
                                       final Runnable callerWork) {
         ensureOpen();
@@ -175,7 +201,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         }
         Objects.requireNonNull(parallelTask, "parallelTask");
         if (callerWork == null) {
-            executeIndexed(count, parallelTask);
+            executeIndexed(tag, count, parallelTask);
             return;
         }
         if (isReentrantCall() || workerCount <= 0) {
@@ -185,7 +211,20 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             callerWork.run();
             return;
         }
-        dispatch(StrideBatchSlot.MODE_INDEXED, null, parallelTask, null, count, 1, callerWork);
+        dispatch(tag, StrideBatchSlot.MODE_INDEXED, null, parallelTask, null, count, 1, callerWork);
+    }
+
+    @Override
+    public void flushTelemetrySummary(final long frameId) {
+        if (!SUMMARY_PROBE.isEnabled()) {
+            return;
+        }
+        tagSummary.flushToJfr(schedulerId, frameId);
+    }
+
+    @Override
+    public void clearTelemetrySummary() {
+        tagSummary.clear();
     }
 
     @Override
@@ -214,6 +253,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         if (closed) {
             return;
         }
+        flushTelemetrySummary(StrideTelemetryContext.MISSING_ID);
         closed = true;
         quiesced = true;
         PUBLISHED_EPOCH.setVolatile(this, 0);
@@ -264,7 +304,8 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 || activeCallerThread == current;
     }
 
-    private void dispatch(final byte mode,
+    private void dispatch(final String tag,
+                          final byte mode,
                           final Runnable[] tasks,
                           final IntConsumer indexedTask,
                           final RangeConsumer rangeTask,
@@ -278,16 +319,25 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         activeCallerThread = callerThread;
         final long batchId = StrideTelemetryContext.nextBatchId();
         final long parentBatchId = StrideTelemetryContext.pushBatchId(batchId);
-        final StrideJfrEvents.StrideBatchEvent batchEvent = new StrideJfrEvents.StrideBatchEvent();
-        final boolean recordBatch = batchEvent.isEnabled();
+        final boolean recordBatch = BATCH_PROBE.isEnabled();
+        final boolean recordSummary = SUMMARY_PROBE.isEnabled();
+        final String resolvedTag = (recordBatch || recordSummary)
+                ? StrideTagSummaryTable.normalizeTag(tag)
+                : UNTAGGED;
+        final StrideJfrEvents.StrideBatchEvent batchEvent;
         if (recordBatch) {
+            batchEvent = new StrideJfrEvents.StrideBatchEvent();
             batchEvent.schedulerId = schedulerId;
             batchEvent.batchId = batchId;
             batchEvent.parentBatchId = parentBatchId;
+            batchEvent.tag = resolvedTag;
             batchEvent.taskCount = count;
             batchEvent.workerCount = workerCount;
             batchEvent.begin();
+        } else {
+            batchEvent = null;
         }
+        final long summaryStartNs = recordSummary ? System.nanoTime() : 0L;
         String outcome = "COMPLETED";
         boolean completed = false;
         StrideBatchSlot slot = null;
@@ -353,11 +403,17 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             outcome = "FAILED";
             throw t;
         } finally {
-            if (recordBatch) {
+            if (batchEvent != null) {
                 batchEvent.outcome = outcome;
                 batchEvent.end();
                 if (batchEvent.shouldCommit()) {
                     batchEvent.commit();
+                }
+            }
+            if (recordSummary) {
+                final long elapsedNs = Math.max(0L, System.nanoTime() - summaryStartNs);
+                if (tagSummary.record(resolvedTag, count, elapsedNs)) {
+                    tagSummary.flushToJfr(schedulerId, StrideTelemetryContext.MISSING_ID);
                 }
             }
             StrideTelemetryContext.popBatchId(parentBatchId);

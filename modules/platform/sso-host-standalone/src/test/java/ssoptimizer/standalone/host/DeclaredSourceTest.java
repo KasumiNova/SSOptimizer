@@ -24,9 +24,13 @@ class DeclaredSourceTest {
         p.setProperty("enabled.count", "0");
         p.setProperty("library.count", "0");
         p.setProperty("mod.0", named.toString());
+        p.setProperty("mod.id.0", "frontier");
+        p.setProperty("mod.name.0", "Frontier Archive");
         p.setProperty("mod.source.0", source.toString());
         p.setProperty("mod.declared.0", alias.toString());
         LaunchPlan plan = new LaunchPlan(p);
+        assertEquals("frontier", plan.modOwners.get(named.toRealPath()).id());
+        assertEquals("Frontier Archive", plan.modOwners.get(named.toRealPath()).name());
         assertEquals(originalGame.toRealPath(), plan.origins.get(game.toRealPath()));
         assertEquals(game.toRealPath(), plan.namedSource(originalGame));
         assertEquals(named.toRealPath(), plan.namedSource(source));
@@ -47,6 +51,10 @@ class DeclaredSourceTest {
         p.setProperty("mod.count", "2");
         Path outer = jar("outer-named.jar"), inner = jar("inner-named.jar");
         p.setProperty("mod.0", outer.toString());
+        p.setProperty("mod.id.0", "outer");
+        p.setProperty("mod.name.0", "Outer");
+        p.setProperty("mod.id.1", "inner");
+        p.setProperty("mod.name.1", "Inner");
         p.setProperty("mod.source.0", jar("x.jar").toString());
         p.setProperty("mod.1", inner.toString());
         p.setProperty("mod.source.1", jar("nested/x.jar").toString());

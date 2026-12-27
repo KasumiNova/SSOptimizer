@@ -30,7 +30,9 @@ import java.util.function.Function;
 @ExperimentalFlareApi
 public final class FrozenFramePlan<S, T> implements AutoCloseable {
     private static final System.Logger LOGGER = System.getLogger(FrozenFramePlan.class.getName());
+    private static final String DEFAULT_BATCH_TAG = "flare2d.frozen_plan";
     private final JobScheduler scheduler;
+    private final String batchTag;
     private final int minParallelTasks;
     private final Function<? super S, ? extends T> encoder;
     private final Consumer<? super T> publisher;
@@ -46,7 +48,16 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
                            final Function<? super S, ? extends T> encoder,
                            final Consumer<? super T> publisher,
                            final Consumer<? super T> releaser) {
-        this(scheduler, minParallelTasks, encoder, publisher, releaser, null);
+        this(scheduler, DEFAULT_BATCH_TAG, minParallelTasks, encoder, publisher, releaser, null);
+    }
+
+    public FrozenFramePlan(final JobScheduler scheduler,
+                           final String batchTag,
+                           final int minParallelTasks,
+                           final Function<? super S, ? extends T> encoder,
+                           final Consumer<? super T> publisher,
+                           final Consumer<? super T> releaser) {
+        this(scheduler, batchTag, minParallelTasks, encoder, publisher, releaser, null);
     }
 
     public FrozenFramePlan(final JobScheduler scheduler,
@@ -55,7 +66,18 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
                            final Consumer<? super T> publisher,
                            final Consumer<? super T> releaser,
                            final BiConsumer<? super S, ? super Throwable> slotFallback) {
+        this(scheduler, DEFAULT_BATCH_TAG, minParallelTasks, encoder, publisher, releaser, slotFallback);
+    }
+
+    public FrozenFramePlan(final JobScheduler scheduler,
+                           final String batchTag,
+                           final int minParallelTasks,
+                           final Function<? super S, ? extends T> encoder,
+                           final Consumer<? super T> publisher,
+                           final Consumer<? super T> releaser,
+                           final BiConsumer<? super S, ? super Throwable> slotFallback) {
         this.scheduler = scheduler;
+        this.batchTag = (batchTag == null || batchTag.isEmpty()) ? DEFAULT_BATCH_TAG : batchTag;
         this.minParallelTasks = Math.max(2, minParallelTasks);
         this.encoder = Objects.requireNonNull(encoder, "encoder");
         this.publisher = Objects.requireNonNull(publisher, "publisher");
@@ -97,7 +119,7 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
         slotBatch.reserve(count);
         try {
             if (scheduler != null && scheduler.parallelism() > 1 && count >= minParallelTasks) {
-                scheduler.executeRanges(count, 1, (lo, hi) -> {
+                scheduler.executeRanges(batchTag, count, 1, (lo, hi) -> {
                     for (int i = lo; i < hi; i++) {
                         encodeSlot(i);
                     }

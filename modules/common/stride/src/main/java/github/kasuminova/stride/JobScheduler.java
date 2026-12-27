@@ -9,6 +9,9 @@ import java.util.function.IntConsumer;
  * 工作线程内部重入调用自动退化为当前线程原地串行执行。所有批次方法在 {@code count <= 0} 时为空操作。
  */
 public interface JobScheduler extends AutoCloseable {
+    /** 未显式标注调用点时的默认标签。 */
+    String UNTAGGED = "untagged";
+
     /**
      * 按单个下标动态并发执行区间 {@code [0, count)}。
      * 适合按预计耗时降序（LPT）排列的异构任务。
@@ -17,6 +20,11 @@ public interface JobScheduler extends AutoCloseable {
      * @throws IllegalStateException 调度器已关闭、存在并发外部派发或等待期间线程被中断
      */
     void executeIndexed(int count, IntConsumer task);
+
+    /** 带静态调用点标签的 {@link #executeIndexed(int, IntConsumer)} 重载。 */
+    default void executeIndexed(final String tag, final int count, final IntConsumer task) {
+        executeIndexed(count, task);
+    }
 
     /**
      * 按动态引导块大小并发切分并执行区间 {@code [0, count)}。
@@ -28,6 +36,11 @@ public interface JobScheduler extends AutoCloseable {
      */
     void executeRanges(int count, int minGrain, RangeConsumer task);
 
+    /** 带静态调用点标签的 {@link #executeRanges(int, int, RangeConsumer)} 重载。 */
+    default void executeRanges(final String tag, final int count, final int minGrain, final RangeConsumer task) {
+        executeRanges(count, minGrain, task);
+    }
+
     /**
      * 动态并发执行 {@code tasks[0..count-1]}。
      * 实现 {@link Recyclable} 的任务仅在执行成功后自动回收。
@@ -37,6 +50,11 @@ public interface JobScheduler extends AutoCloseable {
      * @throws IllegalStateException    调度器已关闭、存在并发外部派发或等待期间线程被中断
      */
     void executeBatch(Runnable[] tasks, int count);
+
+    /** 带静态调用点标签的 {@link #executeBatch(Runnable[], int)} 重载。 */
+    default void executeBatch(final String tag, final Runnable[] tasks, final int count) {
+        executeBatch(tasks, count);
+    }
 
     /**
      * 唤醒工作线程并发执行区间 {@code [0, count)}，同时在当前调用线程原地执行 {@code callerWork}；
@@ -59,6 +77,26 @@ public interface JobScheduler extends AutoCloseable {
         if (callerWork != null) {
             callerWork.run();
         }
+    }
+
+    /** 带静态调用点标签的 {@link #executeWithCallerWork(int, IntConsumer, Runnable)} 重载。 */
+    default void executeWithCallerWork(final String tag,
+                                       final int count,
+                                       final IntConsumer parallelTask,
+                                       final Runnable callerWork) {
+        executeWithCallerWork(count, parallelTask, callerWork);
+    }
+
+    /**
+     * 刷出当前累计的按标签批次汇总遥测事件；未开启汇总观测时为空操作。
+     *
+     * @param frameId 所属逻辑帧 ID；非帧上下文可传入 {@link StrideTelemetryContext#MISSING_ID}
+     */
+    default void flushTelemetrySummary(final long frameId) {
+    }
+
+    /** 清空尚未刷出的按标签批次累计计数，用于新录制会话开始前隔离历史残留。 */
+    default void clearTelemetrySummary() {
     }
 
     /**

@@ -277,7 +277,7 @@ public final class AutofireBatchRunner {
         }
         AiPhaseCacheEpoch.beginReadOnlyWindow();
         try {
-            executor.executeIndexed(batchCount, idx -> runShipBatch(DISPATCH_ORDER.get(idx), epoch));
+            executor.executeIndexed("combat.autofire", batchCount, idx -> runShipBatch(DISPATCH_ORDER.get(idx), epoch));
         } finally {
             AiPhaseCacheEpoch.endReadOnlyWindow();
         }
