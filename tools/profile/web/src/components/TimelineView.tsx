@@ -3,6 +3,7 @@ import { Activity, ChevronDown, MousePointer2, RotateCcw, Table2 } from 'lucide-
 import { useProfile, useText } from '../workspace';
 import type { TimelineResponse, WindowDto } from '../types/protocol';
 import type { FrameChart, FramePoint } from '../types/frameChart';
+import { activeFrame } from '../utils/frameTrends';
 import { clock, formatNsToMs, formatPct } from '../utils/format';
 import { Choice, Empty, Hint, IconButton, Pending, Sheet } from './ui';
 import '../styles/timeline.css';
@@ -13,6 +14,7 @@ interface Row {
   frame?: FramePoint;
   value: number | null;
   gcNs?: number;
+  active?: boolean;
   fps?: number;
   advance?: number;
   render?: number;
@@ -45,8 +47,6 @@ function series(
     advanceBase = 0,
     renderBase = 0;
   if (chart) {
-    const left = Number(chart.window.startNs),
-      right = Number(chart.window.endNs);
     let first = 0,
       frames = 0,
       elapsed = 0;
@@ -54,11 +54,9 @@ function series(
       renderNs = 0,
       logicTime = 0,
       renderTime = 0;
-    const active = (row: Row) =>
-      row.frame?.status === 'COMPLETE' && !row.frame.paused && row.start >= left && row.end <= right;
     function accumulate(row: Row, sign: 1 | -1) {
       const duration = sign * (row.end - row.start);
-      if (active(row)) {
+      if (row.active) {
         elapsed += duration;
         frames += sign;
       }
@@ -77,12 +75,12 @@ function series(
       const duration = end - start;
       const value = mode === 'fps' ? 1e9 / duration : duration / 1e6;
       max = Math.max(max, value);
-      const row: Row = { start, end, frame, value };
+      const row: Row = { start, end, frame, value, active: activeFrame(frame, chart.window) };
       while (first < rows.length && rows[first].end <= end - windowMs * 1e6) {
         accumulate(rows[first++], -1);
       }
       accumulate(row, 1);
-      if (active(row)) {
+      if (row.active) {
         row.fps = (frames * 1e9) / elapsed;
         peakFps = Math.max(peakFps, row.fps);
       }

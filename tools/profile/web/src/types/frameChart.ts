@@ -4,6 +4,7 @@ export interface FramePoint extends WindowDto {
   frameId: string;
   paused: boolean;
   status: string;
+  simDeltaNs: number;
   advanceNs: number | null;
   renderNs: number | null;
 }

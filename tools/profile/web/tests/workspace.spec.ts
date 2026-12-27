@@ -50,6 +50,25 @@ test('range selection updates execution shares, compares within a recording and 
   await expect(header).toHaveText(initial, { useInnerText: true });
 });
 
+test('a single selected frame spans all five overview curves without artificial spikes', async ({
+  page,
+}) => {
+  await page.locator('.plot').click();
+  await expect(page.locator('.selection')).toBeVisible();
+  const curves = page.locator('.metric > svg path[stroke]');
+  await expect(curves).toHaveCount(5);
+  await expect
+    .poll(() =>
+      curves.evaluateAll((paths) =>
+        paths.map((path) => {
+          const line = path as SVGPathElement;
+          return [line.getBBox().height, line.getTotalLength()];
+        }),
+      ),
+    )
+    .toEqual(Array(5).fill([0, 100]));
+});
+
 test('slow frame to call path, timeline frame picker, and diagnostics', async ({ page }) => {
   await button(page, '帧分析').click();
   await page.locator('tbody button').nth(2).click();

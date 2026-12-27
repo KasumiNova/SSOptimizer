@@ -13,6 +13,7 @@ pub struct FramePoint {
     end_ns: String,
     paused: bool,
     status: String,
+    sim_delta_ns: i64,
     advance_ns: Option<i64>,
     render_ns: Option<i64>,
 }
@@ -78,6 +79,7 @@ pub fn frame_chart(rec: &Recording, window: Option<TimeWindow>) -> FrameChart {
                 end_ns: f.end_ns.to_string(),
                 status: f.status.clone(),
                 paused: f.paused,
+                sim_delta_ns: f.sim_delta_ns,
                 advance_ns: durations[0],
                 render_ns: durations[1],
             }

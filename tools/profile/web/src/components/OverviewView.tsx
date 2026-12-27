@@ -1,5 +1,5 @@
 import { useProfile, useQuery, useText } from '../workspace';
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import {
   Activity,
   ChartNoAxesCombined,
@@ -19,6 +19,7 @@ import type { SummaryResponse, TimelineResponse } from '../types/protocol';
 import { clock, formatBytes, formatInt, formatNsToMs } from '../utils/format';
 import { Facts, Hint, Sheet } from './ui';
 import type { FrameChart } from '../types/frameChart';
+import { frameTrends } from '../utils/frameTrends';
 import { TimelineView } from './TimelineView';
 
 function Metric({
@@ -109,6 +110,7 @@ export function OverviewView() {
     buckets: Math.max(1, Math.min(duration, hasFrames ? 46 : 360)),
   });
   const b = history?.buckets ?? [];
+  const trends = useMemo(() => frameTrends(chart, history?.buckets ?? []), [chart, history]);
   const o = d.overview;
   const gc = Boolean(Number(rec.summary.eventTypeCounts['jdk.GCPhasePause']));
   const hasAllocations = Boolean(Number(rec.summary.eventTypeCounts['jdk.ObjectAllocationSample']));
@@ -127,7 +129,7 @@ export function OverviewView() {
                   ? formatInt(f.complete_frame_count) + t(' 个完整帧 · ', ' complete frames · ') + note
                   : t('选区内没有完整活动帧', 'No complete active frames in range')
               }
-              points={b.map((p) => p.avg_fps)}
+              points={trends.map((p) => p.avg_fps)}
               colour="teal"
             />
             <Metric
@@ -138,7 +140,7 @@ export function OverviewView() {
               note={
                 t('最慢 1% 帧平均耗时的倒数 · ', 'Inverse mean duration of the slowest 1% · ') + note
               }
-              points={b.map((p) => p.low_fps)}
+              points={trends.map((p) => p.low_fps)}
               colour="blue"
             />
             <Metric
@@ -157,7 +159,7 @@ export function OverviewView() {
                     ' ms'
                   : t('无完整活动帧', 'No complete active frames')
               }
-              points={b.map((p) => (p.avg_fps ? 1000 / p.avg_fps : null))}
+              points={trends.map((p) => (p.avg_fps ? 1000 / p.avg_fps : null))}
               colour="amber"
             />
             <Metric
@@ -166,7 +168,7 @@ export function OverviewView() {
               value={f?.combat_sim_speed_pct?.toFixed(1)}
               unit="%"
               note={t('有效战斗帧的推进时间 ÷ 实际时间', 'Simulation time / elapsed combat time')}
-              points={b.map((p) => p.sim_speed_pct)}
+              points={trends.map((p) => p.sim_speed_pct)}
               colour="pink"
             />
             <Metric
@@ -178,7 +180,7 @@ export function OverviewView() {
                 '99% 的完整活动帧耗时不超过此值',
                 '99th percentile of complete active frame times',
               )}
-              points={b.map((p) => p.p99_frame_ms)}
+              points={trends.map((p) => p.p99_frame_ms)}
               colour="violet"
             />
           </>
