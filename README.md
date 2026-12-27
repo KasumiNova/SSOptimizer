@@ -33,7 +33,11 @@ SSOptimizer 以独立目录（`ssoptimizer/`）运行，直接读取已有游戏
 
 ### 配置、性能分析与调试 (`sso-core` / `sso-automation` / `sso-debug`)
 - **统一配置体系**：所有功能开关集中声明于 `SsoConfigSchema`，持久化在 `ssoptimizer/work/ssoptimizer.json`，并注入游戏内「设置 -> SSOptimizer」面板（区分常规与高级选项，标注热生效或需重启）。
-- **内置性能分析器**：Linux 支持 Async Profiler 与 JFR 自动选择，Windows 使用 JFR；支持启动期自动采样、战役/战斗分段采样及面板手动录制，可导出 `.jfr`、交互式火焰图 `.html` 或折叠栈文本。
+- **内置性能分析器**支持手动录制，以及按启动、战役、战斗和存读档阶段自动录制。默认使用标准 Zstd 6 保存为 `.jfr.zst`。将录制拖入 [SSO Profiler](https://kasuminova.github.io/SSOptimizer/profile/) 即可在浏览器本地分析，也可以从「录制详情」导出原始 `.jfr`。
+  - 「报告压缩方式」可选不压缩或手动启用实验性重排格式 `.ssojfr`。参见[录制格式与导出](tools/profile/README.md#录制格式与导出)。
+  - 仅记录事件模式关闭周期性抓栈，可配合帧分析查看帧耗时、等待汇总和渲染提交。参见[本机采集开销实测](tools/profile/docs/sampling-precision.md)。
+  - Linux 和 macOS 的标准模式通过 async-profiler 采集 CPU 与 Wall 调用栈，由 JDK JFR 同步记录 JVM 等待、GC 与游戏帧事件。高级模式支持分配、存活对象、锁竞争、原生内存与方法追踪。Linux 还可在 perf 权限允许时使用高频 CPU 和硬件计数器。
+  - Windows 使用 JDK JFR，支持标准分析、轻量执行、Java 分配与 Java 锁竞争。标准模式记录执行栈及超过阈值的等待事件，无法提供逐线程 Wall 采样或完整的原生调用栈。
 - **自动化与调试能力**：`sso-automation` 提供自动化启动、存档循环、帧捕获与基准钩子；`sso-debug` 默认关闭，在显式开启 `-Dssoptimizer.debug.enabled=true` 时提供本机 HTTP RPC、动态 Java 脚本编译执行及调试期热重载变换。
 
 ## 架构预览

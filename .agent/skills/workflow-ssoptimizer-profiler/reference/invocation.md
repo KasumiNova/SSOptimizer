@@ -4,6 +4,8 @@
 
 ## 选择调用方式
 
+三种入口都可直接传入 `.jfr.zst`、`.jfr` 和实验性 `.ssojfr`。需要用外部工具核对时，从 Web「录制详情」导出原始 JFR。只有标准 `.jfr.zst` 可用通用 `zstd -d` 直接解压。`summary.fileBytes` 表示还原后的 JFR 大小。
+
 - CLI 直接传文件，每次重新解码，标准输出为 JSON。先检查退出码，再读结果。需要保留失败状态的 Bash 管道必须启用 `set -o pipefail`。
 - `query` 读取一个包含 `tool` 和 `arguments` 的请求文件，按 `--input` 声明顺序预先打开录制。单录制查询省略 `recordingId` 时使用首份录制。首个 `--mapping` 应用于全部输入。成功时只输出工具的结构化结果。失败时按退出码检查标准输出中的错误对象或标准错误中的诊断信息。进程结束后句柄失效。不同映射、连续翻页或多录制分段对比优先用 MCP。
 
@@ -38,7 +40,7 @@
 | CLI | MCP 或 query 工具 | 参数与用途 |
 | --- | --- | --- |
 | `summary` | `get_summary` | 窗口。核对 `capabilities` 与实际事件 |
-| `timeline` | `get_timeline` | 窗口、线程、`--buckets` / `buckets` |
+| `timeline` | `get_timeline` | 窗口、线程、事件、`--buckets` / `buckets`。`buckets[].weight` 按响应 `unit` 解读 |
 | `frames` | `find_slow_frames` | 窗口、`--worst 1%` / `worstRatio: 0.01`、`--budget-ms` / `budgetMs`、`limit`。预算仅计算超出量，列表按耗时降序，最多 200 帧 |
 | `frame` | `inspect_frame` | `--id` / `frameId` 字符串、`--context` / `context`，每侧最多 20 帧 |
 | `hotspots` | `get_hotspots` | 窗口、线程、事件、符号、指标、`target`、`offset`、`limit`，工具另支持 `cursor` |
@@ -52,7 +54,10 @@
 
 - **窗口**用录制相对纳秒，左闭右开。CLI 传 `--from-ns` 和 `--to-ns`，工具传 `"window":{"startNs":"1000000000","endNs":"2000000000"}`。必须保留整数精度，禁止加上 `originEpochNanos`，否则会查到错误区间。
 - **线程**用 `--thread-role` / `threadRole`（`main`、`render`、`shared_worker`、`jvm`、`other`）或 `--thread-id t34` / `"threadIds":["t34"]`。从摘要选内部 ID，纯数字字符串按 Java 线程 ID 匹配。角色和 ID 取并集。等待查询必须指定一个已核实的线程，禁止传一组线程，否则只分析最小内部 ID，空匹配还可能选中主线程。
-- **事件**用 `--event` / `eventType`。CLI 与工具默认 `jdk.ExecutionSample`，另查 `jdk.NativeMethodSample` 或 `jdk.ObjectAllocationSample`。Web 默认合并前两者。复核合并占比时必须在相同选区按方法汇总两类完整权重再除以两类分母之和，禁止直接相加百分比或把未进入前几名的权重当零。
+- **事件**用 `--event` / `eventType`。CLI、query、MCP 与 Web 默认使用 `summary.sampleSources` 首项。无开销来源时查帧、阶段、GC 等业务数据。先查 `engine` 与 `intervalNs`，各块周期不同时按块折算，无法确定周期时只给相对权重。`unit` 决定分母、热点、时间轴和树的权重单位。
+- **执行与等待**分开查 `cpu`、`execution`、`profiler.WallClockSample`。`execution` 等权合并 JDK 的 `jdk.ExecutionSample` 与 `jdk.NativeMethodSample`，可单查后两者。AP 的同名执行事件按块设置归入 CPU、Wall 或硬件，不能仅从事件名推断。`waits` 合并 `jdk.ThreadPark`、`jdk.ThreadSleep`、`jdk.JavaMonitorEnter` 和 `jdk.JavaMonitorWait`，原生锁单查 `profiler.NativeLock`。这些栈按持续时间聚合，区间可能重叠。命令 `waits` / `analyze_waits` 才查询按线程拆解的等待。
+- **分配**按字节查 `jdk.ObjectAllocationSample` 或 `tlab`（新 TLAB 容量与外部分配），不可相加。`profiler.LiveObject` 查末尾存活，`profiler.Malloc` 查原生分配，`profiler.Free` 查配对成功的释放。`outstanding` 统计窗口内分配且整份录制结束时仍未配对的字节，不代表泄漏。
+- **专项**使用 `hardware` 时核对 `counter`，不同计数器不可比。`jdk.MethodTrace` 时长按窗口裁剪，`trace.calls`、`trace.p95Ns` 和 `trace.p99Ns` 只计完整目标事件。`traceTarget` 是可直接交给游戏设置的运行期签名。`frameType` 区分 `native`、`cpp`、`kernel`、`stub`。
 - **指标**用 `--metric` / `metric`。默认 `self` 只看栈顶，`inclusive` 计入经过该方法的栈。后者可重叠，禁止相加。检查 `stacklessWeight`，`share` 乘 100 显示百分比。热点的 `target` 保留原分母。
 - **符号**用 `--mode` / `symbolMode`，可选 `raw`、`named`（默认）、`both`。文件命令用 `--mapping` 指定匹配游戏构建的 Tiny v2 文件。检查 `mapped`。热点精确过滤用原始 JVM 签名，如 `--target 'java.lang.String.length()I'` 或 `"target":{"owner":"java/lang/String","name":"length","descriptor":"()I"}`。
 - **归属**优先读 `sso.ModClass`，核对 `hasModIndex`、`matchedClassCount` 和方法的 `modId`。仅当录制缺少内嵌索引且已有可信清单时用 [独立类索引](../../../../tools/profile/README.md#jfr-内嵌的模组归属)。禁止按包名猜测归属，否则会误判共用命名空间的模组。

@@ -4,9 +4,42 @@
 
 ## 从录制开始
 
-在 SSO 设置中选择帧分析档位，点击「开始录制」，复现问题后「停止并导出」。点击「打开目录」找到 JFR，拖入 [SSO Profiler](https://kasuminova.github.io/SSOptimizer/profile/)。需要分析具体的等待区间与并行切片时，使用详细诊断档位录制较短的片段。
+在 SSO 设置中选择帧分析档位，点击「开始录制」，复现问题后「停止并导出」。等后台校验完成，点击「打开目录」，将导出的录制拖入 [SSO Profiler](https://kasuminova.github.io/SSOptimizer/profile/)。需要分析具体的等待区间与并行切片时，使用详细诊断档位录制较短的片段。
 
-Agent 从 [Profiler 使用技能](../../.agent/skills/workflow-ssoptimizer-profiler/SKILL.md) 开始，按 [CLI、query 与 MCP 调用规范](../../.agent/skills/workflow-ssoptimizer-profiler/reference/invocation.md) 查询。Web 默认合并 Java 和 Native 执行事件，CLI 与 MCP 默认查询 `jdk.ExecutionSample`。复核同一热点时注意事件、线程和时间范围。
+Agent 从 [Profiler 使用技能](../../.agent/skills/workflow-ssoptimizer-profiler/SKILL.md) 开始，按 [CLI、query 与 MCP 调用规范](../../.agent/skills/workflow-ssoptimizer-profiler/reference/invocation.md) 查询。所有入口使用 `summary.sampleSources` 的首项作为默认开销类型。手动指定时，CLI 传 `--event`，query、MCP 和 WASM 传 `eventType`。
+
+### 录制格式与导出
+
+游戏内的「报告压缩方式」对应 `profiler.compression`，新录制开始时生效。Web、CLI、query 和 MCP 都能直接打开以下文件，也可以混合对比。
+
+| 设置值 | 输出 | 取回原始 JFR |
+| --- | --- | --- |
+| `zstd`（默认） | `.jfr.zst`，原始字节按顺序写入标准 Zstd 6 流 | Web 导出或运行 `zstd -d combat.jfr.zst -o combat.jfr` |
+| `shuffle`（实验性） | `.ssojfr`，按事件分组重排后分块使用 Zstd 6 | 用 Web 导出。通用 Zstd 工具无法还原分组顺序 |
+| `none` | `.jfr`，不压缩 | 直接交给 JDK 或其他 JFR 工具 |
+
+在 Web 的「录制」菜单或「录制详情」选择「导出原始 JFR」。导出包含整段录制的原始字节，保留所有事件、符号和环境信息，当前选区、筛选与映射不会写回。导出前请保留源文件，浏览器需要重新读取它。分析器支持最大 16 MiB 的标准 Zstd 窗口和最大 256 MiB 的单个 JFR Chunk。
+
+手动和自动录制结束后，游戏在后台压缩，并解压临时文件与原件逐字节比对。校验和写入成功后才移除本次录制的原件。失败时保留原件并记录原因。压缩期间需要容纳两份文件的磁盘空间。归档只减小单份文件体积，保留分段数量，不处理历史文件。独立基准工具继续输出原始 JFR。
+
+### 选择采集模式
+
+[采集周期与游戏开销](docs/sampling-precision.md) 包含本机 2 ms 到 100 µs 对照、仅记录事件的战斗短测与局限。`profiler.preset` 决定业务事件的详细度，`profiler.event` 独立决定抓栈方式。
+
+| 模式 | 数据与限制 |
+| --- | --- |
+| `events` 仅记录事件 | 所有平台均可用。关闭周期性抓栈，配合 `frame` 直接查看帧、GC、渲染和调度 |
+| `cpu` 标准分析 | 支持 AP 的平台由 AP 采集 CPU 与 Wall，JFR 同步记录业务事件、GC 与超过阈值的等待。Windows 使用 JDK 执行栈和等待事件 |
+| `cpu-only` 轻量执行 | 保留执行栈和所选档位的业务事件，不额外采集 Wall 或标准模式的 JVM 等待 |
+| `wall` 等待诊断 | AP 同时抓 CPU 和 Wall，均用 `intervalMs`，优先查看 Wall |
+| `cpu-clock` 高频 CPU | Linux 用户态 perf，`cpuIntervalUs` 范围 100–10000，Wall 另用 `wallIntervalMs` |
+| `alloc`、`live` | Java 分配与存活对象。Windows 支持分配，存活对象需要 AP |
+| `lock`、`nativelock` | 监视器竞争与原生锁竞争，后者需要 AP。阈值与采集间隔会影响覆盖 |
+| `nativemem` | AP 原生分配与释放。按地址与时间配对，未释放仅表示录制结束前未观测到释放 |
+| `trace` | AP 追踪指定运行时方法签名，使用右键菜单复制到 `profiler.traceMethod`。阈值为 `intervalMs` |
+| `hardware` | Linux perf 硬件计数器，按 `hardwareEvent` 和 `hardwarePeriod` 采集。只比较同一计数器的占比 |
+
+Linux 和 macOS 使用打包的 AP，实际可用能力取决于平台和系统权限。AP 录制与基准工具独立启用的 AP 互斥。联合录制的 256 MiB 滚动上限只约束 JDK 部分，停止时追加的 AP 数据可能更大。高频档宜短录。
 
 ## 目录结构
 
@@ -24,7 +57,7 @@ cd tools/profile
 cargo build --locked --release -p sso-profile-cli
 
 # 常用 CLI 子命令
-./target/release/sso-profile summary recording.jfr
+./target/release/sso-profile summary recording.jfr.zst
 ./target/release/sso-profile hotspots recording.jfr --thread-role main --metric inclusive --limit 20
 ./target/release/sso-profile frames recording.jfr --worst 1% --require frames
 ./target/release/sso-profile frame recording.jfr --id 42 --context 2
@@ -33,7 +66,7 @@ cargo build --locked --release -p sso-profile-cli
 ./target/release/sso-profile worker-stats recording.jfr
 ./target/release/sso-profile stages recording.jfr
 ./target/release/sso-profile attribution recording.jfr
-./target/release/sso-profile diff before.jfr after.jfr --group-by subsystem
+./target/release/sso-profile diff before.jfr after.jfr.zst --group-by subsystem
 
 # 启动 MCP stdio 服务（严格白名单别名）
 ./target/release/sso-profile mcp \
@@ -49,7 +82,7 @@ cargo build --locked --release -p sso-profile-cli
 从首页点击「打开 JFR」、按 Ctrl / ⌘ + O 或直接拖入录制即可开始分析。没有录制时，点击「查看交互示例」体验合成战斗录制。导入真实 JFR 后自动释放示例。点击工作区左上角的 SSO Profiler 可返回首页，点击「继续分析」回到当前录制。可同时拖入一份 `.tiny` 或 `.tiny.gz`，也可从「符号映射」选择对应版本的公开子集。录制与用户映射只在当前浏览器会话中使用，刷新后清空。
 
 - 时间轴上轨默认显示逐帧耗时和滚动 FPS，下轨在同一百分比轴上比较逻辑和渲染。色带表示差距，悬停查看帧号、毫秒、FPS 和逻辑、渲染各自的时长与占比。点击单帧或拖选范围，也可以从时间分段明细精确选择。渲染占比取自帧线程的 RENDER 阶段。缺少帧边界时显示执行或分配开销的时间分布。
-- 默认合并 Java 与 Native 执行事件，保留 async-profiler 的原生栈和 JVM 桩。占比按所选线程和时间区间内的执行事件等权估算，记录频率差异会影响估计。对象分配独立以字节和分配占比表示。
+- CPU、Wall、JDK 执行分布和分配分别统计。JDK 执行分布等权合并 Java 与 Native，可能包含阻塞的系统调用。AP 保留同栈中的 Java、Native、C++、内核与 JVM 桩，实际内容取决于录制和可用符号。查看「录制详情」核对采集引擎和周期。「渲染与等待」可按线程下钻，并分别查看 CPU 占用与 Wall 状态。
 - 选择多个线程时，调用树按线程分支。默认合并名称可识别的同一线程池，取消表头的「合并线程池」可逐个检查。悬浮线程池查看成员，也可按成员名或 ID 搜索。单选线程直接展示方法。分支内深入、固定和反查保留对应线程，百分比仍以完整选区内所选线程的总开销计算。
 - 默认展开最重线程中的主路径，遇到分叉停下。连续单分支可以合并为一行，点击可还原各层。占比默认跟随缩进显示在方法名前，在显示设置中可以切换到方法末尾。整行控制展开，按 / 搜索已加载的路径。右键、Shift + F10 或行末菜单可打开详情、深入当前分支或固定多个分析根。点击路径栏的任意祖先可返回该级。查子树、查调用者会重新聚合经过该方法的路径。火焰图点击聚焦，按 I 查看详情。
 - 悬浮方法会高亮整段已展开子树。滚动时概览随页面移出，表头下可保留线程根和最近两级方法祖先。点击置顶行回到原节点，继续上滚恢复概览。同级开销前三项和并列项中，低于 1% 的非零占比以蓝色标出，数值仍按完整选区计算。
@@ -97,6 +130,9 @@ PROFILE_ASYNC_JFR=/path/to/async-profiler.jfr pnpm run test:browser
 
 # 可选。使用最慢帧有模组方法的 SSO 新录制，另可提供含长单分支的战斗录制
 PROFILE_MOD_JFR=/path/to/indexed.jfr PROFILE_CHAIN_JFR=/path/to/combat.jfr pnpm run test:browser
+
+# 可选。联合录制、方法追踪、仅事件帧录制、100 µs perf + 10 ms Wall
+PROFILE_SYNC_JFR=/path/to/sync.jfr PROFILE_TRACE_JFR=/path/to/trace.jfr PROFILE_EVENTS_JFR=/path/to/events.jfr PROFILE_FAST_JFR=/path/to/fast.jfr pnpm run test:browser
 
 # 手动检查同一份生产产物
 pnpm run preview --base /SSOptimizer/profile/
