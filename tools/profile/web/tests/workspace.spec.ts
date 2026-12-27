@@ -7,6 +7,7 @@ async function expandAll(page: Page) {
 }
 test.beforeEach(async ({ page }) => {
   await page.goto('./');
+  await button(page, '查看交互示例').click();
   await expect(page.locator('.tree-head')).toBeVisible();
 });
 
@@ -125,6 +126,7 @@ test('subpath offline reload includes WASM and preferences but no local input', 
   await button(page, 'Light mode').click();
   await context.setOffline(true);
   await page.reload();
+  await button(page, 'Explore demo').click();
   await expect(page.getByText('Demo', { exact: true })).toBeVisible();
   await expect(page.locator('.tree-head')).toContainText('Estimated time share');
   await expect(button(page, 'Dark mode')).toBeVisible();
@@ -322,6 +324,7 @@ test('missing browser storage does not block opening the workspace', async ({ pa
     });
   });
   await page.reload();
+  await button(page, '查看交互示例').click();
   await expect(page.locator('.tree-head')).toBeVisible();
   await button(page, 'English').click();
   await expect(button(page, 'Open JFR')).toBeEnabled();

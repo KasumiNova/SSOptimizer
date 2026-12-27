@@ -2,7 +2,7 @@ import { Language, Workspace, useProfile, useText, type Page } from './workspace
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Provider } from '@radix-ui/react-tooltip';
 import {
-  Activity,
+  ArrowUpRight,
   AlertTriangle,
   ArrowLeftRight,
   BookOpen,
@@ -35,6 +35,7 @@ import { ProfilerWorkerClient } from './worker/profilerClient';
 import type { ImportProgress, OpenRecordingInfo, SelectionState } from './types/protocol';
 import { clock, formatBytes } from './utils/format';
 import { IconButton, Menu, Item, Group, Divider, Sheet } from './components/ui';
+import { ProfilerHome } from './components/ProfilerHome';
 import { OverviewView, Metadata } from './components/OverviewView';
 import { CallTreeView, type PinState } from './components/CallTreeView';
 import { FramesView } from './components/FramesView';
@@ -104,6 +105,18 @@ function Viewer({
 }) {
   const { t, d, locale } = useText();
   const [client, setClient] = useState<ProfilerWorkerClient>();
+  const [viewing, setViewing] = useState(false);
+  function enterAnalysis() {
+    if (location.hash !== '#analysis') window.history.pushState(null, '', '#analysis');
+    warn(undefined);
+    setViewing(true);
+  }
+  function analyzer() {
+    if (client) return client;
+    const instance = new ProfilerWorkerClient();
+    setClient(instance);
+    return instance;
+  }
   const [files, setFiles] = useState<OpenRecordingInfo[]>([]);
   const [active, setActive] = useState('');
   const rec = files.find((f) => f.recordingId === active);
@@ -112,7 +125,7 @@ function Viewer({
   const [page, tab] = useState<Page>('tree');
   const [history, remember] = useState<{ sel: SelectionState; page: Page }[]>([]);
   const [dialog, show] = useState<'help' | 'meta' | null>(null);
-  const [busy, status] = useState(true);
+  const [busy, status] = useState(false);
   const [progress, update] = useState<ImportProgress>();
   const [error, warn] = useState<string>();
   const [drag, drop] = useState(false);
@@ -133,6 +146,8 @@ function Viewer({
   }, []);
   function activate(next?: OpenRecordingInfo, keepCompare = false) {
     setActive(next?.recordingId ?? '');
+    if (next) enterAnalysis();
+    else if (location.hash === '#analysis') window.history.back();
     const events = next?.summary.eventTypeCounts;
     const allocationOnly =
       events &&
@@ -146,18 +161,21 @@ function Viewer({
     show(null);
   }
   useEffect(() => {
-    const worker = new ProfilerWorkerClient();
-    setClient(worker);
-    worker
-      .example()
-      .then((example) => {
-        setFiles([example]);
-        activate(example);
-      })
-      .catch(report)
-      .finally(() => status(false));
-    return () => worker.dispose();
-  }, [report]);
+    return () => client?.dispose();
+  }, [client]);
+  useEffect(() => {
+    function syncLocation() {
+      // The URL identifies the view only. Files and the example never survive a reload.
+      if (!active && location.hash === '#analysis')
+        window.history.replaceState(null, '', location.pathname + location.search);
+      setViewing(location.hash === '#analysis');
+      show(null);
+    }
+    syncLocation();
+    window.addEventListener('popstate', syncLocation);
+    return () => window.removeEventListener('popstate', syncLocation);
+  }, [active]);
+  const analyzing = !!rec && viewing;
   const open = useCallback(() => {
     if (!busy) input.current?.click();
   }, [busy]);
@@ -210,10 +228,10 @@ function Viewer({
     }
   }
   async function importFiles(list: File[]) {
-    if (!client || busy || !list.length) return;
+    if (busy || !list.length) return;
     const maps = list.filter(isMap);
     const jfr = list.filter((f) => /\.jfr$/i.test(f.name));
-    if (jfr.length + maps.length !== list.length || maps.length > 1 || (!jfr.length && !rec)) {
+    if (jfr.length + maps.length !== list.length || maps.length > 1 || (!jfr.length && !analyzing)) {
       warn(
         t(
           '请选择 JFR 录制。每次可同时附带一份 Tiny 映射。',
@@ -231,16 +249,17 @@ function Viewer({
     try {
       const bytes = maps.length ? new Uint8Array(await maps[0].arrayBuffer()) : undefined;
       if (bytes?.length === 0) throw new Error(t('映射文件为空', 'Empty mapping file'));
+      const worker = analyzer();
       let example = files.find((f) => f.example);
       for (const file of jfr) {
-        const info = await client.importFile(file, bytes, update);
+        const info = await worker.importFile(file, bytes, update);
         if (example) {
-          await client.closeRecording(example.recordingId);
+          await worker.closeRecording(example.recordingId);
           example = undefined;
         }
         const item = { ...info, mappingLabel: maps[0]?.name };
         setFiles((old) => [...old.filter((f) => !f.example), item]);
-        activate(item, page === 'compare' && !rec?.example);
+        activate(item, analyzing && page === 'compare' && !rec.example);
       }
     } catch (err) {
       report(err);
@@ -265,11 +284,11 @@ function Viewer({
     }
   }
   async function example() {
-    if (!client || busy) return;
+    if (busy || rec) return;
     status(true);
     warn(undefined);
     try {
-      const item = await client.example();
+      const item = await analyzer().example();
       setFiles([item]);
       activate(item);
     } catch (err) {
@@ -287,7 +306,7 @@ function Viewer({
   );
   return (
     <div
-      className="app"
+      className={analyzing ? 'app' : 'app landing'}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -327,15 +346,26 @@ function Viewer({
       />
       <header>
         <div className="top">
-          <h1>
+          <div className="brand">
             <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
               <path d="M2 22 12 4h8L10 22z" fill="#ac97ff" />
               <path d="M9 32 24.5 4h8L17 32z" fill="#8970ff" />
               <path d="M21.5 32 29 18h7l-7.5 14z" fill="#b7a7ff" />
             </svg>
-            SSO <span>Profiler</span>
-          </h1>
-          {rec && (
+            {analyzing ? (
+              <button
+                className="home-link"
+                aria-label={t('返回首页', 'Back to home')}
+                disabled={busy}
+                onClick={() => window.history.back()}
+              >
+                SSO <span>Profiler</span>
+              </button>
+            ) : (
+              'SSOptimizer'
+            )}
+          </div>
+          {analyzing && (
             <>
               <span className="vr" />
               <Menu
@@ -389,6 +419,16 @@ function Viewer({
             </>
           )}
           <div className="actions">
+            {!analyzing && (
+              <a
+                className="project-link"
+                href="https://github.com/KasumiNova/SSOptimizer"
+                target="_blank"
+                rel="noreferrer"
+              >
+                GitHub <ArrowUpRight />
+              </a>
+            )}
             <IconButton
               icon={Languages}
               label={locale === 'en' ? '简体中文' : 'English'}
@@ -400,7 +440,7 @@ function Viewer({
               onClick={toggleTheme}
             />
             <IconButton icon={CircleHelp} label={t('帮助', 'Help')} onClick={() => show('help')} />
-            {openButton}
+            {analyzing && openButton}
           </div>
         </div>
       </header>
@@ -434,6 +474,13 @@ function Viewer({
       )}
       {dialog === 'help' && (
         <Sheet title={t('使用帮助', 'Profiler guide')} onClose={() => show(null)}>
+          <h3>{t('如何录制 JFR？', 'How do I record a JFR file?')}</h3>
+          <p>
+            {t(
+              '在 SSOptimizer 设置的「性能分析」中选择「帧分析」，点击「开始录制」。复现卡顿后点击「停止并导出」，再点「打开目录」找到 .jfr 文件。排查线程等待时，可切换到「详细诊断」录制一段较短的场景。',
+              'In SSOptimizer settings, select the Frame preset under Profiling and start recording. Reproduce the stutter, stop and export, then open the output folder to find the .jfr file. Use the Detailed preset for a short recording of thread waits.',
+            )}
+          </p>
           <h3>{t('开始分析', 'Start profiling')}</h3>
           <p>
             {t(
@@ -488,22 +535,16 @@ function Viewer({
         </Sheet>
       )}
 
-      {!rec && !busy && (
-        <main>
-          <section className="welcome">
-            <Activity />
-            <h2>{t('打开性能录制', 'Open a recording')}</h2>
-            <p>
-              {t('将 .jfr 文件拖到这里，在浏览器中分析。', 'Drop .jfr files here to analyze locally.')}
-            </p>
-            <div className="row">
-              {openButton}
-              <button onClick={example}>{t('查看交互示例', 'Explore demo')}</button>
-            </div>
-          </section>
-        </main>
+      {!analyzing && (
+        <ProfilerHome
+          openButton={openButton}
+          busy={busy}
+          example={example}
+          resume={rec ? enterAnalysis : undefined}
+          help={() => show('help')}
+        />
       )}
-      {client && rec && win && (
+      {client && analyzing && win && (
         <Workspace.Provider value={{ client, rec, sel, change, page, report, trailing, setTrailing }}>
           {dialog === 'meta' && <Metadata onClose={() => show(null)} />}
           <AnalysisLayout

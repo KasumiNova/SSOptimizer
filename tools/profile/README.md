@@ -4,7 +4,7 @@
 
 ## 从录制开始
 
-在 SSO 设置中选择帧分析档位，点击「开始录制」，复现问题后「停止并导出」。点击「打开目录」找到 JFR，拖入 [Web 工作区](#web-分析工作区)。需要分析具体的等待区间与并行切片时，使用详细诊断档位录制较短的片段。
+在 SSO 设置中选择帧分析档位，点击「开始录制」，复现问题后「停止并导出」。点击「打开目录」找到 JFR，拖入 [SSO Profiler](https://kasuminova.github.io/SSOptimizer/profile/)。需要分析具体的等待区间与并行切片时，使用详细诊断档位录制较短的片段。
 
 Agent 从 [Profiler 使用技能](../../.agent/skills/workflow-ssoptimizer-profiler/SKILL.md) 开始，按 [CLI、query 与 MCP 调用规范](../../.agent/skills/workflow-ssoptimizer-profiler/reference/invocation.md) 查询。Web 默认合并 Java 和 Native 执行事件，CLI 与 MCP 默认查询 `jdk.ExecutionSample`。复核同一热点时注意事件、线程和时间范围。
 
@@ -46,7 +46,7 @@ cargo build --locked --release -p sso-profile-cli
 
 [前端设计与组件规范](web/DESIGN.md) 包含界面层级、指标口径、动效、组件选型、开发契约和发布检查。
 
-打开页面后可直接体验标有「示例」的合成战斗录制。拖入真实 JFR 后自动释放示例。可同时拖入一份 `.tiny` 或 `.tiny.gz`，也可从「符号映射」选择对应版本的公开子集。录制与用户映射只在当前浏览器会话中使用，刷新后清空。
+从首页点击「打开 JFR」、按 Ctrl / ⌘ + O 或直接拖入录制即可开始分析。没有录制时，点击「查看交互示例」体验合成战斗录制。导入真实 JFR 后自动释放示例。点击工作区左上角的 SSO Profiler 可返回首页，点击「继续分析」回到当前录制。可同时拖入一份 `.tiny` 或 `.tiny.gz`，也可从「符号映射」选择对应版本的公开子集。录制与用户映射只在当前浏览器会话中使用，刷新后清空。
 
 - 时间轴上轨默认显示逐帧耗时和滚动 FPS，下轨在同一百分比轴上比较逻辑和渲染。色带表示差距，悬停查看帧号、毫秒、FPS 和逻辑、渲染各自的时长与占比。点击单帧或拖选范围，也可以从时间分段明细精确选择。渲染占比取自帧线程的 RENDER 阶段。缺少帧边界时显示执行或分配开销的时间分布。
 - 默认合并 Java 与 Native 执行事件，保留 async-profiler 的原生栈和 JVM 桩。占比按所选线程和时间区间内的执行事件等权估算，记录频率差异会影响估计。对象分配独立以字节和分配占比表示。

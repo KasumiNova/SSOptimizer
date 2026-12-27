@@ -14,7 +14,7 @@ main {
   min-height: 46px;
   gap: 12px;
 }
-h1 {
+.brand {
   display: flex;
   align-items: center;
   font-size: 18px;
@@ -22,11 +22,11 @@ h1 {
   letter-spacing: -0.65px;
   white-space: nowrap;
 }
-h1 span {
+.brand span {
   font-weight: 450;
   margin-left: 5px;
 }
-h1 svg {
+.brand svg {
   width: 27px;
   margin-right: 11px;
 }
@@ -84,8 +84,7 @@ main {
 }
 .metric,
 .timeline,
-.analysis,
-.welcome {
+.analysis {
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 8px;

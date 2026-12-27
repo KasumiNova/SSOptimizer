@@ -21,7 +21,10 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (req.mode === 'navigate') url.search = '';
+  if (req.mode === 'navigate') {
+    url.search = '';
+    url.hash = '';
+  }
   const path = url.href === self.registration.scope ? new URL('index.html', url).href : url.href;
   if (!assets.has(path)) return;
   event.respondWith(

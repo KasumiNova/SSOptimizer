@@ -27,7 +27,6 @@ progress {
 }
 .pending,
 .empty,
-.welcome,
 .drop {
   display: flex;
   align-items: center;
@@ -40,19 +39,11 @@ progress {
   font-size: 13px;
 }
 .empty svg,
-.welcome > svg,
 .drop > svg {
   width: 26px;
   height: 26px;
   color: var(--accent);
 }
-.welcome {
-  max-width: 700px;
-  margin: 14vh auto;
-  padding: 100px 20px;
-  border: 2px dashed var(--line);
-}
-.welcome > svg,
 .drop > svg {
   width: 46px;
   height: 46px;

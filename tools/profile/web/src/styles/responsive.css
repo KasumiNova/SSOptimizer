@@ -86,14 +86,14 @@
   }
 }
 @media (max-width: 600px) {
-  h1 {
+  .brand {
     font-size: 17px;
   }
-  h1 svg {
+  .brand svg {
     width: 24px;
     margin-right: 6px;
   }
-  h1 span {
+  .brand span {
     margin-left: 3px;
   }
   .actions {
