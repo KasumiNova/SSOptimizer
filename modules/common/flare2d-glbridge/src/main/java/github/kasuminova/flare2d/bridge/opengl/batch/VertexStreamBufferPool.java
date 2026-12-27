@@ -141,6 +141,19 @@ public final class VertexStreamBufferPool {
         return created;
     }
 
+    /** 只能归还借自本池的同一数组；优先放回当前线程 L1 桶栈避免原子竞争，满时归还全局池。 */
+    public void releaseLocal(final byte[] buffer) {
+        final int capacity = buffer.length;
+        if (!isPoolableCapacity(capacity)) {
+            return;
+        }
+        final int bucket = exactBucketIndex(capacity);
+        if (currentLocalCache().push(bucket, buffer)) {
+            return;
+        }
+        release(buffer);
+    }
+
     /** 只能归还借自本池的同一数组；超出保留上限、总字节上限或非标准档位的缓冲被丢弃。 */
     public void release(final byte[] buffer) {
         final int capacity = buffer.length;

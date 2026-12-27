@@ -22,7 +22,8 @@ import java.util.Arrays;
 /** 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。 */
 public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger(VertexArrayBatch.class);
-    private static final int INITIAL_VERTEX_CAPACITY = 1024;
+    private static final boolean IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
+    private static final int INITIAL_VERTEX_CAPACITY = 4096;
     private static final int DRAW_RING_SEGMENTS = 3;
     private static final int DRAW_RING_SEGMENT_BYTES = 4 * 1024 * 1024;
     static final int MAX_RETAINED_VERTICES = 1 << 20;
@@ -157,6 +158,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private byte  curG;
     private byte  curB;
     private byte  curA;
+    private int   curColorPacked;
     private float curNx;
     private float curNy;
     private float curNz = 1.0f;
@@ -181,7 +183,6 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         final int posLen = Math.multiplyExact(vertices, 12);
         final int texLen = Math.multiplyExact(vertices, 8);
         final int colorLen = Math.multiplyExact(vertices, 4);
-        final int normLen = Math.multiplyExact(vertices, 12);
         posOwner.close();
         texOwner.close();
         colorOwner.close();
@@ -201,10 +202,19 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         texBytes = texOwner.ensureCapacity(texLen);
         texBuf = texBytes.asFloatBuffer();
         colorBytes = colorOwner.ensureCapacity(colorLen);
+        colorBytes.order(ByteOrder.nativeOrder());
         colorBuf = colorBytes;
-        normBytes = normOwner.ensureCapacity(normLen);
-        normBuf = normBytes.asFloatBuffer();
         vertexCapacity = vertices;
+    }
+
+    private void ensureNormBufferAllocated() {
+        if (normBytes != null) {
+            return;
+        }
+        final int normLen = Math.multiplyExact(vertexCapacity, 12);
+        normBytes = normOwner.ensureCapacity(normLen);
+        normBytes.clear();
+        normBuf = normBytes.asFloatBuffer();
     }
 
     @Override
@@ -244,7 +254,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         posBuf.clear();
         texBuf.clear();
         colorBuf.clear();
-        normBuf.clear();
+        if (normBuf != null) {
+            normBuf.clear();
+        }
         segmentCount = 0;
         opCount = 0;
         spriteCount = 0;
@@ -256,6 +268,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         curG = 0;
         curB = 0;
         curA = 0;
+        curColorPacked = 0;
         curNx = 0.0f;
         curNy = 0.0f;
         curNz = 1.0f;
@@ -332,6 +345,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         curG = green;
         curB = blue;
         curA = alpha;
+        curColorPacked = packRgbaNative(red, green, blue, alpha);
     }
 
     @Override
@@ -720,6 +734,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         curG = gb;
         curB = bb;
         curA = ab;
+        final int packedColor = packRgbaNative(rb, gb, bb, ab);
+        curColorPacked = packedColor;
         ensureVertexCapacity(vertexCount + quadCount * 4);
         final FloatBuffer pb = posBuf;
         final FloatBuffer tb = texBuf;
@@ -767,14 +783,11 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             tb.put(t0 + 6, u1);
             tb.put(t0 + 7, v1);
 
-            int c0 = vi * 4;
-            for (int k = 0; k < 4; k++) {
-                cb.put(c0, rb);
-                cb.put(c0 + 1, gb);
-                cb.put(c0 + 2, bb);
-                cb.put(c0 + 3, ab);
-                c0 += 4;
-            }
+            final int c0 = vi << 2;
+            cb.putInt(c0, packedColor);
+            cb.putInt(c0 + 4, packedColor);
+            cb.putInt(c0 + 8, packedColor);
+            cb.putInt(c0 + 12, packedColor);
 
             if (writeNorm) {
                 int n0 = p0;
@@ -836,6 +849,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         curG = (byte) (rgba >>> 16);
         curB = (byte) (rgba >>> 8);
         curA = (byte) rgba;
+        curColorPacked = packRgbaNative(curR, curG, curB, curA);
         addOp(OP_SPRITE, idx, 0, 0, 0, 0);
     }
 
@@ -873,6 +887,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             return;
         }
         definedFlags |= flag;
+        if (flag == FLAG_NORM) {
+            ensureNormBufferAllocated();
+        }
         if (openMode == -1) {
             return;
         }
@@ -886,21 +903,24 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     private void appendVertex(final float x, final float y, final float z) {
-        ensureVertexCapacity(vertexCount + 1);
         final int vi = vertexCount;
+        if (vi >= vertexCapacity) {
+            growVertexCapacity(vi + 1);
+        }
         final int p3 = vi * 3;
         posBuf.put(p3, x);
         posBuf.put(p3 + 1, y);
         posBuf.put(p3 + 2, z);
-        final int p2 = vi * 2;
-        texBuf.put(p2, curS);
-        texBuf.put(p2 + 1, curT);
-        final int p4 = vi * 4;
-        colorBuf.put(p4, curR);
-        colorBuf.put(p4 + 1, curG);
-        colorBuf.put(p4 + 2, curB);
-        colorBuf.put(p4 + 3, curA);
-        if ((definedFlags & FLAG_NORM) != 0) {
+        final int flags = definedFlags;
+        if ((flags & FLAG_TEX) != 0) {
+            final int p2 = vi << 1;
+            texBuf.put(p2, curS);
+            texBuf.put(p2 + 1, curT);
+        }
+        if ((flags & FLAG_COLOR) != 0) {
+            colorBuf.putInt(vi << 2, curColorPacked);
+        }
+        if ((flags & FLAG_NORM) != 0) {
             normBuf.put(p3, curNx);
             normBuf.put(p3 + 1, curNy);
             normBuf.put(p3 + 2, curNz);
@@ -1011,23 +1031,29 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         final int posLen = Math.multiplyExact(newCapacity, 12);
         final int texLen = Math.multiplyExact(newCapacity, 8);
         final int colorLen = Math.multiplyExact(newCapacity, 4);
-        final int normLen = Math.multiplyExact(newCapacity, 12);
 
         posBytes = posOwner.ensureCapacity(posLen, Math.multiplyExact(vertexCount, 12));
         posBytes.clear();
         posBuf = posBytes.asFloatBuffer();
 
-        texBytes = texOwner.ensureCapacity(texLen, Math.multiplyExact(vertexCount, 8));
+        final int texPreserve = (definedFlags & FLAG_TEX) != 0 ? Math.multiplyExact(vertexCount, 8) : 0;
+        texBytes = texOwner.ensureCapacity(texLen, texPreserve);
         texBytes.clear();
         texBuf = texBytes.asFloatBuffer();
 
-        colorBytes = colorOwner.ensureCapacity(colorLen, Math.multiplyExact(vertexCount, 4));
+        final int colorPreserve = (definedFlags & FLAG_COLOR) != 0 ? Math.multiplyExact(vertexCount, 4) : 0;
+        colorBytes = colorOwner.ensureCapacity(colorLen, colorPreserve);
         colorBytes.clear();
+        colorBytes.order(ByteOrder.nativeOrder());
         colorBuf = colorBytes;
 
-        normBytes = normOwner.ensureCapacity(normLen, Math.multiplyExact(vertexCount, 12));
-        normBytes.clear();
-        normBuf = normBytes.asFloatBuffer();
+        if (normBytes != null) {
+            final int normLen = Math.multiplyExact(newCapacity, 12);
+            final int normPreserve = (definedFlags & FLAG_NORM) != 0 ? Math.multiplyExact(vertexCount, 12) : 0;
+            normBytes = normOwner.ensureCapacity(normLen, normPreserve);
+            normBytes.clear();
+            normBuf = normBytes.asFloatBuffer();
+        }
 
         vertexCapacity = newCapacity;
     }
@@ -1530,7 +1556,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         posBuf.limit(vertexCount * 3);
         texBuf.limit(vertexCount * 2);
         colorBuf.limit(vertexCount * 4);
-        normBuf.limit(vertexCount * 3);
+        if (normBuf != null) {
+            normBuf.limit(vertexCount * 3);
+        }
     }
 
     private static boolean switchClientState(final int array, final boolean want, final boolean current) {
@@ -1575,6 +1603,17 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
 
     int colorAt(final int vi, final int component) {
         return colorBuf.get(vi * 4 + component) & 0xFF;
+    }
+
+    private static int packRgbaNative(final byte r, final byte g, final byte b, final byte a) {
+        final int rb = r & 0xFF;
+        final int gb = g & 0xFF;
+        final int bb = b & 0xFF;
+        final int ab = a & 0xFF;
+        if (IS_LITTLE_ENDIAN) {
+            return rb | (gb << 8) | (bb << 16) | (ab << 24);
+        }
+        return (rb << 24) | (gb << 16) | (bb << 8) | ab;
     }
 
     private static byte floatToUByte(final float value) {

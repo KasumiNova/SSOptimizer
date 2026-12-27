@@ -1,6 +1,9 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
 import org.jctools.queues.SpscArrayQueue;
@@ -8,6 +11,12 @@ import org.lwjgl.opengl.GL11;
 
 /** 每个生产者线程独占的 immediate 字节流；状态与矩阵指令也按录制位置编码。 */
 public final class VertexStream {
+    private static final VarHandle INT_VH =
+            MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.nativeOrder());
+    private static final VarHandle FLOAT_VH =
+            MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.nativeOrder());
+    private static final VarHandle DOUBLE_VH =
+            MethodHandles.byteArrayViewVarHandle(double[].class, ByteOrder.nativeOrder());
     private static final byte OP_BEGIN = 1;
     private static final byte OP_END = 2;
     private static final byte OP_VERTEX2F = 3;
@@ -108,123 +117,192 @@ public final class VertexStream {
     }
 
     public void begin(int mode) {
-        putOp(OP_BEGIN);
-        putInt(mode);
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_BEGIN;
+        INT_VH.set(buf, p + 1, mode);
+        pos = p + 5;
         beginDepth++;
     }
 
     public void end() {
-        putOp(OP_END);
+        ensure(1);
+        buffer[pos++] = OP_END;
         beginDepth--;
     }
 
     public void vertex2f(float x, float y) {
-        putOp(OP_VERTEX2F);
-        putFloat(x);
-        putFloat(y);
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_VERTEX2F;
+        FLOAT_VH.set(buf, p + 1, x);
+        FLOAT_VH.set(buf, p + 5, y);
+        pos = p + 9;
     }
 
     public void vertex3f(float x, float y, float z) {
-        putOp(OP_VERTEX3F);
-        putFloat(x);
-        putFloat(y);
-        putFloat(z);
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_VERTEX3F;
+        FLOAT_VH.set(buf, p + 1, x);
+        FLOAT_VH.set(buf, p + 5, y);
+        FLOAT_VH.set(buf, p + 9, z);
+        pos = p + 13;
     }
 
     public void vertex2d(double x, double y) {
-        putOp(OP_VERTEX2D);
-        putDouble(x);
-        putDouble(y);
+        ensure(17);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_VERTEX2D;
+        DOUBLE_VH.set(buf, p + 1, x);
+        DOUBLE_VH.set(buf, p + 9, y);
+        pos = p + 17;
     }
 
     public void vertex3d(double x, double y, double z) {
-        putOp(OP_VERTEX3D);
-        putDouble(x);
-        putDouble(y);
-        putDouble(z);
+        ensure(25);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_VERTEX3D;
+        DOUBLE_VH.set(buf, p + 1, x);
+        DOUBLE_VH.set(buf, p + 9, y);
+        DOUBLE_VH.set(buf, p + 17, z);
+        pos = p + 25;
     }
 
     public void texCoord2f(float s, float t) {
-        putOp(OP_TEXCOORD2F);
-        putFloat(s);
-        putFloat(t);
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_TEXCOORD2F;
+        FLOAT_VH.set(buf, p + 1, s);
+        FLOAT_VH.set(buf, p + 5, t);
+        pos = p + 9;
     }
 
     public void texCoord2d(double s, double t) {
-        putOp(OP_TEXCOORD2D);
-        putDouble(s);
-        putDouble(t);
+        ensure(17);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_TEXCOORD2D;
+        DOUBLE_VH.set(buf, p + 1, s);
+        DOUBLE_VH.set(buf, p + 9, t);
+        pos = p + 17;
     }
 
     public void color4ub(byte red, byte green, byte blue, byte alpha) {
-        putOp(OP_COLOR4UB);
-        putByte(red);
-        putByte(green);
-        putByte(blue);
-        putByte(alpha);
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_COLOR4UB;
+        buf[p + 1] = red;
+        buf[p + 2] = green;
+        buf[p + 3] = blue;
+        buf[p + 4] = alpha;
+        pos = p + 5;
     }
 
     public void color3ub(byte red, byte green, byte blue) {
-        putOp(OP_COLOR3UB);
-        putByte(red);
-        putByte(green);
-        putByte(blue);
+        ensure(4);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_COLOR3UB;
+        buf[p + 1] = red;
+        buf[p + 2] = green;
+        buf[p + 3] = blue;
+        pos = p + 4;
     }
 
     public void color3f(float red, float green, float blue) {
-        putOp(OP_COLOR3F);
-        putFloat(red);
-        putFloat(green);
-        putFloat(blue);
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_COLOR3F;
+        FLOAT_VH.set(buf, p + 1, red);
+        FLOAT_VH.set(buf, p + 5, green);
+        FLOAT_VH.set(buf, p + 9, blue);
+        pos = p + 13;
     }
 
     public void color4f(float red, float green, float blue, float alpha) {
-        putOp(OP_COLOR4F);
-        putFloat(red);
-        putFloat(green);
-        putFloat(blue);
-        putFloat(alpha);
+        ensure(17);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_COLOR4F;
+        FLOAT_VH.set(buf, p + 1, red);
+        FLOAT_VH.set(buf, p + 5, green);
+        FLOAT_VH.set(buf, p + 9, blue);
+        FLOAT_VH.set(buf, p + 13, alpha);
+        pos = p + 17;
     }
 
     public void color3d(double red, double green, double blue) {
-        putOp(OP_COLOR3D);
-        putDouble(red);
-        putDouble(green);
-        putDouble(blue);
+        ensure(25);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_COLOR3D;
+        DOUBLE_VH.set(buf, p + 1, red);
+        DOUBLE_VH.set(buf, p + 9, green);
+        DOUBLE_VH.set(buf, p + 17, blue);
+        pos = p + 25;
     }
 
     public void normal3f(float nx, float ny, float nz) {
-        putOp(OP_NORMAL3F);
-        putFloat(nx);
-        putFloat(ny);
-        putFloat(nz);
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_NORMAL3F;
+        FLOAT_VH.set(buf, p + 1, nx);
+        FLOAT_VH.set(buf, p + 5, ny);
+        FLOAT_VH.set(buf, p + 9, nz);
+        pos = p + 13;
     }
 
     public void enable(int cap) {
-        putOp(OP_ENABLE);
-        putInt(cap);
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_ENABLE;
+        INT_VH.set(buf, p + 1, cap);
+        pos = p + 5;
         pendingMatrixOps = true;
         stateOpSeq++;
     }
 
     public void disable(int cap) {
-        putOp(OP_DISABLE);
-        putInt(cap);
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_DISABLE;
+        INT_VH.set(buf, p + 1, cap);
+        pos = p + 5;
         pendingMatrixOps = true;
         stateOpSeq++;
     }
 
     public void blendFunc(int src, int dst) {
-        putOp(OP_BLEND_FUNC);
-        putInt(src);
-        putInt(dst);
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_BLEND_FUNC;
+        INT_VH.set(buf, p + 1, src);
+        INT_VH.set(buf, p + 5, dst);
+        pos = p + 9;
         pendingMatrixOps = true;
         stateOpSeq++;
     }
 
     public void bindTexture(int texture) {
-        putOp(OP_BIND_TEXTURE);
-        putInt(texture);
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_BIND_TEXTURE;
+        INT_VH.set(buf, p + 1, texture);
+        pos = p + 5;
         pendingMatrixOps = true;
         stateOpSeq++;
         textureOpSeq++;
@@ -303,60 +381,79 @@ public final class VertexStream {
     }
 
     public void pushMatrix() {
-        putOp(OP_PUSH_MATRIX);
+        ensure(1);
+        buffer[pos++] = OP_PUSH_MATRIX;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
     }
 
     public void popMatrix() {
-        putOp(OP_POP_MATRIX);
+        ensure(1);
+        buffer[pos++] = OP_POP_MATRIX;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
     }
 
     public void loadIdentity() {
-        putOp(OP_LOAD_IDENTITY);
+        ensure(1);
+        buffer[pos++] = OP_LOAD_IDENTITY;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
     }
 
     public void translatef(float x, float y, float z) {
-        putOp(OP_TRANSLATE_F);
-        putFloat(x);
-        putFloat(y);
-        putFloat(z);
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_TRANSLATE_F;
+        FLOAT_VH.set(buf, p + 1, x);
+        FLOAT_VH.set(buf, p + 5, y);
+        FLOAT_VH.set(buf, p + 9, z);
+        pos = p + 13;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
     }
 
     public void rotatef(float angle, float x, float y, float z) {
-        putOp(OP_ROTATE_F);
-        putFloat(angle);
-        putFloat(x);
-        putFloat(y);
-        putFloat(z);
+        ensure(17);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_ROTATE_F;
+        FLOAT_VH.set(buf, p + 1, angle);
+        FLOAT_VH.set(buf, p + 5, x);
+        FLOAT_VH.set(buf, p + 9, y);
+        FLOAT_VH.set(buf, p + 13, z);
+        pos = p + 17;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
     }
 
     public void scalef(float x, float y, float z) {
-        putOp(OP_SCALE_F);
-        putFloat(x);
-        putFloat(y);
-        putFloat(z);
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_SCALE_F;
+        FLOAT_VH.set(buf, p + 1, x);
+        FLOAT_VH.set(buf, p + 5, y);
+        FLOAT_VH.set(buf, p + 9, z);
+        pos = p + 13;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
     }
 
     public void matrixMode(int mode) {
-        putOp(OP_MATRIX_MODE);
-        putInt(mode);
+        ensure(5);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_MATRIX_MODE;
+        INT_VH.set(buf, p + 1, mode);
+        pos = p + 5;
         pendingMatrixOps = true;
         stateOpSeq++;
         matrixOpSeq++;
@@ -479,19 +576,23 @@ public final class VertexStream {
             float x0, float y0, float x1, float y1,
             float x2, float y2, float x3, float y3,
             float texX, float texY, float texWidth, float texHeight) {
-        putOp(OP_SPRITE_QUAD);
-        putFloat(x0);
-        putFloat(y0);
-        putFloat(x1);
-        putFloat(y1);
-        putFloat(x2);
-        putFloat(y2);
-        putFloat(x3);
-        putFloat(y3);
-        putFloat(texX);
-        putFloat(texY);
-        putFloat(texWidth);
-        putFloat(texHeight);
+        ensure(49);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_SPRITE_QUAD;
+        FLOAT_VH.set(buf, p + 1, x0);
+        FLOAT_VH.set(buf, p + 5, y0);
+        FLOAT_VH.set(buf, p + 9, x1);
+        FLOAT_VH.set(buf, p + 13, y1);
+        FLOAT_VH.set(buf, p + 17, x2);
+        FLOAT_VH.set(buf, p + 21, y2);
+        FLOAT_VH.set(buf, p + 25, x3);
+        FLOAT_VH.set(buf, p + 29, y3);
+        FLOAT_VH.set(buf, p + 33, texX);
+        FLOAT_VH.set(buf, p + 37, texY);
+        FLOAT_VH.set(buf, p + 41, texWidth);
+        FLOAT_VH.set(buf, p + 45, texHeight);
+        pos = p + 49;
     }
 
     public int length() {
@@ -719,6 +820,201 @@ public final class VertexStream {
     }
 
     public static void replayBody(byte[] data, int length, VertexSink sink) {
+        if (sink instanceof VertexArrayBatch batch) {
+            replayIntoBatch(data, length, batch);
+            return;
+        }
+        replayIntoGenericSink(data, length, sink);
+    }
+
+    private static void replayIntoBatch(final byte[] data, final int length, final VertexArrayBatch batch) {
+        int p = 0;
+        while (p < length) {
+            switch (data[p++]) {
+                case OP_BEGIN -> {
+                    batch.begin((int) INT_VH.get(data, p));
+                    p += 4;
+                }
+                case OP_END -> batch.end();
+                case OP_VERTEX2F -> {
+                    batch.vertex2f((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_VERTEX3F -> {
+                    batch.vertex3f((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_VERTEX2D -> {
+                    batch.vertex2d((double) DOUBLE_VH.get(data, p), (double) DOUBLE_VH.get(data, p + 8));
+                    p += 16;
+                }
+                case OP_VERTEX3D -> {
+                    batch.vertex3d((double) DOUBLE_VH.get(data, p), (double) DOUBLE_VH.get(data, p + 8),
+                            (double) DOUBLE_VH.get(data, p + 16));
+                    p += 24;
+                }
+                case OP_TEXCOORD2F -> {
+                    batch.texCoord2f((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_TEXCOORD2D -> {
+                    batch.texCoord2d((double) DOUBLE_VH.get(data, p), (double) DOUBLE_VH.get(data, p + 8));
+                    p += 16;
+                }
+                case OP_COLOR4UB -> {
+                    batch.color4ub(data[p], data[p + 1], data[p + 2], data[p + 3]);
+                    p += 4;
+                }
+                case OP_COLOR3UB -> {
+                    batch.color3ub(data[p], data[p + 1], data[p + 2]);
+                    p += 3;
+                }
+                case OP_COLOR3F -> {
+                    batch.color3f((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_COLOR4F -> {
+                    batch.color4f((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8), (float) FLOAT_VH.get(data, p + 12));
+                    p += 16;
+                }
+                case OP_COLOR3D -> {
+                    batch.color3d((double) DOUBLE_VH.get(data, p), (double) DOUBLE_VH.get(data, p + 8),
+                            (double) DOUBLE_VH.get(data, p + 16));
+                    p += 24;
+                }
+                case OP_NORMAL3F -> {
+                    batch.normal3f((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_ENABLE -> {
+                    batch.enable((int) INT_VH.get(data, p));
+                    p += 4;
+                }
+                case OP_DISABLE -> {
+                    batch.disable((int) INT_VH.get(data, p));
+                    p += 4;
+                }
+                case OP_BLEND_FUNC -> {
+                    batch.blendFunc((int) INT_VH.get(data, p), (int) INT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_BIND_TEXTURE -> {
+                    batch.bindTexture((int) INT_VH.get(data, p));
+                    p += 4;
+                }
+                case OP_SPRITE_QUAD -> {
+                    batch.spriteQuad(
+                            (float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8), (float) FLOAT_VH.get(data, p + 12),
+                            (float) FLOAT_VH.get(data, p + 16), (float) FLOAT_VH.get(data, p + 20),
+                            (float) FLOAT_VH.get(data, p + 24), (float) FLOAT_VH.get(data, p + 28),
+                            (float) FLOAT_VH.get(data, p + 32), (float) FLOAT_VH.get(data, p + 36),
+                            (float) FLOAT_VH.get(data, p + 40), (float) FLOAT_VH.get(data, p + 44));
+                    p += 48;
+                }
+                case OP_PUSH_MATRIX -> batch.pushMatrix();
+                case OP_POP_MATRIX -> batch.popMatrix();
+                case OP_LOAD_IDENTITY -> batch.loadIdentity();
+                case OP_TRANSLATE_F -> {
+                    batch.translatef((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_ROTATE_F -> {
+                    batch.rotatef((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8), (float) FLOAT_VH.get(data, p + 12));
+                    p += 16;
+                }
+                case OP_SCALE_F -> {
+                    batch.scalef((float) FLOAT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_MATRIX_MODE -> {
+                    batch.matrixMode((int) INT_VH.get(data, p));
+                    p += 4;
+                }
+                case OP_SPRITE -> {
+                    final int flags = data[p] & 0xFF;
+                    batch.sprite(
+                            flags,
+                            (int) INT_VH.get(data, p + 1),
+                            (int) INT_VH.get(data, p + 5),
+                            (int) INT_VH.get(data, p + 9),
+                            (int) INT_VH.get(data, p + 13),
+                            (float) FLOAT_VH.get(data, p + 17),
+                            (float) FLOAT_VH.get(data, p + 21),
+                            (float) FLOAT_VH.get(data, p + 25),
+                            (float) FLOAT_VH.get(data, p + 29),
+                            (float) FLOAT_VH.get(data, p + 33),
+                            (float) FLOAT_VH.get(data, p + 37),
+                            (float) FLOAT_VH.get(data, p + 41),
+                            (float) FLOAT_VH.get(data, p + 45),
+                            (float) FLOAT_VH.get(data, p + 49),
+                            (float) FLOAT_VH.get(data, p + 53),
+                            (float) FLOAT_VH.get(data, p + 57));
+                    p += OP_SPRITE_BYTES - 1;
+                }
+                case OP_UNIFORM_1I -> {
+                    batch.uniform1i((int) INT_VH.get(data, p), (int) INT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_UNIFORM_1F -> {
+                    batch.uniform1f((int) INT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_UNIFORM_2F -> {
+                    batch.uniform2f((int) INT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_UNIFORM_3F -> {
+                    batch.uniform3f((int) INT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8), (float) FLOAT_VH.get(data, p + 12));
+                    p += 16;
+                }
+                case OP_UNIFORM_4F -> {
+                    batch.uniform4f((int) INT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8), (float) FLOAT_VH.get(data, p + 12),
+                            (float) FLOAT_VH.get(data, p + 16));
+                    p += 20;
+                }
+                case OP_STENCIL_FUNC -> {
+                    batch.stencilFunc((int) INT_VH.get(data, p), (int) INT_VH.get(data, p + 4),
+                            (int) INT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_STENCIL_OP -> {
+                    batch.stencilOp((int) INT_VH.get(data, p), (int) INT_VH.get(data, p + 4),
+                            (int) INT_VH.get(data, p + 8));
+                    p += 12;
+                }
+                case OP_COLOR_MASK -> {
+                    batch.colorMask(data[p] & 0xF);
+                    p += 1;
+                }
+                case OP_ALPHA_FUNC -> {
+                    batch.alphaFunc((int) INT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_LINE_WIDTH -> {
+                    batch.lineWidth((float) FLOAT_VH.get(data, p));
+                    p += 4;
+                }
+                case OP_HINT -> {
+                    batch.hint((int) INT_VH.get(data, p), (int) INT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
+            }
+        }
+    }
+
+    private static void replayIntoGenericSink(byte[] data, int length, VertexSink sink) {
         int p = 0;
         while (p < length) {
             switch (data[p++]) {
@@ -895,75 +1191,37 @@ public final class VertexStream {
     }
 
     private static int readInt(final byte[] data, final int p) {
-        return (data[p] << 24) | ((data[p + 1] & 0xFF) << 16)
-                | ((data[p + 2] & 0xFF) << 8) | (data[p + 3] & 0xFF);
+        return (int) INT_VH.get(data, p);
     }
 
     private static float readFloat(final byte[] data, final int p) {
-        return Float.intBitsToFloat(readInt(data, p));
-    }
-
-    private static long readLong(final byte[] data, final int p) {
-        return ((long) readInt(data, p) << 32) | (readInt(data, p + 4) & 0xFFFFFFFFL);
+        return (float) FLOAT_VH.get(data, p);
     }
 
     private static double readDouble(final byte[] data, final int p) {
-        return Double.longBitsToDouble(readLong(data, p));
+        return (double) DOUBLE_VH.get(data, p);
     }
 
-    private void ensure(int additional) {
+    private void ensure(final int additional) {
         if (pos + additional > buffer.length) {
-            // 扩容必须经全局池借还，保证旧缓冲与新缓冲的借出计数配对。
-            final int needed = Math.max(buffer.length * 2, pos + additional);
-            final byte[] grown = BridgeSupport.acquireVertexStreamBuffer(needed, null);
-            System.arraycopy(buffer, 0, grown, 0, pos);
-            BridgeSupport.releaseVertexStreamBuffer(buffer, null);
-            buffer = grown;
+            growBuffer(additional);
         }
     }
 
-    private void putOp(byte op) {
-        ensure(1);
-        buffer[pos++] = op;
-    }
-
-    private void putByte(byte value) {
-        ensure(1);
-        buffer[pos++] = value;
+    private void growBuffer(final int additional) {
+        // 扩容必须经全局池或本线程 L1 缓存借还，保证旧缓冲与新缓冲的借出计数配对。
+        final int needed = Math.max(buffer.length * 2, pos + additional);
+        final byte[] grown = BridgeSupport.acquireVertexStreamBuffer(needed, returnInbox);
+        System.arraycopy(buffer, 0, grown, 0, pos);
+        if (returnInbox != null) {
+            BridgeSupport.releaseVertexStreamBufferLocal(buffer);
+        } else {
+            BridgeSupport.releaseVertexStreamBuffer(buffer, null);
+        }
+        buffer = grown;
     }
 
     private static void writeIntUnchecked(final byte[] buf, final int offset, final int value) {
-        buf[offset] = (byte) (value >>> 24);
-        buf[offset + 1] = (byte) (value >>> 16);
-        buf[offset + 2] = (byte) (value >>> 8);
-        buf[offset + 3] = (byte) value;
-    }
-
-    private void putInt(int value) {
-        ensure(4);
-        buffer[pos++] = (byte) (value >>> 24);
-        buffer[pos++] = (byte) (value >>> 16);
-        buffer[pos++] = (byte) (value >>> 8);
-        buffer[pos++] = (byte) value;
-    }
-
-    private void putLong(long value) {
-        ensure(8);
-        buffer[pos++] = (byte) (value >>> 56);
-        buffer[pos++] = (byte) (value >>> 48);
-        buffer[pos++] = (byte) (value >>> 40);
-        buffer[pos++] = (byte) (value >>> 32);
-        buffer[pos++] = (byte) (value >>> 24);
-        buffer[pos++] = (byte) (value >>> 16);
-        buffer[pos++] = (byte) (value >>> 8);
-        buffer[pos++] = (byte) value;
-    }
-
-    private void putFloat(float value) {
-        putInt(Float.floatToRawIntBits(value));
-    }
-
-    private void putDouble(double value) {
-        putLong(Double.doubleToRawLongBits(value));
+        INT_VH.set(buf, offset, value);
     }
 }

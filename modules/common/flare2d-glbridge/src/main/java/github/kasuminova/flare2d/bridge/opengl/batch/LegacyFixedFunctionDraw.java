@@ -101,8 +101,10 @@ public final class LegacyFixedFunctionDraw {
         GL11.glVertexPointer(3, 0, posBuf);
         GL11.glTexCoordPointer(2, 0, texBuf);
         GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, colorBuf);
-        // LWJGL2 双参重载 glNormalPointer(int stride, FloatBuffer)：首参是 stride 而非 type（type 硬编码 GL_FLOAT）
-        GL11.glNormalPointer(0, normBuf);
+        if (normBuf != null) {
+            // LWJGL2 双参重载 glNormalPointer(int stride, FloatBuffer)：首参是 stride 而非 type（type 硬编码 GL_FLOAT）
+            GL11.glNormalPointer(0, normBuf);
+        }
     }
 
     public static void emitImmediateVertices(final int mode, final int first, final int count,

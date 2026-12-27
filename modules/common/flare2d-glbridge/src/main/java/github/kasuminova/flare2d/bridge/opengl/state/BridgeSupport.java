@@ -1767,6 +1767,11 @@ public final class BridgeSupport {
         }
     }
 
+    /** 同一生产者线程内扩容替换旧缓冲时优先放回 L1 线程本地缓存，满时回退全局池。 */
+    public static void releaseVertexStreamBufferLocal(final byte[] data) {
+        vertexStreamBuffers.releaseLocal(data);
+    }
+
     public static void resetPoolForTesting() {
         pool = new BufferSnapshotPool();
     }
