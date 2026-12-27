@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
+import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -216,6 +217,41 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             return this.ssoptimizer$atlasTextureId;
         }
         return current.getTextureId();
+    }
+
+    @Override
+    public int ssoptimizer$peekSpriteTextureId(final long expectedContextGen) {
+        if (expectedContextGen <= 0L) {
+            return -1;
+        }
+        final TextureObject current = this.texture;
+        if (current == null) {
+            return 0;
+        }
+        if (current.getClass() != TextureObject.class) {
+            return -1;
+        }
+        if (current != this.ssoptimizer$checkedTexture) {
+            // 加载完成后 ShipWeaponAtlas 映射表已只读；明确不属于图集的纹理可直接读取驻留句柄，避免新构造精灵首帧回退。
+            if (!GameLoadingState.isLoadingFinished()
+                    || ShipWeaponAtlas.lookup(current.getTexturePath()) != null) {
+                return -1;
+            }
+            if (current instanceof ResidentTextureState resident) {
+                final int id = resident.ssoptimizer$peekResidentTextureId(expectedContextGen);
+                return id > 0 ? id : -1;
+            }
+            return -1;
+        }
+        if (this.ssoptimizer$atlasRemapped) {
+            final int atlasId = this.ssoptimizer$atlasTextureId;
+            return atlasId > 0 ? atlasId : -1;
+        }
+        if (current instanceof ResidentTextureState resident) {
+            final int id = resident.ssoptimizer$peekResidentTextureId(expectedContextGen);
+            return id > 0 ? id : -1;
+        }
+        return -1;
     }
 
     @Override

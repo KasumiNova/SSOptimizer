@@ -13,6 +13,12 @@ public interface AtlasUvState {
 
     int ssoptimizer$resolveSpriteTextureId();
 
+    /**
+     * 纯只读查询精灵对应的显存纹理句柄（命中图集返回图集句柄，否则检查驻留句柄）。
+     * 纹理为空返回 0；尚未校验图集映射、属于自定义纹理子类或纹理未驻留时返回 -1（需回退主线程预热）。
+     */
+    int ssoptimizer$peekSpriteTextureId(long expectedContextGen);
+
     TextureObject ssoptimizer$rawTexture();
 
     float ssoptimizer$rawTexX();

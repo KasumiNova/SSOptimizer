@@ -89,63 +89,10 @@ public final class EngineNativeExecutor {
     }
 
     private static CommandSegment encodeBatchToSegment(final CollectedBatch batch, final BlendMode blend) {
-        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
         final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
-        final int maxBytes = Math.max(QUAD_BYTES * 2,
-                Standard2DPipelines.maxDrawBytes() - EngineInstanceCollector.VERTEX_BYTES);
-        final int maxQuadsPerChunk = Math.max(2, Math.min(MAX_SHARED_SHORT_QUADS, maxBytes / QUAD_BYTES));
-        final int maxStripInstances = Math.max(1, maxQuadsPerChunk >>> 1);
-
         final CommandEncoder encoder = pool.acquire();
         try {
-            for (int g = 0; g < batch.strips.size(); g++) {
-                final StripGroup group = batch.strips.get(g);
-                final List<StripInstance> instances = group.instances();
-                final int count = instances.size();
-                for (int start = 0; start < count; start += maxStripInstances) {
-                    final int chunk = Math.min(count - start, maxStripInstances);
-                    final int chunkStart = start;
-                    encoder.drawQuads(
-                            pipeline,
-                            blend,
-                            group.textureId(),
-                            chunk * 2,
-                            (dst, dstOffset) -> writeStripQuadRange(instances, chunkStart, chunk, dst, dstOffset)
-                    );
-                }
-            }
-            for (int g = 0; g < batch.cores.size(); g++) {
-                final CoreGroup group = batch.cores.get(g);
-                final List<CoreInstance> instances = group.instances();
-                final int count = instances.size();
-                for (int start = 0; start < count; start += maxQuadsPerChunk) {
-                    final int chunk = Math.min(count - start, maxQuadsPerChunk);
-                    final int chunkStart = start;
-                    encoder.drawQuads(
-                            pipeline,
-                            blend,
-                            group.textureId(),
-                            chunk,
-                            (dst, dstOffset) -> writeCoreQuadRange(instances, chunkStart, chunk, dst, dstOffset)
-                    );
-                }
-            }
-            for (int g = 0; g < batch.glows.size(); g++) {
-                final GlowGroup group = batch.glows.get(g);
-                final List<GlowInstance> instances = group.instances();
-                final int count = instances.size();
-                for (int start = 0; start < count; start += maxQuadsPerChunk) {
-                    final int chunk = Math.min(count - start, maxQuadsPerChunk);
-                    final int chunkStart = start;
-                    encoder.drawQuads(
-                            pipeline,
-                            blend,
-                            group.textureId(),
-                            chunk,
-                            (dst, dstOffset) -> writeGlowRange(instances, chunkStart, chunk, dst, dstOffset)
-                    );
-                }
-            }
+            encodeBatchInto(encoder, batch, blend);
             if (encoder.isEmpty()) {
                 pool.releaseUnused(encoder);
                 return null;
@@ -156,6 +103,69 @@ public final class EngineNativeExecutor {
                 pool.releaseUnused(encoder);
             }
             throw e;
+        }
+    }
+
+    /** 将已收集的引擎批次直接编码进调用方提供的 {@link CommandEncoder}，供并行实体复用。 */
+    public static void encodeBatchInto(final CommandEncoder encoder,
+                                       final CollectedBatch batch,
+                                       final BlendMode blend) {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
+        final int maxBytes = Math.max(QUAD_BYTES * 2,
+                Standard2DPipelines.maxDrawBytes() - EngineInstanceCollector.VERTEX_BYTES);
+        final int maxQuadsPerChunk = Math.max(2, Math.min(MAX_SHARED_SHORT_QUADS, maxBytes / QUAD_BYTES));
+        final int maxStripInstances = Math.max(1, maxQuadsPerChunk >>> 1);
+
+        for (int g = 0; g < batch.strips.size(); g++) {
+            final StripGroup group = batch.strips.get(g);
+            final List<StripInstance> instances = group.instances();
+            final int count = instances.size();
+            for (int start = 0; start < count; start += maxStripInstances) {
+                final int chunk = Math.min(count - start, maxStripInstances);
+                final int chunkStart = start;
+                encoder.drawQuads(
+                        pipeline,
+                        blend,
+                        group.textureId(),
+                        chunk * 2,
+                        (dst, dstOffset) -> writeStripQuadRange(instances, chunkStart, chunk, dst, dstOffset)
+                );
+            }
+        }
+        for (int g = 0; g < batch.cores.size(); g++) {
+            final CoreGroup group = batch.cores.get(g);
+            final List<CoreInstance> instances = group.instances();
+            final int count = instances.size();
+            for (int start = 0; start < count; start += maxQuadsPerChunk) {
+                final int chunk = Math.min(count - start, maxQuadsPerChunk);
+                final int chunkStart = start;
+                encoder.drawQuads(
+                        pipeline,
+                        blend,
+                        group.textureId(),
+                        chunk,
+                        (dst, dstOffset) -> writeCoreQuadRange(instances, chunkStart, chunk, dst, dstOffset)
+                );
+            }
+        }
+        for (int g = 0; g < batch.glows.size(); g++) {
+            final GlowGroup group = batch.glows.get(g);
+            final List<GlowInstance> instances = group.instances();
+            final int count = instances.size();
+            for (int start = 0; start < count; start += maxQuadsPerChunk) {
+                final int chunk = Math.min(count - start, maxQuadsPerChunk);
+                final int chunkStart = start;
+                encoder.drawQuads(
+                        pipeline,
+                        blend,
+                        group.textureId(),
+                        chunk,
+                        (dst, dstOffset) -> writeGlowRange(instances, chunkStart, chunk, dst, dstOffset)
+                );
+            }
         }
     }
 

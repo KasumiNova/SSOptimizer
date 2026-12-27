@@ -68,45 +68,14 @@ public final class ShieldRenderHelper {
             return;
         }
 
-        final float damageMult = p.chargeDamageMult * p.amount;
-        final float startDeg = p.facing - arcDeg / 2.0F;
-        final double startRad = Math.toRadians(startDeg);
-        final float cosStart = (float) Math.cos(startRad);
-        final float sinStart = (float) Math.sin(startRad);
-        final float offsetX = p.offsetX;
-        final float offsetY = p.offsetY;
-
         final int innerTexId = p.innerColor != null ? resolveTextureId(p.innerTexture) : 0;
         final int bandTexId = p.ringColor != null ? resolveTextureId(p.bandTexture) : 0;
 
-        final int maxDrawBytes = Standard2DPipelines.maxDrawBytes();
         final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
         final CommandEncoder encoder = pool.acquire();
         final CommandSegment segment;
         try {
-            if (p.innerColor != null) {
-                final Fan fan = new Fan(arcDeg, p.radius, p.innerAngle, damageMult, p.segmentAlphaMax, p.innerColor);
-                encodeFan(encoder, fan, p.segmentAlpha, count, innerTexId, offsetX, offsetY, cosStart, sinStart, maxDrawBytes);
-            }
-            if (p.ringColor != null) {
-                float bandWidth = 5.0F;
-                if (p.shipFighter) {
-                    bandWidth = 3.0F;
-                }
-                if (p.shipFrigate) {
-                    bandWidth = 4.0F;
-                }
-                bandWidth = bandWidth + bandWidth * p.effectStrength * p.effectSizeMult * p.effectBrightness;
-
-                final float bandArcRad = ShieldArcGeometry.bandArcRadians(startDeg, arcDeg);
-                final float scale = p.textureScale + p.textureScale * p.effectStrength * p.effectRadiusMult * p.effectBrightness;
-                final Band band = new Band(bandArcRad, p.radius, bandWidth, scale, p.ringAngle, damageMult,
-                        p.segmentAlphaMax, p.ringColor);
-                final BlendMode bandBlend = p.renderAdditive ? BlendMode.ADDITIVE : BlendMode.ALPHA;
-                encodeBand(encoder, band, p.segmentAlpha, count, bandBlend, bandTexId,
-                        offsetX, offsetY, cosStart, sinStart, maxDrawBytes);
-            }
-            if (encoder.isEmpty()) {
+            if (!encodeInto(encoder, p, innerTexId, bandTexId) || encoder.isEmpty()) {
                 pool.releaseUnused(encoder);
                 return;
             }
@@ -127,6 +96,58 @@ public final class ShieldRenderHelper {
                 segment.release();
             }
         }
+    }
+
+    /**
+     * 将护盾内层扇面与外环条带直接编码进指定的 {@link CommandEncoder}，供主线程单次提交与并行舰船渲染共用。
+     *
+     * @return 是否写入了至少一条绘制命令
+     */
+    public static boolean encodeInto(final CommandEncoder encoder,
+                                     final Params p,
+                                     final int innerTexId,
+                                     final int bandTexId) {
+        final float arcDeg = (p.arc + 10.0F) * p.chargeLevel;
+        final int count = p.segmentCount;
+        if (arcDeg <= 0.0F || count < 2 || p.segmentAlpha == null) {
+            return false;
+        }
+
+        final float damageMult = p.chargeDamageMult * p.amount;
+        final float startDeg = p.facing - arcDeg / 2.0F;
+        final double startRad = Math.toRadians(startDeg);
+        final float cosStart = (float) Math.cos(startRad);
+        final float sinStart = (float) Math.sin(startRad);
+        final float offsetX = p.offsetX;
+        final float offsetY = p.offsetY;
+        final int maxDrawBytes = Standard2DPipelines.maxDrawBytes();
+        boolean encoded = false;
+
+        if (p.innerColor != null) {
+            final Fan fan = new Fan(arcDeg, p.radius, p.innerAngle, damageMult, p.segmentAlphaMax, p.innerColor);
+            encodeFan(encoder, fan, p.segmentAlpha, count, innerTexId, offsetX, offsetY, cosStart, sinStart, maxDrawBytes);
+            encoded = true;
+        }
+        if (p.ringColor != null) {
+            float bandWidth = 5.0F;
+            if (p.shipFighter) {
+                bandWidth = 3.0F;
+            }
+            if (p.shipFrigate) {
+                bandWidth = 4.0F;
+            }
+            bandWidth = bandWidth + bandWidth * p.effectStrength * p.effectSizeMult * p.effectBrightness;
+
+            final float bandArcRad = ShieldArcGeometry.bandArcRadians(startDeg, arcDeg);
+            final float scale = p.textureScale + p.textureScale * p.effectStrength * p.effectRadiusMult * p.effectBrightness;
+            final Band band = new Band(bandArcRad, p.radius, bandWidth, scale, p.ringAngle, damageMult,
+                    p.segmentAlphaMax, p.ringColor);
+            final BlendMode bandBlend = p.renderAdditive ? BlendMode.ADDITIVE : BlendMode.ALPHA;
+            encodeBand(encoder, band, p.segmentAlpha, count, bandBlend, bandTexId,
+                    offsetX, offsetY, cosStart, sinStart, maxDrawBytes);
+            encoded = true;
+        }
+        return encoded;
     }
 
     private static int resolveTextureId(final TextureObject tex) {

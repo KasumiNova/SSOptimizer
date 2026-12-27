@@ -41,6 +41,20 @@ public final class TextureBinding {
         return TextureContextTracker.fastContextGeneration();
     }
 
+    /** 仅限主录制线程调用：捕获当前可安全只读纹理句柄的上下文世代号，不可用时返回 0。 */
+    public static long captureParallelReadyGeneration() {
+        if (TextureContextTracker.anyContextReloadInProgress()
+                || !TextureContextTracker.isCurrentContextTokenMatching()
+                || TextureResidency.hasPendingCompressionUpgrades()) {
+            return 0L;
+        }
+        if (BridgeSupport.isMainRecordingThread()
+                && ((++fastPathPeriodicCounter) & PERIODIC_SAMPLE_MASK) == 0) {
+            TextureResidency.refreshStrictTrackingMode();
+        }
+        return TextureResidency.requiresStrictTracking() ? 0L : fastReadyGeneration();
+    }
+
     public static boolean canUseGetTextureIdFastPath() {
         if (TextureContextTracker.anyContextReloadInProgress()
                 || TextureResidency.requiresStrictTracking()
@@ -94,6 +108,7 @@ public final class TextureBinding {
         }
 
         final long now = System.nanoTime();
+        final long invalidationEpochBefore = TextureResidency.fastReadyInvalidationEpoch();
         TextureResidency.ensureTextureReady(texture, target, now, false);
 
         final int textureId = TextureResidency.readTextureId(texture, -1);
@@ -103,6 +118,7 @@ public final class TextureBinding {
         TextureResidency.maybeSweepIdleTextures(texture, now);
         TextureResidency.drainCompressionUpgrades(target, Math.max(textureId, 0), now);
         TextureResidency.maybeEmitTextureDiagnostics(now);
+        markFastReadyIfSafe(texture, textureId, invalidationEpochBefore);
     }
 
     // 渲染分离下 glGetInteger 会 drain 全管线，必须直接录制 bind。
@@ -141,8 +157,15 @@ public final class TextureBinding {
         }
         TextureResidency.maybeEmitTextureDiagnostics(now);
         TextureResidency.refreshStrictTrackingMode();
+        markFastReadyIfSafe(texture, result, invalidationEpochBefore);
+        return result;
+    }
+
+    private static void markFastReadyIfSafe(final com.fs.graphics.TextureObject texture,
+                                            final int textureId,
+                                            final long invalidationEpochBefore) {
         final long contextGen = TextureContextTracker.fastContextGeneration();
-        if (result > 0
+        if (textureId > 0
                 && contextGen > 0L
                 && !TextureResidency.requiresStrictTracking()
                 && !TextureContextTracker.anyContextReloadInProgress()
@@ -154,7 +177,6 @@ public final class TextureBinding {
                 fast.ssoptimizer$setFastTrackedPath(resolveTrackedResourcePath(texture));
             }
         }
-        return result;
     }
 
     private static void maybeLogBindStats() {

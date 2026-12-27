@@ -1,0 +1,353 @@
+package github.kasuminova.ssoptimizer.common.render.decal;
+
+import com.fs.graphics.FrameBufferObject;
+import com.fs.graphics.Sprite;
+import com.fs.graphics.TextureObject;
+import com.fs.starfarer.combat.Bounds;
+import com.fs.starfarer.combat.entities.Ship;
+import com.fs.starfarer.renderers.damage.ShipDamageDecal;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
+import github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCache;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.BatchQuadAccessor;
+
+import java.nio.ByteBuffer;
+import java.util.List;
+
+/**
+ * 舰船受损贴花的无副作用 Flare2D 顶点编码器。
+ * 被主线程 {@code DecalRendererMixin} 与并行舰船渲染共同复用，保证模板裁剪与贴花顶点计算保持单一实现。
+ */
+public final class DecalModernEncoder {
+    private static final int MAX_QUADS_PER_DRAW = 4096;
+
+    @FunctionalInterface
+    public interface SlotCoverStencilEmitter {
+        ModernRenderOutcome emitToStencil(CommandEncoder encoder, float originX, float originY);
+    }
+
+    private DecalModernEncoder() {
+    }
+
+    /**
+     * 在世界坐标 {@code (worldX, worldY)} 处完整编码舰船受损贴花（含声明式模板清空、轮廓写 1 与贴花绘制）。
+     * 本方法为纯只读，不会修改 {@code BatchQuad} 或触发延迟纹理上传。
+     */
+    public static ModernRenderOutcome encodeWorldSpace(final CommandEncoder encoder,
+                                                       final DecalRendererState state,
+                                                       final Ship ship,
+                                                       final Sprite hullSprite,
+                                                       final float worldX,
+                                                       final float worldY,
+                                                       final float facingDeg,
+                                                       final float hullWidth,
+                                                       final float hullHeight,
+                                                       final float alphaMult,
+                                                       final long readyTexGen,
+                                                       final SlotCoverStencilEmitter slotCoverStencilEmitter) {
+        if (state == null || hullSprite == null || alphaMult <= 0.0f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final List<ShipDamageDecal> decals = state.ssoptimizer$getDecals();
+        final int count = decals.size();
+        if (count == 0) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        if (FrameBufferObject.renderingToFbo) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+
+        final boolean renderGlow = !ship.isFighter() || ship.isHulk();
+        int baseVisible = 0;
+        int glowVisible = 0;
+        for (int i = 0; i < count; i++) {
+            final ShipDamageDecalState ds = (ShipDamageDecalState) decals.get(i);
+            final float flicker = 0.9f + 0.1f * ds.ssoptimizer$getFlickerValue();
+            if (flicker < 0.0f) {
+                continue;
+            }
+            baseVisible++;
+            if (renderGlow && ds.ssoptimizer$computeGlowLevel(alphaMult, flicker) > 0) {
+                glowVisible++;
+            }
+        }
+        if (baseVisible == 0 && glowVisible == 0) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+
+        final TextureObject baseTexture = state.ssoptimizer$getBaseTexture();
+        final int baseTexId = baseVisible > 0
+                ? ModernSpriteGeometry.peekRawTextureId(baseTexture, readyTexGen)
+                : 0;
+        if (baseTexId < 0) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+        final TextureObject glowTexture = glowVisible > 0 ? state.ssoptimizer$getGlowTexture() : null;
+        final int glowTexId = glowVisible > 0
+                ? ModernSpriteGeometry.peekRawTextureId(glowTexture, readyTexGen)
+                : 0;
+        if (glowTexId < 0) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+        final boolean drawBase = baseVisible > 0 && baseTexId > 0;
+        final boolean drawGlow = glowVisible > 0 && glowTexId > 0;
+        if (!drawBase && !drawGlow) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+
+        final float shipAngleDeg = facingDeg - 90.0f;
+        final Bounds visualBounds = ship.getVisualBounds();
+        final Bounds decalBounds = ship.getDecalBounds();
+        final boolean useBoundsClip = visualBounds != null && decalBounds != null;
+
+        if (useBoundsClip) {
+            final float[] triangles = ShipMaskMeshCache.resolveTriangles(decalBounds);
+            if (triangles == null) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            final float clearRadius = Math.max(hullWidth, hullHeight);
+            encodeStencilClearSquare(encoder, worldX, worldY, clearRadius);
+            if (slotCoverStencilEmitter != null) {
+                final ModernRenderOutcome coverOutcome = slotCoverStencilEmitter.emitToStencil(encoder, worldX, worldY);
+                if (coverOutcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+            }
+            ShipMaskMeshCache.encodeTrianglesTransformed(
+                    encoder, Standard2DPipelines.solidWorldStencilWriteOne(), BlendMode.DISABLED,
+                    triangles, worldX, worldY, facingDeg, 0xFFFFFFFF);
+        } else {
+            final int hullTexId = ModernSpriteGeometry.peekSpriteTextureId(hullSprite, readyTexGen);
+            if (hullTexId < 0) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            final float clearRadius = ship.getCollisionRadius() + 25.0f;
+            encodeStencilClearSquare(encoder, worldX, worldY, clearRadius);
+            encodeHullSpriteStencilWriteOne(encoder, hullSprite, hullTexId,
+                    worldX, worldY, hullWidth, hullHeight, shipAngleDeg);
+            if (slotCoverStencilEmitter != null) {
+                final ModernRenderOutcome coverOutcome = slotCoverStencilEmitter.emitToStencil(encoder, worldX, worldY);
+                if (coverOutcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+            }
+        }
+
+        final float outerCos;
+        final float outerSin;
+        if (shipAngleDeg == 0.0f) {
+            outerCos = 1.0f;
+            outerSin = 0.0f;
+        } else {
+            final double rad = Math.toRadians(shipAngleDeg);
+            outerCos = (float) Math.cos(rad);
+            outerSin = (float) Math.sin(rad);
+        }
+
+        final RenderPipeline decalPipeline = Standard2DPipelines.texturedWorldStencilEqualOne();
+        if (drawBase) {
+            encodeBaseQuads(encoder, decalPipeline, state.ssoptimizer$getBaseBlendMode(), baseTexId,
+                    decals, count, alphaMult, worldX, worldY, shipAngleDeg, outerCos, outerSin, baseVisible);
+        }
+        if (drawGlow) {
+            encodeGlowQuads(encoder, decalPipeline, glowTexId,
+                    decals, count, alphaMult, worldX, worldY, shipAngleDeg, outerCos, outerSin, glowVisible);
+        }
+        return ModernRenderOutcome.ENCODED;
+    }
+
+    public static void encodeStencilClearSquare(final CommandEncoder encoder,
+                                                final float centerX,
+                                                final float centerY,
+                                                final float halfSize) {
+        encoder.drawQuads(Standard2DPipelines.solidWorldStencilClearZero(), BlendMode.DISABLED, 0, 1,
+                (dst, off) -> ModernSpriteGeometry.writeSolidQuad(dst, off,
+                        centerX - halfSize, centerY - halfSize,
+                        centerX - halfSize, centerY + halfSize,
+                        centerX + halfSize, centerY + halfSize,
+                        centerX + halfSize, centerY - halfSize,
+                        0xFFFFFFFF));
+    }
+
+    public static void encodeHullSpriteStencilWriteOne(final CommandEncoder encoder,
+                                                       final Sprite hullSprite,
+                                                       final int hullTexId,
+                                                       final float centerX,
+                                                       final float centerY,
+                                                       final float hullWidth,
+                                                       final float hullHeight,
+                                                       final float angleDeg) {
+        final float w = Math.max(0.0f, hullWidth - 2.0f);
+        final float h = Math.max(0.0f, hullHeight - 2.0f);
+        if (hullTexId <= 0 || w <= 0.0f || h <= 0.0f) {
+            return;
+        }
+        final AtlasUvState hullUv = (AtlasUvState) hullSprite;
+        final float u0 = hullUv.ssoptimizer$rawTexX();
+        final float v0 = hullUv.ssoptimizer$rawTexY();
+        final float u1 = u0 + hullUv.ssoptimizer$rawTexWidth();
+        final float v1 = v0 + hullUv.ssoptimizer$rawTexHeight();
+        final float cos;
+        final float sin;
+        if (angleDeg == 0.0f) {
+            cos = 1.0f;
+            sin = 0.0f;
+        } else {
+            final double rad = Math.toRadians(angleDeg);
+            cos = (float) Math.cos(rad);
+            sin = (float) Math.sin(rad);
+        }
+        final float ux = w * cos;
+        final float uy = w * sin;
+        final float vx = -h * sin;
+        final float vy = h * cos;
+        final float ox = centerX - (ux * 0.5f + vx * 0.5f);
+        final float oy = centerY - (uy * 0.5f + vy * 0.5f);
+        encoder.drawQuads(Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                BlendMode.DISABLED, hullTexId, 1, (dst, off) -> {
+                    ModernSpriteGeometry.writeTexVertex(dst, off, ox, oy, u0, v0, 0xFFFFFFFF);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + 20, ox + vx, oy + vy, u0, v1, 0xFFFFFFFF);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + 40, ox + ux + vx, oy + uy + vy, u1, v1, 0xFFFFFFFF);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + 60, ox + ux, oy + uy, u1, v0, 0xFFFFFFFF);
+                });
+    }
+
+    public static void encodeBaseQuads(final CommandEncoder encoder,
+                                       final RenderPipeline pipeline,
+                                       final BlendMode blendMode,
+                                       final int texId,
+                                       final List<ShipDamageDecal> decals,
+                                       final int count,
+                                       final float alphaMult,
+                                       final float originX,
+                                       final float originY,
+                                       final float outerAngleDeg,
+                                       final float outerCos,
+                                       final float outerSin,
+                                       final int totalVisible) {
+        int remaining = totalVisible;
+        int cursor = 0;
+        while (remaining > 0) {
+            final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
+            final int startIndex = cursor;
+            final int[] nextCursor = {cursor};
+            encoder.drawQuads(pipeline, blendMode, texId, batchQuads, (dst, off) -> {
+                int written = 0;
+                int idx = startIndex;
+                while (written < batchQuads && idx < count) {
+                    final ShipDamageDecal decal = decals.get(idx++);
+                    final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
+                    if (0.9f + 0.1f * ds.ssoptimizer$getFlickerValue() < 0.0f) {
+                        continue;
+                    }
+                    final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad1();
+                    final float baseAlpha = ds.ssoptimizer$getAlpha() * DecalMath.INV_255 * alphaMult;
+                    final int abgr = Standard2DPipelines.rgbaToAbgr(
+                            DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha));
+                    writeRotatedQuad(dst, off + written * 80, qa,
+                            originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
+                    written++;
+                }
+                nextCursor[0] = idx;
+            });
+            cursor = nextCursor[0];
+            remaining -= batchQuads;
+        }
+    }
+
+    public static void encodeGlowQuads(final CommandEncoder encoder,
+                                       final RenderPipeline pipeline,
+                                       final int texId,
+                                       final List<ShipDamageDecal> decals,
+                                       final int count,
+                                       final float alphaMult,
+                                       final float originX,
+                                       final float originY,
+                                       final float outerAngleDeg,
+                                       final float outerCos,
+                                       final float outerSin,
+                                       final int totalVisible) {
+        int remaining = totalVisible;
+        int cursor = 0;
+        while (remaining > 0) {
+            final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
+            final int startIndex = cursor;
+            final int[] nextCursor = {cursor};
+            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, batchQuads, (dst, off) -> {
+                int written = 0;
+                int idx = startIndex;
+                while (written < batchQuads && idx < count) {
+                    final ShipDamageDecal decal = decals.get(idx++);
+                    final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
+                    final float flicker = 0.9f + 0.1f * ds.ssoptimizer$getFlickerValue();
+                    if (flicker < 0.0f) {
+                        continue;
+                    }
+                    final int glowLevel = ds.ssoptimizer$computeGlowLevel(alphaMult, flicker);
+                    if (glowLevel <= 0) {
+                        continue;
+                    }
+                    final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad2();
+                    final int abgr = Standard2DPipelines.rgbaToAbgr(
+                            DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha()));
+                    writeRotatedQuad(dst, off + written * 80, qa,
+                            originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
+                    written++;
+                }
+                nextCursor[0] = idx;
+            });
+            cursor = nextCursor[0];
+            remaining -= batchQuads;
+        }
+    }
+
+    private static void writeRotatedQuad(final ByteBuffer dst,
+                                         final int offset,
+                                         final BatchQuadAccessor qa,
+                                         final float originX,
+                                         final float originY,
+                                         final float outerAngleDeg,
+                                         final float outerCos,
+                                         final float outerSin,
+                                         final int abgr) {
+        final float qw = qa.ssoptimizer$getWidth();
+        final float qh = qa.ssoptimizer$getHeight();
+        final float lx = qa.ssoptimizer$getCenterX();
+        final float ly = qa.ssoptimizer$getCenterY();
+        final float cx = originX + lx * outerCos - ly * outerSin;
+        final float cy = originY + lx * outerSin + ly * outerCos;
+
+        final float totalAngle = qa.ssoptimizer$getRotation() + outerAngleDeg;
+        final float cos;
+        final float sin;
+        if (totalAngle == 0.0f) {
+            cos = 1.0f;
+            sin = 0.0f;
+        } else {
+            final double rad = Math.toRadians(totalAngle);
+            cos = (float) Math.cos(rad);
+            sin = (float) Math.sin(rad);
+        }
+        final float ux = qw * cos;
+        final float uy = qw * sin;
+        final float vx = -qh * sin;
+        final float vy = qh * cos;
+        final float ox = cx - (ux * 0.5f + vx * 0.5f);
+        final float oy = cy - (uy * 0.5f + vy * 0.5f);
+
+        final float u0 = qa.ssoptimizer$getU();
+        final float v0 = qa.ssoptimizer$getV();
+        final float u1 = u0 + qa.ssoptimizer$getUWidth();
+        final float v1 = v0 + qa.ssoptimizer$getVHeight();
+
+        ModernSpriteGeometry.writeTexVertex(dst, offset, ox, oy, u0, v0, abgr);
+        ModernSpriteGeometry.writeTexVertex(dst, offset + 20, ox + vx, oy + vy, u0, v1, abgr);
+        ModernSpriteGeometry.writeTexVertex(dst, offset + 40, ox + ux + vx, oy + uy + vy, u1, v1, abgr);
+        ModernSpriteGeometry.writeTexVertex(dst, offset + 60, ox + ux, oy + uy, u1, v0, abgr);
+    }
+}

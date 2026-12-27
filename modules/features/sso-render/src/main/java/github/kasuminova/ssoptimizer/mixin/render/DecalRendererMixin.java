@@ -14,24 +14,20 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
+import github.kasuminova.ssoptimizer.common.render.decal.DecalModernEncoder;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import github.kasuminova.ssoptimizer.mixin.render.accessor.BatchQuadAccessor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
-import java.nio.ByteBuffer;
 import java.util.List;
 
 /** 基于 Flare2D 声明式颜色掩码与模板状态实现的 DecalRenderer 批处理渲染。 */
 @Mixin(targets = GameClassNames.DECAL_RENDERER_DOTTED)
 public abstract class DecalRendererMixin {
-    @Unique
-    private static final int MAX_QUADS_PER_DRAW = 4096;
-
     @Shadow(remap = false)
     private Ship ship;
 
@@ -88,51 +84,13 @@ public abstract class DecalRendererMixin {
     @Unique
     private static void ssoptimizer$submitHullStencilMask(final Sprite hullSprite, final float clearRadius) {
         final int hullTexId = ssoptimizer$resolveSpriteTextureId(hullSprite);
-        final AtlasUvState hullUv = (AtlasUvState) hullSprite;
-        final float w = Math.max(0.0f, hullSprite.getWidth() - 2.0f);
-        final float h = Math.max(0.0f, hullSprite.getHeight() - 2.0f);
-        final float angleDeg = hullSprite.getAngle();
-
         final CommandEncoder encoder = Standard2DPipelines.encoderPool().acquire();
         boolean sealed = false;
         final CommandSegment segment;
         try {
-            encoder.drawQuads(Standard2DPipelines.solidWorldStencilClearZero(), BlendMode.DISABLED, 0, 1,
-                    (dst, off) -> {
-                        ssoptimizer$writeSolidVertex(dst, off, -clearRadius, -clearRadius, 0xFFFFFFFF);
-                        ssoptimizer$writeSolidVertex(dst, off + 12, -clearRadius, clearRadius, 0xFFFFFFFF);
-                        ssoptimizer$writeSolidVertex(dst, off + 24, clearRadius, clearRadius, 0xFFFFFFFF);
-                        ssoptimizer$writeSolidVertex(dst, off + 36, clearRadius, -clearRadius, 0xFFFFFFFF);
-                    });
-            if (hullTexId > 0 && w > 0.0f && h > 0.0f) {
-                final float u0 = hullUv.ssoptimizer$rawTexX();
-                final float v0 = hullUv.ssoptimizer$rawTexY();
-                final float u1 = u0 + hullUv.ssoptimizer$rawTexWidth();
-                final float v1 = v0 + hullUv.ssoptimizer$rawTexHeight();
-                final float cos;
-                final float sin;
-                if (angleDeg == 0.0f) {
-                    cos = 1.0f;
-                    sin = 0.0f;
-                } else {
-                    final double rad = Math.toRadians(angleDeg);
-                    cos = (float) Math.cos(rad);
-                    sin = (float) Math.sin(rad);
-                }
-                final float ux = w * cos;
-                final float uy = w * sin;
-                final float vx = -h * sin;
-                final float vy = h * cos;
-                final float ox = -(ux * 0.5f + vx * 0.5f);
-                final float oy = -(uy * 0.5f + vy * 0.5f);
-                encoder.drawQuads(Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
-                        BlendMode.DISABLED, hullTexId, 1, (dst, off) -> {
-                            ssoptimizer$writeTexturedVertex(dst, off, ox, oy, u0, v0, 0xFFFFFFFF);
-                            ssoptimizer$writeTexturedVertex(dst, off + 20, ox + vx, oy + vy, u0, v1, 0xFFFFFFFF);
-                            ssoptimizer$writeTexturedVertex(dst, off + 40, ox + ux + vx, oy + uy + vy, u1, v1, 0xFFFFFFFF);
-                            ssoptimizer$writeTexturedVertex(dst, off + 60, ox + ux, oy + uy, u1, v0, 0xFFFFFFFF);
-                        });
-            }
+            DecalModernEncoder.encodeStencilClearSquare(encoder, 0.0f, 0.0f, clearRadius);
+            DecalModernEncoder.encodeHullSpriteStencilWriteOne(encoder, hullSprite, hullTexId,
+                    0.0f, 0.0f, hullSprite.getWidth(), hullSprite.getHeight(), hullSprite.getAngle());
             segment = Standard2DPipelines.encoderPool().sealToPool(encoder);
             sealed = true;
         } finally {
@@ -203,12 +161,12 @@ public abstract class DecalRendererMixin {
         final CommandSegment segment;
         try {
             if (drawBase) {
-                ssoptimizer$encodeBaseQuads(encoder, pipeline, baseBlend, baseTexId,
-                        decals, count, alphaMult, outerAngleDeg, outerCos, outerSin, baseVisible);
+                DecalModernEncoder.encodeBaseQuads(encoder, pipeline, baseBlend, baseTexId,
+                        decals, count, alphaMult, 0.0f, 0.0f, outerAngleDeg, outerCos, outerSin, baseVisible);
             }
             if (drawGlow) {
-                ssoptimizer$encodeGlowQuads(encoder, pipeline, glowTexId,
-                        decals, count, alphaMult, outerAngleDeg, outerCos, outerSin, glowVisible);
+                DecalModernEncoder.encodeGlowQuads(encoder, pipeline, glowTexId,
+                        decals, count, alphaMult, 0.0f, 0.0f, outerAngleDeg, outerCos, outerSin, glowVisible);
             }
             segment = Standard2DPipelines.encoderPool().sealToPool(encoder);
             sealed = true;
@@ -218,156 +176,6 @@ public abstract class DecalRendererMixin {
             }
         }
         Standard2DPipelines.submitSegment(segment);
-    }
-
-    @Unique
-    private static void ssoptimizer$encodeBaseQuads(final CommandEncoder encoder,
-                                                    final RenderPipeline pipeline,
-                                                    final BlendMode blendMode,
-                                                    final int texId,
-                                                    final List<ShipDamageDecal> decals,
-                                                    final int count,
-                                                    final float alphaMult,
-                                                    final float outerAngleDeg,
-                                                    final float outerCos,
-                                                    final float outerSin,
-                                                    final int totalVisible) {
-        int remaining = totalVisible;
-        int cursor = 0;
-        while (remaining > 0) {
-            final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
-            final int startIndex = cursor;
-            final int[] nextCursor = {cursor};
-            encoder.drawQuads(pipeline, blendMode, texId, batchQuads, (dst, off) -> {
-                int written = 0;
-                int idx = startIndex;
-                while (written < batchQuads && idx < count) {
-                    final ShipDamageDecal decal = decals.get(idx++);
-                    final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
-                    if (0.9f + 0.1f * ds.ssoptimizer$getFlickerValue() < 0.0f) {
-                        continue;
-                    }
-                    final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad1();
-                    final float baseAlpha = ds.ssoptimizer$getAlpha() * DecalMath.INV_255 * alphaMult;
-                    final int abgr = Standard2DPipelines.rgbaToAbgr(
-                            DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha));
-                    ssoptimizer$writeRotatedQuad(dst, off + written * 80, qa, outerAngleDeg, outerCos, outerSin, abgr);
-                    written++;
-                }
-                nextCursor[0] = idx;
-            });
-            cursor = nextCursor[0];
-            remaining -= batchQuads;
-        }
-    }
-
-    @Unique
-    private static void ssoptimizer$encodeGlowQuads(final CommandEncoder encoder,
-                                                    final RenderPipeline pipeline,
-                                                    final int texId,
-                                                    final List<ShipDamageDecal> decals,
-                                                    final int count,
-                                                    final float alphaMult,
-                                                    final float outerAngleDeg,
-                                                    final float outerCos,
-                                                    final float outerSin,
-                                                    final int totalVisible) {
-        int remaining = totalVisible;
-        int cursor = 0;
-        while (remaining > 0) {
-            final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
-            final int startIndex = cursor;
-            final int[] nextCursor = {cursor};
-            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, batchQuads, (dst, off) -> {
-                int written = 0;
-                int idx = startIndex;
-                while (written < batchQuads && idx < count) {
-                    final ShipDamageDecal decal = decals.get(idx++);
-                    final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
-                    final float flicker = 0.9f + 0.1f * ds.ssoptimizer$getFlickerValue();
-                    if (flicker < 0.0f) {
-                        continue;
-                    }
-                    final int glowLevel = ds.ssoptimizer$computeGlowLevel(alphaMult, flicker);
-                    if (glowLevel <= 0) {
-                        continue;
-                    }
-                    final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad2();
-                    final int abgr = Standard2DPipelines.rgbaToAbgr(
-                            DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha()));
-                    ssoptimizer$writeRotatedQuad(dst, off + written * 80, qa, outerAngleDeg, outerCos, outerSin, abgr);
-                    written++;
-                }
-                nextCursor[0] = idx;
-            });
-            cursor = nextCursor[0];
-            remaining -= batchQuads;
-        }
-    }
-
-    @Unique
-    private static void ssoptimizer$writeRotatedQuad(final ByteBuffer dst,
-                                                     final int offset,
-                                                     final BatchQuadAccessor qa,
-                                                     final float outerAngleDeg,
-                                                     final float outerCos,
-                                                     final float outerSin,
-                                                     final int abgr) {
-        final float qw = qa.ssoptimizer$getWidth();
-        final float qh = qa.ssoptimizer$getHeight();
-        final float lx = qa.ssoptimizer$getCenterX();
-        final float ly = qa.ssoptimizer$getCenterY();
-        final float cx = lx * outerCos - ly * outerSin;
-        final float cy = lx * outerSin + ly * outerCos;
-
-        final float totalAngle = qa.ssoptimizer$getRotation() + outerAngleDeg;
-        final float cos;
-        final float sin;
-        if (totalAngle == 0.0f) {
-            cos = 1.0f;
-            sin = 0.0f;
-        } else {
-            final double rad = Math.toRadians(totalAngle);
-            cos = (float) Math.cos(rad);
-            sin = (float) Math.sin(rad);
-        }
-        final float ux = qw * cos;
-        final float uy = qw * sin;
-        final float vx = -qh * sin;
-        final float vy = qh * cos;
-        final float ox = cx - (ux * 0.5f + vx * 0.5f);
-        final float oy = cy - (uy * 0.5f + vy * 0.5f);
-
-        final float u0 = qa.ssoptimizer$getU();
-        final float v0 = qa.ssoptimizer$getV();
-        final float u1 = u0 + qa.ssoptimizer$getUWidth();
-        final float v1 = v0 + qa.ssoptimizer$getVHeight();
-
-        ssoptimizer$writeTexturedVertex(dst, offset, ox, oy, u0, v0, abgr);
-        ssoptimizer$writeTexturedVertex(dst, offset + 20, ox + vx, oy + vy, u0, v1, abgr);
-        ssoptimizer$writeTexturedVertex(dst, offset + 40, ox + ux + vx, oy + uy + vy, u1, v1, abgr);
-        ssoptimizer$writeTexturedVertex(dst, offset + 60, ox + ux, oy + uy, u1, v0, abgr);
-    }
-
-    @Unique
-    private static void ssoptimizer$writeTexturedVertex(final ByteBuffer dst, final int offset,
-                                                        final float x, final float y,
-                                                        final float u, final float v,
-                                                        final int abgr) {
-        dst.putFloat(offset, x);
-        dst.putFloat(offset + 4, y);
-        dst.putFloat(offset + 8, u);
-        dst.putFloat(offset + 12, v);
-        dst.putInt(offset + 16, abgr);
-    }
-
-    @Unique
-    private static void ssoptimizer$writeSolidVertex(final ByteBuffer dst, final int offset,
-                                                     final float x, final float y,
-                                                     final int abgr) {
-        dst.putFloat(offset, x);
-        dst.putFloat(offset + 4, y);
-        dst.putInt(offset + 8, abgr);
     }
 
     @Unique

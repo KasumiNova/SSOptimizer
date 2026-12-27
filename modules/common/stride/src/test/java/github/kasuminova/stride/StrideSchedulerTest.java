@@ -282,6 +282,66 @@ class StrideSchedulerTest {
         }
     }
 
+    @Test
+    void executeWithCallerWorkOverlapsWorkersAndAllowsSameThreadReentry() {
+        try (JobScheduler scheduler = JobScheduler.builder()
+                .name("Test-CallerWork")
+                .workerCount(2)
+                .failurePolicy(FailurePolicy.FAIL_FAST)
+                .build()) {
+            final Thread mainThread = Thread.currentThread();
+            final java.util.concurrent.CountDownLatch workerStarted = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.CountDownLatch callerRan = new java.util.concurrent.CountDownLatch(1);
+            final AtomicIntegerArray hits = new AtomicIntegerArray(16);
+            final AtomicInteger nestedSum = new AtomicInteger();
+
+            scheduler.executeWithCallerWork(16, idx -> {
+                if (Thread.currentThread() != mainThread) {
+                    workerStarted.countDown();
+                }
+                hits.incrementAndGet(idx);
+            }, () -> {
+                assertEquals(mainThread, Thread.currentThread());
+                try {
+                    assertTrue(workerStarted.await(3L, java.util.concurrent.TimeUnit.SECONDS));
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                // 同线程嵌套重入必须安全退化为原地执行，不得抛 IllegalStateException。
+                scheduler.executeRanges(10, 2, (lo, hi) -> {
+                    assertEquals(mainThread, Thread.currentThread());
+                    for (int i = lo; i < hi; i++) {
+                        nestedSum.addAndGet(i);
+                    }
+                });
+                callerRan.countDown();
+            });
+
+            assertEquals(0L, callerRan.getCount());
+            assertEquals(45, nestedSum.get());
+            for (int i = 0; i < 16; i++) {
+                assertEquals(1, hits.get(i));
+            }
+            assertFalse(scheduler.isBatchActive());
+
+            final AtomicInteger completedAfterCallerError = new AtomicInteger();
+            final RuntimeException callerErr = assertThrows(RuntimeException.class, () ->
+                    scheduler.executeWithCallerWork(8, idx -> {
+                        if (idx == 2) {
+                            throw new IllegalStateException("worker-fail");
+                        }
+                        completedAfterCallerError.incrementAndGet();
+                    }, () -> {
+                        throw new IllegalArgumentException("caller-fail");
+                    }));
+            assertEquals("caller-fail", callerErr.getMessage());
+            assertEquals(7, completedAfterCallerError.get());
+            assertEquals(1, callerErr.getSuppressed().length);
+            assertEquals("worker-fail", callerErr.getSuppressed()[0].getMessage());
+            assertFalse(scheduler.isBatchActive());
+        }
+    }
+
     private static final class CountingRecyclableTask implements Runnable, Recyclable {
         private final Runnable body;
         private final AtomicInteger counter;

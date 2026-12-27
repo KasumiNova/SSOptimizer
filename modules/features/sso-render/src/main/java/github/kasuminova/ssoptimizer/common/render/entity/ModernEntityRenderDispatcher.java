@@ -1,0 +1,425 @@
+package github.kasuminova.ssoptimizer.common.render.entity;
+
+import com.fs.graphics.FrameBufferObject;
+import com.fs.graphics.LayeredRenderable;
+import com.fs.starfarer.api.combat.CombatEngineLayers;
+import com.fs.starfarer.combat.CombatEngine;
+import com.fs.starfarer.combat.CombatViewport;
+import com.fs.starfarer.combat.entities.BallisticProjectile;
+import com.fs.starfarer.combat.entities.BattleObjective;
+import com.fs.starfarer.combat.entities.BattlefieldWaypoint;
+import com.fs.starfarer.combat.entities.Billboard;
+import com.fs.starfarer.combat.entities.DamagingExplosion;
+import com.fs.starfarer.combat.entities.Missile;
+import com.fs.starfarer.combat.entities.PlasmaShot;
+import com.fs.starfarer.combat.entities.Ship;
+import com.fs.starfarer.combat.entities.terrain.Asteroid;
+import com.fs.starfarer.combat.entities.terrain.Planet;
+import com.fs.starfarer.combat.systems.EmpArcEntity;
+import com.fs.starfarer.combat.systems.EmpArcVisual;
+import com.fs.starfarer.combat.systems.Flare;
+import com.fs.starfarer.combat.systems.ShipSystemBase;
+import com.fs.starfarer.settings.StarfarerSettings;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.parallel.CommandEncoderPool;
+import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
+import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
+import github.kasuminova.ssoptimizer.common.runtime.LayeredRendererDirtyFlusher;
+import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
+import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.stride.JobScheduler;
+import org.apache.log4j.Logger;
+
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * 战斗图层跨层强屏障调度器：
+ * 在主线程按图层顺序扫描实体，遇到第三方插件或跨层系统渲染器作为强屏障切分，
+ * 区间内利用 Stride {@code executeWithCallerWork} 将现代并行编码与安全串行实体重叠执行，
+ * 并严格按原始槽位顺序提交 {@link CommandSegment}。
+ */
+public final class ModernEntityRenderDispatcher {
+    private static final Logger LOGGER = Logger.getLogger(ModernEntityRenderDispatcher.class);
+    private static final CombatEngineLayers[] ALL_LAYERS = CombatEngineLayers.values();
+    private static final long ERROR_LOG_COOLDOWN_NANOS = 5_000_000_000L;
+
+    private static volatile boolean enabled =
+            SsoConfig.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL);
+    private static final AtomicLong LAST_ERROR_LOG_NANOS = new AtomicLong();
+
+    // 仅主渲染线程使用的复用工作区。
+    private static boolean activeOnMainThread;
+    private static final ModernEntityPlan PLAN = new ModernEntityPlan();
+    private static CommandSegment[] slotSegments = new CommandSegment[128];
+    private static boolean[] slotNeedsFallback = new boolean[128];
+
+    static {
+        SsoConfig.addChangeListener(cfg ->
+                enabled = cfg.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL));
+    }
+
+    private ModernEntityRenderDispatcher() {
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
+    public static boolean canInterceptCombatLayers(final Class<?> layerEnumClass, final Object viewport) {
+        if (!enabled || activeOnMainThread) {
+            return false;
+        }
+        if (layerEnumClass != CombatEngineLayers.class || !(viewport instanceof CombatViewport)) {
+            return false;
+        }
+        if (BridgeSupport.installedQueue() == null
+                || !BridgeSupport.isMainRecordingThread()
+                || BridgeSupport.isCapturingSerialSegment()) {
+            return false;
+        }
+        if (ProfilerStateTracker.isProfilerEnabled()
+                || RetainedListManager.isRecordingList()
+                || BridgeSupport.isCompilingDisplayList()
+                || WarroomTaskLineBatch.isCollecting()
+                || FrameBufferObject.renderingToFbo
+                || StarfarerSettings.isDevMode()) {
+            return false;
+        }
+        return CombatEngine.getInstance() != null;
+    }
+
+    public static void renderExcluding(final Object layeredRenderer,
+                                       final Map<?, ?> layersMap,
+                                       final CombatViewport viewport,
+                                       final CombatEngineLayers[] excluded) {
+        int excludedMask = 0;
+        if (excluded != null) {
+            for (final CombatEngineLayers layer : excluded) {
+                if (layer != null) {
+                    excludedMask |= (1 << layer.ordinal());
+                }
+            }
+        }
+        renderLayersMask(layeredRenderer, layersMap, viewport, ~excludedMask);
+    }
+
+    public static void renderOnly(final Object layeredRenderer,
+                                  final Map<?, ?> layersMap,
+                                  final CombatViewport viewport,
+                                  final CombatEngineLayers layer) {
+        if (layer == null) {
+            return;
+        }
+        renderLayersMask(layeredRenderer, layersMap, viewport, 1 << layer.ordinal());
+    }
+
+    public static void renderRange(final Object layeredRenderer,
+                                   final Map<?, ?> layersMap,
+                                   final CombatViewport viewport,
+                                   final CombatEngineLayers fromLayer,
+                                   final CombatEngineLayers toLayer) {
+        final int start = fromLayer != null ? fromLayer.ordinal() : 0;
+        final int end = toLayer != null ? toLayer.ordinal() : ALL_LAYERS.length - 1;
+        int mask = 0;
+        for (int i = Math.max(0, start); i <= Math.min(ALL_LAYERS.length - 1, end); i++) {
+            mask |= (1 << i);
+        }
+        renderLayersMask(layeredRenderer, layersMap, viewport, mask);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void renderLayersMask(final Object layeredRenderer,
+                                         final Map<?, ?> layersMap,
+                                         final CombatViewport viewport,
+                                         final int layerMask) {
+        final CombatEngine engine = CombatEngine.getInstance();
+        final boolean hasGlobalShipRenderListener = ShipRenderListenerDetector.hasActiveGlobalListener(engine);
+        final ResidentTextureLookup texLookup = ServiceRegistry.getOrNull(ResidentTextureLookup.class);
+        final long readyTexGen = texLookup != null ? texLookup.captureParallelReadyGeneration() : 0L;
+        final LayeredRendererDirtyFlusher flusher =
+                (layeredRenderer instanceof LayeredRendererDirtyFlusher f) ? f : null;
+
+        activeOnMainThread = true;
+        PLAN.reset();
+        try {
+            for (int ord = 0; ord < ALL_LAYERS.length; ord++) {
+                if ((layerMask & (1 << ord)) == 0) {
+                    continue;
+                }
+                final CombatEngineLayers layer = ALL_LAYERS[ord];
+                if (flusher != null) {
+                    flusher.ssoptimizer$flushDirtyLayer(layer);
+                }
+                final Object rawCollection = layersMap.get(layer);
+                if (!(rawCollection instanceof Collection<?> col) || col.isEmpty()) {
+                    continue;
+                }
+                for (final Object item : col) {
+                    if (item == null) {
+                        continue;
+                    }
+                    final ModernEntityKind kind = classifyItem(item, layer, viewport, hasGlobalShipRenderListener);
+                    if (kind == ModernEntityKind.SKIP) {
+                        continue;
+                    }
+                    if (kind == ModernEntityKind.STRONG_BARRIER) {
+                        flushPlannedInterval(viewport, readyTexGen);
+                        invokeVanillaRender(item, layer, viewport);
+                        continue;
+                    }
+                    PLAN.append(ord, item, kind, estimateWeight(item, layer));
+                }
+            }
+            flushPlannedInterval(viewport, readyTexGen);
+        } finally {
+            PLAN.reset();
+            activeOnMainThread = false;
+        }
+    }
+
+    private static ModernEntityKind classifyItem(final Object item,
+                                                 final CombatEngineLayers layer,
+                                                 final CombatViewport viewport,
+                                                 final boolean hasGlobalShipRenderListener) {
+        final Class<?> type = item.getClass();
+        if (type == DamagingExplosion.class || type == BattlefieldWaypoint.class || type == Flare.class) {
+            return ModernEntityKind.SKIP;
+        }
+        if (item instanceof ModernParallelEntity modern) {
+            if (type == Ship.class && hasGlobalShipRenderListener) {
+                return ModernEntityKind.STRONG_BARRIER;
+            }
+            if (modern.ssoptimizer$canRenderModernParallel(layer, viewport)) {
+                if (!modern.ssoptimizer$prepareMainThreadVisibility(layer, viewport)) {
+                    return ModernEntityKind.SKIP;
+                }
+                return modern.ssoptimizer$modernEntityKind();
+            }
+            if (type == Ship.class) {
+                final Ship ship = (Ship) item;
+                if (isAnySystemActiveOnLayer(ship, layer)) {
+                    return ModernEntityKind.STRONG_BARRIER;
+                }
+                return ModernEntityKind.SAFE_SERIAL;
+            }
+            if (type == Missile.class || type == BallisticProjectile.class
+                    || type == PlasmaShot.class || type == Asteroid.class) {
+                return ModernEntityKind.SAFE_SERIAL;
+            }
+        }
+        if (type == Planet.class || type == Billboard.class || type == BattleObjective.class
+                || type == EmpArcEntity.class || type == EmpArcVisual.class) {
+            return ModernEntityKind.SAFE_SERIAL;
+        }
+        return ModernEntityKind.STRONG_BARRIER;
+    }
+
+    private static boolean isAnySystemActiveOnLayer(final Ship ship, final CombatEngineLayers layer) {
+        return isSystemActive(ship.getSystem(), layer)
+                || isSystemActive(ship.getPhaseCloak(), layer)
+                || isSystemActive(ship.getTravelDrive(), layer);
+    }
+
+    private static boolean isSystemActive(final ShipSystemBase system, final CombatEngineLayers layer) {
+        if (system == null) {
+            return false;
+        }
+        final EnumSet<CombatEngineLayers> layers = system.getActiveLayers();
+        return layers != null && layers.contains(layer);
+    }
+
+    private static int estimateWeight(final Object item, final CombatEngineLayers layer) {
+        if (item.getClass() == Ship.class) {
+            return switch (layer) {
+                case CAPITAL_SHIPS_LAYER -> 1000;
+                case CRUISERS_LAYER -> 700;
+                case DESTROYERS_LAYER -> 500;
+                case FRIGATES_LAYER, PHASED_SHIPS_LAYER, UNDER_SHIPS_LAYER, BELOW_SHIPS_LAYER -> 350;
+                case STATION_WEAPONS_LAYER -> 250;
+                case FIGHTERS_LAYER -> 180;
+                default -> 120;
+            };
+        }
+        if (item.getClass() == Missile.class) {
+            return 8;
+        }
+        return 4;
+    }
+
+    private static void flushPlannedInterval(final CombatViewport viewport, final long readyTexGen) {
+        if (PLAN.isEmpty()) {
+            return;
+        }
+        PLAN.finalizeInterval();
+        final int slotCount = PLAN.slotCount();
+        final int parallelCount = PLAN.parallelTaskCount();
+        final int serialCount = PLAN.serialTaskCount();
+
+        if (parallelCount == 0) {
+            try {
+                for (int s = 0; s < serialCount; s++) {
+                    final int slot = PLAN.serialSlotAt(s);
+                    final int idx = PLAN.slotItemStart(slot);
+                    invokeVanillaRender(PLAN.itemAt(idx), ALL_LAYERS[PLAN.itemLayerOrdinalAt(idx)], viewport);
+                }
+            } finally {
+                PLAN.reset();
+            }
+            return;
+        }
+
+        ensureSlotResultCapacity(slotCount);
+        Arrays.fill(slotSegments, 0, slotCount, null);
+        Arrays.fill(slotNeedsFallback, 0, slotCount, false);
+
+        try {
+            final JobScheduler scheduler = SharedFrameWorkers.get();
+            if (serialCount == 0) {
+                if (parallelCount == 1 || scheduler.parallelism() <= 1) {
+                    for (int t = 0; t < parallelCount; t++) {
+                        encodeParallelTask(t, viewport, readyTexGen);
+                    }
+                } else {
+                    scheduler.executeIndexed(parallelCount, t -> encodeParallelTask(t, viewport, readyTexGen));
+                }
+            } else if (scheduler.parallelism() <= 1) {
+                for (int t = 0; t < parallelCount; t++) {
+                    encodeParallelTask(t, viewport, readyTexGen);
+                }
+                captureAllSafeSerialSlots(serialCount, viewport);
+            } else {
+                scheduler.executeWithCallerWork(
+                        parallelCount,
+                        t -> encodeParallelTask(t, viewport, readyTexGen),
+                        () -> captureAllSafeSerialSlots(serialCount, viewport)
+                );
+            }
+
+            // 严格按原始槽位顺序提交并行段、安全串行捕获段或冷纹理回退绘制。
+            for (int slot = 0; slot < slotCount; slot++) {
+                final CommandSegment seg = slotSegments[slot];
+                slotSegments[slot] = null;
+                if (seg != null) {
+                    Standard2DPipelines.submitSegment(seg);
+                    continue;
+                }
+                if (slotNeedsFallback[slot]) {
+                    final int start = PLAN.slotItemStart(slot);
+                    final int count = PLAN.slotItemCount(slot);
+                    for (int i = start; i < start + count; i++) {
+                        invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
+                    }
+                }
+            }
+        } finally {
+            releaseRemainingSegments(slotCount);
+            PLAN.reset();
+        }
+    }
+
+    private static void encodeParallelTask(final int taskIndex,
+                                           final CombatViewport viewport,
+                                           final long readyTexGen) {
+        final int slot = PLAN.parallelSlotAt(taskIndex);
+        final int start = PLAN.slotItemStart(slot);
+        final int count = PLAN.slotItemCount(slot);
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = pool.acquire();
+        boolean sealed = false;
+        try {
+            boolean needsFallback = false;
+            for (int i = start; i < start + count; i++) {
+                final ModernParallelEntity entity = (ModernParallelEntity) PLAN.itemAt(i);
+                final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)];
+                final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);
+                if (outcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    needsFallback = true;
+                    break;
+                }
+            }
+            if (needsFallback) {
+                pool.releaseUnused(encoder);
+                slotNeedsFallback[slot] = true;
+                return;
+            }
+            if (encoder.isEmpty()) {
+                pool.releaseUnused(encoder);
+                return;
+            }
+            slotSegments[slot] = pool.sealToPool(encoder);
+            sealed = true;
+        } catch (final Throwable failure) {
+            if (!sealed && !encoder.isSealed()) {
+                pool.releaseUnused(encoder);
+            }
+            slotNeedsFallback[slot] = true;
+            logEncodingErrorThrottled(failure);
+        }
+    }
+
+    private static void captureAllSafeSerialSlots(final int serialCount, final CombatViewport viewport) {
+        for (int s = 0; s < serialCount; s++) {
+            final int slot = PLAN.serialSlotAt(s);
+            final int idx = PLAN.slotItemStart(slot);
+            final Object item = PLAN.itemAt(idx);
+            final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(idx)];
+            try {
+                final CommandSegment captured = BridgeSupport.captureSerialSegment(
+                        () -> invokeVanillaRender(item, layer, viewport));
+                slotSegments[slot] = captured;
+            } catch (final IllegalStateException captureBlocked) {
+                // 若安全串行实体意外触发阻塞查询，退回到屏障后主线程原位执行。
+                slotNeedsFallback[slot] = true;
+                logEncodingErrorThrottled(captureBlocked);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void invokeVanillaRender(final Object item,
+                                            final CombatEngineLayers layer,
+                                            final CombatViewport viewport) {
+        ((LayeredRenderable<CombatEngineLayers, CombatViewport>) item).render(layer, viewport);
+    }
+
+    private static void ensureSlotResultCapacity(final int required) {
+        if (required <= slotSegments.length) {
+            return;
+        }
+        int next = slotSegments.length;
+        while (next < required) {
+            next <<= 1;
+        }
+        slotSegments = new CommandSegment[next];
+        slotNeedsFallback = new boolean[next];
+    }
+
+    private static void releaseRemainingSegments(final int slotCount) {
+        for (int i = 0; i < slotCount; i++) {
+            final CommandSegment seg = slotSegments[i];
+            if (seg != null) {
+                slotSegments[i] = null;
+                seg.release();
+            }
+        }
+    }
+
+    private static void logEncodingErrorThrottled(final Throwable failure) {
+        final long now = System.nanoTime();
+        final long prev = LAST_ERROR_LOG_NANOS.get();
+        if (now - prev >= ERROR_LOG_COOLDOWN_NANOS && LAST_ERROR_LOG_NANOS.compareAndSet(prev, now)) {
+            LOGGER.warn("[SSOptimizer] 现代实体并行编码触发回退（后续 5 秒内同类告警节流）", failure);
+        }
+    }
+}

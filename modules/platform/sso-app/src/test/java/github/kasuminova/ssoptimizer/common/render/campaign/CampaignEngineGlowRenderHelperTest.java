@@ -443,6 +443,66 @@ class CampaignEngineGlowRenderHelperTest {
         public float ssoptimizer$getTexHeight() {
             return texHeight;
         }
+
+        @Override
+        public float ssoptimizer$getWidth() {
+            return 0.0f;
+        }
+
+        @Override
+        public float ssoptimizer$getHeight() {
+            return 0.0f;
+        }
+
+        @Override
+        public float ssoptimizer$getCenterX() {
+            return -1.0f;
+        }
+
+        @Override
+        public float ssoptimizer$getCenterY() {
+            return -1.0f;
+        }
+
+        @Override
+        public int ssoptimizer$getOffsetX() {
+            return 0;
+        }
+
+        @Override
+        public int ssoptimizer$getOffsetY() {
+            return 0;
+        }
+
+        @Override
+        public float ssoptimizer$getAngle() {
+            return 0.0f;
+        }
+
+        @Override
+        public Color ssoptimizer$getColor() {
+            return Color.WHITE;
+        }
+
+        @Override
+        public float ssoptimizer$getAlphaMult() {
+            return 1.0f;
+        }
+
+        @Override
+        public int ssoptimizer$getBlendSrc() {
+            return 770;
+        }
+
+        @Override
+        public int ssoptimizer$getBlendDest() {
+            return 771;
+        }
+
+        @Override
+        public boolean ssoptimizer$isTexClamp() {
+            return false;
+        }
     }
 
     private void encodeOptimized(final List<FakeSlot> slots,

@@ -1,0 +1,255 @@
+package github.kasuminova.ssoptimizer.common.render.entity;
+
+import com.fs.graphics.TextureObject;
+import com.fs.starfarer.renderers.ProjectileRenderer;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import org.lwjgl.util.vector.Vector2f;
+
+import java.awt.Color;
+import java.nio.ByteBuffer;
+
+/**
+ * {@link ProjectileRenderer#render} 的无副作用世界空间 Flare2D 顶点展开实现。
+ * 零临时 {@link Color}/{@link Vector2f} 分配，将原版多组 {@code GL_QUAD_STRIP} 与
+ * {@code GL_TRIANGLE_FAN} 统一编码为标准三角形，便于跨弹丸自动合批。
+ */
+public final class BallisticProjectileEncoder {
+    private static final int VBYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+
+    private BallisticProjectileEncoder() {
+    }
+
+    public static ModernRenderOutcome encode(final CommandEncoder encoder,
+                                             final ProjectileRenderer.ProjectileAnimator animator,
+                                             final Vector2f velocity,
+                                             final Color fringeColor,
+                                             final Color coreColor,
+                                             final Vector2f loc,
+                                             final Vector2f tailPos,
+                                             final float width,
+                                             final float coreWidthMult,
+                                             final float brightnessMult,
+                                             final long readyTexGen) {
+        if (animator == null || loc == null || tailPos == null || fringeColor == null || coreColor == null) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final float rawDx = tailPos.x - loc.x;
+        final float rawDy = tailPos.y - loc.y;
+        final float rawLen = (float) Math.sqrt((double) rawDx * rawDx + (double) rawDy * rawDy);
+        if (rawLen <= 0.1f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+
+        final TextureObject customTex = animator.getCustomTexture();
+        final TextureObject trailTex = animator.getTrailTexture();
+        final TextureObject bodyTex = animator.getBodyTexture();
+        final int customTexId = customTex != null ? ModernSpriteGeometry.peekRawTextureId(customTex, readyTexGen) : 0;
+        final int trailTexId = trailTex != null ? ModernSpriteGeometry.peekRawTextureId(trailTex, readyTexGen) : 0;
+        final int bodyTexId = (customTex == null && bodyTex != null)
+                ? ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen) : 0;
+        if (customTexId < 0 || trailTexId < 0 || bodyTexId < 0) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+
+        final float halfW = width * 0.5f;
+        final float texOff = animator.getTextureOffset();
+
+        final int baseAlpha = (int) (255.0f * brightnessMult);
+        final float coreAlphaFrac = coreColor.getAlpha() / 255.0f;
+        final float fringeAlphaFrac = fringeColor.getAlpha() / 255.0f;
+
+        final int midCoreAbgr = ModernSpriteGeometry.packColorWithAlpha(
+                coreColor, ((int) (baseAlpha * coreAlphaFrac)) / 2);
+        final int midFringeAbgr = ModernSpriteGeometry.packColorWithAlpha(
+                fringeColor, ((int) (baseAlpha * fringeAlphaFrac)) / 2);
+
+        final int sqAlpha = (int) (255.0 * Math.pow(baseAlpha / 255.0f, 2.0));
+        final int coreAbgr = ModernSpriteGeometry.packColorWithAlpha(coreColor, (int) (sqAlpha * coreAlphaFrac));
+        final int fringeAbgr = ModernSpriteGeometry.packColorWithAlpha(fringeColor, (int) (sqAlpha * fringeAlphaFrac));
+        final int fringeZeroAbgr = ModernSpriteGeometry.packColorWithAlpha(fringeColor, 0);
+        final int zeroAbgr = 0;
+
+        final boolean zeroDir;
+        float dirX;
+        float dirY;
+        if (rawDx != 0.0f || rawDy != 0.0f) {
+            zeroDir = false;
+            final float inv = 1.0f / rawLen;
+            dirX = rawDx * inv;
+            dirY = rawDy * inv;
+        } else {
+            zeroDir = true;
+            final float vx = velocity != null ? velocity.x : 0.0f;
+            final float vy = velocity != null ? velocity.y : 0.0f;
+            final float vLen = (float) Math.sqrt((double) vx * vx + (double) vy * vy);
+            if (vLen > 0.0f) {
+                dirX = -vx / vLen;
+                dirY = -vy / vLen;
+            } else {
+                dirX = 0.0f;
+                dirY = 0.0f;
+            }
+        }
+
+        final float perpX = -dirY * halfW;
+        final float perpY = dirX * halfW;
+        final float tipLen;
+        if (customTex != null) {
+            tipLen = ((float) customTex.getImageHeight() / (float) customTex.getImageWidth()) * width;
+        } else {
+            tipLen = Math.max(halfW, rawLen * 0.2f);
+        }
+
+        final float uTail = rawLen / 128.0f + texOff;
+        final float uTip = texOff - tipLen / 128.0f;
+
+        final float headLX = loc.x - perpX;
+        final float headRX = loc.x + perpX;
+        final float headLY = loc.y - perpY;
+        final float headRY = loc.y + perpY;
+
+        final float tailLX = tailPos.x - perpX;
+        final float tailRX = tailPos.x + perpX;
+        final float tailLY = tailPos.y - perpY;
+        final float tailRY = tailPos.y + perpY;
+
+        final float tipLX = headLX - dirX * tipLen;
+        final float tipRX = headRX - dirX * tipLen;
+        final float tipLY = headLY - dirY * tipLen;
+        final float tipRY = headRY - dirY * tipLen;
+
+        final float halfPerpX = perpX * 0.5f;
+        final float halfPerpY = perpY * 0.5f;
+        final float tailNarrowLX = tailPos.x - halfPerpX;
+        final float tailNarrowRX = tailPos.x + halfPerpX;
+        final float tailNarrowLY = tailPos.y - halfPerpY;
+        final float tailNarrowRY = tailPos.y + halfPerpY;
+
+        final float tipNarrowLX = loc.x - halfPerpX - dirX * tipLen;
+        final float tipNarrowRX = loc.x + halfPerpX - dirX * tipLen;
+        final float tipNarrowLY = loc.y - halfPerpY - dirY * tipLen;
+        final float tipNarrowRY = loc.y + halfPerpY - dirY * tipLen;
+
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
+
+        if (customTex != null && customTexId > 0) {
+            final float cwX = perpX * coreWidthMult;
+            final float cwY = perpY * coreWidthMult;
+            final float cTipLX = loc.x - cwX - dirX * tipLen;
+            final float cTipRX = loc.x + cwX - dirX * tipLen;
+            final float cTipLY = loc.y - cwY - dirY * tipLen;
+            final float cTipRY = loc.y + cwY - dirY * tipLen;
+            final float cHeadLX = loc.x - cwX;
+            final float cHeadRX = loc.x + cwX;
+            final float cHeadLY = loc.y - cwY;
+            final float cHeadRY = loc.y + cwY;
+            final float uScale = customTex.getUScale();
+            final float vScale = customTex.getVScale();
+
+            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, customTexId, 1, (dst, off) -> {
+                ModernSpriteGeometry.writeTexVertex(dst, off, cTipLX, cTipLY, 0.0f, vScale, coreAbgr);
+                ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, cTipRX, cTipRY, uScale, vScale, coreAbgr);
+                ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, cHeadRX, cHeadRY, uScale, 0.0f, coreAbgr);
+                ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 3, cHeadLX, cHeadLY, 0.0f, 0.0f, coreAbgr);
+            });
+        }
+
+        if (zeroDir) {
+            return customTexId > 0 ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+        }
+
+        if (customTex != null) {
+            if (trailTexId > 0) {
+                // 3 对点的 GL_QUAD_STRIP 等价于 2 个四边形。
+                encoder.drawQuads(pipeline, BlendMode.ADDITIVE, trailTexId, 2, (dst, off) -> {
+                    ModernSpriteGeometry.writeTexVertex(dst, off, tipLX, tipLY, uTip, 0.0f, fringeZeroAbgr);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, tipRX, tipRY, uTip, 1.0f, fringeZeroAbgr);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, headRX, headRY, texOff, 1.0f, fringeAbgr);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 3, headLX, headLY, texOff, 0.0f, fringeAbgr);
+
+                    final int q2 = off + VBYTES * 4;
+                    ModernSpriteGeometry.writeTexVertex(dst, q2, headLX, headLY, texOff, 0.0f, fringeAbgr);
+                    ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES, headRX, headRY, texOff, 1.0f, fringeAbgr);
+                    ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES * 2, tailRX, tailRY, uTail, 1.0f, fringeZeroAbgr);
+                    ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES * 3, tailLX, tailLY, uTail, 0.0f, fringeZeroAbgr);
+                });
+            }
+            return ModernRenderOutcome.ENCODED;
+        }
+
+        final float tailCenterX = (headLX + tailLX + headRX + tailRX) * 0.25f;
+        final float tailCenterY = (headLY + tailLY + headRY + tailRY) * 0.25f;
+        final float tailCenterU = (uTail + texOff) * 0.5f;
+
+        final float tipCenterX = (tipNarrowLX + tipNarrowRX + headLX + headRX) * 0.25f;
+        final float tipCenterY = (tipNarrowLY + tipNarrowRY + headLY + headRY) * 0.25f;
+        final float tipCenterU = (uTip + texOff) * 0.5f;
+
+        // 外缘两片 4 三角形扇面（24 顶点）。
+        if (trailTexId > 0) {
+            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, trailTexId, 24, (dst, off) -> {
+                int p = writeFourTriFan(dst, off,
+                        tailCenterX, tailCenterY, tailCenterU, 0.5f, midFringeAbgr,
+                        headLX, headLY, texOff, 0.0f, fringeAbgr,
+                        headRX, headRY, texOff, 1.0f, fringeAbgr,
+                        tailNarrowRX, tailNarrowRY, uTail, 1.0f, fringeZeroAbgr,
+                        tailNarrowLX, tailNarrowLY, uTail, 0.0f, fringeZeroAbgr);
+                writeFourTriFan(dst, p,
+                        tipCenterX, tipCenterY, tipCenterU, 0.5f, midFringeAbgr,
+                        tipNarrowLX, tipNarrowLY, uTip, 0.0f, fringeZeroAbgr,
+                        tipNarrowRX, tipNarrowRY, uTip, 1.0f, fringeZeroAbgr,
+                        headRX, headRY, texOff, 1.0f, fringeAbgr,
+                        headLX, headLY, texOff, 0.0f, fringeAbgr);
+            });
+        }
+
+        // 核心两遍（每遍两片 4 三角形扇面，共 48 顶点）。
+        if (bodyTexId > 0) {
+            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, bodyTexId, 48, (dst, off) -> {
+                int p = off;
+                for (int pass = 0; pass < 2; pass++) {
+                    p = writeFourTriFan(dst, p,
+                            tailCenterX, tailCenterY, tailCenterU, 0.5f, midCoreAbgr,
+                            headLX, headLY, texOff, 0.0f, coreAbgr,
+                            headRX, headRY, texOff, 1.0f, coreAbgr,
+                            tailNarrowRX, tailNarrowRY, uTail, 1.0f, zeroAbgr,
+                            tailNarrowLX, tailNarrowLY, uTail, 0.0f, zeroAbgr);
+                    p = writeFourTriFan(dst, p,
+                            tipCenterX, tipCenterY, tipCenterU, 0.5f, midCoreAbgr,
+                            tipNarrowLX, tipNarrowLY, uTip, 0.0f, zeroAbgr,
+                            tipNarrowRX, tipNarrowRY, uTip, 1.0f, zeroAbgr,
+                            headRX, headRY, texOff, 1.0f, coreAbgr,
+                            headLX, headLY, texOff, 0.0f, coreAbgr);
+                }
+            });
+        }
+        return ModernRenderOutcome.ENCODED;
+    }
+
+    private static int writeFourTriFan(final ByteBuffer dst, final int off,
+                                       final float cx, final float cy, final float cu, final float cv, final int cCol,
+                                       final float x0, final float y0, final float u0, final float v0, final int col0,
+                                       final float x1, final float y1, final float u1, final float v1, final int col1,
+                                       final float x2, final float y2, final float u2, final float v2, final int col2,
+                                       final float x3, final float y3, final float u3, final float v3, final int col3) {
+        int p = off;
+        p = writeTri(dst, p, cx, cy, cu, cv, cCol, x0, y0, u0, v0, col0, x1, y1, u1, v1, col1);
+        p = writeTri(dst, p, cx, cy, cu, cv, cCol, x1, y1, u1, v1, col1, x2, y2, u2, v2, col2);
+        p = writeTri(dst, p, cx, cy, cu, cv, cCol, x2, y2, u2, v2, col2, x3, y3, u3, v3, col3);
+        p = writeTri(dst, p, cx, cy, cu, cv, cCol, x3, y3, u3, v3, col3, x0, y0, u0, v0, col0);
+        return p;
+    }
+
+    private static int writeTri(final ByteBuffer dst, final int off,
+                                final float ax, final float ay, final float au, final float av, final int aCol,
+                                final float bx, final float by, final float bu, final float bv, final int bCol,
+                                final float cx, final float cy, final float cu, final float cv, final int cCol) {
+        ModernSpriteGeometry.writeTexVertex(dst, off, ax, ay, au, av, aCol);
+        ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, bx, by, bu, bv, bCol);
+        ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, cx, cy, cu, cv, cCol);
+        return off + VBYTES * 3;
+    }
+}

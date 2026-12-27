@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureFastState;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
+import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.awt.Color;
 
 @Mixin(targets = GameClassNames.TEXTURE_OBJECT_DOTTED)
-public abstract class TextureObjectMixin implements TextureFastState {
+public abstract class TextureObjectMixin implements TextureFastState, ResidentTextureState {
 
     @Shadow(remap = false)
     private int bindTarget;
@@ -56,6 +57,25 @@ public abstract class TextureObjectMixin implements TextureFastState {
     @Override
     public void ssoptimizer$setFastTrackedPath(final String path) {
         this.ssoptimizer$fastTrackedPath = path;
+    }
+
+    @Override
+    public int ssoptimizer$peekResidentTextureId(final long expectedContextGen) {
+        if (expectedContextGen <= 0L) {
+            return 0;
+        }
+        final int id = this.textureId;
+        return (id > 0 && this.ssoptimizer$fastReadyContextGen == expectedContextGen) ? id : 0;
+    }
+
+    @Override
+    public Color ssoptimizer$peekAverageColor() {
+        return this.averageColor;
+    }
+
+    @Override
+    public Color ssoptimizer$peekUpperHalfColor() {
+        return this.upperHalfColor;
     }
 
     @Overwrite(remap = false)

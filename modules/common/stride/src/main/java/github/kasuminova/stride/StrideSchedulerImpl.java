@@ -64,6 +64,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     private final StrideBatchSlot[] slots;
     private final StrideWorkerThread[] workers;
     private final AtomicBoolean callerBusy = new AtomicBoolean();
+    private volatile Thread activeCallerThread;
 
     private int epochSequence;
     private volatile boolean quiesced;
@@ -108,7 +109,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         if (count > tasks.length) {
             throw new IllegalArgumentException("count " + count + " exceeds tasks.length " + tasks.length);
         }
-        if (count == 1 || isWorkerThread()) {
+        if (count == 1 || isReentrantCall()) {
             for (int i = 0; i < count; i++) {
                 final Runnable task = tasks[i];
                 if (task == null) {
@@ -125,7 +126,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             }
             return;
         }
-        dispatch(StrideBatchSlot.MODE_BATCH, tasks, null, null, count, 1);
+        dispatch(StrideBatchSlot.MODE_BATCH, tasks, null, null, count, 1, null);
     }
 
     @Override
@@ -135,13 +136,13 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             return;
         }
         Objects.requireNonNull(task, "task");
-        if (count == 1 || isWorkerThread()) {
+        if (count == 1 || isReentrantCall()) {
             for (int i = 0; i < count; i++) {
                 task.accept(i);
             }
             return;
         }
-        dispatch(StrideBatchSlot.MODE_INDEXED, null, task, null, count, 1);
+        dispatch(StrideBatchSlot.MODE_INDEXED, null, task, null, count, 1, null);
     }
 
     @Override
@@ -154,11 +155,37 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             throw new IllegalArgumentException("minGrain must be >= 1, got " + minGrain);
         }
         Objects.requireNonNull(task, "task");
-        if (count <= minGrain || isWorkerThread()) {
+        if (count <= minGrain || isReentrantCall()) {
             task.accept(0, count);
             return;
         }
-        dispatch(StrideBatchSlot.MODE_RANGES, null, null, task, count, minGrain);
+        dispatch(StrideBatchSlot.MODE_RANGES, null, null, task, count, minGrain, null);
+    }
+
+    @Override
+    public void executeWithCallerWork(final int count,
+                                      final IntConsumer parallelTask,
+                                      final Runnable callerWork) {
+        ensureOpen();
+        if (count <= 0) {
+            if (callerWork != null) {
+                callerWork.run();
+            }
+            return;
+        }
+        Objects.requireNonNull(parallelTask, "parallelTask");
+        if (callerWork == null) {
+            executeIndexed(count, parallelTask);
+            return;
+        }
+        if (isReentrantCall() || workerCount <= 0) {
+            for (int i = 0; i < count; i++) {
+                parallelTask.accept(i);
+            }
+            callerWork.run();
+            return;
+        }
+        dispatch(StrideBatchSlot.MODE_INDEXED, null, parallelTask, null, count, 1, callerWork);
     }
 
     @Override
@@ -231,15 +258,24 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         return next;
     }
 
+    private boolean isReentrantCall() {
+        final Thread current = Thread.currentThread();
+        return (current instanceof StrideWorkerThread worker && worker.owner() == this)
+                || activeCallerThread == current;
+    }
+
     private void dispatch(final byte mode,
                           final Runnable[] tasks,
                           final IntConsumer indexedTask,
                           final RangeConsumer rangeTask,
                           final int count,
-                          final int minGrain) {
+                          final int minGrain,
+                          final Runnable callerWork) {
         if (!callerBusy.compareAndSet(false, true)) {
             throw new IllegalStateException("JobScheduler [" + name + "] does not support concurrent external dispatch");
         }
+        final Thread callerThread = Thread.currentThread();
+        activeCallerThread = callerThread;
         final long batchId = StrideTelemetryContext.nextBatchId();
         final long parentBatchId = StrideTelemetryContext.pushBatchId(batchId);
         final StrideJfrEvents.StrideBatchEvent batchEvent = new StrideJfrEvents.StrideBatchEvent();
@@ -258,7 +294,8 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         try {
             final int epoch = nextEpoch();
             slot = slots[epoch & SLOT_MASK];
-            slot.prepareBatch(epoch, batchId, mode, tasks, indexedTask, rangeTask, count, minGrain, Thread.currentThread());
+            final boolean callerOffloaded = callerWork != null;
+            slot.prepareBatch(epoch, batchId, mode, tasks, indexedTask, rangeTask, count, minGrain, callerThread, callerOffloaded);
             if (quiesced) {
                 quiesced = false;
             }
@@ -266,17 +303,46 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             PUBLISHED_EPOCH.setVolatile(this, epoch);
 
             final int workUnits = minGrain <= 1 ? count : ceilDivPositive(count, minGrain);
-            final int desiredHelpers = Math.min(workerCount, workUnits - 1);
+            final int desiredHelpers = callerOffloaded
+                    ? Math.min(workerCount, workUnits)
+                    : Math.min(workerCount, workUnits - 1);
             if (desiredHelpers > 0) {
                 wakeNeededWorkers(desiredHelpers, CASCADE_FANOUT, false);
             }
 
+            Throwable callerFailure = null;
             try {
-                drainSlot(slot, epoch, false);
-                waitForCompletion(slot, batchId);
-                completed = true;
+                if (callerOffloaded) {
+                    try {
+                        callerWork.run();
+                    } catch (final Throwable t) {
+                        callerFailure = t;
+                    }
+                }
+                try {
+                    drainSlot(slot, epoch, false);
+                    waitForCompletion(slot, batchId);
+                    completed = true;
+                } catch (final Throwable waitFailure) {
+                    if (callerFailure != null) {
+                        callerFailure.addSuppressed(waitFailure);
+                    } else {
+                        throw waitFailure;
+                    }
+                }
             } finally {
                 PUBLISHED_EPOCH.setRelease(this, 0);
+            }
+
+            if (callerFailure != null) {
+                final int workerFailures = slot.failureCount();
+                for (int i = 0; i < workerFailures; i++) {
+                    final Throwable workerError = slot.failedError(i);
+                    if (workerError != null && workerError != callerFailure) {
+                        callerFailure.addSuppressed(workerError);
+                    }
+                }
+                throw rethrowUnchecked(callerFailure);
             }
 
             if (slot.failureCount() > 0) {
@@ -301,8 +367,19 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 slot.clearFailures();
                 slot.clearDescriptorRefs();
             }
+            activeCallerThread = null;
             callerBusy.set(false);
         }
+    }
+
+    private static RuntimeException rethrowUnchecked(final Throwable failure) {
+        if (failure instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        return new RuntimeException(failure);
     }
 
     private boolean drainSlot(final StrideBatchSlot slot, final int epoch, final boolean onWorker) {
@@ -329,7 +406,9 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         final int totalUnits = mode == StrideBatchSlot.MODE_RANGES
                 ? ceilDivPositive(count, minGrain)
                 : count;
-        final int desiredHelpers = Math.min(workerCount, totalUnits - 1);
+        final int desiredHelpers = slot.callerOffloaded
+                ? Math.min(workerCount, totalUnits)
+                : Math.min(workerCount, totalUnits - 1);
 
         final StrideJfrEvents.StrideSliceEvent sliceEvent = new StrideJfrEvents.StrideSliceEvent();
         final boolean recordSlice = sliceEvent.isEnabled();

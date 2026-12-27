@@ -151,7 +151,10 @@ public final class Standard2DPipelines {
     private static volatile RenderPipeline texturedOrthoAlphaOnly;
     private static volatile RenderPipeline texturedWorldRgbOnly;
     private static volatile RenderPipeline solidWorldStencilClearZero;
+    private static volatile RenderPipeline solidWorldStencilWriteOne;
+    private static volatile RenderPipeline solidWorldStencilEqualOne;
     private static volatile RenderPipeline texturedWorldStencilWriteOneAlphaDiscard;
+    private static volatile RenderPipeline texturedWorldStencilAlwaysWriteOneAlphaDiscard;
     private static volatile RenderPipeline texturedWorldStencilEqualOne;
 
     private Standard2DPipelines() {
@@ -347,6 +350,40 @@ public final class Standard2DPipelines {
         return p;
     }
 
+    public static RenderPipeline solidWorldStencilWriteOne() {
+        RenderPipeline p = solidWorldStencilWriteOne;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = solidWorldStencilWriteOne;
+                if (p == null) {
+                    p = registerSolidWorld("sso-std2d-solid-stencil-write1", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.NEVER, 1, 1, 0xFF,
+                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
+                            ColorMask.ALL);
+                    solidWorldStencilWriteOne = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    public static RenderPipeline solidWorldStencilEqualOne() {
+        RenderPipeline p = solidWorldStencilEqualOne;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = solidWorldStencilEqualOne;
+                if (p == null) {
+                    p = registerSolidWorld("sso-std2d-solid-stencil-eq1", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.EQUAL, 1, 1, 0xFF,
+                                    StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
+                            ColorMask.ALL);
+                    solidWorldStencilEqualOne = p;
+                }
+            }
+        }
+        return p;
+    }
+
     public static RenderPipeline texturedWorldStencilWriteOneAlphaDiscard() {
         RenderPipeline p = texturedWorldStencilWriteOneAlphaDiscard;
         if (p == null) {
@@ -358,6 +395,24 @@ public final class Standard2DPipelines {
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
                             ColorMask.ALL, true);
                     texturedWorldStencilWriteOneAlphaDiscard = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    /** 正常输出颜色的同时，将非零 Alpha 像素写入模板值 1（用于武器受损贴花轮廓裁剪）。 */
+    public static RenderPipeline texturedWorldStencilAlwaysWriteOneAlphaDiscard() {
+        RenderPipeline p = texturedWorldStencilAlwaysWriteOneAlphaDiscard;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = texturedWorldStencilAlwaysWriteOneAlphaDiscard;
+                if (p == null) {
+                    p = registerTexturedWorld("sso-std2d-stencil-always-write1", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.ALWAYS, 1, 1, 0xFF,
+                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
+                            ColorMask.ALL, true);
+                    texturedWorldStencilAlwaysWriteOneAlphaDiscard = p;
                 }
             }
         }

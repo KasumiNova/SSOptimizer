@@ -37,6 +37,8 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
+import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.FontLibraryImpl;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
@@ -165,6 +167,7 @@ public final class SharedBootstrap {
         });
         ServiceRegistry.register(PolygonTriangulator.class, new EarClippingTriangulator()::triangulate);
         ServiceRegistry.register(AtlasTextureCompressionService.class, AtlasTextureCompressionServiceImpl.shared());
+        ServiceRegistry.register(ResidentTextureLookup.class, TextureBinding::captureParallelReadyGeneration);
         ServiceRegistry.register(FontLibrary.class, FontLibraryImpl.shared());
         FontGlyphSources.registerConfigListener();
         ServiceRegistry.register(FontResourceOverride.class, new FontResourceOverride() {

@@ -1,8 +1,10 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.parallel.CommandEncoderPool;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
@@ -67,6 +69,7 @@ public final class BridgeSupport {
     private static volatile CommandPool<VertexBatchCommand> vertexBatches = new CommandPool<>(VertexBatchCommand::new);
     private static volatile CommandPool<PointerSnapshotGroup> snapshotGroups = new CommandPool<>(PointerSnapshotGroup::new);
     private static volatile VertexStreamBufferPool vertexStreamBuffers = new VertexStreamBufferPool();
+    private static final CommandEncoderPool SERIAL_CAPTURE_POOL = new CommandEncoderPool(64, 32, 0, 0);
     private static final ThreadLocal<RecordingContext> RECORDING_CONTEXT = ThreadLocal.withInitial(RecordingContext::new);
     /** 仅主录制线程在帧边界写入，其他线程仅在 owner 匹配时读取。 */
     private static volatile RecordingContext mainRecordingContext;
@@ -237,6 +240,7 @@ public final class BridgeSupport {
 
     /** 提交前必须先刷出挂起的顶点流，避免本帧内容越过帧边界。 */
     public static void swapFrames() {
+        ensureNotCapturingSerial("swapFrames");
         flushVertexStream();
         queue().swapFrames();
         frameSubmitSeq++;
@@ -245,6 +249,7 @@ public final class BridgeSupport {
 
     /** 将当前已录制命令立即派发给渲染线程，不覆盖帧尾 swapFramesAndSync 等待的上一帧完成锚点。 */
     public static void flushFrameSegment() {
+        ensureNotCapturingSerial("flushFrameSegment");
         flushVertexStream();
         queue().flushFrameSegment();
         frameSubmitSeq++;
@@ -252,10 +257,111 @@ public final class BridgeSupport {
     }
 
     public static void swapFramesAndSync() {
+        ensureNotCapturingSerial("swapFramesAndSync");
         flushVertexStream();
         queue().swapFramesAndSync();
         frameSubmitSeq++;
         refreshMainRecordingContext();
+    }
+
+    public static boolean isCapturingSerialSegment() {
+        return recordingContext().serialCaptureEncoder != null;
+    }
+
+    /**
+     * 在主录制线程内将 {@code action} 产生的全部传统命令、顶点流与子 {@link CommandSegment}
+     * 捕获为单层只读复合 {@link CommandSegment}，用于与并行编码重叠执行并在并行结束后按序拼接。
+     * 若 {@code action} 未录制任何命令则返回 {@code null}；抛出异常时自动释放已捕获资源并原样抛出。
+     */
+    public static CommandSegment captureSerialSegment(final Runnable action) {
+        java.util.Objects.requireNonNull(action, "action");
+        if (!isMainRecordingThread()) {
+            throw new IllegalStateException("[SSOptimizer] captureSerialSegment 仅允许在主录制线程调用");
+        }
+        final RecordingContext ctx = recordingContext();
+        if (ctx.auxNative) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在 aux 原生线程调用 captureSerialSegment");
+        }
+        if (ctx.isRecordingDisplayList() || isCompilingDisplayList()) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在显示列表编译窗口调用 captureSerialSegment");
+        }
+        if (ctx.serialCaptureEncoder != null) {
+            throw new IllegalStateException("[SSOptimizer] 禁止嵌套调用 captureSerialSegment");
+        }
+        if (ctx.vertexStream.hasOpenSegment()) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在开放图元（glBegin/glEnd）内调用 captureSerialSegment");
+        }
+        flushVertexStream(ctx);
+        ctx.stateDedup.invalidate();
+
+        final CommandEncoder capture = SERIAL_CAPTURE_POOL.acquire();
+        ctx.serialCaptureEncoder = capture;
+        boolean succeeded = false;
+        try {
+            action.run();
+            flushVertexStream(ctx);
+            succeeded = true;
+        } finally {
+            ctx.serialCaptureEncoder = null;
+            ctx.stateDedup.invalidate();
+            if (!succeeded) {
+                if (!capture.isEmpty()) {
+                    SERIAL_CAPTURE_POOL.sealToPool(capture).release();
+                } else {
+                    SERIAL_CAPTURE_POOL.releaseUnused(capture);
+                }
+            }
+        }
+        if (capture.isEmpty()) {
+            SERIAL_CAPTURE_POOL.releaseUnused(capture);
+            return null;
+        }
+        return SERIAL_CAPTURE_POOL.sealToPool(capture);
+    }
+
+    private static void ensureNotCapturingSerial(final String opName) {
+        if (recordingContext().serialCaptureEncoder != null) {
+            throw new IllegalStateException("[SSOptimizer] 禁止在串行段捕获窗口内执行 " + opName);
+        }
+    }
+
+    private static void recordIntoSerialCapture(final CommandEncoder capture, final GlCommand command) {
+        capture.recordExternal(command, BridgeSupport::discardCapturedCommand);
+    }
+
+    private static void appendIntoSerialCapture(final CommandEncoder capture, final CommandSegment segment) {
+        if (segment.isEmpty()) {
+            segment.release();
+            return;
+        }
+        if (!segment.hasExternalEntries()) {
+            capture.appendSegment(segment);
+            return;
+        }
+        final int count = segment.entryCount();
+        int index = 0;
+        try {
+            for (; index < count; index++) {
+                final Object entry = segment.externalEntryAt(index);
+                if (entry instanceof CommandSegment child) {
+                    appendIntoSerialCapture(capture, child);
+                } else if (entry instanceof GlCommand command) {
+                    recordIntoSerialCapture(capture, command);
+                } else {
+                    throw new IllegalStateException("[SSOptimizer] 串行捕获段不支持未知外部条目: " + entry);
+                }
+            }
+            segment.releaseConsumed();
+        } catch (Throwable failure) {
+            segment.discardFrom(index, failure);
+            throw failure;
+        }
+    }
+
+    private static void discardCapturedCommand(final Object payload) {
+        if (payload instanceof DiscardableGlCommand owned) {
+            owned.discard();
+        }
     }
 
     public static void recordBlockingGlPname(final String callName, final int pname) {
@@ -294,8 +400,8 @@ public final class BridgeSupport {
 
     public static void enqueueActiveTexture(int textureEnum, GlCommand command) {
         RecordingContext ctx = recordingContext();
-        if (!stateDedupEnabled || ctx.auxNative || ctx.isRecordingDisplayList()
-                || isCompilingDisplayList() || queue().isRenderThread()) {
+        if (!stateDedupEnabled || ctx.auxNative || ctx.serialCaptureEncoder != null
+                || ctx.isRecordingDisplayList() || isCompilingDisplayList() || queue().isRenderThread()) {
             ctx.stateDedup.invalidate();
             enqueue(ctx, command);
             return;
@@ -351,6 +457,7 @@ public final class BridgeSupport {
         return stateDedupEnabled
                 && shadowStateDedupEnabled
                 && !ctx.auxNative
+                && ctx.serialCaptureEncoder == null
                 && !ctx.isRecordingDisplayList()
                 && !isCompilingDisplayList()
                 && queue != null
@@ -365,6 +472,12 @@ public final class BridgeSupport {
         flushVertexStream(ctx);
         if (ctx.auxNative) {
             runWithSharedContextLock(command::execute);
+            ctx.stateDedup.invalidate();
+            return;
+        }
+        final CommandEncoder serialCapture = ctx.serialCaptureEncoder;
+        if (serialCapture != null) {
+            recordIntoSerialCapture(serialCapture, command);
             ctx.stateDedup.invalidate();
             return;
         }
@@ -427,11 +540,17 @@ public final class BridgeSupport {
             FLARE_HOST.execute(segment);
             return;
         }
+        final CommandEncoder serialCapture = ctx.serialCaptureEncoder;
+        if (serialCapture != null) {
+            appendIntoSerialCapture(serialCapture, segment);
+            ctx.stateDedup.invalidate();
+            return;
+        }
         final RenderFrame frame = currentDedupFrame(ctx);
         final int seqBefore = frame.commitSeq();
         final int committedSeq = queue().submitSegmentAndGetSeq(segment);
         ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
-        if (segment.containsLegacyActions()) {
+        if (segment.containsLegacyActions() || segment.hasExternalEntries()) {
             ctx.stateDedup.invalidate();
         }
     }
@@ -450,6 +569,11 @@ public final class BridgeSupport {
             runWithSharedContextLock(command::execute);
             return -1;
         }
+        final CommandEncoder serialCapture = ctx.serialCaptureEncoder;
+        if (serialCapture != null) {
+            recordIntoSerialCapture(serialCapture, command);
+            return -1;
+        }
         RenderFrame frame = currentDedupFrame(ctx);
         int seqBefore = frame.commitSeq();
         int committedSeq = queue().submitAndGetSeq(command);
@@ -457,10 +581,11 @@ public final class BridgeSupport {
         return committedSeq;
     }
 
-    /** 状态命令去重入队；编译显示列表、aux 原生线程与渲染线程直调禁止跳过。 */
+    /** 状态命令去重入队；编译显示列表、串行捕获、aux 原生线程与渲染线程直调禁止跳过。 */
     public static void enqueueState(int type, int a, int b, int c, int d, GlCommand command) {
         RecordingContext ctx = recordingContext();
-        if (!stateDedupEnabled || ctx.auxNative || ctx.isRecordingDisplayList()
+        if (!stateDedupEnabled || ctx.auxNative || ctx.serialCaptureEncoder != null
+                || ctx.isRecordingDisplayList()
                 || isCompilingDisplayList() || queue().isRenderThread()) {
             ctx.stateDedup.invalidate();
             enqueue(ctx, command);
@@ -524,6 +649,7 @@ public final class BridgeSupport {
                 && streamMatrixOpsEnabled
                 && stateDedupEnabled
                 && !ctx.auxNative
+                && ctx.serialCaptureEncoder == null
                 && !ctx.vertexStream.hasOpenSegment()
                 && !ctx.isRecordingDisplayList()
                 && !isCompilingDisplayList()
@@ -535,6 +661,7 @@ public final class BridgeSupport {
         return streamStateOpsEnabled
                 && streamMatrixOpsEnabled
                 && !ctx.auxNative
+                && ctx.serialCaptureEncoder == null
                 && !ctx.vertexStream.hasOpenSegment()
                 && !ctx.isRecordingDisplayList()
                 && !isCompilingDisplayList()
@@ -658,6 +785,12 @@ public final class BridgeSupport {
         }
         VertexBatchCommand batch = vertexBatches.acquire();
         batch.setData(data, length, startsOpen || endsOpen, ctx.returnedVertexBuffers);
+        final CommandEncoder serialCapture = ctx.serialCaptureEncoder;
+        if (serialCapture != null) {
+            recordIntoSerialCapture(serialCapture, batch);
+            ctx.stateDedup.invalidate();
+            return;
+        }
         RenderFrame frame = currentDedupFrame(ctx);
         int seqBefore = frame.commitSeq();
         int committedSeq = queue().submitAndGetSeq(batch);
@@ -668,8 +801,12 @@ public final class BridgeSupport {
     public static <T> T blockingGet(Callable<T> getter) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
-            if (recordingContext().auxNative) {
+            final RecordingContext ctx = recordingContext();
+            if (ctx.auxNative) {
                 return callWithSharedContextLock(getter);
+            }
+            if (ctx.serialCaptureEncoder != null) {
+                throw new IllegalStateException("[SSOptimizer] 禁止在串行段捕获窗口内执行阻塞查询");
             }
             flushVertexStream();
             swapFrames();
@@ -688,9 +825,13 @@ public final class BridgeSupport {
     public static void blockingWait(Runnable task) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
-            if (recordingContext().auxNative) {
+            final RecordingContext ctx = recordingContext();
+            if (ctx.auxNative) {
                 runWithSharedContextLock(task);
                 return;
+            }
+            if (ctx.serialCaptureEncoder != null) {
+                throw new IllegalStateException("[SSOptimizer] 禁止在串行段捕获窗口内执行阻塞等待");
             }
             flushVertexStream();
             swapFrames();
@@ -699,26 +840,41 @@ public final class BridgeSupport {
     }
 
     public static <T> T blockingGetResource(Callable<T> getter) {
+        return blockingGetResourceInternal(getter, true);
+    }
+
+    /** 语义同 {@link #blockingGetResource}，但外层已负责记录等待事件时跳过内层等待统计，避免双重累加。 */
+    public static <T> T blockingGetResourceUnrecorded(Callable<T> getter) {
+        return blockingGetResourceInternal(getter, false);
+    }
+
+    private static <T> T blockingGetResourceInternal(Callable<T> getter, boolean recordWait) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
-            if (recordingContext().auxNative) {
+            final RecordingContext ctx = recordingContext();
+            if (ctx.auxNative) {
                 return callWithSharedContextLock(getter);
             }
-            flushVertexStream();
-            swapFrames();
+            if (ctx.serialCaptureEncoder == null) {
+                flushVertexStream();
+                swapFrames();
+            }
         }
-        return q.getUncounted(getter);
+        return recordWait ? q.getUncounted(getter) : q.getUncountedUnrecorded(getter);
     }
 
     public static void blockingWaitResource(Runnable task) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
-            if (recordingContext().auxNative) {
+            final RecordingContext ctx = recordingContext();
+            if (ctx.auxNative) {
                 runWithSharedContextLock(task);
                 return;
             }
-            flushVertexStream();
-            swapFrames();
+            if (ctx.serialCaptureEncoder == null) {
+                flushVertexStream();
+                swapFrames();
+            }
         }
         q.waitUncounted(task);
     }

@@ -1,0 +1,188 @@
+package github.kasuminova.ssoptimizer.mixin.render;
+
+import com.fs.starfarer.api.combat.CombatEngineLayers;
+import com.fs.starfarer.combat.CombatEngine;
+import com.fs.starfarer.combat.CombatViewport;
+import com.fs.starfarer.combat.ai.AI;
+import com.fs.starfarer.combat.ai.BasicShipAI;
+import com.fs.starfarer.combat.ai.FighterAI;
+import com.fs.starfarer.combat.ai.FighterWingLeaderAI;
+import com.fs.starfarer.combat.ai.movement.maneuvers.TransferCommandAI;
+import com.fs.starfarer.combat.ai.system.drones.DroneAI;
+import com.fs.starfarer.combat.entities.Ship;
+import com.fs.starfarer.combat.entities.ship.FluxTracker;
+import com.fs.starfarer.combat.entities.ship.ShipSlotEntity;
+import com.fs.starfarer.combat.systems.ShipSystemBase;
+import com.fs.starfarer.renderers.JitterRenderer;
+import com.fs.starfarer.renderers.damage.DecalRenderer;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernEntityKind;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
+import github.kasuminova.ssoptimizer.common.render.entity.ShipModernEncoder;
+import github.kasuminova.ssoptimizer.common.render.entity.WeaponModernEncoder;
+import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+
+import java.util.EnumSet;
+import java.util.List;
+
+/** 为原版 {@link Ship} 接入无副作用现代并行渲染接口，不修改原版 {@code render} 方法。 */
+@Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
+public abstract class ShipModernMixin implements ModernParallelEntity {
+    @Shadow
+    private boolean visible;
+
+    @Override
+    public ModernEntityKind ssoptimizer$modernEntityKind() {
+        return ModernEntityKind.PARALLEL_HEAVY;
+    }
+
+    @Override
+    public boolean ssoptimizer$canRenderModernParallel(final CombatEngineLayers layer, final CombatViewport viewport) {
+        if (((Object) this).getClass() != Ship.class) {
+            return false;
+        }
+        final ShipAccessor acc = (ShipAccessor) this;
+        if (acc.ssoptimizer$isDoNotRender()) {
+            return false;
+        }
+        if (acc.ssoptimizer$getCopyLocation() != null) {
+            return false;
+        }
+        if (layer == CombatEngineLayers.FF_INDICATORS_LAYER) {
+            return true;
+        }
+        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
+            return false;
+        }
+        if (acc.ssoptimizer$isRenderBounds()) {
+            return false;
+        }
+        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getSystem(), layer)
+                || ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)
+                || ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getTravelDrive(), layer)) {
+            return false;
+        }
+        final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
+        final boolean hasStationWeapons = shipLayers != null
+                && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
+        final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+        final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+
+        if (renderBody && !acc.ssoptimizer$isDoNotRenderVentingAnimation()) {
+            final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
+            if (ft != null && ft.getEMPDisplayMult() > 0.0f && ft.isVenting()) {
+                return false;
+            }
+        }
+        if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
+            final AI ai = ((Ship) (Object) this).getAI();
+            if (ai != null && !ssoptimizer$isNoOpStandardAi(ai)) {
+                return false;
+            }
+        }
+        if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons()) {
+            final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
+            if (modules != null) {
+                for (int i = 0, n = modules.size(); i < n; i++) {
+                    if (!WeaponModernEncoder.canEncodeParallel(modules.get(i))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean ssoptimizer$prepareMainThreadVisibility(final CombatEngineLayers layer, final CombatViewport viewport) {
+        final Ship self = (Ship) (Object) this;
+        final ShipAccessor acc = (ShipAccessor) this;
+        if (acc.ssoptimizer$isDoNotRender()) {
+            return false;
+        }
+        this.visible = false;
+
+        final Ship launchingShip = acc.ssoptimizer$getLaunchingShip();
+        final boolean nearLaunchingShip = acc.ssoptimizer$isAnimatedLaunch()
+                && launchingShip != null
+                && viewport.isNearViewport(launchingShip.getLocation(), launchingShip.getCollisionRadius() * 1.25f);
+        float extraRange = 0.0f;
+        final ShipSystemBase sys = acc.ssoptimizer$getSystem();
+        if (sys != null) {
+            extraRange = sys.getExtraRenderRange();
+        }
+        final ShipSystemBase cloak = acc.ssoptimizer$getPhaseCloak();
+        if (cloak != null) {
+            extraRange = Math.max(cloak.getExtraRenderRange(), extraRange);
+        }
+        final ShipSystemBase drive = acc.ssoptimizer$getTravelDrive();
+        if (drive != null) {
+            extraRange = Math.max(drive.getExtraRenderRange(), extraRange);
+        }
+        if (!nearLaunchingShip
+                && !viewport.isNearViewport(self.getLocation(), self.getCollisionRadius() * 1.25f + 50.0f + extraRange)) {
+            return false;
+        }
+        this.visible = true;
+
+        if (layer != CombatEngineLayers.FF_INDICATORS_LAYER) {
+            if (!acc.ssoptimizer$isDoNotRenderSprite()) {
+                final DecalRenderer decalRenderer = acc.ssoptimizer$getDecalRenderer();
+                if (decalRenderer != null) {
+                    ((DecalRendererState) decalRenderer).ssoptimizer$prepareForRender();
+                }
+            }
+            if (acc.ssoptimizer$getVisualBounds() == null) {
+                final List<?> afterimages = acc.ssoptimizer$getAfterimages();
+                final JitterRenderer jitterUnder = acc.ssoptimizer$getJitterUnder();
+                if (afterimages != null && !afterimages.isEmpty() && jitterUnder != null
+                        && CombatEngine.hasInstance() && !CombatEngine.getInstance().isPaused()) {
+                    jitterUnder.updateSeed();
+                }
+            }
+            if (!acc.ssoptimizer$isDoNotRenderWeapons()) {
+                final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
+                if (modules != null) {
+                    for (int i = 0, n = modules.size(); i < n; i++) {
+                        WeaponModernEncoder.prepareMainThread(modules.get(i));
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public ModernRenderOutcome ssoptimizer$encodeModern(final CombatEngineLayers layer,
+                                                        final CombatViewport viewport,
+                                                        final long readyTexGen,
+                                                        final CommandEncoder encoder) {
+        return ShipModernEncoder.encode((Ship) (Object) this, layer, readyTexGen, encoder);
+    }
+
+    @Unique
+    private static boolean ssoptimizer$hasActiveSystemLayer(final ShipSystemBase system, final CombatEngineLayers layer) {
+        if (system == null) {
+            return false;
+        }
+        final EnumSet<CombatEngineLayers> active = system.getActiveLayers();
+        return active != null && active.contains(layer);
+    }
+
+    @Unique
+    private static boolean ssoptimizer$isNoOpStandardAi(final AI ai) {
+        final Class<?> cls = ai.getClass();
+        return cls == BasicShipAI.class
+                || cls == FighterAI.class
+                || cls == FighterWingLeaderAI.class
+                || cls == DroneAI.class
+                || cls == TransferCommandAI.class
+                || cls == Ship.ShipAIWrapper.class;
+    }
+}

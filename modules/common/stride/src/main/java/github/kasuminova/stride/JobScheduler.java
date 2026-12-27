@@ -39,6 +39,29 @@ public interface JobScheduler extends AutoCloseable {
     void executeBatch(Runnable[] tasks, int count);
 
     /**
+     * 唤醒工作线程并发执行区间 {@code [0, count)}，同时在当前调用线程原地执行 {@code callerWork}；
+     * {@code callerWork} 结束后，若并行任务仍有剩余，调用线程继续协助排空直至全部完成。
+     *
+     * <p>当 {@code callerWork} 内部在同一调用线程重入调用本调度器时，内层批次自动退化为当前线程顺序执行；
+     * 其他外部线程并发调用仍会抛出 {@link IllegalStateException}。
+     * 若 {@code callerWork} 抛出异常，方法仍会等待已派发的并行任务全部结束后再抛出该异常，
+     * 并将并行任务异常挂接为 suppressed。
+     *
+     * @throws NullPointerException  {@code count > 0} 且 {@code parallelTask == null}
+     * @throws IllegalStateException 调度器已关闭、存在其他外部线程并发派发或等待期间线程被中断
+     */
+    default void executeWithCallerWork(final int count,
+                                       final IntConsumer parallelTask,
+                                       final Runnable callerWork) {
+        if (count > 0) {
+            executeIndexed(count, parallelTask);
+        }
+        if (callerWork != null) {
+            callerWork.run();
+        }
+    }
+
+    /**
      * 提示当前帧或当前突发计算阶段已结束，让空闲工作线程跳过短自旋并立即休眠。
      */
     void quiesce();

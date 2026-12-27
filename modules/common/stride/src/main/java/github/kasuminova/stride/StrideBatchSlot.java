@@ -20,6 +20,7 @@ abstract class SlotDescriptorFields extends SlotPad0 {
     int count;
     int minGrain;
     long batchId;
+    boolean callerOffloaded;
     Runnable[] tasks;
     IntConsumer indexedTask;
     RangeConsumer rangeTask;
@@ -90,7 +91,8 @@ final class StrideBatchSlot extends SlotPad3 {
                       final RangeConsumer rangeTask,
                       final int count,
                       final int minGrain,
-                      final Thread callerThread) {
+                      final Thread callerThread,
+                      final boolean callerOffloaded) {
         // 先通过全序写将 epochAndCursor 置为无效，阻止历史延迟工作线程读取半更新描述符。
         EPOCH_AND_CURSOR.setVolatile(this, 0L);
         this.batchId = batchId;
@@ -101,6 +103,7 @@ final class StrideBatchSlot extends SlotPad3 {
         this.count = count;
         this.minGrain = minGrain;
         this.callerThread = callerThread;
+        this.callerOffloaded = callerOffloaded;
         clearFailures();
         REMAINING.setOpaque(this, count);
         EPOCH_AND_CURSOR.setRelease(this, packEpochCursor(epoch, 0));
@@ -111,6 +114,7 @@ final class StrideBatchSlot extends SlotPad3 {
         this.indexedTask = null;
         this.rangeTask = null;
         this.callerThread = null;
+        this.callerOffloaded = false;
     }
 
     void recordFailure(final int start, final int end, final Throwable error) {

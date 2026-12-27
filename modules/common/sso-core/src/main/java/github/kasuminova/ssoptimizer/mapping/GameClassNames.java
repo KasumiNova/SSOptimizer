@@ -93,6 +93,26 @@ public final class GameClassNames {
     public static final String PROTOTYPE_UTILS_DOTTED              = "com.fs.starfarer.prototype.Utils";
     public static final String MISC_DOTTED                         = "com.fs.starfarer.api.util.Misc";
     public static final String COMBAT_LISTENER_UTIL_DOTTED         = "com.fs.starfarer.api.combat.listeners.CombatListenerUtil";
+    public static final String ASTEROID_DOTTED                     = "com.fs.starfarer.combat.entities.terrain.Asteroid";
+    public static final String PLASMA_SHOT_DOTTED                  = "com.fs.starfarer.combat.entities.PlasmaShot";
+    public static final String BALLISTIC_PROJECTILE_DOTTED         = "com.fs.starfarer.combat.entities.BallisticProjectile";
+    public static final String MISSILE_DOTTED                      = "com.fs.starfarer.combat.entities.Missile";
+    public static final String SHINE_RENDERER_DOTTED               = "com.fs.starfarer.renderers.ShineRenderer";
+    public static final String FF_INDICATOR_DOTTED                 = "com.fs.starfarer.renderers.FfIndicator";
+    public static final String JITTER_RENDERER_DOTTED              = "com.fs.starfarer.renderers.JitterRenderer";
+    public static final String EMP_ARC_RENDERER_DOTTED             = "com.fs.starfarer.renderers.damage.EmpArcRenderer";
+    public static final String VENTING_ANIMATION_DOTTED            = "com.fs.starfarer.renderers.VentingAnimation";
+    public static final String BEAM_WEAPON_DOTTED                  = "com.fs.starfarer.combat.entities.ship.BeamWeapon";
+    public static final String MISSILE_WEAPON_DOTTED               = "com.fs.starfarer.combat.entities.ship.MissileWeapon";
+    public static final String PLASMA_WEAPON_DOTTED                = "com.fs.starfarer.combat.entities.ship.PlasmaWeapon";
+    public static final String FIGHTER_BAY_DOTTED                  = "com.fs.starfarer.combat.entities.ship.FighterBay";
+    public static final String FIGHTER_LAUNCH_BAY_DOTTED           = "com.fs.starfarer.combat.entities.ship.FighterLaunchBay";
+    public static final String MULTI_BARREL_RECOIL_TRACKER_DOTTED  = "com.fs.starfarer.combat.entities.ship.trackers.MultiBarrelRecoilTracker";
+    public static final String HIT_GLOW_EMITTER_DOTTED             = "com.fs.starfarer.renderers.fx.HitGlowEmitter";
+    public static final String SHIP_AFTERIMAGE_DOTTED              = "com.fs.starfarer.combat.entities.Ship$ShipAfterimage";
+    public static final String MISSILE_RENDER_SPRITE_DOTTED        = "com.fs.starfarer.combat.entities.ship.MissileWeapon$MissileRenderSprite";
+    public static final String BURST_FIRE_TRACKER_DOTTED           = "com.fs.starfarer.combat.entities.ship.trackers.BurstFireTracker";
+    public static final String LISTENER_REGISTRY_DOTTED            = "com.fs.starfarer.combat.ListenerRegistry";
 
     private GameClassNames() {
     }

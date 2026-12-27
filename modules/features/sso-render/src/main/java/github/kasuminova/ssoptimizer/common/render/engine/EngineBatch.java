@@ -7,8 +7,11 @@ import com.fs.starfarer.combat.entities.Engine.EngineGlowType;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
@@ -105,21 +108,90 @@ public final class EngineBatch {
                 stripCount, coreCount, glowCount, sample));
     }
 
+    /**
+     * 线程安全只读入口：在工作线程将引擎尾焰以世界坐标直接编码进 {@code encoder}。
+     * 仅读取已驻留纹理句柄，遇到冷纹理时返回 {@link ModernRenderOutcome#NEEDS_MAIN_FALLBACK}。
+     */
+    public ModernRenderOutcome tryEncodeWorldSpace(final EngineBridge engine,
+                                                   final float alphaScale,
+                                                   final float originX,
+                                                   final float originY,
+                                                   final long readyTexGen,
+                                                   final CommandEncoder encoder) {
+        if (!enabled || engine == null || alphaScale <= 0.0f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
+        final List<EngineSlot> engineSlots = owner.ssoptimizer$getEngineLocations();
+        if (engineSlots == null || engineSlots.isEmpty()) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final TextureObject primaryGlow = engine.ssoptimizer$getPrimaryGlowTexture();
+        final TextureObject secondaryGlow = engine.ssoptimizer$getSecondaryGlowTexture();
+        final TextureObject flame = engine.ssoptimizer$getFlameTexture();
+        final Sprite glowSprite = engine.ssoptimizer$getGlowSprite();
+        final TextureObject glowTexture = glowSprite == null ? null : glowSprite.getTexture();
+
+        final int primaryId = peekEngineTexture(primaryGlow, readyTexGen);
+        final int secondaryId = peekEngineTexture(secondaryGlow, readyTexGen);
+        final int flameId = peekEngineTexture(flame, readyTexGen);
+        final int glowId = peekEngineTexture(glowTexture, readyTexGen);
+        if (primaryId == -2 || secondaryId == -2 || flameId == -2 || glowId == -2) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+
+        final CollectedBatch batch = collectBatch(
+                engine, owner, engineSlots, alphaScale, originX, originY,
+                primaryId, secondaryId, flameId, glowId, glowTexture);
+        if (batch == null || batch.isEmpty()) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        EngineNativeExecutor.encodeBatchInto(encoder, batch, BlendMode.ADDITIVE);
+        return ModernRenderOutcome.ENCODED;
+    }
+
+    private static int peekEngineTexture(final TextureObject tex, final long readyTexGen) {
+        if (tex == null) {
+            return -1;
+        }
+        final int id = ModernSpriteGeometry.peekRawTextureId(tex, readyTexGen);
+        return id > 0 ? id : -2;
+    }
+
     private CollectedBatch captureAndEncodeFrozen(EngineBridge engine, float alphaScale) {
         EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
         List<EngineSlot> engineSlots = owner.ssoptimizer$getEngineLocations();
+        TextureObject primaryGlow = engine.ssoptimizer$getPrimaryGlowTexture();
+        TextureObject secondaryGlow = engine.ssoptimizer$getSecondaryGlowTexture();
+        TextureObject flame = engine.ssoptimizer$getFlameTexture();
+        Sprite glowSprite = engine.ssoptimizer$getGlowSprite();
+        TextureObject glowTexture = glowSprite == null ? null : glowSprite.getTexture();
+        return collectBatch(
+                engine, owner, engineSlots, alphaScale, 0.0f, 0.0f,
+                primaryGlow == null ? -1 : primaryGlow.getTextureId(),
+                secondaryGlow == null ? -1 : secondaryGlow.getTextureId(),
+                flame == null ? -1 : flame.getTextureId(),
+                glowTexture == null ? -1 : glowTexture.getTextureId(),
+                glowTexture);
+    }
+
+    private CollectedBatch collectBatch(final EngineBridge engine,
+                                        final EngineOwnerAccessor owner,
+                                        final List<EngineSlot> engineSlots,
+                                        final float alphaScale,
+                                        final float originX,
+                                        final float originY,
+                                        final int primaryGlowId,
+                                        final int secondaryGlowId,
+                                        final int flameId,
+                                        final int glowTexId,
+                                        final TextureObject glowTexture) {
         boolean fighter = owner.ssoptimizer$isFighter();
 
         boolean omegaMode = !engineSlots.isEmpty()
                 && ((EngineSlotAccessor) engineSlots.get(0)).ssoptimizer$isOmegaMode();
         boolean withSpread = engineSlots.isEmpty()
                 || ((EngineSlotAccessor) engineSlots.get(0)).ssoptimizer$isWithSpread();
-
-        TextureObject primaryGlow = engine.ssoptimizer$getPrimaryGlowTexture();
-        TextureObject secondaryGlow = engine.ssoptimizer$getSecondaryGlowTexture();
-        TextureObject flame = engine.ssoptimizer$getFlameTexture();
-        Sprite glowSprite = engine.ssoptimizer$getGlowSprite();
-        TextureObject glowTexture = glowSprite == null ? null : glowSprite.getTexture();
 
         FrameInput frame = new FrameInput(
                 alphaScale,
@@ -137,10 +209,10 @@ public final class EngineBatch {
                 engine.ssoptimizer$getLengthShifter().getCurr(),
                 engine.ssoptimizer$getWidthShifter().getCurr(),
                 engine.ssoptimizer$getGlowShifter().getCurr(),
-                primaryGlow == null ? -1 : primaryGlow.getTextureId(),
-                secondaryGlow == null ? -1 : secondaryGlow.getTextureId(),
-                flame == null ? -1 : flame.getTextureId(),
-                glowTexture == null ? -1 : glowTexture.getTextureId(),
+                primaryGlowId,
+                secondaryGlowId,
+                flameId,
+                glowTexId,
                 glowTexture == null ? 1.0f : glowTexture.getUScale(),
                 glowTexture == null ? 1.0f : glowTexture.getVScale());
 
@@ -191,7 +263,7 @@ public final class EngineBatch {
                     flameLevel, adjustedLevel,
                     state.ssoptimizer$getTexU(), state.ssoptimizer$getCoreRotation(),
                     state.ssoptimizer$getSpread(),
-                    position.x, position.y,
+                    originX + position.x, originY + position.y,
                     slotAccessor.ssoptimizer$computeMidArcAngle(facing),
                     slotAccessor.ssoptimizer$getMaxSpread(),
                     slotAccessor.ssoptimizer$getLength(), slotAccessor.ssoptimizer$getWidth(),

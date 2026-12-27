@@ -68,6 +68,63 @@ public final class ShipMaskMeshCache {
         }
     }
 
+    /** 线程安全地解析并缓存多边形蒙版三角形数组（x, y 交替存放）；解析失败返回 null。 */
+    public static float[] resolveTriangles(final Bounds bounds) {
+        if (bounds == null) {
+            return EMPTY_TRIANGLES;
+        }
+        final CachedMesh mesh = INSTANCE.capture(bounds);
+        final float[] triangles = mesh.resolve();
+        if (triangles == null) {
+            mesh.warnings.warn((mesh.contour.length >>> 1) - 1);
+        }
+        return triangles;
+    }
+
+    /** 将局部轮廓三角形按世界原点与旋转角直接写入指定 {@link CommandEncoder}。 */
+    public static void encodeTrianglesTransformed(final CommandEncoder encoder,
+                                                  final RenderPipeline pipeline,
+                                                  final BlendMode blend,
+                                                  final float[] triangles,
+                                                  final float originX,
+                                                  final float originY,
+                                                  final float angleDeg,
+                                                  final int abgr) {
+        if (triangles == null || triangles.length < 6) {
+            return;
+        }
+        final int vertexCount = triangles.length >>> 1;
+        final int maxVerticesPerDraw = Math.max(3,
+                (Standard2DPipelines.maxDrawBytes() / Standard2DPipelines.POS_COLOR_VERTEX_BYTES / 3) * 3);
+        final float cos;
+        final float sin;
+        if (angleDeg == 0.0f) {
+            cos = 1.0f;
+            sin = 0.0f;
+        } else {
+            final double rad = Math.toRadians(angleDeg);
+            cos = (float) Math.cos(rad);
+            sin = (float) Math.sin(rad);
+        }
+        int offsetVertex = 0;
+        while (offsetVertex < vertexCount) {
+            final int batchVertices = Math.min(vertexCount - offsetVertex, maxVerticesPerDraw);
+            final int startFloat = offsetVertex * 2;
+            encoder.drawArrays(pipeline, blend, 0, batchVertices, (dst, off) -> {
+                for (int i = 0; i < batchVertices; i++) {
+                    final int dstPos = off + i * Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
+                    final int srcPos = startFloat + i * 2;
+                    final float lx = triangles[srcPos];
+                    final float ly = triangles[srcPos + 1];
+                    dst.putFloat(dstPos, originX + lx * cos - ly * sin);
+                    dst.putFloat(dstPos + 4, originY + lx * sin + ly * cos);
+                    dst.putInt(dstPos + 8, abgr);
+                }
+            });
+            offsetVertex += batchVertices;
+        }
+    }
+
     public static void renderWithGlu(final Bounds bounds, final float r, final float g, final float b) {
         final float[] xy = extractVertices(bounds.origSegments);
         if (xy.length == 0) {

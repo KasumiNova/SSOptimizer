@@ -7,6 +7,7 @@ import com.fs.starfarer.combat.entities.ship.ComponentHealthTracker;
 import com.fs.starfarer.combat.systems.Weapon;
 import com.fs.starfarer.renderers.fx.HitGlowEmitter;
 import com.fs.util.IntPair;
+import github.kasuminova.ssoptimizer.common.runtime.WeaponDamageEffectGlowState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * 仅跳过 {@code WeaponDamageEffect.advance}，不影响武器本体的 {@code EveryFrameWeaponEffect} 推进。
  */
 @Mixin(targets = GameClassNames.WEAPON_DAMAGE_EFFECT_DOTTED, remap = false)
-public abstract class WeaponDamageEffectFastAdvanceMixin {
+public abstract class WeaponDamageEffectFastAdvanceMixin implements WeaponDamageEffectGlowState {
     @Shadow
     private ArmorGrid armorGrid;
 
@@ -61,6 +62,11 @@ public abstract class WeaponDamageEffectFastAdvanceMixin {
     /** DamageStage 为私有内部类，通过拦截两处 PUTFIELD 精准追踪 glowEffect 是否活跃。 */
     @Unique
     private boolean ssoptimizer$glowActive;
+
+    @Override
+    public boolean ssoptimizer$isGlowActive() {
+        return this.ssoptimizer$glowActive;
+    }
 
     @Inject(method = "advance(FF)V", at = @At("HEAD"), cancellable = true)
     private void ssoptimizer$fastAdvancePristineWeapon(final float amount, final float facing, final CallbackInfo ci) {
