@@ -12,11 +12,13 @@ import com.fs.starfarer.combat.ai.system.drones.DroneAI;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.entities.ship.FluxTracker;
 import com.fs.starfarer.combat.entities.ship.ShipSlotEntity;
+import com.fs.starfarer.combat.systems.EmpSystem;
 import com.fs.starfarer.combat.systems.ShipSystemBase;
 import com.fs.starfarer.renderers.JitterRenderer;
 import com.fs.starfarer.renderers.damage.DecalRenderer;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
+import github.kasuminova.ssoptimizer.common.render.entity.EmpArcModernEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernEntityKind;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
@@ -37,6 +39,9 @@ import java.util.List;
 public abstract class ShipModernMixin implements ModernParallelEntity {
     @Shadow
     private boolean visible;
+
+    @Unique
+    private CombatEngineLayers ssoptimizer$preparedLayer;
 
     @Override
     public ModernEntityKind ssoptimizer$modernEntityKind() {
@@ -64,9 +69,14 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         if (acc.ssoptimizer$isRenderBounds()) {
             return false;
         }
-        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getSystem(), layer)
-                || ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)
+        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)
                 || ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getTravelDrive(), layer)) {
+            return false;
+        }
+        final ShipSystemBase mainSys = acc.ssoptimizer$getSystem();
+        final boolean activeEmpSystem = ssoptimizer$hasActiveSystemLayer(mainSys, layer)
+                && mainSys.getClass() == EmpSystem.class;
+        if (ssoptimizer$hasActiveSystemLayer(mainSys, layer) && !activeEmpSystem) {
             return false;
         }
         final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
@@ -74,6 +84,16 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                 && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
         final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
         final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+
+        if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
+            final AI ai = ((Ship) (Object) this).getAI();
+            if (ai != null && !ssoptimizer$isNoOpStandardAi(ai)) {
+                return false;
+            }
+        }
+        if (activeEmpSystem) {
+            return true;
+        }
 
         if (renderBody) {
             final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
@@ -85,12 +105,6 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                         && acc.ssoptimizer$getEmpDecal() != null && acc.ssoptimizer$getVisualBounds() != null) {
                     return false;
                 }
-            }
-        }
-        if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
-            final AI ai = ((Ship) (Object) this).getAI();
-            if (ai != null && !ssoptimizer$isNoOpStandardAi(ai)) {
-                return false;
             }
         }
         if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons()) {
@@ -124,8 +138,9 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         if (acc.ssoptimizer$isRenderBounds()) {
             return "ship:renderBounds";
         }
-        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getSystem(), layer)) {
-            return "ship:system:" + acc.ssoptimizer$getSystem().getClass().getSimpleName();
+        final ShipSystemBase mainSys = acc.ssoptimizer$getSystem();
+        if (ssoptimizer$hasActiveSystemLayer(mainSys, layer) && mainSys.getClass() != EmpSystem.class) {
+            return "ship:system:" + mainSys.getClass().getSimpleName();
         }
         if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)) {
             return "ship:phaseCloak:" + acc.ssoptimizer$getPhaseCloak().getClass().getSimpleName();
@@ -201,8 +216,19 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
             return false;
         }
         this.visible = true;
+        this.ssoptimizer$preparedLayer = layer;
 
         if (layer != CombatEngineLayers.FF_INDICATORS_LAYER) {
+            if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
+                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getShadow());
+                if (launchingShip != null) {
+                    ModernSpriteGeometry.prepareAtlasRemap(((ShipAccessor) launchingShip).ssoptimizer$getSprite());
+                }
+            }
+            if (sys != null && sys.getClass() == EmpSystem.class && ssoptimizer$hasActiveSystemLayer(sys, layer)) {
+                EmpArcModernEncoder.prepareEmpSystemMainThread((EmpSystem) sys);
+                return true;
+            }
             if (!acc.ssoptimizer$isDoNotRenderSprite()) {
                 ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getSprite());
                 ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getDHullOverlay());
@@ -210,12 +236,6 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                 final DecalRenderer decalRenderer = acc.ssoptimizer$getDecalRenderer();
                 if (decalRenderer != null) {
                     ((DecalRendererState) decalRenderer).ssoptimizer$prepareForRender();
-                }
-            }
-            if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
-                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getShadow());
-                if (launchingShip != null) {
-                    ModernSpriteGeometry.prepareAtlasRemap(((ShipAccessor) launchingShip).ssoptimizer$getSprite());
                 }
             }
             if (acc.ssoptimizer$getVisualBounds() == null) {
@@ -236,6 +256,31 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
             }
         }
         return true;
+    }
+
+    @Override
+    public boolean ssoptimizer$areTexturesReady(final long readyTexGen) {
+        final ShipAccessor acc = (ShipAccessor) this;
+        final ShipSystemBase sys = acc.ssoptimizer$getSystem();
+        if (sys != null && sys.getClass() == EmpSystem.class
+                && ssoptimizer$hasActiveSystemLayer(sys, this.ssoptimizer$preparedLayer)) {
+            return EmpArcModernEncoder.areEmpSystemTexturesReady((EmpSystem) sys, readyTexGen);
+        }
+        return true;
+    }
+
+    @Override
+    public String ssoptimizer$textureFallbackReason(final long readyTexGen) {
+        final ShipAccessor acc = (ShipAccessor) this;
+        final ShipSystemBase sys = acc.ssoptimizer$getSystem();
+        if (sys != null && sys.getClass() == EmpSystem.class
+                && ssoptimizer$hasActiveSystemLayer(sys, this.ssoptimizer$preparedLayer)) {
+            final String reason = EmpArcModernEncoder.empSystemTextureFallbackReason((EmpSystem) sys, readyTexGen);
+            if (reason != null) {
+                return reason;
+            }
+        }
+        return "ship:texUnready";
     }
 
     @Override

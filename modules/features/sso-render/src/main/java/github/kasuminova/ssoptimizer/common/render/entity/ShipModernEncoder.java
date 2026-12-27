@@ -15,7 +15,9 @@ import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.entities.ship.FluxTracker;
 import com.fs.starfarer.combat.entities.ship.ShipEngineController;
 import com.fs.starfarer.combat.entities.ship.ShipSlotEntity;
+import com.fs.starfarer.combat.systems.EmpSystem;
 import com.fs.starfarer.combat.systems.Shield;
+import com.fs.starfarer.combat.systems.ShipSystemBase;
 import com.fs.starfarer.loading.specs.HullStyle;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.ShieldSpec;
@@ -120,6 +122,20 @@ public final class ShipModernEncoder {
             engineAlpha *= extraAlpha;
         }
         engineAlpha *= extraAlpha2;
+
+        final ShipSystemBase mainSys = acc.ssoptimizer$getSystem();
+        if (mainSys != null && mainSys.getClass() == EmpSystem.class) {
+            final EnumSet<CombatEngineLayers> sysLayers = mainSys.getActiveLayers();
+            if (sysLayers != null && sysLayers.contains(layer)) {
+                final ModernRenderOutcome empOut = EmpArcModernEncoder.encodeEmpSystem(
+                        ship, (EmpSystem) mainSys, layer, combinedAlpha, readyTexGen, encoder);
+                if (empOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= empOut == ModernRenderOutcome.ENCODED;
+                return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+            }
+        }
 
         final FluxTracker fluxTracker = acc.ssoptimizer$getFluxTracker();
         final float empDisplayMult = fluxTracker != null ? fluxTracker.getEMPDisplayMult() : 0.0f;

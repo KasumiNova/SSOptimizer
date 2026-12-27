@@ -18,6 +18,9 @@ public final class GameClassNames {
     public static final String SHIELD                              = "com/fs/starfarer/combat/systems/Shield";
     public static final String SHIELD_DOTTED                       = "com.fs.starfarer.combat.systems.Shield";
     public static final String EMP_ARC_ENTITY_DOTTED               = "com.fs.starfarer.combat.systems.EmpArcEntity";
+    public static final String EMP_ARC_VISUAL_DOTTED               = "com.fs.starfarer.combat.systems.EmpArcVisual";
+    public static final String EMP_SYSTEM_DOTTED                   = "com.fs.starfarer.combat.systems.EmpSystem";
+    public static final String EMP_ARC_GRAPHIC_DOTTED              = "com.fs.starfarer.combat.systems.EmpSystem$EmpArcGraphic";
     public static final String SHIELD_ALWAYS_ON_DOTTED             = "com.fs.starfarer.api.impl.hullmods.ShieldAlwaysOn";
     public static final String TESSELATOR_DOTTED                   = "com.fs.starfarer.util.Tesselator";
     public static final String COMBAT_STATE_DOTTED                 = "com.fs.starfarer.combat.CombatState";

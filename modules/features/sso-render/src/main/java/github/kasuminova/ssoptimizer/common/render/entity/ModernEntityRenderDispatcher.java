@@ -319,6 +319,9 @@ public final class ModernEntityRenderDispatcher {
                 default -> 120;
             };
         }
+        if (item instanceof EmpArcModernEntity arc) {
+            return arc.ssoptimizer$empArcEstimatedWeight();
+        }
         if (item.getClass() == Missile.class) {
             return 16;
         }
@@ -444,23 +447,13 @@ public final class ModernEntityRenderDispatcher {
         final CommandEncoder encoder = pool.acquire();
         boolean sealed = false;
         try {
-            boolean needsFallback = false;
-            for (int i = start; i < start + count; i++) {
-                final ModernParallelEntity entity = (ModernParallelEntity) PLAN.itemAt(i);
-                final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)];
-                final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);
-                if (outcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                    needsFallback = true;
-                    if (statsEnabled) {
-                        final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
-                        slotFallbackReasons[slot] = prefix + entity.getClass().getSimpleName();
-                    }
-                    break;
-                }
-            }
-            if (needsFallback) {
+            final String fallbackTag = encodeSlotItems(start, count, viewport, readyTexGen, statsEnabled, encoder);
+            if (fallbackTag != null) {
                 pool.releaseUnused(encoder);
                 slotNeedsFallback[slot] = true;
+                if (statsEnabled) {
+                    slotFallbackReasons[slot] = fallbackTag;
+                }
                 return;
             }
             if (encoder.isEmpty()) {
@@ -501,18 +494,9 @@ public final class ModernEntityRenderDispatcher {
             String fallbackTag = null;
             CommandSegment seg = null;
             try {
-                for (int i = start; i < start + count; i++) {
-                    final ModernParallelEntity entity = (ModernParallelEntity) PLAN.itemAt(i);
-                    final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)];
-                    final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);
-                    if (outcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                        needsFallback = true;
-                        if (statsEnabled) {
-                            final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
-                            fallbackTag = prefix + entity.getClass().getSimpleName();
-                        }
-                        break;
-                    }
+                fallbackTag = encodeSlotItems(start, count, viewport, readyTexGen, statsEnabled, encoder);
+                if (fallbackTag != null) {
+                    needsFallback = true;
                 }
                 if (needsFallback || encoder.isEmpty()) {
                     pool.releaseUnused(encoder);
@@ -546,6 +530,50 @@ public final class ModernEntityRenderDispatcher {
                 }
             }
         }
+    }
+
+    private static String encodeSlotItems(final int start,
+                                          final int count,
+                                          final CombatViewport viewport,
+                                          final long readyTexGen,
+                                          final boolean statsEnabled,
+                                          final CommandEncoder encoder) {
+        final int end = start + count;
+        int i = start;
+        while (i < end) {
+            final Object item = PLAN.itemAt(i);
+            if (item instanceof EmpArcModernEntity) {
+                int runEnd = i + 1;
+                while (runEnd < end && PLAN.itemAt(runEnd) instanceof EmpArcModernEntity) {
+                    runEnd++;
+                }
+                if (runEnd - i >= 2) {
+                    final ModernRenderOutcome batchOut =
+                            EmpArcModernEncoder.encodeBatch(PLAN, i, runEnd, readyTexGen, encoder);
+                    if (batchOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        if (statsEnabled) {
+                            final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
+                            return prefix + "EmpArcBatch";
+                        }
+                        return "";
+                    }
+                    i = runEnd;
+                    continue;
+                }
+            }
+            final ModernParallelEntity entity = (ModernParallelEntity) item;
+            final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)];
+            final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);
+            if (outcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                if (statsEnabled) {
+                    final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
+                    return prefix + entity.getClass().getSimpleName();
+                }
+                return "";
+            }
+            i++;
+        }
+        return null;
     }
 
     private static void captureAllSafeSerialSlots(final int serialCount,
