@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.backend;
 
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.ARBBaseInstance;
@@ -274,12 +276,10 @@ final class Lwjgl3GlBackend implements GlBackend {
             }
             return;
         }
-        final ByteBuffer buf = MemoryUtil.memAlloc(length);
-        try {
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(length)) {
+            final ByteBuffer buf = lease.buffer();
             buf.put(data, srcOffset, length).flip();
             GL15.glBufferSubData(target, offset, buf);
-        } finally {
-            MemoryUtil.memFree(buf);
         }
     }
 

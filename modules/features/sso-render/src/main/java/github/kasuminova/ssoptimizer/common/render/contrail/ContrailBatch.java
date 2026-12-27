@@ -19,7 +19,7 @@ final class ContrailBatch extends ContrailDraw {
     private static final int TAIL_FLAG = Integer.MIN_VALUE;
     private static final MpmcArrayQueue<ContrailBatch> IDLE = new MpmcArrayQueue<>(POOL_CAPACITY);
     private static final ThreadLocal<ByteBuffer> VERTICES = ThreadLocal.withInitial(() ->
-            ByteBuffer.allocateDirect(65_536).order(ByteOrder.nativeOrder()));
+            ByteBuffer.allocate(65_536).order(ByteOrder.nativeOrder()));
 
     // 每个组头占 3 个 int：[0] 为段数（最高位标记含尾点），[1] 为 ARGB，[2] 为 duration 的原始位模式。
     private int[] headers = new int[INITIAL_GROUPS * GROUP_HEADER_INTS];
@@ -170,7 +170,7 @@ final class ContrailBatch extends ContrailDraw {
         int bytes = Math.multiplyExact(vertexCount, VERTEX_BYTES);
         ByteBuffer out = VERTICES.get();
         if (bytes > out.capacity()) {
-            out = ByteBuffer.allocateDirect(grownCapacity(out.capacity(), bytes)).order(ByteOrder.nativeOrder());
+            out = ByteBuffer.allocate(grownCapacity(out.capacity(), bytes)).order(ByteOrder.nativeOrder());
             VERTICES.set(out);
         }
         out.clear();

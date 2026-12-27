@@ -1,7 +1,8 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+
 import java.nio.IntBuffer;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,7 +22,6 @@ final class GlIdStash {
     private final IntSupplier realSingleGen;
     private final Consumer<IntBuffer> realBatchGen;
     private final IntSupplier glErrorSupplier;
-    private final ThreadLocal<IntBuffer> scratch;
 
     private volatile ConcurrentLinkedQueue<Integer> stash = new ConcurrentLinkedQueue<>();
     private volatile AtomicInteger stashCount = new AtomicInteger();
@@ -43,9 +43,6 @@ final class GlIdStash {
         this.realSingleGen = realSingleGen;
         this.realBatchGen = realBatchGen;
         this.glErrorSupplier = glErrorSupplier;
-        this.scratch = ThreadLocal.withInitial(
-                () -> ByteBuffer.allocateDirect(batchSize * Integer.BYTES)
-                        .order(ByteOrder.nativeOrder()).asIntBuffer());
     }
 
     int acquireSingle() {
@@ -134,9 +131,12 @@ final class GlIdStash {
             return;
         }
         final int[] generated = new int[batchSize];
-        final IntBuffer ids = acquireScratch(batchSize);
-        realBatchGen.accept(ids);
-        ids.get(0, generated, 0, batchSize);
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(batchSize * Integer.BYTES)) {
+            final IntBuffer ids = lease.buffer().asIntBuffer();
+            ids.limit(batchSize);
+            realBatchGen.accept(ids);
+            ids.get(0, generated, 0, batchSize);
+        }
         validateIds(generated);
         for (final int id : generated) {
             currentStash.add(id);
@@ -175,24 +175,16 @@ final class GlIdStash {
 
     private int[] generateBatchBlocking(final int size) {
         return BridgeSupport.blockingGetResource(() -> {
-            final IntBuffer ids = acquireScratch(size);
-            realBatchGen.accept(ids);
             final int[] batch = new int[size];
-            ids.get(0, batch, 0, size);
+            try (DirectBufferLease lease = DirectBufferPool.global().borrow(size * Integer.BYTES)) {
+                final IntBuffer ids = lease.buffer().asIntBuffer();
+                ids.limit(size);
+                realBatchGen.accept(ids);
+                ids.get(0, batch, 0, size);
+            }
             validateIds(batch);
             return batch;
         });
-    }
-
-    private IntBuffer acquireScratch(final int count) {
-        IntBuffer buf = scratch.get();
-        if (buf.capacity() < count) {
-            buf = ByteBuffer.allocateDirect(count * Integer.BYTES)
-                    .order(ByteOrder.nativeOrder()).asIntBuffer();
-            scratch.set(buf);
-        }
-        buf.clear().limit(count);
-        return buf;
     }
 
     private void validateIds(final IntBuffer ids, final int base, final int count) {

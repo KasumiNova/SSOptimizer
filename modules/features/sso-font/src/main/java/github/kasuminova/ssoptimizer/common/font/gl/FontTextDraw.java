@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.GlyphVertices;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
+import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -552,6 +553,11 @@ final class FontTextDraw {
                                   final float u,
                                   final float v,
                                   final int packedColor) {
+        if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+            final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, VERTEX_BYTES);
+            LittleEndianBytes.putPosUvColorVertex(dst.array(), base, x, y, u, v, packedColor);
+            return;
+        }
         dst.putFloat(offset, x);
         dst.putFloat(offset + 4, y);
         dst.putFloat(offset + 8, u);

@@ -126,4 +126,18 @@ class ModernEntityPlanAndPrngTest {
         assertEquals(1.0f, ShipModernEncoder.computeBrightnessMatchScale(0.95f, 0.5f), 1e-6f);
         assertEquals(1.0f, ShipModernEncoder.computeBrightnessMatchScale(0.5f, 0.0f), 1e-6f);
     }
+
+    @Test
+    void lightChunkSplitsByWeightBudgetBeforeItemCountLimit() {
+        final ModernEntityPlan plan = new ModernEntityPlan(32, 64);
+        for (int i = 0; i < 10; i++) {
+            plan.append(3, "missile-" + i, ModernEntityKind.PARALLEL_LIGHT, 16);
+        }
+        plan.finalizeInterval();
+        // 10 * 16 = 160，按权重上限 64 切分为 4 + 4 + 2 三块
+        assertEquals(3, plan.parallelTaskCount());
+        assertEquals(4, plan.slotItemCount(0));
+        assertEquals(4, plan.slotItemCount(1));
+        assertEquals(2, plan.slotItemCount(2));
+    }
 }

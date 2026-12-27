@@ -2,8 +2,10 @@ package github.kasuminova.flare2d.bridge.opengl.memory;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
@@ -27,10 +29,8 @@ public final class BufferMapEmulator {
 
     private static final Map<Long, Integer> BOUND = new HashMap<>();
     private static final Map<Integer, Integer> SIZES = new HashMap<>();
-    private static final Map<Integer, ByteBuffer> MIRRORS = new HashMap<>();
+    private static final Map<Integer, ResizableDirectBuffer> MIRRORS = new HashMap<>();
     private static final Map<Long, PendingMap> PENDING = new HashMap<>();
-
-    private static ByteBuffer staging;
 
     private static final long DEBUG_STATS_INTERVAL_NANOS = 15_000_000_000L;
     private static long debugEmulatedMaps;
@@ -81,7 +81,10 @@ public final class BufferMapEmulator {
     }
 
     public static synchronized void onDeleteBuffer(final int buffer) {
-        MIRRORS.remove(buffer);
+        final ResizableDirectBuffer removed = MIRRORS.remove(buffer);
+        if (removed != null) {
+            removed.close();
+        }
         SIZES.remove(buffer);
         RealMappingRegistry.invalidateBuffer(buffer);
     }
@@ -117,11 +120,12 @@ public final class BufferMapEmulator {
             return null;
         }
         final int len = (int) length;
-        ByteBuffer mirror = MIRRORS.get(vbo);
-        if (mirror == null || mirror.capacity() < len) {
-            mirror = BufferUtils.createByteBuffer(Math.max(len, mirror == null ? 0 : mirror.capacity() * 2));
-            MIRRORS.put(vbo, mirror);
+        ResizableDirectBuffer owner = MIRRORS.get(vbo);
+        if (owner == null) {
+            owner = new ResizableDirectBuffer();
+            MIRRORS.put(vbo, owner);
         }
+        final ByteBuffer mirror = owner.ensureCapacity(len);
         PENDING.put(pendingKey, new PendingMap(vbo, offset, len));
         if (LOGGER.isDebugEnabled()) {
             if (debugEmulatedMaps == 0L) {
@@ -172,7 +176,8 @@ public final class BufferMapEmulator {
         if (LOGGER.isDebugEnabled()) {
             debugEmulatedUploads++;
         }
-        final ByteBuffer mirror = MIRRORS.get(pending.vbo);
+        final ResizableDirectBuffer owner = MIRRORS.get(pending.vbo);
+        final ByteBuffer mirror = owner != null ? owner.bufferOrNull() : null;
         if (mirror == null) {
             // 映射期间 VBO 被删除：内容无意义，丢弃即可
             return new PendingUpload(pending.vbo, target, pending.offset, null);
@@ -192,26 +197,24 @@ public final class BufferMapEmulator {
         }
         final boolean auxNative = BridgeSupport.recordingContext().auxNative;
         BridgeSupport.enqueue(() -> {
-            if (staging == null || staging.capacity() < upload.data.length) {
-                staging = BufferUtils.createByteBuffer(
-                        Math.max(upload.data.length, staging == null ? 0 : staging.capacity() * 2));
-            }
-            staging.clear();
-            staging.put(upload.data);
-            staging.flip();
-            if (!auxNative) {
-                BridgeSupport.flareHost().stateTracker().ensureLegacy();
-            }
-            final int prev = currentBindingForTarget(upload.target, auxNative);
-            if (prev == upload.vbo) {
-                GL15.glBufferSubData(upload.target, upload.offset, staging);
-                return;
-            }
-            GL15.glBindBuffer(upload.target, upload.vbo);
-            try {
-                GL15.glBufferSubData(upload.target, upload.offset, staging);
-            } finally {
-                GL15.glBindBuffer(upload.target, prev);
+            try (DirectBufferLease lease = DirectBufferPool.global().borrow(upload.data.length)) {
+                final ByteBuffer staged = lease.buffer();
+                staged.put(upload.data);
+                staged.flip();
+                if (!auxNative) {
+                    BridgeSupport.flareHost().stateTracker().ensureLegacy();
+                }
+                final int prev = currentBindingForTarget(upload.target, auxNative);
+                if (prev == upload.vbo) {
+                    GL15.glBufferSubData(upload.target, upload.offset, staged);
+                    return;
+                }
+                GL15.glBindBuffer(upload.target, upload.vbo);
+                try {
+                    GL15.glBufferSubData(upload.target, upload.offset, staged);
+                } finally {
+                    GL15.glBindBuffer(upload.target, prev);
+                }
             }
         });
     }
@@ -283,9 +286,11 @@ public final class BufferMapEmulator {
     public static synchronized void reset() {
         BOUND.clear();
         SIZES.clear();
+        for (final ResizableDirectBuffer mirror : MIRRORS.values()) {
+            mirror.close();
+        }
         MIRRORS.clear();
         PENDING.clear();
-        staging = null;
         debugEmulatedMaps = 0L;
         debugEmulatedUploads = 0L;
         debugFallbacks = 0L;

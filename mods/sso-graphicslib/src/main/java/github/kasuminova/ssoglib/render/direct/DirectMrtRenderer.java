@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.host.ReplaySession;
+import github.kasuminova.flare2d.memory.NativeDirectBuffers;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pass.LoadOp;
@@ -86,10 +87,9 @@ public final class DirectMrtRenderer {
     private final BindlessHandleCache bindlessCache = new BindlessHandleCache();
     private final BindlessHandleCache.FrameIndexTable frameHandles = new BindlessHandleCache.FrameIndexTable();
 
-    private ByteBuffer ssboStagingBuffer = ByteBuffer
-            .allocateDirect(INITIAL_SSBO_HANDLES * Long.BYTES)
-            .order(ByteOrder.nativeOrder());
-    private int ssboCapacityHandles = INITIAL_SSBO_HANDLES;
+    private NativeDirectBuffers.Lease ssboStagingLease;
+    private ByteBuffer ssboStagingBuffer;
+    private int ssboCapacityHandles;
     private int ssboGpuCapacityHandles;
 
     private int[] bindlessLoScratch = new int[INITIAL_BINDLESS_SCRATCH];
@@ -327,21 +327,25 @@ public final class DirectMrtRenderer {
 
     public void destroy() {
         boolean sameContext = initializedContextEpoch == 0 || initializedContextEpoch == host.contextEpoch();
-        destroyResources();
-        if (ownsHost) {
-            if (sameContext) {
-                boolean hadRingBuffer = streamingBuffer.bufferId() != 0;
-                if (hadRingBuffer) {
-                    stateTracker.captureLegacyArrayBufferIfUnknown();
+        try {
+            destroyResources();
+            if (ownsHost) {
+                if (sameContext) {
+                    boolean hadRingBuffer = streamingBuffer.bufferId() != 0;
+                    if (hadRingBuffer) {
+                        stateTracker.captureLegacyArrayBufferIfUnknown();
+                    }
+                    host.close();
+                    if (hadRingBuffer) {
+                        stateTracker.onModernArrayBufferBound(0);
+                        stateTracker.ensureLegacy();
+                    }
+                } else {
+                    host.onContextRecreated();
                 }
-                host.close();
-                if (hadRingBuffer) {
-                    stateTracker.onModernArrayBufferBound(0);
-                    stateTracker.ensureLegacy();
-                }
-            } else {
-                host.onContextRecreated();
             }
+        } finally {
+            releaseSsboStaging();
         }
     }
 
@@ -1119,15 +1123,30 @@ public final class DirectMrtRenderer {
     }
 
     private void ensureSsboCapacity(int requiredHandles) {
-        if (requiredHandles <= ssboCapacityHandles) {
+        if (ssboStagingBuffer != null && requiredHandles <= ssboCapacityHandles) {
             return;
         }
-        int next = ssboCapacityHandles * 2;
+        int next = ssboCapacityHandles > 0 ? ssboCapacityHandles : INITIAL_SSBO_HANDLES;
         while (next < requiredHandles) {
-            next *= 2;
+            int doubled = next << 1;
+            next = doubled > next ? doubled : requiredHandles;
         }
-        ssboStagingBuffer = ByteBuffer.allocateDirect(next * Long.BYTES).order(ByteOrder.nativeOrder());
-        ssboCapacityHandles = next;
+        int byteSize = Math.multiplyExact(next, Long.BYTES);
+        NativeDirectBuffers.Lease nextLease = NativeDirectBuffers.borrow(byteSize);
+        releaseSsboStaging();
+        ssboStagingLease = nextLease;
+        ssboStagingBuffer = nextLease.buffer();
+        ssboCapacityHandles = nextLease.capacity() / Long.BYTES;
+    }
+
+    private void releaseSsboStaging() {
+        NativeDirectBuffers.Lease lease = ssboStagingLease;
+        ssboStagingLease = null;
+        ssboStagingBuffer = null;
+        ssboCapacityHandles = 0;
+        if (lease != null) {
+            lease.close();
+        }
     }
 
     private static void closeQuietly(AutoCloseable closeable) {

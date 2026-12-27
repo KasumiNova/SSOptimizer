@@ -1,7 +1,8 @@
 package github.kasuminova.ssoptimizer.common.bench;
 
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
@@ -45,17 +46,26 @@ public final class DebugFrameCapture {
             // 先排空历史 GL 错误，避免污染本次抓帧诊断。
             java.util.Map<Integer, Integer> pendingErrors = drainGlErrors();
 
-            IntBuffer ints = BufferUtils.createIntBuffer(16);
-            GL11.glGetInteger(GL11.GL_VIEWPORT, ints);
-            String viewport = ints.get(0) + "," + ints.get(1) + " " + ints.get(2) + "x" + ints.get(3);
-            ints.clear();
-            GL11.glGetInteger(GL11.GL_SCISSOR_BOX, ints);
-            String scissor = GL11.glGetBoolean(GL11.GL_SCISSOR_TEST)
-                    ? ints.get(0) + "," + ints.get(1) + " " + ints.get(2) + "x" + ints.get(3) : "off";
-            int fboBinding = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
-            FloatBuffer floats = BufferUtils.createFloatBuffer(16);
-            GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, floats);
-            String proj = "p0=" + floats.get(0) + " p5=" + floats.get(5);
+            final String viewport;
+            final String scissor;
+            final int fboBinding;
+            final String proj;
+            try (DirectBufferLease intLease = DirectBufferPool.global().borrow(16 * Integer.BYTES);
+                 DirectBufferLease floatLease = DirectBufferPool.global().borrow(16 * Float.BYTES)) {
+                IntBuffer ints = intLease.buffer().asIntBuffer();
+                ints.limit(16);
+                GL11.glGetInteger(GL11.GL_VIEWPORT, ints);
+                viewport = ints.get(0) + "," + ints.get(1) + " " + ints.get(2) + "x" + ints.get(3);
+                ints.clear().limit(16);
+                GL11.glGetInteger(GL11.GL_SCISSOR_BOX, ints);
+                scissor = GL11.glGetBoolean(GL11.GL_SCISSOR_TEST)
+                        ? ints.get(0) + "," + ints.get(1) + " " + ints.get(2) + "x" + ints.get(3) : "off";
+                fboBinding = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+                FloatBuffer floats = floatLease.buffer().asFloatBuffer();
+                floats.limit(16);
+                GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, floats);
+                proj = "p0=" + floats.get(0) + " p5=" + floats.get(5);
+            }
 
             javax.imageio.ImageIO.write(FramebufferCapture.capture(GL11.GL_FRONT), "png",
                     java.nio.file.Paths.get(CAPTURE_DIR, "frame-" + frameCounter + "-front.png").toFile());

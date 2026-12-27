@@ -1,13 +1,17 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
+import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -18,9 +22,48 @@ public final class GlyphAtlasPage {
             .<int[]>comparingInt(r -> r[1])
             .thenComparingInt(r -> r[0]);
 
+    private static final class StagingSlot {
+        final DirectBufferLease lease;
+        final ByteBuffer buffer;
+        final AtomicInteger refs = new AtomicInteger(1);
+
+        StagingSlot(final int bytes) {
+            final DirectBufferLease borrowed = DirectBufferPool.global().borrow(bytes);
+            try {
+                final ByteBuffer buf = borrowed.buffer();
+                buf.clear().limit(bytes);
+                zeroBuffer(buf, bytes);
+                this.lease = borrowed;
+                this.buffer = buf;
+            } catch (RuntimeException | Error failure) {
+                borrowed.close();
+                throw failure;
+            }
+        }
+
+        void retain() {
+            refs.incrementAndGet();
+        }
+
+        void release() {
+            if (refs.decrementAndGet() == 0) {
+                lease.close();
+            }
+        }
+
+        private static void zeroBuffer(final ByteBuffer buf, final int bytes) {
+            final ByteBuffer view = buf.duplicate();
+            view.position(0).limit(bytes);
+            final byte[] zeros = new byte[8192];
+            while (view.hasRemaining()) {
+                view.put(zeros, 0, Math.min(zeros.length, view.remaining()));
+            }
+        }
+    }
+
     private final int size;
+    private StagingSlot stagingSlot;
     private ByteBuffer staging;
-    private AtomicInteger queuedReaders = new AtomicInteger();
     private final List<int[]> dirtyRects = new ArrayList<>();
     private final List<Shelf> shelves = new ArrayList<>();
 
@@ -49,7 +92,8 @@ public final class GlyphAtlasPage {
         this.size = size;
         this.directOwner = directOwner;
         this.nearestFilter = nearestFilter;
-        this.staging = ByteBuffer.allocateDirect(size * size);
+        this.stagingSlot = new StagingSlot(size * size);
+        this.staging = this.stagingSlot.buffer;
     }
 
     synchronized void setNearestFilter(final boolean nearestFilter) {
@@ -81,9 +125,13 @@ public final class GlyphAtlasPage {
     }
 
     synchronized byte[] stagingSnapshot() {
+        if (staging == null) {
+            throw new IllegalStateException("GlyphAtlasPage 已释放，无法读取 staging 快照");
+        }
+        final int logicalBytes = size * size;
         final ByteBuffer view = staging.duplicate();
-        view.clear();
-        final byte[] snapshot = new byte[view.capacity()];
+        view.position(0).limit(logicalBytes);
+        final byte[] snapshot = new byte[logicalBytes];
         view.get(snapshot);
         return snapshot;
     }
@@ -140,6 +188,9 @@ public final class GlyphAtlasPage {
 
     /** staging 使用 GL 行序，字形像素写入 (x + 1, y + 1) 且四周 1px 显式填 0。 */
     public synchronized void writeBitmap(final int x, final int y, final NativeGlyphBitmap bitmap) {
+        if (staging == null) {
+            throw new IllegalStateException("GlyphAtlasPage 已释放，无法写入字形位图");
+        }
         final int w = bitmap.width();
         final int h = bitmap.height();
         final int paddedW = w + 2;
@@ -173,6 +224,9 @@ public final class GlyphAtlasPage {
     }
 
     public synchronized void flushDirty() {
+        if (staging == null || stagingSlot == null) {
+            return;
+        }
         if (!canAllocate() && (directOwner != null || !GlDispatch.isRenderThread())) {
             return;
         }
@@ -184,12 +238,13 @@ public final class GlyphAtlasPage {
         final int texture = textureId;
         final List<int[]> rects = mergeDirtyRects(dirtyRects);
         dirtyRects.clear();
+        final int logicalBytes = size * size;
         final List<ByteBuffer> payloads = new ArrayList<>(rects.size());
         long bytes = 0;
         for (final int[] rect : rects) {
             final ByteBuffer view = staging.duplicate();
             view.position(rect[1] * size + rect[0]);
-            view.limit(view.capacity());
+            view.limit(logicalBytes);
             payloads.add(view);
             bytes += (long) rect[2] * rect[3];
         }
@@ -197,19 +252,36 @@ public final class GlyphAtlasPage {
         if (directOwner != null) {
             FontAtlasGl.uploadAlphaRects(texture, size, rects, payloads);
         } else {
-            final AtomicInteger readers = queuedReaders;
-            readers.incrementAndGet();
-            try {
-                // FontAtlasGl.withUnpackState 完整保存并还原纹理绑定与 pixel store 状态。
-                GlDispatch.submit(() -> {
+            final StagingSlot slot = stagingSlot;
+            slot.retain();
+            final DiscardableGlCommand uploadCommand = new DiscardableGlCommand() {
+                private final AtomicBoolean released = new AtomicBoolean();
+
+                private void releaseOnce() {
+                    if (released.compareAndSet(false, true)) {
+                        slot.release();
+                    }
+                }
+
+                @Override
+                public void execute() {
                     try {
                         FontAtlasGl.uploadAlphaRects(texture, size, rects, payloads);
                     } finally {
-                        readers.decrementAndGet();
+                        releaseOnce();
                     }
-                }, GlDispatch.STATE_IMPACT_NONE);
-            } catch (RuntimeException ex) {
-                readers.decrementAndGet();
+                }
+
+                @Override
+                public void discard() {
+                    releaseOnce();
+                }
+            };
+            try {
+                // FontAtlasGl.withUnpackState 完整保存并还原纹理绑定与 pixel store 状态。
+                GlDispatch.submit(uploadCommand, GlDispatch.STATE_IMPACT_NONE);
+            } catch (RuntimeException | Error ex) {
+                uploadCommand.discard();
                 throw ex;
             }
         }
@@ -237,6 +309,12 @@ public final class GlyphAtlasPage {
                 GlDispatch.submit(() -> FontAtlasGl.deleteTexture(texture));
             }
         }
+        final StagingSlot slot = stagingSlot;
+        stagingSlot = null;
+        staging = null;
+        if (slot != null) {
+            slot.release();
+        }
     }
 
     synchronized int detachTextureForDeferredDelete() {
@@ -253,9 +331,13 @@ public final class GlyphAtlasPage {
         nextShelfY = 0;
         usedHeight = 0;
         dirtyRects.clear();
-        if (queuedReaders.get() != 0) {
-            staging = ByteBuffer.allocateDirect(size * size);
-            queuedReaders = new AtomicInteger();
+        if (stagingSlot == null || stagingSlot.refs.get() > 1) {
+            final StagingSlot previous = stagingSlot;
+            stagingSlot = new StagingSlot(size * size);
+            staging = stagingSlot.buffer;
+            if (previous != null) {
+                previous.release();
+            }
             return;
         }
         if (previousUsedHeight <= 0) {

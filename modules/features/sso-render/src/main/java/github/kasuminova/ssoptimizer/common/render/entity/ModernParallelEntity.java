@@ -19,6 +19,14 @@ public interface ModernParallelEntity {
     boolean ssoptimizer$canRenderModernParallel(CombatEngineLayers layer, CombatViewport viewport);
 
     /**
+     * 仅在开启 JFR 诊断事件且 {@link #ssoptimizer$canRenderModernParallel} 返回 {@code false} 时调用，
+     * 返回可读的回退原因标识。正常未开启诊断时不会触发。
+     */
+    default String ssoptimizer$parallelFallbackReason(final CombatEngineLayers layer, final CombatViewport viewport) {
+        return getClass().getSimpleName() + ":ineligible";
+    }
+
+    /**
      * 主线程视锥裁剪与极轻量状态同步（例如更新 {@code Ship.visible}）。
      * 返回 {@code false} 表示本帧不可见，可直接跳过编码。
      */

@@ -96,6 +96,39 @@ public final class WeaponModernEncoder {
         return cls == FighterBay.class || cls == FighterLaunchBay.class;
     }
 
+    /** 仅在诊断开启且 {@link #canEncodeParallel(ShipSlotEntity)} 返回 {@code false} 时调用，返回具体回退原因。 */
+    public static String parallelFallbackReason(final ShipSlotEntity entity) {
+        if (entity == null) {
+            return "weapon:null";
+        }
+        final Class<?> cls = entity.getClass();
+        if (cls == BeamWeapon.class) {
+            final BeamWeaponAccessor acc = (BeamWeaponAccessor) entity;
+            if (!acc.ssoptimizer$isHidden() && hasActiveDamageGlowStage(acc.ssoptimizer$getWeaponDamageEffect())) {
+                return "weapon:beamDamageGlow";
+            }
+            return "weapon:beamOther";
+        }
+        if (cls == MissileWeapon.class) {
+            final MissileWeaponAccessor acc = (MissileWeaponAccessor) entity;
+            if (!acc.ssoptimizer$isHidden() && hasActiveDamageGlowStage(acc.ssoptimizer$getWeaponDamageEffect())) {
+                return "weapon:missileDamageGlow";
+            }
+            return "weapon:missileOther";
+        }
+        if (cls == PlasmaWeapon.class) {
+            final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) entity;
+            if (!acc.ssoptimizer$isHidden() && hasActiveDamageGlowStage(acc.ssoptimizer$getDamageEffect())) {
+                return "weapon:plasmaDamageGlow";
+            }
+            if (acc.ssoptimizer$isPlasma()) {
+                return "weapon:plasmaCustomShot";
+            }
+            return "weapon:plasmaOther";
+        }
+        return "weapon:customSlot:" + cls.getSimpleName();
+    }
+
     /**
      * 在主线程前移武器渲染期的真实状态写入：
      * 1. {@code WeaponDamageEffect.beginDamageRender} 中的 {@code forceShowDamage = true}；

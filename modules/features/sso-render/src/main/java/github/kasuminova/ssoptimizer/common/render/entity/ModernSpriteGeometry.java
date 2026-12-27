@@ -27,6 +27,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.HitGlowEmitterAccesso
 import github.kasuminova.ssoptimizer.mixin.render.accessor.JitterRendererAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShineRendererAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
+import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -98,6 +99,8 @@ public final class ModernSpriteGeometry {
             if (dst == GL_ONE) {
                 return BlendMode.ADDITIVE;
             }
+        } else if (src == GL_ONE && dst == GL_ONE_MINUS_SRC_ALPHA) {
+            return BlendMode.PREMULTIPLIED_ALPHA;
         }
         final int addEq = BlendEquation.ADD.glEquation();
         return new BlendMode(true, src, dst, src, dst, addEq, addEq);
@@ -543,6 +546,15 @@ public final class ModernSpriteGeometry {
             y3 = pivotY + lx1 * sin + ly0 * cos;
         }
         encoder.drawQuads(pipeline, blend, texId, 1, (dst, off) -> {
+            if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+                final byte[] arr = dst.array();
+                final int base = LittleEndianBytes.checkHeapSliceBounds(dst, off, TEX_VERTEX_BYTES * 4);
+                LittleEndianBytes.putPosUvColorVertex(arr, base, x0, y0, u0, v0, abgrBL);
+                LittleEndianBytes.putPosUvColorVertex(arr, base + TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
+                LittleEndianBytes.putPosUvColorVertex(arr, base + TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
+                LittleEndianBytes.putPosUvColorVertex(arr, base + TEX_VERTEX_BYTES * 3, x3, y3, u1, v0, abgrBR);
+                return;
+            }
             writeTexVertex(dst, off, x0, y0, u0, v0, abgrBL);
             writeTexVertex(dst, off + TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
             writeTexVertex(dst, off + TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
@@ -867,6 +879,11 @@ public final class ModernSpriteGeometry {
                                       final float u,
                                       final float v,
                                       final int abgr) {
+        if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+            final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, TEX_VERTEX_BYTES);
+            LittleEndianBytes.putPosUvColorVertex(dst.array(), base, x, y, u, v, abgr);
+            return;
+        }
         dst.putFloat(offset, x);
         dst.putFloat(offset + 4, y);
         dst.putFloat(offset + 8, u);
@@ -881,6 +898,15 @@ public final class ModernSpriteGeometry {
                                      final float x2, final float y2,
                                      final float x3, final float y3,
                                      final int abgr) {
+        if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+            final byte[] arr = dst.array();
+            final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, SOLID_VERTEX_BYTES * 4);
+            LittleEndianBytes.putPosColorVertex(arr, base, x0, y0, abgr);
+            LittleEndianBytes.putPosColorVertex(arr, base + SOLID_VERTEX_BYTES, x1, y1, abgr);
+            LittleEndianBytes.putPosColorVertex(arr, base + SOLID_VERTEX_BYTES * 2, x2, y2, abgr);
+            LittleEndianBytes.putPosColorVertex(arr, base + SOLID_VERTEX_BYTES * 3, x3, y3, abgr);
+            return offset + SOLID_VERTEX_BYTES * 4;
+        }
         writeSolidVertex(dst, offset, x0, y0, abgr);
         writeSolidVertex(dst, offset + SOLID_VERTEX_BYTES, x1, y1, abgr);
         writeSolidVertex(dst, offset + SOLID_VERTEX_BYTES * 2, x2, y2, abgr);
@@ -893,6 +919,11 @@ public final class ModernSpriteGeometry {
                                         final float x,
                                         final float y,
                                         final int abgr) {
+        if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+            final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, SOLID_VERTEX_BYTES);
+            LittleEndianBytes.putPosColorVertex(dst.array(), base, x, y, abgr);
+            return;
+        }
         dst.putFloat(offset, x);
         dst.putFloat(offset + 4, y);
         dst.putInt(offset + 8, abgr);

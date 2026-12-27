@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.sprite.ModernSpriteBackend;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchPlanner;
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
@@ -19,7 +20,7 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 
 /** 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。 */
-public final class VertexArrayBatch implements VertexSink {
+public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger(VertexArrayBatch.class);
     private static final int INITIAL_VERTEX_CAPACITY = 1024;
     private static final int DRAW_RING_SEGMENTS = 3;
@@ -66,6 +67,10 @@ public final class VertexArrayBatch implements VertexSink {
     private static final int SPRITE_INT_STRIDE = 5;   // flags, textureId, rgba, blendSrc, blendDest
     private static final int SPRITE_FLOAT_STRIDE = 11; // x, y, w, h, cx, cy, angle, u, v, tw, th
 
+    private final ResizableDirectBuffer posOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer texOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer colorOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer normOwner = new ResizableDirectBuffer();
     private ByteBuffer  posBytes;
     private ByteBuffer  texBytes;
     private ByteBuffer  colorBytes;
@@ -173,15 +178,52 @@ public final class VertexArrayBatch implements VertexSink {
     }
 
     private void allocateBuffers(final int vertices) {
-        posBytes = ByteBuffer.allocateDirect(vertices * 12).order(ByteOrder.nativeOrder());
-        texBytes = ByteBuffer.allocateDirect(vertices * 8).order(ByteOrder.nativeOrder());
-        colorBytes = ByteBuffer.allocateDirect(vertices * 4).order(ByteOrder.nativeOrder());
-        normBytes = ByteBuffer.allocateDirect(vertices * 12).order(ByteOrder.nativeOrder());
+        final int posLen = Math.multiplyExact(vertices, 12);
+        final int texLen = Math.multiplyExact(vertices, 8);
+        final int colorLen = Math.multiplyExact(vertices, 4);
+        final int normLen = Math.multiplyExact(vertices, 12);
+        posOwner.close();
+        texOwner.close();
+        colorOwner.close();
+        normOwner.close();
+        posBytes = null;
+        texBytes = null;
+        colorBytes = null;
+        normBytes = null;
+        posBuf = null;
+        texBuf = null;
+        colorBuf = null;
+        normBuf = null;
+        vertexCapacity = 0;
+
+        posBytes = posOwner.ensureCapacity(posLen);
         posBuf = posBytes.asFloatBuffer();
+        texBytes = texOwner.ensureCapacity(texLen);
         texBuf = texBytes.asFloatBuffer();
+        colorBytes = colorOwner.ensureCapacity(colorLen);
         colorBuf = colorBytes;
+        normBytes = normOwner.ensureCapacity(normLen);
         normBuf = normBytes.asFloatBuffer();
         vertexCapacity = vertices;
+    }
+
+    @Override
+    public void close() {
+        posOwner.close();
+        texOwner.close();
+        colorOwner.close();
+        normOwner.close();
+        posBytes = null;
+        texBytes = null;
+        colorBytes = null;
+        normBytes = null;
+        posBuf = null;
+        texBuf = null;
+        colorBuf = null;
+        normBuf = null;
+        vertexCapacity = 0;
+        spriteBackend.close();
+        drawRingBuffer.close();
     }
 
     @Override
@@ -961,35 +1003,33 @@ public final class VertexArrayBatch implements VertexSink {
     }
 
     private void growVertexCapacity(final int required) {
-        int newCapacity = vertexCapacity * 2;
+        int newCapacity = vertexCapacity > 0 ? vertexCapacity : INITIAL_VERTEX_CAPACITY;
         while (newCapacity < required) {
-            newCapacity *= 2;
+            final int doubled = newCapacity << 1;
+            newCapacity = doubled > newCapacity ? doubled : required;
         }
-        final ByteBuffer newPos = ByteBuffer.allocateDirect(newCapacity * 12).order(ByteOrder.nativeOrder());
-        final ByteBuffer newTex = ByteBuffer.allocateDirect(newCapacity * 8).order(ByteOrder.nativeOrder());
-        final ByteBuffer newColor = ByteBuffer.allocateDirect(newCapacity * 4).order(ByteOrder.nativeOrder());
-        final ByteBuffer newNorm = ByteBuffer.allocateDirect(newCapacity * 12).order(ByteOrder.nativeOrder());
-        copyUsed(posBytes, vertexCount * 12, newPos);
-        copyUsed(texBytes, vertexCount * 8, newTex);
-        copyUsed(colorBytes, vertexCount * 4, newColor);
-        copyUsed(normBytes, vertexCount * 12, newNorm);
-        posBytes = newPos;
-        texBytes = newTex;
-        colorBytes = newColor;
-        normBytes = newNorm;
-        posBuf = newPos.asFloatBuffer();
-        texBuf = newTex.asFloatBuffer();
-        colorBuf = newColor;
-        normBuf = newNorm.asFloatBuffer();
-        vertexCapacity = newCapacity;
-    }
+        final int posLen = Math.multiplyExact(newCapacity, 12);
+        final int texLen = Math.multiplyExact(newCapacity, 8);
+        final int colorLen = Math.multiplyExact(newCapacity, 4);
+        final int normLen = Math.multiplyExact(newCapacity, 12);
 
-    private static void copyUsed(final ByteBuffer from, final int usedBytes, final ByteBuffer to) {
-        from.clear();
-        from.limit(usedBytes);
-        to.put(from);
-        // 复位 position，确保后续视图覆盖完整容量。
-        to.clear();
+        posBytes = posOwner.ensureCapacity(posLen, Math.multiplyExact(vertexCount, 12));
+        posBytes.clear();
+        posBuf = posBytes.asFloatBuffer();
+
+        texBytes = texOwner.ensureCapacity(texLen, Math.multiplyExact(vertexCount, 8));
+        texBytes.clear();
+        texBuf = texBytes.asFloatBuffer();
+
+        colorBytes = colorOwner.ensureCapacity(colorLen, Math.multiplyExact(vertexCount, 4));
+        colorBytes.clear();
+        colorBuf = colorBytes;
+
+        normBytes = normOwner.ensureCapacity(normLen, Math.multiplyExact(vertexCount, 12));
+        normBytes.clear();
+        normBuf = normBytes.asFloatBuffer();
+
+        vertexCapacity = newCapacity;
     }
 
     int vertexCapacity() {

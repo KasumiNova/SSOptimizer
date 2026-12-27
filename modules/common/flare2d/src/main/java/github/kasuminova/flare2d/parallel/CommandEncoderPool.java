@@ -6,17 +6,15 @@ import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.command.PoolOwnedEncoder;
 
 import java.util.Objects;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
  * 线程安全的有界 {@link CommandEncoder} 复用池，面向多线程并行命令编码。
  *
- * <p>工作线程通过 {@link #acquire()} 获取独占编码器写入私有 CPU 数据页，
- * 完成后调用 {@link #sealToPool(CommandEncoder)} 生成绑定自动回收回调的只读 {@link CommandSegment}；
- * 当渲染线程消费完毕、跨段冲刷完毕或异常丢弃并触发 {@link CommandSegment#release()} 时，
- * 编码器自动 {@link CommandEncoder#reset()} 并归还池中供后续帧复用。
+ * <p>空闲编码器保存在固定容量的 LIFO 数组栈中，优先复用刚归还的热编码器以保持 CPU 缓存局部性，
+ * 同时避免链表节点分配。{@link CommandEncoder#reset()} 与新建编码器均在锁外执行，
+ * 锁内仅包含常数时间的数组读写。
  */
 @ExperimentalFlareApi
 public final class CommandEncoderPool {
@@ -29,8 +27,9 @@ public final class CommandEncoderPool {
     private final int initialEntryCapacity;
     private final int initialDataCapacity;
     private final int maxRetainedDataBytes;
-    private final ConcurrentLinkedQueue<CommandEncoder> idle = new ConcurrentLinkedQueue<>();
-    private final AtomicInteger idleCount = new AtomicInteger();
+    private final Object stackLock = new Object();
+    private final CommandEncoder[] idleStack;
+    private int idleTop;
     private final AtomicInteger borrowedCount = new AtomicInteger();
     private final Consumer<CommandEncoder> returnAction = this::returnToPool;
 
@@ -68,13 +67,22 @@ public final class CommandEncoderPool {
         this.initialEntryCapacity = initialEntryCapacity;
         this.initialDataCapacity = initialDataCapacity;
         this.maxRetainedDataBytes = maxRetainedDataBytes;
+        this.idleStack = new CommandEncoder[maxPooled];
     }
 
     /** 获取一个处于未封口、可写状态的独占 {@link CommandEncoder}。 */
     public CommandEncoder acquire() {
-        CommandEncoder encoder = idle.poll();
+        CommandEncoder encoder;
+        synchronized (stackLock) {
+            if (idleTop > 0) {
+                final int idx = --idleTop;
+                encoder = idleStack[idx];
+                idleStack[idx] = null;
+            } else {
+                encoder = null;
+            }
+        }
         if (encoder != null) {
-            idleCount.decrementAndGet();
             if (encoder.isSealed() || !encoder.isEmpty()) {
                 encoder.reset();
             }
@@ -114,7 +122,9 @@ public final class CommandEncoderPool {
     }
 
     public int idleCount() {
-        return idleCount.get();
+        synchronized (stackLock) {
+            return idleTop;
+        }
     }
 
     public int borrowedCount() {
@@ -130,10 +140,10 @@ public final class CommandEncoderPool {
         if (maxRetainedDataBytes > 0 && encoder.dataPageCapacity() > maxRetainedDataBytes) {
             return;
         }
-        if (idleCount.incrementAndGet() <= maxPooled) {
-            idle.offer(encoder);
-        } else {
-            idleCount.decrementAndGet();
+        synchronized (stackLock) {
+            if (idleTop < maxPooled) {
+                idleStack[idleTop++] = encoder;
+            }
         }
     }
 }

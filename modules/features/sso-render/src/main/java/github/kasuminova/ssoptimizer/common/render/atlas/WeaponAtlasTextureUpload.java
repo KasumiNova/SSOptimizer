@@ -15,8 +15,9 @@ import github.kasuminova.flare2d.texture.TextureUploads.TextureUploadException;
 import github.kasuminova.flare2d.texture.TextureWrap;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -222,7 +223,7 @@ public final class WeaponAtlasTextureUpload {
     }
 
     private static int uploadCompressedPage(final int size, final CompressedPageData compressed) {
-        final List<CompressedMipLevel> mipLevels = toFlareMipLevels(size, compressed);
+        final int dataLength = compressed.rawContainer().length - compressed.dataRegionOffset();
         final Texture2DDescriptor desc = Texture2DDescriptor.builder("weapon-atlas-page-bc")
                 .size(size, size)
                 .format(PixelFormat.RGBA8)
@@ -230,7 +231,8 @@ public final class WeaponAtlasTextureUpload {
                 .wrap(TextureWrap.CLAMP_TO_EDGE, TextureWrap.CLAMP_TO_EDGE)
                 .generateMipmap(false)
                 .build();
-        try {
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(dataLength)) {
+            final List<CompressedMipLevel> mipLevels = toFlareMipLevels(size, compressed, lease.buffer());
             final int texture = BridgeSupport.flareDevice().uploadCompressedTexture2D(
                     desc, compressed.glInternalFormat(), mipLevels);
             BridgeSupport.onExecutedCreateTexture2d(texture);
@@ -244,22 +246,23 @@ public final class WeaponAtlasTextureUpload {
                                                      final int size,
                                                      final String pageLabel,
                                                      final CompressedPageData compressed) {
-        final List<CompressedMipLevel> mipLevels;
-        try {
-            mipLevels = toFlareMipLevels(size, compressed);
+        final int dataLength = compressed.rawContainer().length - compressed.dataRegionOffset();
+        final int result;
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(dataLength)) {
+            final List<CompressedMipLevel> mipLevels = toFlareMipLevels(size, compressed, lease.buffer());
+            result = BridgeSupport.flareDevice().replaceTexture2DCompressedInPlace(
+                    textureId,
+                    TextureFilter.LINEAR_MIPMAP_LINEAR,
+                    TextureFilter.LINEAR,
+                    TextureWrap.CLAMP_TO_EDGE,
+                    TextureWrap.CLAMP_TO_EDGE,
+                    compressed.glInternalFormat(),
+                    mipLevels);
         } catch (WeaponAtlasUploadException failure) {
             LOGGER.warn("[SSOptimizer] 图集页原地升级为 BC 压缩纹理失败: " + pageLabel
                     + " (textureId=" + textureId + ")", failure);
             return;
         }
-        final int result = BridgeSupport.flareDevice().replaceTexture2DCompressedInPlace(
-                textureId,
-                TextureFilter.LINEAR_MIPMAP_LINEAR,
-                TextureFilter.LINEAR,
-                TextureWrap.CLAMP_TO_EDGE,
-                TextureWrap.CLAMP_TO_EDGE,
-                compressed.glInternalFormat(),
-                mipLevels);
         if (result < 0) {
             LOGGER.debug("[SSOptimizer] 图集页纹理已失效，跳过原地 BC 升级: textureId=" + textureId);
             return;
@@ -273,7 +276,9 @@ public final class WeaponAtlasTextureUpload {
                 + " (textureId=" + textureId + ", " + size + "²)");
     }
 
-    private static List<CompressedMipLevel> toFlareMipLevels(final int size, final CompressedPageData compressed) {
+    private static List<CompressedMipLevel> toFlareMipLevels(final int size,
+                                                             final CompressedPageData compressed,
+                                                             final ByteBuffer blocks) {
         final List<AtlasTextureCompressionService.CompressedMipLevel> sourceLevels = compressed.levels();
         if (sourceLevels.isEmpty()) {
             throw new WeaponAtlasUploadException("emptyCompressedLevels", size, -1);
@@ -281,7 +286,7 @@ public final class WeaponAtlasTextureUpload {
         final byte[] raw = compressed.rawContainer();
         final int dataOffset = compressed.dataRegionOffset();
         final int dataLength = raw.length - dataOffset;
-        final ByteBuffer blocks = BufferUtils.createByteBuffer(dataLength);
+        blocks.clear();
         blocks.put(raw, dataOffset, dataLength);
         blocks.flip();
 

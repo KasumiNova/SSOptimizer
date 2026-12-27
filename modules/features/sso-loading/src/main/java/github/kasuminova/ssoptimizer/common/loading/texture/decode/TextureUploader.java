@@ -14,8 +14,9 @@ import com.fs.graphics.TextureLoader;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL13;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -46,9 +47,12 @@ public final class TextureUploader {
         final TexturePixelConversionResult result = cached.conversionResult();
         int textureId = TextureResidency.readTextureId(texture, -1);
         if (textureId == -1) {
-            final IntBuffer ids = BufferUtils.createIntBuffer(1);
-            GL11.glGenTextures(ids);
-            textureId = ids.get(0);
+            try (DirectBufferLease lease = DirectBufferPool.global().borrow(Integer.BYTES)) {
+                final IntBuffer ids = lease.buffer().asIntBuffer();
+                ids.limit(1);
+                GL11.glGenTextures(ids);
+                textureId = ids.get(0);
+            }
             TextureResidency.setTextureId(texture, textureId);
         }
 
@@ -134,19 +138,22 @@ public final class TextureUploader {
 
         final byte[] raw = container.raw();
         final int dataRegionOffset = container.dataRegionOffset();
-        final ByteBuffer blocks = BufferUtils.createByteBuffer(raw.length - dataRegionOffset);
-        blocks.put(raw, dataRegionOffset, raw.length - dataRegionOffset);
-        blocks.flip();
-
+        final int dataLength = raw.length - dataRegionOffset;
         final int internalFormat = container.format().glInternalFormat();
-        for (int level = 0; level < levels.size(); level++) {
-            final SsobcContainer.Level entry = levels.get(level);
-            final ByteBuffer window = blocks.duplicate();
-            final int relativeOffset = entry.dataOffset() - dataRegionOffset;
-            window.position(relativeOffset);
-            window.limit(relativeOffset + entry.dataLength());
-            GL13.glCompressedTexImage2D(target, level, internalFormat,
-                    entry.width(), entry.height(), 0, window);
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(dataLength)) {
+            final ByteBuffer blocks = lease.buffer();
+            blocks.put(raw, dataRegionOffset, dataLength);
+            blocks.flip();
+
+            for (int level = 0; level < levels.size(); level++) {
+                final SsobcContainer.Level entry = levels.get(level);
+                final ByteBuffer window = blocks.duplicate();
+                final int relativeOffset = entry.dataOffset() - dataRegionOffset;
+                window.position(relativeOffset);
+                window.limit(relativeOffset + entry.dataLength());
+                GL13.glCompressedTexImage2D(target, level, internalFormat,
+                        entry.width(), entry.height(), 0, window);
+            }
         }
     }
 
@@ -182,17 +189,19 @@ public final class TextureUploader {
                     + "); falling back to uncompressed upload");
             return null;
         }
-        final ByteBuffer directPixels = BufferUtils.createByteBuffer(rgbaPixels.length);
-        directPixels.put(rgbaPixels);
-        directPixels.flip();
-
         final int mipLevels = generateMipmaps
                 ? SsobcContainer.fullChainLevels(result.textureWidth(), result.textureHeight())
                 : 1;
-        final byte[] containerBytes = NativeTextureCompressor.compress(format.nativeId(), directPixels,
-                result.textureWidth(), result.textureHeight(), mipLevels,
-                TextureCompressionScheduler.resolveQuality(resourcePath),
-                TextureCompressionEligibility.usesPunchThroughAlpha(format, result.alphaKind()));
+        final byte[] containerBytes;
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(rgbaPixels.length)) {
+            final ByteBuffer directPixels = lease.buffer();
+            directPixels.put(rgbaPixels);
+            directPixels.flip();
+            containerBytes = NativeTextureCompressor.compress(format.nativeId(), directPixels,
+                    result.textureWidth(), result.textureHeight(), mipLevels,
+                    TextureCompressionScheduler.resolveQuality(resourcePath),
+                    TextureCompressionEligibility.usesPunchThroughAlpha(format, result.alphaKind()));
+        }
         if (containerBytes == null) {
             LOGGER.warn("[SSOptimizer] Synchronous native texture compression failed for " + resourcePath
                     + " (" + result.textureWidth() + 'x' + result.textureHeight()

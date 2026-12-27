@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
+import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 
 import java.util.Arrays;
@@ -12,9 +15,12 @@ public final class ParticleChunkBuffer {
 
     private Kind kind;
     private boolean aborted;
+    private boolean encoded;
     private ParticleParameters[] segments = new ParticleParameters[INITIAL_SEGMENTS];
+    private CommandSegment[] encodedSegments = new CommandSegment[INITIAL_SEGMENTS];
     private int[] blendSrcs = new int[INITIAL_SEGMENTS];
     private int[] blendDsts = new int[INITIAL_SEGMENTS];
+    private int[] lastColors = new int[INITIAL_SEGMENTS];
     private int segmentCount;
     private int currentSrc = -1;
     private int currentDst = -1;
@@ -23,6 +29,7 @@ public final class ParticleChunkBuffer {
         releaseAll();
         this.kind = expectedKind;
         this.aborted = false;
+        this.encoded = false;
         this.currentSrc = -1;
         this.currentDst = -1;
     }
@@ -39,8 +46,14 @@ public final class ParticleChunkBuffer {
                 seg.release();
                 segments[i] = null;
             }
+            CommandSegment cmd = encodedSegments[i];
+            if (cmd != null) {
+                cmd.release();
+                encodedSegments[i] = null;
+            }
         }
         segmentCount = 0;
+        encoded = false;
         currentSrc = -1;
         currentDst = -1;
     }
@@ -49,14 +62,52 @@ public final class ParticleChunkBuffer {
         return aborted;
     }
 
+    boolean isEncoded() {
+        return encoded;
+    }
+
     int segmentCount() {
         return segmentCount;
+    }
+
+    /** 在工作线程将本块全部非空参数段直接展开编码为只读 {@link CommandSegment}，并立刻归还参数缓冲。 */
+    void encodeAllInWorker(final RenderPipeline pipeline, final BlendMode fixedBlend) {
+        for (int i = 0; i < segmentCount; i++) {
+            final ParticleParameters seg = segments[i];
+            segments[i] = null;
+            if (seg == null) {
+                continue;
+            }
+            try {
+                if (seg.isEmpty()) {
+                    continue;
+                }
+                lastColors[i] = seg.lastColorRgba();
+                final BlendMode blend = fixedBlend != null
+                        ? fixedBlend
+                        : ParticleBatchGl.resolveBlendMode(blendSrcs[i], blendDsts[i]);
+                encodedSegments[i] = ParticleBatchGl.encodePureDrawSegment(pipeline, blend, seg);
+            } finally {
+                seg.release();
+            }
+        }
+        encoded = true;
     }
 
     ParticleParameters takeSegment(int index) {
         ParticleParameters seg = segments[index];
         segments[index] = null;
         return seg;
+    }
+
+    CommandSegment takeEncodedSegment(int index) {
+        CommandSegment seg = encodedSegments[index];
+        encodedSegments[index] = null;
+        return seg;
+    }
+
+    int lastColor(int index) {
+        return lastColors[index];
     }
 
     int blendSrc(int index) {
@@ -126,8 +177,10 @@ public final class ParticleChunkBuffer {
         if (segmentCount == segments.length) {
             int next = segments.length << 1;
             segments = Arrays.copyOf(segments, next);
+            encodedSegments = Arrays.copyOf(encodedSegments, next);
             blendSrcs = Arrays.copyOf(blendSrcs, next);
             blendDsts = Arrays.copyOf(blendDsts, next);
+            lastColors = Arrays.copyOf(lastColors, next);
         }
         ParticleParameters params = kind.acquire();
         segments[segmentCount] = params;

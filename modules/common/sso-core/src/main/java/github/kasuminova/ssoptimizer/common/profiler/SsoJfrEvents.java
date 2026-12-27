@@ -202,4 +202,24 @@ public final class SsoJfrEvents {
         public long exclusiveNs;
         public int count;
     }
+
+    @Name("sso.EntityRenderStats")
+    @Label("SSOptimizer Entity Render Parallel Stats")
+    @Category({"SSOptimizer", "Render"})
+    @Description("Per-frame modern parallel entity dispatch, serial overlap, strong barrier, and fallback reason counts.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class SsoEntityRenderStatsEvent extends Event {
+        public long frameId;
+        public int intervals;
+        public int parallelSlots;
+        public int parallelItems;
+        public int safeSerialSlots;
+        public int strongBarriers;
+        public int encodeFallbacks;
+        public int shipParallel;
+        public int shipFallback;
+        public String topFallbackReasons;
+        public String topBarrierTypes;
+    }
 }

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+
 import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.Objects;
@@ -24,7 +26,7 @@ final class AtlasPagePixels {
         }
 
         final int totalBytes = Math.multiplyExact(Math.multiplyExact(pageSize, pageSize), BYTES_PER_PIXEL);
-        final ByteBuffer dst = ByteBuffer.allocateDirect(totalBytes);
+        final ByteBuffer dst = DirectBufferPool.allocateGcManaged(totalBytes);
         if (page.placements().isEmpty()) {
             return dst;
         }

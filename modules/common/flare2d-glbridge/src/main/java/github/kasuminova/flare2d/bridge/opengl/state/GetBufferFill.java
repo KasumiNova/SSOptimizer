@@ -1,7 +1,8 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -25,8 +26,7 @@ public final class GetBufferFill {
         final LongBuffer longs;
 
         StagingBuffers() {
-            final ByteBuffer raw = ByteBuffer.allocateDirect(STAGING_ELEMENTS * Long.BYTES)
-                    .order(ByteOrder.nativeOrder());
+            final ByteBuffer raw = DirectBufferPool.allocatePermanent(STAGING_ELEMENTS * Long.BYTES);
             this.bytes = raw;
             this.ints = raw.asIntBuffer();
             this.floats = raw.asFloatBuffer();

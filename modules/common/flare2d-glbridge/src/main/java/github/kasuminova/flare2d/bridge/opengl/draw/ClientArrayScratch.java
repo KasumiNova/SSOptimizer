@@ -8,12 +8,12 @@ import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshot;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 public final class ClientArrayScratch {
@@ -28,6 +28,9 @@ public final class ClientArrayScratch {
     private static int pendingColorByteLen;
     private static final StreamingRingBuffer.BufferWriter SEPARATE_WRITER = ClientArrayScratch::writeSeparateToRing;
 
+    private final ResizableDirectBuffer colorsOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer xyOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer uvOwner = new ResizableDirectBuffer();
     private ByteBuffer colors;
     private ByteBuffer xyBytes;
     private ByteBuffer uvBytes;
@@ -35,15 +38,33 @@ public final class ClientArrayScratch {
     private FloatBuffer uv;
 
     public void ensureVertexCapacity(final int vertices) {
-        if (colors != null && colors.capacity() >= vertices * 4) {
+        final int colorRequired = Math.multiplyExact(vertices, 4);
+        final int vecRequired = Math.multiplyExact(vertices, 2 * Float.BYTES);
+        if (colors != null && xyBytes != null && uvBytes != null
+                && colors.capacity() >= colorRequired
+                && xyBytes.capacity() >= vecRequired
+                && uvBytes.capacity() >= vecRequired) {
             return;
         }
         final int capacity = MathBits.nextPowerOfTwo(Math.max(32, vertices));
-        colors = ByteBuffer.allocateDirect(capacity * 4).order(ByteOrder.nativeOrder());
-        xyBytes = ByteBuffer.allocateDirect(capacity * 2 * Float.BYTES).order(ByteOrder.nativeOrder());
-        uvBytes = ByteBuffer.allocateDirect(capacity * 2 * Float.BYTES).order(ByteOrder.nativeOrder());
+        final int colorCap = Math.multiplyExact(capacity, 4);
+        final int vecCap = Math.multiplyExact(capacity, 2 * Float.BYTES);
+        colors = colorsOwner.ensureCapacity(colorCap);
+        xyBytes = xyOwner.ensureCapacity(vecCap);
         xy = xyBytes.asFloatBuffer();
+        uvBytes = uvOwner.ensureCapacity(vecCap);
         uv = uvBytes.asFloatBuffer();
+    }
+
+    public void close() {
+        colorsOwner.close();
+        xyOwner.close();
+        uvOwner.close();
+        colors = null;
+        xyBytes = null;
+        uvBytes = null;
+        xy = null;
+        uv = null;
     }
 
     public void clear() {

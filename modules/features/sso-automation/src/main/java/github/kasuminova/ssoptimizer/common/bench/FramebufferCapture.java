@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.bench;
 
-import org.lwjgl.BufferUtils;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 
@@ -35,21 +36,26 @@ public final class FramebufferCapture {
             throw new IOException("Display size is invalid: " + width + "x" + height);
         }
 
-        final ByteBuffer pixels = BufferUtils.createByteBuffer(width * height * 4);
-        GL11.glReadBuffer(readBuffer);
-        GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+        final int pixelCount = Math.multiplyExact(width, height);
+        final int totalBytes = Math.multiplyExact(pixelCount, 4);
+        final int[] argb = new int[pixelCount];
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(totalBytes)) {
+            final ByteBuffer pixels = lease.buffer();
+            pixels.limit(totalBytes);
+            GL11.glReadBuffer(readBuffer);
+            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
 
-        final int[] argb = new int[width * height];
-        for (int y = 0; y < height; y++) {
-            final int srcRow = y * width;
-            final int dstRow = (height - y - 1) * width;
-            for (int x = 0; x < width; x++) {
-                final int index = (srcRow + x) * 4;
-                // 无 alpha 平面的 GLX 视觉会将 alpha 读为 0，因此截图像素固定为不透明。
-                argb[dstRow + x] = 0xFF000000
-                        | ((pixels.get(index) & 0xFF) << 16)
-                        | ((pixels.get(index + 1) & 0xFF) << 8)
-                        | (pixels.get(index + 2) & 0xFF);
+            for (int y = 0; y < height; y++) {
+                final int srcRow = y * width;
+                final int dstRow = (height - y - 1) * width;
+                for (int x = 0; x < width; x++) {
+                    final int index = (srcRow + x) * 4;
+                    // 无 alpha 平面的 GLX 视觉会将 alpha 读为 0，因此截图像素固定为不透明。
+                    argb[dstRow + x] = 0xFF000000
+                            | ((pixels.get(index) & 0xFF) << 16)
+                            | ((pixels.get(index + 1) & 0xFF) << 8)
+                            | (pixels.get(index + 2) & 0xFF);
+                }
             }
         }
 

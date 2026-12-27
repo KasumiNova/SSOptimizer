@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.memory;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL15;
@@ -35,7 +36,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     private boolean persistent;
     private int bufferId;
     private ByteBuffer mappedBuffer;
-    private ByteBuffer fallbackScratch;
+    private final ResizableDirectBuffer fallbackScratch = new ResizableDirectBuffer();
     private boolean lastUploadBoundArrayBuffer;
     private volatile int dynamicBufferCapacity;
     private int dynamicWriteCursor;
@@ -151,7 +152,18 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         }
 
         ensureOrphanedForSubData();
-        backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data.slice(srcOffset, length));
+        if (data.isDirect()) {
+            backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data.slice(srcOffset, length));
+        } else {
+            final ByteBuffer scratch = ensureFallbackScratch(length);
+            scratch.put(0, data, srcOffset, length);
+            scratch.position(0).limit(length);
+            try {
+                backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, scratch);
+            } finally {
+                scratch.clear();
+            }
+        }
         dynamicWriteCursor = length;
         return new RingSlice(bufferId, 0, length, 0, false);
     }
@@ -329,13 +341,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     }
 
     private ByteBuffer ensureFallbackScratch(final int requiredBytes) {
-        if (fallbackScratch != null && fallbackScratch.capacity() >= requiredBytes) {
-            return fallbackScratch;
-        }
-        final int current = fallbackScratch == null ? 4096 : fallbackScratch.capacity();
-        final int next = growDynamicCapacity(current, requiredBytes);
-        fallbackScratch = ByteBuffer.allocateDirect(next).order(ByteOrder.nativeOrder());
-        return fallbackScratch;
+        return fallbackScratch.ensureCapacity(Math.max(4096, requiredBytes));
     }
 
     private void recordAllocatedPeak(final long bytes) {
@@ -496,6 +502,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         lastDynamicOrphaned = false;
         retiredPersistentBuffers.clear();
         allocator.reset();
+        fallbackScratch.close();
     }
 
     @Override
@@ -524,6 +531,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         }
         activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
         mappedBuffer = null;
+        fallbackScratch.close();
         persistent = false;
         initialized = false;
         lastUploadBoundArrayBuffer = false;

@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
+import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.jctools.queues.MpmcArrayQueue;
 
@@ -75,7 +76,7 @@ public final class ParticleParameters {
         }
 
         private static ByteBuffer buffer(int bytes) {
-            return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+            return ByteBuffer.allocate(bytes).order(ByteOrder.nativeOrder());
         }
     }
 
@@ -396,6 +397,17 @@ public final class ParticleParameters {
         final float rightSin = right * sin;
         final float topCos = top * cos;
         final float topSin = top * sin;
+        if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+            final byte[] arr = dst.array();
+            final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, VERTEX_BYTES * 4);
+            LittleEndianBytes.putPosUvColorVertex(arr, base, x + oxCos - oySin, y + oxSin + oyCos, u0, v0, packedColor);
+            LittleEndianBytes.putPosUvColorVertex(arr, base + VERTEX_BYTES, x + oxCos - topSin, y + oxSin + topCos, u0, v1, packedColor);
+            LittleEndianBytes.putPosUvColorVertex(arr, base + VERTEX_BYTES * 2,
+                    x + rightCos - topSin, y + rightSin + topCos, u1, v1, packedColor);
+            LittleEndianBytes.putPosUvColorVertex(arr, base + VERTEX_BYTES * 3,
+                    x + rightCos - oySin, y + rightSin + oyCos, u1, v0, packedColor);
+            return;
+        }
         putInterleavedVertex(dst, offset, x + oxCos - oySin, y + oxSin + oyCos, u0, v0, packedColor);
         putInterleavedVertex(dst, offset + VERTEX_BYTES, x + oxCos - topSin, y + oxSin + topCos, u0, v1, packedColor);
         putInterleavedVertex(dst, offset + VERTEX_BYTES * 2,
@@ -406,6 +418,11 @@ public final class ParticleParameters {
 
     private static void putInterleavedVertex(ByteBuffer dst, int offset,
                                              float x, float y, float u, float v, int packedColor) {
+        if (LittleEndianBytes.isLittleEndianHeap(dst)) {
+            final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, VERTEX_BYTES);
+            LittleEndianBytes.putPosUvColorVertex(dst.array(), base, x, y, u, v, packedColor);
+            return;
+        }
         dst.putFloat(offset, x);
         dst.putFloat(offset + 4, y);
         dst.putFloat(offset + 8, u);

@@ -27,7 +27,14 @@ class GlCallAuditPlugin : Plugin<Project> {
             reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/gl-audit/report-summary.txt"))
         }
 
-        val allAuditTasks = listOf(auditTask, reportTask)
+        val directBufferAuditTask = rootProject.tasks.register("auditDirectBuffers", AuditDirectBuffersTask::class.java) {
+            group = "verification"
+            description = "扫描生产源码集编译后字节码，禁止散落调用 ByteBuffer.allocateDirect / BufferUtils.create* / MemoryUtil.memAlloc* 与未受控 Arena 创建"
+            failOnViolation.set(true)
+            reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/direct-buffer-audit/audit-summary.txt"))
+        }
+
+        val allGlAuditTasks = listOf(auditTask, reportTask)
 
         rootProject.subprojects.forEach { sub ->
             if (!shouldAuditSubproject(sub.path)) {
@@ -35,7 +42,7 @@ class GlCallAuditPlugin : Plugin<Project> {
             }
             sub.plugins.withId("java") {
                 val sourceSets = sub.extensions.getByType(SourceSetContainer::class.java)
-                val inputsByTask = allAuditTasks.associateWith { taskProvider ->
+                val inputsByGlTask = allGlAuditTasks.associateWith { taskProvider ->
                     val input = rootProject.objects.newInstance(ModuleAuditInput::class.java)
                     input.modulePath.set(sub.path)
                     taskProvider.configure {
@@ -43,16 +50,25 @@ class GlCallAuditPlugin : Plugin<Project> {
                     }
                     input
                 }
+                val directBufferInput = rootProject.objects.newInstance(ModuleAuditInput::class.java)
+                directBufferInput.modulePath.set(sub.path)
+                directBufferAuditTask.configure {
+                    moduleInputs.add(directBufferInput)
+                }
 
                 sourceSets.configureEach {
                     if (name in AUDITED_SOURCE_SETS) {
                         val compileTaskProvider = sub.tasks.named(compileJavaTaskName, JavaCompile::class.java)
                         val destDir = compileTaskProvider.flatMap { it.destinationDirectory }
-                        for ((taskProvider, input) in inputsByTask) {
+                        for ((taskProvider, input) in inputsByGlTask) {
                             input.classesDirs.from(destDir)
                             taskProvider.configure {
                                 dependsOn(compileTaskProvider)
                             }
+                        }
+                        directBufferInput.classesDirs.from(destDir)
+                        directBufferAuditTask.configure {
+                            dependsOn(compileTaskProvider)
                         }
                     }
                 }
@@ -62,7 +78,7 @@ class GlCallAuditPlugin : Plugin<Project> {
                 sub.afterEvaluate {
                     val genTaskProvider = sub.tasks.named("generateGlBridge", GenerateGlBridgeTask::class.java)
                     val genDir = genTaskProvider.flatMap { it.outputJavaDir }
-                    for (taskProvider in allAuditTasks) {
+                    for (taskProvider in allGlAuditTasks) {
                         taskProvider.configure {
                             dependsOn(genTaskProvider)
                             generatedBridgeJavaDir.set(genDir)
@@ -73,7 +89,7 @@ class GlCallAuditPlugin : Plugin<Project> {
         }
 
         rootProject.tasks.named("check") {
-            dependsOn(auditTask)
+            dependsOn(auditTask, directBufferAuditTask)
         }
     }
 

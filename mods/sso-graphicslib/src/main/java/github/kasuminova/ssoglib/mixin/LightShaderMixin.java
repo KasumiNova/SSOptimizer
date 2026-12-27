@@ -39,7 +39,6 @@ import org.dark.shaders.util.TextureData;
 import org.dark.shaders.util.TextureData.ObjectType;
 import org.dark.shaders.util.TextureData.TextureDataType;
 import org.dark.shaders.util.TextureEntry;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -225,12 +224,16 @@ public abstract class LightShaderMixin {
         ssoGlib$batchPool = new MrtFrameBatch.Pool();
         ssoGlib$lightFramePool = new LightFrameData.Pool();
         ssoGlib$barrelCapture = new BarrelCaptureSprite();
-        ssoGlib$compatDrawBuffers3 = BufferUtils.createIntBuffer(3);
+        ssoGlib$compatDrawBuffers3 = github.kasuminova.flare2d.memory.NativeDirectBuffers
+                .allocateGcManaged(3 * Integer.BYTES)
+                .asIntBuffer();
         ssoGlib$compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT0);
         ssoGlib$compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT1);
         ssoGlib$compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT2);
         ssoGlib$compatDrawBuffers3.flip();
-        ssoGlib$compatDrawBuffer1 = BufferUtils.createIntBuffer(1);
+        ssoGlib$compatDrawBuffer1 = github.kasuminova.flare2d.memory.NativeDirectBuffers
+                .allocateGcManaged(Integer.BYTES)
+                .asIntBuffer();
 
         RenderThreadExecutor executor = GlibRuntimeBridge.renderThreadExecutor();
         String mrtMode = normalEnabled ? "disabled" : "not-needed";

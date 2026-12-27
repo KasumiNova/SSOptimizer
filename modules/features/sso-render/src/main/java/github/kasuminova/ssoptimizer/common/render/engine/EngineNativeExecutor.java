@@ -62,7 +62,7 @@ public final class EngineNativeExecutor {
     }
 
     static ByteBuffer buildStripIndexBuffer(final int instanceCount) {
-        final ByteBuffer buf = ByteBuffer.allocateDirect(
+        final ByteBuffer buf = ByteBuffer.allocate(
                         instanceCount * EngineInstanceCollector.STRIP_INDICES * Short.BYTES)
                 .order(ByteOrder.nativeOrder());
         EngineInstanceCollector.fillStripIndices(buf, instanceCount);
@@ -71,7 +71,7 @@ public final class EngineNativeExecutor {
     }
 
     static ByteBuffer buildCoreIndexBuffer(final int instanceCount) {
-        final ByteBuffer buf = ByteBuffer.allocateDirect(
+        final ByteBuffer buf = ByteBuffer.allocate(
                         instanceCount * EngineInstanceCollector.CORE_INDICES * Short.BYTES)
                 .order(ByteOrder.nativeOrder());
         EngineInstanceCollector.fillCoreIndices(buf, instanceCount);
@@ -80,7 +80,7 @@ public final class EngineNativeExecutor {
     }
 
     static ByteBuffer buildGlowIndexBuffer(final int instanceCount) {
-        final ByteBuffer buf = ByteBuffer.allocateDirect(
+        final ByteBuffer buf = ByteBuffer.allocate(
                         instanceCount * EngineInstanceCollector.GLOW_INDICES * Short.BYTES)
                 .order(ByteOrder.nativeOrder());
         EngineInstanceCollector.fillGlowIndices(buf, instanceCount);

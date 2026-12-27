@@ -17,8 +17,10 @@ public final class ModernEntityPlan {
     public static final byte SLOT_SAFE_SERIAL = 2;
 
     public static final int DEFAULT_LIGHT_CHUNK_SIZE = 32;
+    public static final int DEFAULT_LIGHT_CHUNK_WEIGHT = 64;
 
     private final int lightChunkSize;
+    private final int lightChunkMaxWeight;
 
     // 原始条目平坦表（当前累积区间内的全部参与实体，不含 SKIP 与 STRONG_BARRIER）。
     private int[] itemLayerOrdinals = new int[256];
@@ -45,14 +47,22 @@ public final class ModernEntityPlan {
     private int openLightLayer = -1;
 
     public ModernEntityPlan() {
-        this(DEFAULT_LIGHT_CHUNK_SIZE);
+        this(DEFAULT_LIGHT_CHUNK_SIZE, DEFAULT_LIGHT_CHUNK_WEIGHT);
     }
 
     public ModernEntityPlan(final int lightChunkSize) {
+        this(lightChunkSize, Integer.MAX_VALUE);
+    }
+
+    public ModernEntityPlan(final int lightChunkSize, final int lightChunkMaxWeight) {
         if (lightChunkSize < 1) {
             throw new IllegalArgumentException("lightChunkSize 必须为正整数: " + lightChunkSize);
         }
+        if (lightChunkMaxWeight < 1) {
+            throw new IllegalArgumentException("lightChunkMaxWeight 必须为正整数: " + lightChunkMaxWeight);
+        }
         this.lightChunkSize = lightChunkSize;
+        this.lightChunkMaxWeight = lightChunkMaxWeight;
     }
 
     public void reset() {
@@ -87,14 +97,16 @@ public final class ModernEntityPlan {
         }
         final int itemIdx = appendItem(layerOrdinal, item);
         if (kind == ModernEntityKind.PARALLEL_LIGHT) {
+            final int w = Math.max(1, estimatedWeight);
             if (openLightSlot >= 0
                     && openLightLayer == layerOrdinal
-                    && slotItemCount[openLightSlot] < lightChunkSize) {
+                    && slotItemCount[openLightSlot] < lightChunkSize
+                    && slotWeight[openLightSlot] <= lightChunkMaxWeight - w) {
                 slotItemCount[openLightSlot]++;
-                slotWeight[openLightSlot] += Math.max(1, estimatedWeight);
+                slotWeight[openLightSlot] += w;
                 return;
             }
-            final int slotIdx = appendSlot(SLOT_PARALLEL, itemIdx, 1, Math.max(1, estimatedWeight));
+            final int slotIdx = appendSlot(SLOT_PARALLEL, itemIdx, 1, w);
             appendParallelTask(slotIdx);
             openLightSlot = slotIdx;
             openLightLayer = layerOrdinal;

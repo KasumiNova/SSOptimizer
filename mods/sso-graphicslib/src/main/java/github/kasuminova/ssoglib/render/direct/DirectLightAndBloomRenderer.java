@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.host.ReplaySession;
+import github.kasuminova.flare2d.memory.NativeDirectBuffers;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.pipeline.ShaderSource;
@@ -49,6 +50,7 @@ public final class DirectLightAndBloomRenderer {
     private final GlStateTracker stateTracker;
     private final ReplaySession replaySession;
     private final CommandEncoder encoder;
+    private NativeDirectBuffers.Lease tex1dUploadLease;
     private ByteBuffer tex1dUploadBytes;
     private FloatBuffer tex1dUploadFloats;
     private final int[] texSlotScratch = new int[5];
@@ -373,20 +375,29 @@ public final class DirectLightAndBloomRenderer {
 
     public void destroy() {
         boolean sameContext = initializedContextEpoch == 0 || initializedContextEpoch == host.contextEpoch();
-        destroyResources();
-        if (ownsHost) {
-            if (sameContext) {
-                boolean hadRingBuffer = host.streamingBuffer().bufferId() != 0;
-                if (hadRingBuffer) {
-                    stateTracker.captureLegacyArrayBufferIfUnknown();
+        try {
+            destroyResources();
+            if (ownsHost) {
+                if (sameContext) {
+                    boolean hadRingBuffer = host.streamingBuffer().bufferId() != 0;
+                    if (hadRingBuffer) {
+                        stateTracker.captureLegacyArrayBufferIfUnknown();
+                    }
+                    host.close();
+                    if (hadRingBuffer) {
+                        stateTracker.onModernArrayBufferBound(0);
+                        stateTracker.ensureLegacy();
+                    }
+                } else {
+                    host.onContextRecreated();
                 }
-                host.close();
-                if (hadRingBuffer) {
-                    stateTracker.onModernArrayBufferBound(0);
-                    stateTracker.ensureLegacy();
-                }
-            } else {
-                host.onContextRecreated();
+            }
+        } finally {
+            if (tex1dUploadLease != null) {
+                tex1dUploadLease.close();
+                tex1dUploadLease = null;
+                tex1dUploadBytes = null;
+                tex1dUploadFloats = null;
             }
         }
     }
@@ -609,9 +620,9 @@ public final class DirectLightAndBloomRenderer {
 
     private void ensureTex1dUploadBuffer() {
         if (tex1dUploadBytes == null) {
-            tex1dUploadBytes = ByteBuffer
-                    .allocateDirect(LightBatchPacker.MAX_UBO_BYTES)
-                    .order(ByteOrder.nativeOrder());
+            NativeDirectBuffers.Lease lease = NativeDirectBuffers.borrow(LightBatchPacker.MAX_UBO_BYTES);
+            tex1dUploadLease = lease;
+            tex1dUploadBytes = lease.buffer();
             tex1dUploadFloats = tex1dUploadBytes.asFloatBuffer();
         }
     }

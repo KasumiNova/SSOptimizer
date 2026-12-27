@@ -18,6 +18,8 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDriverProfile;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -34,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 渲染线程 Sprite GPU 后端：基于 Flare2D 双域状态跟踪器、声明式管线与持久化环形流缓冲，
  * 支持 2D 仿射矩阵折叠、16 纹理槽位 Instanced Shader 以及通用 VBO + 静态 Quad EBO 回退路径。
  */
-public final class ModernSpriteBackend {
+public final class ModernSpriteBackend implements AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger(ModernSpriteBackend.class);
 
     public enum SessionMode {
@@ -101,8 +103,8 @@ public final class ModernSpriteBackend {
     private final SpriteBatchPlanner.PlanResult planResult = new SpriteBatchPlanner.PlanResult();
     private final float[] basisScratch = new float[6];
     private final int[] texSlotScratch = new int[SpriteBatchPlanner.MAX_TEXTURE_SLOTS];
-    private final FloatBuffer matrixUploadBuf = ByteBuffer.allocateDirect(16 * Float.BYTES)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer();
+    private final FloatBuffer matrixUploadBuf = DirectBufferPool.allocatePermanent(16 * Float.BYTES)
+            .asFloatBuffer();
     private final StreamingRingBuffer.BufferWriter vboQuadWriter = this::expandPendingInstancesToQuads;
 
     private SpriteBatchPlanner planner = new SpriteBatchPlanner(16, MAX_INSTANCED_BATCH, MAX_VBO_QUADS);
@@ -117,9 +119,9 @@ public final class ModernSpriteBackend {
     private int maxTextureSlots = 1;
     private int quadEbo;
 
-    private ByteBuffer stagingBuffer = ByteBuffer.allocateDirect(INITIAL_STAGING_SPRITES * INSTANCE_STRIDE)
-            .order(ByteOrder.nativeOrder());
-    private int stagingCapacitySprites = INITIAL_STAGING_SPRITES;
+    private final ResizableDirectBuffer stagingOwner = new ResizableDirectBuffer();
+    private ByteBuffer stagingBuffer = stagingOwner.ensureCapacity(INITIAL_STAGING_SPRITES * INSTANCE_STRIDE);
+    private int stagingCapacitySprites = stagingBuffer.capacity() / INSTANCE_STRIDE;
     private int batchCount;
     private int pendingVboExpandCount;
     private byte lastR;
@@ -854,21 +856,29 @@ public final class ModernSpriteBackend {
         return sb.toString();
     }
 
+    @Override
+    public void close() {
+        stagingOwner.close();
+        stagingBuffer = null;
+        stagingCapacitySprites = 0;
+        batchCount = 0;
+    }
+
     private void ensureStagingCapacity(final int requiredSprites) {
-        if (requiredSprites <= stagingCapacitySprites) {
+        if (stagingBuffer != null && requiredSprites <= stagingCapacitySprites) {
             return;
         }
-        int next = stagingCapacitySprites * 2;
+        int next = stagingCapacitySprites > 0 ? stagingCapacitySprites : INITIAL_STAGING_SPRITES;
         while (next < requiredSprites) {
-            next *= 2;
+            final int doubled = next << 1;
+            next = doubled > next ? doubled : requiredSprites;
         }
-        final ByteBuffer grown = ByteBuffer.allocateDirect(next * INSTANCE_STRIDE).order(ByteOrder.nativeOrder());
-        final int usedBytes = batchCount * INSTANCE_STRIDE;
-        stagingBuffer.position(0).limit(usedBytes);
-        grown.put(stagingBuffer);
+        final int requiredBytes = Math.multiplyExact(next, INSTANCE_STRIDE);
+        final int usedBytes = Math.multiplyExact(batchCount, INSTANCE_STRIDE);
+        final ByteBuffer grown = stagingOwner.ensureCapacity(requiredBytes, usedBytes);
         grown.clear();
         stagingBuffer = grown;
-        stagingCapacitySprites = next;
+        stagingCapacitySprites = grown.capacity() / INSTANCE_STRIDE;
     }
 
     private void recordVboFallbackReason(final RenderExecutionState state) {

@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.command;
 
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
+import github.kasuminova.flare2d.pipeline.PrimitiveTopology;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.state.BlendMode;
@@ -38,6 +39,10 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private static final int INITIAL_ENTRY_CAPACITY = 64;
     private static final int INITIAL_DATA_CAPACITY = 4096;
     private static final int INITIAL_TEX_CAPACITY = 64;
+    /** 尾部合批上限：与共享 16 位静态 Quad 索引缓冲上限对齐，避免合并后回放时再二次拆批。 */
+    private static final int MAX_COALESCED_QUADS = 16383;
+    private static final int MAX_COALESCED_TRIANGLE_VERTICES = 65532;
+    private static final int GL_TRIANGLES_MODE = PrimitiveTopology.TRIANGLES.glMode();
 
     private final int initialDataCapacity;
     private byte[] entryKinds;
@@ -59,10 +64,18 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private int texCountUsed;
     private int[] replayTexScratch = new int[32];
 
-    /** 按需懒分配的 CPU 数据页，纯外部载荷或子段编码器不会分配直接内存。 */
+    /** 按需懒分配的 CPU 堆内数据页，避免命令编码器持有堆外直接内存导致池溢出或延迟回收堆积。 */
     private ByteBuffer dataPage;
     private int dataBytes;
     private int entryCount;
+    private byte lastCoalesceKind;
+    private RenderPipeline lastCoalescePipeline;
+    private BlendMode lastCoalesceBlend;
+    private int lastCoalesceTextureId;
+    private boolean hasPipelineEntries;
+    private boolean hasBlendEntries;
+    private boolean hasObjArgEntries;
+    private boolean hasAuxObjArgEntries;
     private boolean hasLegacyActions;
     private boolean hasExternalEntries;
     private boolean inRenderPass;
@@ -193,7 +206,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int texStart = appendTextures(textures, textureCount);
 
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_INSTANCED_MULTI;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -203,6 +215,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg3[idx] = instanceCount;
         intArg4[idx] = textureCount;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -214,9 +231,10 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_BEGIN_PASS;
         objArgs[idx] = descriptor;
+        hasObjArgEntries = true;
+        lastCoalesceKind = 0;
         inRenderPass = true;
     }
 
@@ -228,8 +246,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_END_PASS;
+        lastCoalesceKind = 0;
         inRenderPass = false;
     }
 
@@ -256,13 +274,29 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
         final int byteLength = computeByteLength(vertexCount, desc.vertexLayout().strideBytes());
 
-        ensureEntryCapacity(entryCount + 1);
         ensureDataCapacityForAppend(byteLength);
         final int writeOffset = dataBytes;
         writer.write(dataPage, writeOffset);
 
+        final boolean triangles = desc.primitiveMode() == GL_TRIANGLES_MODE;
+        if (triangles
+                && lastCoalesceKind == KIND_DRAW_ARRAYS
+                && lastCoalescePipeline == pipeline
+                && lastCoalesceTextureId == textureId
+                && (lastCoalesceBlend == blendOverride
+                        || (lastCoalesceBlend != null && lastCoalesceBlend.equals(blendOverride)))) {
+            final int prev = entryCount - 1;
+            if (intArg3[prev] <= MAX_COALESCED_TRIANGLE_VERTICES - vertexCount
+                    && intArg2[prev] <= Integer.MAX_VALUE - byteLength) {
+                intArg2[prev] += byteLength;
+                intArg3[prev] += vertexCount;
+                dataBytes += byteLength;
+                return;
+            }
+        }
+
+        ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_ARRAYS;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -271,6 +305,18 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg2[idx] = byteLength;
         intArg3[idx] = vertexCount;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        if (triangles) {
+            lastCoalesceKind = KIND_DRAW_ARRAYS;
+            lastCoalescePipeline = pipeline;
+            lastCoalesceBlend = blendOverride;
+            lastCoalesceTextureId = textureId;
+        } else {
+            lastCoalesceKind = 0;
+        }
     }
 
     @Override
@@ -300,7 +346,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int texStart = appendTextures(textures, textureCount);
 
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_ARRAYS_MULTI;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -310,6 +355,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg3[idx] = vertexCount;
         intArg4[idx] = textureCount;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -334,23 +384,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         final int byteLength = computeByteLength((int) vertexCountLong, desc.vertexLayout().strideBytes());
 
-        ensureEntryCapacity(entryCount + 1);
         ensureDataCapacityForAppend(byteLength);
         final int writeOffset = dataBytes;
         writer.write(dataPage, writeOffset);
 
-        final int idx = entryCount++;
-        clearEntrySlot(idx);
-        entryKinds[idx] = KIND_DRAW_QUADS;
-        pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
-        intArg0[idx] = textureId;
-        intArg1[idx] = writeOffset;
-        intArg2[idx] = byteLength;
-        intArg3[idx] = quadCount;
-        intArg4[idx] = -1;
-        intArg5[idx] = 0;
-        dataBytes += byteLength;
+        appendSingleTextureQuadsEntry(pipeline, blendOverride, textureId, writeOffset, byteLength, quadCount);
     }
 
     @Override
@@ -386,23 +424,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             + ", quadCount=" + quadCount + ", strideBytes=" + desc.vertexLayout().strideBytes());
         }
 
-        ensureEntryCapacity(entryCount + 1);
         ensureDataCapacityForAppend(byteLength);
         final int writeOffset = dataBytes;
         dataPage.put(writeOffset, vertexData, offset, byteLength);
 
-        final int idx = entryCount++;
-        clearEntrySlot(idx);
-        entryKinds[idx] = KIND_DRAW_QUADS;
-        pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
-        intArg0[idx] = textureId;
-        intArg1[idx] = writeOffset;
-        intArg2[idx] = byteLength;
-        intArg3[idx] = quadCount;
-        intArg4[idx] = -1;
-        intArg5[idx] = 0;
-        dataBytes += byteLength;
+        appendSingleTextureQuadsEntry(pipeline, blendOverride, textureId, writeOffset, byteLength, quadCount);
     }
 
     @Override
@@ -436,7 +462,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int texStart = appendTextures(textures, textureCount);
 
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_QUADS;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -447,6 +472,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg4[idx] = texStart;
         intArg5[idx] = textureCount;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -483,7 +513,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         writer.write(dataPage, writeOffset);
 
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_INDEXED;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -496,6 +525,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         longArg0[idx] = indexType;
         longArg1[idx] = indicesOffset;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -535,7 +569,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int texStart = appendTextures(textures, textureCount);
 
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_INDEXED_MULTI;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -548,6 +581,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         longArg0[idx] = ((long) textureCount << 32) | (indexType & 0xFFFFFFFFL);
         longArg1[idx] = indicesOffset;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -557,11 +595,13 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         Objects.requireNonNull(uniformName, "uniformName");
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_UNIFORM_1F;
         pipelines[idx] = pipeline;
         objArgs[idx] = uniformName;
         intArg0[idx] = Float.floatToRawIntBits(x);
+        hasPipelineEntries = true;
+        hasObjArgEntries = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -571,12 +611,14 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         Objects.requireNonNull(uniformName, "uniformName");
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_UNIFORM_2F;
         pipelines[idx] = pipeline;
         objArgs[idx] = uniformName;
         intArg0[idx] = Float.floatToRawIntBits(x);
         intArg1[idx] = Float.floatToRawIntBits(y);
+        hasPipelineEntries = true;
+        hasObjArgEntries = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -591,7 +633,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         Objects.requireNonNull(uniformName, "uniformName");
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_UNIFORM_4F;
         pipelines[idx] = pipeline;
         objArgs[idx] = uniformName;
@@ -599,6 +640,9 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg1[idx] = Float.floatToRawIntBits(y);
         intArg2[idx] = Float.floatToRawIntBits(z);
         intArg3[idx] = Float.floatToRawIntBits(w);
+        hasPipelineEntries = true;
+        hasObjArgEntries = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -614,11 +658,14 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_UNIFORM_MAT4F;
         pipelines[idx] = pipeline;
         objArgs[idx] = uniformName;
         auxObjArgs[idx] = Arrays.copyOf(matrix16, 16);
+        hasPipelineEntries = true;
+        hasObjArgEntries = true;
+        hasAuxObjArgEntries = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -644,7 +691,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         writer.write(dataPage, writeOffset);
 
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_UPLOAD_BUFFER;
         intArg0[idx] = target;
         intArg1[idx] = writeOffset;
@@ -652,6 +698,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg3[idx] = bufferId;
         longArg0[idx] = dstOffset;
         dataBytes += byteLength;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -672,13 +719,13 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_COPY_BUFFER;
         intArg0[idx] = srcBufferId;
         intArg1[idx] = dstBufferId;
         longArg0[idx] = srcOffset;
         longArg1[idx] = dstOffset;
         longArg2[idx] = byteLength;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -699,7 +746,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_READ_PIXELS;
         intArg0[idx] = x;
         intArg1[idx] = y;
@@ -708,6 +754,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg4[idx] = format;
         intArg5[idx] = type;
         objArgs[idx] = dst;
+        hasObjArgEntries = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -719,10 +767,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_LEGACY;
         objArgs[idx] = legacyAction;
+        hasObjArgEntries = true;
         hasLegacyActions = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -734,11 +783,15 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_EXTERNAL;
         objArgs[idx] = payload;
         auxObjArgs[idx] = onDiscard;
+        hasObjArgEntries = true;
+        if (onDiscard != null) {
+            hasAuxObjArgEntries = true;
+        }
         hasExternalEntries = true;
+        lastCoalesceKind = 0;
     }
 
     @Override
@@ -750,10 +803,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_CHILD_SEGMENT;
         objArgs[idx] = child;
+        hasObjArgEntries = true;
         hasExternalEntries = true;
+        lastCoalesceKind = 0;
         if (child.containsLegacyActions()) {
             hasLegacyActions = true;
         }
@@ -836,12 +890,28 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             currentSegment.invalidated = true;
         }
         if (entryCount > 0) {
-            Arrays.fill(pipelines, 0, entryCount, null);
-            Arrays.fill(blendOverrides, 0, entryCount, null);
-            Arrays.fill(objArgs, 0, entryCount, null);
-            Arrays.fill(auxObjArgs, 0, entryCount, null);
+            if (hasPipelineEntries) {
+                Arrays.fill(pipelines, 0, entryCount, null);
+                hasPipelineEntries = false;
+            }
+            if (hasBlendEntries) {
+                Arrays.fill(blendOverrides, 0, entryCount, null);
+                hasBlendEntries = false;
+            }
+            if (hasObjArgEntries) {
+                Arrays.fill(objArgs, 0, entryCount, null);
+                hasObjArgEntries = false;
+            }
+            if (hasAuxObjArgEntries) {
+                Arrays.fill(auxObjArgs, 0, entryCount, null);
+                hasAuxObjArgEntries = false;
+            }
             entryCount = 0;
         }
+        lastCoalesceKind = 0;
+        lastCoalescePipeline = null;
+        lastCoalesceBlend = null;
+        lastCoalesceTextureId = 0;
         texCountUsed = 0;
         dataBytes = 0;
         hasLegacyActions = false;
@@ -849,22 +919,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         inRenderPass = false;
         sealed = false;
         currentSegment = null;
-    }
-
-    private void clearEntrySlot(final int idx) {
-        pipelines[idx] = null;
-        blendOverrides[idx] = null;
-        intArg0[idx] = 0;
-        intArg1[idx] = 0;
-        intArg2[idx] = 0;
-        intArg3[idx] = 0;
-        intArg4[idx] = 0;
-        intArg5[idx] = 0;
-        longArg0[idx] = 0L;
-        longArg1[idx] = 0L;
-        longArg2[idx] = 0L;
-        objArgs[idx] = null;
-        auxObjArgs[idx] = null;
     }
 
     private static int computeByteLength(final int count, final int strideBytes) {
@@ -922,6 +976,48 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         return desc;
     }
 
+    private void appendSingleTextureQuadsEntry(final RenderPipeline pipeline,
+                                               final BlendMode blendOverride,
+                                               final int textureId,
+                                               final int writeOffset,
+                                               final int byteLength,
+                                               final int quadCount) {
+        if (lastCoalesceKind == KIND_DRAW_QUADS
+                && lastCoalescePipeline == pipeline
+                && lastCoalesceTextureId == textureId
+                && (lastCoalesceBlend == blendOverride
+                        || (lastCoalesceBlend != null && lastCoalesceBlend.equals(blendOverride)))) {
+            final int prev = entryCount - 1;
+            if (intArg3[prev] <= MAX_COALESCED_QUADS - quadCount
+                    && intArg2[prev] <= Integer.MAX_VALUE - byteLength) {
+                intArg2[prev] += byteLength;
+                intArg3[prev] += quadCount;
+                dataBytes += byteLength;
+                return;
+            }
+        }
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        entryKinds[idx] = KIND_DRAW_QUADS;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = textureId;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = quadCount;
+        intArg4[idx] = -1;
+        intArg5[idx] = 0;
+        dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = KIND_DRAW_QUADS;
+        lastCoalescePipeline = pipeline;
+        lastCoalesceBlend = blendOverride;
+        lastCoalesceTextureId = textureId;
+    }
+
     private void appendDrawEntry(final RenderPipeline pipeline,
                                  final BlendMode blendOverride,
                                  final int textureId,
@@ -929,7 +1025,6 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                                  final int byteLength,
                                  final int instanceCount) {
         final int idx = entryCount++;
-        clearEntrySlot(idx);
         entryKinds[idx] = KIND_DRAW_INSTANCED;
         pipelines[idx] = pipeline;
         blendOverrides[idx] = blendOverride;
@@ -938,6 +1033,11 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg2[idx] = byteLength;
         intArg3[idx] = instanceCount;
         dataBytes += byteLength;
+        hasPipelineEntries = true;
+        if (blendOverride != null) {
+            hasBlendEntries = true;
+        }
+        lastCoalesceKind = 0;
     }
 
     private void ensureWritable() {
@@ -998,7 +1098,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             final int next = newCap << 1;
             newCap = next > newCap ? next : required;
         }
-        final ByteBuffer grown = ByteBuffer.allocateDirect(newCap).order(ByteOrder.nativeOrder());
+        final ByteBuffer grown = ByteBuffer.allocate(newCap).order(ByteOrder.nativeOrder());
         if (dataPage != null && dataBytes > 0) {
             grown.put(0, dataPage, 0, dataBytes);
         }

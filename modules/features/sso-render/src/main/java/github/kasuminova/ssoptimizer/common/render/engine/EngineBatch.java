@@ -34,6 +34,18 @@ import java.util.List;
 public final class EngineBatch {
     private static final Logger LOGGER = Logger.getLogger(EngineBatch.class);
     private static final EngineBatch INSTANCE = new EngineBatch();
+    private static final ThreadLocal<EngineScratch> SCRATCH = ThreadLocal.withInitial(EngineScratch::new);
+
+    private static final class EngineScratch {
+        final ArrayList<SlotInput> slots = new ArrayList<>(16);
+        final CollectedBatch batch = new CollectedBatch();
+        final Vector2f posVec = new Vector2f();
+
+        void clear() {
+            slots.clear();
+            batch.clear();
+        }
+    }
 
     private final boolean enabled;
     private volatile boolean buildingListLogged;
@@ -140,14 +152,20 @@ public final class EngineBatch {
             return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
         }
 
-        final CollectedBatch batch = collectBatch(
-                engine, owner, engineSlots, alphaScale, originX, originY,
-                primaryId, secondaryId, flameId, glowId, glowTexture);
-        if (batch == null || batch.isEmpty()) {
-            return ModernRenderOutcome.SKIPPED;
+        final EngineScratch scratch = SCRATCH.get();
+        scratch.clear();
+        try {
+            final CollectedBatch batch = collectBatch(
+                    engine, owner, engineSlots, alphaScale, originX, originY,
+                    primaryId, secondaryId, flameId, glowId, glowTexture, scratch);
+            if (batch == null || batch.isEmpty()) {
+                return ModernRenderOutcome.SKIPPED;
+            }
+            EngineNativeExecutor.encodeBatchInto(encoder, batch, BlendMode.ADDITIVE);
+            return ModernRenderOutcome.ENCODED;
+        } finally {
+            scratch.clear();
         }
-        EngineNativeExecutor.encodeBatchInto(encoder, batch, BlendMode.ADDITIVE);
-        return ModernRenderOutcome.ENCODED;
     }
 
     private static int peekEngineTexture(final TextureObject tex, final long readyTexGen) {
@@ -172,7 +190,8 @@ public final class EngineBatch {
                 secondaryGlow == null ? -1 : secondaryGlow.getTextureId(),
                 flame == null ? -1 : flame.getTextureId(),
                 glowTexture == null ? -1 : glowTexture.getTextureId(),
-                glowTexture);
+                glowTexture,
+                null);
     }
 
     private CollectedBatch collectBatch(final EngineBridge engine,
@@ -185,7 +204,8 @@ public final class EngineBatch {
                                         final int secondaryGlowId,
                                         final int flameId,
                                         final int glowTexId,
-                                        final TextureObject glowTexture) {
+                                        final TextureObject glowTexture,
+                                        final EngineScratch scratch) {
         boolean fighter = owner.ssoptimizer$isFighter();
 
         boolean omegaMode = !engineSlots.isEmpty()
@@ -216,9 +236,11 @@ public final class EngineBatch {
                 glowTexture == null ? 1.0f : glowTexture.getUScale(),
                 glowTexture == null ? 1.0f : glowTexture.getVScale());
 
-        List<SlotInput> slots = new ArrayList<>(engineSlots.size());
+        final List<SlotInput> slots = scratch != null ? scratch.slots : new ArrayList<>(engineSlots.size());
+        final Vector2f posTmp = scratch != null ? scratch.posVec : new Vector2f();
         float facing = owner.ssoptimizer$getFacing();
-        for (EngineSlot slot : engineSlots) {
+        for (int i = 0, n = engineSlots.size(); i < n; i++) {
+            EngineSlot slot = engineSlots.get(i);
             EngineSlotAccessor slotAccessor = (EngineSlotAccessor) slot;
             EngineStateAccessor state = (EngineStateAccessor) engine.ssoptimizer$getState(slot);
 
@@ -258,7 +280,8 @@ public final class EngineBatch {
                 }
             }
 
-            Vector2f position = slotAccessor.ssoptimizer$computePosition(new Vector2f(), facing);
+            posTmp.set(0.0f, 0.0f);
+            Vector2f position = slotAccessor.ssoptimizer$computePosition(posTmp, facing);
             slots.add(new SlotInput(
                     flameLevel, adjustedLevel,
                     state.ssoptimizer$getTexU(), state.ssoptimizer$getCoreRotation(),
@@ -274,7 +297,7 @@ public final class EngineBatch {
         if (slots.isEmpty()) {
             return null;
         }
-        CollectedBatch batch = new CollectedBatch();
+        CollectedBatch batch = scratch != null ? scratch.batch : new CollectedBatch();
         EngineInstanceCollector.collect(frame, slots, batch);
         return batch;
     }

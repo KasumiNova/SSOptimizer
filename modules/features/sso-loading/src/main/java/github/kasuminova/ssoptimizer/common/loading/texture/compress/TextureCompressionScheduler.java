@@ -7,10 +7,11 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceI
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -37,7 +38,6 @@ import java.util.function.Supplier;
 public final class TextureCompressionScheduler {
     private static final String THREAD_NAME_PREFIX = "SSOptimizer-TexCompress-";
     private static final String PREPASS_PREP_THREAD_NAME = "SSOptimizer-TexCompress-Prep";
-    private static final int MAX_REUSABLE_DIRECT_BUFFER_BYTES = 16 << 20;
     private static final long PROGRESS_LOG_INTERVAL = 64L;
     private static final long FAILURE_LOG_LIMIT = 8L;
 
@@ -128,9 +128,6 @@ public final class TextureCompressionScheduler {
                 onCompressed.accept(container);
             }
         }
-    }
-
-    private record CompressOutcome(boolean succeeded, ByteBuffer reusableBuffer) {
     }
 
     private record DecodedPrepass(CompressedTextureCache.Key key,
@@ -627,8 +624,6 @@ public final class TextureCompressionScheduler {
             return;
         }
 
-        ByteBuffer reusableDirectPixels = null;
-
         while (!closed) {
             final SchedulerTask task;
             try {
@@ -644,21 +639,16 @@ public final class TextureCompressionScheduler {
             boolean succeeded = false;
             try {
                 if (task instanceof CompressionTask compressionTask) {
-                    final CompressOutcome outcome = compressAndStore(
+                    succeeded = compressAndStore(
                             compressionTask.resourcePath(),
                             compressionTask.key(),
                             null,
                             compressionTask.mipLevels(),
                             compressionTask.useAlpha(),
                             compressionTask.rgbaPixels(),
-                            reusableDirectPixels,
                             taskStartNanos);
-                    succeeded = outcome.succeeded();
-                    reusableDirectPixels = outcome.reusableBuffer();
                 } else if (task instanceof DeferredPrepassTask prepassTask) {
-                    final CompressOutcome outcome = processDeferredPrepass(prepassTask, reusableDirectPixels);
-                    succeeded = outcome.succeeded();
-                    reusableDirectPixels = outcome.reusableBuffer();
+                    succeeded = processDeferredPrepass(prepassTask);
                 } else {
                     succeeded = processAtlasPagePrepass((AtlasPagePrepassTask) task);
                 }
@@ -687,57 +677,44 @@ public final class TextureCompressionScheduler {
         }
     }
 
-    private static ByteBuffer ensureDirectBuffer(final ByteBuffer existing, final int requiredBytes) {
-        if (existing != null && existing.capacity() >= requiredBytes) {
-            existing.clear();
-            return existing;
+    private static boolean compressAndStore(final String resourcePath,
+                                            final CompressedTextureCache.Key key,
+                                            final TextureSourceFingerprint sourceFingerprint,
+                                            final int mipLevels,
+                                            final boolean useAlpha,
+                                            final byte[] rgbaPixels,
+                                            final long startNanos) {
+        final byte[] container;
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(rgbaPixels.length)) {
+            final ByteBuffer directPixels = lease.buffer();
+            directPixels.put(rgbaPixels);
+            directPixels.flip();
+            container = NativeTextureCompressor.compress(
+                    key.format().nativeId(), directPixels,
+                    key.width(), key.height(), mipLevels, key.quality(),
+                    useAlpha);
         }
-        return BufferUtils.createByteBuffer(requiredBytes);
-    }
-
-    private static ByteBuffer trimReusableBuffer(final ByteBuffer buffer) {
-        return (buffer != null && buffer.capacity() <= MAX_REUSABLE_DIRECT_BUFFER_BYTES) ? buffer : null;
-    }
-
-    private static CompressOutcome compressAndStore(final String resourcePath,
-                                                    final CompressedTextureCache.Key key,
-                                                    final TextureSourceFingerprint sourceFingerprint,
-                                                    final int mipLevels,
-                                                    final boolean useAlpha,
-                                                    final byte[] rgbaPixels,
-                                                    final ByteBuffer reusableBuffer,
-                                                    final long startNanos) {
-        final ByteBuffer directPixels = ensureDirectBuffer(reusableBuffer, rgbaPixels.length);
-        directPixels.clear();
-        directPixels.put(rgbaPixels);
-        directPixels.flip();
-
-        final byte[] container = NativeTextureCompressor.compress(
-                key.format().nativeId(), directPixels,
-                key.width(), key.height(), mipLevels, key.quality(),
-                useAlpha);
         if (container == null) {
             noteCompressionReturnedNull(resourcePath, key);
-            return new CompressOutcome(false, trimReusableBuffer(directPixels));
+            return false;
         }
 
         completeTask(resourcePath, key, sourceFingerprint, rgbaPixels.length, container, startNanos);
-        return new CompressOutcome(true, trimReusableBuffer(directPixels));
+        return true;
     }
 
-    private static CompressOutcome processDeferredPrepass(final DeferredPrepassTask task,
-                                                          final ByteBuffer reusableBuffer) {
+    private static boolean processDeferredPrepass(final DeferredPrepassTask task) {
         final long startNanos = System.nanoTime();
         if (isPrepassTaskCached(task)) {
-            return new CompressOutcome(true, reusableBuffer);
+            return true;
         }
 
         DecodedPrepass decoded = decodeDeferredPrepass(task);
         if (decoded == null) {
-            return new CompressOutcome(false, reusableBuffer);
+            return false;
         }
         if (decoded.key() == null) {
-            return new CompressOutcome(true, reusableBuffer);
+            return true;
         }
 
         CompressedTextureCache.Key actualKey = decoded.key();
@@ -746,16 +723,16 @@ public final class TextureCompressionScheduler {
             if (existing != null) {
                 CompressedTextureCache.store(actualKey, existing.raw(), task.resourcePath(),
                         resolveFingerprintForStore(task.resourcePath(), task.sourceFingerprint()));
-                return new CompressOutcome(true, reusableBuffer);
+                return true;
             }
             // load 返回 null 表示损坏缓存已被删除，若此前跳过了解码则补做一次解码继续重压。
             if (decoded.rgbaPixels() == null) {
                 decoded = decodeDeferredPrepass(task);
                 if (decoded == null) {
-                    return new CompressOutcome(false, reusableBuffer);
+                    return false;
                 }
                 if (decoded.key() == null) {
-                    return new CompressOutcome(true, reusableBuffer);
+                    return true;
                 }
                 actualKey = decoded.key();
             }
@@ -763,16 +740,16 @@ public final class TextureCompressionScheduler {
         if (decoded.rgbaPixels() == null) {
             FAILED.incrementAndGet();
             LOGGER.warn("[SSOptimizer] 延迟预烘焙缓存条目在读取前失效（" + task.resourcePath() + "），跳过本次压缩");
-            return new CompressOutcome(false, reusableBuffer);
+            return false;
         }
 
         if (!markInFlight(actualKey)) {
-            return new CompressOutcome(true, reusableBuffer);
+            return true;
         }
         try {
             return compressAndStore(task.resourcePath(), actualKey, task.sourceFingerprint(),
                     decoded.mipLevels(), decoded.useAlpha(), decoded.rgbaPixels(),
-                    reusableBuffer, startNanos);
+                    startNanos);
         } finally {
             IN_FLIGHT.remove(CompressedTextureCache.keyId(actualKey));
         }

@@ -1,7 +1,8 @@
 package github.kasuminova.ssoglib.pipeline;
 
+import github.kasuminova.flare2d.memory.NativeDirectBuffers;
+
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 public final class LightBatchPacker {
@@ -20,7 +21,7 @@ public final class LightBatchPacker {
     private int lineCount;
     private int coneCount;
 
-    private final ByteBuffer uploadBytes = ByteBuffer.allocateDirect(MAX_UBO_BYTES).order(ByteOrder.nativeOrder());
+    private final ByteBuffer uploadBytes = NativeDirectBuffers.allocateGcManaged(MAX_UBO_BYTES);
     private final FloatBuffer uploadFloats = uploadBytes.asFloatBuffer();
 
     public void reset() {

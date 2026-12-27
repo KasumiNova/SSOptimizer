@@ -32,11 +32,13 @@ import java.util.function.Function;
 public final class FontDraw {
     private static final Logger LOGGER = Logger.getLogger(FontDraw.class);
     private static final CommandEncoderPool ENCODER_POOL =
-            new CommandEncoderPool(512, 8, 8192, 65_536);
+            new CommandEncoderPool(1024, 16, 4_096, 256 * 1024);
     private static final ThreadLocal<FontTextDraw.ExitStateScratch> EXIT_SCRATCH =
             ThreadLocal.withInitial(FontTextDraw.ExitStateScratch::new);
     private static final BlendMode DEFAULT_ALPHA_BLEND =
             BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    private static final BlendMode DEFAULT_ADDITIVE_BLEND =
+            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
 
     private static final String VERTEX_SHADER_SOURCE = """
             #version 330 compatibility
@@ -293,8 +295,13 @@ public final class FontDraw {
     }
 
     private static BlendMode resolveBlendMode(final int blendSrc, final int blendDst) {
-        if (blendSrc == GL11.GL_SRC_ALPHA && blendDst == GL11.GL_ONE_MINUS_SRC_ALPHA) {
-            return DEFAULT_ALPHA_BLEND;
+        if (blendSrc == GL11.GL_SRC_ALPHA) {
+            if (blendDst == GL11.GL_ONE_MINUS_SRC_ALPHA) {
+                return DEFAULT_ALPHA_BLEND;
+            }
+            if (blendDst == GL11.GL_ONE) {
+                return DEFAULT_ADDITIVE_BLEND;
+            }
         }
         return BlendMode.ofInheritingEquation(blendSrc, blendDst);
     }

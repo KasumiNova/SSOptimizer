@@ -478,6 +478,7 @@ public final class ProfilerRecorder {
             recording.enable("sso.Work").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("sso.SceneStats").withoutStackTrace();
             recording.enable("sso.MemoryStats").withoutStackTrace();
+            recording.enable("sso.EntityRenderStats").withoutStackTrace();
             recording.enable("sso.Link").withoutStackTrace();
             recording.enable("sso.WaitTotal").withoutStackTrace();
             recording.enable("flare2d.Submission").withoutStackTrace();

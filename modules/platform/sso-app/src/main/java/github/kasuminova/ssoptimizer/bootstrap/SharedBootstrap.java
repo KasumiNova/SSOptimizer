@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.backend.LwjglNativeBufferAllocator;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
@@ -119,6 +120,7 @@ public final class SharedBootstrap {
             throw new IllegalStateException("SSOptimizer 已由其他宿主安装");
         }
         installed = true;
+        LwjglNativeBufferAllocator.install();
         VanillaLogNoiseConfigurator.configure();
         configureGlBridgeRuntime();
         installRenderThreadSeparation();

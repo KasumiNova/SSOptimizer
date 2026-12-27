@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import org.lwjgl.opengl.ContextCapabilities;
 
@@ -11,7 +12,8 @@ import java.util.function.IntSupplier;
 
 public final class UniformLookup {
     private static final UniformLocations LOCATIONS = new UniformLocations();
-    private static final ThreadLocal<IntBuffer> LINK_STATUS = ThreadLocal.withInitial(() -> org.lwjgl.BufferUtils.createIntBuffer(1));
+    private static final ThreadLocal<IntBuffer> LINK_STATUS =
+            ThreadLocal.withInitial(() -> DirectBufferPool.allocatePermanent(Integer.BYTES).asIntBuffer());
     private static volatile ContextCapabilities capabilities;
 
     private UniformLookup() {}

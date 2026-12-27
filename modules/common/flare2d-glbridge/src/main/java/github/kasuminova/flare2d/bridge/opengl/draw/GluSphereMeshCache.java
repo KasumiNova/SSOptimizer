@@ -2,6 +2,8 @@ package github.kasuminova.flare2d.bridge.opengl.draw;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.ARBVertexArrayObject;
@@ -282,56 +284,59 @@ public final class GluSphereMeshCache {
 
     private static CachedMesh uploadMesh(final GluSphereGeometry geometry) {
         final float[] vertices = geometry.vertices();
-        final ByteBuffer vertexBuf = ByteBuffer.allocateDirect(vertices.length * Float.BYTES)
-                .order(ByteOrder.nativeOrder());
-        vertexBuf.asFloatBuffer().put(vertices);
-        vertexBuf.limit(vertices.length * Float.BYTES);
-
+        final int vertexBytes = vertices.length * Float.BYTES;
         final int indexType;
-        final ByteBuffer indexBuf;
+        final int indexBytes;
         if (geometry.usesShortIndices()) {
-            final short[] indices = geometry.shortIndices();
             indexType = GL11.GL_UNSIGNED_SHORT;
-            indexBuf = ByteBuffer.allocateDirect(indices.length * Short.BYTES)
-                    .order(ByteOrder.nativeOrder());
-            indexBuf.asShortBuffer().put(indices);
-            indexBuf.limit(indices.length * Short.BYTES);
+            indexBytes = geometry.shortIndices().length * Short.BYTES;
         } else {
-            final int[] indices = geometry.intIndices();
             indexType = GL11.GL_UNSIGNED_INT;
-            indexBuf = ByteBuffer.allocateDirect(indices.length * Integer.BYTES)
-                    .order(ByteOrder.nativeOrder());
-            indexBuf.asIntBuffer().put(indices);
-            indexBuf.limit(indices.length * Integer.BYTES);
+            indexBytes = geometry.intIndices().length * Integer.BYTES;
         }
 
-        int vbo = 0;
-        int ibo = 0;
-        try {
-            vbo = GL15.glGenBuffers();
-            ibo = GL15.glGenBuffers();
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
-            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, vertexBuf, GL15.GL_STATIC_DRAW);
-            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ibo);
-            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBuf, GL15.GL_STATIC_DRAW);
-            return new CachedMesh(
-                    vbo,
-                    ibo,
-                    geometry.indexCount(),
-                    indexType,
-                    geometry.strideBytes(),
-                    geometry.normalOffsetBytes(),
-                    geometry.texCoordOffsetBytes(),
-                    geometry.hasNormals(),
-                    geometry.hasTexCoords());
-        } catch (RuntimeException | Error failure) {
-            if (vbo != 0) {
-                GL15.glDeleteBuffers(vbo);
+        try (DirectBufferLease vertexLease = DirectBufferPool.global().borrow(vertexBytes);
+             DirectBufferLease indexLease = DirectBufferPool.global().borrow(indexBytes)) {
+            final ByteBuffer vertexBuf = vertexLease.buffer();
+            vertexBuf.asFloatBuffer().put(vertices);
+            vertexBuf.limit(vertexBytes);
+
+            final ByteBuffer indexBuf = indexLease.buffer();
+            if (geometry.usesShortIndices()) {
+                indexBuf.asShortBuffer().put(geometry.shortIndices());
+            } else {
+                indexBuf.asIntBuffer().put(geometry.intIndices());
             }
-            if (ibo != 0) {
-                GL15.glDeleteBuffers(ibo);
+            indexBuf.limit(indexBytes);
+
+            int vbo = 0;
+            int ibo = 0;
+            try {
+                vbo = GL15.glGenBuffers();
+                ibo = GL15.glGenBuffers();
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, vertexBuf, GL15.GL_STATIC_DRAW);
+                GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ibo);
+                GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBuf, GL15.GL_STATIC_DRAW);
+                return new CachedMesh(
+                        vbo,
+                        ibo,
+                        geometry.indexCount(),
+                        indexType,
+                        geometry.strideBytes(),
+                        geometry.normalOffsetBytes(),
+                        geometry.texCoordOffsetBytes(),
+                        geometry.hasNormals(),
+                        geometry.hasTexCoords());
+            } catch (RuntimeException | Error failure) {
+                if (vbo != 0) {
+                    GL15.glDeleteBuffers(vbo);
+                }
+                if (ibo != 0) {
+                    GL15.glDeleteBuffers(ibo);
+                }
+                throw failure;
             }
-            throw failure;
         }
     }
 

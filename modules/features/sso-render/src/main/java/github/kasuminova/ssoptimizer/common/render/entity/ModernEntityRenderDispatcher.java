@@ -9,6 +9,7 @@ import com.fs.starfarer.combat.entities.BallisticProjectile;
 import com.fs.starfarer.combat.entities.BattleObjective;
 import com.fs.starfarer.combat.entities.BattlefieldWaypoint;
 import com.fs.starfarer.combat.entities.Billboard;
+import com.fs.starfarer.combat.entities.CustomCombatEntity;
 import com.fs.starfarer.combat.entities.DamagingExplosion;
 import com.fs.starfarer.combat.entities.Missile;
 import com.fs.starfarer.combat.entities.PlasmaShot;
@@ -27,6 +28,7 @@ import github.kasuminova.flare2d.parallel.CommandEncoderPool;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
@@ -37,9 +39,12 @@ import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -60,13 +65,16 @@ public final class ModernEntityRenderDispatcher {
 
     // 仅主渲染线程使用的复用工作区。
     private static boolean activeOnMainThread;
+    private static volatile Thread statsOwnerThread;
     private static final ModernEntityPlan PLAN = new ModernEntityPlan();
+    private static final EntityRenderFrameStats FRAME_STATS = new EntityRenderFrameStats();
     private static CommandSegment[] slotSegments = new CommandSegment[128];
     private static boolean[] slotNeedsFallback = new boolean[128];
 
     static {
         SsoConfig.addChangeListener(cfg ->
                 enabled = cfg.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL));
+        GameFrameTelemetry.addFrameEndHook(ModernEntityRenderDispatcher::flushPendingFrameStats);
     }
 
     private ModernEntityRenderDispatcher() {
@@ -149,6 +157,21 @@ public final class ModernEntityRenderDispatcher {
         final long readyTexGen = texLookup != null ? texLookup.captureParallelReadyGeneration() : 0L;
         final LayeredRendererDirtyFlusher flusher =
                 (layeredRenderer instanceof LayeredRendererDirtyFlusher f) ? f : null;
+        final boolean statsEnabled = GameFrameTelemetry.isEntityRenderStatsEnabled();
+        final long currentFrameId = statsEnabled ? GameFrameTelemetry.currentFrameId() : GameFrameTelemetry.MISSING_ID;
+        if (statsEnabled) {
+            statsOwnerThread = Thread.currentThread();
+            if (currentFrameId == GameFrameTelemetry.MISSING_ID) {
+                if (FRAME_STATS.hasPending()) {
+                    FRAME_STATS.flushAndReset();
+                }
+                FRAME_STATS.beginSinglePass(GameFrameTelemetry.MISSING_ID);
+            } else {
+                FRAME_STATS.beginOrRollFrame(currentFrameId);
+            }
+        } else if (FRAME_STATS.hasPending()) {
+            FRAME_STATS.reset();
+        }
 
         activeOnMainThread = true;
         PLAN.reset();
@@ -169,20 +192,27 @@ public final class ModernEntityRenderDispatcher {
                     if (item == null) {
                         continue;
                     }
-                    final ModernEntityKind kind = classifyItem(item, layer, viewport, hasGlobalShipRenderListener);
+                    final ModernEntityKind kind = classifyItem(
+                            item, layer, viewport, hasGlobalShipRenderListener, statsEnabled);
                     if (kind == ModernEntityKind.SKIP) {
                         continue;
                     }
                     if (kind == ModernEntityKind.STRONG_BARRIER) {
-                        flushPlannedInterval(viewport, readyTexGen);
+                        if (statsEnabled) {
+                            FRAME_STATS.recordBarrier(item);
+                        }
+                        flushPlannedInterval(viewport, readyTexGen, statsEnabled);
                         invokeVanillaRender(item, layer, viewport);
                         continue;
                     }
                     PLAN.append(ord, item, kind, estimateWeight(item, layer));
                 }
             }
-            flushPlannedInterval(viewport, readyTexGen);
+            flushPlannedInterval(viewport, readyTexGen, statsEnabled);
         } finally {
+            if (statsEnabled && currentFrameId == GameFrameTelemetry.MISSING_ID && FRAME_STATS.hasPending()) {
+                FRAME_STATS.flushAndReset();
+            }
             PLAN.reset();
             activeOnMainThread = false;
         }
@@ -191,20 +221,35 @@ public final class ModernEntityRenderDispatcher {
     private static ModernEntityKind classifyItem(final Object item,
                                                  final CombatEngineLayers layer,
                                                  final CombatViewport viewport,
-                                                 final boolean hasGlobalShipRenderListener) {
+                                                 final boolean hasGlobalShipRenderListener,
+                                                 final boolean statsEnabled) {
         final Class<?> type = item.getClass();
         if (type == DamagingExplosion.class || type == BattlefieldWaypoint.class || type == Flare.class) {
             return ModernEntityKind.SKIP;
         }
         if (item instanceof ModernParallelEntity modern) {
             if (type == Ship.class && hasGlobalShipRenderListener) {
+                if (statsEnabled) {
+                    FRAME_STATS.recordShipFallback("ship:globalRenderListener");
+                }
                 return ModernEntityKind.STRONG_BARRIER;
             }
             if (modern.ssoptimizer$canRenderModernParallel(layer, viewport)) {
                 if (!modern.ssoptimizer$prepareMainThreadVisibility(layer, viewport)) {
                     return ModernEntityKind.SKIP;
                 }
+                if (statsEnabled && type == Ship.class) {
+                    FRAME_STATS.shipParallel++;
+                }
                 return modern.ssoptimizer$modernEntityKind();
+            }
+            if (statsEnabled) {
+                final String reason = modern.ssoptimizer$parallelFallbackReason(layer, viewport);
+                if (type == Ship.class) {
+                    FRAME_STATS.recordShipFallback(reason);
+                } else {
+                    FRAME_STATS.recordFallbackReason(reason);
+                }
             }
             if (type == Ship.class) {
                 final Ship ship = (Ship) item;
@@ -252,12 +297,17 @@ public final class ModernEntityRenderDispatcher {
             };
         }
         if (item.getClass() == Missile.class) {
+            return 16;
+        }
+        if (item.getClass() == BallisticProjectile.class) {
             return 8;
         }
         return 4;
     }
 
-    private static void flushPlannedInterval(final CombatViewport viewport, final long readyTexGen) {
+    private static void flushPlannedInterval(final CombatViewport viewport,
+                                             final long readyTexGen,
+                                             final boolean statsEnabled) {
         if (PLAN.isEmpty()) {
             return;
         }
@@ -265,6 +315,14 @@ public final class ModernEntityRenderDispatcher {
         final int slotCount = PLAN.slotCount();
         final int parallelCount = PLAN.parallelTaskCount();
         final int serialCount = PLAN.serialTaskCount();
+        if (statsEnabled) {
+            FRAME_STATS.intervals++;
+            FRAME_STATS.parallelSlots += parallelCount;
+            FRAME_STATS.safeSerialSlots += serialCount;
+            for (int t = 0; t < parallelCount; t++) {
+                FRAME_STATS.parallelItems += PLAN.slotItemCount(PLAN.parallelSlotAt(t));
+            }
+        }
 
         if (parallelCount == 0) {
             try {
@@ -317,6 +375,12 @@ public final class ModernEntityRenderDispatcher {
                 if (slotNeedsFallback[slot]) {
                     final int start = PLAN.slotItemStart(slot);
                     final int count = PLAN.slotItemCount(slot);
+                    if (statsEnabled) {
+                        FRAME_STATS.encodeFallbacks++;
+                        final Object firstItem = PLAN.itemAt(start);
+                        final String tag = "encodeFallback:" + (firstItem != null ? firstItem.getClass().getSimpleName() : "null");
+                        FRAME_STATS.recordFallbackReason(tag);
+                    }
                     for (int i = start; i < start + count; i++) {
                         invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
                     }
@@ -420,6 +484,132 @@ public final class ModernEntityRenderDispatcher {
         final long prev = LAST_ERROR_LOG_NANOS.get();
         if (now - prev >= ERROR_LOG_COOLDOWN_NANOS && LAST_ERROR_LOG_NANOS.compareAndSet(prev, now)) {
             LOGGER.warn("[SSOptimizer] 现代实体并行编码触发回退（后续 5 秒内同类告警节流）", failure);
+        }
+    }
+
+    private static void flushPendingFrameStats() {
+        if (Thread.currentThread() != statsOwnerThread || !FRAME_STATS.hasPending()) {
+            return;
+        }
+        if (GameFrameTelemetry.isEntityRenderStatsEnabled()) {
+            FRAME_STATS.flushAndReset();
+        } else {
+            FRAME_STATS.reset();
+        }
+    }
+
+    /** 仅在开启 {@code sso.EntityRenderStats} 时于主线程复用，按帧号跨多次图层调用聚合后提交一条 JFR 事件。 */
+    private static final class EntityRenderFrameStats {
+        private static final int TOP_LIMIT = 6;
+
+        private long activeFrameId = Long.MIN_VALUE;
+        private boolean hasActivity;
+        int intervals;
+        int parallelSlots;
+        int parallelItems;
+        int safeSerialSlots;
+        int strongBarriers;
+        int encodeFallbacks;
+        int shipParallel;
+        int shipFallback;
+        private final Map<String, Integer> fallbackReasons = new HashMap<>(16);
+        private final Map<String, Integer> barrierTypes = new HashMap<>(16);
+
+        boolean hasPending() {
+            return hasActivity;
+        }
+
+        void beginSinglePass(final long frameId) {
+            reset();
+            activeFrameId = frameId;
+            hasActivity = true;
+        }
+
+        void beginOrRollFrame(final long frameId) {
+            if (activeFrameId != frameId) {
+                if (hasActivity) {
+                    commitCurrent();
+                }
+                reset();
+                activeFrameId = frameId;
+            }
+            hasActivity = true;
+        }
+
+        void flushAndReset() {
+            if (hasActivity) {
+                commitCurrent();
+            }
+            reset();
+        }
+
+        void recordShipFallback(final String reason) {
+            shipFallback++;
+            recordFallbackReason(reason);
+        }
+
+        void recordFallbackReason(final String reason) {
+            fallbackReasons.merge(reason, 1, Integer::sum);
+        }
+
+        void recordBarrier(final Object item) {
+            strongBarriers++;
+            final String label;
+            if (item instanceof CustomCombatEntity custom && custom.getPlugin() != null) {
+                label = "Custom:" + custom.getPlugin().getClass().getSimpleName();
+            } else {
+                label = item.getClass().getSimpleName();
+            }
+            barrierTypes.merge(label, 1, Integer::sum);
+        }
+
+        private void commitCurrent() {
+            GameFrameTelemetry.recordEntityRenderStats(
+                    activeFrameId,
+                    intervals,
+                    parallelSlots,
+                    parallelItems,
+                    safeSerialSlots,
+                    strongBarriers,
+                    encodeFallbacks,
+                    shipParallel,
+                    shipFallback,
+                    formatTop(fallbackReasons),
+                    formatTop(barrierTypes)
+            );
+        }
+
+        void reset() {
+            activeFrameId = Long.MIN_VALUE;
+            hasActivity = false;
+            intervals = 0;
+            parallelSlots = 0;
+            parallelItems = 0;
+            safeSerialSlots = 0;
+            strongBarriers = 0;
+            encodeFallbacks = 0;
+            shipParallel = 0;
+            shipFallback = 0;
+            fallbackReasons.clear();
+            barrierTypes.clear();
+        }
+
+        private static String formatTop(final Map<String, Integer> counts) {
+            if (counts.isEmpty()) {
+                return "";
+            }
+            final List<Map.Entry<String, Integer>> entries = new ArrayList<>(counts.entrySet());
+            entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+            final int limit = Math.min(TOP_LIMIT, entries.size());
+            final StringBuilder sb = new StringBuilder(limit * 24);
+            for (int i = 0; i < limit; i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                final Map.Entry<String, Integer> entry = entries.get(i);
+                sb.append(entry.getKey()).append('=').append(entry.getValue());
+            }
+            return sb.toString();
         }
     }
 }

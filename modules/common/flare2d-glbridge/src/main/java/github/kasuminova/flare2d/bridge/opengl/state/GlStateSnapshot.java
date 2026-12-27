@@ -1,7 +1,8 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -18,8 +19,7 @@ final class GlStateSnapshot {
         final DoubleBuffer doubles;
 
         ScratchBuffers() {
-            this.bytes = ByteBuffer.allocateDirect(SCRATCH_ELEMENTS * Double.BYTES)
-                    .order(ByteOrder.nativeOrder());
+            this.bytes = DirectBufferPool.allocatePermanent(SCRATCH_ELEMENTS * Double.BYTES);
             this.ints = this.bytes.asIntBuffer();
             this.floats = this.bytes.asFloatBuffer();
             this.doubles = this.bytes.asDoubleBuffer();

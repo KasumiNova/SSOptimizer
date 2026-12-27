@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
+import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+
 import java.awt.*;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -156,46 +158,64 @@ public final class EngineInstanceCollector {
     }
 
     public static final class CollectedBatch {
-        public final List<StripGroup> strips = new ArrayList<>(2);
-        public final List<CoreGroup>  cores  = new ArrayList<>(1);
-        public final List<GlowGroup>  glows  = new ArrayList<>(1);
+        public final List<StripGroup> strips = new ArrayList<>(4);
+        public final List<CoreGroup>  cores  = new ArrayList<>(2);
+        public final List<GlowGroup>  glows  = new ArrayList<>(2);
 
         public boolean isEmpty() {
             return strips.isEmpty() && cores.isEmpty() && glows.isEmpty();
         }
 
+        public void clear() {
+            for (int i = 0, n = strips.size(); i < n; i++) {
+                strips.get(i).instances().clear();
+            }
+            strips.clear();
+            for (int i = 0, n = cores.size(); i < n; i++) {
+                cores.get(i).instances().clear();
+            }
+            cores.clear();
+            for (int i = 0, n = glows.size(); i < n; i++) {
+                glows.get(i).instances().clear();
+            }
+            glows.clear();
+        }
+
         void add(StripInstance instance) {
-            for (StripGroup group : strips) {
+            for (int i = 0, n = strips.size(); i < n; i++) {
+                StripGroup group = strips.get(i);
                 if (group.textureId() == instance.textureId()) {
                     group.instances().add(instance);
                     return;
                 }
             }
-            List<StripInstance> list = new ArrayList<>();
+            List<StripInstance> list = new ArrayList<>(16);
             list.add(instance);
             strips.add(new StripGroup(instance.textureId(), list));
         }
 
         void add(CoreInstance instance) {
-            for (CoreGroup group : cores) {
+            for (int i = 0, n = cores.size(); i < n; i++) {
+                CoreGroup group = cores.get(i);
                 if (group.textureId() == instance.textureId()) {
                     group.instances().add(instance);
                     return;
                 }
             }
-            List<CoreInstance> list = new ArrayList<>();
+            List<CoreInstance> list = new ArrayList<>(16);
             list.add(instance);
             cores.add(new CoreGroup(instance.textureId(), list));
         }
 
         void add(GlowInstance instance) {
-            for (GlowGroup group : glows) {
+            for (int i = 0, n = glows.size(); i < n; i++) {
+                GlowGroup group = glows.get(i);
                 if (group.textureId() == instance.textureId()) {
                     group.instances().add(instance);
                     return;
                 }
             }
-            List<GlowInstance> list = new ArrayList<>();
+            List<GlowInstance> list = new ArrayList<>(16);
             list.add(instance);
             glows.add(new GlowGroup(instance.textureId(), list));
         }
@@ -787,6 +807,12 @@ public final class EngineInstanceCollector {
     private static void putVertex(ByteBuffer out, int offset,
                                   float x, float y, float u, float v,
                                   int r, int g, int b, int a) {
+        if (LittleEndianBytes.isLittleEndianHeap(out)) {
+            final int base = LittleEndianBytes.checkHeapSliceBounds(out, offset, 20);
+            final int abgr = (r & 0xFF) | ((g & 0xFF) << 8) | ((b & 0xFF) << 16) | ((a & 0xFF) << 24);
+            LittleEndianBytes.putPosUvColorVertex(out.array(), base, x, y, u, v, abgr);
+            return;
+        }
         out.putFloat(offset, x);
         out.putFloat(offset + 4, y);
         out.putFloat(offset + 8, u);

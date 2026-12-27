@@ -26,6 +26,8 @@ import github.kasuminova.flare2d.texture.Texture2DDescriptor;
 import github.kasuminova.flare2d.texture.TextureFilter;
 import github.kasuminova.flare2d.texture.TextureUploads;
 import github.kasuminova.flare2d.texture.TextureWrap;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -165,29 +167,32 @@ final class FlareGlHostImpl implements FlareGlHost {
             targetQuads = Math.min(MAX_SHARED_SHORT_QUADS, targetQuads << 1);
         }
         final int indices = targetQuads * 6;
-        final ByteBuffer buf = ByteBuffer.allocateDirect(indices * Short.BYTES).order(ByteOrder.nativeOrder());
-        final ShortBuffer shorts = buf.asShortBuffer();
-        for (int q = 0; q < targetQuads; q++) {
-            final int v = q * 4;
-            shorts.put((short) v);
-            shorts.put((short) (v + 1));
-            shorts.put((short) (v + 2));
-            shorts.put((short) (v + 2));
-            shorts.put((short) (v + 3));
-            shorts.put((short) v);
-        }
-        buf.position(0).limit(indices * Short.BYTES);
+        final int totalBytes = indices * Short.BYTES;
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(totalBytes)) {
+            final ByteBuffer buf = lease.buffer();
+            final ShortBuffer shorts = buf.asShortBuffer();
+            for (int q = 0; q < targetQuads; q++) {
+                final int v = q * 4;
+                shorts.put((short) v);
+                shorts.put((short) (v + 1));
+                shorts.put((short) (v + 2));
+                shorts.put((short) (v + 2));
+                shorts.put((short) (v + 3));
+                shorts.put((short) v);
+            }
+            buf.position(0).limit(totalBytes);
 
-        stateTracker.setModernVao(0);
-        stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
-        if (sharedQuadEboId == 0) {
-            sharedQuadEboId = backend.createBuffer();
+            stateTracker.setModernVao(0);
+            stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
+            if (sharedQuadEboId == 0) {
+                sharedQuadEboId = backend.createBuffer();
+            }
+            backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, sharedQuadEboId);
+            stateTracker.onModernVao0ElementArrayBufferBound(sharedQuadEboId);
+            backend.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
+            sharedQuadEboCapacityQuads = targetQuads;
+            return sharedQuadEboId;
         }
-        backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, sharedQuadEboId);
-        stateTracker.onModernVao0ElementArrayBufferBound(sharedQuadEboId);
-        backend.bufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
-        sharedQuadEboCapacityQuads = targetQuads;
-        return sharedQuadEboId;
     }
 
     @Override
@@ -1056,12 +1061,11 @@ final class FlareGlHostImpl implements FlareGlHost {
                     return;
                 }
                 flushOpenBatch();
-                final ByteBuffer view = dataPage.slice(offset, byteLength);
                 if (target == GL15.GL_ARRAY_BUFFER) {
                     stateTracker.captureLegacyArrayBufferIfUnknown();
                     backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
                     stateTracker.onModernArrayBufferBound(bufferId);
-                    backend.bufferSubData(GL15.GL_ARRAY_BUFFER, dstOffset, view);
+                    uploadBufferSubData(GL15.GL_ARRAY_BUFFER, dstOffset, dataPage, offset, byteLength);
                     return;
                 }
                 if (target == GL15.GL_ELEMENT_ARRAY_BUFFER) {
@@ -1069,7 +1073,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
                     backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, bufferId);
                     stateTracker.onModernVao0ElementArrayBufferBound(bufferId);
-                    backend.bufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, dstOffset, view);
+                    uploadBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, dstOffset, dataPage, offset, byteLength);
                     return;
                 }
                 if (target == GL43.GL_SHADER_STORAGE_BUFFER) {
@@ -1082,7 +1086,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     }
                     backend.bindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, bufferId);
                     try {
-                        backend.bufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, dstOffset, view);
+                        uploadBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, dstOffset, dataPage, offset, byteLength);
                     } finally {
                         backend.bindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, prevSsbo);
                     }
@@ -1098,7 +1102,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     }
                     backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, bufferId);
                     try {
-                        backend.bufferSubData(GL31.GL_UNIFORM_BUFFER, dstOffset, view);
+                        uploadBufferSubData(GL31.GL_UNIFORM_BUFFER, dstOffset, dataPage, offset, byteLength);
                     } finally {
                         backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo);
                     }
@@ -1106,9 +1110,30 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 backend.bindBuffer(target, bufferId);
                 try {
-                    backend.bufferSubData(target, dstOffset, view);
+                    uploadBufferSubData(target, dstOffset, dataPage, offset, byteLength);
                 } finally {
                     backend.bindBuffer(target, 0);
+                }
+            }
+
+            private void uploadBufferSubData(final int target,
+                                             final long dstOffset,
+                                             final ByteBuffer dataPage,
+                                             final int offset,
+                                             final int byteLength) {
+                if (dataPage.isDirect()) {
+                    backend.bufferSubData(target, dstOffset, dataPage.slice(offset, byteLength));
+                    return;
+                }
+                if (dataPage.hasArray()) {
+                    backend.bufferSubData(target, dstOffset, dataPage.array(), dataPage.arrayOffset() + offset, byteLength);
+                    return;
+                }
+                try (DirectBufferLease lease = DirectBufferPool.global().borrow(byteLength)) {
+                    final ByteBuffer staged = lease.buffer();
+                    staged.put(0, dataPage, offset, byteLength);
+                    staged.position(0).limit(byteLength);
+                    backend.bufferSubData(target, dstOffset, staged);
                 }
             }
 

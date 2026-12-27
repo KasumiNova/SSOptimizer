@@ -7,7 +7,6 @@ import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
-import org.lwjgl.BufferUtils;
 
 import java.io.IOException;
 import java.nio.IntBuffer;
@@ -262,9 +261,14 @@ final class TextureContextTracker {
     private static void reloadTextureInPlace(final com.fs.graphics.TextureObject texture,
                                              final int target,
                                              final String resourcePath) throws IOException {
-        final IntBuffer ids = BufferUtils.createIntBuffer(1);
-        GL11.glGenTextures(ids);
-        final int textureId = ids.get(0);
+        final int textureId;
+        try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease =
+                     github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool.global().borrow(Integer.BYTES)) {
+            final IntBuffer ids = idLease.buffer().asIntBuffer();
+            ids.limit(1);
+            GL11.glGenTextures(ids);
+            textureId = ids.get(0);
+        }
         TextureResidency.setTextureId(texture, textureId);
 
         try {

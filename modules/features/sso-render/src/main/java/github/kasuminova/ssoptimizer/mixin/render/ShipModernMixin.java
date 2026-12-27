@@ -100,6 +100,64 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
     }
 
     @Override
+    public String ssoptimizer$parallelFallbackReason(final CombatEngineLayers layer, final CombatViewport viewport) {
+        if (((Object) this).getClass() != Ship.class) {
+            return "ship:subclass:" + ((Object) this).getClass().getSimpleName();
+        }
+        final ShipAccessor acc = (ShipAccessor) this;
+        if (acc.ssoptimizer$isDoNotRender()) {
+            return "ship:doNotRender";
+        }
+        if (acc.ssoptimizer$getCopyLocation() != null) {
+            return "ship:copyLocation";
+        }
+        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
+            return "ship:animatedLaunch";
+        }
+        if (acc.ssoptimizer$isRenderBounds()) {
+            return "ship:renderBounds";
+        }
+        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getSystem(), layer)) {
+            return "ship:system:" + acc.ssoptimizer$getSystem().getClass().getSimpleName();
+        }
+        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)) {
+            return "ship:phaseCloak:" + acc.ssoptimizer$getPhaseCloak().getClass().getSimpleName();
+        }
+        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getTravelDrive(), layer)) {
+            return "ship:travelDrive";
+        }
+        final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
+        final boolean hasStationWeapons = shipLayers != null
+                && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
+        final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+        final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+        if (renderBody && !acc.ssoptimizer$isDoNotRenderVentingAnimation()) {
+            final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
+            if (ft != null && ft.getEMPDisplayMult() > 0.0f && ft.isVenting()) {
+                return "ship:venting";
+            }
+        }
+        if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
+            final AI ai = ((Ship) (Object) this).getAI();
+            if (ai != null && !ssoptimizer$isNoOpStandardAi(ai)) {
+                return "ship:ai:" + ai.getClass().getSimpleName();
+            }
+        }
+        if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons()) {
+            final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
+            if (modules != null) {
+                for (int i = 0, n = modules.size(); i < n; i++) {
+                    final ShipSlotEntity slot = modules.get(i);
+                    if (!WeaponModernEncoder.canEncodeParallel(slot)) {
+                        return "ship:" + WeaponModernEncoder.parallelFallbackReason(slot);
+                    }
+                }
+            }
+        }
+        return "ship:unknown";
+    }
+
+    @Override
     public boolean ssoptimizer$prepareMainThreadVisibility(final CombatEngineLayers layer, final CombatViewport viewport) {
         final Ship self = (Ship) (Object) this;
         final ShipAccessor acc = (ShipAccessor) this;

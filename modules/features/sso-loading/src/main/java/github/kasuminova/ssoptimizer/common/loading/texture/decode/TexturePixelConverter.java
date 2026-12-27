@@ -2,7 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
-import org.lwjgl.BufferUtils;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -31,7 +31,7 @@ public final class TexturePixelConverter {
         final boolean hasAlpha = image.getColorModel().hasAlpha();
         final int channels = hasAlpha ? 4 : 3;
 
-        final ByteBuffer buffer = BufferUtils.createByteBuffer(textureWidth * textureHeight * channels);
+        final ByteBuffer buffer = DirectBufferPool.allocateGcManaged(textureWidth * textureHeight * channels);
         final int type = image.getType();
         final WritableRaster raster = image.getRaster();
 

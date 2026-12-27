@@ -4,7 +4,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.sound.SynchronizedSoundBufferMap;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.openal.AL10;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -73,26 +72,29 @@ public abstract class SoundManagerMixin {
             if (this.soundBufferMap.get(resourcePath) != null) {
                 return;
             }
-            IntBuffer bufferIds = null;
             boolean generated = false;
-            try {
-                bufferIds = BufferUtils.createIntBuffer(1);
-                AL10.alGenBuffers(bufferIds);
-                generated = true;
-                final int bufferId = bufferIds.get(0);
-                final int format = oggData.channels > 1 ? AL10.AL_FORMAT_STEREO16 : AL10.AL_FORMAT_MONO16;
-                AL10.alBufferData(bufferId, format, oggData.data, oggData.rate);
-                this.soundBufferMap.put(resourcePath, bufferId);
-            } catch (final Exception e) {
-                if (generated) {
-                    bufferIds.rewind();
-                    try {
-                        AL10.alDeleteBuffers(bufferIds);
-                    } catch (final RuntimeException deleteError) {
-                        e.addSuppressed(deleteError);
+            try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease =
+                         github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool.global().borrow(Integer.BYTES)) {
+                final IntBuffer bufferIds = idLease.buffer().asIntBuffer();
+                bufferIds.limit(1);
+                try {
+                    AL10.alGenBuffers(bufferIds);
+                    generated = true;
+                    final int bufferId = bufferIds.get(0);
+                    final int format = oggData.channels > 1 ? AL10.AL_FORMAT_STEREO16 : AL10.AL_FORMAT_MONO16;
+                    AL10.alBufferData(bufferId, format, oggData.data, oggData.rate);
+                    this.soundBufferMap.put(resourcePath, bufferId);
+                } catch (final Exception e) {
+                    if (generated) {
+                        bufferIds.rewind();
+                        try {
+                            AL10.alDeleteBuffers(bufferIds);
+                        } catch (final RuntimeException deleteError) {
+                            e.addSuppressed(deleteError);
+                        }
                     }
+                    throw new IOException("Unable to load: " + resourcePath, e);
                 }
-                throw new IOException("Unable to load: " + resourcePath, e);
             }
         }
     }

@@ -15,6 +15,7 @@ import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -45,6 +46,7 @@ public final class GameFrameTelemetry {
     private static volatile SessionInfo activeSessionInfo = SessionInfo.EMPTY;
     private static volatile DriverInfo driverInfo = DriverInfo.UNKNOWN;
     private static volatile LongConsumer frameIdListener;
+    private static volatile Runnable[] frameEndHooks = new Runnable[0];
     private static volatile LongSupplier ringAllocatedBytesSupplier;
     private static volatile LongSupplier ringPeakBytesSupplier;
 
@@ -121,6 +123,22 @@ public final class GameFrameTelemetry {
 
     public static void setFrameIdListener(final LongConsumer listener) {
         frameIdListener = listener;
+    }
+
+    /** 注册逻辑帧结束时的同步清理与汇总回调（在主循环帧结束前触发）。 */
+    public static synchronized void addFrameEndHook(final Runnable hook) {
+        if (hook == null) {
+            return;
+        }
+        final Runnable[] current = frameEndHooks;
+        for (final Runnable existing : current) {
+            if (existing == hook) {
+                return;
+            }
+        }
+        final Runnable[] next = Arrays.copyOf(current, current.length + 1);
+        next[current.length] = hook;
+        frameEndHooks = next;
     }
 
     public static void setRingMemorySuppliers(final LongSupplier allocatedBytes, final LongSupplier peakBytes) {
@@ -301,6 +319,7 @@ public final class GameFrameTelemetry {
         final boolean recordEvent = frame.recordEvent;
 
         flushFrameWaitTotals(frame);
+        runFrameEndHooks();
         maybeEmitMemoryStats(frame);
 
         frame.frameId = MISSING_ID;
@@ -360,6 +379,42 @@ public final class GameFrameTelemetry {
         event.projectiles = projectiles;
         event.missiles = missiles;
         event.particles = particles;
+        event.commit();
+    }
+
+    private static final SsoJfrEvents.SsoEntityRenderStatsEvent ENTITY_RENDER_STATS_PROBE =
+            new SsoJfrEvents.SsoEntityRenderStatsEvent();
+
+    public static boolean isEntityRenderStatsEnabled() {
+        return ENTITY_RENDER_STATS_PROBE.isEnabled();
+    }
+
+    public static void recordEntityRenderStats(final long frameId,
+                                               final int intervals,
+                                               final int parallelSlots,
+                                               final int parallelItems,
+                                               final int safeSerialSlots,
+                                               final int strongBarriers,
+                                               final int encodeFallbacks,
+                                               final int shipParallel,
+                                               final int shipFallback,
+                                               final String topFallbackReasons,
+                                               final String topBarrierTypes) {
+        final SsoJfrEvents.SsoEntityRenderStatsEvent event = new SsoJfrEvents.SsoEntityRenderStatsEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.frameId = frameId;
+        event.intervals = intervals;
+        event.parallelSlots = parallelSlots;
+        event.parallelItems = parallelItems;
+        event.safeSerialSlots = safeSerialSlots;
+        event.strongBarriers = strongBarriers;
+        event.encodeFallbacks = encodeFallbacks;
+        event.shipParallel = shipParallel;
+        event.shipFallback = shipFallback;
+        event.topFallbackReasons = safeString(topFallbackReasons);
+        event.topBarrierTypes = safeString(topBarrierTypes);
         event.commit();
     }
 
@@ -750,6 +805,17 @@ public final class GameFrameTelemetry {
         final LongConsumer listener = frameIdListener;
         if (listener != null) {
             listener.accept(frameId);
+        }
+    }
+
+    private static void runFrameEndHooks() {
+        final Runnable[] hooks = frameEndHooks;
+        for (final Runnable hook : hooks) {
+            try {
+                hook.run();
+            } catch (final RuntimeException e) {
+                LOGGER.warn("[SSO-Profiler] 执行帧结束观测回调失败", e);
+            }
         }
     }
 

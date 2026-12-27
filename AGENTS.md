@@ -77,3 +77,11 @@
    - 删除功能或修改切入点后，须同步清理 `GameClassNames`、`GameMemberNames`、`GameMixinSignatures` 中的零引用常量。
 4. **测试归属与准入边界**：
    - 单元测试仅允许覆盖算法与结构解析逻辑，且必须放在所属子模块的 `src/test/` 下；禁止向 `sso-app/src/test/` 堆积跨模块测试，禁止编写 Mixin/ASM 织入锚点测试、GL 包装转发测试、业务编排或生命周期测试、配置魔法值测试、纯文档 `contains` 测试以及一次性 `jmh` 微基准。
+5. **直接内存与堆外缓冲规范（由 `auditDirectBuffers` 硬门禁强制校验）**：
+   - **纯 CPU 暂存与跨线程命令录制禁止使用堆外直接内存**：凡仅在 Java 侧拼装顶点、索引或命令字节并最终拷贝进 `StreamingRingBuffer`（或仅用于算法/测试）的缓冲区，一律使用堆内 `ByteBuffer.allocate(...)` 或复用 `byte[]`，禁止使用直接内存。
+   - **禁止散落申请裸直接内存**：全仓生产代码禁止直接调用 `ByteBuffer.allocateDirect(...)`、`org.lwjgl.BufferUtils.create*Buffer(...)` 与 `org.lwjgl.system.MemoryUtil.memAlloc*/memAlignedAlloc*/memCalloc*/memRealloc*`，亦禁止绕过统一内存池私自创建 `java.lang.foreign.Arena`（仅 `DirectBufferPool` 与运行期原生分配桥接 `LwjglNativeBufferAllocator` 在白名单内；独立 SSOMod 通过 `flare2d` 的 `NativeDirectBuffers` 门面复用全局池）。
+   - **OpenGL / JNI 边界统一经 `sso-util` 的 `DirectBufferPool` 申请并确定性释放**：
+     - 短生命周期临时上传、截图、ID 查询等必须使用 `try (DirectBufferLease lease = DirectBufferPool.global().borrow(bytes))`，运行期经 `LwjglNativeBufferAllocator` 无会话原生分配与释放（避免 `Arena` 多态退化），超出池上限或可池化容量时在 `close()` 中立即归还原生内存给操作系统，禁止依赖 GC Cleaner；
+     - 长生命周期且支持动态扩容的组件（如渲染线程暂存缓冲、顶点批缓冲）必须使用 `ResizableDirectBuffer`，扩容与销毁时自动释放旧原生块；
+     - 进程级静态单例极小缓冲使用 `DirectBufferPool.allocatePermanent(bytes)`；
+     - 仅在必须把裸 `ByteBuffer` 交出给无法执行 `close()` 的原版游戏 API 或跨模块只读冷路径回调时，允许使用 `DirectBufferPool.allocateGcManaged(bytes)`，严禁在每帧热路径调用。

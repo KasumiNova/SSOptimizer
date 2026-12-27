@@ -164,7 +164,7 @@ public final class CampaignArrayDraw {
 
     private static ByteBuffer acquireScratch(final int requiredBytes) {
         if (requiredBytes > MAX_POOLED_SCRATCH_BYTES) {
-            return ByteBuffer.allocateDirect(requiredBytes).order(ByteOrder.nativeOrder());
+            return ByteBuffer.allocate(requiredBytes).order(ByteOrder.nativeOrder());
         }
         ByteBuffer buf = CHUNK_SCRATCH.get();
         if (buf == null || buf.capacity() < requiredBytes) {
@@ -172,7 +172,7 @@ public final class CampaignArrayDraw {
             while (nextCap < requiredBytes) {
                 nextCap = Math.min(MAX_POOLED_SCRATCH_BYTES, nextCap << 1);
             }
-            buf = ByteBuffer.allocateDirect(nextCap).order(ByteOrder.nativeOrder());
+            buf = ByteBuffer.allocate(nextCap).order(ByteOrder.nativeOrder());
             CHUNK_SCRATCH.set(buf);
         }
         buf.clear();

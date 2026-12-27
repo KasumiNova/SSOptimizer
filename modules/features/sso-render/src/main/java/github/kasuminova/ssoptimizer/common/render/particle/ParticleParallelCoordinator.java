@@ -6,10 +6,14 @@ import com.fs.graphics.particle.DynamicParticleGroup;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.renderers.damage.DebrisParticleSystem;
 import com.fs.starfarer.renderers.damage.ExplosionParticleSystem;
+import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.parallel.OrderedSlotBatch;
 import github.kasuminova.flare2d.parallel.SlotState;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
@@ -40,8 +44,8 @@ public final class ParticleParallelCoordinator {
     static final int MIN_PARALLEL_COMPACT_PARTICLES = 1024;
 
     static final int MIN_PARALLEL_MULTI_GROUP_RENDER = 256;
-    static final int MIN_PARALLEL_SINGLE_GROUP_RENDER = 512;
-    static final int RENDER_CHUNK_SIZE = 256;
+    static final int MIN_PARALLEL_SINGLE_GROUP_RENDER = 256;
+    static final int RENDER_CHUNK_SIZE = 128;
 
     private static boolean advancingParticles;
     private static boolean usingRemoveLookup;
@@ -67,6 +71,7 @@ public final class ParticleParallelCoordinator {
     private static int[] renderTaskStarts = new int[64];
     private static int[] renderTaskEnds = new int[64];
     private static Kind[] renderTaskKinds = new Kind[64];
+    private static BlendMode[] renderTaskFixedBlends = new BlendMode[64];
     private static ParticleChunkBuffer[] renderChunks = new ParticleChunkBuffer[64];
     private static final OrderedSlotBatch<ParticleChunkBuffer> RENDER_SLOT_BATCH = new OrderedSlotBatch<>(64);
     private static ParticleRingBuffer[] groupRings = new ParticleRingBuffer[32];
@@ -553,10 +558,11 @@ public final class ParticleParallelCoordinator {
                     groupKinds[g] = kind;
                     groupFirstParticles[g] = first;
                     groupTaskStarts[g] = totalTasks;
+                    final BlendMode fixedBlend = ParticleBatchGl.resolveFixedBlendMode(kind, first);
                     int chunks = 0;
                     for (int start = 0; start < size; start += RENDER_CHUNK_SIZE) {
                         int end = Math.min(size, start + RENDER_CHUNK_SIZE);
-                        totalTasks = appendRenderTask(ring, start, end, kind, totalTasks);
+                        totalTasks = appendRenderTask(ring, start, end, kind, fixedBlend, totalTasks);
                         chunks++;
                     }
                     groupTaskCounts[g] = chunks;
@@ -617,9 +623,10 @@ public final class ParticleParallelCoordinator {
         int totalTasks = 0;
         renderingParticles = true;
         try {
+            final BlendMode fixedBlend = ParticleBatchGl.resolveFixedBlendMode(kind, first);
             for (int start = 0; start < size; start += RENDER_CHUNK_SIZE) {
                 int end = Math.min(size, start + RENDER_CHUNK_SIZE);
-                totalTasks = appendRenderTask(ring, start, end, kind, totalTasks);
+                totalTasks = appendRenderTask(ring, start, end, kind, fixedBlend, totalTasks);
             }
             dispatchParallelPack(totalTasks, dx, dy, viewport);
             ring.endParallelRead();
@@ -647,8 +654,11 @@ public final class ParticleParallelCoordinator {
         final int[] starts = renderTaskStarts;
         final int[] ends = renderTaskEnds;
         final Kind[] kinds = renderTaskKinds;
+        final BlendMode[] fixedBlends = renderTaskFixedBlends;
         final ParticleChunkBuffer[] chunks = renderChunks;
         final OrderedSlotBatch<ParticleChunkBuffer> slotBatch = RENDER_SLOT_BATCH;
+        final boolean preEncode = ParticleBatchGl.maxQuadsPerBatch() >= ParticleBatchHelper.MAX_PARTICLES;
+        final RenderPipeline pipeline = preEncode ? Standard2DPipelines.texturedWorldTriangles() : null;
         slotBatch.reset(ParticleChunkBuffer::releaseAll);
         slotBatch.reserve(totalTasks);
 
@@ -665,6 +675,9 @@ public final class ParticleParallelCoordinator {
                     } else if (chunk.segmentCount() == 0) {
                         slotBatch.completeEmpty(t);
                     } else {
+                        if (preEncode) {
+                            chunk.encodeAllInWorker(pipeline, fixedBlends[t]);
+                        }
                         slotBatch.completeReady(t, chunk);
                     }
                 } catch (Throwable unexpected) {
@@ -803,10 +816,14 @@ public final class ParticleParallelCoordinator {
             } else {
                 submitLastSrc = -1;
                 submitLastDst = -1;
-                SegmentConsumer consumer = needsPerSegmentBlend
-                        ? ParticleParallelCoordinator::submitSegmentWithBlend
-                        : ParticleParallelCoordinator::submitSegmentFixedBlend;
-                drainMergedSegments(chunks, startSlot, slotCount, needsPerSegmentBlend, consumer);
+                if (areReadyChunksPreEncoded(chunks, startSlot, slotCount)) {
+                    submitPreEncodedSegments(chunks, startSlot, slotCount, needsPerSegmentBlend, kind == Kind.SMOOTH);
+                } else {
+                    SegmentConsumer consumer = needsPerSegmentBlend
+                            ? ParticleParallelCoordinator::submitSegmentWithBlend
+                            : ParticleParallelCoordinator::submitSegmentFixedBlend;
+                    drainMergedSegments(chunks, startSlot, slotCount, needsPerSegmentBlend, consumer);
+                }
             }
         } finally {
             first.postBatch();
@@ -815,6 +832,62 @@ public final class ParticleParallelCoordinator {
         }
         if (fallbackSerial) {
             DynamicParticleGroupRenderHelper.renderRingSerial(ring, dx, dy, viewport);
+        }
+    }
+
+    private static boolean areReadyChunksPreEncoded(final ParticleChunkBuffer[] chunks,
+                                                    final int startSlot,
+                                                    final int slotCount) {
+        for (int c = 0; c < slotCount; c++) {
+            final ParticleChunkBuffer chunk = chunks[startSlot + c];
+            if (chunk != null && chunk.segmentCount() > 0 && !chunk.isEncoded()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void submitPreEncodedSegments(final ParticleChunkBuffer[] chunks,
+                                                 final int startSlot,
+                                                 final int slotCount,
+                                                 final boolean needsPerSegmentBlend,
+                                                 final boolean smooth) {
+        boolean submittedAny = false;
+        int trailingRgba = 0;
+        int lastSrc = -1;
+        int lastDst = -1;
+        try {
+            for (int c = 0; c < slotCount; c++) {
+                final ParticleChunkBuffer chunk = chunks[startSlot + c];
+                if (chunk == null) {
+                    continue;
+                }
+                final int segCount = chunk.segmentCount();
+                for (int s = 0; s < segCount; s++) {
+                    final CommandSegment seg = chunk.takeEncodedSegment(s);
+                    if (seg == null) {
+                        continue;
+                    }
+                    // 每个预编码段自身已绑定 BlendMode，无需在段间切回兼容域；仅在组尾统一同步末状态。
+                    Standard2DPipelines.submitSegment(seg);
+                    if (needsPerSegmentBlend) {
+                        lastSrc = chunk.blendSrc(s);
+                        lastDst = chunk.blendDst(s);
+                    }
+                    trailingRgba = chunk.lastColor(s);
+                    submittedAny = true;
+                }
+            }
+            if (submittedAny) {
+                if (needsPerSegmentBlend && (lastSrc != submitLastSrc || lastDst != submitLastDst)) {
+                    BridgeSupport.recordLegacyBlendFunc(lastSrc, lastDst);
+                    submitLastSrc = lastSrc;
+                    submitLastDst = lastDst;
+                }
+                ParticleBatchGl.submitTrailingState(trailingRgba, smooth);
+            }
+        } finally {
+            releaseChunkRange(chunks, startSlot, slotCount);
         }
     }
 
@@ -952,6 +1025,7 @@ public final class ParticleParallelCoordinator {
             }
             renderTaskRings[i] = null;
             renderTaskKinds[i] = null;
+            renderTaskFixedBlends[i] = null;
         }
         if (groupCount > 0) {
             Arrays.fill(groupRings, 0, groupCount, null);
@@ -1051,18 +1125,21 @@ public final class ParticleParallelCoordinator {
         groupTaskCounts = Arrays.copyOf(groupTaskCounts, next);
     }
 
-    private static int appendRenderTask(ParticleRingBuffer ring, int start, int end, Kind kind, int count) {
+    private static int appendRenderTask(ParticleRingBuffer ring, int start, int end,
+                                        Kind kind, BlendMode fixedBlend, int count) {
         if (count == renderTaskRings.length) {
             int next = renderTaskRings.length << 1;
             renderTaskRings = Arrays.copyOf(renderTaskRings, next);
             renderTaskStarts = Arrays.copyOf(renderTaskStarts, next);
             renderTaskEnds = Arrays.copyOf(renderTaskEnds, next);
             renderTaskKinds = Arrays.copyOf(renderTaskKinds, next);
+            renderTaskFixedBlends = Arrays.copyOf(renderTaskFixedBlends, next);
         }
         renderTaskRings[count] = ring;
         renderTaskStarts[count] = start;
         renderTaskEnds[count] = end;
         renderTaskKinds[count] = kind;
+        renderTaskFixedBlends[count] = fixedBlend;
         return count + 1;
     }
 

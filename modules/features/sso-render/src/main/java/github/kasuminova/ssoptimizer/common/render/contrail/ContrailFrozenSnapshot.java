@@ -45,6 +45,17 @@ final class ContrailFrozenSnapshot {
     void extractTasks(final ContrailBucketPlan plan, final int count) {
         reset();
         ensureTaskCapacity(count);
+        final int expectedGroups = plan.totalGroups();
+        if (expectedGroups > groupArgb.length) {
+            growGroupCapacity(expectedGroups);
+        }
+        final int expectedSegments = plan.totalSegments();
+        if (expectedSegments > 0) {
+            final int expectedFloats = Math.multiplyExact(expectedSegments, ContrailBatch.SEGMENT_FLOATS);
+            if (expectedFloats > segFloats.length) {
+                growSegFloatCapacity(expectedFloats);
+            }
+        }
         taskCount = count;
         final ContrailBucketPlan.Bucket[] taskBuckets = plan.taskBuckets();
         final int[] starts = plan.taskGroupStarts();
@@ -79,7 +90,12 @@ final class ContrailFrozenSnapshot {
         final Vector2f tail = group.ssoptimizer$getTail();
 
         final int floatStart = segFloatUsed;
-        ensureSegFloatCapacity(Math.addExact(floatStart, Math.multiplyExact(rawSize, ContrailBatch.SEGMENT_FLOATS)));
+        float[] dst = segFloats;
+        final long requiredFloats = (long) floatStart + (long) rawSize * ContrailBatch.SEGMENT_FLOATS;
+        if (requiredFloats > dst.length) {
+            growSegFloatCapacity(Math.toIntExact(requiredFloats));
+            dst = segFloats;
+        }
 
         int fp = floatStart;
         int validCount = 0;
@@ -87,7 +103,7 @@ final class ContrailFrozenSnapshot {
             final Object[] elements = store.rawElements();
             for (int i = 0; i < rawSize; i++) {
                 final ContrailSegmentAccessor seg = (ContrailSegmentAccessor) elements[i];
-                final int nextFp = writeSegmentIfValid(seg, fp);
+                final int nextFp = writeSegmentIfValid(seg, dst, fp);
                 if (nextFp != fp) {
                     fp = nextFp;
                     validCount++;
@@ -96,7 +112,7 @@ final class ContrailFrozenSnapshot {
         } else if (segments instanceof RandomAccess) {
             for (int i = 0; i < rawSize; i++) {
                 final ContrailSegmentAccessor seg = (ContrailSegmentAccessor) segments.get(i);
-                final int nextFp = writeSegmentIfValid(seg, fp);
+                final int nextFp = writeSegmentIfValid(seg, dst, fp);
                 if (nextFp != fp) {
                     fp = nextFp;
                     validCount++;
@@ -106,7 +122,7 @@ final class ContrailFrozenSnapshot {
             final Iterator<Object> it = segments.iterator();
             while (it.hasNext()) {
                 final ContrailSegmentAccessor seg = (ContrailSegmentAccessor) it.next();
-                final int nextFp = writeSegmentIfValid(seg, fp);
+                final int nextFp = writeSegmentIfValid(seg, dst, fp);
                 if (nextFp != fp) {
                     fp = nextFp;
                     validCount++;
@@ -120,7 +136,9 @@ final class ContrailFrozenSnapshot {
         segFloatUsed = fp;
 
         final int idx = groupCount;
-        ensureGroupCapacity(idx + 1);
+        if (idx >= groupArgb.length) {
+            growGroupCapacity(idx + 1);
+        }
         groupArgb[idx] = argb;
         groupDuration[idx] = duration;
         groupSegFloatOffsets[idx] = floatStart;
@@ -137,13 +155,12 @@ final class ContrailFrozenSnapshot {
         groupCount = idx + 1;
     }
 
-    private int writeSegmentIfValid(final ContrailSegmentAccessor seg, final int fp) {
+    private static int writeSegmentIfValid(final ContrailSegmentAccessor seg, final float[] dst, final int fp) {
         final Vector2f pos = seg.ssoptimizer$getPosition();
         final Vector2f normal = seg.ssoptimizer$getNormal();
         if (pos == null || normal == null) {
             return fp;
         }
-        final float[] dst = segFloats;
         dst[fp] = pos.x;
         dst[fp + 1] = pos.y;
         dst[fp + 2] = normal.x;
@@ -211,12 +228,6 @@ final class ContrailFrozenSnapshot {
         taskGroupEnds = Arrays.copyOf(taskGroupEnds, next);
     }
 
-    private void ensureGroupCapacity(final int required) {
-        if (required > groupArgb.length) {
-            growGroupCapacity(required);
-        }
-    }
-
     private void growGroupCapacity(final int required) {
         final int next = grow(groupArgb.length, required);
         groupArgb = Arrays.copyOf(groupArgb, next);
@@ -226,12 +237,6 @@ final class ContrailFrozenSnapshot {
         groupHasTail = Arrays.copyOf(groupHasTail, next);
         groupTailX = Arrays.copyOf(groupTailX, next);
         groupTailY = Arrays.copyOf(groupTailY, next);
-    }
-
-    private void ensureSegFloatCapacity(final int required) {
-        if (required > segFloats.length) {
-            growSegFloatCapacity(required);
-        }
     }
 
     private void growSegFloatCapacity(final int required) {

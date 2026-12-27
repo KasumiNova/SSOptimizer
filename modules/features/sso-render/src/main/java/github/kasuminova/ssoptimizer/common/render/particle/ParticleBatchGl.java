@@ -1,17 +1,24 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
+import com.fs.graphics.particle.BaseParticle;
+import com.fs.graphics.particle.SmokeParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.parallel.CommandEncoderPool;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 
 public final class ParticleBatchGl {
     private static final int MAX_SHARED_SHORT_QUADS = 16383;
     private static final int QUAD_BYTES = ParticleParameters.VERTEX_BYTES * 4;
+    private static final BlendMode BLEND_ADDITIVE_INHERIT_EQ = BlendMode.ofInheritingEquation(
+            BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor());
+    private static final BlendMode BLEND_ALPHA_INHERIT_EQ = BlendMode.ofInheritingEquation(
+            BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor());
 
     private ParticleBatchGl() {
     }
@@ -64,6 +71,71 @@ public final class ParticleBatchGl {
         } finally {
             params.release();
         }
+    }
+
+    /** 在主线程依据粒子类型与首粒子实例解析固定混合模式；逐段指定混合模式的类型返回 {@code null}。 */
+    static BlendMode resolveFixedBlendMode(final ParticleParameters.Kind kind, final BaseParticle first) {
+        return switch (kind) {
+            case SMOKE -> BLEND_ALPHA_INHERIT_EQ;
+            case SMOOTH -> (first instanceof SmokeParticle) ? BLEND_ALPHA_INHERIT_EQ : BLEND_ADDITIVE_INHERIT_EQ;
+            case NEGATIVE -> BLEND_ADDITIVE_INHERIT_EQ;
+            case GENERIC, NEBULA -> null;
+        };
+    }
+
+    /** 根据段级混合因子构造沿用当前混合方程的 {@link BlendMode}，可在工作线程安全调用。 */
+    static BlendMode resolveBlendMode(final int blendSrc, final int blendDst) {
+        if (blendSrc == BlendFactor.SRC_ALPHA.glFactor()) {
+            if (blendDst == BlendFactor.ONE.glFactor()) {
+                return BLEND_ADDITIVE_INHERIT_EQ;
+            }
+            if (blendDst == BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor()) {
+                return BLEND_ALPHA_INHERIT_EQ;
+            }
+        }
+        return BlendMode.ofInheritingEquation(blendSrc, blendDst);
+    }
+
+    /** 在工作线程将粒子参数直接展开编码为不含尾状态回调的纯绘制 {@link CommandSegment}，便于跨段合批。 */
+    static CommandSegment encodePureDrawSegment(final RenderPipeline pipeline,
+                                                final BlendMode blend,
+                                                final ParticleParameters params) {
+        final int quadCount = params.quadCount();
+        if (quadCount <= 0) {
+            return null;
+        }
+        final CommandEncoderPool encoderPool = Standard2DPipelines.largeEncoderPool();
+        final CommandEncoder encoder = encoderPool.acquire();
+        try {
+            encoder.drawQuads(pipeline, blend, CommandEncoder.TEXTURE_INHERIT_LEGACY, quadCount, params::expandInterleaved);
+            return encoderPool.sealToPool(encoder);
+        } catch (RuntimeException | Error failure) {
+            if (!encoder.isSealed()) {
+                encoderPool.releaseUnused(encoder);
+            }
+            throw failure;
+        }
+    }
+
+    /** 在整组预编码粒子段提交完成后，仅于组尾同步一次兼容域末尾顶点颜色与纹理坐标状态。 */
+    static void submitTrailingState(final int lastRgba, final boolean smooth) {
+        final byte lr = (byte) (lastRgba >>> 24);
+        final byte lg = (byte) (lastRgba >>> 16);
+        final byte lb = (byte) (lastRgba >>> 8);
+        final byte la = (byte) lastRgba;
+        final CommandEncoderPool encoderPool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = encoderPool.acquire();
+        CommandSegment segment = null;
+        try {
+            encoder.recordLegacy(() -> BridgeSupport.syncLegacyTrailingVertexState(lr, lg, lb, la, smooth, 1.0f, 0.0f));
+            segment = encoderPool.sealToPool(encoder);
+        } catch (RuntimeException | Error failure) {
+            if (!encoder.isSealed()) {
+                encoderPool.releaseUnused(encoder);
+            }
+            throw failure;
+        }
+        Standard2DPipelines.submitSegment(segment);
     }
 
     private static CommandSegment encodeSegment(final RenderPipeline pipeline,
