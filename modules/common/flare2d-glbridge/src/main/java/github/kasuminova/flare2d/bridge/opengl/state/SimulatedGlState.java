@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -107,6 +108,7 @@ public final class SimulatedGlState {
     private static final int LIST_SIDE_SHADE_LOGIC     = 1 << 18;
     private static final int LIST_SIDE_CLEAR_BLEND_COL = 1 << 19;
     private static final int LIST_SIDE_AUX_TEX_BINDING = 1 << 20;
+    private static final int LIST_SIDE_TEX_MATRIX      = 1 << 21;
     /** 未知显示列表按保守范围使可变状态失效，不清除既有纹理对象尺寸缓存（除非列表内显式编译了 glTexImage2D）。 */
     private static final int LIST_SIDE_ALL             = LIST_SIDE_ACTIVE_TEXTURE
             | LIST_SIDE_TEX2D_BINDING
@@ -114,6 +116,7 @@ public final class SimulatedGlState {
             | LIST_SIDE_VIEWPORT
             | LIST_SIDE_MATRIX_MODE
             | LIST_SIDE_MATRICES
+            | LIST_SIDE_TEX_MATRIX
             | LIST_SIDE_CAPS
             | LIST_SIDE_BLEND_EQ
             | LIST_SIDE_ALPHA_FUNC
@@ -165,6 +168,7 @@ public final class SimulatedGlState {
     private static final long SLICE_TOUCH_READ_FBO           = 1L << 34;
     private static final long SLICE_TOUCH_EXTRA_BINDINGS     = 1L << 35;
     private static final long SLICE_TOUCH_PIXEL_STORE        = 1L << 36;
+    private static final long SLICE_TOUCH_PROGRAM_PIPELINE   = 1L << 37;
 
     private static final int FAST_TEXTURE_ID_LIMIT = 65536;
 
@@ -297,6 +301,8 @@ public final class SimulatedGlState {
         long capValidBits;
 
         int currentProgram;
+        int programPipelineBinding;
+        boolean programPipelineBindingValid;
         int activeTexture;
         boolean activeTextureValid;
         int drawBuffer;
@@ -568,6 +574,7 @@ public final class SimulatedGlState {
 
     private final DisplayListEffectTracker displayLists =
             new DisplayListEffectTracker(MAX_ATTRIB_STACK, MAX_ATTRIB_STACK);
+    private boolean compilingListSwitchedToTextureMode;
 
     private final Set<Integer> programNames = new HashSet<>();
     private final Set<Integer> pendingDeletePrograms = new HashSet<>();
@@ -692,7 +699,7 @@ public final class SimulatedGlState {
         programPipelineBinding = pipeline;
         programPipelineBindingValid = true;
         if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
+            sliceTouchedMask |= SLICE_TOUCH_PROGRAM_PIPELINE;
         }
     }
 
@@ -700,7 +707,7 @@ public final class SimulatedGlState {
         if (pipeline > 0 && programPipelineBindingValid && programPipelineBinding == pipeline) {
             programPipelineBinding = 0;
             if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
+                sliceTouchedMask |= SLICE_TOUCH_PROGRAM_PIPELINE;
             }
         }
     }
@@ -1189,8 +1196,13 @@ public final class SimulatedGlState {
     }
 
     public void onMatrixMode(final int mode) {
-        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_MATRIX_MODE, GL11.GL_TRANSFORM_BIT)) {
-            return;
+        if (displayLists.isCompiling()) {
+            if (mode == GL11.GL_TEXTURE) {
+                compilingListSwitchedToTextureMode = true;
+            }
+            if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_MATRIX_MODE, GL11.GL_TRANSFORM_BIT)) {
+                return;
+            }
         }
         matrixMode = mode;
         matrixModeValid = true;
@@ -2245,10 +2257,12 @@ public final class SimulatedGlState {
     }
 
     public void onNewList(final int list, final int mode) {
+        compilingListSwitchedToTextureMode = false;
         displayLists.beginList(list, mode);
     }
 
     public void onEndList() {
+        compilingListSwitchedToTextureMode = false;
         displayLists.finishList(0, LIST_SIDE_ATTRIB_UNPAIRED);
     }
 
@@ -2272,7 +2286,12 @@ public final class SimulatedGlState {
             return;
         }
         final Integer recorded = displayLists.recordedEffects(list);
-        final int effects = recorded != null ? recorded : LIST_SIDE_ALL;
+        int effects = recorded != null ? recorded : LIST_SIDE_ALL;
+        if (displayLists.isCompiling()
+                && compilingListSwitchedToTextureMode
+                && (effects & LIST_SIDE_MATRICES) != 0) {
+            effects |= LIST_SIDE_TEX_MATRIX;
+        }
         if (displayLists.recordAndCheckCompileOnly(effects, 0)) {
             return;
         }
@@ -2292,7 +2311,13 @@ public final class SimulatedGlState {
     }
 
     private boolean recordMatrixMutationAndCheckCompileOnly() {
-        return displayLists.recordAndCheckCompileOnly(LIST_SIDE_MATRICES, 0);
+        if (!displayLists.isCompiling()) {
+            return false;
+        }
+        final int effect = compilingListSwitchedToTextureMode
+                ? (LIST_SIDE_MATRICES | LIST_SIDE_TEX_MATRIX)
+                : LIST_SIDE_MATRICES;
+        return displayLists.recordAndCheckCompileOnly(effect, 0);
     }
 
     private void invalidateByListSideEffects(final int effects) {
@@ -2311,12 +2336,18 @@ public final class SimulatedGlState {
             viewportValid = false;
             depthRangeValid = false;
         }
+        final boolean enteredTextureOrUnknownMode = !matrixModeValid || matrixMode == GL11.GL_TEXTURE;
         if ((mask & LIST_SIDE_MATRIX_MODE) != 0) matrixModeValid = false;
         if ((mask & LIST_SIDE_MATRICES) != 0) {
             matrixStackDepthValid = false;
-            for (int mode = 0; mode < MODE_COUNT; mode++) {
-                matrixValidMask[mode] = 0L;
+            matrixValidMask[MODE_MODELVIEW] = 0L;
+            matrixValidMask[MODE_PROJECTION] = 0L;
+            if (enteredTextureOrUnknownMode || (mask & LIST_SIDE_TEX_MATRIX) != 0) {
+                matrixValidMask[MODE_TEXTURE] = 0L;
             }
+        } else if ((mask & LIST_SIDE_TEX_MATRIX) != 0) {
+            matrixStackDepthValid = false;
+            matrixValidMask[MODE_TEXTURE] = 0L;
         }
         if ((mask & LIST_SIDE_CAPS) != 0) {
             tex2dEnabledValidMask = 0;
@@ -3004,8 +3035,119 @@ public final class SimulatedGlState {
         floatConstantCache.clear();
         float2ConstantCache.clear();
         fbConstantCache.clear();
+        compilingListSwitchedToTextureMode = false;
         displayLists.reset(MAX_ATTRIB_STACK);
     }
+
+    /** 零装箱快速检查纹理矩阵栈顶是否有效且为单位矩阵。 */
+    public boolean isTextureMatrixIdentity() {
+        if (!isTopMatrixValid(MODE_TEXTURE)) {
+            return false;
+        }
+        final float[] stack = matrixStacks[MODE_TEXTURE];
+        final int o = topOffset(MODE_TEXTURE);
+        return stack[o] == 1.0f && stack[o + 1] == 0.0f && stack[o + 2] == 0.0f && stack[o + 3] == 0.0f
+                && stack[o + 4] == 0.0f && stack[o + 5] == 1.0f && stack[o + 6] == 0.0f && stack[o + 7] == 0.0f
+                && stack[o + 8] == 0.0f && stack[o + 9] == 0.0f && stack[o + 10] == 1.0f && stack[o + 11] == 0.0f
+                && stack[o + 12] == 0.0f && stack[o + 13] == 0.0f && stack[o + 14] == 0.0f && stack[o + 15] == 1.0f;
+    }
+
+    /** 零装箱快速检查当前录制状态是否允许提交现代字体命令段。 */
+    public boolean canRecordFontModernSegment(final boolean atlas) {
+        if (currentProgram != 0
+                || !programPipelineBindingValid || programPipelineBinding != 0
+                || !activeTextureValid || activeTexture != GL13.GL_TEXTURE0) {
+            return false;
+        }
+        final long requiredClear = GlCapRegistry.CAP_MASK_ALPHA_TEST | GlCapRegistry.CAP_MASK_FOG;
+        if ((capValidBits & requiredClear) != requiredClear || (capEnabledBits & requiredClear) != 0L) {
+            return false;
+        }
+        return atlas || ((tex2dEnabledValidMask & 1) != 0 && (tex2dEnabledMask & 1) != 0);
+    }
+
+    /** 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。 */
+    public int currentTexture2dBindingFast() {
+        if (!activeTextureValid) {
+            return 0;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (texture2dBindingValidMask & (1 << unit)) == 0) {
+            return 0;
+        }
+        return texture2dBinding[unit];
+    }
+
+    /** 零装箱检查当前录制线程上的 GL_BLEND 是否已知且开启。 */
+    public boolean isBlendEnabledFast() {
+        return (capValidBits & GlCapRegistry.CAP_MASK_BLEND) != 0L
+                && (capEnabledBits & GlCapRegistry.CAP_MASK_BLEND) != 0L;
+    }
+
+    /** 零装箱检查当前录制线程上的 GL_TEXTURE_2D（当前激活纹理单元）是否已知且开启。 */
+    public boolean isTexture2dEnabledFast() {
+        if (!activeTextureValid) {
+            return false;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+            return false;
+        }
+        final int bit = 1 << unit;
+        return (tex2dEnabledValidMask & bit) != 0 && (tex2dEnabledMask & bit) != 0;
+    }
+
+    int fastCurrentProgram() {
+        return currentProgram;
+    }
+
+    boolean isProgramPipelineZeroFast() {
+        return programPipelineBindingValid && programPipelineBinding == 0;
+    }
+
+    boolean isActiveTextureZeroFast() {
+        return activeTextureValid && activeTexture == GL13.GL_TEXTURE0;
+    }
+
+    boolean isFogDisabledFast() {
+        return (capValidBits & GlCapRegistry.CAP_MASK_FOG) != 0L
+                && (capEnabledBits & GlCapRegistry.CAP_MASK_FOG) == 0L;
+    }
+
+    boolean isLightingDisabledFast() {
+        return (capValidBits & GlCapRegistry.CAP_MASK_LIGHTING) != 0L
+                && (capEnabledBits & GlCapRegistry.CAP_MASK_LIGHTING) == 0L;
+    }
+
+    /** 返回 0 表示 Alpha Test 关闭；1 表示开启且为 NOTEQUAL 0；-1 表示未知或不兼容。 */
+    int alphaTestCompatibilityFast() {
+        if ((capValidBits & GlCapRegistry.CAP_MASK_ALPHA_TEST) == 0L) {
+            return -1;
+        }
+        if ((capEnabledBits & GlCapRegistry.CAP_MASK_ALPHA_TEST) == 0L) {
+            return 0;
+        }
+        return (alphaFuncValid && alphaFunc == GL11.GL_NOTEQUAL && alphaRefValid && alphaRef == 0.0f) ? 1 : -1;
+    }
+
+    boolean isBlendEnableKnownFast() {
+        return (capValidBits & GlCapRegistry.CAP_MASK_BLEND) != 0L;
+    }
+
+    boolean isBlendFuncAllValidFast() {
+        return blendFuncValidMask == BLEND_FUNC_ALL_VALID;
+    }
+
+    boolean isBlendEquationAllValidFast() {
+        return blendEquationValidMask == BLEND_EQ_ALL_VALID;
+    }
+
+    int blendSrcRgbFast() { return blendSrcRgb; }
+    int blendDstRgbFast() { return blendDstRgb; }
+    int blendSrcAlphaFast() { return blendSrcAlpha; }
+    int blendDstAlphaFast() { return blendDstAlpha; }
+    int blendEquationRgbFast() { return blendEquationRgb; }
+    int blendEquationAlphaFast() { return blendEquationAlpha; }
 
     /** 仅查询原生布尔能力/写掩码状态；供 glIsEnabled 与类型转换使用。 */
     public Boolean getBoolean(final int pname) {
@@ -3947,6 +4089,54 @@ public final class SimulatedGlState {
         shadeModelValid = false;
     }
 
+    public void invalidateAfterRetainedListReplay(final VertexStream.RetainedSideEffects fx) {
+        if (fx == null || !fx.hasAnyInvalidation()) {
+            return;
+        }
+        if (fx.mutatesTex2dBinding) {
+            texture2dBindingValidMask = 0;
+        }
+        if (fx.mutatesTex2dEnable) {
+            tex2dEnabledValidMask = 0;
+        }
+        if (fx.mutatesUnknownCap) {
+            capValidBits = 0L;
+        } else if (fx.mutatedCapMask != 0L) {
+            capValidBits &= ~fx.mutatedCapMask;
+        }
+        if (fx.mutatesBlendFunc) {
+            blendFuncValidMask = 0;
+        }
+        if (fx.mutatesAlphaFunc) {
+            alphaFuncValid = false;
+            alphaRefValid = false;
+        }
+        if (fx.mutatesColorMask) {
+            colorMaskValid = false;
+        }
+        if (fx.mutatesStencil) {
+            stencilFuncValidMask = 0;
+            stencilBackFuncValidMask = 0;
+            stencilOpValidMask = 0;
+            stencilBackOpValidMask = 0;
+        }
+        if (fx.mutatesLineWidth) {
+            lineWidthValid = false;
+        }
+        final boolean enteredTextureOrUnknownMode = !matrixModeValid || matrixMode == GL11.GL_TEXTURE;
+        if (fx.mutatesMatrixMode) {
+            matrixModeValid = false;
+        }
+        if (fx.mutatesMatrices) {
+            matrixStackDepthValid = false;
+            matrixValidMask[MODE_MODELVIEW] = 0L;
+            matrixValidMask[MODE_PROJECTION] = 0L;
+            if (enteredTextureOrUnknownMode || fx.touchedTextureMatrixMode) {
+                matrixValidMask[MODE_TEXTURE] = 0L;
+            }
+        }
+    }
+
     public void invalidateAfterRetainedListReplay(final boolean mutatesState,
                                                   final boolean mutatesMatrices,
                                                   final boolean embedsTextures) {
@@ -4034,6 +4224,8 @@ public final class SimulatedGlState {
         out.capEnabledBits = capEnabledBits;
         out.capValidBits = capValidBits;
         out.currentProgram = currentProgram;
+        out.programPipelineBinding = programPipelineBinding;
+        out.programPipelineBindingValid = programPipelineBindingValid;
         out.activeTexture = activeTexture;
         out.activeTextureValid = activeTextureValid;
         out.drawBuffer = drawBuffer;
@@ -4163,8 +4355,11 @@ public final class SimulatedGlState {
             elementArrayBufferBinding = delta.elementArrayBufferBinding;
             elementArrayBufferBindingValid = delta.elementArrayBufferBindingValid;
         }
+        if ((touched & SLICE_TOUCH_PROGRAM_PIPELINE) != 0) {
+            programPipelineBinding = delta.programPipelineBinding;
+            programPipelineBindingValid = delta.programPipelineBindingValid;
+        }
         if ((touched & SLICE_TOUCH_EXTRA_BINDINGS) != 0) {
-            programPipelineBindingValid = false;
             renderbufferBindingValid = false;
             samplerBindingValidMask = 0;
             uniformBufferBindingValid = false;
@@ -4420,7 +4615,8 @@ public final class SimulatedGlState {
     /** 屏障后的权威快照覆盖全部跟踪状态。 */
     public void adoptSnapshot(final GlStateSnapshot snapshot) {
         currentProgram = snapshot.currentProgram;
-        programPipelineBindingValid = false;
+        programPipelineBinding = snapshot.programPipelineBinding;
+        programPipelineBindingValid = snapshot.programPipelineBindingValid;
         activeTexture = snapshot.activeTexture;
         activeTextureValid = true;
         drawBuffer = snapshot.drawBuffer;

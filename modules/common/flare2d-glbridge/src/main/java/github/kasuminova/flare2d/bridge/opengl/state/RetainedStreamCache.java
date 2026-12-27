@@ -31,6 +31,7 @@ public final class RetainedStreamCache {
         boolean mutatesMatrices;
         boolean embedsTextures;
         int spriteCount;
+        VertexStream.RetainedSideEffects sideEffects;
 
         Entry(final int epoch, final int texturedEpoch, final int createdFrame) {
             this.epoch = epoch;
@@ -125,8 +126,11 @@ public final class RetainedStreamCache {
                 entry.mutatesMatrices = stream.matrixOpSeq() != ctx.retainedListStartMatrixSeq;
                 entry.embedsTextures = stream.textureOpSeq() != ctx.retainedListStartTexSeq;
                 entry.spriteCount = Math.max(0, stream.spriteCount() - ctx.retainedListStartSpriteCount);
+                final byte[] captured = stream.copyRange(ctx.retainedListStartPos, stream.length());
+                entry.sideEffects = VertexStream.scanRetainedSideEffects(
+                        captured, captured.length, GlCapRegistry::bitIndexOf);
                 // volatile bytes 最后发布，保证工作线程读到非空字节数组时能看到完整元数据。
-                entry.bytes = stream.copyRange(ctx.retainedListStartPos, stream.length());
+                entry.bytes = captured;
                 invalidateAfter = mutatesState;
             } else {
                 entry.uncacheable = true;
@@ -175,8 +179,12 @@ public final class RetainedStreamCache {
                 bytes, bytes.length, entry.mutatesState, entry.mutatesMatrices, entry.embedsTextures, entry.spriteCount);
         if (entry.mutatesState || entry.mutatesMatrices) {
             ctx.stateDedup.invalidate();
-            ctx.simulatedState.invalidateAfterRetainedListReplay(
-                    entry.mutatesState, entry.mutatesMatrices, entry.embedsTextures);
+            if (entry.sideEffects != null) {
+                ctx.simulatedState.invalidateAfterRetainedListReplay(entry.sideEffects);
+            } else {
+                ctx.simulatedState.invalidateAfterRetainedListReplay(
+                        entry.mutatesState, entry.mutatesMatrices, entry.embedsTextures);
+            }
         }
         if (stream.length() >= BridgeSupport.deferredGlEndThresholdBytes) {
             BridgeSupport.flushVertexStream(ctx);

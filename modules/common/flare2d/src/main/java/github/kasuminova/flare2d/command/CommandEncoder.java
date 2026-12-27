@@ -113,6 +113,19 @@ public interface CommandEncoder {
     );
 
     /**
+     * 从已打包好的交错顶点字节数组直接复制并编码一条四边形索引绘制条目（免回调分配与逐顶点写入）。
+     */
+    void drawQuads(
+            RenderPipeline pipeline,
+            BlendMode blendOverride,
+            int textureId,
+            byte[] vertexData,
+            int offset,
+            int byteLength,
+            int quadCount
+    );
+
+    /**
      * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的四边形索引绘制条目。
      */
     void drawQuads(
@@ -234,11 +247,19 @@ public interface CommandEncoder {
      */
     CommandSegment seal(Runnable onRelease);
 
+    /** 返回当前数据页已分配的字节容量（尚未写入二进制数据的编码器返回 0）。 */
+    int dataPageCapacity();
+
     /** 清空已录制条目并解除封口状态，保留内部数据页容量供下一轮复用。 */
     void reset();
 
     /** 创建新的独占命令编码器。 */
     static CommandEncoder create() {
         return new CommandEncoderImpl();
+    }
+
+    /** 创建指定初始条目容量与初始数据页容量的独占命令编码器（数据页按需懒分配）。 */
+    static CommandEncoder create(final int initialEntryCapacity, final int initialDataCapacity) {
+        return new CommandEncoderImpl(initialEntryCapacity, initialDataCapacity);
     }
 }

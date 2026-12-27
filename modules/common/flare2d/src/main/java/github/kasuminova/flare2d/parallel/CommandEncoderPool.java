@@ -3,12 +3,12 @@ package github.kasuminova.flare2d.parallel;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.command.PoolOwnedEncoder;
 
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * 线程安全的有界 {@link CommandEncoder} 复用池，面向多线程并行命令编码。
@@ -21,21 +21,53 @@ import java.util.concurrent.atomic.AtomicInteger;
 @ExperimentalFlareApi
 public final class CommandEncoderPool {
     public static final int DEFAULT_MAX_POOLED = 64;
+    private static final int DEFAULT_INITIAL_ENTRY_CAPACITY = 64;
+    private static final int DEFAULT_INITIAL_DATA_CAPACITY = 4096;
+    private static final int DEFAULT_MAX_RETAINED_DATA_BYTES = 256 * 1024;
 
     private final int maxPooled;
+    private final int initialEntryCapacity;
+    private final int initialDataCapacity;
+    private final int maxRetainedDataBytes;
     private final ConcurrentLinkedQueue<CommandEncoder> idle = new ConcurrentLinkedQueue<>();
-    private final Set<CommandEncoder> borrowed = ConcurrentHashMap.newKeySet();
     private final AtomicInteger idleCount = new AtomicInteger();
+    private final AtomicInteger borrowedCount = new AtomicInteger();
+    private final Consumer<CommandEncoder> returnAction = this::returnToPool;
 
     public CommandEncoderPool() {
         this(DEFAULT_MAX_POOLED);
     }
 
     public CommandEncoderPool(final int maxPooled) {
+        this(maxPooled, DEFAULT_INITIAL_ENTRY_CAPACITY, DEFAULT_INITIAL_DATA_CAPACITY, DEFAULT_MAX_RETAINED_DATA_BYTES);
+    }
+
+    /**
+     * @param maxPooled            池中最多缓存的空闲编码器数量
+     * @param initialEntryCapacity 新建编码器的初始命令条目数组容量
+     * @param initialDataCapacity  新建编码器首次写入数据时的初始直接内存页大小（0 表示按默认或无需数据页）
+     * @param maxRetainedDataBytes 归还时允许留在池中的最大数据页字节数，0 表示不限制
+     */
+    public CommandEncoderPool(final int maxPooled,
+                              final int initialEntryCapacity,
+                              final int initialDataCapacity,
+                              final int maxRetainedDataBytes) {
         if (maxPooled < 1) {
             throw new IllegalArgumentException("maxPooled 必须为正整数: " + maxPooled);
         }
+        if (initialEntryCapacity < 1) {
+            throw new IllegalArgumentException("initialEntryCapacity 必须为正整数: " + initialEntryCapacity);
+        }
+        if (initialDataCapacity < 0) {
+            throw new IllegalArgumentException("initialDataCapacity 不能为负数: " + initialDataCapacity);
+        }
+        if (maxRetainedDataBytes < 0) {
+            throw new IllegalArgumentException("maxRetainedDataBytes 不能为负数: " + maxRetainedDataBytes);
+        }
         this.maxPooled = maxPooled;
+        this.initialEntryCapacity = initialEntryCapacity;
+        this.initialDataCapacity = initialDataCapacity;
+        this.maxRetainedDataBytes = maxRetainedDataBytes;
     }
 
     /** 获取一个处于未封口、可写状态的独占 {@link CommandEncoder}。 */
@@ -47,9 +79,12 @@ public final class CommandEncoderPool {
                 encoder.reset();
             }
         } else {
-            encoder = CommandEncoder.create();
+            encoder = CommandEncoder.create(initialEntryCapacity, initialDataCapacity);
         }
-        borrowed.add(encoder);
+        if (!(encoder instanceof PoolOwnedEncoder owned) || !owned.tryClaimPoolOwner(this)) {
+            throw new IllegalStateException("CommandEncoder 所有权状态异常，无法完成借出登记");
+        }
+        borrowedCount.incrementAndGet();
         return encoder;
     }
 
@@ -59,10 +94,11 @@ public final class CommandEncoderPool {
      */
     public CommandSegment sealToPool(final CommandEncoder encoder) {
         Objects.requireNonNull(encoder, "encoder");
-        if (!borrowed.contains(encoder)) {
+        if (!(encoder instanceof PoolOwnedEncoder owned) || !owned.isOwnedByPool(this)) {
             throw new IllegalStateException("CommandEncoder 不属于当前池的借出实例，禁止封口回池");
         }
-        return encoder.seal(() -> returnToPool(encoder));
+        final Runnable onRelease = owned.getOrCreateReleaseCallback(this, returnAction);
+        return encoder.seal(onRelease);
     }
 
     /**
@@ -82,14 +118,18 @@ public final class CommandEncoderPool {
     }
 
     public int borrowedCount() {
-        return borrowed.size();
+        return borrowedCount.get();
     }
 
     private void returnToPool(final CommandEncoder encoder) {
-        if (!borrowed.remove(encoder)) {
+        if (!(encoder instanceof PoolOwnedEncoder owned) || !owned.releasePoolOwner(this)) {
             throw new IllegalStateException("CommandEncoder 不处于当前借出状态或已重复归还");
         }
+        borrowedCount.decrementAndGet();
         encoder.reset();
+        if (maxRetainedDataBytes > 0 && encoder.dataPageCapacity() > maxRetainedDataBytes) {
+            return;
+        }
         if (idleCount.incrementAndGet() <= maxPooled) {
             idle.offer(encoder);
         } else {

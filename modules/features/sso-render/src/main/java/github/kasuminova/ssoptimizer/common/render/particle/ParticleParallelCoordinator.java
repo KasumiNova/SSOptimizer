@@ -497,7 +497,7 @@ public final class ParticleParallelCoordinator {
             return false;
         }
         return GlDispatch.canSubmitOwnedDraw()
-                && BridgeSupport.resolveRecordingBlendMode(false) != null;
+                && BridgeSupport.resolveRecordingBlendMode(false, true) != null;
     }
 
     public static void renderParticleGroups(DynamicParticleGroup[] groups, float dx, float dy) {
@@ -797,7 +797,7 @@ public final class ParticleParallelCoordinator {
         BridgeSupport.recordTranslatef(dx, dy, 0.0f);
         first.preBatch();
         try {
-            if (!ParticleBatchGl.canSubmitOnRecordingThread()
+            if (!ParticleBatchGl.canSubmitOnRecordingThread(needsPerSegmentBlend)
                     || ParticleBatchGl.maxQuadsPerBatch() < ParticleBatchHelper.MAX_PARTICLES) {
                 releaseChunkRange(chunks, startSlot, slotCount);
                 fallbackSerial = true;

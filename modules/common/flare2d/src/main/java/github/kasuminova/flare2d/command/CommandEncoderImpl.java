@@ -10,9 +10,10 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-final class CommandEncoderImpl implements CommandEncoder {
+final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private static final System.Logger LOGGER = System.getLogger(CommandEncoderImpl.class.getName());
     private static final byte KIND_DRAW_INSTANCED = 1;
     private static final byte KIND_LEGACY = 2;
@@ -38,26 +39,28 @@ final class CommandEncoderImpl implements CommandEncoder {
     private static final int INITIAL_DATA_CAPACITY = 4096;
     private static final int INITIAL_TEX_CAPACITY = 64;
 
-    private byte[] entryKinds = new byte[INITIAL_ENTRY_CAPACITY];
-    private RenderPipeline[] pipelines = new RenderPipeline[INITIAL_ENTRY_CAPACITY];
-    private BlendMode[] blendOverrides = new BlendMode[INITIAL_ENTRY_CAPACITY];
-    private int[] intArg0 = new int[INITIAL_ENTRY_CAPACITY];
-    private int[] intArg1 = new int[INITIAL_ENTRY_CAPACITY];
-    private int[] intArg2 = new int[INITIAL_ENTRY_CAPACITY];
-    private int[] intArg3 = new int[INITIAL_ENTRY_CAPACITY];
-    private int[] intArg4 = new int[INITIAL_ENTRY_CAPACITY];
-    private int[] intArg5 = new int[INITIAL_ENTRY_CAPACITY];
-    private long[] longArg0 = new long[INITIAL_ENTRY_CAPACITY];
-    private long[] longArg1 = new long[INITIAL_ENTRY_CAPACITY];
-    private long[] longArg2 = new long[INITIAL_ENTRY_CAPACITY];
-    private Object[] objArgs = new Object[INITIAL_ENTRY_CAPACITY];
-    private Object[] auxObjArgs = new Object[INITIAL_ENTRY_CAPACITY];
+    private final int initialDataCapacity;
+    private byte[] entryKinds;
+    private RenderPipeline[] pipelines;
+    private BlendMode[] blendOverrides;
+    private int[] intArg0;
+    private int[] intArg1;
+    private int[] intArg2;
+    private int[] intArg3;
+    private int[] intArg4;
+    private int[] intArg5;
+    private long[] longArg0;
+    private long[] longArg1;
+    private long[] longArg2;
+    private Object[] objArgs;
+    private Object[] auxObjArgs;
 
     private int[] texIds = new int[INITIAL_TEX_CAPACITY];
     private int texCountUsed;
     private int[] replayTexScratch = new int[32];
 
-    private ByteBuffer dataPage = ByteBuffer.allocateDirect(INITIAL_DATA_CAPACITY).order(ByteOrder.nativeOrder());
+    /** 按需懒分配的 CPU 数据页，纯外部载荷或子段编码器不会分配直接内存。 */
+    private ByteBuffer dataPage;
     private int dataBytes;
     private int entryCount;
     private boolean hasLegacyActions;
@@ -65,6 +68,37 @@ final class CommandEncoderImpl implements CommandEncoder {
     private boolean inRenderPass;
     private boolean sealed;
     private SealedSegment currentSegment;
+    private final AtomicReference<Object> poolOwner = new AtomicReference<>();
+    private Object cachedReleasePool;
+    private Runnable cachedReleaseCallback;
+
+    CommandEncoderImpl() {
+        this(INITIAL_ENTRY_CAPACITY, INITIAL_DATA_CAPACITY);
+    }
+
+    CommandEncoderImpl(final int initialEntryCapacity, final int initialDataCapacity) {
+        if (initialEntryCapacity < 1) {
+            throw new IllegalArgumentException("initialEntryCapacity 必须为正整数: " + initialEntryCapacity);
+        }
+        if (initialDataCapacity < 0) {
+            throw new IllegalArgumentException("initialDataCapacity 不能为负数: " + initialDataCapacity);
+        }
+        this.initialDataCapacity = initialDataCapacity;
+        this.entryKinds = new byte[initialEntryCapacity];
+        this.pipelines = new RenderPipeline[initialEntryCapacity];
+        this.blendOverrides = new BlendMode[initialEntryCapacity];
+        this.intArg0 = new int[initialEntryCapacity];
+        this.intArg1 = new int[initialEntryCapacity];
+        this.intArg2 = new int[initialEntryCapacity];
+        this.intArg3 = new int[initialEntryCapacity];
+        this.intArg4 = new int[initialEntryCapacity];
+        this.intArg5 = new int[initialEntryCapacity];
+        this.longArg0 = new long[initialEntryCapacity];
+        this.longArg1 = new long[initialEntryCapacity];
+        this.longArg2 = new long[initialEntryCapacity];
+        this.objArgs = new Object[initialEntryCapacity];
+        this.auxObjArgs = new Object[initialEntryCapacity];
+    }
 
     @Override
     public void drawInstanced(final RenderPipeline pipeline,
@@ -304,6 +338,58 @@ final class CommandEncoderImpl implements CommandEncoder {
         ensureDataCapacityForAppend(byteLength);
         final int writeOffset = dataBytes;
         writer.write(dataPage, writeOffset);
+
+        final int idx = entryCount++;
+        clearEntrySlot(idx);
+        entryKinds[idx] = KIND_DRAW_QUADS;
+        pipelines[idx] = pipeline;
+        blendOverrides[idx] = blendOverride;
+        intArg0[idx] = textureId;
+        intArg1[idx] = writeOffset;
+        intArg2[idx] = byteLength;
+        intArg3[idx] = quadCount;
+        intArg4[idx] = -1;
+        intArg5[idx] = 0;
+        dataBytes += byteLength;
+    }
+
+    @Override
+    public void drawQuads(final RenderPipeline pipeline,
+                          final BlendMode blendOverride,
+                          final int textureId,
+                          final byte[] vertexData,
+                          final int offset,
+                          final int byteLength,
+                          final int quadCount) {
+        ensureWritable();
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(vertexData, "vertexData");
+        if (quadCount < 0) {
+            throw new IllegalArgumentException("quadCount 不能为负数: " + quadCount);
+        }
+        if (offset < 0 || byteLength < 0 || offset > vertexData.length - byteLength) {
+            throw new IndexOutOfBoundsException(
+                    "offset=" + offset + ", byteLength=" + byteLength + ", vertexData.length=" + vertexData.length);
+        }
+        if (quadCount == 0 && byteLength == 0) {
+            return;
+        }
+        final RenderPipelineDescriptor desc = validateBlendAndDescriptor(pipeline, blendOverride);
+        final long vertexCountLong = (long) quadCount * 4L;
+        if (vertexCountLong > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("四边形顶点数溢出: " + quadCount);
+        }
+        final long expectedBytes = vertexCountLong * desc.vertexLayout().strideBytes();
+        if (expectedBytes != byteLength) {
+            throw new IllegalArgumentException(
+                    "vertexData 字节长度与 quadCount * 4 * strideBytes 不匹配: byteLength=" + byteLength
+                            + ", quadCount=" + quadCount + ", strideBytes=" + desc.vertexLayout().strideBytes());
+        }
+
+        ensureEntryCapacity(entryCount + 1);
+        ensureDataCapacityForAppend(byteLength);
+        final int writeOffset = dataBytes;
+        dataPage.put(writeOffset, vertexData, offset, byteLength);
 
         final int idx = entryCount++;
         clearEntrySlot(idx);
@@ -714,6 +800,37 @@ final class CommandEncoderImpl implements CommandEncoder {
     }
 
     @Override
+    public int dataPageCapacity() {
+        return dataPage != null ? dataPage.capacity() : 0;
+    }
+
+    @Override
+    public boolean tryClaimPoolOwner(final Object pool) {
+        return poolOwner.compareAndSet(null, pool);
+    }
+
+    @Override
+    public boolean isOwnedByPool(final Object pool) {
+        return poolOwner.get() == pool;
+    }
+
+    @Override
+    public boolean releasePoolOwner(final Object pool) {
+        return poolOwner.compareAndSet(pool, null);
+    }
+
+    @Override
+    public Runnable getOrCreateReleaseCallback(final Object pool, final Consumer<CommandEncoder> onReturn) {
+        if (cachedReleasePool == pool && cachedReleaseCallback != null) {
+            return cachedReleaseCallback;
+        }
+        final Runnable created = () -> onReturn.accept(this);
+        cachedReleasePool = pool;
+        cachedReleaseCallback = created;
+        return created;
+    }
+
+    @Override
     public void reset() {
         if (currentSegment != null) {
             currentSegment.invalidated = true;
@@ -871,16 +988,18 @@ final class CommandEncoderImpl implements CommandEncoder {
     }
 
     private void ensureDataCapacity(final int required) {
-        if (required <= dataPage.capacity()) {
+        if (dataPage != null && required <= dataPage.capacity()) {
             return;
         }
-        int newCap = dataPage.capacity();
+        int newCap = dataPage != null
+                ? dataPage.capacity()
+                : Math.max(1, initialDataCapacity > 0 ? initialDataCapacity : INITIAL_DATA_CAPACITY);
         while (newCap < required) {
             final int next = newCap << 1;
             newCap = next > newCap ? next : required;
         }
         final ByteBuffer grown = ByteBuffer.allocateDirect(newCap).order(ByteOrder.nativeOrder());
-        if (dataBytes > 0) {
+        if (dataPage != null && dataBytes > 0) {
             grown.put(0, dataPage, 0, dataBytes);
         }
         dataPage = grown;

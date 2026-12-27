@@ -147,12 +147,18 @@ class RetainedListManagerTest {
         assertTrue(RetainedListManager.callList(inner));
         RetainedListManager.endList();
 
-        // 回放含矩阵改动的外层列表后，SimulatedGlState 矩阵模式应失效而非保留过期值
+        // 回放仅含平移改动的外层列表后，MODELVIEW 矩阵应失效，未触碰的矩阵模式与纹理矩阵保持有效
         ctx.simulatedState.onMatrixMode(org.lwjgl.opengl.GL11.GL_MODELVIEW);
+        ctx.simulatedState.onLoadIdentity();
         assertEquals(org.lwjgl.opengl.GL11.GL_MODELVIEW,
                 ctx.simulatedState.getInteger(org.lwjgl.opengl.GL11.GL_MATRIX_MODE));
         assertTrue(RetainedListManager.callList(outer));
-        assertNull(ctx.simulatedState.getInteger(org.lwjgl.opengl.GL11.GL_MATRIX_MODE));
+        assertEquals(org.lwjgl.opengl.GL11.GL_MODELVIEW,
+                ctx.simulatedState.getInteger(org.lwjgl.opengl.GL11.GL_MATRIX_MODE));
+        final java.nio.FloatBuffer matBuf = java.nio.FloatBuffer.allocate(16);
+        assertFalse(ctx.simulatedState.getFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, matBuf));
+        matBuf.clear();
+        assertTrue(ctx.simulatedState.getFloat(org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX, matBuf));
 
         // 纹理被删除时，仅经由内层间接引用纹理的外层列表也必须立即失效
         BridgeSupport.onDeleteTexture(99);

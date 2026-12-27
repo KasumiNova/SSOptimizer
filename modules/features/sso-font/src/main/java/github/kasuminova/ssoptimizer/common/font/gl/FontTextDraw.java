@@ -11,6 +11,7 @@ import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.GlyphVertices;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
@@ -22,9 +23,54 @@ import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
 final class FontTextDraw {
     static final int VERTEX_BYTES = 20;
     private static final int QUAD_BYTES = VERTEX_BYTES * 4;
+    private static final int MAX_CACHED_VERTEX_QUADS = 512;
+    private static final ThreadLocal<RunRangeWriter> WRITER_SCRATCH = ThreadLocal.withInitial(RunRangeWriter::new);
 
     record EncodedExitState(boolean hasQuads, boolean hasLastTexture, int lastTextureId, int lastColor) {
         static final EncodedExitState EMPTY = new EncodedExitState(false, false, 0, 0);
+    }
+
+    static final class ExitStateScratch {
+        boolean hasQuads;
+        boolean hasLastTexture;
+        int lastTextureId;
+        int lastColor;
+
+        void clear() {
+            hasQuads = false;
+            hasLastTexture = false;
+            lastTextureId = 0;
+            lastColor = 0;
+        }
+    }
+
+    private static final class RunRangeWriter implements CommandEncoder.InstanceWriter {
+        PackedText packed;
+        int firstRun;
+        int lastRunExclusive;
+        int firstStartQuad;
+        float offsetX;
+        float offsetY;
+        int shadowColor;
+        int strokeColor;
+        int fillColor;
+        byte[] captureDest;
+        int captureByteOffset;
+        int captureByteLength;
+
+        @Override
+        public void write(final ByteBuffer dst, final int dstOffset) {
+            writeRunRange(packed, firstRun, lastRunExclusive, firstStartQuad,
+                    offsetX, offsetY, shadowColor, strokeColor, fillColor, dst, dstOffset);
+            if (captureDest != null) {
+                dst.get(dstOffset, captureDest, captureByteOffset, captureByteLength);
+            }
+        }
+
+        void clearRefs() {
+            packed = null;
+            captureDest = null;
+        }
     }
 
     private final PackedText packed;
@@ -185,6 +231,14 @@ final class FontTextDraw {
                 packed, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, pipeline, blendMode, encoder);
     }
 
+    void encodeModernInto(final RenderPipeline pipeline,
+                          final BlendMode blendMode,
+                          final CommandEncoder encoder,
+                          final ExitStateScratch out) {
+        encodeModernInto(
+                packed, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, pipeline, blendMode, encoder, out);
+    }
+
     static EncodedExitState encodeModern(final PackedText packed,
                                          final float offsetX,
                                          final float offsetY,
@@ -195,63 +249,177 @@ final class FontTextDraw {
                                          final RenderPipeline pipeline,
                                          final BlendMode blendMode,
                                          final CommandEncoder encoder) {
-        if (packed == null || packed.isEmpty()) {
+        final ExitStateScratch scratch = new ExitStateScratch();
+        encodeModernInto(packed, offsetX, offsetY, shadowColor, strokeColor, fillColor,
+                atlas, pipeline, blendMode, encoder, scratch);
+        if (!scratch.hasQuads) {
             return EncodedExitState.EMPTY;
         }
+        return new EncodedExitState(true, scratch.hasLastTexture, scratch.lastTextureId, scratch.lastColor);
+    }
+
+    static void encodeModernInto(final PackedText packed,
+                                 final float offsetX,
+                                 final float offsetY,
+                                 final int shadowColor,
+                                 final int strokeColor,
+                                 final int fillColor,
+                                 final boolean atlas,
+                                 final RenderPipeline pipeline,
+                                 final BlendMode blendMode,
+                                 final CommandEncoder encoder,
+                                 final ExitStateScratch out) {
+        out.clear();
+        if (packed == null || packed.isEmpty() || packed.totalEffectiveQuads == 0) {
+            return;
+        }
+
+        final int totalQuads = packed.totalEffectiveQuads;
+        final boolean cacheEligible = totalQuads <= MAX_CACHED_VERTEX_QUADS;
+        byte[] readyCache = null;
+        byte[] captureBuffer = null;
+        if (cacheEligible) {
+            final int oxBits = Float.floatToRawIntBits(offsetX);
+            final int oyBits = Float.floatToRawIntBits(offsetY);
+            if (packed.vertexCacheObserved
+                    && packed.cachedOffsetXBits == oxBits
+                    && packed.cachedOffsetYBits == oyBits
+                    && packed.cachedShadowColor == shadowColor
+                    && packed.cachedStrokeColor == strokeColor
+                    && packed.cachedFillColor == fillColor) {
+                if (packed.cachedVertexReady && packed.cachedVertexBytes != null) {
+                    readyCache = packed.cachedVertexBytes;
+                } else {
+                    captureBuffer = new byte[totalQuads * QUAD_BYTES];
+                }
+            } else {
+                packed.vertexCacheObserved = true;
+                packed.cachedOffsetXBits = oxBits;
+                packed.cachedOffsetYBits = oyBits;
+                packed.cachedShadowColor = shadowColor;
+                packed.cachedStrokeColor = strokeColor;
+                packed.cachedFillColor = fillColor;
+                packed.cachedVertexReady = false;
+                packed.cachedVertexBytes = null;
+            }
+        }
+
         final int runCount = packed.runEndQuads.length;
-        boolean hasQuads = false;
+        if (!atlas || packed.singleTexture) {
+            final int targetTex = atlas ? packed.firstNonEmptyTextureId : CommandEncoder.TEXTURE_INHERIT_LEGACY;
+            final int byteLen = totalQuads * QUAD_BYTES;
+            if (readyCache != null) {
+                encoder.drawQuads(pipeline, blendMode, targetTex, readyCache, 0, byteLen, totalQuads);
+            } else {
+                final RunRangeWriter writer = WRITER_SCRATCH.get();
+                writer.packed = packed;
+                writer.firstRun = 0;
+                writer.lastRunExclusive = runCount;
+                writer.firstStartQuad = 0;
+                writer.offsetX = offsetX;
+                writer.offsetY = offsetY;
+                writer.shadowColor = shadowColor;
+                writer.strokeColor = strokeColor;
+                writer.fillColor = fillColor;
+                writer.captureDest = captureBuffer;
+                writer.captureByteOffset = 0;
+                writer.captureByteLength = byteLen;
+                try {
+                    encoder.drawQuads(pipeline, blendMode, targetTex, totalQuads, writer);
+                } finally {
+                    writer.clearRefs();
+                }
+                if (captureBuffer != null) {
+                    packed.cachedVertexBytes = captureBuffer;
+                    packed.cachedVertexReady = true;
+                }
+            }
+            out.hasQuads = true;
+            out.hasLastTexture = atlas;
+            out.lastTextureId = atlas ? targetTex : 0;
+            out.lastColor = resolveQuadColor(packed, packed.lastNonEmptyRunIndex, packed.lastNonEmptyEndQuad - 1,
+                    shadowColor, strokeColor, fillColor);
+            return;
+        }
+
         boolean hasLastTexture = false;
         int lastTextureId = 0;
         int lastColor = 0;
-
         int runIndex = 0;
         int startQuad = 0;
-        while (runIndex < runCount) {
-            final int endQuad = packed.runEndQuads[runIndex];
-            if (endQuad <= startQuad) {
-                runIndex++;
-                continue;
-            }
-            final int firstRun = runIndex;
-            final int firstStartQuad = startQuad;
-            final int targetTex = atlas ? packed.runTextureIds[firstRun] : CommandEncoder.TEXTURE_INHERIT_LEGACY;
-
-            int groupQuads = 0;
-            int curStart = startQuad;
-            int scanRun = firstRun;
-            while (scanRun < runCount) {
-                final int scanEnd = packed.runEndQuads[scanRun];
-                if (scanEnd <= curStart) {
-                    scanRun++;
+        int writtenQuads = 0;
+        final RunRangeWriter writer = readyCache == null ? WRITER_SCRATCH.get() : null;
+        try {
+            while (runIndex < runCount) {
+                final int endQuad = packed.runEndQuads[runIndex];
+                if (endQuad <= startQuad) {
+                    runIndex++;
                     continue;
                 }
-                if (atlas && packed.runTextureIds[scanRun] != targetTex) {
-                    break;
+                final int firstRun = runIndex;
+                final int firstStartQuad = startQuad;
+                final int targetTex = packed.runTextureIds[firstRun];
+
+                int groupQuads = 0;
+                int curStart = startQuad;
+                int scanRun = firstRun;
+                while (scanRun < runCount) {
+                    final int scanEnd = packed.runEndQuads[scanRun];
+                    if (scanEnd <= curStart) {
+                        scanRun++;
+                        continue;
+                    }
+                    if (packed.runTextureIds[scanRun] != targetTex) {
+                        break;
+                    }
+                    groupQuads += scanEnd - curStart;
+                    lastColor = resolveQuadColor(packed, scanRun, scanEnd - 1, shadowColor, strokeColor, fillColor);
+                    curStart = scanEnd;
+                    scanRun++;
                 }
-                groupQuads += scanEnd - curStart;
-                lastColor = resolveQuadColor(packed, scanRun, scanEnd - 1, shadowColor, strokeColor, fillColor);
-                curStart = scanEnd;
-                scanRun++;
-            }
 
-            final int lastRunExclusive = scanRun;
-            encoder.drawQuads(pipeline, blendMode, targetTex, groupQuads, (dst, dstOffset) ->
-                    writeRunRange(packed, firstRun, lastRunExclusive, firstStartQuad,
-                            offsetX, offsetY, shadowColor, strokeColor, fillColor, dst, dstOffset));
+                final int groupByteOffset = writtenQuads * QUAD_BYTES;
+                final int groupByteLength = groupQuads * QUAD_BYTES;
+                if (readyCache != null) {
+                    encoder.drawQuads(pipeline, blendMode, targetTex,
+                            readyCache, groupByteOffset, groupByteLength, groupQuads);
+                } else {
+                    writer.packed = packed;
+                    writer.firstRun = firstRun;
+                    writer.lastRunExclusive = scanRun;
+                    writer.firstStartQuad = firstStartQuad;
+                    writer.offsetX = offsetX;
+                    writer.offsetY = offsetY;
+                    writer.shadowColor = shadowColor;
+                    writer.strokeColor = strokeColor;
+                    writer.fillColor = fillColor;
+                    writer.captureDest = captureBuffer;
+                    writer.captureByteOffset = groupByteOffset;
+                    writer.captureByteLength = groupByteLength;
+                    encoder.drawQuads(pipeline, blendMode, targetTex, groupQuads, writer);
+                }
 
-            hasQuads = true;
-            if (atlas) {
+                writtenQuads += groupQuads;
                 hasLastTexture = true;
                 lastTextureId = targetTex;
+                startQuad = curStart;
+                runIndex = scanRun;
             }
-            startQuad = curStart;
-            runIndex = lastRunExclusive;
+        } finally {
+            if (writer != null) {
+                writer.clearRefs();
+            }
         }
 
-        if (!hasQuads) {
-            return EncodedExitState.EMPTY;
+        if (captureBuffer != null && writtenQuads == totalQuads) {
+            packed.cachedVertexBytes = captureBuffer;
+            packed.cachedVertexReady = true;
         }
-        return new EncodedExitState(true, hasLastTexture, lastTextureId, lastColor);
+
+        out.hasQuads = writtenQuads > 0;
+        out.hasLastTexture = hasLastTexture;
+        out.lastTextureId = lastTextureId;
+        out.lastColor = lastColor;
     }
 
     private static int resolveQuadColor(final PackedText packed,
@@ -281,6 +449,7 @@ final class FontTextDraw {
         final float[] geometry = packed.geometry;
         final boolean axisAligned = packed.axisAligned;
         final int[] perQuadColors = packed.perQuadColors;
+        final boolean littleEndian = dst.order() == ByteOrder.LITTLE_ENDIAN;
         int pos = dstOffset;
         int startQuad = firstStartQuad;
 
@@ -291,53 +460,52 @@ final class FontTextDraw {
             }
             final byte role = packed.runColorRoles[r];
             if (role != PackedText.COLOR_ROLE_PER_QUAD) {
-                final int argb = resolveRoleColor(role, shadowColor, strokeColor, fillColor);
-                final byte cr = (byte) (argb >>> 16);
-                final byte cg = (byte) (argb >>> 8);
-                final byte cb = (byte) argb;
-                final byte ca = (byte) (argb >>> 24);
+                final int packedColor = packArgbColor(
+                        resolveRoleColor(role, shadowColor, strokeColor, fillColor), littleEndian);
                 if (axisAligned) {
                     for (int q = startQuad; q < endQuad; q++) {
                         pos = writeAxisAlignedQuad(
                                 geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY,
-                                cr, cg, cb, ca, dst, pos);
+                                packedColor, dst, pos);
                     }
                 } else {
                     for (int q = startQuad; q < endQuad; q++) {
                         pos = writeShearedQuad(
                                 geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY,
-                                cr, cg, cb, ca, dst, pos);
+                                packedColor, dst, pos);
                     }
                 }
             } else if (axisAligned) {
                 for (int q = startQuad; q < endQuad; q++) {
-                    final int argb = perQuadColors[q];
+                    final int packedColor = packArgbColor(perQuadColors[q], littleEndian);
                     pos = writeAxisAlignedQuad(
                             geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY,
-                            (byte) (argb >>> 16), (byte) (argb >>> 8), (byte) argb, (byte) (argb >>> 24),
-                            dst, pos);
+                            packedColor, dst, pos);
                 }
             } else {
                 for (int q = startQuad; q < endQuad; q++) {
-                    final int argb = perQuadColors[q];
+                    final int packedColor = packArgbColor(perQuadColors[q], littleEndian);
                     pos = writeShearedQuad(
                             geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY,
-                            (byte) (argb >>> 16), (byte) (argb >>> 8), (byte) argb, (byte) (argb >>> 24),
-                            dst, pos);
+                            packedColor, dst, pos);
                 }
             }
             startQuad = endQuad;
         }
     }
 
+    private static int packArgbColor(final int argb, final boolean littleEndian) {
+        if (littleEndian) {
+            return (argb & 0xFF00FF00) | ((argb & 0x00FF0000) >>> 16) | ((argb & 0x000000FF) << 16);
+        }
+        return (argb << 8) | (argb >>> 24);
+    }
+
     private static int writeAxisAlignedQuad(final float[] geometry,
                                             final int base,
                                             final float offsetX,
                                             final float offsetY,
-                                            final byte r,
-                                            final byte g,
-                                            final byte b,
-                                            final byte a,
+                                            final int packedColor,
                                             final ByteBuffer dst,
                                             final int offset) {
         final float x0 = geometry[base] + offsetX;
@@ -348,10 +516,10 @@ final class FontTextDraw {
         final float v0 = geometry[base + 5];
         final float u1 = geometry[base + 6];
         final float v1 = geometry[base + 7];
-        putVertex(dst, offset, x0, yTop, u0, v1, r, g, b, a);
-        putVertex(dst, offset + VERTEX_BYTES, x0, yBottom, u0, v0, r, g, b, a);
-        putVertex(dst, offset + VERTEX_BYTES * 2, x1, yBottom, u1, v0, r, g, b, a);
-        putVertex(dst, offset + VERTEX_BYTES * 3, x1, yTop, u1, v1, r, g, b, a);
+        putVertex(dst, offset, x0, yTop, u0, v1, packedColor);
+        putVertex(dst, offset + VERTEX_BYTES, x0, yBottom, u0, v0, packedColor);
+        putVertex(dst, offset + VERTEX_BYTES * 2, x1, yBottom, u1, v0, packedColor);
+        putVertex(dst, offset + VERTEX_BYTES * 3, x1, yTop, u1, v1, packedColor);
         return offset + QUAD_BYTES;
     }
 
@@ -359,24 +527,21 @@ final class FontTextDraw {
                                         final int base,
                                         final float offsetX,
                                         final float offsetY,
-                                        final byte r,
-                                        final byte g,
-                                        final byte b,
-                                        final byte a,
+                                        final int packedColor,
                                         final ByteBuffer dst,
                                         final int offset) {
         putVertex(dst, offset,
                 geometry[base] + offsetX, geometry[base + 1] + offsetY,
-                geometry[base + 2], geometry[base + 3], r, g, b, a);
+                geometry[base + 2], geometry[base + 3], packedColor);
         putVertex(dst, offset + VERTEX_BYTES,
                 geometry[base + 4] + offsetX, geometry[base + 5] + offsetY,
-                geometry[base + 6], geometry[base + 7], r, g, b, a);
+                geometry[base + 6], geometry[base + 7], packedColor);
         putVertex(dst, offset + VERTEX_BYTES * 2,
                 geometry[base + 8] + offsetX, geometry[base + 9] + offsetY,
-                geometry[base + 10], geometry[base + 11], r, g, b, a);
+                geometry[base + 10], geometry[base + 11], packedColor);
         putVertex(dst, offset + VERTEX_BYTES * 3,
                 geometry[base + 12] + offsetX, geometry[base + 13] + offsetY,
-                geometry[base + 14], geometry[base + 15], r, g, b, a);
+                geometry[base + 14], geometry[base + 15], packedColor);
         return offset + QUAD_BYTES;
     }
 
@@ -386,18 +551,12 @@ final class FontTextDraw {
                                   final float y,
                                   final float u,
                                   final float v,
-                                  final byte r,
-                                  final byte g,
-                                  final byte b,
-                                  final byte a) {
+                                  final int packedColor) {
         dst.putFloat(offset, x);
         dst.putFloat(offset + 4, y);
         dst.putFloat(offset + 8, u);
         dst.putFloat(offset + 12, v);
-        dst.put(offset + 16, r);
-        dst.put(offset + 17, g);
-        dst.put(offset + 18, b);
-        dst.put(offset + 19, a);
+        dst.putInt(offset + 16, packedColor);
     }
 
     void replay(final VertexSink sink) {

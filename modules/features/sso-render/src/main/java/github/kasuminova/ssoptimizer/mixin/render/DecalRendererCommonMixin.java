@@ -10,6 +10,7 @@ import com.fs.starfarer.combat.entities.ship.ArmorGrid;
 import com.fs.starfarer.renderers.damage.DamageDecal;
 import com.fs.starfarer.renderers.damage.ShipDamageDecal;
 import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -74,10 +75,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     private TextureObject ssoptimizer$glowTexture;
 
     @Unique
-    private int ssoptimizer$baseBlendSrc = BlendFactor.SRC_ALPHA.glFactor();
-
-    @Unique
-    private int ssoptimizer$baseBlendDst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
+    private boolean ssoptimizer$additiveBlend;
 
     @Unique
     private float ssoptimizer$pendingOffscreenDt;
@@ -96,8 +94,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
                 this.ship.getHullStyle().getDamageDecalSheet());
         this.ssoptimizer$glowTexture = TextureManager.getTexture(
                 this.ship.getHullStyle().getDamageDecalGlowSheet());
-        this.ssoptimizer$baseBlendSrc = BlendFactor.SRC_ALPHA.glFactor();
-        this.ssoptimizer$baseBlendDst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
+        this.ssoptimizer$additiveBlend = false;
     }
 
     @Overwrite(remap = false)
@@ -112,10 +109,9 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
 
     @Overwrite(remap = false)
     public void setNormalBlend() {
+        this.ssoptimizer$additiveBlend = false;
         final int src = BlendFactor.SRC_ALPHA.glFactor();
         final int dst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
-        this.ssoptimizer$baseBlendSrc = src;
-        this.ssoptimizer$baseBlendDst = dst;
         for (int i = 0, n = this.spriteBatches.size(); i < n; i++) {
             this.spriteBatches.get(i).setBlendFunc(src, dst);
         }
@@ -123,10 +119,9 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
 
     @Overwrite(remap = false)
     public void setAdditiveBlend() {
+        this.ssoptimizer$additiveBlend = true;
         final int src = BlendFactor.SRC_ALPHA.glFactor();
         final int dst = BlendFactor.ONE.glFactor();
-        this.ssoptimizer$baseBlendSrc = src;
-        this.ssoptimizer$baseBlendDst = dst;
         for (int i = 0, n = this.spriteBatches.size(); i < n; i++) {
             this.spriteBatches.get(i).setBlendFunc(src, dst);
         }
@@ -270,13 +265,8 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     }
 
     @Override
-    public int ssoptimizer$getBaseBlendSrc() {
-        return this.ssoptimizer$baseBlendSrc;
-    }
-
-    @Override
-    public int ssoptimizer$getBaseBlendDst() {
-        return this.ssoptimizer$baseBlendDst;
+    public BlendMode ssoptimizer$getBaseBlendMode() {
+        return this.ssoptimizer$additiveBlend ? BlendMode.ADDITIVE : BlendMode.ALPHA;
     }
 
     @Override

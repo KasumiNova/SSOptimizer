@@ -46,7 +46,7 @@ public final class ContrailBatchHelper {
         }
 
         BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
-        final BlendMode baseBlend = BridgeSupport.resolveRecordingBlendMode(true);
+        final BlendMode baseBlend = BridgeSupport.resolveRecordingBlendMode(true, true);
         if (baseBlend == null) {
             return false;
         }

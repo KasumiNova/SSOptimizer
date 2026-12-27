@@ -178,6 +178,53 @@ class FontTextDrawTest {
         assertPackedVertex(draw.bytes, 7, 18f, 21f, 0.8f, 0.2f, 0x7F040506);
     }
 
+    @Test
+    void encodeModernReusesCachedVertexSnapshotAndInvalidatesOnParamChange() {
+        final float[] geometry = {
+                0f, 10f, 8f, 0f, 0.1f, 0.2f, 0.3f, 0.4f,
+                10f, 10f, 18f, 0f, 0.5f, 0.6f, 0.7f, 0.8f
+        };
+        final PackedText packed = new PackedText(
+                geometry, true, 2,
+                new int[]{7, 7},
+                new int[]{1, 2},
+                new byte[]{PackedText.COLOR_ROLE_SHADOW, PackedText.COLOR_ROLE_FILL},
+                null);
+        final RenderPipeline pipeline = RenderPipeline.create(GlBackend.lwjgl3(), FontDraw.buildAlphaPipelineDescriptor());
+        final BlendMode blend = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+        final byte[] firstBytes = captureSingleDrawBytes(packed, 10f, 20f, 0x40112233, 0, 0xFF445566, pipeline, blend);
+        final byte[] secondBytes = captureSingleDrawBytes(packed, 10f, 20f, 0x40112233, 0, 0xFF445566, pipeline, blend);
+        final byte[] thirdBytes = captureSingleDrawBytes(packed, 10f, 20f, 0x40112233, 0, 0xFF445566, pipeline, blend);
+        assertTrue(packed.cachedVertexReady);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(firstBytes, secondBytes);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(firstBytes, thirdBytes);
+
+        // 坐标或颜色变化时立即失效旧快照并重新生成顶点字节
+        final byte[] movedBytes = captureSingleDrawBytes(packed, 30f, 40f, 0x40112233, 0, 0xFF778899, pipeline, blend);
+        assertFalse(packed.cachedVertexReady);
+        assertPackedVertex(movedBytes, 0, 30f, 50f, 0.1f, 0.4f, 0x40112233);
+        assertPackedVertex(movedBytes, 4, 40f, 50f, 0.5f, 0.8f, 0xFF778899);
+    }
+
+    private static byte[] captureSingleDrawBytes(final PackedText packed,
+                                                 final float offsetX,
+                                                 final float offsetY,
+                                                 final int shadowColor,
+                                                 final int strokeColor,
+                                                 final int fillColor,
+                                                 final RenderPipeline pipeline,
+                                                 final BlendMode blend) {
+        final CommandEncoder encoder = CommandEncoder.create();
+        FontTextDraw.encodeModern(packed, offsetX, offsetY, shadowColor, strokeColor, fillColor, true, pipeline, blend, encoder);
+        final CapturingQuadSink sink = new CapturingQuadSink();
+        final CommandSegment segment = encoder.seal();
+        segment.replay(sink);
+        segment.release();
+        assertEquals(1, sink.draws.size());
+        return sink.draws.get(0).bytes;
+    }
+
     private static void assertPackedVertex(final byte[] bytes,
                                            final int vertexIndex,
                                            final float x,
@@ -228,6 +275,8 @@ class FontTextDrawTest {
                                 final int textureId, final int[] textures, final int textureCount,
                                 final ByteBuffer dataPage, final int offset, final int byteLength,
                                 final int quadCount) {
+            org.junit.jupiter.api.Assertions.assertNull(textures);
+            assertEquals(-1, textureCount);
             final byte[] copy = new byte[byteLength];
             dataPage.get(offset, copy);
             draws.add(new RecordedQuadDraw(textureId, blendOverride, quadCount, copy));

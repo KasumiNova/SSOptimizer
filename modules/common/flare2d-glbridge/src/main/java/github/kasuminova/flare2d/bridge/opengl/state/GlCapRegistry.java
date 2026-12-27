@@ -49,6 +49,11 @@ final class GlCapRegistry {
     private static final long MASK_TRANSFORM_BIT = computeMaskForAttribBit(GL11.GL_TRANSFORM_BIT);
     private static final long MASK_MULTISAMPLE_BIT = computeMaskForAttribBit(GL13.GL_MULTISAMPLE_BIT);
 
+    static final long CAP_MASK_BLEND      = 1L << 0;
+    static final long CAP_MASK_ALPHA_TEST = 1L << 1;
+    static final long CAP_MASK_FOG        = 1L << 6;
+    static final long CAP_MASK_LIGHTING   = 1L << 7;
+
     private static final Map<Integer, Integer> ENUM_TO_BIT = buildLookupMap();
 
     private GlCapRegistry() {
@@ -56,7 +61,7 @@ final class GlCapRegistry {
 
     /** 返回能力对应的位下标（0..COUNT-1）；未收录或按纹理单元独立的能力返回 -1。 */
     static int bitIndexOf(final int cap) {
-        // 战斗渲染最高频的 6 个能力先走直接分支，避免热路径装箱查表。
+        // 战斗渲染与前置状态检查最高频的 8 个能力直接走 switch，避免热路径装箱查表。
         switch (cap) {
             case GL11.GL_BLEND:
                 return 0;
@@ -70,6 +75,10 @@ final class GlCapRegistry {
                 return 4;
             case GL11.GL_CULL_FACE:
                 return 5;
+            case GL11.GL_FOG:
+                return 6;
+            case GL11.GL_LIGHTING:
+                return 7;
             default:
                 final Integer idx = ENUM_TO_BIT.get(cap);
                 return idx != null ? idx : -1;
@@ -103,21 +112,21 @@ final class GlCapRegistry {
     private static Entry[] buildEntries() {
         int b = 0;
         final Entry[] entries = {
-                // 高频核心能力（下标 0..5 与 bitIndexOf 快速分支严格对齐）
+                // 高频核心能力（下标 0..7 与 bitIndexOf 快速分支严格对齐）
                 new Entry(b++, GL11.GL_BLEND, false, GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_ALPHA_TEST, false, GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_STENCIL_TEST, false, GL11.GL_STENCIL_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_SCISSOR_TEST, false, GL11.GL_SCISSOR_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_DEPTH_TEST, false, GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_CULL_FACE, false, GL11.GL_POLYGON_BIT | GL11.GL_ENABLE_BIT, 11),
+                new Entry(b++, GL11.GL_FOG, false, GL11.GL_FOG_BIT | GL11.GL_ENABLE_BIT, 11),
+                new Entry(b++, GL11.GL_LIGHTING, false, GL11.GL_LIGHTING_BIT | GL11.GL_ENABLE_BIT, 11),
 
-                // OpenGL 1.1 颜色、光栅化、光照与雾
+                // OpenGL 1.1 颜色、光栅化与材质
                 new Entry(b++, GL11.GL_DITHER, true, GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_COLOR_LOGIC_OP, false, GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_INDEX_LOGIC_OP, false, GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT, 11),
-                new Entry(b++, GL11.GL_LIGHTING, false, GL11.GL_LIGHTING_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_COLOR_MATERIAL, false, GL11.GL_LIGHTING_BIT | GL11.GL_ENABLE_BIT, 11),
-                new Entry(b++, GL11.GL_FOG, false, GL11.GL_FOG_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_LINE_SMOOTH, false, GL11.GL_LINE_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_LINE_STIPPLE, false, GL11.GL_LINE_BIT | GL11.GL_ENABLE_BIT, 11),
                 new Entry(b++, GL11.GL_POINT_SMOOTH, false, GL11.GL_POINT_BIT | GL11.GL_ENABLE_BIT, 11),

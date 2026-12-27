@@ -18,7 +18,7 @@ import java.util.function.Consumer;
  */
 public final class SecondarySliceRecorder {
     private static final Logger LOGGER = Logger.getLogger(SecondarySliceRecorder.class);
-    private static final CommandEncoderPool ENCODER_POOL = new CommandEncoderPool(256);
+    private static final CommandEncoderPool ENCODER_POOL = new CommandEncoderPool(1024, 32, 0, 0);
     private static final Consumer<Object> GL_COMMAND_DISCARDER = SecondarySliceRecorder::discardCommand;
 
     private CommandEncoder encoder;

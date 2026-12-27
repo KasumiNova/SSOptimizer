@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.decal;
 
 import com.fs.graphics.TextureObject;
 import com.fs.starfarer.renderers.damage.ShipDamageDecal;
+import github.kasuminova.flare2d.state.BlendMode;
 
 import java.util.List;
 
@@ -12,9 +13,7 @@ public interface DecalRendererState {
 
     TextureObject ssoptimizer$getGlowTexture();
 
-    int ssoptimizer$getBaseBlendSrc();
-
-    int ssoptimizer$getBaseBlendDst();
+    BlendMode ssoptimizer$getBaseBlendMode();
 
     void ssoptimizer$prepareForRender();
 }

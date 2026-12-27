@@ -136,7 +136,10 @@ public final class Standard2DPipelines {
     private static final ShaderSource SOLID_WORLD_SHADER =
             ShaderSource.of("sso-std2d-solid-world", SOLID_WORLD_VS, SOLID_FS);
 
-    private static final CommandEncoderPool ENCODER_POOL = new CommandEncoderPool();
+    private static final CommandEncoderPool ENCODER_POOL =
+            new CommandEncoderPool(2048, 8, 2048, 65_536);
+    private static final CommandEncoderPool LARGE_ENCODER_POOL =
+            new CommandEncoderPool(256, 16, 65_536, 2 * 1024 * 1024);
 
     private static volatile RenderPipeline texturedWorldTriangles;
     private static volatile RenderPipeline texturedWorldTriangleStrip;
@@ -171,6 +174,11 @@ public final class Standard2DPipelines {
         return ENCODER_POOL;
     }
 
+    /** 面向粒子、尾迹等单次写入几十 KB 以上的大批次编码器池，减少扩容拷贝且避免大页滞留小段池。 */
+    public static CommandEncoderPool largeEncoderPool() {
+        return LARGE_ENCODER_POOL;
+    }
+
     /** 提交已封口命令段；若提交流程抛出异常则立即释放命令段，避免编码器泄漏。 */
     public static void submitSegment(final CommandSegment segment) {
         boolean submitted = false;
@@ -186,7 +194,7 @@ public final class Standard2DPipelines {
 
     public static int maxDrawBytes() {
         final int segBytes = BridgeSupport.flareHost().streamingBuffer().segmentSizeBytes();
-        return Math.max(256 * 1024, segBytes / 2);
+        return Math.max(256 * 1024, segBytes - 4096);
     }
 
     public static RenderPipeline texturedWorldTriangles() {

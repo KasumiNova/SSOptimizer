@@ -17,9 +17,13 @@ public final class ParticleBatchGl {
     }
 
     static boolean canSubmitOnRecordingThread() {
+        return canSubmitOnRecordingThread(false);
+    }
+
+    static boolean canSubmitOnRecordingThread(final boolean allowUnknownBlendFunc) {
         return GlDispatch.canSubmitOwnedDraw()
                 && !BridgeSupport.isRecordingCompilingDisplayList()
-                && BridgeSupport.resolveRecordingBlendMode(true) != null;
+                && BridgeSupport.resolveRecordingBlendMode(true, allowUnknownBlendFunc) != null;
     }
 
     static int maxQuadsPerBatch() {
@@ -73,7 +77,7 @@ public final class ParticleBatchGl {
         final byte lb = (byte) (lastRgba >>> 8);
         final byte la = (byte) lastRgba;
 
-        final CommandEncoderPool encoderPool = Standard2DPipelines.encoderPool();
+        final CommandEncoderPool encoderPool = Standard2DPipelines.largeEncoderPool();
         final CommandEncoder encoder = encoderPool.acquire();
         try {
             encoder.drawQuads(pipeline, blend, CommandEncoder.TEXTURE_INHERIT_LEGACY, quadCount, params::expandInterleaved);

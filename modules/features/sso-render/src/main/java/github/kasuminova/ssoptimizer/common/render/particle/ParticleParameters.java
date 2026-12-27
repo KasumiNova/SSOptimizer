@@ -254,63 +254,154 @@ public final class ParticleParameters {
         return out;
     }
 
-    void expandInterleaved(ByteBuffer dst, int byteOffset) {
+    void expandInterleaved(final ByteBuffer dst, final int byteOffset) {
         final boolean littleEndian = dst.order() == ByteOrder.LITTLE_ENDIAN;
+        final int[] w = this.words;
+        final int len = this.used;
+        switch (kind) {
+            case SMOOTH, NEGATIVE -> expandAxisInterleaved(w, len, dst, byteOffset, littleEndian);
+            case SMOKE -> expandSmokeInterleaved(w, len, dst, byteOffset, littleEndian);
+            case NEBULA -> expandNebulaInterleaved(w, len, dst, byteOffset, littleEndian);
+            case GENERIC -> expandGenericInterleaved(w, len, dst, byteOffset, littleEndian);
+        }
+    }
+
+    private static void expandAxisInterleaved(final int[] w, final int len,
+                                              final ByteBuffer dst, final int byteOffset,
+                                              final boolean littleEndian) {
         int p = byteOffset;
-        for (int i = 0; i < used; i += kind.words) {
-            int color = words[i];
-            int packed = littleEndian ? Integer.reverseBytes(color) : color;
-            float x = at(i + 1), y = at(i + 2);
-            if (kind == Kind.SMOOTH || kind == Kind.NEGATIVE) {
-                float size = at(i + 3);
-                putInterleavedVertex(dst, p, x, y, 0.0f, 0.0f, packed);
-                putInterleavedVertex(dst, p + VERTEX_BYTES, x, y + size, 0.0f, 1.0f, packed);
-                putInterleavedVertex(dst, p + VERTEX_BYTES * 2, x + size, y + size, 1.0f, 1.0f, packed);
-                putInterleavedVertex(dst, p + VERTEX_BYTES * 3, x + size, y, 1.0f, 0.0f, packed);
-                p += VERTEX_BYTES * 4;
-                continue;
+        for (int i = 0; i < len; i += 4) {
+            final int color = w[i];
+            final int packed = littleEndian ? Integer.reverseBytes(color) : color;
+            final float x = Float.intBitsToFloat(w[i + 1]);
+            final float y = Float.intBitsToFloat(w[i + 2]);
+            final float size = Float.intBitsToFloat(w[i + 3]);
+            final float x1 = x + size;
+            final float y1 = y + size;
+            putInterleavedVertex(dst, p, x, y, 0.0f, 0.0f, packed);
+            putInterleavedVertex(dst, p + VERTEX_BYTES, x, y1, 0.0f, 1.0f, packed);
+            putInterleavedVertex(dst, p + VERTEX_BYTES * 2, x1, y1, 1.0f, 1.0f, packed);
+            putInterleavedVertex(dst, p + VERTEX_BYTES * 3, x1, y, 1.0f, 0.0f, packed);
+            p += VERTEX_BYTES * 4;
+        }
+    }
+
+    private static void expandSmokeInterleaved(final int[] w, final int len,
+                                               final ByteBuffer dst, final int byteOffset,
+                                               final boolean littleEndian) {
+        int p = byteOffset;
+        for (int i = 0; i < len; i += 7) {
+            final int color = w[i];
+            final int packed = littleEndian ? Integer.reverseBytes(color) : color;
+            final float x = Float.intBitsToFloat(w[i + 1]);
+            final float y = Float.intBitsToFloat(w[i + 2]);
+            final float angle = Float.intBitsToFloat(w[i + 3]);
+            final float cos;
+            final float sin;
+            if (angle == 0.0f) {
+                cos = 1.0f;
+                sin = 0.0f;
+            } else {
+                final float radians = (float) Math.toRadians(angle);
+                cos = (float) Math.cos(radians);
+                sin = (float) Math.sin(radians);
             }
-            float radians = (float) Math.toRadians(at(i + 3));
-            float cos = (float) Math.cos(radians), sin = (float) Math.sin(radians);
-            float ox = at(i + 4), oy = at(i + 5), width = at(i + 6);
-            switch (kind) {
-                case SMOKE -> {
-                    putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox, oy, width, width,
-                            0.0f, 0.0f, 1.0f, 1.0f, packed);
-                    p += VERTEX_BYTES * 4;
-                }
-                case NEBULA -> {
-                    putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox, oy, width, at(i + 7),
-                            at(i + 8), at(i + 9), at(i + 10), at(i + 11), packed);
-                    p += VERTEX_BYTES * 4;
-                }
-                case GENERIC -> {
-                    float height = at(i + 7), tw = at(i + 8), th = at(i + 9);
-                    int first = words[i + 10], end = first + words[i + 11];
-                    for (int repeat = first; repeat < end; repeat++) {
-                        putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox + repeat, oy, width, height,
-                                0.0f, 0.0f, tw, th, packed);
-                        p += VERTEX_BYTES * 4;
-                    }
-                }
-                default -> throw new AssertionError(kind);
+            final float ox = Float.intBitsToFloat(w[i + 4]);
+            final float oy = Float.intBitsToFloat(w[i + 5]);
+            final float size = Float.intBitsToFloat(w[i + 6]);
+            putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox, oy, size, size,
+                    0.0f, 0.0f, 1.0f, 1.0f, packed);
+            p += VERTEX_BYTES * 4;
+        }
+    }
+
+    private static void expandNebulaInterleaved(final int[] w, final int len,
+                                                final ByteBuffer dst, final int byteOffset,
+                                                final boolean littleEndian) {
+        int p = byteOffset;
+        for (int i = 0; i < len; i += 12) {
+            final int color = w[i];
+            final int packed = littleEndian ? Integer.reverseBytes(color) : color;
+            final float x = Float.intBitsToFloat(w[i + 1]);
+            final float y = Float.intBitsToFloat(w[i + 2]);
+            final float angle = Float.intBitsToFloat(w[i + 3]);
+            final float cos;
+            final float sin;
+            if (angle == 0.0f) {
+                cos = 1.0f;
+                sin = 0.0f;
+            } else {
+                final float radians = (float) Math.toRadians(angle);
+                cos = (float) Math.cos(radians);
+                sin = (float) Math.sin(radians);
+            }
+            putRotatedInterleavedQuad(dst, p, x, y, cos, sin,
+                    Float.intBitsToFloat(w[i + 4]), Float.intBitsToFloat(w[i + 5]),
+                    Float.intBitsToFloat(w[i + 6]), Float.intBitsToFloat(w[i + 7]),
+                    Float.intBitsToFloat(w[i + 8]), Float.intBitsToFloat(w[i + 9]),
+                    Float.intBitsToFloat(w[i + 10]), Float.intBitsToFloat(w[i + 11]),
+                    packed);
+            p += VERTEX_BYTES * 4;
+        }
+    }
+
+    private static void expandGenericInterleaved(final int[] w, final int len,
+                                                 final ByteBuffer dst, final int byteOffset,
+                                                 final boolean littleEndian) {
+        int p = byteOffset;
+        for (int i = 0; i < len; i += 12) {
+            final int color = w[i];
+            final int packed = littleEndian ? Integer.reverseBytes(color) : color;
+            final float x = Float.intBitsToFloat(w[i + 1]);
+            final float y = Float.intBitsToFloat(w[i + 2]);
+            final float angle = Float.intBitsToFloat(w[i + 3]);
+            final float cos;
+            final float sin;
+            if (angle == 0.0f) {
+                cos = 1.0f;
+                sin = 0.0f;
+            } else {
+                final float radians = (float) Math.toRadians(angle);
+                cos = (float) Math.cos(radians);
+                sin = (float) Math.sin(radians);
+            }
+            final float ox = Float.intBitsToFloat(w[i + 4]);
+            final float oy = Float.intBitsToFloat(w[i + 5]);
+            final float width = Float.intBitsToFloat(w[i + 6]);
+            final float height = Float.intBitsToFloat(w[i + 7]);
+            final float tw = Float.intBitsToFloat(w[i + 8]);
+            final float th = Float.intBitsToFloat(w[i + 9]);
+            final int first = w[i + 10];
+            final int end = first + w[i + 11];
+            for (int repeat = first; repeat < end; repeat++) {
+                putRotatedInterleavedQuad(dst, p, x, y, cos, sin, ox + repeat, oy, width, height,
+                        0.0f, 0.0f, tw, th, packed);
+                p += VERTEX_BYTES * 4;
             }
         }
     }
 
-    private static void putRotatedInterleavedQuad(ByteBuffer dst, int offset,
-                                                  float x, float y, float cos, float sin,
-                                                  float ox, float oy, float width, float height,
-                                                  float u0, float v0, float u1, float v1, int packedColor) {
-        float right = ox + width, top = oy + height;
-        putInterleavedVertex(dst, offset,
-                x + ox * cos - oy * sin, y + ox * sin + oy * cos, u0, v0, packedColor);
-        putInterleavedVertex(dst, offset + VERTEX_BYTES,
-                x + ox * cos - top * sin, y + ox * sin + top * cos, u0, v1, packedColor);
+    private static void putRotatedInterleavedQuad(final ByteBuffer dst, final int offset,
+                                                  final float x, final float y, final float cos, final float sin,
+                                                  final float ox, final float oy, final float width, final float height,
+                                                  final float u0, final float v0, final float u1, final float v1,
+                                                  final int packedColor) {
+        final float right = ox + width;
+        final float top = oy + height;
+        final float oxCos = ox * cos;
+        final float oxSin = ox * sin;
+        final float oyCos = oy * cos;
+        final float oySin = oy * sin;
+        final float rightCos = right * cos;
+        final float rightSin = right * sin;
+        final float topCos = top * cos;
+        final float topSin = top * sin;
+        putInterleavedVertex(dst, offset, x + oxCos - oySin, y + oxSin + oyCos, u0, v0, packedColor);
+        putInterleavedVertex(dst, offset + VERTEX_BYTES, x + oxCos - topSin, y + oxSin + topCos, u0, v1, packedColor);
         putInterleavedVertex(dst, offset + VERTEX_BYTES * 2,
-                x + right * cos - top * sin, y + right * sin + top * cos, u1, v1, packedColor);
+                x + rightCos - topSin, y + rightSin + topCos, u1, v1, packedColor);
         putInterleavedVertex(dst, offset + VERTEX_BYTES * 3,
-                x + right * cos - oy * sin, y + right * sin + oy * cos, u1, v0, packedColor);
+                x + rightCos - oySin, y + rightSin + oyCos, u1, v0, packedColor);
     }
 
     private static void putInterleavedVertex(ByteBuffer dst, int offset,

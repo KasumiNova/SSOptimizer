@@ -207,7 +207,7 @@ public final class ParticleBatchHelper {
                 pending = null;
             }
             src = dst = -1;
-            active = ParticleBatchGl.canSubmitOnRecordingThread();
+            active = ParticleBatchGl.canSubmitOnRecordingThread(kind == Kind.GENERIC || kind == Kind.NEBULA);
         }
 
         boolean isActive() {

@@ -2,7 +2,9 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import java.util.Arrays;
+import java.util.function.IntUnaryOperator;
 import org.jctools.queues.SpscArrayQueue;
+import org.lwjgl.opengl.GL11;
 
 /** 每个生产者线程独占的 immediate 字节流；状态与矩阵指令也按录制位置编码。 */
 public final class VertexStream {
@@ -587,6 +589,127 @@ public final class VertexStream {
         spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
+    }
+
+    /**
+     * 软件保留列表的精确状态副作用摘要，在捕获结束时扫描一次，重放时按精确字段失效 {@code SimulatedGlState}。
+     */
+    public static final class RetainedSideEffects {
+        public boolean mutatesTex2dBinding;
+        public boolean mutatesTex2dEnable;
+        public long mutatedCapMask;
+        public boolean mutatesUnknownCap;
+        public boolean mutatesBlendFunc;
+        public boolean mutatesAlphaFunc;
+        public boolean mutatesColorMask;
+        public boolean mutatesStencil;
+        public boolean mutatesLineWidth;
+        public boolean mutatesMatrixMode;
+        public boolean mutatesMatrices;
+        public boolean touchedTextureMatrixMode;
+
+        public boolean hasAnyInvalidation() {
+            return mutatesTex2dBinding || mutatesTex2dEnable || mutatedCapMask != 0L || mutatesUnknownCap
+                    || mutatesBlendFunc || mutatesAlphaFunc || mutatesColorMask || mutatesStencil
+                    || mutatesLineWidth || mutatesMatrixMode || mutatesMatrices;
+        }
+    }
+
+    /** 一次性扫描已捕获的保留流字节片段，汇总其可能修改的 OpenGL 状态与矩阵集合。 */
+    public static RetainedSideEffects scanRetainedSideEffects(final byte[] data,
+                                                              final int length,
+                                                              final IntUnaryOperator capToBit) {
+        final RetainedSideEffects out = new RetainedSideEffects();
+        final int blendBit = capToBit.applyAsInt(GL11.GL_BLEND);
+        int p = 0;
+        while (p < length) {
+            switch (data[p++]) {
+                case OP_BEGIN -> p += 4;
+                case OP_END -> {
+                }
+                case OP_VERTEX2F, OP_TEXCOORD2F -> p += 8;
+                case OP_VERTEX3F, OP_COLOR3F, OP_NORMAL3F -> p += 12;
+                case OP_VERTEX2D, OP_TEXCOORD2D, OP_COLOR4F -> p += 16;
+                case OP_VERTEX3D, OP_COLOR3D -> p += 24;
+                case OP_COLOR4UB -> p += 4;
+                case OP_COLOR3UB -> p += 3;
+                case OP_ENABLE, OP_DISABLE -> {
+                    final int cap = readInt(data, p);
+                    p += 4;
+                    if (cap == GL11.GL_TEXTURE_2D) {
+                        out.mutatesTex2dEnable = true;
+                    } else {
+                        final int bit = capToBit.applyAsInt(cap);
+                        if (bit >= 0) {
+                            out.mutatedCapMask |= (1L << bit);
+                        } else {
+                            out.mutatesUnknownCap = true;
+                        }
+                    }
+                }
+                case OP_BLEND_FUNC -> {
+                    out.mutatesBlendFunc = true;
+                    p += 8;
+                }
+                case OP_BIND_TEXTURE -> {
+                    out.mutatesTex2dBinding = true;
+                    p += 4;
+                }
+                case OP_SPRITE_QUAD -> p += 48;
+                case OP_PUSH_MATRIX, OP_POP_MATRIX, OP_LOAD_IDENTITY -> out.mutatesMatrices = true;
+                case OP_TRANSLATE_F, OP_SCALE_F -> {
+                    out.mutatesMatrices = true;
+                    p += 12;
+                }
+                case OP_ROTATE_F -> {
+                    out.mutatesMatrices = true;
+                    p += 16;
+                }
+                case OP_MATRIX_MODE -> {
+                    final int mode = readInt(data, p);
+                    p += 4;
+                    out.mutatesMatrixMode = true;
+                    if (mode == GL11.GL_TEXTURE) {
+                        out.touchedTextureMatrixMode = true;
+                    }
+                }
+                case OP_SPRITE -> {
+                    final int flags = data[p] & 0xFF;
+                    if ((flags & SPRITE_FLAG_BIND_TEXTURE) != 0) {
+                        out.mutatesTex2dBinding = true;
+                    }
+                    out.mutatesTex2dEnable = true;
+                    out.mutatesBlendFunc = true;
+                    if (blendBit >= 0) {
+                        out.mutatedCapMask |= (1L << blendBit);
+                    }
+                    p += OP_SPRITE_BYTES - 1;
+                }
+                case OP_UNIFORM_1I, OP_UNIFORM_1F -> p += 8;
+                case OP_UNIFORM_2F -> p += 12;
+                case OP_UNIFORM_3F -> p += 16;
+                case OP_UNIFORM_4F -> p += 20;
+                case OP_STENCIL_FUNC, OP_STENCIL_OP -> {
+                    out.mutatesStencil = true;
+                    p += 12;
+                }
+                case OP_COLOR_MASK -> {
+                    out.mutatesColorMask = true;
+                    p += 1;
+                }
+                case OP_ALPHA_FUNC -> {
+                    out.mutatesAlphaFunc = true;
+                    p += 8;
+                }
+                case OP_LINE_WIDTH -> {
+                    out.mutatesLineWidth = true;
+                    p += 4;
+                }
+                case OP_HINT -> p += 8;
+                default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
+            }
+        }
+        return out;
     }
 
     public static void replay(byte[] data, int length, VertexSink sink) {

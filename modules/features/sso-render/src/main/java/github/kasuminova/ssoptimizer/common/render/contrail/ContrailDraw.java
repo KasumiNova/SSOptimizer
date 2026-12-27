@@ -135,7 +135,7 @@ public abstract class ContrailDraw {
 
     private CommandSegment encodeToSegment(final BlendMode blend, final int textureId) {
         final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
-        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoderPool pool = Standard2DPipelines.largeEncoderPool();
         final int count = vertexCount();
         final int maxDrawBytes = Math.max(VERTEX_BYTES * 4, Standard2DPipelines.maxDrawBytes() - VERTEX_BYTES);
         final int maxChunkVertices = Math.max(4, (maxDrawBytes / VERTEX_BYTES) & ~1);

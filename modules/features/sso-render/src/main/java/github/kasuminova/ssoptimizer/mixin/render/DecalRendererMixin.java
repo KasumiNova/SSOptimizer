@@ -10,7 +10,6 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
-import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
@@ -47,8 +46,7 @@ public abstract class DecalRendererMixin {
         state.ssoptimizer$prepareForRender();
 
         final TextureObject baseTexture = state.ssoptimizer$getBaseTexture();
-        final BlendMode baseBlend = ssoptimizer$resolveBlendMode(
-                state.ssoptimizer$getBaseBlendSrc(), state.ssoptimizer$getBaseBlendDst());
+        final BlendMode baseBlend = state.ssoptimizer$getBaseBlendMode();
 
         if (FrameBufferObject.renderingToFbo) {
             ssoptimizer$submitDecals(
@@ -400,18 +398,5 @@ public abstract class DecalRendererMixin {
         atlas.ssoptimizer$ensureAtlasRemapped("decalHullMask");
         rawTex.bind();
         return BridgeSupport.currentRecordingTexture2d();
-    }
-
-    @Unique
-    private static BlendMode ssoptimizer$resolveBlendMode(final int src, final int dst) {
-        if (src == BlendFactor.SRC_ALPHA.glFactor()) {
-            if (dst == BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor()) {
-                return BlendMode.ALPHA;
-            }
-            if (dst == BlendFactor.ONE.glFactor()) {
-                return BlendMode.ADDITIVE;
-            }
-        }
-        return BlendMode.of(src, dst);
     }
 }

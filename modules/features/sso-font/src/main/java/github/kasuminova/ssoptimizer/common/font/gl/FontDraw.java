@@ -24,8 +24,6 @@ import github.kasuminova.ssoptimizer.common.font.gl.FontTextDraw.EncodedExitStat
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL41;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,7 +31,10 @@ import java.util.function.Function;
 
 public final class FontDraw {
     private static final Logger LOGGER = Logger.getLogger(FontDraw.class);
-    private static final CommandEncoderPool ENCODER_POOL = new CommandEncoderPool();
+    private static final CommandEncoderPool ENCODER_POOL =
+            new CommandEncoderPool(512, 8, 8192, 65_536);
+    private static final ThreadLocal<FontTextDraw.ExitStateScratch> EXIT_SCRATCH =
+            ThreadLocal.withInitial(FontTextDraw.ExitStateScratch::new);
     private static final BlendMode DEFAULT_ALPHA_BLEND =
             BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -209,26 +210,7 @@ public final class FontDraw {
     }
 
     private static boolean canRecordModernSegment(final boolean atlas) {
-        final SimulatedGlState sim = BridgeSupport.simulatedState();
-        final Integer program = sim.getInteger(GL20.GL_CURRENT_PROGRAM);
-        if (program == null || program != 0) {
-            return false;
-        }
-        final Integer programPipeline = sim.getInteger(GL41.GL_PROGRAM_PIPELINE_BINDING);
-        if (programPipeline == null || programPipeline != 0) {
-            return false;
-        }
-        final Integer activeTexture = sim.getInteger(GL13.GL_ACTIVE_TEXTURE);
-        if (activeTexture == null || activeTexture != GL13.GL_TEXTURE0) {
-            return false;
-        }
-        if (!Boolean.FALSE.equals(sim.getBoolean(GL11.GL_ALPHA_TEST))) {
-            return false;
-        }
-        if (!Boolean.FALSE.equals(sim.getBoolean(GL11.GL_FOG))) {
-            return false;
-        }
-        return atlas || Boolean.TRUE.equals(sim.getBoolean(GL11.GL_TEXTURE_2D));
+        return BridgeSupport.simulatedState().canRecordFontModernSegment(atlas);
     }
 
     private static void submitModernPacked(final PackedText text,
@@ -243,15 +225,17 @@ public final class FontDraw {
                                            final RenderPipeline pipeline) {
         final BlendMode blendMode = resolveBlendMode(blendSrc, blendDst);
         final CommandEncoder encoder = ENCODER_POOL.acquire();
+        final FontTextDraw.ExitStateScratch exit = EXIT_SCRATCH.get();
         final CommandSegment segment;
         try {
-            final EncodedExitState exit = FontTextDraw.encodeModern(
-                    text, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, pipeline, blendMode, encoder);
-            if (!exit.hasQuads()) {
+            FontTextDraw.encodeModernInto(
+                    text, offsetX, offsetY, shadowColor, strokeColor, fillColor,
+                    atlas, pipeline, blendMode, encoder, exit);
+            if (!exit.hasQuads) {
                 ENCODER_POOL.releaseUnused(encoder);
                 return;
             }
-            recordExitState(encoder, atlas, exit, blendSrc, blendDst);
+            recordExitState(encoder, atlas, exit.hasLastTexture, exit.lastTextureId, blendSrc, blendDst, exit.lastColor);
             segment = ENCODER_POOL.sealToPool(encoder);
         } catch (RuntimeException | Error e) {
             if (!encoder.isSealed()) {
@@ -269,14 +253,15 @@ public final class FontDraw {
                                          final int blendDst) {
         final BlendMode blendMode = resolveBlendMode(blendSrc, blendDst);
         final CommandEncoder encoder = ENCODER_POOL.acquire();
+        final FontTextDraw.ExitStateScratch exit = EXIT_SCRATCH.get();
         final CommandSegment segment;
         try {
-            final EncodedExitState exit = draw.encodeModern(pipeline, blendMode, encoder);
-            if (!exit.hasQuads()) {
+            draw.encodeModernInto(pipeline, blendMode, encoder, exit);
+            if (!exit.hasQuads) {
                 ENCODER_POOL.releaseUnused(encoder);
                 return;
             }
-            recordExitState(encoder, atlas, exit, blendSrc, blendDst);
+            recordExitState(encoder, atlas, exit.hasLastTexture, exit.lastTextureId, blendSrc, blendDst, exit.lastColor);
             segment = ENCODER_POOL.sealToPool(encoder);
         } catch (RuntimeException | Error e) {
             if (!encoder.isSealed()) {
@@ -289,12 +274,11 @@ public final class FontDraw {
 
     private static void recordExitState(final CommandEncoder encoder,
                                         final boolean atlas,
-                                        final EncodedExitState exit,
+                                        final boolean hasLastTexture,
+                                        final int lastTextureId,
                                         final int blendSrc,
-                                        final int blendDst) {
-        final boolean hasLastTexture = exit.hasLastTexture();
-        final int lastTextureId = exit.lastTextureId();
-        final int lastColor = exit.lastColor();
+                                        final int blendDst,
+                                        final int lastColor) {
         encoder.recordLegacy(() ->
                 applyLegacyExitState(atlas, hasLastTexture, lastTextureId, blendSrc, blendDst, lastColor));
     }
@@ -473,6 +457,21 @@ public final class FontDraw {
         final byte[] runColorRoles;
         final int[] perQuadColors;
         final int lastTextureId;
+        final boolean singleTexture;
+        final int firstNonEmptyTextureId;
+        final int lastNonEmptyRunIndex;
+        final int lastNonEmptyEndQuad;
+        final int totalEffectiveQuads;
+
+        /** 二次命中同参绘制时缓存的交错顶点字节快照（仅主录制线程读写，单条上限 512 quad）。 */
+        boolean vertexCacheObserved;
+        int cachedOffsetXBits;
+        int cachedOffsetYBits;
+        int cachedShadowColor;
+        int cachedStrokeColor;
+        int cachedFillColor;
+        boolean cachedVertexReady;
+        byte[] cachedVertexBytes;
 
         public PackedText(final float[] geometry,
                           final boolean axisAligned,
@@ -499,6 +498,36 @@ public final class FontDraw {
             this.runColorRoles = runColorRoles;
             this.perQuadColors = perQuadColors;
             this.lastTextureId = runTextureIds.length == 0 ? 0 : runTextureIds[runTextureIds.length - 1];
+
+            boolean allSameTex = true;
+            boolean hasFirstTex = false;
+            int firstTex = 0;
+            int lastRun = -1;
+            int lastEnd = 0;
+            int effectiveQuads = 0;
+            int prevEnd = 0;
+            for (int r = 0; r < runEndQuads.length; r++) {
+                final int end = runEndQuads[r];
+                if (end <= prevEnd) {
+                    continue;
+                }
+                effectiveQuads += end - prevEnd;
+                prevEnd = end;
+                lastRun = r;
+                lastEnd = end;
+                final int tex = runTextureIds[r];
+                if (!hasFirstTex) {
+                    firstTex = tex;
+                    hasFirstTex = true;
+                } else if (tex != firstTex) {
+                    allSameTex = false;
+                }
+            }
+            this.singleTexture = allSameTex;
+            this.firstNonEmptyTextureId = firstTex;
+            this.lastNonEmptyRunIndex = lastRun;
+            this.lastNonEmptyEndQuad = lastEnd;
+            this.totalEffectiveQuads = effectiveQuads;
         }
 
         public boolean isEmpty() {

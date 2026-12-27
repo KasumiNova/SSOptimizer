@@ -225,6 +225,7 @@ public final class BridgeSupport {
         stateSnapshotSource = GlStateSnapshot::capture;
         syncOps = RealSyncOpsImpl.INSTANCE;
         auxResyncLogged = false;
+        REJECT_REASON_LOGGED_MASK.set(0);
         RenderQueueImpl.resetAuxSubmissionEpochForTesting();
         drawCommands = new CommandPool<>(DrawCommand::new);
         vertexBatches = new CommandPool<>(VertexBatchCommand::new);
@@ -1210,8 +1211,18 @@ public final class BridgeSupport {
         GlDispatch.onExternalGlStateChange();
     }
 
-    private static final ThreadLocal<FloatBuffer> TEX_MATRIX_SCRATCH =
-            ThreadLocal.withInitial(() -> FloatBuffer.allocate(16));
+    private static final java.util.concurrent.atomic.AtomicInteger REJECT_REASON_LOGGED_MASK =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    private static BlendMode rejectRecordingBlend(final RecordingContext ctx, final int reasonBit, final String detail) {
+        if (ctx.sliceRecorder == null && !ctx.auxNative) {
+            final int prev = REJECT_REASON_LOGGED_MASK.getAndUpdate(v -> v | reasonBit);
+            if ((prev & reasonBit) == 0) {
+                LOGGER.warn("[SSOptimizer] 现代标准 2D 前置状态检查拒绝（同因仅记录一次）：" + detail);
+            }
+        }
+        return null;
+    }
 
     /**
      * 在录制线程依据当前 {@link SimulatedGlState} 检查现代管线前置条件并构造兼容混合模式；
@@ -1219,65 +1230,88 @@ public final class BridgeSupport {
      * 或不满足纹理启用条件，则返回 {@code null}。
      */
     public static BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled) {
+        return resolveRecordingBlendMode(requireTexture2dEnabled, false);
+    }
+
+    /**
+     * 在录制线程依据当前 {@link SimulatedGlState} 检查现代管线前置条件并构造兼容混合模式；
+     * 若当前状态绑定了自定义程序、激活了非零纹理单元、开启了雾效/光照、使用了非单位纹理矩阵
+     * 或不满足纹理启用条件，则返回 {@code null}。
+     *
+     * @param allowUnknownBlendFunc 调用方会在后续显式覆写 {@code blendSrc/blendDst} 时设为 {@code true}，
+     *                              允许当前旧的混合因子处于未知态时依然通过前置检查。
+     */
+    public static BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled,
+                                                      final boolean allowUnknownBlendFunc) {
         final RecordingContext ctx = recordingContext();
         final SimulatedGlState sim = ctx.simulatedState;
-        final Integer program = sim.getInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
-        if (program == null || program != 0) {
+        if (sim.fastCurrentProgram() != 0) {
             return null;
         }
-        final Integer pipelineBinding = sim.getInteger(org.lwjgl.opengl.GL41.GL_PROGRAM_PIPELINE_BINDING);
-        if (pipelineBinding == null || pipelineBinding != 0) {
-            return null;
+        if (!sim.isProgramPipelineZeroFast()) {
+            return rejectRecordingBlend(ctx, 1 << 0,
+                    "GL_PROGRAM_PIPELINE_BINDING=" + sim.getInteger(org.lwjgl.opengl.GL41.GL_PROGRAM_PIPELINE_BINDING));
         }
-        final Integer activeTex = sim.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
-        if (activeTex == null || activeTex != org.lwjgl.opengl.GL13.GL_TEXTURE0) {
-            return null;
+        if (!sim.isActiveTextureZeroFast()) {
+            return rejectRecordingBlend(ctx, 1 << 1,
+                    "GL_ACTIVE_TEXTURE=" + sim.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
         }
         if (requireTexture2dEnabled) {
-            if (!Boolean.TRUE.equals(sim.getBoolean(org.lwjgl.opengl.GL11.GL_TEXTURE_2D))) {
-                return null;
+            if (!sim.isTexture2dEnabledFast()) {
+                return rejectRecordingBlend(ctx, 1 << 2,
+                        "GL_TEXTURE_2D=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_TEXTURE_2D));
             }
-            if (!isTextureMatrixIdentity(sim)) {
-                return null;
-            }
-        }
-        if (!Boolean.FALSE.equals(sim.getBoolean(org.lwjgl.opengl.GL11.GL_FOG))) {
-            return null;
-        }
-        if (!Boolean.FALSE.equals(sim.getBoolean(org.lwjgl.opengl.GL11.GL_LIGHTING))) {
-            return null;
-        }
-        final Boolean alphaTest = sim.getBoolean(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
-        if (alphaTest == null) {
-            return null;
-        }
-        if (alphaTest) {
-            final Integer alphaFunc = sim.getInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC);
-            final Float alphaRef = sim.getFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF);
-            if (alphaFunc == null || alphaFunc != org.lwjgl.opengl.GL11.GL_NOTEQUAL
-                    || alphaRef == null || alphaRef != 0.0f) {
-                return null;
+            if (!sim.isTextureMatrixIdentity()) {
+                return rejectRecordingBlend(ctx, 1 << 3, "GL_TEXTURE_MATRIX 非单位矩阵或处于未知态");
             }
         }
-        final Boolean blendEnabled = sim.getBoolean(org.lwjgl.opengl.GL11.GL_BLEND);
-        if (blendEnabled == null) {
-            return null;
+        if (!sim.isFogDisabledFast()) {
+            return rejectRecordingBlend(ctx, 1 << 4, "GL_FOG=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_FOG));
         }
-        if (!blendEnabled) {
+        if (!sim.isLightingDisabledFast()) {
+            return rejectRecordingBlend(ctx, 1 << 5, "GL_LIGHTING=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_LIGHTING));
+        }
+        if (sim.alphaTestCompatibilityFast() < 0) {
+            final Boolean alphaTest = sim.getBoolean(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+            if (alphaTest == null) {
+                return rejectRecordingBlend(ctx, 1 << 6, "GL_ALPHA_TEST=null");
+            }
+            return rejectRecordingBlend(ctx, 1 << 7,
+                    "GL_ALPHA_TEST 启用且参数不兼容（func=" + sim.getInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC)
+                            + ", ref=" + sim.getFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF) + "）");
+        }
+        if (!sim.isBlendEnableKnownFast()) {
+            return rejectRecordingBlend(ctx, 1 << 8, "GL_BLEND=null");
+        }
+        if (!sim.isBlendEnabledFast()) {
             return BlendMode.DISABLED;
         }
-        final Integer srcRgb = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB);
-        final Integer dstRgb = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB);
-        final Integer srcAlpha = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA);
-        final Integer dstAlpha = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA);
-        if (srcRgb == null || dstRgb == null || srcAlpha == null || dstAlpha == null) {
-            return null;
+        final int eqRgb;
+        final int eqAlpha;
+        if (sim.isBlendEquationAllValidFast()) {
+            eqRgb = sim.blendEquationRgbFast();
+            eqAlpha = sim.blendEquationAlphaFast();
+        } else {
+            eqRgb = BlendMode.INHERIT_EQUATION;
+            eqAlpha = BlendMode.INHERIT_EQUATION;
         }
-        final Integer eqRgbObj = sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_EQUATION);
-        final Integer eqAlphaObj = sim.getInteger(org.lwjgl.opengl.GL20.GL_BLEND_EQUATION_ALPHA);
-        final int eqRgb = (eqRgbObj != null && eqAlphaObj != null) ? eqRgbObj : BlendMode.INHERIT_EQUATION;
-        final int eqAlpha = (eqRgbObj != null && eqAlphaObj != null) ? eqAlphaObj : BlendMode.INHERIT_EQUATION;
-        return cachedBlendMode(srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha);
+        if (!sim.isBlendFuncAllValidFast()) {
+            if (!allowUnknownBlendFunc) {
+                return rejectRecordingBlend(ctx, 1 << 9,
+                        "GL_BLEND_FUNC 未知（srcRgb=" + sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB)
+                                + ", dstRgb=" + sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB)
+                                + ", srcAlpha=" + sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA)
+                                + ", dstAlpha=" + sim.getInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA) + "）");
+            }
+            return cachedBlendMode(
+                    org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    eqRgb, eqAlpha);
+        }
+        return cachedBlendMode(
+                sim.blendSrcRgbFast(), sim.blendDstRgbFast(),
+                sim.blendSrcAlphaFast(), sim.blendDstAlphaFast(),
+                eqRgb, eqAlpha);
     }
 
     private static BlendMode cachedBlendMode(final int srcRgb, final int dstRgb,
@@ -1315,32 +1349,19 @@ public final class BridgeSupport {
         return new BlendMode(true, srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha);
     }
 
-    private static boolean isTextureMatrixIdentity(final SimulatedGlState sim) {
-        final FloatBuffer mat = TEX_MATRIX_SCRATCH.get();
-        mat.clear();
-        if (!sim.getFloat(org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX, mat)) {
-            return false;
-        }
-        return mat.get(0) == 1.0f && mat.get(1) == 0.0f && mat.get(2) == 0.0f && mat.get(3) == 0.0f
-                && mat.get(4) == 0.0f && mat.get(5) == 1.0f && mat.get(6) == 0.0f && mat.get(7) == 0.0f
-                && mat.get(8) == 0.0f && mat.get(9) == 0.0f && mat.get(10) == 1.0f && mat.get(11) == 0.0f
-                && mat.get(12) == 0.0f && mat.get(13) == 0.0f && mat.get(14) == 0.0f && mat.get(15) == 1.0f;
-    }
-
-    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（纹理单元 0）。 */
+    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元）。 */
     public static int currentRecordingTexture2d() {
-        final Integer bound = recordingContext().simulatedState.getInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
-        return bound != null ? bound : 0;
+        return recordingContext().simulatedState.currentTexture2dBindingFast();
     }
 
     /** 返回当前录制线程上是否开启了混合。 */
     public static boolean isRecordingBlendEnabled() {
-        return Boolean.TRUE.equals(recordingContext().simulatedState.getBoolean(org.lwjgl.opengl.GL11.GL_BLEND));
+        return recordingContext().simulatedState.isBlendEnabledFast();
     }
 
     /** 返回当前录制线程上是否开启了 2D 纹理采样。 */
     public static boolean isRecordingTexture2dEnabled() {
-        return Boolean.TRUE.equals(recordingContext().simulatedState.getBoolean(org.lwjgl.opengl.GL11.GL_TEXTURE_2D));
+        return recordingContext().simulatedState.isTexture2dEnabledFast();
     }
 
     /** 返回当前录制线程上记录的深度遮罩、模板与裁剪是否未处于 Display List 编译期。 */

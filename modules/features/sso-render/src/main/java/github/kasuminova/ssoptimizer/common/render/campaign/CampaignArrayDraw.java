@@ -72,7 +72,7 @@ public final class CampaignArrayDraw {
         final CampaignArrayMesh.MeshKind kind = mesh.kind();
         final int vertexCount = mesh.vertexCount();
         final int maxBytes = Math.max(VERTEX_BYTES * 4, Standard2DPipelines.maxDrawBytes() - VERTEX_BYTES);
-        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoderPool pool = Standard2DPipelines.largeEncoderPool();
         final CommandEncoder encoder = pool.acquire();
         try {
             if (kind == CampaignArrayMesh.MeshKind.QUADS) {

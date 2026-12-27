@@ -27,6 +27,8 @@ final class GlStateSnapshot {
     }
 
     int currentProgram;
+    int programPipelineBinding;
+    boolean programPipelineBindingValid;
     int activeTexture;
     int drawBuffer;
     final int[] viewport = new int[4];
@@ -97,6 +99,13 @@ final class GlStateSnapshot {
         final int glVer = detectGlVersion(caps);
 
         s.currentProgram = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM);
+        if (caps.OpenGL41 || caps.GL_ARB_separate_shader_objects) {
+            s.programPipelineBinding = org.lwjgl.opengl.GL11.glGetInteger(
+                    org.lwjgl.opengl.GL41.GL_PROGRAM_PIPELINE_BINDING);
+        } else {
+            s.programPipelineBinding = 0;
+        }
+        s.programPipelineBindingValid = true;
         s.activeTexture = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
         s.drawBuffer = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DRAW_BUFFER);
 
