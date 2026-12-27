@@ -147,7 +147,7 @@ test('subpath offline reload includes WASM and preferences but no local input', 
   await page.reload();
   await button(page, 'Explore demo').click();
   await expect(page.getByText('Demo', { exact: true })).toBeVisible();
-  await expect(page.locator('.tree-head')).toContainText('Estimated time share');
+  await expect(page.locator('.tree-head')).toContainText('Execution distribution');
   await expect(button(page, 'Dark mode')).toBeVisible();
   for (const label of ['0.98a-RC8', '0.98.5-RC10']) {
     await button(page, 'Symbols').click();
@@ -384,6 +384,7 @@ if (asyncFile) {
     await page.getByRole('textbox', { name: '搜索' }).fill('itable stub');
     const stub = page.locator('.hot-row').filter({ hasText: 'itable stub' }).first();
     await expect(stub.locator('.symbol')).toHaveText('itable stub');
+    await expect(stub.locator('.frame-tag')).toHaveText('JVM Stub');
     await stub.locator('.method').click();
     await expect(page.locator('.upstream .method').first()).toContainText('()');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -645,5 +646,110 @@ if (chainFile) {
       'title',
       end!,
     );
+  });
+}
+
+test('switching cost source preserves matching branches and a focused method', async ({ page }) => {
+  const sources = button(page, '开销类型');
+  const change = async (name: string) => {
+    await sources.click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  };
+  const row = page.locator('.tree-row .method').filter({ hasText: 'CombatEngine.render' });
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await change('对象分配');
+  await expect(page.locator('.tree-row .total').first()).toContainText('MiB');
+  await change('执行分布');
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '深入分析' }).click();
+  await expect(page.locator('.trail')).toContainText('CombatEngine.render');
+  await change('对象分配');
+  await expect(page.locator('.trail')).toContainText('CombatEngine.render');
+  await expect(page.locator('.tree-row .cost').first()).toHaveText('100.00%');
+});
+
+test('the trace target is the runtime method with its JVM descriptor', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const row = page.locator('.tree-row .method').filter({ hasText: 'CombatEngine.render' });
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '复制追踪目标' }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('com.fs.starfarer.combat.CombatEngine.render()V');
+});
+
+const syncFile = process.env.PROFILE_SYNC_JFR;
+if (syncFile) {
+  test('joint CPU and Wall capture exposes independent stack, wait and utilization views', async ({
+    page,
+  }) => {
+    await page.locator('input[type=file]').first().setInputFiles(syncFile);
+    const sources = button(page, '开销类型');
+    await expect(sources).toContainText('CPU 耗时', { timeout: 30000 });
+    await expect(page.locator('.thread-row .total').first()).toContainText('ms');
+    await expect(page.locator('.timeline .legend').first()).toContainText('CPU 耗时');
+    await sources.click();
+    await page.getByRole('menuitemradio', { name: /Wall/ }).click();
+    await expect(page.locator('.timeline .legend').first()).toContainText('Wall');
+    await expect(page.locator('.thread-row .total').first()).toContainText('ms');
+    await sources.click();
+    await page.getByRole('menuitemradio', { name: '线程停放' }).click();
+    const parked = page.locator('.thread-row').first();
+    await expect(parked.locator('.total')).toContainText('ms');
+    const thread = await parked.locator('.symbol').innerText();
+    await button(page, '渲染与等待').click();
+    await page.locator('.utilization summary').click();
+    const activity = page.locator('.utilization tr').filter({ hasText: thread }).first();
+    await activity.getByRole('button', { name: /Wall/ }).click();
+    await expect(button(page, '线程')).toContainText(thread);
+    await expect(sources).toContainText('Wall');
+    await button(page, '渲染与等待').click();
+    await expect(page.locator('.wait .states').first()).toContainText('%');
+    await expect(page.locator('.wait').first()).toContainText('总等待时间');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
+
+const traceFile = process.env.PROFILE_TRACE_JFR;
+if (traceFile) {
+  test('method tracing hotspots report observed calls and latency percentiles', async ({ page }) => {
+    await page.locator('input[type=file]').first().setInputFiles(traceFile);
+    await expect(page.locator('.demo')).toHaveCount(0, { timeout: 30000 });
+    await button(page, '开销类型').click();
+    await page.getByRole('menuitemradio', { name: '方法追踪' }).click();
+    await button(page, '热点方法').click();
+    const stats = page.locator('.hot-row .trace-stats').first();
+    await expect(stats.locator('span')).toHaveText([/[1-9]/, /ms/, /ms/]);
+    await stats.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '方法详情' }).click();
+    await expect(page.getByRole('dialog')).toContainText('P99');
+  });
+}
+
+const eventsFile = process.env.PROFILE_EVENTS_JFR;
+if (eventsFile) {
+  test('event-only recording opens frame diagnostics without a sampling tree', async ({ page }) => {
+    await page.locator('input[type=file]').first().setInputFiles(eventsFile);
+    await expect(button(page, '帧分析')).toHaveAttribute('aria-pressed', 'true', { timeout: 30000 });
+    await expect(page.locator('.neighbors')).toBeVisible();
+    await expect(button(page, '等待与提交')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.frame-diagnostics .span-row').first()).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
+
+const fastFile = process.env.PROFILE_FAST_JFR;
+if (fastFile) {
+  test('high frequency metadata distinguishes actual CPU engine and separate Wall period', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    await page.locator('input[type=file]').first().setInputFiles(fastFile);
+    await expect(page.locator('.demo')).toHaveCount(0, { timeout: 60000 });
+    await button(page, '录制详情').click();
+    await expect(page.getByRole('dialog')).toContainText('perf_events · 100 µs');
+    await expect(page.getByRole('dialog')).toContainText(/Wall.*10(\.0+)? ms/);
   });
 }

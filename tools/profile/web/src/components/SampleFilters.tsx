@@ -1,7 +1,8 @@
-import { Check, Layers, Cpu } from 'lucide-react';
+import { Check, Layers, Cpu, MemoryStick, Timer, Activity } from 'lucide-react';
 import { useProfile, useText } from '../workspace';
 
-import type { SampleEventType, ThreadRole, ThreadSummaryDto } from '../types/protocol';
+import type { SampleEventType, SampleSource, ThreadRole, ThreadSummaryDto } from '../types/protocol';
+import { sourceLabel } from '../utils/sampleSources';
 import { Choice, Divider, Group, Item, Menu } from './ui';
 
 export function threadLabel(thread: ThreadSummaryDto, unnamed: string) {
@@ -68,19 +69,41 @@ export function ThreadChoice({ items }: { items: ThreadSummaryDto[] }) {
     </Menu>
   );
 }
-export function Sources() {
+export function Sources({
+  comparison,
+}: {
+  comparison?: {
+    sources: SampleSource[];
+    selected: SampleEventType;
+    select: (value: SampleEventType) => void;
+  };
+}) {
   const { t, d } = useText();
-  const { sel, change } = useProfile();
+  const { sel, change, rec } = useProfile();
+  const sources = comparison?.sources ?? rec.summary.sampleSources;
+  const event = comparison?.selected ?? sel.eventType;
+  const source = sources.find((s) => s.eventType === event);
+  if (!source)
+    return (
+      <button className="control" disabled aria-label={d.controls.event}>
+        {t('无开销记录', 'No cost data')}
+      </button>
+    );
   return (
     <Choice
       label={d.controls.event}
-      icon={Cpu}
-      value={sel.eventType}
-      options={[
-        ['execution', t('执行时间', 'Execution time')],
-        ['jdk.ObjectAllocationSample', t('对象分配', 'Allocations')],
-      ]}
-      onChange={(eventType: SampleEventType) => change({ eventType, root: null, attribution: null })}
+      icon={
+        event === 'cpu'
+          ? Cpu
+          : source.unit === 'bytes'
+            ? MemoryStick
+            : source.unit === 'ns'
+              ? Timer
+              : Activity
+      }
+      value={event}
+      options={sources.map((source) => [source.eventType, sourceLabel(source, t)])}
+      onChange={comparison?.select ?? ((eventType) => change({ eventType }))}
     />
   );
 }

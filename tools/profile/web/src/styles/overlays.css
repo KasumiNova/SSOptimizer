@@ -64,7 +64,12 @@ progress {
   padding: 5px;
   animation: enter var(--fast) var(--ease);
 }
+/* 分数缩放下，常驻合成层会让 Chromium 对菜单文字二次采样。保留 Radix 的定位变换。 */
+[data-radix-popper-content-wrapper]:has(> .menu) {
+  will-change: auto !important;
+}
 .menu {
+  animation-name: fade;
   min-width: 170px;
   max-width: min(440px, 94vw);
   max-height: min(var(--radix-dropdown-menu-content-available-height), 480px);
@@ -76,6 +81,8 @@ progress {
   align-items: center;
   min-height: 30px;
   font-size: 13px;
+  line-height: 20px;
+  font-weight: 450;
   padding: 6px 10px;
   border-radius: 5px;
   outline: none;

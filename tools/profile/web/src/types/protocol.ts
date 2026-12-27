@@ -1,7 +1,44 @@
 export type Coverage = 'complete' | 'partial' | 'unavailable';
 export type EvidenceKind = 'measured' | 'sampled' | 'derived' | 'inferred';
 export type ThreadRole = 'main' | 'render' | 'shared_worker' | 'jvm' | 'other';
-export type SampleEventType = 'execution' | 'jdk.ObjectAllocationSample';
+export type SampleEventType =
+  | 'cpu'
+  | 'execution'
+  | 'profiler.WallClockSample'
+  | 'jdk.ObjectAllocationSample'
+  | 'tlab'
+  | 'profiler.LiveObject'
+  | 'profiler.Malloc'
+  | 'profiler.Free'
+  | 'outstanding'
+  | 'waits'
+  | 'jdk.JavaMonitorEnter'
+  | 'jdk.JavaMonitorWait'
+  | 'jdk.ThreadPark'
+  | 'jdk.ThreadSleep'
+  | 'profiler.NativeLock'
+  | 'jdk.MethodTrace'
+  | 'hardware';
+export type WeightUnit = 'ns' | 'samples' | 'bytes' | 'events';
+export interface SampleSource {
+  eventType: SampleEventType;
+  unit: WeightUnit;
+  intervalNs: string | null;
+  engine: string | null;
+  counter: string | null;
+}
+export type FrameType = 'native' | 'cpp' | 'kernel' | 'stub' | null;
+export interface MethodTrace {
+  calls: number;
+  p95Ns: string;
+  p99Ns: string;
+}
+export interface ThreadActivity {
+  cpuNs: string | null;
+  wallNs: string | null;
+  wallStates: Record<string, string>;
+}
+
 export type HotspotMetric = 'self' | 'inclusive';
 export type SymbolDisplayMode = 'named' | 'raw' | 'both';
 
@@ -78,7 +115,7 @@ export interface FrameMetrics {
   combat_sim_frames: number;
 }
 
-export interface ThreadSummaryDto {
+export interface ThreadSummaryDto extends ThreadActivity {
   threadId: string;
   javaThreadId: string;
   name: string;
@@ -97,6 +134,7 @@ export interface SummaryResponse {
   window: WindowDto;
   chunkCount: number;
   capabilities: CapabilitiesDto;
+  sampleSources: SampleSource[];
   eventTypeCounts: Record<string, string>;
   session: SessionMetadata | null;
   environment: EnvironmentMetadata | null;
@@ -114,15 +152,19 @@ export interface RecordingRevision {
   modSourceCount: number;
   matchedClassCount: number;
 }
-export interface OpenRecordingInfo extends RecordingRevision {
+export type RecordingFormat = 'jfr' | 'zstd' | 'ssojfr';
+
+export type OpenRecordingInfo = RecordingRevision & {
   alias: string;
   mappingLabel?: string;
-  example?: boolean;
   capabilities: CapabilitiesDto;
   summary: SummaryResponse;
-}
+} & ({ example: true } | { example?: false; format: RecordingFormat; sourceBytes: number });
 
 export interface HotspotRowDto {
+  frameType: FrameType;
+  traceTarget: string | null;
+  trace: MethodTrace | null;
   methodId: string;
   symbol: string;
   weight: string;
@@ -136,7 +178,7 @@ export interface HotspotRowDto {
 export interface HotspotsResponse {
   schemaVersion: number;
   scope: Record<string, unknown>;
-  unit: string;
+  unit: WeightUnit;
   denominator: string;
   stacklessWeight: string;
   evidenceKind: EvidenceKind;
@@ -147,6 +189,8 @@ export interface HotspotsResponse {
 }
 
 export interface CallTreeNode {
+  frameType: FrameType;
+  traceTarget: string | null;
   mod_id: string | null;
   mod_name: string | null;
   method_id: number;
@@ -174,7 +218,7 @@ export interface ThreadRoot extends ThreadBranch {
 export interface CallTreeResponse {
   schemaVersion: number;
   denominator: string;
-  unit: string;
+  unit: WeightUnit;
   evidenceKind: EvidenceKind;
   coverage: Coverage;
   roots: CallTreeNode[];
@@ -183,6 +227,7 @@ export interface CallTreeResponse {
 }
 
 export interface TimelineBucket {
+  weight: number;
   start_ns: string;
   end_ns: string;
   sample_count: number;
@@ -199,6 +244,7 @@ export interface TimelineBucket {
 }
 
 export interface TimelineResponse {
+  unit: WeightUnit;
   schemaVersion: number;
   window: WindowDto;
   evidenceKind: EvidenceKind;
@@ -297,7 +343,7 @@ export interface InspectFrameResponse {
   limitations: string[];
 }
 
-export interface WaitsResponse {
+export interface WaitsResponse extends ThreadActivity {
   schemaVersion: number;
   evidenceKind: EvidenceKind;
   coverage: Coverage;
@@ -418,7 +464,7 @@ export interface AttributionResponse {
   schemaVersion: number;
   evidenceKind: EvidenceKind;
   coverage: Coverage;
-  unit: string;
+  unit: WeightUnit;
   denominator: string;
   subsystems: AttributionBucketDto[];
   mods: AttributionBucketDto[];
@@ -447,16 +493,16 @@ export interface CompareResult {
   environment_differences: string[];
   before_denominator: string;
   after_denominator: string;
-  unit: string;
+  unit: WeightUnit;
   rows: DiffRow[];
 }
 
-export interface ImportProgress {
-  importId: string;
+export interface FileProgress {
+  reqId: number;
+  operation: 'import' | 'export';
   fileName: string;
   bytesRead: number;
   totalBytes: number;
-  chunksDone: number;
 }
 
 export interface MethodStep {

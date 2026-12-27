@@ -1,20 +1,21 @@
-import initWasm, { WasmWorkspace, inspect_chunk_header_len } from '../wasm/sso_profile_wasm.js';
-import type { ErrorEnvelope, OpenRecordingInfo } from '../types/protocol';
+import initWasm, { WasmWorkspace } from '../wasm/sso_profile_wasm.js';
+import type { ErrorEnvelope, FileProgress, OpenRecordingInfo, RecordingFormat } from '../types/protocol';
 
-const HEADER_SIZE = 68;
+import { readRecording } from './recordingFile';
 
 type WorkerCommand =
   | { type: 'example'; reqId: number }
   | { type: 'import'; reqId: number; file: File; mappingBytes?: Uint8Array }
-  | { type: 'cancel_import'; importId: string }
+  | { type: 'export'; reqId: number; recordingId: string }
+  | { type: 'cancel_transfer'; reqId: number }
   | { type: 'apply_mapping'; reqId: number; recordingId: string; mappingBytes?: Uint8Array }
   | { type: 'close'; reqId: number; recordingId: string }
   | { type: 'query'; reqId: number; tool: string; args: Record<string, unknown> };
 
-let activeImport: string | null = null;
+const sources = new Map<string, { file: File; rawSize: number; format: RecordingFormat }>();
+let transfer: { reqId: number; abort: AbortController } | null = null;
 let workspace: WasmWorkspace | null = null;
 let initPromise: Promise<WasmWorkspace> | null = null;
-const cancelledImports = new Set<string>();
 
 async function ensureWorkspace(): Promise<WasmWorkspace> {
   if (workspace) return workspace;
@@ -52,143 +53,101 @@ function parseErrorEnvelope(err: unknown, fallbackCode: string): ErrorEnvelope {
   return { schemaVersion: 1, code: fallbackCode, message: msg, retryable: false };
 }
 
-function postCancelled(reqId: number): void {
-  post({
-    type: 'response',
-    reqId,
-    ok: false,
-    error: {
-      schemaVersion: 1,
-      code: 'CANCELLED',
-      message: 'Import cancelled by user',
-      retryable: true,
-    } satisfies ErrorEnvelope,
-  });
-}
-
-async function handleImport(reqId: number, file: File, mappingBytes?: Uint8Array): Promise<void> {
-  const ws = await ensureWorkspace();
-  const totalBytes = file.size;
-  if (totalBytes < HEADER_SIZE) {
-    post({
-      type: 'response',
-      reqId,
-      ok: false,
-      error: {
-        schemaVersion: 1,
-        code: 'CORRUPT_INPUT',
-        message: `Truncated JFR file: expected at least ${HEADER_SIZE} bytes, got ${totalBytes}`,
-        retryable: false,
-      } satisfies ErrorEnvelope,
-    });
-    return;
-  }
-
-  const importId = ws.begin_import(file.name, totalBytes);
-  activeImport = importId;
-  post({
-    type: 'import_progress',
-    reqId,
-    progress: { importId, fileName: file.name, bytesRead: 0, totalBytes, chunksDone: 0 },
-  });
-
+async function handleTransfer(cmd: Extract<WorkerCommand, { type: 'import' | 'export' }>) {
+  if (transfer) throw new Error('A recording operation is already in progress');
+  const { reqId } = cmd;
+  const abort = new AbortController();
+  transfer = { reqId, abort };
+  let importId: string | undefined;
+  const source = cmd.type === 'export' ? sources.get(cmd.recordingId) : undefined;
+  const file = cmd.type === 'import' ? cmd.file : source?.file;
   try {
-    let offset = 0;
-    let chunksDone = 0;
-    while (offset < totalBytes) {
-      if (cancelledImports.has(importId)) {
-        ws.cancel_import(importId);
-        postCancelled(reqId);
-        return;
-      }
-
-      const remaining = totalBytes - offset;
-      if (remaining < HEADER_SIZE) {
-        if (chunksDone === 0) {
-          throw new Error(`Truncated JFR header at offset ${offset}`);
-        }
-        ws.add_trailing_bytes(importId, remaining);
-        break;
-      }
-
-      const hdrBuf = await file.slice(offset, offset + HEADER_SIZE).arrayBuffer();
-      if (cancelledImports.has(importId)) {
-        ws.cancel_import(importId);
-        postCancelled(reqId);
-        return;
-      }
-
-      let declaredSize: number;
-      try {
-        declaredSize = inspect_chunk_header_len(new Uint8Array(hdrBuf), offset);
-      } catch (err) {
-        if (chunksDone === 0) {
-          throw err;
-        }
-        ws.add_trailing_bytes(importId, remaining);
-        break;
-      }
-
-      let chunkLen: number;
-      if (declaredSize === 0) {
-        chunkLen = remaining;
-      } else if (declaredSize < HEADER_SIZE) {
-        if (chunksDone === 0) {
-          throw new Error(`Invalid JFR chunk size ${declaredSize} at offset ${offset}`);
-        }
-        ws.add_trailing_bytes(importId, remaining);
-        break;
-      } else {
-        chunkLen = Math.min(declaredSize, remaining);
-      }
-
-      const chunkBuf = await file.slice(offset, offset + chunkLen).arrayBuffer();
-      if (cancelledImports.has(importId)) {
-        ws.cancel_import(importId);
-        postCancelled(reqId);
-        return;
-      }
-
-      ws.feed_chunk(importId, new Uint8Array(chunkBuf), offset);
-      offset += chunkLen;
-      chunksDone += 1;
-      // Let pending cancellation messages run even after the final synchronous WASM chunk.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
+    if (!file) throw new Error('Recording source is unavailable');
+    const progress = (bytesRead: number) =>
       post({
-        type: 'import_progress',
+        type: 'file_progress',
         reqId,
-        progress: { importId, fileName: file.name, bytesRead: offset, totalBytes, chunksDone },
+        progress: {
+          reqId,
+          operation: cmd.type,
+          fileName: file.name,
+          bytesRead,
+          totalBytes: file.size,
+        } satisfies FileProgress,
+      });
+    progress(0);
+    const ws = await ensureWorkspace();
+    abort.signal.throwIfAborted();
+    if (cmd.type === 'import') {
+      const id = ws.begin_import(file.name, 0);
+      importId = id;
+      const { format, rawSize, trailing } = await readRecording(
+        file,
+        abort.signal,
+        progress,
+        (chunk, offset) => ws.feed_chunk(id, chunk, offset),
+      );
+      if (trailing) ws.add_trailing_bytes(id, trailing);
+      // Let a cancellation message queued during the final synchronous WASM chunk run before commit.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      abort.signal.throwIfAborted();
+      const result = JSON.parse(ws.finish_import(id, cmd.mappingBytes)) as OpenRecordingInfo;
+      importId = undefined;
+      sources.set(result.recordingId, { file, rawSize, format });
+      post({ type: 'response', reqId, ok: true, result: { ...result, format, sourceBytes: file.size } });
+    } else if (source) {
+      if (source.format === 'jfr') {
+        post({ type: 'response', reqId, ok: true, result: file });
+        return;
+      }
+      // Seal each restored chunk into a Blob so JS never retains all decompressed arrays at once.
+      const parts: Blob[] = [];
+      const result = await readRecording(
+        file,
+        abort.signal,
+        progress,
+        (chunk) => parts.push(new Blob([chunk])),
+        source.rawSize,
+      );
+      if (result.format !== source.format || result.rawSize !== source.rawSize)
+        throw new Error('Recording changed since it was opened');
+      abort.signal.throwIfAborted();
+      post({
+        type: 'response',
+        reqId,
+        ok: true,
+        result: new Blob(parts, { type: 'application/octet-stream' }),
       });
     }
-
-    if (cancelledImports.has(importId)) {
-      ws.cancel_import(importId);
-      postCancelled(reqId);
-      return;
-    }
-
-    const raw = ws.finish_import(importId, mappingBytes);
-    const parsed = JSON.parse(raw) as OpenRecordingInfo;
-    post({ type: 'response', reqId, ok: true, result: parsed });
   } catch (err) {
-    ws.cancel_import(importId);
-    post({ type: 'response', reqId, ok: false, error: parseErrorEnvelope(err, 'CORRUPT_INPUT') });
+    if (importId) workspace?.cancel_import(importId);
+    const error = abort.signal.aborted
+      ? ({
+          schemaVersion: 1,
+          code: 'CANCELLED',
+          message: 'File operation cancelled',
+          retryable: true,
+        } satisfies ErrorEnvelope)
+      : parseErrorEnvelope(
+          err,
+          !workspace ? 'INTERNAL_ERROR' : err instanceof DOMException ? 'FILE_ERROR' : 'CORRUPT_INPUT',
+        );
+    if (file && !abort.signal.aborted) error.message = file.name + ' · ' + error.message;
+    post({ type: 'response', reqId, ok: false, error });
   } finally {
-    cancelledImports.delete(importId);
-    activeImport = null;
+    transfer = null;
   }
 }
 
 self.onmessage = async (event: MessageEvent<WorkerCommand>) => {
   const cmd = event.data;
-  if (cmd.type === 'cancel_import') {
-    if (cmd.importId === activeImport) cancelledImports.add(cmd.importId);
+  if (cmd.type === 'cancel_transfer') {
+    if (cmd.reqId === transfer?.reqId) transfer.abort.abort();
     return;
   }
   try {
-    if (cmd.type === 'import') {
-      await handleImport(cmd.reqId, cmd.file, cmd.mappingBytes);
+    if (cmd.type === 'import' || cmd.type === 'export') {
+      await handleTransfer(cmd);
       return;
     }
     const ws = await ensureWorkspace();
@@ -204,6 +163,7 @@ self.onmessage = async (event: MessageEvent<WorkerCommand>) => {
       post({ type: 'response', reqId: cmd.reqId, ok: true, result: JSON.parse(raw) });
     } else if (cmd.type === 'close') {
       const removed = ws.close_recording(cmd.recordingId);
+      sources.delete(cmd.recordingId);
       post({ type: 'response', reqId: cmd.reqId, ok: true, result: { removed } });
     } else if (cmd.type === 'query') {
       const raw = ws.dispatch_query(cmd.tool, JSON.stringify(cmd.args));

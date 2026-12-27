@@ -574,3 +574,58 @@ button.attribution:hover {
   font-size: 12px;
   justify-content: flex-start;
 }
+
+.frame-tag {
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 500;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  line-height: 15px;
+  padding-inline: 4px;
+  flex: none;
+}
+.frame-tag.stub {
+  color: var(--amber);
+}
+.frame-tag.kernel {
+  color: var(--pink);
+}
+.frame-tag.cpp {
+  color: var(--teal);
+}
+.tree-scroll:is([data-unit='ns'], [data-unit='bytes']) .self {
+  width: 91px;
+}
+.estimate {
+  min-width: 0;
+}
+.trace-stats {
+  display: grid;
+  grid-template-columns: 68px 87px 87px;
+  text-align: right;
+  color: var(--muted);
+}
+.hotspots:has(.trace-stats) .upstream .hot-group {
+  width: 242px;
+}
+
+@media (max-width: 800px) {
+  .trace-stats {
+    grid-template-columns: 68px 87px;
+  }
+  .trace-stats span:nth-child(2) {
+    display: none;
+  }
+  .hotspots:has(.trace-stats) .upstream .hot-group {
+    width: 155px;
+  }
+}
+@media (max-width: 600px) {
+  .trace-stats {
+    display: none;
+  }
+  .tree-scroll[data-unit='ns'] .total {
+    width: 76px;
+  }
+}

@@ -6,6 +6,7 @@ import {
   MemoryStick,
   Cpu,
   Database,
+  Download,
   FastForward,
   Gauge,
   Hourglass,
@@ -20,6 +21,7 @@ import { clock, formatBytes, formatInt, formatNsToMs } from '../utils/format';
 import { Facts, Hint, Sheet } from './ui';
 import type { FrameChart } from '../types/frameChart';
 import { frameTrends } from '../utils/frameTrends';
+import { hasAmount, sourceHint, sourceLabel } from '../utils/sampleSources';
 import { TimelineView } from './TimelineView';
 
 function Metric({
@@ -106,14 +108,21 @@ export function OverviewView() {
   const hasFrames = rec.capabilities.frames !== 'unavailable';
   const chart = useQuery<FrameChart>('get_frame_chart', hasFrames ? range : null);
   const history = useQuery<TimelineResponse>('get_timeline', {
-    ...(hasFrames ? range : threads),
+    ...(hasFrames ? range : { ...threads, eventType: sel.eventType }),
     buckets: Math.max(1, Math.min(duration, hasFrames ? 46 : 360)),
   });
   const b = history?.buckets ?? [];
   const trends = useMemo(() => frameTrends(chart, history?.buckets ?? []), [chart, history]);
   const o = d.overview;
   const gc = Boolean(Number(rec.summary.eventTypeCounts['jdk.GCPhasePause']));
-  const hasAllocations = Boolean(Number(rec.summary.eventTypeCounts['jdk.ObjectAllocationSample']));
+  const source = rec.summary.sampleSources.find(
+    (item) => item.eventType === sel.eventType && hasAmount(item.unit),
+  );
+  const sourceTotal = source && history ? b.reduce((sum, p) => sum + p.weight, 0) : null;
+  const seconds = sourceTotal != null && sourceTotal >= 1e10;
+  const hasAllocations = rec.summary.sampleSources.some(
+    (item) => item.eventType === 'jdk.ObjectAllocationSample' || item.eventType === 'tlab',
+  );
   const note = t('曲线按时间分段统计', 'Trend calculated per time bucket');
   return (
     <>
@@ -196,17 +205,17 @@ export function OverviewView() {
             <Metric
               icon={Database}
               label={o.fileSize}
-              value={formatBytes(rec.summary.fileBytes)}
+              value={formatBytes(rec.example ? rec.summary.fileBytes : rec.sourceBytes)}
               note={rec.summary.source}
               colour="teal"
             />
             <Metric
               icon={Cpu}
-              label={t('活跃线程', 'Active threads')}
+              label={t('观测线程', 'Observed threads')}
               value={s ? formatInt(s.threads.filter((i) => Number(i.samples) > 0).length) : undefined}
               note={t(
-                '选区内观测到执行或分配的线程',
-                'Threads with execution or allocation events in range',
+                '选区内记录到开销的线程，包含等待中的线程',
+                'Threads with recorded costs in this range, including waiting threads',
               )}
               colour="amber"
             />
@@ -218,21 +227,39 @@ export function OverviewView() {
               points={gc ? b.map((p) => Number(p.gc_pause_ns)) : []}
               colour="pink"
             />
-            <Metric
-              icon={MemoryStick}
-              label={t('对象分配量', 'Allocated')}
-              value={
-                hasAllocations && history
-                  ? formatBytes(b.reduce((sum, p) => sum + p.allocation_bytes, 0))
-                  : undefined
-              }
-              note={t(
-                '选区内按 JFR 分配权重估计的字节数',
-                'Estimated allocated bytes from JFR allocation weights',
-              )}
-              points={hasAllocations ? b.map((p) => p.allocation_bytes) : []}
-              colour="violet"
-            />
+            {source ? (
+              <Metric
+                icon={source.unit === 'ns' ? Timer : MemoryStick}
+                label={sourceLabel(source, t)}
+                value={
+                  sourceTotal
+                    ? source.unit === 'ns'
+                      ? (sourceTotal / (seconds ? 1e9 : 1e6)).toFixed(2)
+                      : formatBytes(sourceTotal)
+                    : undefined
+                }
+                unit={source.unit === 'ns' ? (seconds ? 's' : 'ms') : undefined}
+                note={sourceHint(source, t)}
+                points={sourceTotal ? b.map((p) => p.weight) : []}
+                colour="violet"
+              />
+            ) : (
+              <Metric
+                icon={MemoryStick}
+                label={t('对象分配量', 'Allocated')}
+                value={
+                  hasAllocations && history
+                    ? formatBytes(b.reduce((sum, p) => sum + p.allocation_bytes, 0))
+                    : undefined
+                }
+                note={t(
+                  '选区内按 JFR 分配权重估计的字节数',
+                  'Estimated allocated bytes from JFR allocation weights',
+                )}
+                points={hasAllocations ? b.map((p) => p.allocation_bytes) : []}
+                colour="violet"
+              />
+            )}
           </>
         )}
       </div>
@@ -240,7 +267,15 @@ export function OverviewView() {
     </>
   );
 }
-export function Metadata({ onClose }: { onClose: () => void }) {
+export function Metadata({
+  onClose,
+  exportJfr,
+  busy,
+}: {
+  onClose: () => void;
+  exportJfr: () => void;
+  busy: boolean;
+}) {
   const { rec, range, sel } = useProfile();
   const { t, d, locale } = useText();
   const s = rec.summary,
@@ -265,19 +300,39 @@ export function Metadata({ onClose }: { onClose: () => void }) {
           )}
         </p>
       ) : (
-        <Facts
-          items={[
-            [t('录制起点', 'Origin'), new Date(Number(s.originEpochNanos) / 1e6).toLocaleString(locale)],
-            [o.fileSize, formatBytes(s.fileBytes)],
-            [o.chunksCount, s.chunkCount],
-            ['SSO', v?.build],
-            ['Starsector', v?.game_build],
-            [t('录制档位', 'Preset'), v?.preset],
-            [t('记录模式', 'Recording mode'), v && v.profile_event + ' · ' + v.interval_ms + ' ms'],
-            [t('命名空间', 'Namespace'), v?.namespace],
-            [d.controls.symbols, rec.mappingLabel],
-          ]}
-        />
+        <>
+          <button disabled={busy} onClick={exportJfr}>
+            <Download />
+            {t('导出原始 JFR', 'Export original JFR')}
+          </button>
+          <Facts
+            items={[
+              [
+                t('录制起点', 'Origin'),
+                new Date(Number(s.originEpochNanos) / 1e6).toLocaleString(locale),
+              ],
+              [
+                t('录制格式', 'Format'),
+                rec.format === 'zstd'
+                  ? 'JFR · Zstandard'
+                  : rec.format === 'ssojfr'
+                    ? t('SSOJFR · 实验', 'SSOJFR · Experimental')
+                    : 'JFR',
+              ],
+              [o.fileSize, formatBytes(rec.sourceBytes)],
+              ...(rec.format !== 'jfr'
+                ? [[t('原始 JFR', 'Original JFR'), formatBytes(s.fileBytes)] as [string, string]]
+                : []),
+              [o.chunksCount, s.chunkCount],
+              ['SSO', v?.build],
+              ['Starsector', v?.game_build],
+              [t('录制档位', 'Preset'), v?.preset],
+              [t('记录模式', 'Recording mode'), v?.profile_event],
+              [t('命名空间', 'Namespace'), v?.namespace],
+              [d.controls.symbols, rec.mappingLabel],
+            ]}
+          />
+        </>
       )}
       {e && (
         <>
@@ -318,6 +373,23 @@ export function Metadata({ onClose }: { onClose: () => void }) {
       <Facts
         items={[
           [o.capHotspots, d.coverage[c.hotspots]],
+          [
+            d.controls.event,
+            s.sampleSources
+              .map((x) =>
+                [
+                  sourceLabel(x, t),
+                  x.engine,
+                  x.intervalNs &&
+                    (Number(x.intervalNs) < 1e6
+                      ? Number(x.intervalNs) / 1000 + ' µs'
+                      : formatNsToMs(x.intervalNs)),
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              )
+              .join(' / ') || t('未录制调用栈', 'No stack data'),
+          ],
           [
             t('录制内模组索引', 'Embedded mod index'),
             rec.hasModIndex
@@ -380,6 +452,7 @@ export function Metadata({ onClose }: { onClose: () => void }) {
                   'jdk.ExecutionSample',
                   'jdk.NativeMethodSample',
                   'jdk.ObjectAllocationSample',
+                  'profiler.WallClockSample',
                 ].includes(name),
             )
             .sort((a, b) => Number(b[1]) - Number(a[1]))

@@ -7,6 +7,8 @@ import {
   type MouseEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import {
   ChevronRight,
@@ -19,8 +21,12 @@ import {
   UnfoldVertical,
 } from 'lucide-react';
 import { useProfile, useQuery, useText } from '../workspace';
-import { formatPct, formatBytes, formatInt, shortSymbol, tone } from '../utils/format';
+import { formatPct, formatInt, shortSymbol, tone } from '../utils/format';
+import { absoluteWeight, hasAmount, frameLabels, sourceHint, sourceLabel } from '../utils/sampleSources';
 import type {
+  WeightUnit,
+  FrameType,
+  MethodTrace,
   CallTreeNode,
   CallTreeResponse,
   MethodStep,
@@ -39,7 +45,10 @@ export interface MethodSelection {
   symbol: string;
   root: TreeRoot;
   reverse: boolean;
-  path?: { node: CallTreeNode; unit: string; denominator: string };
+  frameType: FrameType;
+  traceTarget: string | null;
+  trace?: MethodTrace | null;
+  path?: { node: CallTreeNode; unit: WeightUnit; denominator: string };
 }
 export interface MenuRequest {
   selection: MethodSelection;
@@ -50,8 +59,9 @@ export interface MenuRequest {
 export type OpenMenu = (request: MenuRequest) => void;
 type Expansion = 'all' | 'auto' | 'none';
 
-export function cost(weight: number | string, denominator: number | string, unit: string) {
-  if (unit === 'bytes') return formatBytes(weight);
+export function cost(weight: number | string, denominator: number | string, unit: WeightUnit) {
+  const absolute = absoluteWeight(unit, weight);
+  if (absolute !== null) return absolute;
   if (!Number(denominator)) return '—';
   return shareLabel(Number(weight) / Number(denominator));
 }
@@ -88,10 +98,18 @@ function SymbolName({ name, query, full }: { name: string; query: string; full: 
   );
 }
 
+function FrameBadge({ type }: { type: FrameType }) {
+  return type && <span className={'frame-tag ' + type}>{frameLabels[type]}</span>;
+}
+
 export function matchesMethod(node: CallTreeNode, q: string) {
-  return [node.symbol, node.subsystem, node.mod_name, node.mod_id].some((value) =>
-    value?.toLowerCase().includes(q),
-  );
+  return [
+    node.symbol,
+    node.subsystem,
+    node.mod_name,
+    node.mod_id,
+    node.frameType && frameLabels[node.frameType],
+  ].some((value) => value?.toLowerCase().includes(q));
 }
 
 export function ModBadge({ id, name }: { id: string; name: string | null }) {
@@ -206,14 +224,15 @@ function Share({ share, cutoff }: { share: number; cutoff: number }) {
 }
 
 interface ListOptions {
-  unit: string;
+  unit: WeightUnit;
   hot?: boolean;
   groupedThreads?: boolean;
 }
 function CostHeading({ unit, hot, groupedThreads }: ListOptions) {
   const { t, d } = useText();
-  const { sel, change } = useProfile();
-  const bytes = unit === 'bytes';
+  const { sel, change, rec } = useProfile();
+  const source = rec.summary.sampleSources.find((item) => item.eventType === sel.eventType);
+  const trace = hot && sel.eventType === 'jdk.MethodTrace';
   return (
     <div className={'tree-head ' + (hot ? 'hot-head' : '')}>
       <span>
@@ -229,32 +248,39 @@ function CostHeading({ unit, hot, groupedThreads }: ListOptions) {
           {t('合并线程池', 'Merge thread pools')}
         </label>
       )}
-      <Hint
-        label={
-          bytes
-            ? t('按对象分配字节数统计', 'Weighted by allocated bytes')
-            : t(
-                '按选区和所选线程的 Java 与 Native 执行事件等权估算。记录频率不同会影响比例。多线程可同时运行，不能直接换算为帧耗时。',
-                'Java and Native execution events have equal weight. Different recording rates may skew shares. Concurrent work cannot be converted directly to elapsed frame time.',
-              )
-        }
-      >
-        <span className="estimate" tabIndex={0}>
-          {bytes ? t('分配占比', 'Allocation share') : t('执行时间占比 · 估算', 'Estimated time share')}{' '}
-          <Info />
-        </span>
-      </Hint>
+      {source && (
+        <Hint label={sourceHint(source, t)}>
+          <span className="estimate" tabIndex={0}>
+            <span className="truncate">
+              {source.eventType === 'execution'
+                ? t('执行分布 · 估算', 'Execution distribution')
+                : sourceLabel(source, t) +
+                  t('占比', ' share') +
+                  (source.eventType === 'cpu' || source.eventType === 'profiler.WallClockSample'
+                    ? t(' · 估算', ' · est.')
+                    : '')}
+            </span>
+            <Info />
+          </span>
+        </Hint>
+      )}
       {!hot && (
         <span className="row-help">
           {t('点击行展开 · 右键深入分析', 'Click to expand · Right-click for actions')}
         </span>
       )}
-      {hot ? (
+      {trace ? (
+        <span className="trace-stats">
+          <span>{t('调用次数', 'Calls')}</span>
+          <span>P95</span>
+          <span>P99</span>
+        </span>
+      ) : hot ? (
         <span className="hot-group">{d.calltree.colSubsystem}</span>
       ) : (
         <span className="self">{t('自身', 'Self')}</span>
       )}
-      {bytes && <span className="total">{t('分配量', 'Allocated')}</span>}
+      {hasAmount(unit) && <span className="total">{hot ? t('开销', 'Cost') : t('累计', 'Total')}</span>}
       <span className="gauge-label">
         {hot
           ? t('占比', 'Share')
@@ -325,7 +351,11 @@ function CallList({ children, ...options }: ListOptions & { children: ReactNode 
     };
   }, [children, options.groupedThreads]);
   return (
-    <div className={options.hot ? 'tree-scroll hotspots' : 'tree-scroll'} ref={viewport}>
+    <div
+      className={options.hot ? 'tree-scroll hotspots' : 'tree-scroll'}
+      data-unit={options.unit}
+      ref={viewport}
+    >
       <CostHeading {...options} />
       <div className="tree-body">{children}</div>
     </div>
@@ -339,7 +369,9 @@ function nodeKey(node: ThreadBranch | CallTreeNode) {
   return 'threadIds' in node ? '/@' + node.threadIds.join(',') : '/' + node.method_id;
 }
 
+export type ExpansionOverrides = Record<string, boolean>;
 interface TreeProps {
+  overrides?: [ExpansionOverrides, Dispatch<SetStateAction<ExpansionOverrides>>];
   data: CallTreeResponse;
   q: string;
   menu: OpenMenu;
@@ -361,11 +393,13 @@ export function Tree({
   args,
   root,
   reverse,
+  overrides,
   inline = false,
 }: TreeProps) {
   const { client, report, rec } = useProfile();
   const { d, t, locale } = useText();
-  const [changes, toggle] = useState<Record<string, boolean>>({});
+  const inlineOverrides = useState<ExpansionOverrides>({});
+  const [changes, toggle] = overrides ?? inlineOverrides;
   const [extra, extend] = useState<Record<string, { nodes: TreeNode[]; nextOffset: number | null }>>({});
   const threads = useMemo(() => {
     const unknown = t('未知线程', 'Unknown thread');
@@ -385,7 +419,6 @@ export function Tree({
   const [threadLimits, setThreadLimits] = useState<Record<string, number>>({});
   // Keep fetched branches when changing the presentation of the same query.
   useLayoutEffect(() => {
-    toggle((old) => (Object.keys(old).length ? {} : old));
     more(PAGE_ROWS);
     setThreadLimits((old) => (Object.keys(old).length ? {} : old));
   }, [treeState, reset]);
@@ -472,6 +505,7 @@ export function Tree({
               if (
                 child.children.length !== 1 ||
                 child.mod_id !== node.mod_id ||
+                child.frameType !== node.frameType ||
                 child.self_weight ||
                 child.inclusive_weight !== node.inclusive_weight ||
                 changes['|' + childKey] !== undefined
@@ -584,7 +618,7 @@ export function Tree({
         {t('该方法已在栈底，未记录更上层调用者。', 'No upstream caller was recorded.')}
       </div>
     );
-  const bytes = data.unit === 'bytes';
+  const showAmount = hasAmount(data.unit);
   let index = 0;
   function renderLevel(depth: number) {
     const items: ReactNode[] = [];
@@ -632,7 +666,9 @@ export function Tree({
       const share = <Share share={node.share} cutoff={row.cutoff} />;
       const totals = (
         <>
-          {bytes && <span className="total">{formatBytes(node.inclusive_weight)}</span>}
+          {showAmount && (
+            <span className="total">{absoluteWeight(data.unit, node.inclusive_weight)}</span>
+          )}
           <Bar share={node.share} />
         </>
       );
@@ -670,6 +706,8 @@ export function Tree({
             selection={{
               methodId: 'm' + node.method_id,
               symbol: node.symbol,
+              frameType: node.frameType,
+              traceTarget: node.traceTarget,
               reverse,
               root: { path, exact: root?.exact ?? true, thread },
               path: { node, unit: data.unit, denominator: data.denominator },
@@ -695,6 +733,7 @@ export function Tree({
                   </span>
                 </>
               )}
+              <FrameBadge type={node.frameType} />
               {node.mod_id && <ModBadge id={node.mod_id} name={node.mod_name} />}
             </span>
             {inline ? (
@@ -806,7 +845,9 @@ export function Hotspots({ q, menu, full }: { q: string; menu: OpenMenu; full: b
   }
   if (!first) return <Pending failed={first === null} />;
   const rows = [...first.rows, ...extra].filter((r) =>
-    [r.symbol, r.subsystem, r.modId, r.modName].some((x) => x?.toLowerCase().includes(q)),
+    [r.symbol, r.subsystem, r.modId, r.modName, r.frameType && frameLabels[r.frameType]].some((x) =>
+      x?.toLowerCase().includes(q),
+    ),
   );
   const cutoff = highlights(rows);
   return (
@@ -821,6 +862,9 @@ export function Hotspots({ q, menu, full }: { q: string; menu: OpenMenu; full: b
             selection={{
               methodId: r.methodId,
               symbol: r.symbol,
+              frameType: r.frameType,
+              traceTarget: r.traceTarget,
+              trace: r.trace,
               reverse: true,
               root: { path: [{ id: r.methodId, symbol: r.symbol }], exact: sel.metric === 'self' },
             }}
@@ -830,12 +874,23 @@ export function Hotspots({ q, menu, full }: { q: string; menu: OpenMenu; full: b
               <ChevronRight className="twist" />
               <Share share={r.share} cutoff={cutoff} />
               <SymbolName name={r.symbol} query={q} full={full} />
+              <FrameBadge type={r.frameType} />
               {r.modId && <ModBadge id={r.modId} name={r.modName} />}
             </span>
-            <span className="hot-group truncate" title={r.subsystem}>
-              {r.subsystem}
-            </span>
-            {first.unit === 'bytes' && <span className="total">{formatBytes(r.weight)}</span>}
+            {sel.eventType === 'jdk.MethodTrace' ? (
+              <span className="trace-stats">
+                <span>{r.trace ? formatInt(r.trace.calls) : '—'}</span>
+                <span>{r.trace ? absoluteWeight('ns', r.trace.p95Ns) : '—'}</span>
+                <span>{r.trace ? absoluteWeight('ns', r.trace.p99Ns) : '—'}</span>
+              </span>
+            ) : (
+              <span className="hot-group truncate" title={r.subsystem}>
+                {r.subsystem}
+              </span>
+            )}
+            {hasAmount(first.unit) && (
+              <span className="total">{absoluteWeight(first.unit, r.weight)}</span>
+            )}
             <Bar share={r.share} />
           </Row>
           {expanded[r.methodId] && <Callers row={r} menu={menu} full={full} />}
@@ -907,7 +962,7 @@ export function Attribution({ q, clear }: { q: string; clear: () => void }) {
                     <span className="line">
                       <b>{b.label}</b>
                       <span>
-                        {data.unit === 'bytes' && formatBytes(b.weight) + ' · '}
+                        {hasAmount(data.unit) && absoluteWeight(data.unit, b.weight) + ' · '}
                         {shareLabel(b.share)}
                       </span>
                     </span>

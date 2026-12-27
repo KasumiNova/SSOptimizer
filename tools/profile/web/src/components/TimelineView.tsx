@@ -3,6 +3,7 @@ import { Activity, ChevronDown, MousePointer2, RotateCcw, Table2 } from 'lucide-
 import { useProfile, useText } from '../workspace';
 import type { TimelineResponse, WindowDto } from '../types/protocol';
 import type { FrameChart, FramePoint } from '../types/frameChart';
+import { absoluteWeight, sourceLabel } from '../utils/sampleSources';
 import { activeFrame } from '../utils/frameTrends';
 import { clock, formatNsToMs, formatPct } from '../utils/format';
 import { Choice, Empty, Hint, IconButton, Pending, Sheet } from './ui';
@@ -13,6 +14,7 @@ interface Row {
   end: number;
   frame?: FramePoint;
   value: number | null;
+  amount?: string | null;
   gcNs?: number;
   active?: boolean;
   fps?: number;
@@ -29,13 +31,7 @@ interface Props {
 // Each trailing window ends at a recorded frame. A frame contributes its
 // entire duration when its end is in the window, so FPS = count / total time.
 // Paused / partial frames never become FPS points. Missing phases leave a gap.
-function series(
-  chart: Props['chart'],
-  history: Props['history'],
-  mode: Mode,
-  allocation: boolean,
-  smoothing: Smoothing,
-) {
+function series(chart: Props['chart'], history: Props['history'], mode: Mode, smoothing: Smoothing) {
   const rows: Row[] = [];
   let max = 0,
     peakFps = 0;
@@ -97,18 +93,15 @@ function series(
       rows.push(row);
     }
   } else if (history) {
-    // Older recordings have no frame boundaries. Keep allocations and execution
-    // in separate units when calculating each bucket's share of the selection.
-    const weight = (p: TimelineResponse['buckets'][number]) =>
-      allocation ? p.allocation_bytes : p.java_samples + p.native_samples;
-    const total = history.buckets.reduce((n, p) => n + weight(p), 0);
+    const total = history.buckets.reduce((n, p) => n + p.weight, 0);
     for (const b of history.buckets) {
-      const value = total ? (100 * weight(b)) / total : null;
+      const value = total ? (100 * b.weight) / total : null;
       max = Math.max(max, value ?? 0);
       rows.push({
         start: Number(b.start_ns),
         end: Number(b.end_ns),
         value,
+        amount: absoluteWeight(history.unit, b.weight),
         gcNs: Number(b.gc_pause_ns),
       });
     }
@@ -144,11 +137,8 @@ export function TimelineView({ chart, history }: Props) {
   const [fold, hide] = useState(false);
   const framed = rec.capabilities.frames !== 'unavailable';
   const data = framed ? chart : history;
-  const allocation = !framed && sel.eventType === 'jdk.ObjectAllocationSample';
-  const line = useMemo(
-    () => series(chart, history, mode, allocation, smoothing),
-    [chart, history, mode, allocation, smoothing],
-  );
+  const source = rec.summary.sampleSources.find((s) => s.eventType === sel.eventType);
+  const line = useMemo(() => series(chart, history, mode, smoothing), [chart, history, mode, smoothing]);
   if (!data)
     return (
       <div className={'timeline timeline-loading' + (fold ? ' folded' : '')}>
@@ -190,7 +180,7 @@ export function TimelineView({ chart, history }: Props) {
   const logic = t('逻辑', 'Logic'),
     paint = t('渲染', 'Render');
   const label = t('逐帧耗时', 'Frame time'),
-    profile = allocation ? t('分配量占比', 'Allocation share') : t('执行开销分布', 'Execution share');
+    profile = (source ? sourceLabel(source, t) : d.controls.event) + t('占比', ' share');
   const unit = framed ? (mode === 'duration' ? ' ms' : ' FPS') : '%';
   const labelRatio = t(
     '主线程阶段时长 ÷ 有该阶段记录的帧总耗时。图例为选区占比，下方两条线按趋势窗口计算，色带表示差距。',
@@ -370,7 +360,10 @@ export function TimelineView({ chart, history }: Props) {
                         {r.value != null && (
                           <div className="violet">
                             {profile}
-                            <strong>{r.value.toFixed(3)}%</strong>
+                            <strong>
+                              {r.amount && r.amount + ' · '}
+                              {r.value.toFixed(3)}%
+                            </strong>
                           </div>
                         )}
                         {gc && r.gcNs != null && (
@@ -438,15 +431,10 @@ export function TimelineView({ chart, history }: Props) {
           <p>
             {framed
               ? labelRatio + ' ' + trendInfo
-              : allocation
-                ? t(
-                    '每段显示该区间占选区总分配字节数的比例。',
-                    'Each segment shows its share of allocated bytes across this selection.',
-                  )
-                : t(
-                    '每段显示该区间在整个选区 Java 与 Native 执行开销中的占比。',
-                    'Each segment shows its share of combined Java and native execution across this selection.',
-                  )}
+              : t(
+                  '每段显示该区间在选区内所选开销类型中的占比。',
+                  'Each segment shows its share of the selected cost across this range.',
+                )}
           </p>
           <FrameTable rows={rows} framed={framed} metric={profile} gc={gc} time={time} select={select} />
         </Sheet>
@@ -555,7 +543,10 @@ function FrameTable({
                   </>
                 ) : (
                   <>
-                    <td>{r.value == null ? '—' : r.value.toFixed(3) + '%'}</td>
+                    <td>
+                      {r.value == null ? '—' : r.value.toFixed(3) + '%'}
+                      {r.amount && r.value != null && <small>{r.amount}</small>}
+                    </td>
                     {gc && <td>{r.gcNs == null ? '—' : formatNsToMs(r.gcNs)}</td>}
                   </>
                 )}

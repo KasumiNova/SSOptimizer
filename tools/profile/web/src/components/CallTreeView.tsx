@@ -39,7 +39,8 @@ import type {
   CallTreeResponse,
   Resolution,
 } from '../types/protocol';
-import { formatPct, shortSymbol, tone } from '../utils/format';
+import { absoluteWeight, hasAmount, frameLabels } from '../utils/sampleSources';
+import { formatInt, formatPct, shortSymbol, tone } from '../utils/format';
 import { Choice, Empty, Facts, IconButton, Pending, Sheet, Menu, Item } from './ui';
 
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
@@ -52,10 +53,11 @@ import {
   type MenuRequest,
   type MethodSelection,
   type OpenMenu,
+  type ExpansionOverrides,
 } from './CallRows';
 
 function Method({
-  selection: { methodId, path },
+  selection: { methodId, path, frameType, trace, traceTarget },
   onClose,
   focus,
 }: {
@@ -106,15 +108,27 @@ function Method({
                     d.controls.metricInclusive,
                     cost(path.node.inclusive_weight, path.denominator, path.unit),
                   ],
-                  ...(path.unit === 'bytes'
+                  ...(hasAmount(path.unit)
                     ? [[d.calltree.colShare, formatPct(path.node.share)] as [string, string]]
                     : []),
                 ]}
               />
             </>
           )}
+          {trace && (
+            <Facts
+              items={[
+                [t('调用次数', 'Calls'), formatInt(trace.calls)],
+                ['P95', absoluteWeight('ns', trace.p95Ns)],
+                ['P99', absoluteWeight('ns', trace.p99Ns)],
+              ]}
+            />
+          )}
           <Facts
             items={[
+              ...(frameType
+                ? [[t('栈帧类型', 'Frame type'), frameLabels[frameType]] as [string, string]]
+                : []),
               [d.calltree.colSubsystem, s.subsystem],
               [t('阶段', 'Phase'), s.phase_tag],
               [t('工作类型', 'Work type'), s.work_type],
@@ -137,6 +151,12 @@ function Method({
             {s.raw_name}
             {s.raw_descriptor}
           </code>
+          {traceTarget && (
+            <>
+              <h3>{t('追踪目标', 'Trace target')} · profiler.traceMethod</h3>
+              <code className="method-name">{traceTarget}</code>
+            </>
+          )}
           <p>
             {t(
               '查子树与查调用者会合并包含此方法的路径。右键深入分析可保留当前分支。占比以选区内所选线程的总开销为分母。',
@@ -298,19 +318,22 @@ function Flame({
             const selection = {
               methodId: 'm' + n.method_id,
               symbol: n.symbol,
+              frameType: n.frameType,
+              traceTarget: n.traceTarget,
               reverse: sel.callers,
               root,
               path: { node: n, unit: data.unit, denominator: data.denominator },
             };
             const label =
               n.symbol +
+              (n.frameType ? ' · ' + frameLabels[n.frameType] : '') +
               (n.mod_id ? ' · ' + n.mod_name + ' (' + n.mod_id + ')' : '') +
               ' · ' +
               formatPct(n.share) +
               ' · ' +
               t('自身 ', 'Self ') +
               cost(n.self_weight, data.denominator, data.unit) +
-              (data.unit === 'bytes'
+              (hasAmount(data.unit)
                 ? ' · ' + cost(n.inclusive_weight, data.denominator, data.unit)
                 : '');
             return (
@@ -334,7 +357,9 @@ function Flame({
                   menu({ selection, anchor: e.currentTarget, x: e.clientX, y: e.clientY });
                 }}
               >
-                {w > 44 && shortSymbol(n.symbol)}
+                {w > 44 &&
+                  (w > 125 && n.frameType ? frameLabels[n.frameType] + ' · ' : '') +
+                    shortSymbol(n.symbol)}
               </button>
             );
           })}
@@ -368,6 +393,23 @@ export function CallTreeView({
   const [full, names] = useState(false);
   const [treeState, expand] = useState<'auto' | 'all' | 'none'>('auto');
   const [reset, resetRows] = useState(0);
+  // A different cost source changes weights, not path IDs. Reapply explicit choices
+  // to matching branches, while pages fetched for the previous source stay discarded.
+  const overrides = useState<ExpansionOverrides>({});
+  const [, clearOverrides] = overrides;
+  useLayoutEffect(() => {
+    clearOverrides((old) => (Object.keys(old).length ? {} : old));
+  }, [
+    treeState,
+    reset,
+    sel.threadRole,
+    sel.threadId,
+    sel.mergePools,
+    sel.root,
+    sel.callers,
+    sel.attribution,
+    sel.window,
+  ]);
   const [settings, configure] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
@@ -435,6 +477,14 @@ export function CallTreeView({
   );
   const scope = JSON.stringify(sample);
   const selected = menu?.selection;
+  const traceTarget = selected?.traceTarget;
+  async function copyToClipboard(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch (error) {
+      report(error);
+    }
+  }
   const pathKey = (root: TreeRoot, rev: boolean) =>
     JSON.stringify([filters, rev, root.thread?.threadIds, root.exact, ...root.path.map((x) => x.id)]);
   const menuKey = selected ? pathKey(selected.root, selected.reverse) : '';
@@ -658,6 +708,7 @@ export function CallTreeView({
           <Tree
             key={JSON.stringify(args) + reverse}
             reset={reset}
+            overrides={overrides}
             data={data}
             q={q}
             menu={showMenu}
@@ -729,12 +780,19 @@ export function CallTreeView({
                 <Info />
                 {t('方法详情', 'Method details')}
               </Dropdown.Item>
-              <Dropdown.Item
-                onSelect={() => navigator.clipboard.writeText(selected.symbol).catch(report)}
-              >
+              <Dropdown.Item onSelect={() => void copyToClipboard(selected.symbol)}>
                 <Copy />
                 {t('复制完整符号', 'Copy full symbol')}
               </Dropdown.Item>
+              {traceTarget && (
+                <Dropdown.Item
+                  title={'profiler.traceMethod = ' + traceTarget}
+                  onSelect={() => void copyToClipboard(traceTarget)}
+                >
+                  <Copy />
+                  {t('复制追踪目标', 'Copy trace target')}
+                </Dropdown.Item>
+              )}
             </Dropdown.Content>
           </Dropdown.Portal>
         </Dropdown.Root>

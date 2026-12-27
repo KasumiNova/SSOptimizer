@@ -11,6 +11,7 @@ import {
   Clock3,
   FileChartColumn,
   FileInput,
+  Download,
   Flame,
   FolderOpen,
   Gauge,
@@ -32,7 +33,7 @@ import {
 } from 'lucide-react';
 import { detectDefaultLocale, type Locale } from './i18n';
 import { ProfilerWorkerClient } from './worker/profilerClient';
-import type { ImportProgress, OpenRecordingInfo, SelectionState } from './types/protocol';
+import type { FileProgress, OpenRecordingInfo, SelectionState } from './types/protocol';
 import { clock, formatBytes } from './utils/format';
 import { IconButton, Menu, Item, Group, Divider, Sheet } from './components/ui';
 import { ProfilerHome } from './components/ProfilerHome';
@@ -58,6 +59,7 @@ const initial: SelectionState = {
   attribution: null,
   callers: false,
 };
+const recordingSuffix = /\.(?:jfr(?:\.zst)?|ssojfr)$/i;
 const isMap = (file: File) => /\.tiny(\.gz)?$/i.test(file.name);
 function preference(key: string, value?: string) {
   try {
@@ -126,7 +128,7 @@ function Viewer({
   const [history, remember] = useState<{ sel: SelectionState; page: Page }[]>([]);
   const [dialog, show] = useState<'help' | 'meta' | null>(null);
   const [busy, status] = useState(false);
-  const [progress, update] = useState<ImportProgress>();
+  const [progress, update] = useState<FileProgress>();
   const [error, warn] = useState<string>();
   const [drag, drop] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -148,16 +150,13 @@ function Viewer({
     setActive(next?.recordingId ?? '');
     if (next) enterAnalysis();
     else if (location.hash === '#analysis') window.history.back();
-    const events = next?.summary.eventTypeCounts;
-    const allocationOnly =
-      events &&
-      Number(events['jdk.ObjectAllocationSample']) > 0 &&
-      !Number(events['jdk.ExecutionSample']) &&
-      !Number(events['jdk.NativeMethodSample']);
-    set({ ...initial, eventType: allocationOnly ? 'jdk.ObjectAllocationSample' : 'execution' });
+    set({ ...initial, eventType: next?.summary.sampleSources[0]?.eventType ?? initial.eventType });
     remember([]);
     pin([]);
-    tab(keepCompare ? 'compare' : 'tree');
+    const eventsOnly = next && !next.summary.sampleSources.length;
+    tab(
+      keepCompare ? 'compare' : eventsOnly ? (next.summary.frameMetrics ? 'frames' : 'workers') : 'tree',
+    );
     show(null);
   }
   useEffect(() => {
@@ -230,12 +229,12 @@ function Viewer({
   async function importFiles(list: File[]) {
     if (busy || !list.length) return;
     const maps = list.filter(isMap);
-    const jfr = list.filter((f) => /\.jfr$/i.test(f.name));
+    const jfr = list.filter((f) => recordingSuffix.test(f.name));
     if (jfr.length + maps.length !== list.length || maps.length > 1 || (!jfr.length && !analyzing)) {
       warn(
         t(
-          '请选择 JFR 录制。每次可同时附带一份 Tiny 映射。',
-          'Choose JFR recordings and at most one Tiny mapping.',
+          '请选择 .jfr.zst、.jfr 或 .ssojfr 录制，可附带一份 Tiny 映射。',
+          'Choose .jfr.zst, .jfr or .ssojfr recordings and at most one Tiny mapping.',
         ),
       );
       return;
@@ -261,6 +260,26 @@ function Viewer({
         setFiles((old) => [...old.filter((f) => !f.example), item]);
         activate(item, analyzing && page === 'compare' && !rec.example);
       }
+    } catch (err) {
+      report(err);
+    } finally {
+      update(undefined);
+      status(false);
+    }
+  }
+  async function exportJfr() {
+    if (!rec || rec.example || !client || busy) return;
+    show(null);
+    status(true);
+    warn(undefined);
+    try {
+      const blob = await client.exportFile(rec.recordingId, update);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = rec.alias.replace(recordingSuffix, '.jfr');
+      // Browsers start fetching the object URL asynchronously after the click.
+      setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+      link.click();
     } catch (err) {
       report(err);
     } finally {
@@ -328,7 +347,7 @@ function Viewer({
         ref={input}
         type="file"
         multiple
-        accept=".jfr,.tiny,.gz"
+        accept=".jfr.zst,.jfr,.ssojfr,.tiny,.gz"
         onChange={(e) => {
           void importFiles(Array.from(e.target.files ?? []));
           e.target.value = '';
@@ -399,6 +418,12 @@ function Viewer({
                   <Plus />
                   {d.importJfr}
                 </Item>
+                {!rec.example && (
+                  <Item onSelect={() => void exportJfr()}>
+                    <Download />
+                    {t('导出原始 JFR', 'Export original JFR')}
+                  </Item>
+                )}
                 <Item onSelect={() => void close()}>
                   <X />
                   {d.closeRecording}
@@ -447,13 +472,23 @@ function Viewer({
       {drag && (
         <div className="drop">
           <FileInput />
-          {t('松开以导入录制或映射', 'Drop recordings or mapping here')}
+          {t(
+            '松开以导入 .jfr.zst、.jfr、.ssojfr 或映射',
+            'Drop .jfr.zst, .jfr, .ssojfr or a mapping here',
+          )}
         </div>
       )}
       {error && (
         <div className="alert" role="alert">
           <AlertTriangle />
-          {error}
+          <span>
+            {error.startsWith('CORRUPT_INPUT') &&
+              t(
+                '文件损坏或格式无效，请确认录制和传输已完成。',
+                'Invalid or damaged file. Check that recording and transfer have finished. ',
+              )}
+            {error}
+          </span>
           <IconButton label={t('关闭', 'Dismiss')} icon={X} onClick={() => warn(undefined)} />
         </div>
       )}
@@ -462,10 +497,17 @@ function Viewer({
           <LoaderCircle className="spin" />
           {progress ? (
             <>
-              <span className="truncate">{progress.fileName}</span>
+              <span className="truncate">
+                {progress.operation === 'export'
+                  ? t('正在导出', 'Exporting')
+                  : t('正在导入', 'Importing')}{' '}
+                {progress.fileName}
+              </span>
               <progress value={progress.bytesRead} max={progress.totalBytes} />
               {formatBytes(progress.bytesRead)} / {formatBytes(progress.totalBytes)}
-              <button onClick={() => client?.cancelImport(progress.importId)}>{d.cancelImport}</button>
+              <button onClick={() => client?.cancelTransfer(progress.reqId)}>
+                {progress.operation === 'export' ? t('取消导出', 'Cancel export') : d.cancelImport}
+              </button>
             </>
           ) : (
             t('正在准备分析环境…', 'Preparing workspace…')
@@ -477,15 +519,15 @@ function Viewer({
           <h3>{t('如何录制 JFR？', 'How do I record a JFR file?')}</h3>
           <p>
             {t(
-              '在 SSOptimizer 设置的「性能分析」中选择「帧分析」，点击「开始录制」。复现卡顿后点击「停止并导出」，再点「打开目录」找到 .jfr 文件。排查线程等待时，可切换到「详细诊断」录制一段较短的场景。',
-              'In SSOptimizer settings, select the Frame preset under Profiling and start recording. Reproduce the stutter, stop and export, then open the output folder to find the .jfr file. Use the Detailed preset for a short recording of thread waits.',
+              '在 SSOptimizer 设置的「性能分析」中选择「帧分析」，点击「开始录制」。复现卡顿后点击「停止并导出」，再点「打开目录」找到默认的 .jfr.zst 录制。排查线程等待时，可切换到「详细诊断」录制一段较短的场景。',
+              'In SSOptimizer settings, select the Frame preset under Profiling and start recording. Reproduce the stutter, stop and export, then open the output folder to find the default .jfr.zst recording. Use the Detailed preset for a short recording of thread waits.',
             )}
           </p>
           <h3>{t('开始分析', 'Start profiling')}</h3>
           <p>
             {t(
-              '拖放一份或多份 .jfr，或用 Ctrl / ⌘ + O 打开文件。所有分析都在浏览器内完成，刷新将清空录制。示例用合成事件演示交互，不代表实测性能。',
-              'Drop one or more .jfr files or press Ctrl / ⌘ + O. Analysis stays in this browser. Reloading clears the session. Demo events are synthetic and do not represent measured performance.',
+              '拖放 .jfr.zst、.jfr 或实验格式 .ssojfr，或用 Ctrl / ⌘ + O 打开。支持混合对比。在「录制详情」中可导出完整的原始 JFR。所有分析都在浏览器内完成，刷新将清空录制。示例用合成事件演示交互，不代表实测性能。',
+              'Drop .jfr.zst, .jfr or experimental .ssojfr files or press Ctrl / ⌘ + O. Compare across formats or export the full original JFR from Recording details. Analysis stays in this browser. Reloading clears the session. Demo events are synthetic and do not represent measured performance.',
             )}
           </p>
           <h3>{t('定位瓶颈', 'Investigate a bottleneck')}</h3>
@@ -510,8 +552,8 @@ function Viewer({
           <h3>{t('如何阅读时间占比', 'Reading time shares')}</h3>
           <p>
             {t(
-              '执行时间合并 Java 与 Native，保留录制中已有的 JVM 桩和原生栈。占比根据选区内所选线程的执行事件权重估算，不能直接换算为单帧毫秒。自身只统计方法本身，含子调用包括下游工作。逐帧耗时与阶段占比取自帧事件。',
-              'Execution combines Java and Native, retaining recorded JVM stubs and native frames. Shares estimate the distribution of execution time across selected threads. They do not measure elapsed frame time. Self excludes callees. Frame durations and stage shares use frame events.',
+              '开销类型只列出录制中可用的视角。CPU 估计线程实际使用的处理器时间，Wall 包含等待。普通 JDK 执行事件可能包含挂起的原生方法。多线程的开销可以重叠，单帧耗时请看帧分析。自身只统计方法本身，含子调用包括下游工作。',
+              'Cost type lists the sources in this recording. CPU estimates processor time. Wall includes waits. JDK execution events can include blocked native methods. Concurrent threads may overlap. Use frame analysis for elapsed times. Self excludes callees.',
             )}
           </p>
           <h3>{t('符号映射', 'Mapping')}</h3>
@@ -546,7 +588,9 @@ function Viewer({
       )}
       {client && analyzing && win && (
         <Workspace.Provider value={{ client, rec, sel, change, page, report, trailing, setTrailing }}>
-          {dialog === 'meta' && <Metadata onClose={() => show(null)} />}
+          {dialog === 'meta' && (
+            <Metadata onClose={() => show(null)} exportJfr={exportJfr} busy={busy} />
+          )}
           <AnalysisLayout
             key={active}
             choose={tab}

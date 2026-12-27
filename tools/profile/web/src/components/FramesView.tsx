@@ -69,7 +69,9 @@ function FrameDetail({
 }) {
   const profile = useProfile();
   const { base, change } = profile;
-  const [details, showDetails] = useState(false);
+  const hasStacks = profile.rec.summary.sampleSources.length > 0;
+  const [inspectWaits, showDetails] = useState(false);
+  const details = inspectWaits || !hasStacks;
   const [pins, pin] = useState<PinState[]>([]);
   const [filters, setFilters] = useState<SelectionState>(() => ({
     ...profile.sel,
@@ -96,7 +98,7 @@ function FrameDetail({
               <Focus />
               {d.timeline.zoomAction}
             </button>
-            <button aria-pressed={!details} onClick={() => showDetails(false)}>
+            <button disabled={!hasStacks} aria-pressed={!details} onClick={() => showDetails(false)}>
               <Network />
               {t('本帧调用树', 'Frame tree')}
             </button>

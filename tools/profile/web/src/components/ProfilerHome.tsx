@@ -113,7 +113,10 @@ export function ProfilerHome({
             </button>
           </div>
           <p className="file-hint">
-            {t('也可以将 .jfr 文件直接拖入页面', 'Or drop .jfr files anywhere on this page')}
+            {t(
+              '支持直接拖入 .jfr.zst、.jfr 和 .ssojfr 文件',
+              'Or drop .jfr.zst, .jfr or .ssojfr files here',
+            )}
           </p>
         </div>
       </section>

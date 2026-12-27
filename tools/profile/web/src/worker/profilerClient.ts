@@ -1,6 +1,6 @@
 import type {
   ErrorEnvelope,
-  ImportProgress,
+  FileProgress,
   OpenRecordingInfo,
   RecordingRevision,
 } from '../types/protocol';
@@ -8,7 +8,7 @@ import type {
 interface PendingCall {
   resolve: (value: unknown) => void;
   reject: (err: ErrorEnvelope) => void;
-  onProgress?: (p: ImportProgress) => void;
+  onProgress?: (p: FileProgress) => void;
 }
 
 export class ProfilerWorkerClient {
@@ -22,9 +22,9 @@ export class ProfilerWorkerClient {
     });
     this.worker.onmessage = (event: MessageEvent) => {
       const msg = event.data;
-      if (msg.type === 'import_progress') {
+      if (msg.type === 'file_progress') {
         const entry = this.pending.get(msg.reqId);
-        entry?.onProgress?.(msg.progress as ImportProgress);
+        entry?.onProgress?.(msg.progress as FileProgress);
         return;
       }
       if (msg.type === 'response') {
@@ -70,7 +70,7 @@ export class ProfilerWorkerClient {
   importFile(
     file: File,
     mappingBytes?: Uint8Array,
-    onProgress?: (p: ImportProgress) => void,
+    onProgress?: (p: FileProgress) => void,
   ): Promise<OpenRecordingInfo> {
     const reqId = this.nextReqId++;
     return new Promise((resolve, reject) => {
@@ -83,8 +83,20 @@ export class ProfilerWorkerClient {
     });
   }
 
-  cancelImport(importId: string): void {
-    this.worker.postMessage({ type: 'cancel_import', importId });
+  exportFile(recordingId: string, onProgress: (p: FileProgress) => void): Promise<Blob> {
+    const reqId = this.nextReqId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(reqId, {
+        resolve: (v) => resolve(v as Blob),
+        reject,
+        onProgress,
+      });
+      this.worker.postMessage({ type: 'export', reqId, recordingId });
+    });
+  }
+
+  cancelTransfer(reqId: number): void {
+    this.worker.postMessage({ type: 'cancel_transfer', reqId });
   }
 
   applyMapping(recordingId: string, mappingBytes?: Uint8Array): Promise<RecordingRevision> {

@@ -3,7 +3,8 @@ import { useProfile, useQuery, useText } from '../workspace';
 import { useState } from 'react';
 import { ArrowLeftRight, FolderOpen } from 'lucide-react';
 import type { CompareResult, OpenRecordingInfo } from '../types/protocol';
-import { formatPct, formatBytes } from '../utils/format';
+import { formatPct } from '../utils/format';
+import { absoluteWeight, hasAmount, sourceLabel } from '../utils/sampleSources';
 import { Choice, Empty, IconButton, Pending } from './ui';
 import { MetricChoice, Sources } from './SampleFilters';
 
@@ -21,13 +22,20 @@ export function CompareView({
   const [groupBy, group] = useState('method');
   const [swap, flip] = useState(false);
   const [role, choose] = useState(sel.threadRole);
+  const [source, select] = useState(sel.eventType);
+  const left = recordings.find((r) => r.recordingId === a)!.summary.sampleSources;
+  const right = recordings.find((r) => r.recordingId === b)!.summary.sampleSources;
+  const shared = left.filter((x) =>
+    right.some((y) => y.eventType === x.eventType && x.counter === y.counter && x.unit === y.unit),
+  );
+  const selected = shared.find((x) => x.eventType === source) ?? shared[0];
   const same = a === b;
   const useWindow = same && !!sel.window && a === rec.recordingId;
   const ready = !same || useWindow;
   const c = d.compare;
   const result = useQuery<CompareResult>(
     'compare_profiles',
-    ready
+    ready && selected
       ? {
           beforeRecordingId: a,
           afterRecordingId: b,
@@ -37,7 +45,7 @@ export function CompareView({
           afterWindow: useWindow && !swap ? sel.window : null,
           groupBy,
           limit: 200,
-          eventType: sel.eventType,
+          eventType: selected.eventType,
           metric: groupBy === 'method' ? sel.metric : 'self',
           symbolMode: sel.symbolMode,
         }
@@ -82,6 +90,13 @@ export function CompareView({
             'Open another recording or select a timeline range to compare with the full recording.',
           )}
         </Empty>
+      ) : !selected ? (
+        <Empty>
+          {t(
+            '两份录制没有相同类型和单位的开销数据。',
+            'These recordings share no cost type with matching units.',
+          )}
+        </Empty>
       ) : (
         <>
           <div className="toolbar">
@@ -109,7 +124,7 @@ export function CompareView({
                 ] as const
               }
             />
-            <Sources />
+            <Sources comparison={{ sources: shared, selected: selected.eventType, select }} />
             {groupBy === 'method' ? <MetricChoice /> : <small>{d.controls.metricSelf}</small>}
             <small>
               {useWindow
@@ -125,14 +140,13 @@ export function CompareView({
             <div className="pad">
               <div className="row">
                 <span className="badge">{status}</span>
-                {result.unit === 'bytes'
-                  ? formatBytes(result.before_denominator) +
-                    ' → ' +
-                    formatBytes(result.after_denominator)
-                  : t(
-                      '执行时间占比估算 · Java + Native',
-                      'Estimated execution time share · Java + Native',
-                    )}
+                {sourceLabel(selected, t)}
+                {hasAmount(result.unit) && (
+                  <span>
+                    {absoluteWeight(result.unit, result.before_denominator)} →{' '}
+                    {absoluteWeight(result.unit, result.after_denominator)}
+                  </span>
+                )}
               </div>
               {result.environment_differences.length > 0 && (
                 <details>
@@ -171,12 +185,14 @@ export function CompareView({
                             {r.before_mod_id && (
                               <ModBadge id={r.before_mod_id} name={r.before_mod_name} />
                             )}
-                            {result.unit === 'bytes' && ' · ' + formatBytes(r.before_weight)}
+                            {hasAmount(result.unit) &&
+                              ' · ' + absoluteWeight(result.unit, r.before_weight)}
                           </td>
                           <td>
                             {formatPct(r.after_share)}
                             {r.after_mod_id && <ModBadge id={r.after_mod_id} name={r.after_mod_name} />}
-                            {result.unit === 'bytes' && ' · ' + formatBytes(r.after_weight)}
+                            {hasAmount(result.unit) &&
+                              ' · ' + absoluteWeight(result.unit, r.after_weight)}
                           </td>
                           <td
                             className={
