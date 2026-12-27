@@ -196,6 +196,7 @@ build/standalone/linux/obf/launch-ssoptimizer.sh --game '/path/to/Starsector'
 
 ### 渲染、字体与纹理
 
+- [Flare2D 统一渲染架构与迁移计划](docs/design/flare2d-render-architecture.md)
 - [渲染与逻辑线程分离可行性](docs/design/render-logic-separation-feasibility.md)
 - [渲染与逻辑线程分离切入点](docs/design/render-logic-separation-entrypoints.md)
 - [渲染并行录制](docs/design/render-parallel-recording.md)
