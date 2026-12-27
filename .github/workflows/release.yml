@@ -1,32 +1,241 @@
-name: Publish standalone release
+name: Release
 
 on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.*'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: standalone-release-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SSOPTIMIZER_GAME_CACHE_DIR: ${{ github.workspace }}/.sso-cache
+
 jobs:
-  publish:
-    if: github.ref_type == 'tag'
+  prepare:
+    name: Validate Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate tag and project version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+            echo "Release 工作流必须在 version tag（如 v0.7.0）上运行，当前 ref=${GITHUB_REF}" >&2
+            exit 1
+          fi
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "${tag}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?)$ ]]; then
+            echo "非法 version tag 格式：${tag}（期望形如 v0.7.0 或 v0.7.0-rc1）" >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          base_version="${version%%-*}"
+          gradle_version="$(sed -nE 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' build.gradle.kts | head -n 1)"
+          if [[ -z "${gradle_version}" ]]; then
+            echo "无法从 build.gradle.kts 解析项目版本号" >&2
+            exit 1
+          fi
+          if [[ "${gradle_version}" != "${version}" && "${gradle_version}" != "${base_version}" ]]; then
+            echo "Tag 版本 (${version}) 与 build.gradle.kts 版本 (${gradle_version}) 不一致" >&2
+            exit 1
+          fi
+          prerelease="false"
+          if [[ "${version}" == *-* ]]; then
+            prerelease="true"
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${prerelease}" >> "${GITHUB_OUTPUT}"
+
+  build-linux:
+    name: Build Linux x64 Obf Release
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
-      - name: Publish draft release for tag
+      - uses: actions/checkout@v4
+
+      - name: Install Linux native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libfreetype-dev \
+            libpng-dev \
+            libx11-dev \
+            libgl-dev
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache official game & GraphicsLib compile JARs
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SSOPTIMIZER_GAME_CACHE_DIR }}
+          key: sso-vanilla-cache-${{ runner.os }}-${{ hashFiles('build-logic/src/main/kotlin/sso/GameTarget.kt') }}
+
+      - name: Run build-logic tests
+        run: ./gradlew -p build-logic test --no-daemon --console=plain
+
+      - name: Run unit tests, GL audit, and stage Linux obf
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          ./gradlew \
+            test \
+            auditGlCalls \
+            :mods:sso-graphicslib:test \
+            :mods:sso-magiclib:test \
+            stageStandaloneLinuxObf \
+            "-Pstandalone.version=${RELEASE_VERSION}" \
+            --no-daemon --console=plain
+
+      - name: Archive Linux x64 obf release
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p build/release-assets
+          tar -czf "build/release-assets/SSOptimizer-Standalone-${RELEASE_VERSION}-linux-x64-obf.tar.gz" \
+            --exclude=ssoptimizer/work \
+            --exclude=ssoptimizer/runtime \
+            -C build/standalone/linux/obf .
+
+      - name: Upload Linux release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64-obf
+          path: build/release-assets/SSOptimizer-Standalone-*-linux-x64-obf.tar.gz
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows x64 Obf Release
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache official game & GraphicsLib compile JARs
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SSOPTIMIZER_GAME_CACHE_DIR }}
+          key: sso-vanilla-cache-${{ runner.os }}-${{ hashFiles('build-logic/src/main/kotlin/sso/GameTarget.kt') }}
+
+      - name: Cache vcpkg Windows x64 dependencies
+        id: cache-vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_INSTALLATION_ROOT }}\installed\x64-windows
+          key: sso-vcpkg-x64-windows-libpng-freetype-v1
+
+      - name: Install vcpkg dependencies
+        if: steps.cache-vcpkg.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          vcpkg install libpng freetype --triplet x64-windows
+
+      - name: Build Windows x64 obf and with-jdk zip packages
+        shell: cmd
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gradlew.bat packageStandaloneWindowsObf packageStandaloneWindowsObfWithJdk --no-daemon --console=plain ^
+            -Pstandalone.version=%RELEASE_VERSION% ^
+            -Pssoptimizer.native.windows.vcpkgRoot=%VCPKG_INSTALLATION_ROOT% ^
+            -Pssoptimizer.native.windows.triplet=x64-windows
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64-obf
+          path: |
+            build/distributions/SSOptimizer-Standalone-*-windows-x64-obf.zip
+            build/distributions/SSOptimizer-Standalone-*-windows-x64-obf-with-jdk.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum SSOptimizer-Standalone-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          [[ "$tag" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]
-          api="repos/$GITHUB_REPOSITORY/releases"
-
-          release_id="$(gh api --paginate --slurp "$api?per_page=100" |
-            jq -er --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] |
-              select(length == 1 and .[0].draft) | .[0].id')"
-
-          gh api --method PATCH "$api/$release_id" --field draft=false --jq .html_url
+          shopt -s nullglob
+          assets=(
+            release-assets/SSOptimizer-Standalone-*
+            release-assets/SHA256SUMS.txt
+          )
+          if (( ${#assets[@]} < 2 )); then
+            echo "未找到待发布的构建产物" >&2
+            exit 1
+          fi
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${assets[@]}" --clobber
+            if [[ "${IS_PRERELEASE}" == "true" ]]; then
+              gh release edit "${RELEASE_TAG}" --draft=false --prerelease
+            else
+              gh release edit "${RELEASE_TAG}" --draft=false --prerelease=false
+            fi
+          else
+            args=(
+              release create "${RELEASE_TAG}"
+              "${assets[@]}"
+              --title "SSOptimizer ${RELEASE_TAG}"
+              --generate-notes
+            )
+            if [[ "${IS_PRERELEASE}" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
+          fi
