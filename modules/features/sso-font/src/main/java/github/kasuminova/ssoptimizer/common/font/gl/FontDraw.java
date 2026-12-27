@@ -194,7 +194,7 @@ public final class FontDraw {
     }
 
     private static ModernPipelines resolveModernPipelinesIfAvailable(final boolean atlas) {
-        if (!modernReady || BridgeSupport.isCompilingDisplayList() || BridgeSupport.isRecordingSecondarySlice()) {
+        if (!modernReady || BridgeSupport.isCompilingDisplayList()) {
             return null;
         }
         final ModernPipelines pipelines = modernPipelines;
@@ -345,7 +345,7 @@ public final class FontDraw {
     }
 
     private static void scheduleModernProbeIfNeeded() {
-        if (modernReady || BridgeSupport.isRecordingSecondarySlice()) {
+        if (modernReady) {
             return;
         }
         if (!PROBE_SCHEDULED.compareAndSet(false, true)) {

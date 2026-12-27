@@ -415,55 +415,6 @@ final class SimulatedGlStateBufferTest {
     }
 
     @Test
-    void secondarySliceDeltaMergesPreciselyWithoutInvalidatingUntouchedStates() {
-        final SimulatedGlState main = new SimulatedGlState();
-        main.onActiveTexture(GL13.GL_TEXTURE0);
-        main.onBindTexture(GL11.GL_TEXTURE_2D, 10);
-        main.onBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_MAX);
-        main.onStencilFunc(GL11.GL_EQUAL, 3, 0xFF);
-        main.onScissor(1, 2, 300, 400);
-
-        // 常规切片：仅在入口纹理单元换绑纹理、改混合因子、关混合，不碰模板/裁剪/混合方程
-        final SimulatedGlState slice1 = new SimulatedGlState();
-        slice1.resetForSecondarySlice();
-        slice1.onBindTexture(GL11.GL_TEXTURE_2D, 77);
-        slice1.onEnable(GL11.GL_TEXTURE_2D);
-        slice1.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-        slice1.onDisable(GL11.GL_BLEND);
-
-        final SimulatedGlState.SliceStateDelta delta1 = new SimulatedGlState.SliceStateDelta();
-        slice1.exportSecondarySliceDelta(delta1);
-        main.applySecondarySliceDelta(delta1);
-
-        assertEquals(GL13.GL_TEXTURE0, main.getInteger(GL13.GL_ACTIVE_TEXTURE));
-        assertEquals(77, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-        assertEquals(Boolean.TRUE, main.getBoolean(GL11.GL_TEXTURE_2D));
-        assertEquals(Boolean.FALSE, main.getBoolean(GL11.GL_BLEND));
-        assertEquals(GL11.GL_SRC_ALPHA, main.getInteger(GL11.GL_BLEND_SRC));
-        assertEquals(GL11.GL_ONE, main.getInteger(GL11.GL_BLEND_DST));
-        // 未触碰的状态保持原样且仍然有效
-        assertEquals(GL14.GL_MAX, main.getInteger(GL20.GL_BLEND_EQUATION_ALPHA));
-        assertEquals(GL11.GL_EQUAL, main.getInteger(GL11.GL_STENCIL_FUNC));
-        assertEquals(3, main.getInteger(GL11.GL_STENCIL_REF));
-        assertEquals(1, main.getInteger(GL11.GL_SCISSOR_BOX));
-
-        // 切换多纹理单元的切片：入口单元先绑 88，再切 TEXTURE1 绑 99，再切回 TEXTURE0
-        final SimulatedGlState slice2 = new SimulatedGlState();
-        slice2.resetForSecondarySlice();
-        slice2.onBindTexture(GL11.GL_TEXTURE_2D, 88);
-        slice2.onActiveTexture(GL13.GL_TEXTURE1);
-        slice2.onBindTexture(GL11.GL_TEXTURE_2D, 99);
-        slice2.onActiveTexture(GL13.GL_TEXTURE0);
-        final SimulatedGlState.SliceStateDelta delta2 = new SimulatedGlState.SliceStateDelta();
-        slice2.exportSecondarySliceDelta(delta2);
-        main.applySecondarySliceDelta(delta2);
-
-        assertEquals(88, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-        main.onActiveTexture(GL13.GL_TEXTURE1);
-        assertEquals(99, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-    }
-
-    @Test
     void separateStencilPixelStoreStackDepthsAndCrossTypeQueriesWork() {
         final SimulatedGlState state = new SimulatedGlState();
 
@@ -546,122 +497,6 @@ final class SimulatedGlStateBufferTest {
         assertNull(state.getInteger(GL11.GL_ALPHA_TEST_REF));
         assertNull(state.getInteger(GL11.GL_DEPTH_CLEAR_VALUE));
         assertNull(state.getInteger(GL11.GL_DEPTH_RANGE));
-
-        // 独立子状态切片合并：只改 glLineWidth 与正面模板不得覆盖主线程的 pointSize 与背面模板
-        state.onPointSize(4.0f);
-        state.onStencilFuncSeparate(GL11.GL_BACK, GL11.GL_NOTEQUAL, 5, 0xF0);
-        final SimulatedGlState slice = new SimulatedGlState();
-        slice.resetForSecondarySlice();
-        slice.onLineWidth(3.0f);
-        slice.onStencilFuncSeparate(GL11.GL_FRONT, GL11.GL_ALWAYS, 1, 0x0F);
-        final SimulatedGlState.SliceStateDelta delta = new SimulatedGlState.SliceStateDelta();
-        slice.exportSecondarySliceDelta(delta);
-        state.applySecondarySliceDelta(delta);
-        assertEquals(3.0f, state.getFloat(GL11.GL_LINE_WIDTH), 1e-6f);
-        assertEquals(4.0f, state.getFloat(GL11.GL_POINT_SIZE), 1e-6f);
-        assertEquals(GL11.GL_ALWAYS, state.getInteger(GL11.GL_STENCIL_FUNC));
-        assertEquals(GL11.GL_NOTEQUAL, state.getInteger(GL20.GL_STENCIL_BACK_FUNC));
-    }
-
-    @Test
-    void secondarySliceBalancedPushPopAttribPreservesMainStateAndTextureBindings() {
-        final SimulatedGlState main = new SimulatedGlState();
-        main.onActiveTexture(GL13.GL_TEXTURE0);
-        main.onBindTexture(GL11.GL_TEXTURE_2D, 42);
-        main.onEnable(GL11.GL_TEXTURE_2D);
-        main.onEnable(GL11.GL_BLEND);
-        main.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        main.onBindBuffer(GL15.GL_ARRAY_BUFFER, 15);
-        main.onPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 2);
-
-        final SimulatedGlState slice = new SimulatedGlState();
-        slice.resetForSecondarySlice();
-        slice.onPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_COLOR_BUFFER_BIT);
-        slice.onActiveTexture(GL13.GL_TEXTURE2);
-        slice.onBindTexture(GL11.GL_TEXTURE_2D, 999);
-        slice.onDisable(GL11.GL_TEXTURE_2D);
-        slice.onDisable(GL11.GL_BLEND);
-        slice.onBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
-        slice.onPopAttrib();
-
-        slice.onPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT | GL11.GL_CLIENT_PIXEL_STORE_BIT);
-        slice.onBindBuffer(GL15.GL_ARRAY_BUFFER, 888);
-        slice.onPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
-        slice.onPopClientAttrib();
-
-        final SimulatedGlState.SliceStateDelta delta = new SimulatedGlState.SliceStateDelta();
-        slice.exportSecondarySliceDelta(delta);
-        assertFalse(delta.complexAttrib);
-        main.applySecondarySliceDelta(delta);
-
-        assertEquals(GL13.GL_TEXTURE0, main.getInteger(GL13.GL_ACTIVE_TEXTURE));
-        assertEquals(42, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-        assertEquals(Boolean.TRUE, main.getBoolean(GL11.GL_TEXTURE_2D));
-        assertEquals(Boolean.TRUE, main.getBoolean(GL11.GL_BLEND));
-        assertEquals(GL11.GL_SRC_ALPHA, main.getInteger(GL11.GL_BLEND_SRC));
-        assertEquals(15, main.getInteger(GL15.GL_ARRAY_BUFFER_BINDING));
-        assertEquals(2, main.getInteger(GL11.GL_UNPACK_ALIGNMENT));
-    }
-
-    @Test
-    void secondarySlicePartialPushAttribMaskKeepsUnprotectedTextureChanges() {
-        final SimulatedGlState main = new SimulatedGlState();
-        main.onActiveTexture(GL13.GL_TEXTURE0);
-        main.onBindTexture(GL11.GL_TEXTURE_2D, 10);
-        main.onDisable(GL11.GL_TEXTURE_2D);
-        main.onEnable(GL11.GL_BLEND);
-
-        final SimulatedGlState slice = new SimulatedGlState();
-        slice.resetForSecondarySlice();
-        slice.onBindTexture(GL11.GL_TEXTURE_2D, 50);
-        // 仅保存 ENABLE_BIT，不含 TEXTURE_BIT：GL_TEXTURE_2D 启用位与 GL_BLEND 会恢复，
-        // 但 activeTexture 与 unit 1 的纹理绑定变更必须保留给主线程。
-        slice.onPushAttrib(GL11.GL_ENABLE_BIT);
-        slice.onEnable(GL11.GL_TEXTURE_2D);
-        slice.onDisable(GL11.GL_BLEND);
-        slice.onActiveTexture(GL13.GL_TEXTURE1);
-        slice.onBindTexture(GL11.GL_TEXTURE_2D, 99);
-        slice.onEnable(GL11.GL_TEXTURE_2D);
-        slice.onPopAttrib();
-
-        final SimulatedGlState.SliceStateDelta delta = new SimulatedGlState.SliceStateDelta();
-        slice.exportSecondarySliceDelta(delta);
-        assertFalse(delta.complexAttrib);
-        main.applySecondarySliceDelta(delta);
-
-        assertEquals(GL13.GL_TEXTURE1, main.getInteger(GL13.GL_ACTIVE_TEXTURE));
-        assertEquals(99, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-        assertEquals(Boolean.TRUE, main.getBoolean(GL11.GL_BLEND));
-        main.onActiveTexture(GL13.GL_TEXTURE0);
-        assertEquals(50, main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-        assertEquals(Boolean.FALSE, main.getBoolean(GL11.GL_TEXTURE_2D));
-    }
-
-    @Test
-    void secondarySliceUnbalancedPushOrPopAttribStillFallsBackConservatively() {
-        final SimulatedGlState main = new SimulatedGlState();
-        main.onActiveTexture(GL13.GL_TEXTURE0);
-        main.onBindTexture(GL11.GL_TEXTURE_2D, 77);
-
-        final SimulatedGlState unclosed = new SimulatedGlState();
-        unclosed.resetForSecondarySlice();
-        unclosed.onPushAttrib(GL11.GL_ENABLE_BIT);
-        final SimulatedGlState.SliceStateDelta delta1 = new SimulatedGlState.SliceStateDelta();
-        unclosed.exportSecondarySliceDelta(delta1);
-        assertTrue(delta1.complexAttrib);
-        main.applySecondarySliceDelta(delta1);
-        assertNull(main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-
-        main.onActiveTexture(GL13.GL_TEXTURE0);
-        main.onBindTexture(GL11.GL_TEXTURE_2D, 88);
-        final SimulatedGlState underflow = new SimulatedGlState();
-        underflow.resetForSecondarySlice();
-        underflow.onPopAttrib();
-        final SimulatedGlState.SliceStateDelta delta2 = new SimulatedGlState.SliceStateDelta();
-        underflow.exportSecondarySliceDelta(delta2);
-        assertTrue(delta2.complexAttrib);
-        main.applySecondarySliceDelta(delta2);
-        assertNull(main.getInteger(GL11.GL_TEXTURE_BINDING_2D));
     }
 
     @Test
@@ -734,16 +569,6 @@ final class SimulatedGlStateBufferTest {
         assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
         state.onActiveTexture(GL13.GL_TEXTURE1);
         assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
-
-        // 复用工作线程切片时 resetForSecondarySlice 必须清空上一切片的纹理目标缓存，避免句柄复用污染
-        final SimulatedGlState slice = new SimulatedGlState();
-        slice.resetForSecondarySlice();
-        slice.onBindTexture(GL11.GL_TEXTURE_2D, 303);
-        slice.resetForSecondarySlice();
-        slice.onBindTextureUnit(0, 303);
-        final SimulatedGlState.SliceStateDelta reusedDelta = new SimulatedGlState.SliceStateDelta();
-        slice.exportSecondarySliceDelta(reusedDelta);
-        assertTrue(reusedDelta.unknownTex2dBinding);
     }
 
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,

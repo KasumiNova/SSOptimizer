@@ -484,7 +484,6 @@ public final class ParticleParallelCoordinator {
         }
         if (BridgeSupport.installedQueue() == null
                 || !BridgeSupport.isMainRecordingThread()
-                || BridgeSupport.isRecordingSecondarySlice()
                 || BridgeSupport.isRecordingCompilingDisplayList()) {
             return false;
         }

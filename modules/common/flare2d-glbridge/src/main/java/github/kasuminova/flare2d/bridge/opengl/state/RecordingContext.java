@@ -18,7 +18,6 @@ public final class RecordingContext {
     public final SimulatedGlState simulatedState = new SimulatedGlState();
     /** 与当前 aux 提交纪元不一致时，必须屏障再同步仿真状态。 */
     public long auxStateEpoch;
-    public long auxResyncSeq = -1;
     public RenderFrame dedupFrame;
     public long lastFlushedFrameSubmitSeq = -1L;
     public int lastFlushedCommitSeq = -1;
@@ -26,8 +25,6 @@ public final class RecordingContext {
     public Object displayListContextToken;
     /** 置位后当前线程的 bridge GL 调用直接原生执行，不再进入渲染队列。 */
     public boolean auxNative;
-    /** 非空时当前线程处于并行次级切片录制模式，所有命令写入该切片而非主渲染队列。 */
-    public SecondarySliceRecorder sliceRecorder;
     /** 置位时当前线程正在捕获可复用软件列表片段。 */
     public boolean recordingRetainedList;
     public int retainedListStartPos;

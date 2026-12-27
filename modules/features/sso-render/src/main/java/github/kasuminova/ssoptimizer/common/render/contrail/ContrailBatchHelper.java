@@ -379,7 +379,6 @@ public final class ContrailBatchHelper {
         }
         if (BridgeSupport.installedQueue() == null
                 || !BridgeSupport.isMainRecordingThread()
-                || BridgeSupport.isRecordingSecondarySlice()
                 || BridgeSupport.isCompilingDisplayList()) {
             return false;
         }

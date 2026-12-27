@@ -223,9 +223,21 @@ public interface GlBackend {
 
     void stencilMask(int mask);
 
+    default void stencilMaskSeparate(final int face, final int mask) {
+        stencilMask(mask);
+    }
+
     void stencilFunc(int func, int ref, int mask);
 
+    default void stencilFuncSeparate(final int face, final int func, final int ref, final int mask) {
+        stencilFunc(func, ref, mask);
+    }
+
     void stencilOp(int sfail, int dpfail, int dppass);
+
+    default void stencilOpSeparate(final int face, final int sfail, final int dpfail, final int dppass) {
+        stencilOp(sfail, dpfail, dppass);
+    }
 
     void drawBuffer(int mode);
 
@@ -284,6 +296,9 @@ public interface GlBackend {
     void drawArraysInstancedBaseInstance(int mode, int first, int count, int instanceCount, int baseInstance);
 
     /** 供 Flare2D Tier 2A 兼容 VBO 回放路径使用的固定管线顶点数组开关与指针。 */
+    default void clientActiveTexture(final int textureUnit) {
+    }
+
     default void enableClientState(final int array) {
     }
 
@@ -297,6 +312,18 @@ public interface GlBackend {
     }
 
     default void colorPointer(final int size, final int type, final int stride, final long byteOffset) {
+    }
+
+    default long getPointer(final int pname) {
+        return 0L;
+    }
+
+    default int getVertexAttribI(final int location, final int pname) {
+        return 0;
+    }
+
+    default long getVertexAttribPointer(final int location, final int pname) {
+        return 0L;
     }
 
     default void matrixMode(final int mode) {

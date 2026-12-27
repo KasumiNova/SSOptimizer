@@ -49,13 +49,13 @@ public final class GlDispatch {
         }
     }
 
-    /** 专用绘制命令允许在主线程普通录制段或并行次级切片录制段提交。 */
+    /** 专用绘制命令仅允许在主线程普通录制段提交。 */
     public static boolean canSubmitOwnedDraw() {
         if (BridgeSupport.installedQueue() == null) {
             return false;
         }
         final RecordingContext context = BridgeSupport.recordingContext();
-        if (context.sliceRecorder == null && !BridgeSupport.isMainRecordingThread()) {
+        if (!BridgeSupport.isMainRecordingThread()) {
             return false;
         }
         return !context.auxNative && !context.isRecordingDisplayList() && !context.vertexStream.hasOpenSegment()

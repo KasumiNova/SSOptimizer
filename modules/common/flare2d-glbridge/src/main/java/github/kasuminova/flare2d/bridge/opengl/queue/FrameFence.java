@@ -26,10 +26,11 @@ public final class FrameFence {
         if (timeoutNanos <= 0L) {
             return signaled;
         }
-        final long deadline = System.nanoTime() + timeoutNanos;
+        final long startNanos = System.nanoTime();
         synchronized (this) {
             while (!signaled) {
-                final long remaining = deadline - System.nanoTime();
+                final long elapsed = System.nanoTime() - startNanos;
+                final long remaining = timeoutNanos - elapsed;
                 if (remaining <= 0L) {
                     return signaled;
                 }
@@ -37,6 +38,24 @@ public final class FrameFence {
                 final int nanos = (int) (remaining % 1_000_000L);
                 try {
                     wait(millis, nanos);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return signaled;
+                }
+            }
+            return true;
+        }
+    }
+
+    /** 在非渲染线程上无超时等待该同步点完成；被中断时恢复中断标记并返回当前状态。 */
+    public boolean awaitSignaled() {
+        if (signaled) {
+            return true;
+        }
+        synchronized (this) {
+            while (!signaled) {
+                try {
+                    wait();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return signaled;

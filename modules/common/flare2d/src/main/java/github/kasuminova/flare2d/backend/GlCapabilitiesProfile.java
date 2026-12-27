@@ -11,10 +11,12 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 public record GlCapabilitiesProfile(
         boolean gl12,
         boolean gl14,
+        boolean gl30,
         boolean gl31,
         boolean gl33,
         boolean gl42,
         boolean gl43,
+        boolean vertexArrayObject,
         boolean npotTexture,
         boolean pixelBufferObject,
         boolean framebufferObject,
@@ -45,6 +47,8 @@ public record GlCapabilitiesProfile(
 ) {
     /** 无法获取上下文能力时使用的保守默认配置。 */
     public static final GlCapabilitiesProfile UNKNOWN = new GlCapabilitiesProfile(
+            false,
+            false,
             false,
             false,
             false,
@@ -99,8 +103,10 @@ public record GlCapabilitiesProfile(
                 true,
                 gl33,
                 gl33,
+                gl33,
                 baseInstance,
                 bufferStorage,
+                gl33,
                 true,
                 gl33,
                 gl33,
@@ -183,10 +189,12 @@ public record GlCapabilitiesProfile(
         return new GlCapabilitiesProfile(
                 gl12,
                 gl14,
+                gl30,
                 gl31,
                 gl33,
                 gl42,
                 gl43,
+                vertexArrayObject,
                 npotTexture,
                 pixelBufferObject,
                 framebufferObject,

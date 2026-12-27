@@ -1,7 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 
 import java.nio.IntBuffer;
 
@@ -136,9 +135,6 @@ public final class GL20 extends GL20Gen {
     }
 
     public static boolean glIsProgram(int program) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             return BridgeSupport.simulatedState().isProgram(program);

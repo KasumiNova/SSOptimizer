@@ -63,9 +63,7 @@ public final class EngineBatch {
             return false;
         }
         BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, null);
-        final BlendMode blend = BridgeSupport.isRecordingSecondarySlice()
-                ? BlendMode.ADDITIVE_INHERIT_EQUATION
-                : BridgeSupport.resolveRecordingBlendMode(true);
+        final BlendMode blend = BridgeSupport.resolveRecordingBlendMode(true);
         if (blend == null) {
             return false;
         }

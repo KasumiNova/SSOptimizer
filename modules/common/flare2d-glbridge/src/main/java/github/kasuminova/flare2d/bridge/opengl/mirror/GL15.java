@@ -3,7 +3,6 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator;
 import github.kasuminova.flare2d.bridge.opengl.memory.RealMappingRegistry;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -82,9 +81,6 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glDeleteBuffers(int buffer) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.RESOURCE_DELETE;
-        }
         BufferMapEmulator.onDeleteBuffer(buffer);
         BridgeSupport.simulatedState().onDeleteBuffer(buffer);
         if (BridgeSupport.pointerState().arrayBufferBinding() == buffer) {
@@ -101,9 +97,6 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glDeleteBuffers(IntBuffer buffers) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.RESOURCE_DELETE;
-        }
         for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
             final int id = buffers.get(i);
             BufferMapEmulator.onDeleteBuffer(id);

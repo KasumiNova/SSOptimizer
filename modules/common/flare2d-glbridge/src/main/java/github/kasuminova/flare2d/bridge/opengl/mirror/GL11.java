@@ -6,7 +6,6 @@ import github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.GetBufferFill;
 import github.kasuminova.flare2d.bridge.opengl.batch.ImmediateVertexSink;
 import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshot;
-import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 import github.kasuminova.flare2d.bridge.opengl.state.StateDedup;
@@ -39,7 +38,6 @@ public final class GL11 extends GL11Gen {
         }
         if (ctx.isRecordingDisplayList()
                 || BridgeSupport.isCompilingDisplayList()
-                || ctx.sliceRecorder != null
                 || BridgeSupport.queue().isRenderThread()) {
             GL11Gen.glFlush();
             return;
@@ -271,9 +269,6 @@ public final class GL11 extends GL11Gen {
 
     public static void glMatrixMode(int mode) {
         RecordingContext ctx = BridgeSupport.recordingContext();
-        if (ctx.sliceRecorder != null && mode != org.lwjgl.opengl.GL11.GL_MODELVIEW) {
-            throw ParallelRecordFallbackException.MATRIX_MODE_CHANGE;
-        }
         ctx.simulatedState.onMatrixMode(mode);
         if (BridgeSupport.shouldStreamMatrixOps(ctx)) {
             if (BridgeSupport.canTrackStreamShadowState(ctx)) {
@@ -911,9 +906,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDeleteTextures(int texture) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.RESOURCE_DELETE;
-        }
         BridgeSupport.simulatedState().onDeleteTexture(texture);
         BridgeSupport.onDeleteTexture(texture);
         BridgeSupport.enqueue(() -> {
@@ -924,9 +916,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDeleteTextures(IntBuffer textures) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.RESOURCE_DELETE;
-        }
         // 绝对读取遍历，不改动 buffer 位置；删除后各单元绑定簿记清零
         for (int i = textures.position(); i < textures.limit(); i++) {
             BridgeSupport.simulatedState().onDeleteTexture(textures.get(i));
@@ -1089,9 +1078,6 @@ public final class GL11 extends GL11Gen {
 
     /** 已簿记纹理的 level 0 属性在主线程本地读取，其余情况阻塞查询。 */
     public static int glGetTexLevelParameteri(int target, int level, int pname) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final Integer simulated =
@@ -1117,9 +1103,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glPrioritizeTextures(IntBuffer textures, FloatBuffer priorities) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
-        }
         ByteBuffer textureSnapshot = BridgeSupport.pool().snapshot(textures);
         ByteBuffer prioritySnapshot = BridgeSupport.pool().snapshot(priorities);
         BridgeSupport.enqueue(() -> {
@@ -1135,9 +1118,6 @@ public final class GL11 extends GL11Gen {
 
     /** 显示列表编译期间逐指令回放，防止列表引用复用的客户端数组。 */
     public static void glNewList(int list, int mode) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         RecordingContext context = BridgeSupport.recordingContext();
         context.stateDedup.invalidate();
         if (context.auxNative) {
@@ -1155,9 +1135,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glEndList() {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         RecordingContext context = BridgeSupport.recordingContext();
         context.stateDedup.invalidate();
         if (context.auxNative) {
@@ -1174,9 +1151,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glListBase(int base) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         BridgeSupport.simulatedState().onListBase(base);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glListBase(base);
@@ -1185,9 +1159,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallList(int list) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         BridgeSupport.simulatedState().onCallList(list);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueue(() -> {
@@ -1197,9 +1168,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(ByteBuffer lists) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         BridgeSupport.simulatedState().onCallLists(lists);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
@@ -1209,9 +1177,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(IntBuffer lists) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         BridgeSupport.simulatedState().onCallLists(lists);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
@@ -1222,9 +1187,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glCallLists(ShortBuffer lists) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         BridgeSupport.simulatedState().onCallLists(lists);
         BridgeSupport.invalidateStateDedup();
         BridgeSupport.enqueueSnapshot(lists, snapshot -> {
@@ -1235,9 +1197,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glDeleteLists(int list, int range) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.DISPLAY_LIST;
-        }
         BridgeSupport.simulatedState().onDeleteLists(list, range);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glDeleteLists(list, range);
@@ -1247,9 +1206,6 @@ public final class GL11 extends GL11Gen {
 
 
     public static int glGetInteger(int pname) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1268,9 +1224,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glGetInteger(int pname, IntBuffer params) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1329,9 +1282,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static float glGetFloat(int pname) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1350,9 +1300,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glGetFloat(int pname, FloatBuffer params) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1408,9 +1355,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static double glGetDouble(int pname) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1429,9 +1373,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glGetDouble(int pname, DoubleBuffer params) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1468,9 +1409,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static boolean glGetBoolean(int pname) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1489,9 +1427,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glGetBoolean(int pname, ByteBuffer params) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final SimulatedGlState sim = BridgeSupport.simulatedState();
@@ -1540,9 +1475,6 @@ public final class GL11 extends GL11Gen {
     }
 
     public static boolean glIsEnabled(int cap) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             final Boolean simulated = BridgeSupport.simulatedState().getBoolean(cap);
@@ -1559,9 +1491,6 @@ public final class GL11 extends GL11Gen {
 
     /** 主线程读取名字簿记，aux 线程阻塞查询真实状态。 */
     public static boolean glIsTexture(int texture) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.GL_GET_QUERY;
-        }
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
             return BridgeSupport.simulatedState().isTexture(texture);

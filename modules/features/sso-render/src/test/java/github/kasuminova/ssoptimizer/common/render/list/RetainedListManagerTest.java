@@ -2,7 +2,6 @@ package github.kasuminova.ssoptimizer.common.render.list;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
-import github.kasuminova.flare2d.bridge.opengl.state.SecondarySliceRecorder;
 
 import com.fs.graphics.util.GLListManager;
 import com.fs.graphics.util.GLListManager.GLListToken;
@@ -19,10 +18,6 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -219,59 +214,6 @@ class RetainedListManagerTest {
 
         RetainedListManager.reset();
         assertFalse(RetainedListManager.callList(outer));
-    }
-
-    @Test
-    void supportsConcurrentWorkerCaptureAndReplayWithoutTouchingGlobalBuildingFlag() throws Exception {
-        final int threads = 4;
-        final ExecutorService pool = Executors.newFixedThreadPool(threads);
-        final CountDownLatch ready = new CountDownLatch(threads);
-        final CountDownLatch go = new CountDownLatch(1);
-        final List<Future<Integer>> futures = new ArrayList<>();
-        BridgeSupport.enterParallelRenderPhase();
-        try {
-            for (int t = 0; t < threads; t++) {
-                final int workerId = t;
-                futures.add(pool.submit(() -> {
-                    final SecondarySliceRecorder slice = new SecondarySliceRecorder();
-                    BridgeSupport.beginSecondarySlice(slice);
-                    try {
-                        ready.countDown();
-                        go.await();
-                        final GLListToken token = RetainedListManager.beginList();
-                        assertNotNull(token);
-                        assertTrue(RetainedListManager.isRecordingList());
-                        assertFalse(GLListManager.buildingList);
-
-                        GL11.glBegin(org.lwjgl.opengl.GL11.GL_TRIANGLES);
-                        GL11.glVertex2f(workerId, 1.0f);
-                        GL11.glEnd();
-                        RetainedListManager.endList();
-                        assertFalse(RetainedListManager.isRecordingList());
-
-                        int hits = 0;
-                        for (int i = 0; i < 4; i++) {
-                            if (RetainedListManager.callList(token)) {
-                                hits++;
-                            }
-                        }
-                        BridgeSupport.flushVertexStream();
-                        return hits;
-                    } finally {
-                        BridgeSupport.endSecondarySlice();
-                        slice.discardRecordedCommands();
-                    }
-                }));
-            }
-            ready.await();
-            go.countDown();
-            for (final Future<Integer> f : futures) {
-                assertEquals(4, f.get());
-            }
-        } finally {
-            BridgeSupport.exitParallelRenderPhase();
-            pool.shutdownNow();
-        }
     }
 
     private static final class RecordingRenderQueue implements RenderQueue {

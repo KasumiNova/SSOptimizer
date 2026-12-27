@@ -11,7 +11,7 @@
 - `:modules:common:flare2d-glbridge`：零游戏类与零 SSO 核心依赖的通用 LWJGL 渲染线程分离与兼容桥层（`github.kasuminova.flare2d.bridge.opengl`，独立打包为 `ssoptimizer/lib/flare2d-glbridge-<version>.jar`，含构建期生成 LWJGL 镜像 `mirror/`、渲染队列与复合命令段调度、`SimulatedGlState` 状态仿真、异步句柄预取池、`VertexStream` 兼容层、`SpriteBatchBridge`、`GlBridgeRuntime` 运行期钩子与原生同步库 `native-render`）。
 - `:modules:common:sso-core`：共享运行时基础设施：ASM/Mixin 基座（`HybridWeaverTransformer`、`AsmCommonSuperClassResolver`、`AbstractSsoMixinConfigPlugin`）、`ServiceRegistry`、统一配置与日志降噪、`NativeRuntime` / `GameLoadingState`、`SharedFrameWorkers`。
 - `:modules:features:*`（9 个功能优化模块，各自维护独立 `mixins.ssoptimizer.<module>.json`）：
-  - `sso-render`（纯 Starsector 游戏渲染优化：图集、战役/战斗尾迹、引擎尾焰、粒子、条带、护盾、贴花、雷达、船体遮罩与并行舰船录制；全面通过 Flare2D 与 `BridgeSupport` 渲染，禁止直接引用 `org.lwjgl.opengl.*` 或调用 `flare2d.bridge.opengl.mirror.*`，由 `auditGlCalls` 硬门禁校验，禁止存放泛用型渲染框架）
+  - `sso-render`（纯 Starsector 游戏渲染优化：图集、战役/战斗尾迹、引擎尾焰、粒子、条带、护盾、贴花、雷达与船体遮罩；全面通过 Flare2D 与 `BridgeSupport` 渲染，禁止直接引用 `org.lwjgl.opengl.*` 或调用 `flare2d.bridge.opengl.mirror.*`，由 `auditGlCalls` 硬门禁校验，禁止存放泛用型渲染框架）
   - `sso-campaign`（战役大地图、舰队缓存、经济与市场推进优化）
   - `sso-combat`（战斗并行 AI、自动开火、碰撞网格 BVH、NaN 防护、战斗容器）
   - `sso-loading`（纹理压缩与缓存、驻留与懒加载、解码与并行预加载、资源索引、Spec/脚本/音频并行加载）

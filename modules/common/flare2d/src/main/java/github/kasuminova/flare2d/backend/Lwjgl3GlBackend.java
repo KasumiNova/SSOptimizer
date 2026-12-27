@@ -55,10 +55,12 @@ final class Lwjgl3GlBackend implements GlBackend {
         }
         final boolean gl12 = caps.OpenGL12;
         final boolean gl14 = caps.OpenGL14;
+        final boolean gl30 = caps.OpenGL30;
         final boolean gl31 = caps.OpenGL31;
         final boolean gl33 = caps.OpenGL33;
         final boolean gl42 = caps.OpenGL42;
         final boolean gl43 = caps.OpenGL43;
+        final boolean vertexArrayObject = caps.OpenGL30 || caps.GL_ARB_vertex_array_object;
         final boolean npotTexture = caps.OpenGL20 || caps.GL_ARB_texture_non_power_of_two;
         final boolean pixelBufferObject = caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object || caps.GL_EXT_pixel_buffer_object;
         final boolean framebufferObject = caps.OpenGL30 || caps.GL_ARB_framebuffer_object || caps.GL_EXT_framebuffer_object;
@@ -92,10 +94,12 @@ final class Lwjgl3GlBackend implements GlBackend {
         return new GlCapabilitiesProfile(
                 gl12,
                 gl14,
+                gl30,
                 gl31,
                 gl33,
                 gl42,
                 gl43,
+                vertexArrayObject,
                 npotTexture,
                 pixelBufferObject,
                 framebufferObject,
@@ -820,13 +824,43 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void stencilMaskSeparate(final int face, final int mask) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL20) {
+            GL20.glStencilMaskSeparate(face, mask);
+        } else if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
+            GL11.glStencilMask(mask);
+        }
+    }
+
+    @Override
     public void stencilFunc(final int func, final int ref, final int mask) {
         GL11.glStencilFunc(func, ref, mask);
     }
 
     @Override
+    public void stencilFuncSeparate(final int face, final int func, final int ref, final int mask) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL20) {
+            GL20.glStencilFuncSeparate(face, func, ref, mask);
+        } else if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
+            GL11.glStencilFunc(func, ref, mask);
+        }
+    }
+
+    @Override
     public void stencilOp(final int sfail, final int dpfail, final int dppass) {
         GL11.glStencilOp(sfail, dpfail, dppass);
+    }
+
+    @Override
+    public void stencilOpSeparate(final int face, final int sfail, final int dpfail, final int dppass) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL20) {
+            GL20.glStencilOpSeparate(face, sfail, dpfail, dppass);
+        } else if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
+            GL11.glStencilOp(sfail, dpfail, dppass);
+        }
     }
 
     @Override
@@ -973,6 +1007,11 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
+    public void clientActiveTexture(final int textureUnit) {
+        GL13.glClientActiveTexture(textureUnit);
+    }
+
+    @Override
     public void enableClientState(final int array) {
         GL11.glEnableClientState(array);
     }
@@ -995,6 +1034,21 @@ final class Lwjgl3GlBackend implements GlBackend {
     @Override
     public void colorPointer(final int size, final int type, final int stride, final long byteOffset) {
         GL11.glColorPointer(size, type, stride, byteOffset);
+    }
+
+    @Override
+    public long getPointer(final int pname) {
+        return GL11.glGetPointer(pname);
+    }
+
+    @Override
+    public int getVertexAttribI(final int location, final int pname) {
+        return GL20.glGetVertexAttribi(location, pname);
+    }
+
+    @Override
+    public long getVertexAttribPointer(final int location, final int pname) {
+        return GL20.glGetVertexAttribPointer(location, pname);
     }
 
     @Override

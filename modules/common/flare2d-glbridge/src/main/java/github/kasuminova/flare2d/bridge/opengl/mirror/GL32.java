@@ -1,7 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 import github.kasuminova.flare2d.bridge.opengl.queue.FrameFence;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.queue.SignalFenceCommand;
@@ -16,9 +15,6 @@ public final class GL32 extends GL32Gen {
 
     /** 真实 sync 在信号序列点附着并刷新命令流，立即提交当前帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
     public static GLSync glFenceSync(int condition, int flags) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
-        }
         if (BridgeSupport.recordingContext().auxNative) {
             final Object real = BridgeSupport.callWithSharedContextLock(() -> {
                 final Object created = BridgeSupport.syncOps().fenceSync(condition, flags);
@@ -37,7 +33,6 @@ public final class GL32 extends GL32Gen {
         queue.submit(new SignalFenceCommand(fence, () -> {
             Object real = BridgeSupport.syncOps().fenceSync(condition, flags);
             if (handle.isDeleted()) {
-                handle.attachReal(real);
                 BridgeSupport.syncOps().deleteSync(real);
                 return;
             }
@@ -54,9 +49,6 @@ public final class GL32 extends GL32Gen {
 
     /** 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程先有界等待主产 fence 附着后再执行服务端等待。 */
     public static void glWaitSync(GLSync sync, int flags, long timeout) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.BLOCKING_GL_CALL;
-        }
         if (BridgeSupport.recordingContext().auxNative) {
             Object real = sync.realSync();
             if (real == null) {
@@ -100,43 +92,79 @@ public final class GL32 extends GL32Gen {
         BridgeSupport.enqueue(() -> BridgeSupport.syncOps().deleteSync(real));
     }
 
-    /** latch 与真实等待共用同一超时预算；主线程的真实等待在渲染线程执行。 */
+    /**
+     * latch 与真实 GPU 等待共用同一超时预算；零超时轮询不会阻塞，且在句柄已挂接时仍调用驱动查询真实完成状态。
+     */
     public static int glClientWaitSync(GLSync sync, int flags, long timeout) {
-        FrameFence fence = sync.fence();
-        BridgeSupport.flushForFenceWait();
-        final long deadline = System.nanoTime() + timeout;
-        while (!fence.isSignaled()) {
-            if (System.nanoTime() - deadline >= 0) {
-                return org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED;
+        if (sync.isDeleted()) {
+            return org.lwjgl.opengl.GL32.GL_WAIT_FAILED;
+        }
+        final FrameFence fence = sync.fence();
+        final long driverTimeout;
+        if (timeout == 0L) {
+            if (!fence.isSignaled()) {
+                if ((flags & org.lwjgl.opengl.GL32.GL_SYNC_FLUSH_COMMANDS_BIT) != 0) {
+                    BridgeSupport.flushForFenceWait();
+                }
+                if (!fence.isSignaled()) {
+                    return org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED;
+                }
             }
-            Thread.onSpinWait();
+            driverTimeout = 0L;
+        } else if (timeout > 0L) {
+            final long startNanos = System.nanoTime();
+            if (!fence.isSignaled()) {
+                BridgeSupport.flushForFenceWait();
+                if (!fence.awaitSignaled(timeout)) {
+                    return org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED;
+                }
+            }
+            driverTimeout = Math.max(0L, timeout - (System.nanoTime() - startNanos));
+        } else {
+            // OpenGL timeout 为无符号 64 位整数，负值代表 GL_TIMEOUT_IGNORED 等极大超时。
+            if (!fence.isSignaled()) {
+                BridgeSupport.flushForFenceWait();
+                if (!fence.awaitSignaled()) {
+                    return org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED;
+                }
+            }
+            driverTimeout = timeout;
+        }
+
+        if (sync.isDeleted()) {
+            return org.lwjgl.opengl.GL32.GL_WAIT_FAILED;
         }
         final Object real = sync.realSync();
         if (real == null) {
             return org.lwjgl.opengl.GL32.GL_CONDITION_SATISFIED;
         }
-        final long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) {
-            return org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED;
-        }
         if (BridgeSupport.recordingContext().auxNative) {
             return BridgeSupport.callWithSharedContextLock(
-                    () -> BridgeSupport.syncOps().clientWaitSync(real, flags, remaining));
+                    () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
         }
-        final int[] result = new int[1];
-        BridgeSupport.blockingWaitResource(
-                () -> result[0] = BridgeSupport.syncOps().clientWaitSync(real, flags, remaining));
-        return result[0];
+        return BridgeSupport.blockingGetResource(
+                () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
     }
 
-    /** GL_SYNC_STATUS 仅表示命令流已到达，不表示 GPU 已完成。 */
+    /** 查询同步对象属性；{@code GL_SYNC_STATUS} 仅在真实 GPU 同步对象已发出信号时返回 {@code GL_SIGNALED}。 */
     public static int glGetSynci(GLSync sync, int pname) {
         switch (pname) {
             case org.lwjgl.opengl.GL32.GL_OBJECT_TYPE:
                 return org.lwjgl.opengl.GL32.GL_SYNC_FENCE;
             case org.lwjgl.opengl.GL32.GL_SYNC_STATUS:
-                return sync.fence().isSignaled()
-                        ? org.lwjgl.opengl.GL32.GL_SIGNALED : org.lwjgl.opengl.GL32.GL_UNSIGNALED;
+                if (sync.isDeleted() || !sync.fence().isSignaled()) {
+                    return org.lwjgl.opengl.GL32.GL_UNSIGNALED;
+                }
+                final Object real = sync.realSync();
+                if (real == null) {
+                    return org.lwjgl.opengl.GL32.GL_SIGNALED;
+                }
+                if (BridgeSupport.recordingContext().auxNative) {
+                    return BridgeSupport.callWithSharedContextLock(
+                            () -> BridgeSupport.syncOps().getSyncStatus(real));
+                }
+                return BridgeSupport.blockingGetResource(
+                        () -> BridgeSupport.syncOps().getSyncStatus(real));
             case org.lwjgl.opengl.GL32.GL_SYNC_CONDITION:
                 return org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE;
             case org.lwjgl.opengl.GL32.GL_SYNC_FLAGS:

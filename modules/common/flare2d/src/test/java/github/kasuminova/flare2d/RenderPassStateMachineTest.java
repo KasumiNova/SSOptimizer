@@ -397,4 +397,39 @@ final class RenderPassStateMachineTest {
         }
         assertEquals(73, backend.currentVao0ElementArrayBuffer);
     }
+
+    @Test
+    void renderPassRestoresSeparateFrontAndBackStencilParameters() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        backend.stencilMaskSeparate(GL11.GL_FRONT, 0x55);
+        backend.stencilMaskSeparate(GL11.GL_BACK, 0xAA);
+        backend.stencilFuncSeparate(GL11.GL_FRONT, GL11.GL_EQUAL, 2, 0x0F);
+        backend.stencilFuncSeparate(GL11.GL_BACK, GL11.GL_LESS, 4, 0xF0);
+        backend.stencilOpSeparate(GL11.GL_FRONT, GL11.GL_REPLACE, GL11.GL_KEEP, GL11.GL_INCR);
+        backend.stencilOpSeparate(GL11.GL_BACK, GL11.GL_ZERO, GL11.GL_INVERT, GL11.GL_DECR);
+
+        final FlareGlHost host = FlareGlHost.create(backend);
+        final RenderTarget backbuffer = RenderTarget.defaultBackbuffer(640, 360);
+        try (RenderPassScope scope = host.replaySession().beginRenderPass(
+                RenderPassDescriptor.builder(backbuffer).clearStencil(0).build())) {
+            scope.setStencilState(0xFF, GL11.GL_ALWAYS, 1, 0xFF, GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+            assertEquals(0xFF, backend.stencilWriteMask);
+            assertEquals(0xFF, backend.stencilBackWriteMask);
+        }
+
+        assertEquals(0x55, backend.stencilWriteMask);
+        assertEquals(0xAA, backend.stencilBackWriteMask);
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+        assertEquals(2, backend.stencilRef);
+        assertEquals(0x0F, backend.stencilValueMask);
+        assertEquals(GL11.GL_LESS, backend.stencilBackFunc);
+        assertEquals(4, backend.stencilBackRef);
+        assertEquals(0xF0, backend.stencilBackValueMask);
+        assertEquals(GL11.GL_REPLACE, backend.stencilFail);
+        assertEquals(GL11.GL_KEEP, backend.stencilDepthFail);
+        assertEquals(GL11.GL_INCR, backend.stencilPass);
+        assertEquals(GL11.GL_ZERO, backend.stencilBackFail);
+        assertEquals(GL11.GL_INVERT, backend.stencilBackDepthFail);
+        assertEquals(GL11.GL_DECR, backend.stencilBackPass);
+    }
 }

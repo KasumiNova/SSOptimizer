@@ -65,7 +65,7 @@ public final class RetainedStreamCache {
     }
 
     public static boolean isMainRecordingContext(final RecordingContext ctx) {
-        return ctx.sliceRecorder == null && !ctx.auxNative && BridgeSupport.isMainRecordingThread();
+        return !ctx.auxNative && BridgeSupport.isMainRecordingThread();
     }
 
     public static Entry beginCapture(final Runnable onMainFlagSet) {

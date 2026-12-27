@@ -68,6 +68,15 @@ public interface RenderQueue {
     void swapFrames();
 
     /**
+     * 提交当前帧并返回切帧瞬间已进入提交队列的辅助线程提交纪元。
+     * 用于将随后的状态快照与精确前缀纪元绑定，避免漏掉等待期间新入队的辅助线程写入。
+     */
+    default long swapFramesCapturingAuxEpoch() {
+        swapFrames();
+        return RenderQueueImpl.auxSubmissionEpoch();
+    }
+
+    /**
      * 将当前已录制命令立即派发给渲染线程执行，但不推进帧尾 swapFramesAndSync 等待的上一帧完成锚点。
      * 用于帧中跨上下文 fence 提前冲刷，避免破坏主线程与渲染线程的 1-frame-in-flight 并行流水线。
      */

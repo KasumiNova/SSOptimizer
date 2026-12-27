@@ -1,7 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 
 import java.nio.IntBuffer;
 
@@ -14,9 +13,6 @@ public final class ARBVertexBufferObject extends ARBVertexBufferObjectGen {
     }
 
     public static void glDeleteBuffersARB(IntBuffer buffers) {
-        if (BridgeSupport.isRecordingSecondarySlice()) {
-            throw ParallelRecordFallbackException.RESOURCE_DELETE;
-        }
         for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
             final int id = buffers.get(i);
             BridgeSupport.simulatedState().onDeleteBuffer(id);

@@ -126,14 +126,15 @@ public final class RenderQueueImpl implements RenderQueue {
         Thread producer = Thread.currentThread();
         synchronized (frameLock) {
             ensureRunning();
-            if (producer != mainThread && producer != renderThread) {
-                AUX_SUBMISSION_EPOCH.incrementAndGet();
-            }
             if (glErrorProbe == GlErrorProbe.COMMAND && command instanceof DiscardableGlCommand
                     && !(command instanceof MergedBatchCommand)) {
                 command = new ProbeSiteCommand(command);
             }
-            return currentFrame.addUnlocked(command);
+            final int seq = currentFrame.addUnlocked(command);
+            if (producer != mainThread && producer != renderThread) {
+                AUX_SUBMISSION_EPOCH.incrementAndGet();
+            }
+            return seq;
         }
     }
 
@@ -170,13 +171,14 @@ public final class RenderQueueImpl implements RenderQueue {
         final Thread producer = Thread.currentThread();
         synchronized (frameLock) {
             ensureRunning();
-            if (producer != mainThread && producer != renderThread) {
-                AUX_SUBMISSION_EPOCH.incrementAndGet();
-            }
             if (glErrorProbe == GlErrorProbe.COMMAND && segment.hasExternalEntries()) {
                 wrapSegmentForCommandProbe(segment);
             }
-            return currentFrame.addSegmentUnlocked(segment);
+            final int seq = currentFrame.addSegmentUnlocked(segment);
+            if (producer != mainThread && producer != renderThread) {
+                AUX_SUBMISSION_EPOCH.incrementAndGet();
+            }
+            return seq;
         }
     }
 
@@ -206,6 +208,18 @@ public final class RenderQueueImpl implements RenderQueue {
             rejected = submitCurrentFrameLocked(true);
         }
         releaseRejectedFrame(rejected);
+    }
+
+    @Override
+    public long swapFramesCapturingAuxEpoch() {
+        final long coveredAuxEpoch;
+        final RejectedFrame rejected;
+        synchronized (frameLock) {
+            coveredAuxEpoch = AUX_SUBMISSION_EPOCH.get();
+            rejected = submitCurrentFrameLocked(true);
+        }
+        releaseRejectedFrame(rejected);
+        return coveredAuxEpoch;
     }
 
     @Override

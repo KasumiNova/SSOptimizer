@@ -102,6 +102,13 @@ final class FakeGlBackend implements GlBackend {
     int stencilFail = GL11.GL_KEEP;
     int stencilDepthFail = GL11.GL_KEEP;
     int stencilPass = GL11.GL_KEEP;
+    int stencilBackWriteMask = 0xFF;
+    int stencilBackFunc = GL11.GL_ALWAYS;
+    int stencilBackRef;
+    int stencilBackValueMask = 0xFF;
+    int stencilBackFail = GL11.GL_KEEP;
+    int stencilBackDepthFail = GL11.GL_KEEP;
+    int stencilBackPass = GL11.GL_KEEP;
     int clearStencilValue;
     final int[] viewport = {0, 0, 1280, 720};
     final int[] scissorBox = {0, 0, 1280, 720};
@@ -757,7 +764,19 @@ final class FakeGlBackend implements GlBackend {
     @Override
     public void stencilMask(final int mask) {
         stencilWriteMask = mask;
+        stencilBackWriteMask = mask;
         calls.add("stencilMask:" + mask);
+    }
+
+    @Override
+    public void stencilMaskSeparate(final int face, final int mask) {
+        if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
+            stencilWriteMask = mask;
+        }
+        if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
+            stencilBackWriteMask = mask;
+        }
+        calls.add("stencilMaskSeparate:" + face + ":" + mask);
     }
 
     @Override
@@ -765,7 +784,25 @@ final class FakeGlBackend implements GlBackend {
         stencilFunc = func;
         stencilRef = ref;
         stencilValueMask = mask;
+        stencilBackFunc = func;
+        stencilBackRef = ref;
+        stencilBackValueMask = mask;
         calls.add("stencilFunc:" + func + ":" + ref + ":" + mask);
+    }
+
+    @Override
+    public void stencilFuncSeparate(final int face, final int func, final int ref, final int mask) {
+        if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
+            stencilFunc = func;
+            stencilRef = ref;
+            stencilValueMask = mask;
+        }
+        if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
+            stencilBackFunc = func;
+            stencilBackRef = ref;
+            stencilBackValueMask = mask;
+        }
+        calls.add("stencilFuncSeparate:" + face + ":" + func + ":" + ref + ":" + mask);
     }
 
     @Override
@@ -773,7 +810,25 @@ final class FakeGlBackend implements GlBackend {
         stencilFail = sfail;
         stencilDepthFail = dpfail;
         stencilPass = dppass;
+        stencilBackFail = sfail;
+        stencilBackDepthFail = dpfail;
+        stencilBackPass = dppass;
         calls.add("stencilOp:" + sfail + ":" + dpfail + ":" + dppass);
+    }
+
+    @Override
+    public void stencilOpSeparate(final int face, final int sfail, final int dpfail, final int dppass) {
+        if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
+            stencilFail = sfail;
+            stencilDepthFail = dpfail;
+            stencilPass = dppass;
+        }
+        if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
+            stencilBackFail = sfail;
+            stencilBackDepthFail = dpfail;
+            stencilBackPass = dppass;
+        }
+        calls.add("stencilOpSeparate:" + face + ":" + sfail + ":" + dpfail + ":" + dppass);
     }
 
     @Override
@@ -859,6 +914,13 @@ final class FakeGlBackend implements GlBackend {
             case GL11.GL_STENCIL_FAIL -> stencilFail;
             case GL11.GL_STENCIL_PASS_DEPTH_FAIL -> stencilDepthFail;
             case GL11.GL_STENCIL_PASS_DEPTH_PASS -> stencilPass;
+            case GL20.GL_STENCIL_BACK_WRITEMASK -> stencilBackWriteMask;
+            case GL20.GL_STENCIL_BACK_FUNC -> stencilBackFunc;
+            case GL20.GL_STENCIL_BACK_REF -> stencilBackRef;
+            case GL20.GL_STENCIL_BACK_VALUE_MASK -> stencilBackValueMask;
+            case GL20.GL_STENCIL_BACK_FAIL -> stencilBackFail;
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL -> stencilBackDepthFail;
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS -> stencilBackPass;
             case GL11.GL_STENCIL_CLEAR_VALUE -> clearStencilValue;
             default -> 0;
         };

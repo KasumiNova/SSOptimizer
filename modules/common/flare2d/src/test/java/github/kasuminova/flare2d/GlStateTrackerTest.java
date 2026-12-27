@@ -678,4 +678,102 @@ final class GlStateTrackerTest {
         assertEquals(0, tracker.legacyUniformBuffer());
         assertEquals(0, tracker.legacyShaderStorageBuffer());
     }
+
+    @Test
+    void restoresSeparateFrontAndBackStencilParametersOnInheritAndEnsureLegacy() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        backend.stencilMaskSeparate(GL11.GL_FRONT, 0x55);
+        backend.stencilMaskSeparate(GL11.GL_BACK, 0xAA);
+        backend.stencilFuncSeparate(GL11.GL_FRONT, GL11.GL_EQUAL, 3, 0x0F);
+        backend.stencilFuncSeparate(GL11.GL_BACK, GL11.GL_NOTEQUAL, 7, 0xF0);
+        backend.stencilOpSeparate(GL11.GL_FRONT, GL11.GL_ZERO, GL11.GL_REPLACE, GL11.GL_INCR);
+        backend.stencilOpSeparate(GL11.GL_BACK, GL11.GL_INVERT, GL11.GL_DECR, GL11.GL_KEEP);
+
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        tracker.enterModern(
+                10,
+                20,
+                BlendMode.ALPHA,
+                github.kasuminova.flare2d.state.StencilState.enabled(
+                        github.kasuminova.flare2d.state.CompareFunc.ALWAYS,
+                        1,
+                        0xFF,
+                        0xFF,
+                        github.kasuminova.flare2d.state.StencilOp.KEEP,
+                        github.kasuminova.flare2d.state.StencilOp.KEEP,
+                        github.kasuminova.flare2d.state.StencilOp.KEEP
+                ),
+                null,
+                AlphaTestMode.INHERIT,
+                null,
+                0
+        );
+        assertEquals(0xFF, backend.stencilWriteMask);
+        assertEquals(0xFF, backend.stencilBackWriteMask);
+        assertEquals(GL11.GL_ALWAYS, backend.stencilFunc);
+        assertEquals(GL11.GL_ALWAYS, backend.stencilBackFunc);
+
+        tracker.enterModern(
+                10,
+                20,
+                BlendMode.ALPHA,
+                github.kasuminova.flare2d.state.StencilState.INHERIT,
+                null,
+                AlphaTestMode.INHERIT,
+                null,
+                0
+        );
+        assertEquals(0x55, backend.stencilWriteMask);
+        assertEquals(0xAA, backend.stencilBackWriteMask);
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+        assertEquals(3, backend.stencilRef);
+        assertEquals(0x0F, backend.stencilValueMask);
+        assertEquals(GL11.GL_NOTEQUAL, backend.stencilBackFunc);
+        assertEquals(7, backend.stencilBackRef);
+        assertEquals(0xF0, backend.stencilBackValueMask);
+        assertEquals(GL11.GL_ZERO, backend.stencilFail);
+        assertEquals(GL11.GL_REPLACE, backend.stencilDepthFail);
+        assertEquals(GL11.GL_INCR, backend.stencilPass);
+        assertEquals(GL11.GL_INVERT, backend.stencilBackFail);
+        assertEquals(GL11.GL_DECR, backend.stencilBackDepthFail);
+        assertEquals(GL11.GL_KEEP, backend.stencilBackPass);
+
+        tracker.ensureLegacy();
+        assertEquals(0x55, backend.stencilWriteMask);
+        assertEquals(0xAA, backend.stencilBackWriteMask);
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+        assertEquals(GL11.GL_NOTEQUAL, backend.stencilBackFunc);
+        assertEquals(GL11.GL_ZERO, backend.stencilFail);
+        assertEquals(GL11.GL_INVERT, backend.stencilBackFail);
+    }
+
+    @Test
+    void restoresLegacySeparateBlendEquationsWhenSwitchingFromExplicitToInheritInSameSession() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        backend.blendEqRgb = GL14.GL_FUNC_REVERSE_SUBTRACT;
+        backend.blendEqAlpha = GL14.GL_MAX;
+
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        tracker.onLegacyBlendEquationSeparate(GL14.GL_FUNC_REVERSE_SUBTRACT, GL14.GL_MAX);
+
+        tracker.enterModern(10, 20, BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, null, 0);
+        assertEquals(GL14.GL_FUNC_ADD, backend.blendEqRgb);
+        assertEquals(GL14.GL_FUNC_ADD, backend.blendEqAlpha);
+
+        tracker.enterModern(
+                10,
+                20,
+                BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA),
+                StencilMode.INHERIT,
+                AlphaTestMode.INHERIT,
+                null,
+                0
+        );
+        assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
+        assertEquals(GL14.GL_MAX, backend.blendEqAlpha);
+
+        tracker.ensureLegacy();
+        assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
+        assertEquals(GL14.GL_MAX, backend.blendEqAlpha);
+    }
 }

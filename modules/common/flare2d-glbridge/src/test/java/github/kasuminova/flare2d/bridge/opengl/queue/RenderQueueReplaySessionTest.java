@@ -11,7 +11,6 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.StencilMode;
-import github.kasuminova.flare2d.bridge.opengl.state.SecondarySliceRecorder;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -289,23 +288,21 @@ final class RenderQueueReplaySessionTest {
             final AtomicInteger segBRelease = new AtomicInteger();
 
             final CommandEncoder enc1 = CommandEncoder.create();
-            enc1.recordExternal(new RecordingMergedCommand("c1_0", mergedEvents), SecondarySliceRecorder::discardCommand);
-            enc1.recordExternal(new RecordingMergedCommand("c1_1", mergedEvents), SecondarySliceRecorder::discardCommand);
+            enc1.recordExternal(new RecordingMergedCommand("c1_0", mergedEvents), RenderQueueReplaySessionTest::discardCommand);
+            enc1.recordExternal(new RecordingMergedCommand("c1_1", mergedEvents), RenderQueueReplaySessionTest::discardCommand);
             final CommandSegment seg1 = enc1.seal(recycledCount::incrementAndGet);
 
             final CommandSegment emptySeg = CommandEncoder.create().seal(recycledCount::incrementAndGet);
 
             final CommandEncoder enc2 = CommandEncoder.create();
-            enc2.recordExternal(new RecordingMergedCommand("c2_0", mergedEvents), SecondarySliceRecorder::discardCommand);
+            enc2.recordExternal(new RecordingMergedCommand("c2_0", mergedEvents), RenderQueueReplaySessionTest::discardCommand);
             enc2.appendSegment(namedSegment("chunkSegA", segARelease));
             final CommandSegment seg2 = enc2.seal(recycledCount::incrementAndGet);
 
-            final SecondarySliceRecorder slice = new SecondarySliceRecorder();
-            slice.submitSegmentAndGetSeq(namedSegment("chunkSegB", segBRelease));
-            slice.submitAndGetSeq(new RecordingMergedCommand("c3_0", mergedEvents));
-            final CommandSegment seg3 = slice.detachSegment();
-            assertNotNull(seg3);
-            assertTrue(slice.isEmpty());
+            final CommandEncoder enc3 = CommandEncoder.create();
+            enc3.appendSegment(namedSegment("chunkSegB", segBRelease));
+            enc3.recordExternal(new RecordingMergedCommand("c3_0", mergedEvents), RenderQueueReplaySessionTest::discardCommand);
+            final CommandSegment seg3 = enc3.seal(recycledCount::incrementAndGet);
 
             queue.submitSegment(seg1);
             queue.submitSegment(emptySeg);
@@ -332,7 +329,7 @@ final class RenderQueueReplaySessionTest {
             );
             assertEquals(1, segARelease.get());
             assertEquals(1, segBRelease.get());
-            assertEquals(3, recycledCount.get());
+            assertEquals(4, recycledCount.get());
         } finally {
             queue.shutdown();
         }
@@ -357,7 +354,7 @@ final class RenderQueueReplaySessionTest {
             encoder.recordExternal((GlCommand) () -> {
                 preCount.incrementAndGet();
                 session.events.add("f0:pre");
-            }, SecondarySliceRecorder::discardCommand);
+            }, RenderQueueReplaySessionTest::discardCommand);
             encoder.recordExternal((GlCommand) () -> {
                 final int attempt = suspendCount.incrementAndGet();
                 firstAttemptEntered.countDown();
@@ -365,10 +362,10 @@ final class RenderQueueReplaySessionTest {
                     throw SuspendFrameException.INSTANCE;
                 }
                 session.events.add("f0:resumed");
-            }, SecondarySliceRecorder::discardCommand);
+            }, RenderQueueReplaySessionTest::discardCommand);
             encoder.appendSegment(namedSegment("f0:tailSeg", tailSegRelease));
             encoder.recordExternal((GlCommand) () -> session.events.add("f0:tailCmd"),
-                    SecondarySliceRecorder::discardCommand);
+                    RenderQueueReplaySessionTest::discardCommand);
             final CommandSegment compositeSeg = encoder.seal(segReleased::incrementAndGet);
             queue.submitSegment(compositeSeg);
             final CompletableFuture<Void> frame0Completion = queue.currentFrame().completionFuture();
@@ -423,17 +420,17 @@ final class RenderQueueReplaySessionTest {
             final RuntimeException tailFailure = new IllegalStateException("continuation tail boom");
 
             final CommandEncoder encoder = CommandEncoder.create();
-            encoder.recordExternal(beforeSuspend, SecondarySliceRecorder::discardCommand);
+            encoder.recordExternal(beforeSuspend, RenderQueueReplaySessionTest::discardCommand);
             encoder.recordExternal((GlCommand) () -> {
                 suspended.countDown();
                 if (!fence.isSignaled()) {
                     throw SuspendFrameException.INSTANCE;
                 }
-            }, SecondarySliceRecorder::discardCommand);
+            }, RenderQueueReplaySessionTest::discardCommand);
             encoder.recordExternal((GlCommand) () -> {
                 throw tailFailure;
-            }, SecondarySliceRecorder::discardCommand);
-            encoder.recordExternal(afterFailInSeg, SecondarySliceRecorder::discardCommand);
+            }, RenderQueueReplaySessionTest::discardCommand);
+            encoder.recordExternal(afterFailInSeg, RenderQueueReplaySessionTest::discardCommand);
             final CommandSegment compositeSeg = encoder.seal(segReleased::incrementAndGet);
             queue.currentFrame().addFence(attachedFence);
             queue.submitSegment(compositeSeg);
@@ -470,12 +467,12 @@ final class RenderQueueReplaySessionTest {
         final AtomicInteger segReleased = new AtomicInteger();
 
         final CommandEncoder encoder = CommandEncoder.create();
-        encoder.recordExternal(preCmd, SecondarySliceRecorder::discardCommand);
+        encoder.recordExternal(preCmd, RenderQueueReplaySessionTest::discardCommand);
         encoder.recordExternal((GlCommand) () -> {
             suspended.countDown();
             throw SuspendFrameException.INSTANCE;
-        }, SecondarySliceRecorder::discardCommand);
-        encoder.recordExternal(postCmd, SecondarySliceRecorder::discardCommand);
+        }, RenderQueueReplaySessionTest::discardCommand);
+        encoder.recordExternal(postCmd, RenderQueueReplaySessionTest::discardCommand);
         encoder.appendSegment(namedSegment("postSeg", postSegRelease));
         final CommandSegment compositeSeg = encoder.seal(segReleased::incrementAndGet);
         queue.currentFrame().addFence(attachedFence);
@@ -599,6 +596,12 @@ final class RenderQueueReplaySessionTest {
             assertTrue(auxRanMidFrame.get());
         } finally {
             queue.shutdown();
+        }
+    }
+
+    private static void discardCommand(final Object payload) {
+        if (payload instanceof DiscardableGlCommand owned) {
+            owned.discard();
         }
     }
 }

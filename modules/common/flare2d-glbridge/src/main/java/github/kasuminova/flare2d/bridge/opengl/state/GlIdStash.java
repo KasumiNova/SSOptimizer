@@ -49,7 +49,6 @@ final class GlIdStash {
     }
 
     int acquireSingle() {
-        BridgeSupport.rejectBlockingInSecondarySliceInternal();
         if (BridgeSupport.recordingContext().auxNative) {
             return BridgeSupport.callWithSharedContextLock(realSingleGen::getAsInt);
         }
@@ -73,7 +72,6 @@ final class GlIdStash {
 
     /** 绝对写入 out[base .. base + count)，保持 LWJGL2 不推进 position 的语义。 */
     void acquireInto(final IntBuffer out, final int base, final int count) {
-        BridgeSupport.rejectBlockingInSecondarySliceInternal();
         if (count <= 0) {
             return;
         }

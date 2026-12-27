@@ -67,11 +67,6 @@ public final class RenderFrame {
         return commitSeq;
     }
 
-    /** 仅用于 SecondarySliceRecorder 本地独占的状态去重令牌递增，不经过渲染队列锁。 */
-    public int nextSliceCommitSeq() {
-        return ++commitSeq;
-    }
-
     public int commitSeq() {
         return commitSeq;
     }

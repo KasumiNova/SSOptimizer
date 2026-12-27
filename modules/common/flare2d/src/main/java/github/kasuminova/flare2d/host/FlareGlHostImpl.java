@@ -29,6 +29,7 @@ import github.kasuminova.flare2d.texture.TextureWrap;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL43;
@@ -82,7 +83,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         this.maxBatchInstances = maxBatchInstances;
         this.stateTracker = GlStateTracker.create(backend);
         this.ringBuffer = StreamingRingBuffer.create(backend, this::ringCapabilities, ringBufferBytes, ringSegments);
-        this.tier2Helper = new Tier2ReplayHelper(backend, stateTracker, ringBuffer);
+        this.tier2Helper = new Tier2ReplayHelper(backend, stateTracker, ringBuffer, this::capabilities);
         this.replaySession = new ReplaySessionImpl();
         this.publicView = new PublicFlareDeviceView();
     }
@@ -1764,6 +1765,13 @@ final class FlareGlHostImpl implements FlareGlHost {
             private int prevStencilFail;
             private int prevStencilDepthFail;
             private int prevStencilPass;
+            private int prevStencilBackWriteMask;
+            private int prevStencilBackFunc;
+            private int prevStencilBackRef;
+            private int prevStencilBackValueMask;
+            private int prevStencilBackFail;
+            private int prevStencilBackDepthFail;
+            private int prevStencilBackPass;
             private int prevClearStencil;
 
             private boolean ssboSaved;
@@ -1966,6 +1974,13 @@ final class FlareGlHostImpl implements FlareGlHost {
                 prevStencilFail = backend.getInteger(GL11.GL_STENCIL_FAIL);
                 prevStencilDepthFail = backend.getInteger(GL11.GL_STENCIL_PASS_DEPTH_FAIL);
                 prevStencilPass = backend.getInteger(GL11.GL_STENCIL_PASS_DEPTH_PASS);
+                prevStencilBackWriteMask = backend.getInteger(GL20.GL_STENCIL_BACK_WRITEMASK);
+                prevStencilBackFunc = backend.getInteger(GL20.GL_STENCIL_BACK_FUNC);
+                prevStencilBackRef = backend.getInteger(GL20.GL_STENCIL_BACK_REF);
+                prevStencilBackValueMask = backend.getInteger(GL20.GL_STENCIL_BACK_VALUE_MASK);
+                prevStencilBackFail = backend.getInteger(GL20.GL_STENCIL_BACK_FAIL);
+                prevStencilBackDepthFail = backend.getInteger(GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL);
+                prevStencilBackPass = backend.getInteger(GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS);
                 prevClearStencil = backend.getInteger(GL11.GL_STENCIL_CLEAR_VALUE);
                 stencilStateSaved = true;
             }
@@ -2275,9 +2290,28 @@ final class FlareGlHostImpl implements FlareGlHost {
                     }
                 }
                 if (stencilStateSaved) {
-                    backend.stencilMask(prevStencilWriteMask);
-                    backend.stencilFunc(prevStencilFunc, prevStencilRef, prevStencilValueMask);
-                    backend.stencilOp(prevStencilFail, prevStencilDepthFail, prevStencilPass);
+                    if (prevStencilWriteMask == prevStencilBackWriteMask) {
+                        backend.stencilMask(prevStencilWriteMask);
+                    } else {
+                        backend.stencilMaskSeparate(GL11.GL_FRONT, prevStencilWriteMask);
+                        backend.stencilMaskSeparate(GL11.GL_BACK, prevStencilBackWriteMask);
+                    }
+                    if (prevStencilFunc == prevStencilBackFunc
+                            && prevStencilRef == prevStencilBackRef
+                            && prevStencilValueMask == prevStencilBackValueMask) {
+                        backend.stencilFunc(prevStencilFunc, prevStencilRef, prevStencilValueMask);
+                    } else {
+                        backend.stencilFuncSeparate(GL11.GL_FRONT, prevStencilFunc, prevStencilRef, prevStencilValueMask);
+                        backend.stencilFuncSeparate(GL11.GL_BACK, prevStencilBackFunc, prevStencilBackRef, prevStencilBackValueMask);
+                    }
+                    if (prevStencilFail == prevStencilBackFail
+                            && prevStencilDepthFail == prevStencilBackDepthFail
+                            && prevStencilPass == prevStencilBackPass) {
+                        backend.stencilOp(prevStencilFail, prevStencilDepthFail, prevStencilPass);
+                    } else {
+                        backend.stencilOpSeparate(GL11.GL_FRONT, prevStencilFail, prevStencilDepthFail, prevStencilPass);
+                        backend.stencilOpSeparate(GL11.GL_BACK, prevStencilBackFail, prevStencilBackDepthFail, prevStencilBackPass);
+                    }
                     backend.clearStencil(prevClearStencil);
                 }
                 if (colorMaskModified) {

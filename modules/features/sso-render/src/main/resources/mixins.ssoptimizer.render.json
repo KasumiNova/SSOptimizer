@@ -52,8 +52,6 @@
     "render.WeaponDamageEffectMixin",
     "render.DecalRendererCommonMixin",
     "render.DecalRendererMixin",
-    "render.LayeredRendererParallelMixin",
-    "render.CombatListenerUtilMixin",
     "render.GLListManagerMixin"
   ],
   "client": [],

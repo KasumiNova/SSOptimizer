@@ -16,7 +16,10 @@ import github.kasuminova.flare2d.state.StencilOp;
 import github.kasuminova.flare2d.state.StencilState;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -198,12 +201,144 @@ class Tier2ReplayAndStateTest {
 
             assertFalse(pipeline.isReady());
             assertTrue(pipeline.isFallbackReady());
-            assertEquals(0, backend.createdVaoCount, "Tier 2B 不应创建 VAO");
+            assertEquals(0, backend.createdVaoCount, "无 VAO 上下文下 Tier 2B 不应创建 VAO");
             assertEquals(List.of("aPos", "aUv", "aColor"), backend.lastAttribBindings);
             assertTrue(backend.events.contains("uniform1f(1.5)"));
             assertTrue(backend.events.contains("enableVertexAttribArray(0)"));
             assertTrue(backend.events.contains("disableVertexAttribArray(0)"));
             assertTrue(backend.events.contains("drawArrays(" + GL11.GL_TRIANGLES + ",0,3)"));
+        }
+    }
+
+    @Test
+    void tier2aAndTier2bIsolateClientArraysAndGenericAttribsInPrivateVaoWhenSupported() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        backend.bindVertexArray(0);
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 77);
+        backend.enableClientState(GL11.GL_VERTEX_ARRAY);
+        backend.vertexPointer(2, GL11.GL_FLOAT, 16, 4L);
+        backend.clientActiveTexture(GL13.GL_TEXTURE1);
+        backend.enableVertexAttribArray(0);
+        backend.vertexAttribPointer(0, 3, GL11.GL_FLOAT, true, 24, 8L);
+
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline stdPipe = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-vao-iso")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+            final RenderPipeline customPipe = host.registerPipeline(RenderPipelineDescriptor.builder("custom-vao-iso")
+                    .shader(ShaderSource.of("custom", "vs330", "fs330")
+                            .withGl21Fallback("vs120", "fs120", List.of("aPos", "aFlags")))
+                    .vertexLayout(POS_UINT_ATTR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .build());
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.drawQuads(stdPipe, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            encoder.drawArrays(customPipe, BlendMode.ALPHA, 0, 3, (dst, off) -> dst.putFloat(off, 2.0f));
+            host.execute(encoder.seal());
+
+            assertEquals(1, backend.createdVaoCount);
+            assertEquals(0, backend.currentVao);
+            assertEquals(GL13.GL_TEXTURE1, backend.clientActiveTextureUnit);
+            final VaoState vao0 = backend.vaoState(0);
+            assertTrue(vao0.vertexEnabled);
+            assertEquals(2, vao0.vertexSize);
+            assertEquals(GL11.GL_FLOAT, vao0.vertexType);
+            assertEquals(16, vao0.vertexStride);
+            assertEquals(77, vao0.vertexBuffer);
+            assertEquals(4L, vao0.vertexPointer);
+            final AttribState attr0 = vao0.attribs.get(0);
+            assertTrue(attr0.enabled);
+            assertEquals(3, attr0.size);
+            assertEquals(24, attr0.stride);
+            assertEquals(77, attr0.buffer);
+            assertEquals(8L, attr0.pointer);
+        }
+    }
+
+    @Test
+    void tier2aAndTier2bSaveAndRestoreVao0ClientArraysAndGenericAttribsWithoutVao() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl21Caps());
+        backend.bindVertexArray(0);
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 55);
+        backend.enableClientState(GL11.GL_VERTEX_ARRAY);
+        backend.vertexPointer(2, GL11.GL_FLOAT, 16, 12L);
+        backend.clientActiveTexture(GL13.GL_TEXTURE0);
+        backend.enableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+        backend.texCoordPointer(2, GL11.GL_FLOAT, 16, 20L);
+        backend.clientActiveTexture(GL13.GL_TEXTURE2);
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 66);
+        backend.enableVertexAttribArray(0);
+        backend.vertexAttribPointer(0, 3, GL11.GL_FLOAT, true, 28, 32L);
+        backend.enableVertexAttribArray(1);
+        backend.vertexAttribPointer(1, 2, GL11.GL_SHORT, false, 28, 44L);
+
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.stateTracker().invalidateLegacyUnknown();
+            final RenderPipeline stdPipe = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-no-vao")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+            final RenderPipeline customPipe = host.registerPipeline(RenderPipelineDescriptor.builder("custom-no-vao")
+                    .shader(ShaderSource.of("custom", "vs330", "fs330")
+                            .withGl21Fallback("vs120", "fs120", List.of("aPos", "aUv", "aColor")))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .build());
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.drawQuads(stdPipe, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            encoder.drawArrays(customPipe, BlendMode.ALPHA, 0, 3, (dst, off) -> dst.putFloat(off, 2.0f));
+            host.execute(encoder.seal());
+
+            assertEquals(0, backend.createdVaoCount);
+            assertEquals(GL13.GL_TEXTURE2, backend.clientActiveTextureUnit);
+            assertEquals(66, backend.currentArrayBuffer);
+            final VaoState vao0 = backend.vaoState(0);
+            assertTrue(vao0.vertexEnabled);
+            assertEquals(2, vao0.vertexSize);
+            assertEquals(GL11.GL_FLOAT, vao0.vertexType);
+            assertEquals(16, vao0.vertexStride);
+            assertEquals(55, vao0.vertexBuffer);
+            assertEquals(12L, vao0.vertexPointer);
+            assertTrue(vao0.texCoordEnabled[0]);
+            assertEquals(2, vao0.texCoordSize[0]);
+            assertEquals(16, vao0.texCoordStride[0]);
+            assertEquals(55, vao0.texCoordBuffer[0]);
+            assertEquals(20L, vao0.texCoordPointer[0]);
+            assertFalse(vao0.colorEnabled);
+
+            final AttribState attr0 = vao0.attribs.get(0);
+            assertTrue(attr0.enabled);
+            assertEquals(3, attr0.size);
+            assertEquals(GL11.GL_FLOAT, attr0.type);
+            assertTrue(attr0.normalized);
+            assertEquals(28, attr0.stride);
+            assertEquals(66, attr0.buffer);
+            assertEquals(32L, attr0.pointer);
+
+            final AttribState attr1 = vao0.attribs.get(1);
+            assertTrue(attr1.enabled);
+            assertEquals(2, attr1.size);
+            assertEquals(GL11.GL_SHORT, attr1.type);
+            assertFalse(attr1.normalized);
+            assertEquals(28, attr1.stride);
+            assertEquals(66, attr1.buffer);
+            assertEquals(44L, attr1.pointer);
+            assertFalse(vao0.attribs.get(2).enabled);
         }
     }
 
@@ -217,9 +352,48 @@ class Tier2ReplayAndStateTest {
                 8, 16, 16, 10, "Intel", "Intel UHD");
     }
 
+    private static final class AttribState {
+        boolean enabled;
+        int size = 4;
+        int type = GL11.GL_FLOAT;
+        boolean normalized;
+        int stride;
+        int buffer;
+        boolean integerAttr;
+        long pointer;
+    }
+
+    private static final class VaoState {
+        boolean vertexEnabled;
+        int vertexSize = 4;
+        int vertexType = GL11.GL_FLOAT;
+        int vertexStride;
+        int vertexBuffer;
+        long vertexPointer;
+        final boolean[] texCoordEnabled = new boolean[8];
+        final int[] texCoordSize = {4, 4, 4, 4, 4, 4, 4, 4};
+        final int[] texCoordType = {GL11.GL_FLOAT, GL11.GL_FLOAT, GL11.GL_FLOAT, GL11.GL_FLOAT,
+                GL11.GL_FLOAT, GL11.GL_FLOAT, GL11.GL_FLOAT, GL11.GL_FLOAT};
+        final int[] texCoordStride = new int[8];
+        final int[] texCoordBuffer = new int[8];
+        final long[] texCoordPointer = new long[8];
+        boolean colorEnabled;
+        int colorSize = 4;
+        int colorType = GL11.GL_FLOAT;
+        int colorStride;
+        int colorBuffer;
+        long colorPointer;
+        final Map<Integer, AttribState> attribs = new HashMap<>();
+
+        AttribState attrib(final int loc) {
+            return attribs.computeIfAbsent(loc, ignored -> new AttribState());
+        }
+    }
+
     private static final class RecordingGlBackend extends FakeGlBackendBase {
         final List<String> events = new ArrayList<>();
         final Map<Integer, ByteBuffer> buffers = new HashMap<>();
+        final Map<Integer, VaoState> vaos = new HashMap<>();
         final List<Long> arrayBufferDataSizes = new ArrayList<>();
         final List<Long> vertexPointerOffsets = new ArrayList<>();
         final List<Long> texCoordPointerOffsets = new ArrayList<>();
@@ -229,16 +403,37 @@ class Tier2ReplayAndStateTest {
         List<String> lastAttribBindings = List.of();
         int createdVaoCount;
         int createdBufferCount;
+        int currentVao;
         int currentArrayBuffer;
+        int clientActiveTextureUnit = GL13.GL_TEXTURE0;
 
         RecordingGlBackend(final GlCapabilitiesProfile caps) {
             super(caps);
+        }
+
+        VaoState vaoState(final int vao) {
+            return vaos.computeIfAbsent(vao, ignored -> new VaoState());
+        }
+
+        private int clientTexUnitIndex() {
+            return Math.max(0, Math.min(7, clientActiveTextureUnit - GL13.GL_TEXTURE0));
         }
 
         @Override
         public int createVertexArray() {
             createdVaoCount++;
             return super.createVertexArray();
+        }
+
+        @Override
+        public void bindVertexArray(final int vao) {
+            currentVao = vao;
+        }
+
+        @Override
+        public void clientActiveTexture(final int textureUnit) {
+            clientActiveTextureUnit = textureUnit;
+            events.add("clientActiveTexture(" + textureUnit + ")");
         }
 
         @Override
@@ -288,28 +483,63 @@ class Tier2ReplayAndStateTest {
 
         @Override
         public void vertexPointer(final int size, final int type, final int stride, final long byteOffset) {
+            final VaoState state = vaoState(currentVao);
+            state.vertexSize = size;
+            state.vertexType = type;
+            state.vertexStride = stride;
+            state.vertexBuffer = currentArrayBuffer;
+            state.vertexPointer = byteOffset;
             vertexPointerOffsets.add(byteOffset);
         }
 
         @Override
         public void texCoordPointer(final int size, final int type, final int stride, final long byteOffset) {
+            final VaoState state = vaoState(currentVao);
+            final int unit = clientTexUnitIndex();
+            state.texCoordSize[unit] = size;
+            state.texCoordType[unit] = type;
+            state.texCoordStride[unit] = stride;
+            state.texCoordBuffer[unit] = currentArrayBuffer;
+            state.texCoordPointer[unit] = byteOffset;
             texCoordPointerOffsets.add(byteOffset);
         }
 
         @Override
         public void colorPointer(final int size, final int type, final int stride, final long byteOffset) {
+            final VaoState state = vaoState(currentVao);
+            state.colorSize = size;
+            state.colorType = type;
+            state.colorStride = stride;
+            state.colorBuffer = currentArrayBuffer;
+            state.colorPointer = byteOffset;
             colorPointerOffsets.add(byteOffset);
         }
 
         @Override
         public void vertexAttribPointer(final int location, final int components, final int glType,
                                         final boolean normalized, final int strideBytes, final long byteOffset) {
+            final AttribState attr = vaoState(currentVao).attrib(location);
+            attr.size = components;
+            attr.type = glType;
+            attr.normalized = normalized;
+            attr.stride = strideBytes;
+            attr.buffer = currentArrayBuffer;
+            attr.integerAttr = false;
+            attr.pointer = byteOffset;
             vertexAttribPointerOffsets.add(byteOffset);
         }
 
         @Override
         public void vertexAttribIPointer(final int location, final int components, final int glType,
                                          final int strideBytes, final long byteOffset) {
+            final AttribState attr = vaoState(currentVao).attrib(location);
+            attr.size = components;
+            attr.type = glType;
+            attr.normalized = false;
+            attr.stride = strideBytes;
+            attr.buffer = currentArrayBuffer;
+            attr.integerAttr = true;
+            attr.pointer = byteOffset;
             vertexAttribIPointerOffsets.add(byteOffset);
         }
 
@@ -347,22 +577,108 @@ class Tier2ReplayAndStateTest {
 
         @Override
         public void enableClientState(final int array) {
+            final VaoState state = vaoState(currentVao);
+            if (array == GL11.GL_VERTEX_ARRAY) {
+                state.vertexEnabled = true;
+            } else if (array == GL11.GL_TEXTURE_COORD_ARRAY) {
+                state.texCoordEnabled[clientTexUnitIndex()] = true;
+            } else if (array == GL11.GL_COLOR_ARRAY) {
+                state.colorEnabled = true;
+            }
             events.add("enableClientState(" + array + ")");
         }
 
         @Override
         public void disableClientState(final int array) {
+            final VaoState state = vaoState(currentVao);
+            if (array == GL11.GL_VERTEX_ARRAY) {
+                state.vertexEnabled = false;
+            } else if (array == GL11.GL_TEXTURE_COORD_ARRAY) {
+                state.texCoordEnabled[clientTexUnitIndex()] = false;
+            } else if (array == GL11.GL_COLOR_ARRAY) {
+                state.colorEnabled = false;
+            }
             events.add("disableClientState(" + array + ")");
         }
 
         @Override
         public void enableVertexAttribArray(final int location) {
+            vaoState(currentVao).attrib(location).enabled = true;
             events.add("enableVertexAttribArray(" + location + ")");
         }
 
         @Override
         public void disableVertexAttribArray(final int location) {
+            vaoState(currentVao).attrib(location).enabled = false;
             events.add("disableVertexAttribArray(" + location + ")");
+        }
+
+        @Override
+        public boolean isEnabled(final int capability) {
+            final VaoState state = vaoState(currentVao);
+            return switch (capability) {
+                case GL11.GL_VERTEX_ARRAY -> state.vertexEnabled;
+                case GL11.GL_TEXTURE_COORD_ARRAY -> state.texCoordEnabled[clientTexUnitIndex()];
+                case GL11.GL_COLOR_ARRAY -> state.colorEnabled;
+                default -> false;
+            };
+        }
+
+        @Override
+        public int getInteger(final int pname) {
+            final VaoState state = vaoState(currentVao);
+            final int unit = clientTexUnitIndex();
+            return switch (pname) {
+                case GL15.GL_ARRAY_BUFFER_BINDING -> currentArrayBuffer;
+                case GL30.GL_VERTEX_ARRAY_BINDING -> currentVao;
+                case GL13.GL_CLIENT_ACTIVE_TEXTURE -> clientActiveTextureUnit;
+                case GL11.GL_VERTEX_ARRAY_SIZE -> state.vertexSize;
+                case GL11.GL_VERTEX_ARRAY_TYPE -> state.vertexType;
+                case GL11.GL_VERTEX_ARRAY_STRIDE -> state.vertexStride;
+                case GL15.GL_VERTEX_ARRAY_BUFFER_BINDING -> state.vertexBuffer;
+                case GL11.GL_TEXTURE_COORD_ARRAY_SIZE -> state.texCoordSize[unit];
+                case GL11.GL_TEXTURE_COORD_ARRAY_TYPE -> state.texCoordType[unit];
+                case GL11.GL_TEXTURE_COORD_ARRAY_STRIDE -> state.texCoordStride[unit];
+                case GL15.GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING -> state.texCoordBuffer[unit];
+                case GL11.GL_COLOR_ARRAY_SIZE -> state.colorSize;
+                case GL11.GL_COLOR_ARRAY_TYPE -> state.colorType;
+                case GL11.GL_COLOR_ARRAY_STRIDE -> state.colorStride;
+                case GL15.GL_COLOR_ARRAY_BUFFER_BINDING -> state.colorBuffer;
+                default -> 0;
+            };
+        }
+
+        @Override
+        public long getPointer(final int pname) {
+            final VaoState state = vaoState(currentVao);
+            return switch (pname) {
+                case GL11.GL_VERTEX_ARRAY_POINTER -> state.vertexPointer;
+                case GL11.GL_TEXTURE_COORD_ARRAY_POINTER -> state.texCoordPointer[clientTexUnitIndex()];
+                case GL11.GL_COLOR_ARRAY_POINTER -> state.colorPointer;
+                default -> 0L;
+            };
+        }
+
+        @Override
+        public int getVertexAttribI(final int location, final int pname) {
+            final AttribState attr = vaoState(currentVao).attrib(location);
+            return switch (pname) {
+                case GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED -> attr.enabled ? 1 : 0;
+                case GL20.GL_VERTEX_ATTRIB_ARRAY_SIZE -> attr.size;
+                case GL20.GL_VERTEX_ATTRIB_ARRAY_TYPE -> attr.type;
+                case GL20.GL_VERTEX_ATTRIB_ARRAY_NORMALIZED -> attr.normalized ? 1 : 0;
+                case GL20.GL_VERTEX_ATTRIB_ARRAY_STRIDE -> attr.stride;
+                case GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING -> attr.buffer;
+                case GL30.GL_VERTEX_ATTRIB_ARRAY_INTEGER -> attr.integerAttr ? 1 : 0;
+                default -> 0;
+            };
+        }
+
+        @Override
+        public long getVertexAttribPointer(final int location, final int pname) {
+            return pname == GL20.GL_VERTEX_ATTRIB_ARRAY_POINTER
+                    ? vaoState(currentVao).attrib(location).pointer
+                    : 0L;
         }
 
         @Override

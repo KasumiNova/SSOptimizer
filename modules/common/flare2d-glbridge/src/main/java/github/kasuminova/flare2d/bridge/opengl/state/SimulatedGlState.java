@@ -131,45 +131,6 @@ public final class SimulatedGlState {
             | LIST_SIDE_CLEAR_BLEND_COL
             | LIST_SIDE_AUX_TEX_BINDING;
 
-    private static final long SLICE_TOUCH_PROGRAM            = 1L << 0;
-    private static final long SLICE_TOUCH_ACTIVE_TEXTURE     = 1L << 1;
-    private static final long SLICE_TOUCH_DRAW_BUFFER        = 1L << 2;
-    private static final long SLICE_TOUCH_VIEWPORT           = 1L << 3;
-    private static final long SLICE_TOUCH_SCISSOR_BOX        = 1L << 4;
-    private static final long SLICE_TOUCH_BLEND_FUNC         = 1L << 5;
-    private static final long SLICE_TOUCH_BLEND_EQ           = 1L << 6;
-    private static final long SLICE_TOUCH_ALPHA_FUNC         = 1L << 7;
-    private static final long SLICE_TOUCH_COLOR_MASK         = 1L << 8;
-    private static final long SLICE_TOUCH_DEPTH_MASK         = 1L << 9;
-    private static final long SLICE_TOUCH_DEPTH_FUNC         = 1L << 10;
-    private static final long SLICE_TOUCH_CLEAR_DEPTH        = 1L << 11;
-    private static final long SLICE_TOUCH_STENCIL_FUNC_FRONT = 1L << 12;
-    private static final long SLICE_TOUCH_STENCIL_FUNC_BACK  = 1L << 13;
-    private static final long SLICE_TOUCH_STENCIL_MASK_FRONT = 1L << 14;
-    private static final long SLICE_TOUCH_STENCIL_MASK_BACK  = 1L << 15;
-    private static final long SLICE_TOUCH_CLEAR_STENCIL      = 1L << 16;
-    private static final long SLICE_TOUCH_STENCIL_OP_FRONT   = 1L << 17;
-    private static final long SLICE_TOUCH_STENCIL_OP_BACK    = 1L << 18;
-    private static final long SLICE_TOUCH_CULL_FACE          = 1L << 19;
-    private static final long SLICE_TOUCH_FRONT_FACE         = 1L << 20;
-    private static final long SLICE_TOUCH_POLYGON_MODE       = 1L << 21;
-    private static final long SLICE_TOUCH_POLYGON_OFFSET     = 1L << 22;
-    private static final long SLICE_TOUCH_LINE_WIDTH         = 1L << 23;
-    private static final long SLICE_TOUCH_POINT_SIZE         = 1L << 24;
-    private static final long SLICE_TOUCH_SHADE_MODEL        = 1L << 25;
-    private static final long SLICE_TOUCH_LOGIC_OP           = 1L << 26;
-    private static final long SLICE_TOUCH_BLEND_COLOR        = 1L << 27;
-    private static final long SLICE_TOUCH_CLEAR_COLOR        = 1L << 28;
-    private static final long SLICE_TOUCH_DEPTH_RANGE        = 1L << 29;
-    private static final long SLICE_TOUCH_ARRAY_BUFFER       = 1L << 30;
-    private static final long SLICE_TOUCH_ELEMENT_BUFFER     = 1L << 31;
-    private static final long SLICE_TOUCH_VAO                = 1L << 32;
-    private static final long SLICE_TOUCH_DRAW_FBO           = 1L << 33;
-    private static final long SLICE_TOUCH_READ_FBO           = 1L << 34;
-    private static final long SLICE_TOUCH_EXTRA_BINDINGS     = 1L << 35;
-    private static final long SLICE_TOUCH_PIXEL_STORE        = 1L << 36;
-    private static final long SLICE_TOUCH_PROGRAM_PIPELINE   = 1L << 37;
-
     private static final int FAST_TEXTURE_ID_LIMIT = 65536;
 
     // 预分配 glPushAttrib 栈槽位，避免压栈时堆分配
@@ -257,17 +218,6 @@ public final class SimulatedGlState {
         boolean pointSizeValid;
         int shadeModel;
         boolean shadeModelValid;
-        long sliceTouchedMask;
-        long sliceCapTouchedMask;
-        boolean sliceTouchedEntryTex2dBinding;
-        int sliceEntryTex2dBinding;
-        boolean sliceTouchedEntryTex2dEnabled;
-        boolean sliceEntryTex2dEnabled;
-        int sliceExplicitTex2dBindingMask;
-        int sliceExplicitTex2dEnabledMask;
-        boolean sliceUnknownTex2dBinding;
-        boolean sliceUnknownTex2dEnabled;
-        boolean sliceTouchedAuxTexBinding;
     }
 
     private static final class ClientAttribSnap {
@@ -276,138 +226,6 @@ public final class SimulatedGlState {
         boolean arrayBufferBindingValid;
         final int[] pixelStoreValues = new int[PIXEL_STORE_COUNT];
         int pixelStoreValidMask;
-        long sliceTouchedMask;
-    }
-
-    /** 并行次级切片录制期间产生的状态变更摘要，供主线程按提交顺序精确合入。 */
-    public static final class SliceStateDelta {
-        long touchedMask;
-        long capTouchedMask;
-        boolean complexAttrib;
-        boolean touchedEntryTex2dBinding;
-        int entryTex2dBinding;
-        boolean touchedEntryTex2dEnabled;
-        boolean entryTex2dEnabled;
-        int explicitTex2dBindingMask;
-        int explicitTex2dEnabledMask;
-        boolean unknownTex2dBinding;
-        boolean unknownTex2dEnabled;
-        boolean touchedAuxTexBinding;
-        final int[] texture2dBinding = new int[MAX_TEXTURE_UNITS];
-        int texture2dBindingValidMask;
-        int tex2dEnabledMask;
-        int tex2dEnabledValidMask;
-        long capEnabledBits;
-        long capValidBits;
-
-        int currentProgram;
-        int programPipelineBinding;
-        boolean programPipelineBindingValid;
-        int activeTexture;
-        boolean activeTextureValid;
-        int drawBuffer;
-        boolean drawBufferValid;
-        final int[] viewport = new int[4];
-        boolean viewportValid;
-        double depthRangeNear;
-        double depthRangeFar;
-        boolean depthRangeValid;
-        final int[] scissorBox = new int[4];
-        boolean scissorBoxValid;
-        int blendSrcRgb;
-        int blendDstRgb;
-        int blendSrcAlpha;
-        int blendDstAlpha;
-        int blendFuncValidMask;
-        int blendEquationRgb;
-        int blendEquationAlpha;
-        int blendEquationValidMask;
-        int alphaFunc;
-        boolean alphaFuncValid;
-        float alphaRef;
-        boolean alphaRefValid;
-        int colorMaskBits;
-        boolean colorMaskValid;
-        int logicOpMode;
-        boolean logicOpModeValid;
-        final float[] blendColor = new float[4];
-        boolean blendColorValid;
-        final float[] clearColor = new float[4];
-        boolean clearColorValid;
-        boolean depthMask;
-        boolean depthMaskValid;
-        int depthFunc;
-        boolean depthFuncValid;
-        double clearDepth;
-        boolean clearDepthValid;
-        int stencilFunc;
-        int stencilRef;
-        int stencilValueMask;
-        int stencilFuncValidMask;
-        int stencilBackFunc;
-        int stencilBackRef;
-        int stencilBackValueMask;
-        int stencilBackFuncValidMask;
-        int stencilWriteMask;
-        boolean stencilWriteMaskValid;
-        int stencilBackWriteMask;
-        boolean stencilBackWriteMaskValid;
-        int stencilFail;
-        int stencilPassDepthFail;
-        int stencilPassDepthPass;
-        int stencilOpValidMask;
-        int stencilBackFail;
-        int stencilBackPassDepthFail;
-        int stencilBackPassDepthPass;
-        int stencilBackOpValidMask;
-        int clearStencil;
-        boolean clearStencilValid;
-        int cullFaceMode;
-        boolean cullFaceModeValid;
-        int frontFace;
-        boolean frontFaceValid;
-        int polygonModeFront;
-        int polygonModeBack;
-        boolean polygonModeValid;
-        float polygonOffsetFactor;
-        float polygonOffsetUnits;
-        boolean polygonOffsetValid;
-        float lineWidth;
-        boolean lineWidthValid;
-        float pointSize;
-        boolean pointSizeValid;
-        int shadeModel;
-        boolean shadeModelValid;
-        int arrayBufferBinding;
-        boolean arrayBufferBindingValid;
-        int elementArrayBufferBinding;
-        boolean elementArrayBufferBindingValid;
-        int vertexArrayBinding;
-        boolean vertexArrayBindingValid;
-        int drawFramebufferBinding;
-        boolean drawFramebufferBindingValid;
-        int readFramebufferBinding;
-        boolean readFramebufferBindingValid;
-
-        public void reset() {
-            touchedMask = 0L;
-            capTouchedMask = 0L;
-            complexAttrib = false;
-            touchedEntryTex2dBinding = false;
-            entryTex2dBinding = 0;
-            touchedEntryTex2dEnabled = false;
-            entryTex2dEnabled = false;
-            explicitTex2dBindingMask = 0;
-            explicitTex2dEnabledMask = 0;
-            unknownTex2dBinding = false;
-            unknownTex2dEnabled = false;
-            touchedAuxTexBinding = false;
-            texture2dBindingValidMask = 0;
-            tex2dEnabledMask = 0;
-            tex2dEnabledValidMask = 0;
-            capEnabledBits = 0L;
-            capValidBits = 0L;
-        }
     }
 
     private int currentProgram;
@@ -558,20 +376,6 @@ public final class SimulatedGlState {
     private int renderbufferBinding;
     private boolean renderbufferBindingValid = true;
 
-    private boolean secondarySliceMode;
-    private long sliceTouchedMask;
-    private long sliceCapTouchedMask;
-    private boolean sliceComplexAttrib;
-    private boolean sliceTouchedEntryTex2dBinding;
-    private int sliceEntryTex2dBinding;
-    private boolean sliceTouchedEntryTex2dEnabled;
-    private boolean sliceEntryTex2dEnabled;
-    private int sliceExplicitTex2dBindingMask;
-    private int sliceExplicitTex2dEnabledMask;
-    private boolean sliceUnknownTex2dBinding;
-    private boolean sliceUnknownTex2dEnabled;
-    private boolean sliceTouchedAuxTexBinding;
-
     private final DisplayListEffectTracker displayLists =
             new DisplayListEffectTracker(MAX_ATTRIB_STACK, MAX_ATTRIB_STACK);
     private boolean compilingListSwitchedToTextureMode;
@@ -682,9 +486,6 @@ public final class SimulatedGlState {
 
     public void onUseProgram(final int program) {
         currentProgram = program;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_PROGRAM;
-        }
         if (!pendingDeletePrograms.isEmpty()) {
             for (final Integer pending : pendingDeletePrograms) {
                 if (pending != program) {
@@ -698,17 +499,11 @@ public final class SimulatedGlState {
     public void onBindProgramPipeline(final int pipeline) {
         programPipelineBinding = pipeline;
         programPipelineBindingValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_PROGRAM_PIPELINE;
-        }
     }
 
     public void onDeleteProgramPipeline(final int pipeline) {
         if (pipeline > 0 && programPipelineBindingValid && programPipelineBinding == pipeline) {
             programPipelineBinding = 0;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_PROGRAM_PIPELINE;
-            }
         }
     }
 
@@ -845,9 +640,6 @@ public final class SimulatedGlState {
         }
         activeTexture = texture;
         activeTextureValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_ACTIVE_TEXTURE;
-        }
     }
 
     public void onDrawBuffer(final int mode) {
@@ -856,9 +648,6 @@ public final class SimulatedGlState {
         }
         drawBuffer = mode;
         drawBufferValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_DRAW_BUFFER;
-        }
     }
 
     public void onDrawBuffers(final int firstBuffer) {
@@ -867,9 +656,6 @@ public final class SimulatedGlState {
         }
         drawBuffer = firstBuffer;
         drawBufferValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_DRAW_BUFFER;
-        }
     }
 
     public void onViewport(final int x, final int y, final int width, final int height) {
@@ -881,9 +667,6 @@ public final class SimulatedGlState {
         viewport[2] = width;
         viewport[3] = height;
         viewportValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_VIEWPORT;
-        }
     }
 
     public void onDepthRange(final double zNear, final double zFar) {
@@ -893,9 +676,6 @@ public final class SimulatedGlState {
         depthRangeNear = Math.max(0.0, Math.min(1.0, zNear));
         depthRangeFar = Math.max(0.0, Math.min(1.0, zFar));
         depthRangeValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_DEPTH_RANGE;
-        }
     }
 
     public void onScissor(final int x, final int y, final int width, final int height) {
@@ -907,9 +687,6 @@ public final class SimulatedGlState {
         scissorBox[2] = width;
         scissorBox[3] = height;
         scissorBoxValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_SCISSOR_BOX;
-        }
     }
 
     public void onBindTexture(final int target, final int texture) {
@@ -934,15 +711,7 @@ public final class SimulatedGlState {
         }
         if (target == GL11.GL_TEXTURE_2D) {
             if (!activeTextureValid) {
-                if (secondarySliceMode && (sliceTouchedMask & SLICE_TOUCH_ACTIVE_TEXTURE) == 0) {
-                    sliceTouchedEntryTex2dBinding = true;
-                    sliceEntryTex2dBinding = texture;
-                } else {
-                    texture2dBindingValidMask = 0;
-                    if (secondarySliceMode) {
-                        sliceUnknownTex2dBinding = true;
-                    }
-                }
+                texture2dBindingValidMask = 0;
                 return;
             }
             final int unit = activeTexture - GL13.GL_TEXTURE0;
@@ -950,18 +719,10 @@ public final class SimulatedGlState {
                 texture2dBinding[unit] = texture;
                 final int bit = 1 << unit;
                 texture2dBindingValidMask |= bit;
-                if (secondarySliceMode) {
-                    sliceExplicitTex2dBindingMask |= bit;
-                }
-            } else if (secondarySliceMode) {
-                sliceUnknownTex2dBinding = true;
             }
             return;
         }
         if (auxSlot >= 0) {
-            if (secondarySliceMode) {
-                sliceTouchedAuxTexBinding = true;
-            }
             if (!activeTextureValid) {
                 auxTextureValidMask[auxSlot] = 0;
                 return;
@@ -982,10 +743,6 @@ public final class SimulatedGlState {
             addTextureName(texture);
         }
         if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
-            if (secondarySliceMode) {
-                sliceUnknownTex2dBinding = true;
-                sliceTouchedAuxTexBinding = true;
-            }
             return;
         }
         final int bit = 1 << unit;
@@ -997,18 +754,11 @@ public final class SimulatedGlState {
                 auxTextureBindings[t][unit] = 0;
                 auxTextureValidMask[t] |= bit;
             }
-            if (secondarySliceMode) {
-                sliceExplicitTex2dBindingMask |= bit;
-                sliceTouchedAuxTexBinding = true;
-            }
             return;
         }
         if (knownTex2dIds.get(texture)) {
             texture2dBinding[unit] = texture;
             texture2dBindingValidMask |= bit;
-            if (secondarySliceMode) {
-                sliceExplicitTex2dBindingMask |= bit;
-            }
             return;
         }
         if (knownNon2dTexIds.get(texture)) {
@@ -1023,19 +773,12 @@ public final class SimulatedGlState {
                     auxTextureValidMask[t] &= clearBit;
                 }
             }
-            if (secondarySliceMode) {
-                sliceTouchedAuxTexBinding = true;
-            }
             return;
         }
         final int clearBit = ~bit;
         texture2dBindingValidMask &= clearBit;
         for (int t = 0; t < AUX_TEX_COUNT; t++) {
             auxTextureValidMask[t] &= clearBit;
-        }
-        if (secondarySliceMode) {
-            sliceUnknownTex2dBinding = true;
-            sliceTouchedAuxTexBinding = true;
         }
     }
 
@@ -1065,9 +808,6 @@ public final class SimulatedGlState {
             samplerBindings[unit] = sampler;
             samplerBindingValidMask |= (1 << unit);
         }
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-        }
     }
 
     public void onDeleteSampler(final int sampler) {
@@ -1078,9 +818,6 @@ public final class SimulatedGlState {
             if ((samplerBindingValidMask & (1 << unit)) != 0 && samplerBindings[unit] == sampler) {
                 samplerBindings[unit] = 0;
             }
-        }
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
         }
     }
 
@@ -1101,9 +838,6 @@ public final class SimulatedGlState {
         clearTextureTarget(texture);
         texLevel0Params.remove(texture);
         fbConstantCache.clear();
-        if (secondarySliceMode && sliceTouchedEntryTex2dBinding && sliceEntryTex2dBinding == texture) {
-            sliceEntryTex2dBinding = 0;
-        }
         for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
             final int bit = 1 << unit;
             if ((texture2dBindingValidMask & bit) != 0 && texture2dBinding[unit] == texture) {
@@ -1119,9 +853,6 @@ public final class SimulatedGlState {
             final AttribSnap snap = attribStack[depth];
             if ((snap.mask & GL11.GL_TEXTURE_BIT) == 0) {
                 continue;
-            }
-            if (secondarySliceMode && snap.sliceTouchedEntryTex2dBinding && snap.sliceEntryTex2dBinding == texture) {
-                snap.sliceEntryTex2dBinding = 0;
             }
             final int validMask = snap.texture2dBindingValidMask;
             if (validMask == 0) {
@@ -1232,9 +963,6 @@ public final class SimulatedGlState {
             final long mask = 1L << bit;
             capEnabledBits |= mask;
             capValidBits |= mask;
-            if (secondarySliceMode) {
-                sliceCapTouchedMask |= mask;
-            }
         }
     }
 
@@ -1262,9 +990,6 @@ public final class SimulatedGlState {
             final long mask = 1L << bit;
             capEnabledBits &= ~mask;
             capValidBits |= mask;
-            if (secondarySliceMode) {
-                sliceCapTouchedMask |= mask;
-            }
         }
     }
 
@@ -1278,9 +1003,6 @@ public final class SimulatedGlState {
                 }
             }
             tex2dEnabledValidMask = 0;
-            if (secondarySliceMode) {
-                sliceUnknownTex2dEnabled = true;
-            }
             return;
         }
         final int bit = GlCapRegistry.bitIndexOf(cap);
@@ -1295,23 +1017,12 @@ public final class SimulatedGlState {
         if (bit >= 0) {
             final long mask = 1L << bit;
             capValidBits &= ~mask;
-            if (secondarySliceMode) {
-                sliceCapTouchedMask |= mask;
-            }
         }
     }
 
     private void setActiveTex2dEnabled(final boolean enabled) {
         if (!activeTextureValid) {
-            if (secondarySliceMode && (sliceTouchedMask & SLICE_TOUCH_ACTIVE_TEXTURE) == 0) {
-                sliceTouchedEntryTex2dEnabled = true;
-                sliceEntryTex2dEnabled = enabled;
-            } else {
-                tex2dEnabledValidMask = 0;
-                if (secondarySliceMode) {
-                    sliceUnknownTex2dEnabled = true;
-                }
-            }
+            tex2dEnabledValidMask = 0;
             return;
         }
         final int unit = activeTexture - GL13.GL_TEXTURE0;
@@ -1323,11 +1034,6 @@ public final class SimulatedGlState {
                 tex2dEnabledMask &= ~bit;
             }
             tex2dEnabledValidMask |= bit;
-            if (secondarySliceMode) {
-                sliceExplicitTex2dEnabledMask |= bit;
-            }
-        } else if (secondarySliceMode) {
-            sliceUnknownTex2dEnabled = true;
         }
     }
 
@@ -1340,9 +1046,6 @@ public final class SimulatedGlState {
         blendSrcAlpha = sfactor;
         blendDstAlpha = dfactor;
         blendFuncValidMask = BLEND_FUNC_ALL_VALID;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_FUNC;
-        }
     }
 
     public void onBlendFuncSeparate(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) {
@@ -1354,9 +1057,6 @@ public final class SimulatedGlState {
         blendSrcAlpha = srcAlpha;
         blendDstAlpha = dstAlpha;
         blendFuncValidMask = BLEND_FUNC_ALL_VALID;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_FUNC;
-        }
     }
 
     public void invalidateBlendFunc() {
@@ -1364,9 +1064,6 @@ public final class SimulatedGlState {
             return;
         }
         blendFuncValidMask = 0;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_FUNC;
-        }
     }
 
     public void onBlendEquation(final int mode) {
@@ -1376,9 +1073,6 @@ public final class SimulatedGlState {
         blendEquationRgb = mode;
         blendEquationAlpha = mode;
         blendEquationValidMask = BLEND_EQ_ALL_VALID;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_EQ;
-        }
     }
 
     public void onBlendEquationSeparate(final int modeRgb, final int modeAlpha) {
@@ -1388,9 +1082,6 @@ public final class SimulatedGlState {
         blendEquationRgb = modeRgb;
         blendEquationAlpha = modeAlpha;
         blendEquationValidMask = BLEND_EQ_ALL_VALID;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_EQ;
-        }
     }
 
     public void invalidateBlendEquation() {
@@ -1398,9 +1089,6 @@ public final class SimulatedGlState {
             return;
         }
         blendEquationValidMask = 0;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_EQ;
-        }
     }
 
     public void onBlendColor(final float red, final float green, final float blue, final float alpha) {
@@ -1412,9 +1100,6 @@ public final class SimulatedGlState {
         blendColor[2] = blue;
         blendColor[3] = alpha;
         blendColorValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_BLEND_COLOR;
-        }
     }
 
     public void onAlphaFunc(final int func, final float ref) {
@@ -1425,9 +1110,6 @@ public final class SimulatedGlState {
         alphaRef = ref;
         alphaFuncValid = true;
         alphaRefValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_ALPHA_FUNC;
-        }
     }
 
     public void onColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
@@ -1436,9 +1118,6 @@ public final class SimulatedGlState {
         }
         colorMaskBits = (red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0) | (alpha ? 8 : 0);
         colorMaskValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_COLOR_MASK;
-        }
     }
 
     public void invalidateColorMask() {
@@ -1446,9 +1125,6 @@ public final class SimulatedGlState {
             return;
         }
         colorMaskValid = false;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_COLOR_MASK;
-        }
     }
 
     public void onLogicOp(final int opcode) {
@@ -1457,9 +1133,6 @@ public final class SimulatedGlState {
         }
         logicOpMode = opcode;
         logicOpModeValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_LOGIC_OP;
-        }
     }
 
     public void onClearColor(final float red, final float green, final float blue, final float alpha) {
@@ -1471,9 +1144,6 @@ public final class SimulatedGlState {
         clearColor[2] = blue;
         clearColor[3] = alpha;
         clearColorValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_CLEAR_COLOR;
-        }
     }
 
     public void onClearDepth(final double depth) {
@@ -1482,9 +1152,6 @@ public final class SimulatedGlState {
         }
         clearDepth = Math.max(0.0, Math.min(1.0, depth));
         clearDepthValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_CLEAR_DEPTH;
-        }
     }
 
     public void onClearStencil(final int s) {
@@ -1493,9 +1160,6 @@ public final class SimulatedGlState {
         }
         clearStencil = s;
         clearStencilValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_CLEAR_STENCIL;
-        }
     }
 
     public void onDepthMask(final boolean flag) {
@@ -1504,9 +1168,6 @@ public final class SimulatedGlState {
         }
         depthMask = flag;
         depthMaskValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_DEPTH_MASK;
-        }
     }
 
     public void onDepthFunc(final int func) {
@@ -1515,9 +1176,6 @@ public final class SimulatedGlState {
         }
         depthFunc = func;
         depthFuncValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_DEPTH_FUNC;
-        }
     }
 
     public void onStencilFunc(final int func, final int ref, final int mask) {
@@ -1532,9 +1190,6 @@ public final class SimulatedGlState {
         stencilBackRef = ref;
         stencilBackValueMask = mask;
         stencilBackFuncValidMask = STENCIL_FUNC_ALL_VALID;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_STENCIL_FUNC_FRONT | SLICE_TOUCH_STENCIL_FUNC_BACK;
-        }
     }
 
     public void onStencilFuncSeparate(final int face, final int func, final int ref, final int mask) {
@@ -1546,18 +1201,12 @@ public final class SimulatedGlState {
             stencilRef = ref;
             stencilValueMask = mask;
             stencilFuncValidMask = STENCIL_FUNC_ALL_VALID;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_STENCIL_FUNC_FRONT;
-            }
         }
         if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
             stencilBackFunc = func;
             stencilBackRef = ref;
             stencilBackValueMask = mask;
             stencilBackFuncValidMask = STENCIL_FUNC_ALL_VALID;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_STENCIL_FUNC_BACK;
-            }
         }
     }
 
@@ -1567,9 +1216,6 @@ public final class SimulatedGlState {
         }
         stencilFuncValidMask = 0;
         stencilBackFuncValidMask = 0;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_STENCIL_FUNC_FRONT | SLICE_TOUCH_STENCIL_FUNC_BACK;
-        }
     }
 
     public void onStencilOp(final int fail, final int zfail, final int zpass) {
@@ -1584,9 +1230,6 @@ public final class SimulatedGlState {
         stencilBackPassDepthFail = zfail;
         stencilBackPassDepthPass = zpass;
         stencilBackOpValidMask = STENCIL_OP_ALL_VALID;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_STENCIL_OP_FRONT | SLICE_TOUCH_STENCIL_OP_BACK;
-        }
     }
 
     public void onStencilOpSeparate(final int face, final int fail, final int zfail, final int zpass) {
@@ -1598,18 +1241,12 @@ public final class SimulatedGlState {
             stencilPassDepthFail = zfail;
             stencilPassDepthPass = zpass;
             stencilOpValidMask = STENCIL_OP_ALL_VALID;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_STENCIL_OP_FRONT;
-            }
         }
         if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
             stencilBackFail = fail;
             stencilBackPassDepthFail = zfail;
             stencilBackPassDepthPass = zpass;
             stencilBackOpValidMask = STENCIL_OP_ALL_VALID;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_STENCIL_OP_BACK;
-            }
         }
     }
 
@@ -1619,9 +1256,6 @@ public final class SimulatedGlState {
         }
         stencilOpValidMask = 0;
         stencilBackOpValidMask = 0;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_STENCIL_OP_FRONT | SLICE_TOUCH_STENCIL_OP_BACK;
-        }
     }
 
     public void onStencilMask(final int mask) {
@@ -1632,9 +1266,6 @@ public final class SimulatedGlState {
         stencilWriteMaskValid = true;
         stencilBackWriteMask = mask;
         stencilBackWriteMaskValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_STENCIL_MASK_FRONT | SLICE_TOUCH_STENCIL_MASK_BACK;
-        }
     }
 
     public void onStencilMaskSeparate(final int face, final int mask) {
@@ -1644,16 +1275,10 @@ public final class SimulatedGlState {
         if (face == GL11.GL_FRONT || face == GL11.GL_FRONT_AND_BACK) {
             stencilWriteMask = mask;
             stencilWriteMaskValid = true;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_STENCIL_MASK_FRONT;
-            }
         }
         if (face == GL11.GL_BACK || face == GL11.GL_FRONT_AND_BACK) {
             stencilBackWriteMask = mask;
             stencilBackWriteMaskValid = true;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_STENCIL_MASK_BACK;
-            }
         }
     }
 
@@ -1663,9 +1288,6 @@ public final class SimulatedGlState {
         }
         stencilWriteMaskValid = false;
         stencilBackWriteMaskValid = false;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_STENCIL_MASK_FRONT | SLICE_TOUCH_STENCIL_MASK_BACK;
-        }
     }
 
     public void onCullFace(final int mode) {
@@ -1674,9 +1296,6 @@ public final class SimulatedGlState {
         }
         cullFaceMode = mode;
         cullFaceModeValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_CULL_FACE;
-        }
     }
 
     public void onFrontFace(final int mode) {
@@ -1685,9 +1304,6 @@ public final class SimulatedGlState {
         }
         frontFace = mode;
         frontFaceValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_FRONT_FACE;
-        }
     }
 
     public void onPolygonMode(final int face, final int mode) {
@@ -1704,9 +1320,6 @@ public final class SimulatedGlState {
         } else if (face == GL11.GL_BACK) {
             polygonModeBack = mode;
         }
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_POLYGON_MODE;
-        }
     }
 
     public void onPolygonOffset(final float factor, final float units) {
@@ -1716,9 +1329,6 @@ public final class SimulatedGlState {
         polygonOffsetFactor = factor;
         polygonOffsetUnits = units;
         polygonOffsetValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_POLYGON_OFFSET;
-        }
     }
 
     public void onLineWidth(final float width) {
@@ -1728,9 +1338,6 @@ public final class SimulatedGlState {
         if (width > 0.0f) {
             lineWidth = width;
             lineWidthValid = true;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_LINE_WIDTH;
-            }
         }
     }
 
@@ -1741,9 +1348,6 @@ public final class SimulatedGlState {
         if (size > 0.0f) {
             pointSize = size;
             pointSizeValid = true;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_POINT_SIZE;
-            }
         }
     }
 
@@ -1753,9 +1357,6 @@ public final class SimulatedGlState {
         }
         shadeModel = mode;
         shadeModelValid = true;
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_SHADE_MODEL;
-        }
     }
 
     /** glPixelStorei 属于客户端像素存储状态，不编入显示列表。 */
@@ -1766,9 +1367,6 @@ public final class SimulatedGlState {
         }
         pixelStoreValues[slot] = param;
         pixelStoreValidMask |= (1 << slot);
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_PIXEL_STORE;
-        }
     }
 
     public void onBindBuffer(final int target, final int buffer) {
@@ -1776,65 +1374,38 @@ public final class SimulatedGlState {
             case GL15.GL_ARRAY_BUFFER:
                 arrayBufferBinding = buffer;
                 arrayBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_ARRAY_BUFFER;
-                }
                 break;
             case GL15.GL_ELEMENT_ARRAY_BUFFER:
                 elementArrayBufferBinding = buffer;
                 elementArrayBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_ELEMENT_BUFFER;
-                }
                 break;
             case GL31.GL_UNIFORM_BUFFER:
                 uniformBufferBinding = buffer;
                 uniformBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             case GL43.GL_SHADER_STORAGE_BUFFER:
                 shaderStorageBufferBinding = buffer;
                 shaderStorageBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             case GL21.GL_PIXEL_PACK_BUFFER:
                 pixelPackBufferBinding = buffer;
                 pixelPackBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             case GL21.GL_PIXEL_UNPACK_BUFFER:
                 pixelUnpackBufferBinding = buffer;
                 pixelUnpackBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             case GL31.GL_TEXTURE_BUFFER:
                 textureBufferBinding = buffer;
                 textureBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             case GL31.GL_COPY_READ_BUFFER:
                 copyReadBufferBinding = buffer;
                 copyReadBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             case GL31.GL_COPY_WRITE_BUFFER:
                 copyWriteBufferBinding = buffer;
                 copyWriteBufferBindingValid = true;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-                }
                 break;
             default:
                 break;
@@ -1847,11 +1418,9 @@ public final class SimulatedGlState {
         }
         if (arrayBufferBindingValid && arrayBufferBinding == buffer) {
             arrayBufferBinding = 0;
-            if (secondarySliceMode) sliceTouchedMask |= SLICE_TOUCH_ARRAY_BUFFER;
         }
         if (elementArrayBufferBindingValid && elementArrayBufferBinding == buffer) {
             elementArrayBufferBinding = 0;
-            if (secondarySliceMode) sliceTouchedMask |= SLICE_TOUCH_ELEMENT_BUFFER;
         }
         if (uniformBufferBindingValid && uniformBufferBinding == buffer) {
             uniformBufferBinding = 0;
@@ -1882,12 +1451,6 @@ public final class SimulatedGlState {
         vertexArrayBindingValid = true;
         if (changed) {
             elementArrayBufferBindingValid = false;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_ELEMENT_BUFFER;
-            }
-        }
-        if (secondarySliceMode) {
-            sliceTouchedMask |= SLICE_TOUCH_VAO;
         }
     }
 
@@ -1898,9 +1461,6 @@ public final class SimulatedGlState {
         if (vertexArrayBindingValid && vertexArrayBinding == vao) {
             vertexArrayBinding = 0;
             elementArrayBufferBindingValid = false;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_VAO | SLICE_TOUCH_ELEMENT_BUFFER;
-            }
         }
     }
 
@@ -1926,12 +1486,6 @@ public final class SimulatedGlState {
             readFramebufferBindingValid = true;
             if (drawChanged) {
                 drawBufferValid = false;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_DRAW_BUFFER;
-                }
-            }
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_DRAW_FBO | SLICE_TOUCH_READ_FBO;
             }
         } else if (target == GL30.GL_DRAW_FRAMEBUFFER) {
             final boolean drawChanged = !drawFramebufferBindingValid || drawFramebufferBinding != framebuffer;
@@ -1939,19 +1493,10 @@ public final class SimulatedGlState {
             drawFramebufferBindingValid = true;
             if (drawChanged) {
                 drawBufferValid = false;
-                if (secondarySliceMode) {
-                    sliceTouchedMask |= SLICE_TOUCH_DRAW_BUFFER;
-                }
-            }
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_DRAW_FBO;
             }
         } else if (target == GL30.GL_READ_FRAMEBUFFER) {
             readFramebufferBinding = framebuffer;
             readFramebufferBindingValid = true;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_READ_FBO;
-            }
         }
     }
 
@@ -1963,15 +1508,9 @@ public final class SimulatedGlState {
         if (drawFramebufferBindingValid && drawFramebufferBinding == framebuffer) {
             drawFramebufferBinding = 0;
             drawBufferValid = false;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_DRAW_FBO | SLICE_TOUCH_DRAW_BUFFER;
-            }
         }
         if (readFramebufferBindingValid && readFramebufferBinding == framebuffer) {
             readFramebufferBinding = 0;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_READ_FBO;
-            }
         }
     }
 
@@ -2017,9 +1556,6 @@ public final class SimulatedGlState {
         if (target == GL30.GL_RENDERBUFFER) {
             renderbufferBinding = renderbuffer;
             renderbufferBindingValid = true;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-            }
         }
     }
 
@@ -2030,9 +1566,6 @@ public final class SimulatedGlState {
         fbConstantCache.clear();
         if (renderbufferBindingValid && renderbufferBinding == renderbuffer) {
             renderbufferBinding = 0;
-            if (secondarySliceMode) {
-                sliceTouchedMask |= SLICE_TOUCH_EXTRA_BINDINGS;
-            }
         }
     }
 
@@ -2452,57 +1985,6 @@ public final class SimulatedGlState {
         }
     }
 
-    private static long sliceTouchMaskForPushAttrib(final int mask) {
-        long bits = 0L;
-        if ((mask & GL11.GL_VIEWPORT_BIT) != 0) {
-            bits |= SLICE_TOUCH_VIEWPORT | SLICE_TOUCH_DEPTH_RANGE;
-        }
-        if ((mask & GL11.GL_SCISSOR_BIT) != 0) {
-            bits |= SLICE_TOUCH_SCISSOR_BOX;
-        }
-        if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
-            bits |= SLICE_TOUCH_ACTIVE_TEXTURE;
-        }
-        if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
-            bits |= SLICE_TOUCH_DRAW_BUFFER
-                    | SLICE_TOUCH_BLEND_FUNC
-                    | SLICE_TOUCH_BLEND_EQ
-                    | SLICE_TOUCH_ALPHA_FUNC
-                    | SLICE_TOUCH_COLOR_MASK
-                    | SLICE_TOUCH_LOGIC_OP
-                    | SLICE_TOUCH_BLEND_COLOR
-                    | SLICE_TOUCH_CLEAR_COLOR;
-        }
-        if ((mask & GL11.GL_DEPTH_BUFFER_BIT) != 0) {
-            bits |= SLICE_TOUCH_DEPTH_MASK | SLICE_TOUCH_DEPTH_FUNC | SLICE_TOUCH_CLEAR_DEPTH;
-        }
-        if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
-            bits |= SLICE_TOUCH_STENCIL_FUNC_FRONT
-                    | SLICE_TOUCH_STENCIL_FUNC_BACK
-                    | SLICE_TOUCH_STENCIL_MASK_FRONT
-                    | SLICE_TOUCH_STENCIL_MASK_BACK
-                    | SLICE_TOUCH_STENCIL_OP_FRONT
-                    | SLICE_TOUCH_STENCIL_OP_BACK
-                    | SLICE_TOUCH_CLEAR_STENCIL;
-        }
-        if ((mask & GL11.GL_POLYGON_BIT) != 0) {
-            bits |= SLICE_TOUCH_CULL_FACE
-                    | SLICE_TOUCH_FRONT_FACE
-                    | SLICE_TOUCH_POLYGON_MODE
-                    | SLICE_TOUCH_POLYGON_OFFSET;
-        }
-        if ((mask & GL11.GL_LINE_BIT) != 0) {
-            bits |= SLICE_TOUCH_LINE_WIDTH;
-        }
-        if ((mask & GL11.GL_POINT_BIT) != 0) {
-            bits |= SLICE_TOUCH_POINT_SIZE;
-        }
-        if ((mask & GL11.GL_LIGHTING_BIT) != 0) {
-            bits |= SLICE_TOUCH_SHADE_MODEL;
-        }
-        return bits;
-    }
-
     public void onPushAttrib(final int mask) {
         if (displayLists.isCompiling()) {
             displayLists.pushAttrib(mask, LIST_SIDE_ATTRIB_UNPAIRED);
@@ -2511,26 +1993,10 @@ public final class SimulatedGlState {
             }
         }
         if (attribDepth >= MAX_ATTRIB_STACK) {
-            if (secondarySliceMode) {
-                sliceComplexAttrib = true;
-            }
             return;
         }
         final AttribSnap snap = attribStack[attribDepth++];
         snap.mask = mask;
-        if (secondarySliceMode) {
-            snap.sliceTouchedMask = sliceTouchedMask;
-            snap.sliceCapTouchedMask = sliceCapTouchedMask;
-            snap.sliceTouchedEntryTex2dBinding = sliceTouchedEntryTex2dBinding;
-            snap.sliceEntryTex2dBinding = sliceEntryTex2dBinding;
-            snap.sliceTouchedEntryTex2dEnabled = sliceTouchedEntryTex2dEnabled;
-            snap.sliceEntryTex2dEnabled = sliceEntryTex2dEnabled;
-            snap.sliceExplicitTex2dBindingMask = sliceExplicitTex2dBindingMask;
-            snap.sliceExplicitTex2dEnabledMask = sliceExplicitTex2dEnabledMask;
-            snap.sliceUnknownTex2dBinding = sliceUnknownTex2dBinding;
-            snap.sliceUnknownTex2dEnabled = sliceUnknownTex2dEnabled;
-            snap.sliceTouchedAuxTexBinding = sliceTouchedAuxTexBinding;
-        }
 
         if ((mask & GL11.GL_VIEWPORT_BIT) != 0) {
             snap.viewportValid = viewportValid;
@@ -2660,12 +2126,7 @@ public final class SimulatedGlState {
             }
         }
         if (attribDepth == 0) {
-            if (secondarySliceMode) {
-                // 弹出进入并行切片前由主线程压入的栈帧时无法在局部恢复，交由合并阶段做保守失效。
-                sliceComplexAttrib = true;
-            } else {
-                warnUnpairedPopOnce();
-            }
+            warnUnpairedPopOnce();
             return;
         }
         final AttribSnap snap = attribStack[--attribDepth];
@@ -2810,43 +2271,15 @@ public final class SimulatedGlState {
             shadeModelValid = snap.shadeModelValid;
             if (shadeModelValid) shadeModel = snap.shadeModel;
         }
-        if (secondarySliceMode) {
-            final long coveredTouch = sliceTouchMaskForPushAttrib(mask);
-            if (coveredTouch != 0L) {
-                sliceTouchedMask = (sliceTouchedMask & ~coveredTouch) | (snap.sliceTouchedMask & coveredTouch);
-            }
-            if (coveredCaps != 0L) {
-                sliceCapTouchedMask = (sliceCapTouchedMask & ~coveredCaps) | (snap.sliceCapTouchedMask & coveredCaps);
-            }
-            if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
-                sliceTouchedEntryTex2dBinding = snap.sliceTouchedEntryTex2dBinding;
-                sliceEntryTex2dBinding = snap.sliceEntryTex2dBinding;
-                sliceExplicitTex2dBindingMask = snap.sliceExplicitTex2dBindingMask;
-                sliceUnknownTex2dBinding = snap.sliceUnknownTex2dBinding;
-                sliceTouchedAuxTexBinding = snap.sliceTouchedAuxTexBinding;
-            }
-            if ((mask & (GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT)) != 0) {
-                sliceTouchedEntryTex2dEnabled = snap.sliceTouchedEntryTex2dEnabled;
-                sliceEntryTex2dEnabled = snap.sliceEntryTex2dEnabled;
-                sliceExplicitTex2dEnabledMask = snap.sliceExplicitTex2dEnabledMask;
-                sliceUnknownTex2dEnabled = snap.sliceUnknownTex2dEnabled;
-            }
-        }
     }
 
     /** glPushClientAttrib 簿记：追踪 CLIENT_VERTEX_ARRAY_BIT 与 CLIENT_PIXEL_STORE_BIT。 */
     public void onPushClientAttrib(final int mask) {
         if (clientDepth >= MAX_ATTRIB_STACK) {
-            if (secondarySliceMode) {
-                sliceComplexAttrib = true;
-            }
             return;
         }
         final ClientAttribSnap snap = clientStack[clientDepth++];
         snap.mask = mask;
-        if (secondarySliceMode) {
-            snap.sliceTouchedMask = sliceTouchedMask;
-        }
         if ((mask & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0 && arrayBufferBindingValid) {
             snap.arrayBufferBinding = arrayBufferBinding;
             snap.arrayBufferBindingValid = true;
@@ -2863,9 +2296,7 @@ public final class SimulatedGlState {
 
     public void onPopClientAttrib() {
         if (clientDepth == 0) {
-            if (secondarySliceMode) {
-                sliceComplexAttrib = true;
-            } else if (!unpairedClientPopWarned) {
+            if (!unpairedClientPopWarned) {
                 unpairedClientPopWarned = true;
                 LOGGER.warn("[SSOptimizer] GL client attrib 栈下溢（无配对 push 的 pop），"
                         + "按 GL 规范为空操作，簿记保持不变");
@@ -2878,24 +2309,15 @@ public final class SimulatedGlState {
             if (arrayBufferBindingValid) {
                 arrayBufferBinding = snap.arrayBufferBinding;
             }
-            if (secondarySliceMode) {
-                sliceTouchedMask = (sliceTouchedMask & ~SLICE_TOUCH_ARRAY_BUFFER)
-                        | (snap.sliceTouchedMask & SLICE_TOUCH_ARRAY_BUFFER);
-            }
         }
         if ((snap.mask & GL11.GL_CLIENT_PIXEL_STORE_BIT) != 0) {
             System.arraycopy(snap.pixelStoreValues, 0, pixelStoreValues, 0, PIXEL_STORE_COUNT);
             pixelStoreValidMask = snap.pixelStoreValidMask;
-            if (secondarySliceMode) {
-                sliceTouchedMask = (sliceTouchedMask & ~SLICE_TOUCH_PIXEL_STORE)
-                        | (snap.sliceTouchedMask & SLICE_TOUCH_PIXEL_STORE);
-            }
         }
     }
 
     /** 显示模式/全屏切换重建上下文后：全部状态回到全新上下文默认值。 */
     public void onContextRecreated() {
-        secondarySliceMode = false;
         currentProgram = 0;
         programPipelineBinding = 0;
         programPipelineBindingValid = true;
@@ -4050,14 +3472,6 @@ public final class SimulatedGlState {
         }
     }
 
-    /** 并行舰船录制段拼接完成后（未配平 attrib 栈时的保守失效），保留视口、矩阵栈与对象名簿记。 */
-    public void invalidateAfterParallelRender() {
-        activeTextureValid = false;
-        texture2dBindingValidMask = 0;
-        Arrays.fill(auxTextureValidMask, 0);
-        invalidateVolatileNonTextureState();
-    }
-
     private void invalidateVolatileNonTextureState() {
         tex2dEnabledValidMask = 0;
         capValidBits = 0L;
@@ -4154,461 +3568,6 @@ public final class SimulatedGlState {
             for (int mode = 0; mode < MODE_COUNT; mode++) {
                 matrixValidMask[mode] = 0L;
             }
-        }
-    }
-
-    /** 复位次级切片独占上下文的矩阵/属性栈深度与易变状态，开启增量追踪。 */
-    public void resetForSecondarySlice() {
-        secondarySliceMode = true;
-        sliceTouchedMask = 0L;
-        sliceCapTouchedMask = 0L;
-        sliceComplexAttrib = false;
-        sliceTouchedEntryTex2dBinding = false;
-        sliceEntryTex2dBinding = 0;
-        sliceTouchedEntryTex2dEnabled = false;
-        sliceEntryTex2dEnabled = false;
-        sliceExplicitTex2dBindingMask = 0;
-        sliceExplicitTex2dEnabledMask = 0;
-        sliceUnknownTex2dBinding = false;
-        sliceUnknownTex2dEnabled = false;
-        sliceTouchedAuxTexBinding = false;
-        matrixMode = GL11.GL_MODELVIEW;
-        matrixModeValid = true;
-        for (int mode = 0; mode < MODE_COUNT; mode++) {
-            matrixDepths[mode] = 1;
-            matrixValidMask[mode] = 0L;
-        }
-        attribDepth = 0;
-        clientDepth = 0;
-        arrayBufferBinding = 0;
-        arrayBufferBindingValid = false;
-        elementArrayBufferBinding = 0;
-        elementArrayBufferBindingValid = false;
-        vertexArrayBinding = 0;
-        vertexArrayBindingValid = false;
-        drawFramebufferBinding = 0;
-        drawFramebufferBindingValid = false;
-        readFramebufferBinding = 0;
-        readFramebufferBindingValid = false;
-        depthRangeValid = false;
-        pixelStoreValidMask = 0;
-        clearTextureTargets();
-        if (!texLevel0Params.isEmpty()) {
-            texLevel0Params.clear();
-        }
-        invalidateAfterParallelRender();
-    }
-
-    /** 将次级切片录制期间产生的状态变更导出至复用容器，在工作线程结束切片前调用。 */
-    public void exportSecondarySliceDelta(final SliceStateDelta out) {
-        out.touchedMask = sliceTouchedMask;
-        out.capTouchedMask = sliceCapTouchedMask;
-        out.complexAttrib = sliceComplexAttrib || attribDepth > 0 || clientDepth > 0;
-        out.touchedEntryTex2dBinding = sliceTouchedEntryTex2dBinding;
-        out.entryTex2dBinding = sliceEntryTex2dBinding;
-        out.touchedEntryTex2dEnabled = sliceTouchedEntryTex2dEnabled;
-        out.entryTex2dEnabled = sliceEntryTex2dEnabled;
-        out.explicitTex2dBindingMask = sliceExplicitTex2dBindingMask;
-        out.explicitTex2dEnabledMask = sliceExplicitTex2dEnabledMask;
-        out.unknownTex2dBinding = sliceUnknownTex2dBinding;
-        out.unknownTex2dEnabled = sliceUnknownTex2dEnabled;
-        out.touchedAuxTexBinding = sliceTouchedAuxTexBinding;
-        if (sliceExplicitTex2dBindingMask != 0) {
-            System.arraycopy(texture2dBinding, 0, out.texture2dBinding, 0, MAX_TEXTURE_UNITS);
-            out.texture2dBindingValidMask = texture2dBindingValidMask;
-        }
-        if (sliceExplicitTex2dEnabledMask != 0) {
-            out.tex2dEnabledMask = tex2dEnabledMask;
-            out.tex2dEnabledValidMask = tex2dEnabledValidMask;
-        }
-        out.capEnabledBits = capEnabledBits;
-        out.capValidBits = capValidBits;
-        out.currentProgram = currentProgram;
-        out.programPipelineBinding = programPipelineBinding;
-        out.programPipelineBindingValid = programPipelineBindingValid;
-        out.activeTexture = activeTexture;
-        out.activeTextureValid = activeTextureValid;
-        out.drawBuffer = drawBuffer;
-        out.drawBufferValid = drawBufferValid;
-        if ((sliceTouchedMask & SLICE_TOUCH_VIEWPORT) != 0) {
-            System.arraycopy(viewport, 0, out.viewport, 0, 4);
-            out.viewportValid = viewportValid;
-        }
-        if ((sliceTouchedMask & SLICE_TOUCH_DEPTH_RANGE) != 0) {
-            out.depthRangeNear = depthRangeNear;
-            out.depthRangeFar = depthRangeFar;
-            out.depthRangeValid = depthRangeValid;
-        }
-        if ((sliceTouchedMask & SLICE_TOUCH_SCISSOR_BOX) != 0) {
-            System.arraycopy(scissorBox, 0, out.scissorBox, 0, 4);
-            out.scissorBoxValid = scissorBoxValid;
-        }
-        out.blendSrcRgb = blendSrcRgb;
-        out.blendDstRgb = blendDstRgb;
-        out.blendSrcAlpha = blendSrcAlpha;
-        out.blendDstAlpha = blendDstAlpha;
-        out.blendFuncValidMask = blendFuncValidMask;
-        out.blendEquationRgb = blendEquationRgb;
-        out.blendEquationAlpha = blendEquationAlpha;
-        out.blendEquationValidMask = blendEquationValidMask;
-        out.alphaFunc = alphaFunc;
-        out.alphaFuncValid = alphaFuncValid;
-        out.alphaRef = alphaRef;
-        out.alphaRefValid = alphaRefValid;
-        out.colorMaskBits = colorMaskBits;
-        out.colorMaskValid = colorMaskValid;
-        out.logicOpMode = logicOpMode;
-        out.logicOpModeValid = logicOpModeValid;
-        if ((sliceTouchedMask & SLICE_TOUCH_BLEND_COLOR) != 0) {
-            System.arraycopy(blendColor, 0, out.blendColor, 0, 4);
-            out.blendColorValid = blendColorValid;
-        }
-        if ((sliceTouchedMask & SLICE_TOUCH_CLEAR_COLOR) != 0) {
-            System.arraycopy(clearColor, 0, out.clearColor, 0, 4);
-            out.clearColorValid = clearColorValid;
-        }
-        out.depthMask = depthMask;
-        out.depthMaskValid = depthMaskValid;
-        out.depthFunc = depthFunc;
-        out.depthFuncValid = depthFuncValid;
-        out.clearDepth = clearDepth;
-        out.clearDepthValid = clearDepthValid;
-        out.stencilFunc = stencilFunc;
-        out.stencilRef = stencilRef;
-        out.stencilValueMask = stencilValueMask;
-        out.stencilFuncValidMask = stencilFuncValidMask;
-        out.stencilBackFunc = stencilBackFunc;
-        out.stencilBackRef = stencilBackRef;
-        out.stencilBackValueMask = stencilBackValueMask;
-        out.stencilBackFuncValidMask = stencilBackFuncValidMask;
-        out.stencilWriteMask = stencilWriteMask;
-        out.stencilWriteMaskValid = stencilWriteMaskValid;
-        out.stencilBackWriteMask = stencilBackWriteMask;
-        out.stencilBackWriteMaskValid = stencilBackWriteMaskValid;
-        out.stencilFail = stencilFail;
-        out.stencilPassDepthFail = stencilPassDepthFail;
-        out.stencilPassDepthPass = stencilPassDepthPass;
-        out.stencilOpValidMask = stencilOpValidMask;
-        out.stencilBackFail = stencilBackFail;
-        out.stencilBackPassDepthFail = stencilBackPassDepthFail;
-        out.stencilBackPassDepthPass = stencilBackPassDepthPass;
-        out.stencilBackOpValidMask = stencilBackOpValidMask;
-        out.clearStencil = clearStencil;
-        out.clearStencilValid = clearStencilValid;
-        out.cullFaceMode = cullFaceMode;
-        out.cullFaceModeValid = cullFaceModeValid;
-        out.frontFace = frontFace;
-        out.frontFaceValid = frontFaceValid;
-        out.polygonModeFront = polygonModeFront;
-        out.polygonModeBack = polygonModeBack;
-        out.polygonModeValid = polygonModeValid;
-        out.polygonOffsetFactor = polygonOffsetFactor;
-        out.polygonOffsetUnits = polygonOffsetUnits;
-        out.polygonOffsetValid = polygonOffsetValid;
-        out.lineWidth = lineWidth;
-        out.lineWidthValid = lineWidthValid;
-        out.pointSize = pointSize;
-        out.pointSizeValid = pointSizeValid;
-        out.shadeModel = shadeModel;
-        out.shadeModelValid = shadeModelValid;
-        out.arrayBufferBinding = arrayBufferBinding;
-        out.arrayBufferBindingValid = arrayBufferBindingValid;
-        out.elementArrayBufferBinding = elementArrayBufferBinding;
-        out.elementArrayBufferBindingValid = elementArrayBufferBindingValid;
-        out.vertexArrayBinding = vertexArrayBinding;
-        out.vertexArrayBindingValid = vertexArrayBindingValid;
-        out.drawFramebufferBinding = drawFramebufferBinding;
-        out.drawFramebufferBindingValid = drawFramebufferBindingValid;
-        out.readFramebufferBinding = readFramebufferBinding;
-        out.readFramebufferBindingValid = readFramebufferBindingValid;
-    }
-
-    /** 按提交顺序将并行切片的状态变更精确合入主录制线程，避免无差别全量失效导致后续查询阻塞。 */
-    public void applySecondarySliceDelta(final SliceStateDelta delta) {
-        final long touched = delta.touchedMask;
-        if ((touched & SLICE_TOUCH_PROGRAM) != 0) {
-            currentProgram = delta.currentProgram;
-        }
-        if ((touched & SLICE_TOUCH_VAO) != 0) {
-            final boolean vaoChanged = !vertexArrayBindingValid || !delta.vertexArrayBindingValid
-                    || vertexArrayBinding != delta.vertexArrayBinding;
-            vertexArrayBinding = delta.vertexArrayBinding;
-            vertexArrayBindingValid = delta.vertexArrayBindingValid;
-            if (vaoChanged && (touched & SLICE_TOUCH_ELEMENT_BUFFER) == 0) {
-                elementArrayBufferBindingValid = false;
-            }
-        }
-        if ((touched & SLICE_TOUCH_DRAW_FBO) != 0) {
-            final boolean drawFboChanged = !drawFramebufferBindingValid || !delta.drawFramebufferBindingValid
-                    || drawFramebufferBinding != delta.drawFramebufferBinding;
-            drawFramebufferBinding = delta.drawFramebufferBinding;
-            drawFramebufferBindingValid = delta.drawFramebufferBindingValid;
-            if (drawFboChanged && (touched & SLICE_TOUCH_DRAW_BUFFER) == 0) {
-                drawBufferValid = false;
-            }
-        }
-        if ((touched & SLICE_TOUCH_READ_FBO) != 0) {
-            readFramebufferBinding = delta.readFramebufferBinding;
-            readFramebufferBindingValid = delta.readFramebufferBindingValid;
-        }
-        if ((touched & SLICE_TOUCH_ELEMENT_BUFFER) != 0) {
-            elementArrayBufferBinding = delta.elementArrayBufferBinding;
-            elementArrayBufferBindingValid = delta.elementArrayBufferBindingValid;
-        }
-        if ((touched & SLICE_TOUCH_PROGRAM_PIPELINE) != 0) {
-            programPipelineBinding = delta.programPipelineBinding;
-            programPipelineBindingValid = delta.programPipelineBindingValid;
-        }
-        if ((touched & SLICE_TOUCH_EXTRA_BINDINGS) != 0) {
-            renderbufferBindingValid = false;
-            samplerBindingValidMask = 0;
-            uniformBufferBindingValid = false;
-            shaderStorageBufferBindingValid = false;
-            pixelPackBufferBindingValid = false;
-            pixelUnpackBufferBindingValid = false;
-            textureBufferBindingValid = false;
-            copyReadBufferBindingValid = false;
-            copyWriteBufferBindingValid = false;
-        }
-        if ((touched & SLICE_TOUCH_PIXEL_STORE) != 0) {
-            pixelStoreValidMask = 0;
-        }
-        if (delta.touchedAuxTexBinding) {
-            Arrays.fill(auxTextureValidMask, 0);
-        }
-        if (delta.complexAttrib) {
-            invalidateAfterParallelRender();
-            drawBufferValid = false;
-            if ((touched & SLICE_TOUCH_VIEWPORT) != 0) {
-                viewportValid = false;
-            }
-            if ((touched & SLICE_TOUCH_DEPTH_RANGE) != 0) {
-                depthRangeValid = false;
-            }
-            arrayBufferBindingValid = false;
-            pixelStoreValidMask = 0;
-            return;
-        }
-        if ((touched & SLICE_TOUCH_ARRAY_BUFFER) != 0) {
-            arrayBufferBinding = delta.arrayBufferBinding;
-            arrayBufferBindingValid = delta.arrayBufferBindingValid;
-        }
-        // 1) 切片在首次显式 glActiveTexture 之前，所有 TEXTURE_2D 绑定与启用均作用于进入切片时的当前纹理单元
-        if (delta.touchedEntryTex2dBinding) {
-            if (delta.entryTex2dBinding != 0) {
-                addTextureName(delta.entryTex2dBinding);
-                markTexture2d(delta.entryTex2dBinding);
-            }
-            if (activeTextureValid) {
-                final int unit = activeTexture - GL13.GL_TEXTURE0;
-                if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
-                    texture2dBinding[unit] = delta.entryTex2dBinding;
-                    texture2dBindingValidMask |= (1 << unit);
-                } else {
-                    texture2dBindingValidMask = 0;
-                }
-            } else {
-                texture2dBindingValidMask = 0;
-            }
-        }
-        if (delta.touchedEntryTex2dEnabled) {
-            if (activeTextureValid) {
-                final int unit = activeTexture - GL13.GL_TEXTURE0;
-                if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
-                    final int bit = 1 << unit;
-                    if (delta.entryTex2dEnabled) {
-                        tex2dEnabledMask |= bit;
-                    } else {
-                        tex2dEnabledMask &= ~bit;
-                    }
-                    tex2dEnabledValidMask |= bit;
-                } else {
-                    tex2dEnabledValidMask = 0;
-                }
-            } else {
-                tex2dEnabledValidMask = 0;
-            }
-        }
-        // 2) 切片在显式 glActiveTexture 之后修改的具名纹理单元
-        if (delta.unknownTex2dBinding) {
-            texture2dBindingValidMask = 0;
-        } else if (delta.explicitTex2dBindingMask != 0) {
-            int mask = delta.explicitTex2dBindingMask;
-            while (mask != 0) {
-                final int unit = Integer.numberOfTrailingZeros(mask);
-                final int bit = 1 << unit;
-                mask &= mask - 1;
-                if ((delta.texture2dBindingValidMask & bit) != 0) {
-                    final int tex = delta.texture2dBinding[unit];
-                    texture2dBinding[unit] = tex;
-                    texture2dBindingValidMask |= bit;
-                    if (tex != 0) {
-                        addTextureName(tex);
-                        markTexture2d(tex);
-                    }
-                } else {
-                    texture2dBindingValidMask &= ~bit;
-                }
-            }
-        }
-        if (delta.unknownTex2dEnabled) {
-            tex2dEnabledValidMask = 0;
-        } else if (delta.explicitTex2dEnabledMask != 0) {
-            int mask = delta.explicitTex2dEnabledMask;
-            while (mask != 0) {
-                final int unit = Integer.numberOfTrailingZeros(mask);
-                final int bit = 1 << unit;
-                mask &= mask - 1;
-                if ((delta.tex2dEnabledValidMask & bit) != 0) {
-                    if ((delta.tex2dEnabledMask & bit) != 0) {
-                        tex2dEnabledMask |= bit;
-                    } else {
-                        tex2dEnabledMask &= ~bit;
-                    }
-                    tex2dEnabledValidMask |= bit;
-                } else {
-                    tex2dEnabledValidMask &= ~bit;
-                }
-            }
-        }
-        // 3) 切片末态 activeTexture 与其余独立状态
-        if ((touched & SLICE_TOUCH_ACTIVE_TEXTURE) != 0) {
-            activeTexture = delta.activeTexture;
-            activeTextureValid = delta.activeTextureValid;
-        }
-        if ((touched & SLICE_TOUCH_DRAW_BUFFER) != 0) {
-            drawBuffer = delta.drawBuffer;
-            drawBufferValid = delta.drawBufferValid;
-        }
-        if ((touched & SLICE_TOUCH_VIEWPORT) != 0) {
-            System.arraycopy(delta.viewport, 0, viewport, 0, 4);
-            viewportValid = delta.viewportValid;
-        }
-        if ((touched & SLICE_TOUCH_DEPTH_RANGE) != 0) {
-            depthRangeNear = delta.depthRangeNear;
-            depthRangeFar = delta.depthRangeFar;
-            depthRangeValid = delta.depthRangeValid;
-        }
-        if ((touched & SLICE_TOUCH_SCISSOR_BOX) != 0) {
-            System.arraycopy(delta.scissorBox, 0, scissorBox, 0, 4);
-            scissorBoxValid = delta.scissorBoxValid;
-        }
-        final long capTouched = delta.capTouchedMask;
-        if (capTouched != 0L) {
-            capEnabledBits = (capEnabledBits & ~capTouched) | (delta.capEnabledBits & capTouched);
-            capValidBits = (capValidBits & ~capTouched) | (delta.capValidBits & capTouched);
-        }
-        if ((touched & SLICE_TOUCH_BLEND_FUNC) != 0) {
-            blendSrcRgb = delta.blendSrcRgb;
-            blendDstRgb = delta.blendDstRgb;
-            blendSrcAlpha = delta.blendSrcAlpha;
-            blendDstAlpha = delta.blendDstAlpha;
-            blendFuncValidMask = delta.blendFuncValidMask;
-        }
-        if ((touched & SLICE_TOUCH_BLEND_EQ) != 0) {
-            blendEquationRgb = delta.blendEquationRgb;
-            blendEquationAlpha = delta.blendEquationAlpha;
-            blendEquationValidMask = delta.blendEquationValidMask;
-        }
-        if ((touched & SLICE_TOUCH_ALPHA_FUNC) != 0) {
-            alphaFunc = delta.alphaFunc;
-            alphaFuncValid = delta.alphaFuncValid;
-            alphaRef = delta.alphaRef;
-            alphaRefValid = delta.alphaRefValid;
-        }
-        if ((touched & SLICE_TOUCH_COLOR_MASK) != 0) {
-            colorMaskBits = delta.colorMaskBits;
-            colorMaskValid = delta.colorMaskValid;
-        }
-        if ((touched & SLICE_TOUCH_DEPTH_MASK) != 0) {
-            depthMask = delta.depthMask;
-            depthMaskValid = delta.depthMaskValid;
-        }
-        if ((touched & SLICE_TOUCH_DEPTH_FUNC) != 0) {
-            depthFunc = delta.depthFunc;
-            depthFuncValid = delta.depthFuncValid;
-        }
-        if ((touched & SLICE_TOUCH_CLEAR_DEPTH) != 0) {
-            clearDepth = delta.clearDepth;
-            clearDepthValid = delta.clearDepthValid;
-        }
-        if ((touched & SLICE_TOUCH_STENCIL_FUNC_FRONT) != 0) {
-            stencilFunc = delta.stencilFunc;
-            stencilRef = delta.stencilRef;
-            stencilValueMask = delta.stencilValueMask;
-            stencilFuncValidMask = delta.stencilFuncValidMask;
-        }
-        if ((touched & SLICE_TOUCH_STENCIL_FUNC_BACK) != 0) {
-            stencilBackFunc = delta.stencilBackFunc;
-            stencilBackRef = delta.stencilBackRef;
-            stencilBackValueMask = delta.stencilBackValueMask;
-            stencilBackFuncValidMask = delta.stencilBackFuncValidMask;
-        }
-        if ((touched & SLICE_TOUCH_STENCIL_MASK_FRONT) != 0) {
-            stencilWriteMask = delta.stencilWriteMask;
-            stencilWriteMaskValid = delta.stencilWriteMaskValid;
-        }
-        if ((touched & SLICE_TOUCH_STENCIL_MASK_BACK) != 0) {
-            stencilBackWriteMask = delta.stencilBackWriteMask;
-            stencilBackWriteMaskValid = delta.stencilBackWriteMaskValid;
-        }
-        if ((touched & SLICE_TOUCH_CLEAR_STENCIL) != 0) {
-            clearStencil = delta.clearStencil;
-            clearStencilValid = delta.clearStencilValid;
-        }
-        if ((touched & SLICE_TOUCH_STENCIL_OP_FRONT) != 0) {
-            stencilFail = delta.stencilFail;
-            stencilPassDepthFail = delta.stencilPassDepthFail;
-            stencilPassDepthPass = delta.stencilPassDepthPass;
-            stencilOpValidMask = delta.stencilOpValidMask;
-        }
-        if ((touched & SLICE_TOUCH_STENCIL_OP_BACK) != 0) {
-            stencilBackFail = delta.stencilBackFail;
-            stencilBackPassDepthFail = delta.stencilBackPassDepthFail;
-            stencilBackPassDepthPass = delta.stencilBackPassDepthPass;
-            stencilBackOpValidMask = delta.stencilBackOpValidMask;
-        }
-        if ((touched & SLICE_TOUCH_CULL_FACE) != 0) {
-            cullFaceMode = delta.cullFaceMode;
-            cullFaceModeValid = delta.cullFaceModeValid;
-        }
-        if ((touched & SLICE_TOUCH_FRONT_FACE) != 0) {
-            frontFace = delta.frontFace;
-            frontFaceValid = delta.frontFaceValid;
-        }
-        if ((touched & SLICE_TOUCH_POLYGON_MODE) != 0) {
-            polygonModeFront = delta.polygonModeFront;
-            polygonModeBack = delta.polygonModeBack;
-            polygonModeValid = delta.polygonModeValid;
-        }
-        if ((touched & SLICE_TOUCH_POLYGON_OFFSET) != 0) {
-            polygonOffsetFactor = delta.polygonOffsetFactor;
-            polygonOffsetUnits = delta.polygonOffsetUnits;
-            polygonOffsetValid = delta.polygonOffsetValid;
-        }
-        if ((touched & SLICE_TOUCH_LINE_WIDTH) != 0) {
-            lineWidth = delta.lineWidth;
-            lineWidthValid = delta.lineWidthValid;
-        }
-        if ((touched & SLICE_TOUCH_POINT_SIZE) != 0) {
-            pointSize = delta.pointSize;
-            pointSizeValid = delta.pointSizeValid;
-        }
-        if ((touched & SLICE_TOUCH_SHADE_MODEL) != 0) {
-            shadeModel = delta.shadeModel;
-            shadeModelValid = delta.shadeModelValid;
-        }
-        if ((touched & SLICE_TOUCH_LOGIC_OP) != 0) {
-            logicOpMode = delta.logicOpMode;
-            logicOpModeValid = delta.logicOpModeValid;
-        }
-        if ((touched & SLICE_TOUCH_BLEND_COLOR) != 0) {
-            System.arraycopy(delta.blendColor, 0, blendColor, 0, 4);
-            blendColorValid = delta.blendColorValid;
-        }
-        if ((touched & SLICE_TOUCH_CLEAR_COLOR) != 0) {
-            System.arraycopy(delta.clearColor, 0, clearColor, 0, 4);
-            clearColorValid = delta.clearColorValid;
         }
     }
 

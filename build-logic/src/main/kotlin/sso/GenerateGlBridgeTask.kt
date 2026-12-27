@@ -293,9 +293,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        });\n")
             }
             "command_delete_buffer" -> {
-                sb.append("        if (BridgeSupport.isRecordingSecondarySlice()) {\n")
-                sb.append("            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
-                sb.append("        }\n")
                 sb.append("        BridgeSupport.simulatedState().onDeleteBuffer(p0);\n")
                 sb.append("        if (BridgeSupport.pointerState().arrayBufferBinding() == p0) {\n")
                 sb.append("            BridgeSupport.pointerState().setArrayBufferBinding(0);\n")
@@ -310,9 +307,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        });\n")
             }
             "snapshot_delete_buffer" -> {
-                sb.append("        if (BridgeSupport.isRecordingSecondarySlice()) {\n")
-                sb.append("            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;\n")
-                sb.append("        }\n")
                 sb.append("        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {\n")
                 sb.append("            final int id = p0.get(i);\n")
                 sb.append("            BridgeSupport.simulatedState().onDeleteBuffer(id);\n")
@@ -410,9 +404,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("int") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteVertexArray(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
@@ -423,9 +414,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteVertexArrays" || m == "glDeleteVertexArraysAPPLE") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteVertexArrays(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
@@ -440,9 +428,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("int") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteFramebuffer(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
@@ -453,9 +438,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteFramebuffers" || m == "glDeleteFramebuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteFramebuffers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
@@ -629,9 +611,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glDeleteProgramPipelines" && params == listOf("int") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteProgramPipeline(p0);
                 |        BridgeSupport.enqueue(() -> $real(p0));
                 |    }
@@ -639,9 +618,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glDeleteProgramPipelines" && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {
                 |            BridgeSupport.simulatedState().onDeleteProgramPipeline(p0.get(i));
                 |        }
@@ -802,9 +778,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteRenderbuffers" || m == "glDeleteRenderbuffersEXT") && params == listOf("int") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteRenderbuffer(p0);
                 |        BridgeSupport.enqueue(() -> $real(p0));
                 |    }
@@ -812,9 +785,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             (m == "glDeleteRenderbuffers" || m == "glDeleteRenderbuffersEXT") && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteRenderbuffers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
                 |    }
@@ -829,9 +799,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glDeleteSamplers" && params == listOf("int") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteSampler(p0);
                 |        BridgeSupport.enqueue(() -> $real(p0));
                 |    }
@@ -839,9 +806,6 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glDeleteSamplers" && params == listOf("java.nio.IntBuffer") -> """
                 |    $sig {
-                |        if (BridgeSupport.isRecordingSecondarySlice()) {
-                |            throw github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException.RESOURCE_DELETE;
-                |        }
                 |        BridgeSupport.simulatedState().onDeleteSamplers(p0);
                 |        BridgeSupport.enqueueSnapshot(p0, snapshot -> $real(snapshot.asIntBuffer()));
                 |    }

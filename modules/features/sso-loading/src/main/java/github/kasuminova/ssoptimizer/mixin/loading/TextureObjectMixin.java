@@ -1,7 +1,5 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.ParallelRecordFallbackException;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureFastState;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
@@ -80,9 +78,6 @@ public abstract class TextureObjectMixin implements TextureFastState {
     @Inject(method = "getAverageColor", at = @At("HEAD"), remap = false)
     private void ssoptimizer$ensureAverageColor(final CallbackInfoReturnable<Color> cir) {
         if (this.averageColor == null) {
-            if (BridgeSupport.isRecordingSecondarySlice()) {
-                throw ParallelRecordFallbackException.TEXTURE_NOT_READY;
-            }
             TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }
@@ -90,9 +85,6 @@ public abstract class TextureObjectMixin implements TextureFastState {
     @Inject(method = "getUpperHalfColor", at = @At("HEAD"), remap = false)
     private void ssoptimizer$ensureUpperHalfColor(final CallbackInfoReturnable<Color> cir) {
         if (this.upperHalfColor == null) {
-            if (BridgeSupport.isRecordingSecondarySlice()) {
-                throw ParallelRecordFallbackException.TEXTURE_NOT_READY;
-            }
             TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }
@@ -100,9 +92,6 @@ public abstract class TextureObjectMixin implements TextureFastState {
     @Inject(method = "getLowerHalfColor", at = @At("HEAD"), remap = false)
     private void ssoptimizer$ensureLowerHalfColor(final CallbackInfoReturnable<Color> cir) {
         if (this.lowerHalfColor == null) {
-            if (BridgeSupport.isRecordingSecondarySlice()) {
-                throw ParallelRecordFallbackException.TEXTURE_NOT_READY;
-            }
             TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }

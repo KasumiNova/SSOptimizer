@@ -40,6 +40,11 @@ public final class NativeSyncOpsImpl implements RealSyncOps {
     }
 
     @Override
+    public int getSyncStatus(final Object sync) {
+        return org.lwjgl.opengl.GL32C.glGetSynci((Long) sync, org.lwjgl.opengl.GL32C.GL_SYNC_STATUS, null);
+    }
+
+    @Override
     public void deleteSync(final Object sync) {
         nativeDeleteSync((Long) sync);
     }
