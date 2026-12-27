@@ -14,6 +14,7 @@ import com.fs.starfarer.ui.LabelImpl;
 import com.fs.starfarer.ui.Panel;
 import com.fs.starfarer.ui.PositionImpl;
 import com.fs.starfarer.ui.ScrollPanelImpl;
+import com.fs.starfarer.ui.TextFieldImpl;
 import com.fs.starfarer.ui.ToggleButton;
 import com.fs.starfarer.ui.UIComponent;
 import com.fs.starfarer.ui.UIElementFactory;
@@ -27,7 +28,11 @@ import github.kasuminova.ssoptimizer.common.config.ConfigOption;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.AsyncProfilerLoader;
+import github.kasuminova.ssoptimizer.common.profiler.ProfileEvent;
+import github.kasuminova.ssoptimizer.common.profiler.ProfilerPreset;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerRecorder;
+import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
@@ -53,6 +58,22 @@ import java.util.Set;
  */
 public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab, ActionListener {
     private static final Logger LOGGER = Logger.getLogger(SSOptimizerSettingsPanel.class);
+
+    // 只过滤当前平台能调节的控件，保留配置文件中其他平台的设置。
+    private static final List<ConfigOption> ADVANCED_CONTROLS = SsoConfigSchema.advancedOptions().stream()
+            .filter(option -> {
+                if (option == SsoConfigSchema.PROFILER_CPU_INTERVAL_US
+                        || option == SsoConfigSchema.PROFILER_HARDWARE_EVENT
+                        || option == SsoConfigSchema.PROFILER_HARDWARE_PERIOD) {
+                    return ProfileEvent.HARDWARE.supportedOn(AsyncProfilerLoader.PLATFORM);
+                }
+                if (option == SsoConfigSchema.PROFILER_WALL_INTERVAL_MS
+                        || option == SsoConfigSchema.PROFILER_ALLOCATION_INTERVAL_KB
+                        || option == SsoConfigSchema.PROFILER_TRACE_METHOD) {
+                    return AsyncProfilerLoader.PLATFORM != null;
+                }
+                return true;
+            }).toList();
 
     private static final String CATEGORY_FONT = Fonts.ORBITRON_20AA;
     private static final String BUTTON_FONT = Fonts.ORBITRON_12;
@@ -99,6 +120,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private final Map<Button, String> ssoModToggleButtons = new IdentityHashMap<>();
 
     private ScrollPanelImpl scrollPanel;
+    private TextFieldImpl traceMethodField;
     private LabelImpl profilerStatusLabel;
     private LabelImpl profilerDetailLabel;
     private Button profilerActionButton;
@@ -135,6 +157,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         buttonToControl.clear();
         sliderControls.clear();
         ssoModToggleButtons.clear();
+        traceMethodField = null;
         profilerStatusLabel = null;
         profilerDetailLabel = null;
         profilerActionButton = null;
@@ -176,11 +199,12 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
         previous = appendSsoModsSection(previous);
 
-        if (SsoConfigSchema.advancedOptionCount() > 0) {
+        if (!ADVANCED_CONTROLS.isEmpty()) {
             previous = appendBelow(previous, createAdvancedToggleRow(), ADVANCED_SECTION_TOP_GAP);
             if (advancedExpanded) {
                 for (final ConfigCategory category : ConfigCategory.values()) {
-                    final List<ConfigOption> advancedOptions = SsoConfigSchema.advancedOptionsInCategory(category);
+                    final List<ConfigOption> advancedOptions = ADVANCED_CONTROLS.stream()
+                            .filter(option -> option.category() == category).toList();
                     if (advancedOptions.isEmpty()) {
                         continue;
                     }
@@ -271,7 +295,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 advancedExpanded ? "[-] 高级设置" : "[+] 高级设置",
                 CATEGORY_FONT, UISettingsColors.buttonText, ADVANCED_TEXT_COLUMN_WIDTH, 22.0f, false);
         final String summaryText = formatAdvancedSummary(
-                advancedExpanded, SsoConfigSchema.advancedOptionCount(), countModifiedAdvancedOptions(draft));
+                advancedExpanded, ADVANCED_CONTROLS.size(), countModifiedAdvancedOptions(draft));
         advancedSummaryLabel = createWrappedLabel(
                 summaryText, Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, ADVANCED_TEXT_COLUMN_WIDTH, 18.0f, true);
 
@@ -287,12 +311,12 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             return;
         }
         advancedSummaryLabel.setText(formatAdvancedSummary(
-                advancedExpanded, SsoConfigSchema.advancedOptionCount(), countModifiedAdvancedOptions(draft)));
+                advancedExpanded, ADVANCED_CONTROLS.size(), countModifiedAdvancedOptions(draft)));
     }
 
     static int countModifiedAdvancedOptions(final SsoConfigData data) {
         int modified = 0;
-        for (final ConfigOption option : SsoConfigSchema.advancedOptions()) {
+        for (final ConfigOption option : ADVANCED_CONTROLS) {
             if (!Objects.equals(data.getValue(option), option.defaultValue())) {
                 modified++;
             }
@@ -345,8 +369,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             statusText = "正在录制 [" + formatElapsedDuration(snapshot.activeElapsedMillis()) + "]"
                     + formatBackendTag(snapshot.backendName())
                     + "  |  " + session.origin().displayName() + " · " + session.phase().displayName()
-                    + "  |  " + session.event().configValue() + " / " + session.intervalMs() + " ms / jfr";
-            detailText = "目标文件: " + formatSingleFileName(session.outputFile());
+                    + "  |  " + session.settings().event().displayName();
+            detailText = "导出设置 · " + session.settings().compression().displayName()
+                    + "  |  " + formatSingleFileName(session.exportTarget());
             buttonText = "停止并导出";
             buttonEnabled = true;
             highlightStatus = true;
@@ -404,6 +429,13 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 registerButtonControl(row, option, button, ENUM_BUTTON_WIDTH);
             }
             case STRING -> {
+                if (option == SsoConfigSchema.PROFILER_TRACE_METHOD) {
+                    traceMethodField = new TextFieldImpl(draft.getString(option), Fonts.DEFAULT_SMALL, this);
+                    traceMethodField.setUndoOnEscape(false);
+                    traceMethodField.setHint("example.Engine.update(F)V");
+                    row.add(traceMethodField).setSize(STRING_BUTTON_WIDTH, CONTROL_HEIGHT).inRMid(RIGHT_MARGIN);
+                    break;
+                }
                 final Button button = UIElementFactory.createTextButton(
                         formatStringValue(option, draft.getString(option)), BUTTON_FONT, this);
                 registerButtonControl(row, option, button, STRING_BUTTON_WIDTH);
@@ -506,6 +538,13 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 }
             }
         }
+        if (traceMethodField != null) {
+            final String method = traceMethodField.getText().trim();
+            if (!draft.getString(SsoConfigSchema.PROFILER_TRACE_METHOD).equals(method)) {
+                draft = draft.with(SsoConfigSchema.PROFILER_TRACE_METHOD, method);
+                refreshAdvancedSummary();
+            }
+        }
         if (profilerActionButton != null) {
             profilerRefreshAccumulator += Math.max(0.0f, amount);
             if (profilerRefreshAccumulator >= PROFILER_REFRESH_INTERVAL_SECONDS) {
@@ -529,7 +568,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             final ProfilerRecorder.Snapshot snapshot = SsoProfiler.snapshot();
             final ProfilerRecorder.ActionResult result = snapshot.isRecording()
                     ? SsoProfiler.stopAndExport()
-                    : SsoProfiler.startManual();
+                    : SsoProfiler.startManual(ProfilerSettings.fromConfig(draft));
             showMessage(result.message());
             profilerRefreshAccumulator = 0.0f;
             refreshProfilerControlRow();
@@ -565,7 +604,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 }
             }
             case ENUM -> {
-                final List<String> candidates = option.enumValues();
+                final List<String> candidates = option == SsoConfigSchema.PROFILER_EVENT
+                        ? option.enumValues().stream()
+                                .filter(value -> ProfileEvent.fromConfigValue(value).supportedOn(AsyncProfilerLoader.PLATFORM))
+                                .toList()
+                        : option.enumValues();
                 final int index = candidates.indexOf(draft.getString(option));
                 final String next = candidates.get((index + 1) % candidates.size());
                 draft = draft.with(option, next);
@@ -671,6 +714,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private void syncControlsFromDraft() {
+        if (traceMethodField != null) {
+            traceMethodField.setText(draft.getString(SsoConfigSchema.PROFILER_TRACE_METHOD));
+        }
         for (final OptionControl control : controls) {
             final ConfigOption option = control.option;
             switch (option.type()) {
@@ -881,7 +927,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             case "runtime.workerThreads", "loading.texCompressThreads" -> value <= 0 ? "自动" : value + " 线程";
             case "save.progressFps" -> value <= 0 ? "自动" : value + " FPS";
             case "loading.specPrefetchMb" -> value <= 0 ? "关闭" : value + " MB";
-            case "profiler.intervalMs" -> value + " ms";
+            case "profiler.intervalMs", "profiler.wallIntervalMs" -> value + " ms";
+            case "profiler.cpuIntervalUs" -> value + " µs";
+            case "profiler.allocationIntervalKb" -> value + " KiB";
+            case "profiler.hardwarePeriod" -> value / 10000 + " 万";
             case "font.outlineWidth" -> value <= 0 ? "关闭" : String.format(Locale.ROOT, "%.2f px", value / 100.0f);
             case "font.outlineAlpha", "font.largeSizeScale", "font.bodySizeScale",
                  "font.compactSizeScale", "font.smallSizeScale", "font.cjkSizeScale" -> value + "%";
@@ -928,6 +977,15 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private static String formatEnumValue(final ConfigOption option, final String value) {
+        if (option == SsoConfigSchema.PROFILER_EVENT) {
+            return ProfileEvent.fromConfigValue(value).displayName();
+        }
+        if (option == SsoConfigSchema.PROFILER_COMPRESSION) {
+            return ProfilerSettings.Compression.fromConfigValue(value).displayName();
+        }
+        if (option == SsoConfigSchema.PROFILER_PRESET) {
+            return ProfilerPreset.fromConfigValue(value).displayName();
+        }
         if (option != SsoConfigSchema.FONT_FILTER_MODE) {
             return value;
         }
@@ -974,9 +1032,12 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (lastExport == null) {
             return "输出目录: " + formatDirectoryPath(snapshot.outputDirectory());
         }
+        if (lastExport.pendingArchive() != null) {
+            return "正在后台压缩并校验 " + formatSingleFileName(lastExport.pendingArchive());
+        }
         if (lastExport.isSuccess()) {
             return "最近导出: " + formatSingleFileName(lastExport.exportedFile())
-                    + " (耗时 " + formatElapsedDuration(lastExport.durationMillis()) + ")";
+                    + " (录制时长 " + formatElapsedDuration(lastExport.durationMillis()) + ")";
         }
         return lastExport.errorMessage();
     }

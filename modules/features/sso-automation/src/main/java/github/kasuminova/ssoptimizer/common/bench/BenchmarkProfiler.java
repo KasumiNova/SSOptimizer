@@ -1,8 +1,6 @@
 package github.kasuminova.ssoptimizer.common.bench;
 
 import github.kasuminova.ssoptimizer.common.profiler.AsyncProfilerLoader;
-import one.profiler.AsyncProfiler;
-import one.profiler.Counter;
 import org.apache.log4j.Logger;
 
 import java.io.IOException;
@@ -13,13 +11,11 @@ import java.nio.file.Path;
 public final class BenchmarkProfiler {
     private static final Logger LOGGER = Logger.getLogger(BenchmarkProfiler.class);
 
-    private final AsyncProfiler profiler;
     private final Path jfrPath;
     private final Path collapsedPath;
-    private boolean running;
+    private AsyncProfilerLoader.Capture capture;
 
-    private BenchmarkProfiler(final AsyncProfiler profiler, final Path jfrPath, final Path collapsedPath) {
-        this.profiler = profiler;
+    private BenchmarkProfiler(final Path jfrPath, final Path collapsedPath) {
         this.jfrPath = jfrPath;
         this.collapsedPath = collapsedPath;
     }
@@ -32,43 +28,44 @@ public final class BenchmarkProfiler {
      */
     public static BenchmarkProfiler create(final Path outputDir) {
         final AsyncProfilerLoader.LoadResult loadResult = AsyncProfilerLoader.load();
-        if (!loadResult.available() || loadResult.profiler() == null) {
+        if (!loadResult.available()) {
             LOGGER.warn("[SSO-Bench] async-profiler 不可用，已禁用基准采样: " + loadResult.unavailableReason());
             return null;
         }
         return new BenchmarkProfiler(
-                loadResult.profiler(),
                 outputDir.resolve("bench-profile.jfr"),
                 outputDir.resolve("bench-profile.collapsed.txt")
         );
     }
 
-    public void start(final String event) {
+    public boolean start(final String event) {
         try {
             Files.createDirectories(jfrPath.getParent());
-            profiler.execute("start,event=" + event + ",interval=2ms,jfr,file=" + jfrPath.toAbsolutePath());
-            running = true;
+            capture = AsyncProfilerLoader.startBenchmark(event, jfrPath);
             LOGGER.info("[SSO-Bench] profiler started: event=" + event + " -> " + jfrPath.toAbsolutePath());
-        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+            return true;
+        } catch (IOException | LinkageError | RuntimeException e) {
             LOGGER.warn("[SSO-Bench] failed to start profiler", e);
+            return false;
         }
     }
 
     public void stopAndDump() {
-        if (!running) {
+        final var current = capture;
+        if (current == null) {
             return;
         }
-        running = false;
+        capture = null;
         try {
-            Files.writeString(collapsedPath, profiler.dumpCollapsed(Counter.SAMPLES));
+            Files.writeString(collapsedPath, current.collapsed());
             LOGGER.info("[SSO-Bench] collapsed profile written: " + collapsedPath.toAbsolutePath());
-        } catch (IOException | IllegalStateException e) {
+        } catch (IOException | LinkageError | RuntimeException e) {
             LOGGER.warn("[SSO-Bench] failed to dump collapsed profile", e);
         }
         try {
-            profiler.stop();
+            current.close();
             LOGGER.info("[SSO-Bench] jfr profile written: " + jfrPath.toAbsolutePath());
-        } catch (IllegalStateException e) {
+        } catch (LinkageError | RuntimeException e) {
             LOGGER.warn("[SSO-Bench] failed to stop profiler", e);
         }
     }

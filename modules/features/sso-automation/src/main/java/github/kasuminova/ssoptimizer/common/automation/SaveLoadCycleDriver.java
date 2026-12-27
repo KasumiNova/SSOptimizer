@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.automation;
 
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import org.apache.log4j.Logger;
 
 import java.io.IOException;
@@ -71,6 +72,7 @@ public final class SaveLoadCycleDriver {
             if (error != null) {
                 writeTelemetry(config, saveDir, loadMs, -1, false, error, null);
                 LOGGER.error("[SSO-SaveLoad] load failed: " + error);
+                SsoProfiler.onExitGame();
                 System.exit(1);
                 return;
             }
@@ -94,10 +96,12 @@ public final class SaveLoadCycleDriver {
             }
 
             writeTelemetry(config, saveDir, loadMs, saveMs, true, null, saveError);
+            SsoProfiler.onExitGame();
             System.exit(saveError == null ? 0 : 3);
         } catch (final Throwable t) {
             LOGGER.error("[SSO-SaveLoad] load crashed", t);
             writeTelemetry(config, saveDir, -1, -1, false, t.toString(), null);
+            SsoProfiler.onExitGame();
             System.exit(2);
         }
     }

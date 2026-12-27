@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.profiler;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.AfterEach;
@@ -51,9 +53,9 @@ final class GameFrameTelemetryStateMachineTest {
 
     @Test
     void framePresetEmitsSessionEnvironmentPhaseFrameWaitTotalAndPausedSimDeltaRule(@TempDir final Path tempDir) throws Exception {
-        final ProfilerSettings settings = new ProfilerSettings(
-                false, false, false, ProfilerPreset.FRAME, ProfileEvent.CPU, 5
-        );
+        final ProfilerSettings settings = ProfilerSettings.fromConfig(
+                SsoConfigData.defaults().with(SsoConfigSchema.PROFILER_INTERVAL_MS, 5)
+                        .with(SsoConfigSchema.PROFILER_COMPRESSION, "none"));
         final ProfilerRecorder recorder = new ProfilerRecorder(
                 Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC),
                 System::nanoTime,
@@ -63,7 +65,7 @@ final class GameFrameTelemetryStateMachineTest {
         GameFrameTelemetry.updateDriverInfo("AMD", "RX 7900 XT", "4.6", "TIER1");
         recorder.onEnterState(GameFlowPhase.COMBAT);
 
-        final ProfilerRecorder.ActionResult started = recorder.startManual();
+        final ProfilerRecorder.ActionResult started = recorder.startManual(settings);
         assertTrue(started.success(), started.message());
 
         final long frame1 = GameFrameTelemetry.beginFrame();

@@ -50,8 +50,8 @@ public final class SsoProfiler {
         RECORDER.onExitGame();
     }
 
-    public static ProfilerRecorder.ActionResult startManual() {
-        return RECORDER.startManual();
+    public static ProfilerRecorder.ActionResult startManual(final ProfilerSettings settings) {
+        return RECORDER.startManual(settings);
     }
 
     public static ProfilerRecorder.ActionResult stopAndExport() {

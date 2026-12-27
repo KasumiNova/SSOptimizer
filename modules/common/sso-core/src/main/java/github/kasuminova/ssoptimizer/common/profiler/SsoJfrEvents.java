@@ -81,7 +81,8 @@ public final class SsoJfrEvents {
     @Name("sso.ModClass")
     @Label("SSOptimizer Mod Class")
     @Category({"SSOptimizer", "Metadata"})
-    @Description("Unique archive owner of a class read by the SSO host, using its runtime JVM internal name.")
+    @Description("Archive owner of a runtime JVM class. Empty owner revokes an earlier attribution.")
+    @Period("endChunk")
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoModClassEvent extends Event {

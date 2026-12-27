@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.util.mod;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 
@@ -31,10 +32,14 @@ public final class ModClassIndex {
         entries.merge(resource, owner, Owner::merge);
     }
 
-    /** 不阻塞类加载，向调用线程返回可直接匹配 JFR 方法的 JVM 内部类名。 */
-    public void forEachOwner(final BiConsumer<String, Owner> consumer) {
+    /**
+     * 在 JFR Chunk 边界增量导出唯一归属。exported 由调用者按 Chunk 持有，记录已经写出的资源名。
+     * 如果同名类在录制中出现来源冲突，则恰好发送一次空归属，撤销先前声明。
+     */
+    public void forEachChange(final Set<String> exported, final BiConsumer<String, Owner> consumer) {
         entries.forEach((resource, owner) -> {
-            if (!owner.id().isEmpty()) {
+            final boolean changed = owner.id().isEmpty() ? exported.remove(resource) : exported.add(resource);
+            if (changed) {
                 consumer.accept(resource.substring(0, resource.length() - ".class".length()), owner);
             }
         });

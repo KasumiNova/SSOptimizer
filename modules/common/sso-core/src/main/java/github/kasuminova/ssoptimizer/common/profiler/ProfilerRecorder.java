@@ -7,6 +7,7 @@ import org.apache.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -16,12 +17,14 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * 基于 JDK Flight Recorder 的性能分析会话状态机，协调自动录制、手动录制与配置热更新，输出 {@code .jfr} 文件。
- * 线程安全：所有状态读写与录制启停均受内部锁串行化保护。
+ * 管理游戏内自动与手动录制。启停和导出状态由 stateLock 保护，后台压缩与退出等待均在锁外执行。
  */
 public final class ProfilerRecorder {
     private static final Logger LOGGER = Logger.getLogger(ProfilerRecorder.class);
@@ -35,10 +38,13 @@ public final class ProfilerRecorder {
     private final Supplier<Path> outputDirSupplier;
     private final Supplier<ProfilerSettings> settingsSupplier;
     private final Set<Path> allocatedFiles = new HashSet<>();
+    private final ExecutorService archives = Executors.newSingleThreadExecutor(Thread.ofPlatform()
+            .name("SSOptimizer-Profiler-Archive").daemon().priority(Thread.MIN_PRIORITY).factory());
 
     private GameFlowPhase currentPhase = GameFlowPhase.STARTUP;
     private int saveLoadDepth;
     private Recording activeRecording;
+    private AsyncProfilerLoader.Capture activeCapture;
     private ActiveSession activeSession;
     private LastExport lastExport;
 
@@ -75,14 +81,18 @@ public final class ProfilerRecorder {
 
     public record ActiveSession(SessionOrigin origin,
                                 GameFlowPhase phase,
-                                ProfilerPreset preset,
-                                ProfileEvent event,
-                                int intervalMs,
+                                ProfilerSettings settings,
                                 long startNanoTime,
                                 Path outputFile) {
+        public Path exportTarget() {
+            final var compression = settings.compression();
+            return compression == ProfilerSettings.Compression.NONE ? outputFile
+                    : JfrArchive.destination(outputFile, compression == ProfilerSettings.Compression.SHUFFLE);
+        }
     }
 
     public record LastExport(Path exportedFile,
+                             Path pendingArchive,
                              Instant exportedAt,
                              long durationMillis,
                              String errorMessage) {
@@ -91,6 +101,7 @@ public final class ProfilerRecorder {
         }
     }
 
+    /** 异步压缩排队成功时 exportedFile 为空。最终文件以 Snapshot.lastExport 为准。 */
     public record ActionResult(boolean success, String message, Path exportedFile) {
         public static ActionResult ok(final String message, final Path exportedFile) {
             return new ActionResult(true, message, exportedFile);
@@ -130,6 +141,10 @@ public final class ProfilerRecorder {
 
     public void onEnterState(final GameFlowPhase nextPhase) {
         Objects.requireNonNull(nextPhase, "nextPhase");
+        if (nextPhase == GameFlowPhase.EXIT) {
+            onExitGame();
+            return;
+        }
         if (nextPhase == GameFlowPhase.SAVE || nextPhase == GameFlowPhase.LOAD) {
             throw new IllegalArgumentException("存读档阶段应通过 onBeginSaveLoad / onEndSaveLoad 触发: " + nextPhase);
         }
@@ -157,8 +172,7 @@ public final class ProfilerRecorder {
                         startSessionLocked(SessionOrigin.AUTO_GAMEPLAY, nextPhase, settings);
                     }
                 }
-                case EXIT -> stopAnySessionOnExitLocked();
-                case SAVE, LOAD -> throw new IllegalArgumentException("不支持的主流程阶段: " + nextPhase);
+                case EXIT, SAVE, LOAD -> throw new IllegalArgumentException("不支持的主流程阶段: " + nextPhase);
             }
         }
     }
@@ -211,9 +225,28 @@ public final class ProfilerRecorder {
 
     public void onExitGame() {
         synchronized (stateLock) {
-            saveLoadDepth = 0;
-            currentPhase = GameFlowPhase.EXIT;
-            stopAnySessionOnExitLocked();
+            if (!archives.isShutdown()) {
+                saveLoadDepth = 0;
+                currentPhase = GameFlowPhase.EXIT;
+                if (activeSession != null) {
+                    GameFrameTelemetry.onEnterRootPhase(GameFlowPhase.EXIT);
+                    stopActiveSessionLocked("退出游戏");
+                }
+                archives.shutdown();
+            }
+        }
+        // 正常退出与 JVM 钩子可能并发进入。两者都要等到最后一个任务完成，不能在中断时丢弃队列。
+        boolean interrupted = false;
+        while (!archives.isTerminated()) {
+            try {
+                archives.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
+            } catch (final InterruptedException e) {
+                interrupted = true;
+                LOGGER.warn("[SSO-Profiler] 退出时收到中断，继续等待性能报告归档完成", e);
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -222,9 +255,7 @@ public final class ProfilerRecorder {
         synchronized (stateLock) {
             if (settings.autoGameplay()) {
                 if (activeSession != null && activeSession.origin() == SessionOrigin.AUTO_GAMEPLAY) {
-                    if (activeSession.preset() != settings.preset()
-                            || activeSession.event() != settings.event()
-                            || activeSession.intervalMs() != settings.intervalMs()) {
+                    if (!activeSession.settings().equals(settings)) {
                         final ActionResult stopResult = stopActiveSessionLocked("采样参数已更新");
                         if (stopResult.success() && isGameplayPhase(currentPhase)) {
                             startSessionLocked(SessionOrigin.AUTO_GAMEPLAY, currentPhase, settings);
@@ -239,7 +270,7 @@ public final class ProfilerRecorder {
         }
     }
 
-    public ActionResult startManual() {
+    public ActionResult startManual(final ProfilerSettings settings) {
         synchronized (stateLock) {
             final Availability availability = checkAvailability();
             if (!availability.available()) {
@@ -254,7 +285,7 @@ public final class ProfilerRecorder {
                     return stopResult;
                 }
             }
-            return startSessionLocked(SessionOrigin.MANUAL, currentPhase, settingsSupplier.get());
+            return startSessionLocked(SessionOrigin.MANUAL, currentPhase, settings);
         }
     }
 
@@ -275,7 +306,7 @@ public final class ProfilerRecorder {
                     : Math.max(0L, (nanoTimeSource.getAsLong() - activeSession.startNanoTime()) / 1_000_000L);
             return new Snapshot(
                     availability.available(),
-                    availability.available() ? availability.detail() : null,
+                    availability.available() ? (activeRecording != null ? "JDK JFR" : availability.detail()) : null,
                     availability.available() ? null : availability.detail(),
                     currentPhase,
                     activeSession,
@@ -286,15 +317,12 @@ public final class ProfilerRecorder {
         }
     }
 
-    private void stopAnySessionOnExitLocked() {
-        if (activeSession != null) {
-            stopActiveSessionLocked("退出游戏");
-        }
-    }
-
     private ActionResult startSessionLocked(final SessionOrigin origin,
                                             final GameFlowPhase phase,
                                             final ProfilerSettings settings) {
+        if (archives.isShutdown()) {
+            return ActionResult.failed("性能分析器已停止");
+        }
         final Availability availability = checkAvailability();
         if (!availability.available()) {
             LOGGER.warn("[SSO-Profiler] 无法启动采样 (" + origin.displayName() + "): " + availability.detail());
@@ -303,38 +331,39 @@ public final class ProfilerRecorder {
 
         final Path outputFile = allocateOutputFileLocked(resolveFilePrefix(origin, phase));
         try {
-            startJfrRecordingLocked(settings.event(), settings.preset(), settings.intervalMs(), outputFile);
-        } catch (final IOException | RuntimeException e) {
-            final String detail = describeError(e);
+            startJfrRecordingLocked(settings, outputFile);
+        } catch (final IOException | LinkageError | RuntimeException e) {
+            final String detail = switch (settings.event()) {
+                case HARDWARE, CPU_CLOCK -> "请检查 Linux perf 权限与事件支持。 " + describeError(e);
+                default -> describeError(e);
+            };
             LOGGER.warn("[SSO-Profiler] 启动采样失败 (" + origin.displayName()
                     + ", phase=" + phase.filePrefix()
                     + ", preset=" + settings.preset().configValue()
                     + ", event=" + settings.event().configValue() + "): " + detail, e);
-            lastExport = new LastExport(null, clock.instant(), 0L, "启动性能录制失败: " + detail);
+            lastExport = new LastExport(null, null, clock.instant(), 0L, "启动性能录制失败: " + detail);
             return ActionResult.failed("启动性能录制失败: " + detail);
         }
 
         activeSession = new ActiveSession(
                 origin,
                 phase,
-                settings.preset(),
-                settings.event(),
-                settings.intervalMs(),
+                settings,
                 nanoTimeSource.getAsLong(),
                 outputFile
         );
-        LOGGER.info("[SSO-Profiler] 开始性能采样: backend=" + availability.detail()
+        LOGGER.info("[SSO-Profiler] 开始性能采样: backend=" + (activeRecording != null ? "JDK JFR" : availability.detail())
                 + ", origin=" + origin.displayName()
                 + ", phase=" + phase.filePrefix()
                 + ", preset=" + settings.preset().configValue()
                 + ", event=" + settings.event().configValue()
-                + ", interval=" + settings.intervalMs() + "ms"
+                + ", thresholds=" + formatSessionThresholds(settings)
                 + ", output=" + outputFile);
 
         final String message = "已开始" + origin.displayName() + "录制 ("
                 + settings.preset().displayName() + " / "
-                + settings.event().configValue() + " / " + settings.intervalMs() + "ms / jfr) -> "
-                + formatFileName(outputFile);
+                + settings.event().displayName() + ")，预计导出 "
+                + formatFileName(activeSession.exportTarget());
         return ActionResult.ok(message, null);
     }
 
@@ -344,14 +373,25 @@ public final class ProfilerRecorder {
         final long durationMillis = Math.max(0L, (nanoTimeSource.getAsLong() - session.startNanoTime()) / 1_000_000L);
         try {
             final Path exported = stopJfrRecordingLocked(session.outputFile());
-            lastExport = new LastExport(exported, clock.instant(), durationMillis, null);
             LOGGER.info("[SSO-Profiler] 性能采样已停止 (" + reason + ", origin=" + session.origin().displayName()
                     + ", duration=" + durationMillis + "ms): " + exported);
+            if (session.settings().compression() != ProfilerSettings.Compression.NONE) {
+                final LastExport pending = new LastExport(null, session.exportTarget(), null, durationMillis, null);
+                lastExport = pending;
+                try {
+                    archives.execute(() -> archive(session, pending));
+                } catch (final RuntimeException | LinkageError e) {
+                    lastExport = archiveFailure(exported, durationMillis, e);
+                    return ActionResult.ok(lastExport.errorMessage(), exported);
+                }
+                return ActionResult.ok("已停止录制，正在后台压缩为 " + formatFileName(pending.pendingArchive()), null);
+            }
+            lastExport = new LastExport(exported, null, clock.instant(), durationMillis, null);
             return ActionResult.ok("性能报告已导出: " + formatFileName(exported), exported);
-        } catch (final IOException | RuntimeException e) {
+        } catch (final IOException | LinkageError | RuntimeException e) {
             final String detail = describeError(e);
             final String failureMessage = "停止并导出性能报告失败: " + detail;
-            lastExport = new LastExport(null, clock.instant(), durationMillis, failureMessage);
+            lastExport = new LastExport(null, null, clock.instant(), durationMillis, failureMessage);
             LOGGER.warn("[SSO-Profiler] 停止并导出性能报告失败 (" + reason
                     + ", origin=" + session.origin().displayName()
                     + ", target=" + session.outputFile() + "): " + detail, e);
@@ -359,110 +399,144 @@ public final class ProfilerRecorder {
         }
     }
 
-    private void startJfrRecordingLocked(final ProfileEvent event,
-                                         final ProfilerPreset preset,
-                                         final int intervalMs,
-                                         final Path outputFile) throws IOException {
-        final Path parent = outputFile.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
+    private void archive(final ActiveSession session, final LastExport pending) {
+        LastExport result;
+        try {
+            final Path file = JfrArchive.compress(session.outputFile(),
+                    session.settings().compression() == ProfilerSettings.Compression.SHUFFLE);
+            result = new LastExport(file, null, clock.instant(), pending.durationMillis(), null);
+            LOGGER.info("[SSO-Profiler] 性能报告压缩完成: " + file);
+        } catch (final IOException | RuntimeException | LinkageError e) {
+            result = archiveFailure(session.outputFile(), pending.durationMillis(), e);
         }
-        closeActiveRecordingQuietly();
+        synchronized (stateLock) {
+            // 新分段可能已停止，或用户刚导出了未压缩的报告。
+            if (lastExport == pending) {
+                lastExport = result;
+            }
+        }
+    }
+
+    private LastExport archiveFailure(final Path source, final long durationMillis, final Throwable failure) {
+        LOGGER.warn("[SSO-Profiler] 压缩失败，已保留原始报告 " + source, failure);
+        return new LastExport(source, null, clock.instant(), durationMillis,
+                "压缩失败，已保留 " + formatFileName(source) + " · " + describeError(failure));
+    }
+
+    private void startJfrRecordingLocked(final ProfilerSettings settings, final Path outputFile) throws IOException {
+        final String platform = AsyncProfilerLoader.PLATFORM;
+        if (!settings.event().supportedOn(platform)) {
+            throw new IllegalArgumentException("当前平台不支持" + settings.event().displayName() + "，请切换录制模式");
+        }
+        Files.createDirectories(outputFile.getParent());
         GameFrameTelemetry.ensurePeriodicMetadataRegistered();
         final Recording recording = new Recording();
+        boolean reserved = false;
         try {
-            final String enabledGroups = configureRecording(recording, event, preset, intervalMs);
-            final String thresholds = formatSessionThresholds(preset, intervalMs);
-            GameFrameTelemetry.prepareSession(
-                    event,
-                    preset,
-                    intervalMs,
-                    enabledGroups,
-                    thresholds
-            );
+            final boolean async = platform != null && settings.event() != ProfileEvent.EVENTS;
+            final String enabledGroups = configureRecording(recording, settings, async);
+            GameFrameTelemetry.prepareSession(settings.event(), settings.preset(), settings.intervalMs(),
+                    enabledGroups, formatSessionThresholds(settings));
             SharedFrameWorkers.clearTelemetrySummary();
-            recording.start();
-        } catch (final RuntimeException e) {
-            GameFrameTelemetry.endSession();
+            Files.createFile(outputFile);
+            reserved = true;
+            if (!async) {
+                // 先绑定目标，即使 JVM 的 JFR 退出钩子先停止录制，也会写出同一份文件。
+                recording.setDestination(outputFile);
+                recording.start();
+                activeRecording = recording;
+                return;
+            }
+
+            // 这里的 Recording 只生成事件配置。真正的 JDK 录制由 AP JfrSync 启停。
+            final var jfrSettings = recording.getSettings();
+            final String name = recording.getName();
             recording.close();
-            throw new IOException("启动 JFR 性能录制失败: " + describeError(e), e);
+            activeCapture = AsyncProfilerLoader.startGame(settings, outputFile, jfrSettings);
+            // JFC 只传递事件设置。JfrSync 的 JDK 录制需另设滚动上限，AP 自身的块由其在停止时追加。
+            final Recording master = FlightRecorder.getFlightRecorder().getRecordings().stream()
+                    .filter(candidate -> outputFile.equals(candidate.getDestination()))
+                    .findFirst().orElseThrow(() -> new IllegalStateException("找不到联合录制的 JDK 会话"));
+            master.setName(name);
+            master.setMaxSize(MAX_RECORDING_SIZE_BYTES);
+        } catch (final IOException | LinkageError | RuntimeException failure) {
+            GameFrameTelemetry.endSession();
+            try {
+                recording.close();
+                if (activeCapture != null) {
+                    activeCapture.close();
+                }
+            } catch (final RuntimeException | LinkageError cleanup) {
+                failure.addSuppressed(cleanup);
+            } finally {
+                activeCapture = null;
+            }
+            if (reserved) {
+                try {
+                    Files.deleteIfExists(outputFile);
+                } catch (final IOException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+            }
+            throw failure;
         }
-        activeRecording = recording;
     }
 
     private Path stopJfrRecordingLocked(final Path outputFile) throws IOException {
         final Recording recording = activeRecording;
+        final AsyncProfilerLoader.Capture capture = activeCapture;
         activeRecording = null;
-        if (recording == null) {
-            throw new IOException("当前没有正在运行的 JFR 录制会话");
-        }
-        final Path normalized = outputFile.toAbsolutePath().normalize();
-        final Path parent = normalized.getParent();
-        try {
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
+        activeCapture = null;
+        try (recording; capture) {
             SharedFrameWorkers.flushTelemetrySummary(GameFrameTelemetry.currentFrameId());
-            GameFrameTelemetry.emitModClasses();
-            recording.stop();
-            recording.dump(normalized);
-            return normalized;
+            // 关闭已绑定目标的 Recording 时 JDK 同步写出，关闭 capture 时 AP 还会追加自己的块。
         } finally {
             GameFrameTelemetry.endSession();
-            recording.close();
         }
+        if (Files.size(outputFile) == 0) {
+            throw new IOException("导出的 JFR 为空，请检查磁盘空间和目录权限");
+        }
+        return outputFile;
     }
 
-    private void closeActiveRecordingQuietly() {
-        if (activeRecording == null) {
-            return;
-        }
-        try {
-            activeRecording.close();
-        } catch (final RuntimeException e) {
-            LOGGER.warn("[SSO-Profiler] 关闭遗留 JFR 录制会话失败", e);
-        } finally {
-            activeRecording = null;
-        }
-    }
-
-    private static String configureRecording(final Recording recording,
-                                             final ProfileEvent event,
-                                             final ProfilerPreset preset,
-                                             final int intervalMs) {
-        final Duration period = Duration.ofMillis(intervalMs);
+    static String configureRecording(final Recording recording, final ProfilerSettings settings, final boolean async) {
+        final ProfilerPreset preset = settings.preset();
+        final ProfileEvent event = settings.event();
+        final Duration period = Duration.ofMillis(settings.intervalMs());
         recording.setName("SSOptimizer-" + preset.configValue() + "-" + event.configValue());
         recording.setToDisk(true);
         recording.setMaxSize(MAX_RECORDING_SIZE_BYTES);
         recording.setDumpOnExit(false);
 
-        switch (event) {
-            case CPU -> {
-                recording.enable("jdk.ExecutionSample").withPeriod(period).withStackTrace();
-                recording.enable("jdk.NativeMethodSample").withPeriod(period).withStackTrace();
-                recording.enable("jdk.Compilation").withThreshold(Duration.ofMillis(10));
-                recording.enable("jdk.GarbageCollection").withThreshold(Duration.ZERO);
-                recording.enable("jdk.CPULoad").withPeriod(Duration.ofSeconds(1));
-            }
-            case WALL -> {
-                recording.enable("jdk.ExecutionSample").withPeriod(period).withStackTrace();
-                recording.enable("jdk.NativeMethodSample").withPeriod(period).withStackTrace();
-                recording.enable("jdk.ThreadPark").withThreshold(period).withStackTrace();
-                recording.enable("jdk.ThreadSleep").withThreshold(period).withStackTrace();
-                recording.enable("jdk.JavaMonitorWait").withThreshold(period).withStackTrace();
-                recording.enable("jdk.JavaMonitorEnter").withThreshold(period).withStackTrace();
-                recording.enable("jdk.Compilation").withThreshold(Duration.ofMillis(10));
-            }
-            case ALLOC -> {
-                final int rate = Math.max(50, 300 / Math.max(1, intervalMs));
-                recording.enable("jdk.ObjectAllocationSample").with("throttle", rate + "/s").withStackTrace();
-                recording.enable("jdk.GarbageCollection").withThreshold(Duration.ZERO);
-            }
-            case LOCK -> {
-                recording.enable("jdk.JavaMonitorEnter").withThreshold(period).withStackTrace();
-                recording.enable("jdk.ThreadPark").withThreshold(period).withStackTrace();
+        // Windows 使用 JDK 自身的执行栈与阈值事件。AP 通过 JfrSync 提交执行、分配和锁竞争栈。
+        if (!async && event != ProfileEvent.EVENTS) {
+            switch (event) {
+                case CPU, CPU_ONLY -> {
+                    recording.enable("jdk.ExecutionSample").withPeriod(period).withStackTrace();
+                    recording.enable("jdk.NativeMethodSample").withPeriod(period).withStackTrace();
+                    recording.enable("jdk.ThreadCPULoad").withPeriod(Duration.ofSeconds(1));
+                }
+                case ALLOC -> {
+                    final int rate = Math.max(50, 300 / settings.intervalMs());
+                    recording.enable("jdk.ObjectAllocationSample").with("throttle", rate + "/s").withStackTrace();
+                }
+                case LOCK -> {
+                    recording.enable("jdk.JavaMonitorEnter").withThreshold(period).withStackTrace();
+                    recording.enable("jdk.ThreadPark").withThreshold(period).withStackTrace();
+                }
+                default -> throw new IllegalArgumentException("JDK JFR 不支持" + event.displayName());
             }
         }
+        if (event == ProfileEvent.CPU || event == ProfileEvent.WALL || event == ProfileEvent.CPU_CLOCK
+                || event == ProfileEvent.NATIVE_LOCK) {
+            recording.enable("jdk.ThreadPark").withThreshold(period).withStackTrace();
+            recording.enable("jdk.ThreadSleep").withThreshold(period).withStackTrace();
+            recording.enable("jdk.JavaMonitorWait").withThreshold(period).withStackTrace();
+            recording.enable("jdk.JavaMonitorEnter").withThreshold(period).withStackTrace();
+        }
+        recording.enable("jdk.Compilation").withThreshold(Duration.ofMillis(10));
+        recording.enable("jdk.GarbageCollection").withThreshold(Duration.ZERO);
+        recording.enable("jdk.CPULoad").withPeriod(Duration.ofSeconds(1));
 
         // 所有档位均补齐低开销 JVM 停顿、线程生命周期与活动设置元数据，避免统计缺口。
         recording.enable("jdk.ActiveSetting");
@@ -474,10 +548,11 @@ public final class ProfilerRecorder {
         recording.enable("sso.Session").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.Environment").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.ModCodeSource").with("period", "beginChunk").withoutStackTrace();
-        recording.enable("sso.ModClass").withoutStackTrace();
+        recording.enable("sso.ModClass").with("period", "endChunk").withoutStackTrace();
         recording.enable("sso.Phase").withoutStackTrace();
 
         final StringBuilder groups = new StringBuilder("basic,jvm_pause,thread_lifecycle");
+        groups.append(async ? ",async_profiler" : ",jdk");
         if (preset.includesFrameEvents()) {
             recording.enable("sso.LoadStage").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("sso.SaveStage").withThreshold(Duration.ZERO).withoutStackTrace();
@@ -508,14 +583,28 @@ public final class ProfilerRecorder {
         return groups.toString();
     }
 
-    private static String formatSessionThresholds(final ProfilerPreset preset, final int intervalMs) {
-        if (preset.includesDetailedEvents()) {
-            return "intervalMs=" + intervalMs + ",strideBatchThresholdUs=0";
+    private static String formatSessionThresholds(final ProfilerSettings settings) {
+        final StringBuilder thresholds = new StringBuilder("intervalMs=").append(settings.intervalMs());
+        if (AsyncProfilerLoader.PLATFORM != null) {
+            switch (settings.event()) {
+                case CPU, WALL, CPU_CLOCK -> {
+                    thresholds.append(",wallIntervalMs=").append(settings.effectiveWallIntervalMs());
+                    if (settings.event() == ProfileEvent.CPU_CLOCK) {
+                        thresholds.append(",cpuIntervalUs=").append(settings.cpuIntervalUs());
+                    }
+                }
+                case ALLOC, LIVE, NATIVE_MEMORY -> thresholds.append(",allocationIntervalKb=")
+                        .append(settings.allocationIntervalKb());
+                case HARDWARE -> thresholds.append(",hardwareEvent=").append(settings.hardwareEvent())
+                        .append(",hardwarePeriod=").append(settings.hardwarePeriod());
+                default -> { /* 其余模式只使用 intervalMs。 */ }
+            }
         }
-        if (preset.includesFrameEvents()) {
-            return "intervalMs=" + intervalMs + ",strideBatchThresholdUs=" + STRIDE_BATCH_FRAME_THRESHOLD_MICROS;
+        if (settings.preset().includesFrameEvents()) {
+            thresholds.append(",strideBatchThresholdUs=")
+                    .append(settings.preset().includesDetailedEvents() ? 0L : STRIDE_BATCH_FRAME_THRESHOLD_MICROS);
         }
-        return "intervalMs=" + intervalMs;
+        return thresholds.toString();
     }
 
     private static Availability checkAvailability() {
@@ -523,8 +612,10 @@ public final class ProfilerRecorder {
             if (!FlightRecorder.isAvailable()) {
                 return new Availability(false, "当前 JVM 未启用 JDK Flight Recorder");
             }
-            return new Availability(true, "JDK Flight Recorder (Java " + Runtime.version().feature() + ")");
+            return new Availability(true, AsyncProfilerLoader.PLATFORM == null
+                    ? "JDK JFR · 执行与事件" : "async-profiler + JFR");
         } catch (final LinkageError | RuntimeException e) {
+            LOGGER.warn("[SSO-Profiler] JDK Flight Recorder 不可用", e);
             return new Availability(false, "JDK Flight Recorder 不可用: " + describeError(e));
         }
     }
@@ -537,7 +628,9 @@ public final class ProfilerRecorder {
                     ? prefix + "_" + timestamp
                     : prefix + "_" + timestamp + "-" + attempt;
             final Path candidate = outputDir.resolve(baseName + ".jfr");
-            if (!allocatedFiles.contains(candidate) && !Files.exists(candidate)) {
+            if (!allocatedFiles.contains(candidate) && !Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.exists(JfrArchive.destination(candidate, false), LinkOption.NOFOLLOW_LINKS)
+                    && !Files.exists(JfrArchive.destination(candidate, true), LinkOption.NOFOLLOW_LINKS)) {
                 allocatedFiles.add(candidate);
                 return candidate;
             }

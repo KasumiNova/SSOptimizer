@@ -4,6 +4,7 @@ import com.fs.starfarer.loading.SpecStore;
 import com.fs.starfarer.title.MissionDefinition;
 import com.fs.starfarer.title.MissionSpec;
 import com.fs.starfarer.title.TitleScreenState;
+import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import org.apache.log4j.Logger;
 
 import java.io.BufferedWriter;
@@ -126,8 +127,7 @@ public final class BenchmarkDriver {
             measureStartNs = nowNs;
             emitEvent(cfg, "COMBAT_MEASURE_START", nowMs, nowNs);
             if (!profilerStarted && profiler != null) {
-                profilerStarted = true;
-                profiler.start(cfg.profilerEvent());
+                profilerStarted = profiler.start(cfg.profilerEvent());
             }
         } else if (measureActive) {
             recordFrameTime(dtMs);
@@ -184,6 +184,8 @@ public final class BenchmarkDriver {
     }
 
     private static void exitBenchmarkProcess() {
+        // System.exit 会并发启动 JVM 的 JFR 关闭钩子，先在游戏主线程完整导出会话。
+        SsoProfiler.onExitGame();
         final Thread watchdog = new Thread(() -> {
             try {
                 Thread.sleep(5_000L);

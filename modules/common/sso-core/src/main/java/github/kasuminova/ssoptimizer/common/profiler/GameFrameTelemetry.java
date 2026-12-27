@@ -4,6 +4,8 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.ModManagerAPI;
 import com.fs.starfarer.api.ModSpecAPI;
 import com.fs.starfarer.api.SettingsAPI;
+import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
@@ -20,8 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
@@ -42,6 +46,7 @@ public final class GameFrameTelemetry {
     private static final AtomicLong SESSION_ID_SEQ = new AtomicLong(1L);
     private static final AtomicLong PHASE_ID_SEQ = new AtomicLong(1L);
     private static final AtomicLong FRAME_ID_SEQ = new AtomicLong(1L);
+    private static final Set<String> EXPORTED_CLASSES = new HashSet<>();
     private static final AtomicBoolean PERIODIC_REGISTERED = new AtomicBoolean(false);
 
     private static volatile long activeSessionId = MISSING_ID;
@@ -171,8 +176,9 @@ public final class GameFrameTelemetry {
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoSessionEvent.class, GameFrameTelemetry::emitSessionEvent);
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoEnvironmentEvent.class, GameFrameTelemetry::emitEnvironmentEvent);
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModCodeSourceEvent.class, GameFrameTelemetry::emitModCodeSourceEvents);
+            FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModClassEvent.class, GameFrameTelemetry::emitModClasses);
         } catch (final LinkageError | RuntimeException e) {
-            LOGGER.warn("[SSO-Profiler] 注册 JFR beginChunk 周期元数据回调失败", e);
+            LOGGER.warn("[SSO-Profiler] 注册 JFR Chunk 周期元数据回调失败", e);
         }
     }
 
@@ -207,6 +213,9 @@ public final class GameFrameTelemetry {
     public static void endSession() {
         activeSessionId = MISSING_ID;
         activeSessionInfo = SessionInfo.EMPTY;
+        synchronized (EXPORTED_CLASSES) {
+            EXPORTED_CLASSES.clear();
+        }
     }
 
     public static long onEnterRootPhase(final GameFlowPhase phase) {
@@ -588,6 +597,11 @@ public final class GameFrameTelemetry {
         event.enabledGroups = info.enabledGroups();
         event.thresholds = info.thresholds();
         event.commit();
+        // 每块独立携带已加载类，避免滚动淘汰遗失索引。endChunk 只写本块新增与撤销。
+        synchronized (EXPORTED_CLASSES) {
+            EXPORTED_CLASSES.clear();
+            emitModClasses();
+        }
     }
 
     static void emitEnvironmentEvent() {
@@ -636,18 +650,19 @@ public final class GameFrameTelemetry {
         event.commit();
     }
 
-    // 停止前只写一次，包含录制前及录制中读取的类，也不受滚动丢弃早期 Chunk 的影响。
-    static void emitModClasses() {
-        final long session = activeSessionId;
-        if (session == MISSING_ID || !new SsoJfrEvents.SsoModClassEvent().isEnabled()) return;
-        ModClassIndex.SHARED.forEachOwner((className, owner) -> {
-            final var event = new SsoJfrEvents.SsoModClassEvent();
-            event.sessionId = session;
-            event.modId = owner.id();
-            event.modName = owner.name();
-            event.className = className;
-            event.commit();
-        });
+    private static void emitModClasses() {
+        synchronized (EXPORTED_CLASSES) {
+            final long session = activeSessionId;
+            if (session == MISSING_ID || !new SsoJfrEvents.SsoModClassEvent().isEnabled()) return;
+            ModClassIndex.SHARED.forEachChange(EXPORTED_CLASSES, (className, owner) -> {
+                final var event = new SsoJfrEvents.SsoModClassEvent();
+                event.sessionId = session;
+                event.modId = owner.id();
+                event.modName = owner.name();
+                event.className = className;
+                event.commit();
+            });
+        }
     }
 
     static void emitModCodeSourceEvents() {
@@ -785,12 +800,10 @@ public final class GameFrameTelemetry {
         return (impl != null && !impl.isBlank()) ? impl : "dev";
     }
 
+    /** 独立录制探针没有安装游戏宿主的映射服务，此时标记命名空间未知。 */
     private static String resolveNamespace() {
-        final String prop = System.getProperty("ssoptimizer.namespace");
-        if (prop != null && !prop.isBlank()) {
-            return prop.trim();
-        }
-        return "unknown";
+        final RuntimeSymbolTranslator translator = ServiceRegistry.getOrNull(RuntimeSymbolTranslator.class);
+        return translator != null ? translator.namespace() : "unknown";
     }
 
     private static String resolveGameBuild() {

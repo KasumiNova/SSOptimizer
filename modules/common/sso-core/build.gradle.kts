@@ -9,6 +9,8 @@ dependencies {
     compileOnly(libs.rfb) { isTransitive = false }
     implementation(libs.gson)
     implementation(libs.async.profiler)
+    implementation(libs.zstd.jni)
+    implementation(libs.fastutil)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

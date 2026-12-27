@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.util.mod;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,7 +25,27 @@ class ModClassIndexTest {
         index.record("com/fs/Ship.class", a);
         index.record("com/fs/Ship.class", ModClassIndex.Owner.UNKNOWN);
         var classes = new HashMap<String, ModClassIndex.Owner>();
-        index.forEachOwner(classes::put);
+        index.forEachChange(new HashSet<>(), classes::put);
         assertEquals(Map.of("data/scripts/A", a, "data/scripts/A$Inner", b), classes);
+    }
+
+    @Test
+    void laterConflictsRevokeEarlierOwnershipWithoutRepeatingKnownClasses() {
+        var index = new ModClassIndex();
+        var seen = new HashSet<String>();
+        var changed = new HashMap<String, ModClassIndex.Owner>();
+        var owner = new ModClassIndex.Owner("a", "Alpha");
+        index.record("data/Foo.class", owner);
+        index.record("data/Bar.class", owner);
+        index.forEachChange(seen, changed::put);
+        assertEquals(Map.of("data/Foo", owner, "data/Bar", owner), changed);
+        changed.clear();
+        index.record("data/Foo.class", ModClassIndex.Owner.UNKNOWN);
+        index.record("data/Baz.class", owner);
+        index.forEachChange(seen, changed::put);
+        assertEquals(Map.of("data/Foo", ModClassIndex.Owner.UNKNOWN, "data/Baz", owner), changed);
+        changed.clear();
+        index.forEachChange(seen, changed::put);
+        assertEquals(Map.of(), changed);
     }
 }

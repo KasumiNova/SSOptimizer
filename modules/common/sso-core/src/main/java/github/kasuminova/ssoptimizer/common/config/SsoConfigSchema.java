@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.common.config;
 
+import github.kasuminova.ssoptimizer.common.profiler.ProfileEvent;
+import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -214,14 +217,32 @@ public final class SsoConfigSchema {
             "profiler.preset", PROFILER, LIVE, "frame", List.of("basic", "frame", "detailed"),
             "观测采集档位", "选择性能录制采集深度：basic 仅基础采样与元数据、frame（默认）增加帧边界/等待汇总/渲染与调度统计、detailed 增加逐段等待与任务切片明细。");
     public static final ConfigOption PROFILER_EVENT = enumOpt(
-            "profiler.event", PROFILER, LIVE, "cpu", List.of("cpu", "wall", "alloc", "lock"),
-            "采样事件类型", "选择性能分析采样事件：cpu 计算耗时、wall 挂钟时间、alloc 内存分配、lock 锁竞争。").asAdvanced();
+            "profiler.event", PROFILER, LIVE, "cpu", ProfileEvent.configValues(),
+            "录制模式", "标准分析同时查看 CPU、线程经过时间与 JVM 等待。轻量执行保留执行栈。仅记录事件关闭周期性抓栈，配合 frame 可追踪帧耗时与渲染、调度阶段。Windows 使用 JDK 执行采样与等待事件。");
+    public static final ConfigOption PROFILER_COMPRESSION = enumOpt(
+            "profiler.compression", PROFILER, LIVE, "zstd", ProfilerSettings.Compression.configValues(),
+            "报告压缩方式", "停止录制后在后台压缩并校验。默认使用标准 Zstd 6（.jfr.zst）。重排压缩（.ssojfr）为实验功能，需手动选择。不压缩或压缩失败时保留原始 .jfr。");
     public static final ConfigOption PROFILER_INTERVAL_MS = intOpt(
-            "profiler.intervalMs", PROFILER, LIVE, 1, 1, 20, 1,
-            "采样间隔", "设置性能分析采样周期（毫秒），数值越小精度越高，采样开销也略微增加。").asAdvanced();
-    public static final ConfigOption PROFILER_FORMAT = enumOpt(
-            "profiler.format", PROFILER, LIVE, "jfr", List.of("jfr", "html", "jfr+collapsed"),
-            "报告导出格式", "设置性能报告格式：jfr 标准记录、html 交互式火焰图、jfr+collapsed 同时导出折叠栈文本。").asAdvanced();
+            "profiler.intervalMs", PROFILER, LIVE, 2, 1, 20, 1,
+            "执行与等待间隔", "设置 CPU 周期、JVM 等待阈值、锁竞争累计间隔或方法追踪耗时阈值。等待诊断也按此间隔采集 Wall，建议短时录制。").asAdvanced();
+    public static final ConfigOption PROFILER_WALL_INTERVAL_MS = intOpt(
+            "profiler.wallIntervalMs", PROFILER, LIVE, 10, 1, 100, 1,
+            "标准分析 Wall 间隔", "async-profiler 按此周期观察各线程，包括阻塞和睡眠。线程较多时，增大间隔可降低录制开销。").asAdvanced();
+    public static final ConfigOption PROFILER_CPU_INTERVAL_US = intOpt(
+            "profiler.cpuIntervalUs", PROFILER, LIVE, 1000, 100, 10000, 100,
+            "高频 CPU 周期", "仅 Linux 高频 CPU 模式使用。通过 perf 采集用户态 cpu-clock，依赖 perf 权限。Wall 周期独立设置，短周期会增加开销。").asAdvanced();
+    public static final ConfigOption PROFILER_ALLOCATION_INTERVAL_KB = intOpt(
+            "profiler.allocationIntervalKb", PROFILER, LIVE, 512, 16, 4096, 16,
+            "分配间隔", "async-profiler 按分配字节采集 Java 分配、存活对象或原生分配。原生分配同时记录释放，建议短时录制。").asAdvanced();
+    public static final ConfigOption PROFILER_TRACE_METHOD = strOpt(
+            "profiler.traceMethod", PROFILER, LIVE, "",
+            "方法追踪目标", "粘贴当前游戏命名空间的完整签名，例如 example.Engine.update(F)V。仅方法追踪模式启用，建议短时录制。").asAdvanced();
+    public static final ConfigOption PROFILER_HARDWARE_EVENT = enumOpt(
+            "profiler.hardwareEvent", PROFILER, LIVE, "cycles", ProfileEvent.HARDWARE_EVENTS,
+            "硬件事件", "仅 Linux 硬件计数器模式使用。依赖处理器支持及 perf 权限，每次录制观察一种事件。").asAdvanced();
+    public static final ConfigOption PROFILER_HARDWARE_PERIOD = intOpt(
+            "profiler.hardwarePeriod", PROFILER, LIVE, 1000000, 10000, 10000000, 10000,
+            "硬件计数周期", "累计指定次数的硬件事件后采集一次调用栈。请根据事件频率调整，单位为事件次数。").asAdvanced();
 
     // 诊断与日志
     public static final ConfigOption LOG_VERBOSE = boolOpt(
@@ -255,13 +276,13 @@ public final class SsoConfigSchema {
             IME_ENABLE, IME_BACKEND,
             SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_FPS,
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
-            PROFILER_PRESET, PROFILER_EVENT, PROFILER_INTERVAL_MS, PROFILER_FORMAT,
+            PROFILER_PRESET, PROFILER_EVENT, PROFILER_COMPRESSION, PROFILER_INTERVAL_MS, PROFILER_WALL_INTERVAL_MS,
+            PROFILER_CPU_INTERVAL_US, PROFILER_ALLOCATION_INTERVAL_KB, PROFILER_TRACE_METHOD, PROFILER_HARDWARE_EVENT, PROFILER_HARDWARE_PERIOD,
             LOG_VERBOSE, LOG_SPRITE_STATS, LOG_BIND_STATS
     );
 
     private static final Map<String, ConfigOption> BY_KEY = buildKeyIndex(ALL_OPTIONS);
-    private static final Map<ConfigCategory, List<ConfigOption>> STANDARD_BY_CATEGORY = buildCategoryIndex(ALL_OPTIONS, false);
-    private static final Map<ConfigCategory, List<ConfigOption>> ADVANCED_BY_CATEGORY = buildCategoryIndex(ALL_OPTIONS, true);
+    private static final Map<ConfigCategory, List<ConfigOption>> STANDARD_BY_CATEGORY = buildStandardCategoryIndex(ALL_OPTIONS);
     private static final List<ConfigOption> ADVANCED_OPTIONS = ALL_OPTIONS.stream().filter(ConfigOption::advanced).toList();
 
     private SsoConfigSchema() {
@@ -279,16 +300,8 @@ public final class SsoConfigSchema {
         return STANDARD_BY_CATEGORY.getOrDefault(category, List.of());
     }
 
-    public static List<ConfigOption> advancedOptionsInCategory(final ConfigCategory category) {
-        return ADVANCED_BY_CATEGORY.getOrDefault(category, List.of());
-    }
-
     public static List<ConfigOption> advancedOptions() {
         return ADVANCED_OPTIONS;
-    }
-
-    public static int advancedOptionCount() {
-        return ADVANCED_OPTIONS.size();
     }
 
     private static ConfigOption boolOpt(final String key, final ConfigCategory category, final ConfigEffect effect,
@@ -323,14 +336,13 @@ public final class SsoConfigSchema {
         return Collections.unmodifiableMap(index);
     }
 
-    private static Map<ConfigCategory, List<ConfigOption>> buildCategoryIndex(final List<ConfigOption> options,
-                                                                              final boolean advanced) {
+    private static Map<ConfigCategory, List<ConfigOption>> buildStandardCategoryIndex(final List<ConfigOption> options) {
         final EnumMap<ConfigCategory, List<ConfigOption>> grouped = new EnumMap<>(ConfigCategory.class);
         for (final ConfigCategory category : ConfigCategory.values()) {
             grouped.put(category, new ArrayList<>());
         }
         for (final ConfigOption option : options) {
-            if (option.advanced() == advanced) {
+            if (!option.advanced()) {
                 grouped.get(option.category()).add(option);
             }
         }
