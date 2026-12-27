@@ -53,6 +53,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         }
     }
 
+    private final int schedulerId;
     private final String name;
     private final int workerCount;
     private final IdlePolicy idlePolicy;
@@ -76,6 +77,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                         final FailureObserver failureObserver,
                         final long workerSpinNanos,
                         final long callerSpinNanos) {
+        this.schedulerId = StrideTelemetryContext.nextSchedulerId();
         this.name = name;
         this.workerCount = workerCount;
         this.idlePolicy = idlePolicy;
@@ -238,12 +240,25 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         if (!callerBusy.compareAndSet(false, true)) {
             throw new IllegalStateException("JobScheduler [" + name + "] does not support concurrent external dispatch");
         }
+        final long batchId = StrideTelemetryContext.nextBatchId();
+        final long parentBatchId = StrideTelemetryContext.pushBatchId(batchId);
+        final StrideJfrEvents.StrideBatchEvent batchEvent = new StrideJfrEvents.StrideBatchEvent();
+        final boolean recordBatch = batchEvent.isEnabled();
+        if (recordBatch) {
+            batchEvent.schedulerId = schedulerId;
+            batchEvent.batchId = batchId;
+            batchEvent.parentBatchId = parentBatchId;
+            batchEvent.taskCount = count;
+            batchEvent.workerCount = workerCount;
+            batchEvent.begin();
+        }
+        String outcome = "COMPLETED";
         boolean completed = false;
         StrideBatchSlot slot = null;
         try {
             final int epoch = nextEpoch();
             slot = slots[epoch & SLOT_MASK];
-            slot.prepareBatch(epoch, mode, tasks, indexedTask, rangeTask, count, minGrain, Thread.currentThread());
+            slot.prepareBatch(epoch, batchId, mode, tasks, indexedTask, rangeTask, count, minGrain, Thread.currentThread());
             if (quiesced) {
                 quiesced = false;
             }
@@ -258,14 +273,28 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
             try {
                 drainSlot(slot, epoch, false);
-                waitForCompletion(slot);
+                waitForCompletion(slot, batchId);
                 completed = true;
             } finally {
                 PUBLISHED_EPOCH.setRelease(this, 0);
             }
 
+            if (slot.failureCount() > 0) {
+                outcome = "RECOVERED_RERUN";
+            }
             handleFailures(slot, mode, tasks, indexedTask, rangeTask);
+        } catch (final Throwable t) {
+            outcome = "FAILED";
+            throw t;
         } finally {
+            if (recordBatch) {
+                batchEvent.outcome = outcome;
+                batchEvent.end();
+                if (batchEvent.shouldCommit()) {
+                    batchEvent.commit();
+                }
+            }
+            StrideTelemetryContext.popBatchId(parentBatchId);
             if (completed && slot != null) {
                 // 先作废 epochAndCursor 再清空业务引用，避免延迟工作线程读到已清空描述符。
                 StrideBatchSlot.EPOCH_AND_CURSOR.setVolatile(slot, 0L);
@@ -284,6 +313,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         final byte mode = slot.mode;
         final int count = slot.count;
         final int minGrain = slot.minGrain;
+        final long batchId = slot.batchId;
         final Runnable[] tasks = slot.tasks;
         final IntConsumer indexedTask = slot.indexedTask;
         final RangeConsumer rangeTask = slot.rangeTask;
@@ -300,6 +330,17 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 ? ceilDivPositive(count, minGrain)
                 : count;
         final int desiredHelpers = Math.min(workerCount, totalUnits - 1);
+
+        final StrideJfrEvents.StrideSliceEvent sliceEvent = new StrideJfrEvents.StrideSliceEvent();
+        final boolean recordSlice = sliceEvent.isEnabled();
+        if (recordSlice) {
+            sliceEvent.batchId = batchId;
+            sliceEvent.kind = onWorker ? "WORKER" : "CALLER";
+            sliceEvent.begin();
+        }
+        final long previousWorkerBatch = onWorker
+                ? StrideTelemetryContext.pushBatchId(batchId)
+                : StrideTelemetryContext.MISSING_ID;
 
         int localCompleted = 0;
         boolean executedAny = false;
@@ -343,10 +384,21 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 cur = (long) StrideBatchSlot.EPOCH_AND_CURSOR.getAcquire(slot);
             }
         } finally {
+            if (onWorker) {
+                StrideTelemetryContext.popBatchId(previousWorkerBatch);
+            }
             if (localCompleted > 0) {
                 final int after = (int) StrideBatchSlot.REMAINING.getAndAdd(slot, -localCompleted) - localCompleted;
                 if (after == 0 && callerThread != null && callerThread != Thread.currentThread()) {
                     LockSupport.unpark(callerThread);
+                }
+            }
+            if (recordSlice && executedAny) {
+                sliceEvent.workCount = localCompleted;
+                sliceEvent.result = "COMPLETED";
+                sliceEvent.end();
+                if (sliceEvent.shouldCommit()) {
+                    sliceEvent.commit();
                 }
             }
         }
@@ -423,25 +475,69 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         }
     }
 
-    private void waitForCompletion(final StrideBatchSlot slot) {
+    private void waitForCompletion(final StrideBatchSlot slot, final long batchId) {
         if ((int) StrideBatchSlot.REMAINING.getAcquire(slot) == 0) {
             return;
         }
         if (callerSpinNanos > 0L) {
+            final StrideJfrEvents.StrideWaitEvent spinEvent = new StrideJfrEvents.StrideWaitEvent();
+            final boolean recordSpin = spinEvent.isEnabled();
+            if (recordSpin) {
+                spinEvent.batchId = batchId;
+                spinEvent.kind = "CALLER_SPIN";
+                spinEvent.begin();
+            }
             final long spinStart = System.nanoTime();
             int spins = 0;
+            boolean satisfied = false;
             while ((int) StrideBatchSlot.REMAINING.getAcquire(slot) != 0) {
                 if ((++spins & 15) == 0 && System.nanoTime() - spinStart >= callerSpinNanos) {
                     break;
                 }
                 Thread.onSpinWait();
             }
+            satisfied = (int) StrideBatchSlot.REMAINING.getAcquire(slot) == 0;
+            if (recordSpin) {
+                spinEvent.workCount = spins;
+                spinEvent.result = satisfied ? "SATISFIED" : "TIMED_OUT";
+                spinEvent.end();
+                if (spinEvent.shouldCommit()) {
+                    spinEvent.commit();
+                }
+            }
+            if (satisfied) {
+                return;
+            }
         }
-        while ((int) StrideBatchSlot.REMAINING.getAcquire(slot) != 0) {
-            LockSupport.parkNanos(this, CALLER_PARK_NANOS);
-            if (Thread.interrupted()) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("JobScheduler [" + name + "] interrupted while waiting for batch");
+        if ((int) StrideBatchSlot.REMAINING.getAcquire(slot) != 0) {
+            final StrideJfrEvents.StrideWaitEvent parkEvent = new StrideJfrEvents.StrideWaitEvent();
+            final boolean recordPark = parkEvent.isEnabled();
+            if (recordPark) {
+                parkEvent.batchId = batchId;
+                parkEvent.kind = "CALLER_PARK";
+                parkEvent.begin();
+            }
+            int parks = 0;
+            String parkResult = "SATISFIED";
+            try {
+                while ((int) StrideBatchSlot.REMAINING.getAcquire(slot) != 0) {
+                    parks++;
+                    LockSupport.parkNanos(this, CALLER_PARK_NANOS);
+                    if (Thread.interrupted()) {
+                        parkResult = "INTERRUPTED";
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("JobScheduler [" + name + "] interrupted while waiting for batch");
+                    }
+                }
+            } finally {
+                if (recordPark) {
+                    parkEvent.workCount = parks;
+                    parkEvent.result = parkResult;
+                    parkEvent.end();
+                    if (parkEvent.shouldCommit()) {
+                        parkEvent.commit();
+                    }
+                }
             }
         }
     }
@@ -616,7 +712,22 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 PARKED_MASK.getAndBitwiseAnd(StrideSchedulerImpl.this, ~bit);
                 return;
             }
+            final StrideJfrEvents.StrideWaitEvent parkEvent = new StrideJfrEvents.StrideWaitEvent();
+            final boolean recordPark = parkEvent.isEnabled();
+            if (recordPark) {
+                parkEvent.batchId = StrideTelemetryContext.MISSING_ID;
+                parkEvent.kind = "WORKER_PARK";
+                parkEvent.begin();
+            }
             LockSupport.park(StrideSchedulerImpl.this);
+            if (recordPark) {
+                parkEvent.workCount = 1;
+                parkEvent.result = closed ? "CLOSED" : "WOKEN";
+                parkEvent.end();
+                if (parkEvent.shouldCommit()) {
+                    parkEvent.commit();
+                }
+            }
             // 清除工作线程的意外中断标记，避免未关闭前 park 退化为忙等循环。
             if (!closed && Thread.interrupted()) {
                 Thread.onSpinWait();

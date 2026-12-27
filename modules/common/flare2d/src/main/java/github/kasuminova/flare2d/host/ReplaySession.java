@@ -100,4 +100,18 @@ public interface ReplaySession {
      * 刷出全部挂起合批并将受污染的现代域状态还原回兼容域。
      */
     void ensureLegacy();
+
+    /**
+     * 消费并归零当前提交周期内累计的回放统计（绘制、合批中断、上传字节、回绕、Fence 等待与状态切换）。
+     * 仅限渲染线程在单次提交终结时调用。
+     */
+    default FlareReplayStatsSnapshot drainSubmissionStats() {
+        return FlareReplayStatsSnapshot.EMPTY;
+    }
+
+    /**
+     * 无分配清零当前提交周期内累计的回放统计，供关闭观测录制时保持渲染线程零分配并防止历史计数混入后续录制。
+     */
+    default void resetSubmissionStats() {
+    }
 }

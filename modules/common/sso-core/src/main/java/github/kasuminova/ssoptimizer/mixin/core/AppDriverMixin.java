@@ -7,6 +7,7 @@ import com.fs.starfarer.title.TitleScreenState;
 import com.fs.state.AppDriver;
 import com.fs.state.AppState;
 import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -32,7 +33,13 @@ public abstract class AppDriverMixin {
         if (phase != null) {
             SsoProfiler.onEnterState(phase);
         }
-        return state.traverse();
+        try {
+            return state.traverse();
+        } finally {
+            // 正常 RETURN 时活动帧与加载阶段已闭合；此处确保异常退出（如 GameExitException）也不会遗留未闭合事件。
+            GameFrameTelemetry.endFrame("INTERRUPTED");
+            GameFrameTelemetry.endActiveLoadStageIfAny();
+        }
     }
 
     @Inject(method = "begin()V", at = @At("RETURN"), remap = false)

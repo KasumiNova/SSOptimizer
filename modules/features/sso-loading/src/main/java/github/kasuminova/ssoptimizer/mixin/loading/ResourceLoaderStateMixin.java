@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
@@ -31,6 +32,7 @@ public abstract class ResourceLoaderStateMixin {
     @Inject(method = "init", at = @At("HEAD"), remap = false)
     private void ssoptimizer$beginAsyncStartupSounds(final Map<?, ?> session, final CallbackInfo ci) {
         ssoptimizer$lastProgressRenderNanos = 0L;
+        GameFrameTelemetry.beginRootLoadStage("RESOURCE_LOADER_INIT", "startup");
         StartupSoundLoadScheduler.beginStartupSession();
     }
 
@@ -83,6 +85,7 @@ public abstract class ResourceLoaderStateMixin {
     @Inject(method = "init", at = @At("RETURN"), remap = false)
     private void ssoptimizer$markLoadingFinished(final CallbackInfo ci) {
         StartupSoundLoadScheduler.awaitStartupSession();
+        GameFrameTelemetry.endActiveLoadStageIfAny();
         GameLoadingState.markLoadingFinished();
         SoundMonoNoticeAggregator.flushPending();
         ResourceIndex.releasePrefetchCache();

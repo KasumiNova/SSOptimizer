@@ -19,6 +19,7 @@ abstract class SlotDescriptorFields extends SlotPad0 {
     byte mode;
     int count;
     int minGrain;
+    long batchId;
     Runnable[] tasks;
     IntConsumer indexedTask;
     RangeConsumer rangeTask;
@@ -82,6 +83,7 @@ final class StrideBatchSlot extends SlotPad3 {
     }
 
     void prepareBatch(final int epoch,
+                      final long batchId,
                       final byte mode,
                       final Runnable[] tasks,
                       final IntConsumer indexedTask,
@@ -91,6 +93,7 @@ final class StrideBatchSlot extends SlotPad3 {
                       final Thread callerThread) {
         // 先通过全序写将 epochAndCursor 置为无效，阻止历史延迟工作线程读取半更新描述符。
         EPOCH_AND_CURSOR.setVolatile(this, 0L);
+        this.batchId = batchId;
         this.mode = mode;
         this.tasks = tasks;
         this.indexedTask = indexedTask;

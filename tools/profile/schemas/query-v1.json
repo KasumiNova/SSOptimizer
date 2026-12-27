@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SSOptimizer Profile Query Protocol v1",
+  "schemaVersion": 1,
+  "description": "Shared query envelope, tool catalog, error codes, and coverage markers used by Rust core, CLI, MCP stdio, and WebMCP.",
+  "types": {
+    "TimeWindow": {
+      "type": "object",
+      "required": ["startNs", "endNs"],
+      "properties": {
+        "startNs": { "type": "string", "pattern": "^[0-9]+$" },
+        "endNs": { "type": "string", "pattern": "^[0-9]+$" }
+      }
+    },
+    "SymbolKey": {
+      "type": "object",
+      "required": ["owner", "name", "descriptor"],
+      "properties": {
+        "owner": { "type": "string" },
+        "name": { "type": "string" },
+        "descriptor": { "type": "string" }
+      }
+    },
+    "EvidenceKind": {
+      "type": "string",
+      "enum": ["measured", "sampled", "derived", "inferred"]
+    },
+    "Coverage": {
+      "type": "string",
+      "enum": ["complete", "partial", "unavailable"]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "INVALID_ARGUMENT",
+        "PERMISSION_DENIED",
+        "UNKNOWN_HANDLE",
+        "STALE_REVISION",
+        "STALE_VIEW",
+        "INDEX_NOT_READY",
+        "INVALID_CURSOR",
+        "CORRUPT_INPUT",
+        "RESOURCE_LIMIT",
+        "CANCELLED",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "LimitationCode": {
+      "type": "string",
+      "enum": [
+        "NO_FRAME_BOUNDARIES",
+        "NO_WAIT_EVENTS",
+        "NO_RENDER_STATS",
+        "NO_WORKER_STATS",
+        "NO_ENVIRONMENT_SNAPSHOT",
+        "NO_MOD_CODE_SOURCE",
+        "NO_GPU_TIMING",
+        "THRESHOLD_FILTERED",
+        "CLOCK_UNALIGNED",
+        "TRUNCATED_STACK",
+        "MISSING_THREAD_LIFECYCLE",
+        "PARTIAL_RECORDING_HEAD_DROPPED",
+        "SAMPLES_NOT_CALL_COUNT",
+        "UNMAPPED_SYMBOLS"
+      ]
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "required": ["schemaVersion", "code", "message", "retryable"],
+      "properties": {
+        "schemaVersion": { "type": "integer", "const": 1 },
+        "code": { "$ref": "#/types/ErrorCode" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "details": { "type": "object" }
+      }
+    }
+  },
+  "limits": {
+    "defaultPageSize": 20,
+    "maxPageSize": 200,
+    "defaultTreeDepth": 2,
+    "maxTreeDepth": 8,
+    "responseBudgetBytes": 131072
+  },
+  "tools": [
+    { "name": "get_context", "surface": "shared", "readOnly": true },
+    { "name": "get_summary", "surface": "shared", "readOnly": true },
+    { "name": "get_hotspots", "surface": "shared", "readOnly": true },
+    { "name": "get_call_tree", "surface": "shared", "readOnly": true },
+    { "name": "get_callers", "surface": "shared", "readOnly": true },
+    { "name": "get_timeline", "surface": "shared", "readOnly": true },
+    { "name": "find_slow_frames", "surface": "shared", "readOnly": true },
+    { "name": "inspect_frame", "surface": "shared", "readOnly": true },
+    { "name": "analyze_waits", "surface": "shared", "readOnly": true },
+    { "name": "get_render_stats", "surface": "shared", "readOnly": true },
+    { "name": "get_worker_stats", "surface": "shared", "readOnly": true },
+    { "name": "compare_profiles", "surface": "shared", "readOnly": true },
+    { "name": "resolve_symbol", "surface": "shared", "readOnly": true },
+    { "name": "select_time_range", "surface": "webmcp", "readOnly": false },
+    { "name": "focus_method", "surface": "webmcp", "readOnly": false },
+    { "name": "open_recording", "surface": "mcp_stdio", "readOnly": true },
+    { "name": "close_recording", "surface": "mcp_stdio", "readOnly": false }
+  ]
+}

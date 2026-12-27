@@ -139,6 +139,15 @@ public final class SharedBootstrap {
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
         ServiceRegistry.register(FlareDevice.class, BridgeSupport.flareDevice());
         ServiceRegistry.register(FlareGlHost.class, BridgeSupport.flareHost());
+        github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setFrameIdListener(
+                github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext::setCurrentFrameId);
+        github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.setWaitTotalSink(
+                github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry::recordWaitTotal);
+        github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.setDriverInfoSink(
+                github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry::updateDriverInfo);
+        github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setRingMemorySuppliers(
+                () -> BridgeSupport.flareHost().streamingBuffer().capacityBytes(),
+                () -> BridgeSupport.flareHost().streamingBuffer().peakAllocatedBytes());
         ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
             @Override
             public int workerCount() {

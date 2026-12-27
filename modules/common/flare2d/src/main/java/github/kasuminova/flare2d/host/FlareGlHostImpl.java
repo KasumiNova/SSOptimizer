@@ -531,6 +531,15 @@ final class FlareGlHostImpl implements FlareGlHost {
         private boolean currentSegmentRetained;
         private RenderPassScopeImpl activeRenderPass;
         private final int[] singleTextureScratch = new int[1];
+        private final long[] ringStatsScratch = new long[4];
+        private int statDraws;
+        private int statBatches;
+        private int statBreakPipeline;
+        private int statBreakState;
+        private int statBreakTexture;
+        private int statBreakCapacity;
+        private int statBreakLegacy;
+        private int statStateChanges;
 
         private final CommandSink sink = new CommandSink() {
             @Override
@@ -613,6 +622,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 final int[] boundTextures = texCount > 0 ? singleTextureScratch : null;
                 if (shouldUseTier2(desc)) {
+                    statDraws++;
+                    statBatches++;
+                    statStateChanges++;
                     if (tier2Helper.isTier2A(desc)) {
                         tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, texCount,
                                 dataPage, offset, byteLength, vertexCount);
@@ -650,6 +662,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (activeRenderPass != null) {
                     activeRenderPass.currentProgramId = pipeline.programId();
                 }
+                statDraws++;
+                statBatches++;
+                statStateChanges++;
                 backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
             }
 
@@ -670,6 +685,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
                 final int[] boundTextures = textureCount > 0 ? textures : null;
                 if (shouldUseTier2(desc)) {
+                    statDraws++;
+                    statBatches++;
+                    statStateChanges++;
                     if (tier2Helper.isTier2A(desc)) {
                         tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, textureCount,
                                 dataPage, offset, byteLength, vertexCount);
@@ -706,6 +724,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (activeRenderPass != null) {
                     activeRenderPass.currentProgramId = pipeline.programId();
                 }
+                statDraws++;
+                statBatches++;
+                statStateChanges++;
                 backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
             }
 
@@ -751,6 +772,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                     final int chunkBytes = chunkQuads * quadBytes;
                     final int copyOffset = srcOffset;
                     if (useTier2) {
+                        statDraws++;
+                        statBatches++;
+                        statStateChanges++;
                         if (tier2Helper.isTier2A(desc)) {
                             tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
                                     eboId, chunkQuads * 6, GL11.GL_UNSIGNED_SHORT, 0L,
@@ -819,6 +843,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 final int[] boundTextures = texCount > 0 ? singleTextureScratch : null;
                 if (shouldUseTier2(desc)) {
+                    statDraws++;
+                    statBatches++;
+                    statStateChanges++;
                     if (tier2Helper.isTier2A(desc)) {
                         tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, texCount,
                                 elementBufferId, indexCount, indexType, indicesOffset,
@@ -883,6 +910,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
                 final int[] boundTextures = textureCount > 0 ? textures : null;
                 if (shouldUseTier2(desc)) {
+                    statDraws++;
+                    statBatches++;
+                    statStateChanges++;
                     if (tier2Helper.isTier2A(desc)) {
                         tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, textureCount,
                                 elementBufferId, indexCount, indexType, indicesOffset,
@@ -1128,6 +1158,9 @@ final class FlareGlHostImpl implements FlareGlHost {
             public void onLegacy(final Runnable legacyAction) {
                 if (activeRenderPass != null) {
                     throw new IllegalStateException("禁止在开放的 RenderPass 内回放兼容域动作");
+                }
+                if (batchedInstances > 0) {
+                    statBreakLegacy++;
                 }
                 flushOpenBatch();
                 stateTracker.ensureLegacy();
@@ -1440,6 +1473,9 @@ final class FlareGlHostImpl implements FlareGlHost {
             } else {
                 backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
             }
+            statDraws++;
+            statBatches++;
+            statStateChanges++;
             if (activeRenderPass != null) {
                 activeRenderPass.currentProgramId = pipeline.programId();
             }
@@ -1455,6 +1491,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                     primaryFailure = closeFailure;
                     throw closeFailure;
                 } finally {
+                    if (batchedInstances > 0) {
+                        statBreakLegacy++;
+                    }
                     if (primaryFailure != null) {
                         try {
                             flushOpenBatch();
@@ -1511,6 +1550,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                     textures,
                     textureCount
             );
+            statDraws++;
+            statBatches++;
+            statStateChanges++;
             if (drawWithBaseInstance) {
                 backend.drawArraysInstancedBaseInstance(
                         desc.primitiveMode(),
@@ -1628,17 +1670,30 @@ final class FlareGlHostImpl implements FlareGlHost {
                                         final int effectiveMaxInstances,
                                         final int maxSlots,
                                         final boolean multiTexture) {
-            if (activePipeline != pipeline || activeBlend == null || !activeBlend.equals(effectiveBlend)) {
+            if (activePipeline == null) {
+                return -2;
+            }
+            if (activePipeline != pipeline) {
+                statBreakPipeline++;
+                return -2;
+            }
+            if (activeBlend == null || !activeBlend.equals(effectiveBlend)) {
+                statBreakState++;
                 return -2;
             }
             if (batchedInstances + incomingInstances > effectiveMaxInstances) {
+                statBreakCapacity++;
                 return -2;
             }
             if (maxSlots == 0) {
                 return -1;
             }
             if (!multiTexture) {
-                return (activeTextureCount == 1 && activeTextures[0] == textureId) ? 0 : -2;
+                if (activeTextureCount == 1 && activeTextures[0] == textureId) {
+                    return 0;
+                }
+                statBreakTexture++;
+                return -2;
             }
             for (int i = 0; i < activeTextureCount; i++) {
                 if (activeTextures[i] == textureId) {
@@ -1650,6 +1705,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 activeTextures[newSlot] = textureId;
                 return newSlot;
             }
+            statBreakTexture++;
             return -2;
         }
 
@@ -1669,6 +1725,55 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
             activeTextureCount = 0;
             return -1;
+        }
+
+        @Override
+        public FlareReplayStatsSnapshot drainSubmissionStats() {
+            ringBuffer.drainUploadStats(ringStatsScratch);
+            final long uploaded = ringStatsScratch[0];
+            final int wraps = (int) Math.min(Integer.MAX_VALUE, ringStatsScratch[1]);
+            final int fences = (int) Math.min(Integer.MAX_VALUE, ringStatsScratch[2]);
+            final long fenceWaitNs = ringStatsScratch[3];
+            if (statDraws == 0 && statBatches == 0 && uploaded == 0L && wraps == 0
+                    && fences == 0 && fenceWaitNs == 0L && statStateChanges == 0) {
+                return FlareReplayStatsSnapshot.EMPTY;
+            }
+            final FlareReplayStatsSnapshot snapshot = new FlareReplayStatsSnapshot(
+                    statDraws,
+                    statBatches,
+                    statBreakPipeline,
+                    statBreakState,
+                    statBreakTexture,
+                    statBreakCapacity,
+                    statBreakLegacy,
+                    uploaded,
+                    wraps,
+                    fences,
+                    fenceWaitNs,
+                    statStateChanges
+            );
+            statDraws = 0;
+            statBatches = 0;
+            statBreakPipeline = 0;
+            statBreakState = 0;
+            statBreakTexture = 0;
+            statBreakCapacity = 0;
+            statBreakLegacy = 0;
+            statStateChanges = 0;
+            return snapshot;
+        }
+
+        @Override
+        public void resetSubmissionStats() {
+            ringBuffer.drainUploadStats(null);
+            statDraws = 0;
+            statBatches = 0;
+            statBreakPipeline = 0;
+            statBreakState = 0;
+            statBreakTexture = 0;
+            statBreakCapacity = 0;
+            statBreakLegacy = 0;
+            statStateChanges = 0;
         }
 
         private void clearActiveBatch() {
@@ -2105,6 +2210,8 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (vertexCount <= 0) {
                     return;
                 }
+                statDraws++;
+                statBatches++;
                 backend.drawArrays(primitiveMode, firstVertex, vertexCount);
             }
 
@@ -2162,6 +2269,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                             instanceCount
                     );
                 }
+                statDraws++;
+                statBatches++;
+                statStateChanges++;
             }
 
             @Override
@@ -2228,6 +2338,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 } else {
                     backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
                 }
+                statDraws++;
+                statBatches++;
+                statStateChanges++;
             }
 
             @Override

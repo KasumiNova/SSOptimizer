@@ -37,12 +37,17 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     private ByteBuffer mappedBuffer;
     private ByteBuffer fallbackScratch;
     private boolean lastUploadBoundArrayBuffer;
-    private int dynamicBufferCapacity;
+    private volatile int dynamicBufferCapacity;
     private int dynamicWriteCursor;
     private boolean unsynchronizedMapAvailable;
     private boolean unsynchronizedMapFallbackLogged;
     private int lastDynamicSliceOffset;
     private boolean lastDynamicOrphaned;
+    private long statUploadedBytes;
+    private long statWraps;
+    private long statFencesCreated;
+    private long statFenceWaitNs;
+    private volatile long peakAllocatedBytes;
 
     StreamingRingBufferImpl(final GlBackend backend,
                             final Supplier<GlCapabilitiesProfile> capabilitiesSupplier,
@@ -79,6 +84,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
         lastUploadBoundArrayBuffer = false;
         ensureInitializedInternal();
+        statUploadedBytes += length;
 
         if (persistent) {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
@@ -121,6 +127,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
         lastUploadBoundArrayBuffer = false;
         ensureInitializedInternal();
+        statUploadedBytes += length;
 
         if (persistent) {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
@@ -161,6 +168,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
         lastUploadBoundArrayBuffer = false;
         ensureInitializedInternal();
+        statUploadedBytes += length;
 
         if (persistent) {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
@@ -204,7 +212,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     }
 
     private int tryAllocatePersistentOffset(final int length, final int elementStride) {
-        final int byteOffset = allocator.tryAllocate(length, elementStride, backend::fenceSync, this::waitAndDeleteSync);
+        final int byteOffset = allocator.tryAllocate(length, elementStride, this::createFenceCounted, this::waitAndDeleteSync);
         if (byteOffset == RingOffsetAllocator.OVERFLOW) {
             throw new IllegalArgumentException(
                     "单次上传长度超过持久环形缓冲单段容量: length=" + length
@@ -213,6 +221,12 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             );
         }
         return byteOffset;
+    }
+
+    private Long createFenceCounted() {
+        statWraps++;
+        statFencesCreated++;
+        return backend.fenceSync();
     }
 
     static int alignUp(final int cursor, final int stride) {
@@ -243,10 +257,12 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         int alignedOffset = alignUp(dynamicWriteCursor, elementStride);
         if (length > dynamicBufferCapacity) {
             dynamicBufferCapacity = growDynamicCapacity(dynamicBufferCapacity, length);
+            recordAllocatedPeak(dynamicBufferCapacity);
             backend.bufferData(GL15.GL_ARRAY_BUFFER, dynamicBufferCapacity, GL15.GL_STREAM_DRAW);
             dynamicWriteCursor = 0;
             alignedOffset = 0;
             lastDynamicOrphaned = true;
+            statWraps++;
         }
         if (!unsynchronizedMapAvailable) {
             return null;
@@ -256,6 +272,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             dynamicWriteCursor = 0;
             alignedOffset = 0;
             lastDynamicOrphaned = true;
+            statWraps++;
         }
         final ByteBuffer mapped = backend.mapBufferRange(GL15.GL_ARRAY_BUFFER, alignedOffset, length, UNSYNC_MAP_FLAGS);
         if (mapped != null) {
@@ -278,6 +295,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             backend.bufferData(GL15.GL_ARRAY_BUFFER, dynamicBufferCapacity, GL15.GL_STREAM_DRAW);
             dynamicWriteCursor = 0;
             lastDynamicOrphaned = true;
+            statWraps++;
         }
     }
 
@@ -320,10 +338,17 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         return fallbackScratch;
     }
 
+    private void recordAllocatedPeak(final long bytes) {
+        if (bytes > peakAllocatedBytes) {
+            peakAllocatedBytes = bytes;
+        }
+    }
+
     private void ensureInitializedInternal() {
         if (initialized) {
             return;
         }
+        recordAllocatedPeak(allocator.totalSizeBytes());
         final GlCapabilitiesProfile caps = Objects.requireNonNullElse(capabilitiesSupplier.get(), GlCapabilitiesProfile.UNKNOWN);
         activeCapabilities = caps;
         final int created = backend.createBuffer();
@@ -384,6 +409,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         if (sync == null || sync == 0L) {
             return true;
         }
+        final long waitStart = System.nanoTime();
         try {
             int flags = GL32.GL_SYNC_FLUSH_COMMANDS_BIT;
             for (int attempt = 0; attempt < MAX_WAIT_ATTEMPTS; attempt++) {
@@ -400,6 +426,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             LOGGER.error("等待 GPU Fence 达到最大重试上限超时 (sync={}, bufferId={}, attempts={})", sync, bufferId, MAX_WAIT_ATTEMPTS);
             return false;
         } finally {
+            statFenceWaitNs += Math.max(0L, System.nanoTime() - waitStart);
             backend.deleteSync(sync);
         }
     }
@@ -432,6 +459,25 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     @Override
     public boolean lastUploadBoundArrayBuffer() {
         return lastUploadBoundArrayBuffer;
+    }
+
+    @Override
+    public long peakAllocatedBytes() {
+        return Math.max(peakAllocatedBytes, capacityBytes());
+    }
+
+    @Override
+    public void drainUploadStats(final long[] outFourLongs) {
+        if (outFourLongs != null && outFourLongs.length >= 4) {
+            outFourLongs[0] = statUploadedBytes;
+            outFourLongs[1] = statWraps;
+            outFourLongs[2] = statFencesCreated;
+            outFourLongs[3] = statFenceWaitNs;
+        }
+        statUploadedBytes = 0L;
+        statWraps = 0L;
+        statFencesCreated = 0L;
+        statFenceWaitNs = 0L;
     }
 
     @Override

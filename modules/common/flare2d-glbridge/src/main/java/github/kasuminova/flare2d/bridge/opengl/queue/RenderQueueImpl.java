@@ -2,8 +2,11 @@ package github.kasuminova.flare2d.bridge.opengl.queue;
 
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.host.FlareReplayStatsSnapshot;
 import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
@@ -39,6 +42,7 @@ public final class RenderQueueImpl implements RenderQueue {
     private static final java.util.concurrent.atomic.AtomicLong AUX_SUBMISSION_EPOCH =
             new java.util.concurrent.atomic.AtomicLong();
 
+    private final int queueId = FlareTelemetryContext.nextQueueId();
     private final FramePool framePool;
     private final StallDetector stallDetector;
     private final boolean stallTripCrash;
@@ -47,6 +51,10 @@ public final class RenderQueueImpl implements RenderQueue {
             new MpscBlockingConsumerArrayQueue<>(SUBMISSION_QUEUE_CAPACITY);
     private final ConcurrentHashMap<String, LongAdder> blockingSites = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LongAdder> blockingPnames = new ConcurrentHashMap<>();
+    private final LongAdder totalBlockingCalls = new LongAdder();
+    private volatile String recentBlockingSite = "";
+    private volatile String recentBlockingPname = "";
+    private long lastReportedBlockingCalls;
     private final Object frameLock = new Object();
     private final Thread renderThread;
 
@@ -54,7 +62,10 @@ public final class RenderQueueImpl implements RenderQueue {
     private long frameSequenceCounter;
     private volatile long lastSubmittedSequence = -1;
     /** 必须在 offer 前捕获；帧归还池后 reset 会换发 Future。 */
-    private CompletableFuture<Void> lastSubmittedCompletion;
+    private TrackedSubmission lastTrackedSubmission;
+
+    private record TrackedSubmission(long submissionId, CompletableFuture<Void> completion) {
+    }
 
     private volatile boolean running = true;
 
@@ -205,7 +216,7 @@ public final class RenderQueueImpl implements RenderQueue {
     public void swapFrames() {
         RejectedFrame rejected;
         synchronized (frameLock) {
-            rejected = submitCurrentFrameLocked(true);
+            rejected = submitCurrentFrameLocked(true, resolveSubmissionKind(true));
         }
         releaseRejectedFrame(rejected);
     }
@@ -216,7 +227,7 @@ public final class RenderQueueImpl implements RenderQueue {
         final RejectedFrame rejected;
         synchronized (frameLock) {
             coveredAuxEpoch = AUX_SUBMISSION_EPOCH.get();
-            rejected = submitCurrentFrameLocked(true);
+            rejected = submitCurrentFrameLocked(true, resolveSubmissionKind(true));
         }
         releaseRejectedFrame(rejected);
         return coveredAuxEpoch;
@@ -226,7 +237,7 @@ public final class RenderQueueImpl implements RenderQueue {
     public void flushFrameSegment() {
         RejectedFrame rejected;
         synchronized (frameLock) {
-            rejected = submitCurrentFrameLocked(false);
+            rejected = submitCurrentFrameLocked(false, resolveSubmissionKind(false));
         }
         releaseRejectedFrame(rejected);
     }
@@ -234,17 +245,40 @@ public final class RenderQueueImpl implements RenderQueue {
     @Override
     public void swapFramesAndSync() {
         claimMainThreadIfNeeded();
-        CompletableFuture<Void> previousCompletion;
+        TrackedSubmission previousSubmission;
         RejectedFrame rejected;
         synchronized (frameLock) {
-            previousCompletion = lastSubmittedCompletion;
-            rejected = submitCurrentFrameLocked(true);
+            previousSubmission = lastTrackedSubmission;
+            rejected = submitCurrentFrameLocked(true, "FRAME_END");
         }
         releaseRejectedFrame(rejected);
         stallDetector.onSwap();
-        if (previousCompletion != null) {
-            awaitCompletion(previousCompletion);
+        if (previousSubmission != null) {
+            awaitTrackedSubmission(previousSubmission, "BACKPRESSURE");
         }
+    }
+
+    @Override
+    public void awaitWindowRestoreSync() {
+        if (isRenderThread()) {
+            return;
+        }
+        final TrackedSubmission target;
+        synchronized (frameLock) {
+            target = lastTrackedSubmission;
+        }
+        if (target != null) {
+            awaitTrackedSubmission(target, "WINDOW_RESTORE_SYNC");
+        } else {
+            waitUncounted(() -> {});
+        }
+    }
+
+    private String resolveSubmissionKind(final boolean tracked) {
+        if (!tracked) {
+            return "SEGMENT";
+        }
+        return Thread.currentThread() == mainThread ? "FRAME_END" : "EXTERNAL";
     }
 
     private void recordBlockingSite() {
@@ -254,11 +288,13 @@ public final class RenderQueueImpl implements RenderQueue {
                 .map(f -> f.getClassName() + "." + f.getMethodName() + ":" + f.getLineNumber())
                 .orElse("unknown"));
         blockingSites.computeIfAbsent(site, k -> new LongAdder()).increment();
+        recentBlockingSite = site;
     }
 
     public void recordBlockingPname(final String callName, final int pname) {
         final String key = callName + "(0x" + Integer.toHexString(pname).toUpperCase(java.util.Locale.ROOT) + ")";
         blockingPnames.computeIfAbsent(key, k -> new LongAdder()).increment();
+        recentBlockingPname = key;
     }
 
     private String topBlockingSites() {
@@ -302,6 +338,43 @@ public final class RenderQueueImpl implements RenderQueue {
         return false;
     }
 
+    private void awaitTrackedSubmission(final TrackedSubmission target, final String reason) {
+        final CompletableFuture<Void> completion = target.completion();
+        if (completion.isDone()) {
+            // 已完成的快速检查不累计虚构等待，直接校验可能存在的异常结果。
+            awaitCompletion(completion);
+            return;
+        }
+        final long frameId = FlareTelemetryContext.currentFrameId();
+        final FlareJfrEvents.FlareWaitEvent waitEvent = new FlareJfrEvents.FlareWaitEvent();
+        final boolean recordWait = waitEvent.isEnabled();
+        if (recordWait) {
+            waitEvent.reason = reason;
+            waitEvent.frameId = frameId;
+            waitEvent.targetKind = "SUBMISSION";
+            waitEvent.targetId = target.submissionId();
+            waitEvent.begin();
+        }
+        final long startNs = System.nanoTime();
+        String result = "SATISFIED";
+        try {
+            awaitCompletion(completion);
+        } catch (final RuntimeException | Error failure) {
+            result = "FAILED";
+            throw failure;
+        } finally {
+            final long elapsedNs = Math.max(0L, System.nanoTime() - startNs);
+            FlareTelemetryContext.recordWaitTotal("FRAME", frameId, reason, elapsedNs);
+            if (recordWait) {
+                waitEvent.result = result;
+                waitEvent.end();
+                if (waitEvent.shouldCommit()) {
+                    waitEvent.commit();
+                }
+            }
+        }
+    }
+
     private static void awaitCompletion(CompletableFuture<Void> completion) {
         try {
             completion.get();
@@ -315,15 +388,20 @@ public final class RenderQueueImpl implements RenderQueue {
 
     @Override
     public <T> T get(Callable<T> getter) {
-        return getInternal(getter, true);
+        return getInternal(getter, true, true);
     }
 
     @Override
     public <T> T getUncounted(Callable<T> getter) {
-        return getInternal(getter, false);
+        return getInternal(getter, false, true);
     }
 
-    private <T> T getInternal(Callable<T> getter, boolean countStall) {
+    @Override
+    public <T> T getUncountedUnrecorded(Callable<T> getter) {
+        return getInternal(getter, false, false);
+    }
+
+    private <T> T getInternal(Callable<T> getter, boolean countStall, boolean recordWaitTelemetry) {
         if (isRenderThread()) {
             // 渲染线程上的同步调用必须直接执行，否则提交队列会自死锁。
             try {
@@ -333,20 +411,51 @@ public final class RenderQueueImpl implements RenderQueue {
             }
         }
         if (countStall && GlBridgeRuntime.isLoadingFinished()) {
+            totalBlockingCalls.increment();
             recordBlockingSite();
             if (stallDetector.onStall()) {
                 onStallTrip();
             }
         }
+        final long frameId = recordWaitTelemetry ? FlareTelemetryContext.currentFrameId() : FlareTelemetryContext.MISSING_ID;
+        final String waitReason = countStall ? "SYNC_READBACK" : "QUEUE_SYNC";
+        final FlareJfrEvents.FlareWaitEvent waitEvent = recordWaitTelemetry ? new FlareJfrEvents.FlareWaitEvent() : null;
+        final boolean recordWait = waitEvent != null && waitEvent.isEnabled();
+        if (recordWait) {
+            waitEvent.reason = waitReason;
+            waitEvent.frameId = frameId;
+            waitEvent.targetKind = "QUEUE";
+            waitEvent.targetId = queueId;
+            waitEvent.begin();
+        }
+        final long waitStartNs = recordWaitTelemetry ? System.nanoTime() : 0L;
+        String waitResult = "SATISFIED";
         SyncTask<T> task = new SyncTask<>(getter);
-        offerOrThrow(task);
         try {
+            offerOrThrow(task);
             return task.result.get();
         } catch (InterruptedException e) {
+            waitResult = "INTERRUPTED";
             Thread.currentThread().interrupt();
             throw new IllegalStateException("[SSOptimizer] 阻塞式 GL 调用被中断", e);
         } catch (ExecutionException e) {
+            waitResult = "FAILED";
             throw new IllegalStateException("[SSOptimizer] 渲染线程执行阻塞式调用失败", e.getCause());
+        } catch (RuntimeException | Error e) {
+            waitResult = "FAILED";
+            throw e;
+        } finally {
+            if (recordWaitTelemetry) {
+                final long elapsedNs = Math.max(0L, System.nanoTime() - waitStartNs);
+                FlareTelemetryContext.recordWaitTotal("FRAME", frameId, waitReason, elapsedNs);
+                if (recordWait) {
+                    waitEvent.result = waitResult;
+                    waitEvent.end();
+                    if (waitEvent.shouldCommit()) {
+                        waitEvent.commit();
+                    }
+                }
+            }
         }
     }
 
@@ -406,26 +515,49 @@ public final class RenderQueueImpl implements RenderQueue {
         renderThread.interrupt();
     }
 
-    private RejectedFrame submitCurrentFrameLocked(final boolean trackForSync) {
+    private RejectedFrame submitCurrentFrameLocked(final boolean trackForSync, final String kind) {
         ensureRunning();
         RenderFrame submitted = currentFrame;
         long sequence = submitted.sequence();
+        long submissionId = FlareTelemetryContext.nextSubmissionId();
+        long frameId = FlareTelemetryContext.currentFrameId();
         CompletableFuture<Void> completion = submitted.completionFuture();
         RenderFrame next = framePool.acquire();
         try {
-            offerLocked(new FrameTask(submitted));
+            offerLocked(new FrameTask(submitted, submissionId, frameId, trackForSync));
         } catch (RuntimeException | Error failure) {
             next.assignSequence(sequence);
             currentFrame = next;
+            emitSubmissionEvent(submissionId, frameId, kind, trackForSync, "REJECTED");
             return new RejectedFrame(submitted, failure);
         }
         lastSubmittedSequence = sequence;
         next.assignSequence(frameSequenceCounter++);
         currentFrame = next;
         if (trackForSync) {
-            lastSubmittedCompletion = completion;
+            lastTrackedSubmission = new TrackedSubmission(submissionId, completion);
         }
+        emitSubmissionEvent(submissionId, frameId, kind, trackForSync, "ENQUEUED");
         return null;
+    }
+
+    private void emitSubmissionEvent(final long submissionId,
+                                     final long frameId,
+                                     final String kind,
+                                     final boolean tracked,
+                                     final String status) {
+        final FlareJfrEvents.FlareSubmissionEvent event = new FlareJfrEvents.FlareSubmissionEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.queueId = queueId;
+        event.submissionId = submissionId;
+        event.frameId = frameId;
+        event.kind = kind;
+        event.tracked = tracked;
+        event.depth = submissionQueue.size();
+        event.status = status;
+        event.commit();
     }
 
     private void releaseRejectedFrame(RejectedFrame rejected) {
@@ -540,9 +672,15 @@ public final class RenderQueueImpl implements RenderQueue {
 
     private final class FrameTask implements RenderTask {
         private final RenderFrame frame;
+        private final long submissionId;
+        private final long frameId;
+        private final boolean tracked;
 
-        FrameTask(RenderFrame frame) {
+        FrameTask(final RenderFrame frame, final long submissionId, final long frameId, final boolean tracked) {
             this.frame = frame;
+            this.submissionId = submissionId;
+            this.frameId = frameId;
+            this.tracked = tracked;
         }
 
         @Override
@@ -552,7 +690,7 @@ public final class RenderQueueImpl implements RenderQueue {
             final List<FrameFence> fences = frame.fences();
             final CompletableFuture<Void> completion = frame.completionFuture();
             try {
-                executePayload(frameSequence, entries, fences, completion, 0, 0, frame, null);
+                executePayload(frameSequence, submissionId, frameId, tracked, 0, entries, fences, completion, 0, 0, frame, null);
             } finally {
                 framePool.release(frame);
             }
@@ -560,6 +698,7 @@ public final class RenderQueueImpl implements RenderQueue {
 
         @Override
         public void discard(Throwable failure) {
+            emitSubmissionEvent(submissionId, frameId, "DISCARD", tracked, "DISCARDED");
             discardFrame(frame, failure);
         }
     }
@@ -570,19 +709,31 @@ public final class RenderQueueImpl implements RenderQueue {
      */
     private final class ContinuationTask implements RenderTask {
         private final long frameSequence;
+        private final long submissionId;
+        private final long frameId;
+        private final boolean tracked;
         private final List<Object> entries;
         private final List<FrameFence> fences;
         private final CompletableFuture<Void> completion;
+        private int sliceIndex;
         private int entryIndex;
         private int innerIndex;
 
         ContinuationTask(final long frameSequence,
+                         final long submissionId,
+                         final long frameId,
+                         final boolean tracked,
+                         final int sliceIndex,
                          final List<Object> entries,
                          final List<FrameFence> fences,
                          final CompletableFuture<Void> completion,
                          final int entryIndex,
                          final int innerIndex) {
             this.frameSequence = frameSequence;
+            this.submissionId = submissionId;
+            this.frameId = frameId;
+            this.tracked = tracked;
+            this.sliceIndex = sliceIndex;
             this.entries = entries;
             this.fences = fences;
             this.completion = completion;
@@ -591,17 +742,19 @@ public final class RenderQueueImpl implements RenderQueue {
         }
 
         void updateCursor(final int nextEntryIndex, final int nextInnerIndex) {
+            this.sliceIndex++;
             this.entryIndex = nextEntryIndex;
             this.innerIndex = nextInnerIndex;
         }
 
         @Override
         public void run() {
-            executePayload(frameSequence, entries, fences, completion, entryIndex, innerIndex, null, this);
+            executePayload(frameSequence, submissionId, frameId, tracked, sliceIndex, entries, fences, completion, entryIndex, innerIndex, null, this);
         }
 
         @Override
         public void discard(Throwable failure) {
+            emitSubmissionEvent(submissionId, frameId, "DISCARD", tracked, "DISCARDED");
             try {
                 discardEntries(entries, entryIndex, innerIndex, failure);
                 signalFences(fences, failure);
@@ -612,6 +765,10 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private void executePayload(final long frameSequence,
+                                final long submissionId,
+                                final long frameId,
+                                final boolean tracked,
+                                final int sliceIndex,
                                 final List<Object> entries,
                                 final List<FrameFence> fences,
                                 final CompletableFuture<Void> completion,
@@ -619,20 +776,33 @@ public final class RenderQueueImpl implements RenderQueue {
                                 final int startInnerIndex,
                                 final RenderFrame owningFrame,
                                 final ContinuationTask activeContinuation) {
-        boolean continued = false;
+        ContinuationTask requeued = null;
         boolean probing = false;
         final Cursor cursor = new Cursor(startEntryIndex, startInnerIndex);
+        final FlareJfrEvents.FlareReplayEvent replayEvent = new FlareJfrEvents.FlareReplayEvent();
+        final boolean recordReplay = replayEvent.isEnabled();
+        if (recordReplay) {
+            replayEvent.queueId = queueId;
+            replayEvent.submissionId = submissionId;
+            replayEvent.sliceIndex = sliceIndex;
+            replayEvent.begin();
+        }
+        String outcome = "COMPLETED";
+        FlareTelemetryContext.setActiveReplaySubmissionId(submissionId);
         try {
-            continued = runOrRequeue(
-                    frameSequence, entries, fences, completion, cursor, owningFrame, activeContinuation);
-            if (!continued) {
+            requeued = runOrRequeue(
+                    frameSequence, submissionId, frameId, tracked, sliceIndex, entries, fences, completion, cursor, owningFrame, activeContinuation);
+            if (requeued != null) {
+                outcome = "SUSPENDED";
+            } else {
                 probing = true;
                 probeFrameErrors();
                 completion.complete(null);
             }
         } catch (Throwable failure) {
+            outcome = "FAILED";
             try {
-                if (!continued) {
+                if (requeued == null) {
                     signalFences(fences, failure);
                 }
                 if (!(failure instanceof QueueClosedException)) {
@@ -647,7 +817,70 @@ public final class RenderQueueImpl implements RenderQueue {
             } finally {
                 completion.completeExceptionally(failure);
             }
+        } finally {
+            FlareTelemetryContext.setActiveReplaySubmissionId(FlareTelemetryContext.MISSING_ID);
+            if (recordReplay) {
+                replayEvent.outcome = outcome;
+                replayEvent.end();
+                if (replayEvent.shouldCommit()) {
+                    replayEvent.commit();
+                }
+            }
+            if (requeued == null) {
+                emitSubmissionStats(submissionId);
+            }
         }
+        if (requeued != null) {
+            // 退避休眠放在 replayEvent 闭合之后，避免把 1 ms 退避时间误算进回放执行时长。
+            parkWithLockReleased(SUSPEND_REQUEUE_BACKOFF_NANOS);
+            try {
+                offerOrThrow(requeued);
+            } catch (Throwable requeueFailure) {
+                requeued.discard(requeueFailure);
+                throw requeueFailure;
+            }
+        }
+    }
+
+    private void emitSubmissionStats(final long submissionId) {
+        final ReplaySession session = replaySession;
+        final long currentBlocking = totalBlockingCalls.sum();
+        final int blockingDelta = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, currentBlocking - lastReportedBlockingCalls));
+        lastReportedBlockingCalls = currentBlocking;
+        final String siteSnapshot = blockingDelta > 0 ? recentBlockingSite : "";
+        final String pnameSnapshot = blockingDelta > 0 ? recentBlockingPname : "";
+        if (blockingDelta > 0) {
+            recentBlockingSite = "";
+            recentBlockingPname = "";
+        }
+
+        final FlareJfrEvents.FlareStatsEvent event = new FlareJfrEvents.FlareStatsEvent();
+        if (!event.isEnabled()) {
+            // 关闭录制时零分配清零累加器，避免后续开启录制把历史计数混入首条提交。
+            if (session != null) {
+                session.resetSubmissionStats();
+            }
+            return;
+        }
+        final FlareReplayStatsSnapshot stats = session != null
+                ? session.drainSubmissionStats()
+                : FlareReplayStatsSnapshot.EMPTY;
+        if (stats.isEmpty() && blockingDelta == 0) {
+            return;
+        }
+        event.submissionId = submissionId;
+        event.draws = stats.draws();
+        event.batches = stats.batches();
+        event.breaksByReason = stats.formatBreaksByReason();
+        event.uploadedBytes = stats.uploadedBytes();
+        event.wraps = stats.wraps();
+        event.fencesCreated = stats.fencesCreated();
+        event.fenceWaitNs = stats.fenceWaitNs();
+        event.stateChanges = stats.stateChanges();
+        event.blockingCalls = blockingDelta;
+        event.topBlockingSite = siteSnapshot;
+        event.topBlockingPname = pnameSnapshot;
+        event.commit();
     }
 
     private static final class Cursor {
@@ -672,13 +905,17 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private boolean runOrRequeue(final long frameSequence,
-                                 final List<Object> entries,
-                                 final List<FrameFence> fences,
-                                 final CompletableFuture<Void> completion,
-                                 final Cursor cursor,
-                                 final RenderFrame owningFrame,
-                                 final ContinuationTask activeContinuation) {
+    private ContinuationTask runOrRequeue(final long frameSequence,
+                                          final long submissionId,
+                                          final long frameId,
+                                          final boolean tracked,
+                                          final int sliceIndex,
+                                          final List<Object> entries,
+                                          final List<FrameFence> fences,
+                                          final CompletableFuture<Void> completion,
+                                          final Cursor cursor,
+                                          final RenderFrame owningFrame,
+                                          final ContinuationTask activeContinuation) {
         int nextEntry = cursor.entryIndex;
         int nextInner = cursor.innerIndex;
         boolean inMergedRun = false;
@@ -766,7 +1003,6 @@ public final class RenderQueueImpl implements RenderQueue {
                         }
                         nextEntry = entryIdx;
                         nextInner = innerIdx;
-                        parkWithLockReleased(SUSPEND_REQUEUE_BACKOFF_NANOS);
                         final ContinuationTask continuation;
                         if (activeContinuation != null) {
                             activeContinuation.updateCursor(entryIdx, innerIdx);
@@ -776,10 +1012,9 @@ public final class RenderQueueImpl implements RenderQueue {
                                 owningFrame.detachStateForContinuation();
                             }
                             continuation = new ContinuationTask(
-                                    frameSequence, entries, fences, completion, entryIdx, innerIdx);
+                                    frameSequence, submissionId, frameId, tracked, sliceIndex + 1, entries, fences, completion, entryIdx, innerIdx);
                         }
-                        offerOrThrow(continuation);
-                        return true;
+                        return continuation;
                     }
                 }
 
@@ -812,7 +1047,7 @@ public final class RenderQueueImpl implements RenderQueue {
                     yieldExecutionLock(activeLock);
                 }
             }
-            return false;
+            return null;
         } catch (Throwable failure) {
             primaryFailure = failure;
             discardEntries(entries, nextEntry, nextInner, failure);

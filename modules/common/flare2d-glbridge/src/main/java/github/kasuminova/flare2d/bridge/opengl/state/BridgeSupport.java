@@ -1055,6 +1055,8 @@ public final class BridgeSupport {
         final boolean forceModernOnIntel = GlBridgeRuntime.isForceModernPipelineOnIntel();
         FLARE_HOST.setPersistentBufferMappingDisabled(detected.avoidPersistentBufferMapping());
         FLARE_HOST.setLegacyFallbackEnabled(detected.isWindowsIntel() && !forceModernOnIntel);
+        github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.notifyDriverProbed(
+                vendor, renderer, version, FLARE_HOST.activeTierLabel());
         applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock(true) : null);
         if (detected.isWindowsIntel()) {
             if (forceModernOnIntel) {

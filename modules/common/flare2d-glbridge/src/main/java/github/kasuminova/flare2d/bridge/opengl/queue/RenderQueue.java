@@ -95,6 +95,16 @@ public interface RenderQueue {
         return get(getter);
     }
 
+    /** 语义同 getUncounted，但由外层调用者统一记录等待事件，避免嵌套双重累加等待时长。 */
+    default <T> T getUncountedUnrecorded(Callable<T> getter) {
+        return getUncounted(getter);
+    }
+
+    /** 窗口从最小化恢复期间等待刚提交的当前帧呈递完成，并将等待目标绑定到该提交 ID。 */
+    default void awaitWindowRestoreSync() {
+        waitUncounted(() -> {});
+    }
+
     void wait(Runnable task);
 
     default void waitUncounted(Runnable task) {

@@ -1,0 +1,17 @@
+[package]
+name = "sso-profile-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "sso-profile"
+path = "src/main.rs"
+
+[dependencies]
+sso-profile-jfr = { path = "../jfr" }
+sso-profile-core = { path = "../core" }
+sso-profile-starsector = { path = "../starsector" }
+serde.workspace = true
+serde_json.workspace = true

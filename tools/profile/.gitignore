@@ -1,0 +1,7 @@
+/target/
+/web/node_modules/
+/web/dist/
+/web/pkg/
+/web/src/wasm/
+/web/public/mappings/
+/web/tsconfig.tsbuildinfo

@@ -55,6 +55,11 @@ public interface FlareGlHost extends AutoCloseable {
         return false;
     }
 
+    /** 返回当前上下文实际生效的 Flare2D 回放层级标识（{@code TIER1} / {@code TIER2}）。 */
+    default String activeTierLabel() {
+        return isLegacyFallbackEnabled() ? "TIER2" : "TIER1";
+    }
+
     /**
      * 获取或按需扩容设备共享的静态四边形索引缓冲（每四边形 6 个 {@code GL_UNSIGNED_SHORT} 索引，单批上限 16383 个四边形）。
      * 仅限渲染线程调用；上下文重建时自动重置。

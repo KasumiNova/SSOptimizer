@@ -35,6 +35,7 @@
     "combat.ColorShifterFastAdvanceMixin",
     "combat.CombatEngineFastMembershipMixin",
     "combat.CombatEngineNaNGuardMixin",
+    "combat.CombatEngineTelemetryMixin",
     "combat.CombatListenerUtilMixin",
     "combat.CombatMessagePanelCullMixin",
     "combat.ComponentHealthTrackerFastMixin",

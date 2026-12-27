@@ -73,6 +73,21 @@ public interface StreamingRingBuffer extends AutoCloseable {
     /** 返回最近一次 {@link #upload}、{@link #write} 或 {@link #ensureInitialized} 是否向后端发出了 {@code glBindBuffer(GL_ARRAY_BUFFER, ...)} 调用。 */
     boolean lastUploadBoundArrayBuffer();
 
+    /** 返回当前底层缓冲总容量峰值（字节），用于低频内存观测。 */
+    default long peakAllocatedBytes() {
+        return capacityBytes();
+    }
+
+    /** 消费并归零自上次调用以来累计的上传字节、回绕/orphan 次数、Fence 创建次数与 Fence 等待纳秒。 */
+    default void drainUploadStats(final long[] outFourLongs) {
+        if (outFourLongs != null && outFourLongs.length >= 4) {
+            outFourLongs[0] = 0L;
+            outFourLongs[1] = 0L;
+            outFourLongs[2] = 0L;
+            outFourLongs[3] = 0L;
+        }
+    }
+
     /** 上下文重建后丢弃旧缓冲与 Fence 引用，待下次上传时懒重建。 */
     void onContextRecreated();
 

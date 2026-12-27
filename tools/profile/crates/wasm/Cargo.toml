@@ -1,0 +1,17 @@
+[package]
+name = "sso-profile-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sso-profile-jfr = { path = "../jfr" }
+sso-profile-core = { path = "../core" }
+sso-profile-starsector = { path = "../starsector" }
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true

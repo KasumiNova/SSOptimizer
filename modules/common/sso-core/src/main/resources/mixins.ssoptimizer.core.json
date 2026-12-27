@@ -5,6 +5,8 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "core.AppDriverMixin",
+    "core.BaseGameStateFrameMixin",
+    "core.CombatStateFrameMixin",
     "core.InputStateModifierSyncMixin",
     "core.MiscNormalizeAngleMixin",
     "core.SettingsDialogMixin",

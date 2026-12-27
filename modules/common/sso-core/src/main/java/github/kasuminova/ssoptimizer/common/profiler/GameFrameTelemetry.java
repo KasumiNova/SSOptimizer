@@ -1,0 +1,771 @@
+package github.kasuminova.ssoptimizer.common.profiler;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.ModManagerAPI;
+import com.fs.starfarer.api.ModSpecAPI;
+import com.fs.starfarer.api.SettingsAPI;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.util.digest.Digests;
+import jdk.jfr.FlightRecorder;
+import org.apache.log4j.Logger;
+
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
+
+/**
+ * SSOptimizer 游戏端观测状态机：协调会话/环境周期元数据、阶段嵌套、主循环逻辑帧边界、
+ * 权威战斗推进量累加、每帧互斥等待汇总与低频内存快照。
+ */
+public final class GameFrameTelemetry {
+    public static final int EVENT_SCHEMA_VERSION = 1;
+    public static final long MISSING_ID = -1L;
+
+    private static final Logger LOGGER = Logger.getLogger(GameFrameTelemetry.class);
+    private static final long MEMORY_SAMPLE_INTERVAL_NANOS = 250_000_000L;
+    private static final int MAX_MOD_SUMMARY_CHARS = 2048;
+
+    private static final AtomicLong SESSION_ID_SEQ = new AtomicLong(1L);
+    private static final AtomicLong PHASE_ID_SEQ = new AtomicLong(1L);
+    private static final AtomicLong FRAME_ID_SEQ = new AtomicLong(1L);
+    private static final AtomicBoolean PERIODIC_REGISTERED = new AtomicBoolean(false);
+
+    private static volatile long activeSessionId = MISSING_ID;
+    private static volatile SessionInfo activeSessionInfo = SessionInfo.EMPTY;
+    private static volatile DriverInfo driverInfo = DriverInfo.UNKNOWN;
+    private static volatile LongConsumer frameIdListener;
+    private static volatile LongSupplier ringAllocatedBytesSupplier;
+    private static volatile LongSupplier ringPeakBytesSupplier;
+
+    private static volatile long currentRootPhaseId = MISSING_ID;
+    private static volatile GameFlowPhase currentRootPhaseKind;
+    private static volatile long currentActivePhaseId = MISSING_ID;
+    private static volatile long currentSaveLoadPhaseId = MISSING_ID;
+    private static volatile SsoJfrEvents.SsoLoadStageEvent activeRootLoadStage;
+
+    private static final ThreadLocal<ActiveFrame> ACTIVE_FRAME = new ThreadLocal<>();
+    private static final BufferPoolMXBean DIRECT_BUFFER_POOL = findDirectBufferPool();
+
+    private GameFrameTelemetry() {
+    }
+
+    public record SessionInfo(
+            long sessionId,
+            String build,
+            String gameBuild,
+            String namespace,
+            ProfilerPreset preset,
+            ProfileEvent profileEvent,
+            int intervalMs,
+            String enabledGroups,
+            String thresholds
+    ) {
+        static final SessionInfo EMPTY = new SessionInfo(
+                MISSING_ID, "unknown", "unknown", "unknown",
+                ProfilerPreset.FRAME, ProfileEvent.CPU, 1, "", ""
+        );
+    }
+
+    private record DriverInfo(String vendor, String renderer, String version, String flareTier) {
+        static final DriverInfo UNKNOWN = new DriverInfo("", "", "", "UNKNOWN");
+    }
+
+    private record ModEntrySnapshot(
+            String modId,
+            String modName,
+            String modVersion,
+            boolean utility,
+            String jarName,
+            String packagePrefixes
+    ) {
+    }
+
+    private static final class WaitBucket {
+        long exclusiveNs;
+        int count;
+    }
+
+    static final class ActiveFrame {
+        long frameId;
+        long phaseId;
+        long simDeltaNs;
+        boolean paused;
+        float timeScale;
+        SsoJfrEvents.SsoFrameEvent event;
+        boolean recordEvent;
+        long lastMemorySampleNanos;
+        final Map<String, WaitBucket> waitBuckets = new HashMap<>(8);
+
+        void reset(final long frameId, final long phaseId, final SsoJfrEvents.SsoFrameEvent event, final boolean recordEvent) {
+            this.frameId = frameId;
+            this.phaseId = phaseId;
+            this.simDeltaNs = 0L;
+            this.paused = false;
+            this.timeScale = 1.0f;
+            this.event = event;
+            this.recordEvent = recordEvent;
+            this.waitBuckets.clear();
+        }
+    }
+
+    public static void setFrameIdListener(final LongConsumer listener) {
+        frameIdListener = listener;
+    }
+
+    public static void setRingMemorySuppliers(final LongSupplier allocatedBytes, final LongSupplier peakBytes) {
+        ringAllocatedBytesSupplier = allocatedBytes;
+        ringPeakBytesSupplier = peakBytes;
+    }
+
+    public static void updateDriverInfo(final String vendor,
+                                        final String renderer,
+                                        final String version,
+                                        final String flareTier) {
+        driverInfo = new DriverInfo(
+                safeString(vendor),
+                safeString(renderer),
+                safeString(version),
+                safeString(flareTier).isEmpty() ? "UNKNOWN" : flareTier
+        );
+    }
+
+    public static void ensurePeriodicMetadataRegistered() {
+        if (!PERIODIC_REGISTERED.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            if (!FlightRecorder.isAvailable()) {
+                return;
+            }
+            FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoSessionEvent.class, GameFrameTelemetry::emitSessionEvent);
+            FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoEnvironmentEvent.class, GameFrameTelemetry::emitEnvironmentEvent);
+            FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModCodeSourceEvent.class, GameFrameTelemetry::emitModCodeSourceEvents);
+        } catch (final LinkageError | RuntimeException e) {
+            LOGGER.warn("[SSO-Profiler] 注册 JFR beginChunk 周期元数据回调失败", e);
+        }
+    }
+
+    /**
+     * 在 {@code Recording.start()} 之前准备会话元数据，确保首个 Chunk 的 {@code beginChunk} 周期回调读取到有效会话 ID。
+     */
+    public static long prepareSession(final ProfileEvent event,
+                                      final ProfilerPreset preset,
+                                      final int intervalMs,
+                                      final String enabledGroups,
+                                      final String thresholds) {
+        ensurePeriodicMetadataRegistered();
+        final long sessionId = SESSION_ID_SEQ.getAndIncrement();
+        final String build = resolveSsoBuild();
+        final String namespace = resolveNamespace();
+        final String gameBuild = resolveGameBuild();
+        activeSessionId = sessionId;
+        activeSessionInfo = new SessionInfo(
+                sessionId,
+                build,
+                gameBuild,
+                namespace,
+                preset,
+                event,
+                intervalMs,
+                safeString(enabledGroups),
+                safeString(thresholds)
+        );
+        return sessionId;
+    }
+
+    public static void endSession() {
+        activeSessionId = MISSING_ID;
+        activeSessionInfo = SessionInfo.EMPTY;
+    }
+
+    public static long onEnterRootPhase(final GameFlowPhase phase) {
+        if (phase == null) {
+            return MISSING_ID;
+        }
+        final long previous = currentRootPhaseId;
+        final GameFlowPhase previousKind = currentRootPhaseKind;
+        if (previous != MISSING_ID) {
+            emitPhaseBoundary(previous, MISSING_ID, previousKind != null ? previousKind.name() : "UNKNOWN", "EXIT_PREVIOUS");
+        }
+        final long nextId = PHASE_ID_SEQ.getAndIncrement();
+        currentRootPhaseId = nextId;
+        currentRootPhaseKind = phase;
+        currentSaveLoadPhaseId = MISSING_ID;
+        currentActivePhaseId = nextId;
+        emitPhaseBoundary(nextId, MISSING_ID, phase.name(), "ENTER");
+        return nextId;
+    }
+
+    public static long onBeginNestedPhase(final GameFlowPhase phase) {
+        if (phase == null) {
+            return MISSING_ID;
+        }
+        final long parentId = currentRootPhaseId;
+        final long nextId = PHASE_ID_SEQ.getAndIncrement();
+        currentSaveLoadPhaseId = nextId;
+        currentActivePhaseId = nextId;
+        emitPhaseBoundary(nextId, parentId, phase.name(), "ENTER");
+        return nextId;
+    }
+
+    public static void onEndNestedPhase(final GameFlowPhase phase) {
+        final long nestedId = currentSaveLoadPhaseId;
+        if (nestedId != MISSING_ID) {
+            emitPhaseBoundary(nestedId, currentRootPhaseId, phase != null ? phase.name() : "UNKNOWN", "EXIT");
+            currentSaveLoadPhaseId = MISSING_ID;
+        }
+        currentActivePhaseId = currentRootPhaseId;
+    }
+
+    public static long currentPhaseId() {
+        return currentActivePhaseId;
+    }
+
+    public static long currentFrameId() {
+        final ActiveFrame frame = ACTIVE_FRAME.get();
+        return frame != null ? frame.frameId : MISSING_ID;
+    }
+
+    /** 当前线程是否处于已启用帧观测的活动逻辑帧内，用于关闭录制时快速跳过场景统计查询。 */
+    public static boolean isFrameTelemetryActive() {
+        final ActiveFrame frame = ACTIVE_FRAME.get();
+        return frame != null && frame.frameId != MISSING_ID && frame.recordEvent;
+    }
+
+    /**
+     * 在主循环 {@code GLListManager.nextFrame()} 处开启一帧；若上一帧正常走完循环回到此处，则先以 {@code COMPLETE} 闭合。
+     */
+    public static long beginFrame() {
+        final ActiveFrame existing = ACTIVE_FRAME.get();
+        if (existing != null && existing.frameId != MISSING_ID) {
+            endFrame("COMPLETE");
+        }
+        final long frameId = FRAME_ID_SEQ.getAndIncrement();
+        final long phaseId = currentActivePhaseId;
+        final SsoJfrEvents.SsoFrameEvent event = new SsoJfrEvents.SsoFrameEvent();
+        final boolean enabled = event.isEnabled();
+        if (enabled) {
+            event.begin();
+        }
+        ActiveFrame frame = ACTIVE_FRAME.get();
+        if (frame == null) {
+            frame = new ActiveFrame();
+            ACTIVE_FRAME.set(frame);
+        }
+        frame.reset(frameId, phaseId, enabled ? event : null, enabled);
+        notifyFrameIdListener(frameId);
+        return frameId;
+    }
+
+    /** 累加本帧由权威战斗推进点（{@code CombatEngine.advanceInner}）消耗的实际模拟步长。 */
+    public static void recordCombatSimAdvance(final float effectiveDeltaSeconds,
+                                              final boolean paused,
+                                              final float timeScale) {
+        final ActiveFrame frame = ACTIVE_FRAME.get();
+        if (frame == null || frame.frameId == MISSING_ID) {
+            return;
+        }
+        frame.paused = paused;
+        if (Float.isFinite(timeScale) && timeScale >= 0.0f) {
+            frame.timeScale = timeScale;
+        }
+        if (!paused && Float.isFinite(effectiveDeltaSeconds) && effectiveDeltaSeconds > 0.0f) {
+            frame.simDeltaNs += Math.round((double) effectiveDeltaSeconds * 1_000_000_000.0);
+        }
+    }
+
+    /** 闭合当前逻辑帧并按帧结算等待汇总与低频内存快照。 */
+    public static void endFrame(final String status) {
+        final ActiveFrame frame = ACTIVE_FRAME.get();
+        if (frame == null || frame.frameId == MISSING_ID) {
+            notifyFrameIdListener(MISSING_ID);
+            return;
+        }
+        final long frameId = frame.frameId;
+        final long phaseId = frame.phaseId;
+        final long simDeltaNs = frame.simDeltaNs;
+        final boolean paused = frame.paused;
+        final float timeScale = frame.timeScale;
+        final SsoJfrEvents.SsoFrameEvent event = frame.event;
+        final boolean recordEvent = frame.recordEvent;
+
+        flushFrameWaitTotals(frame);
+        maybeEmitMemoryStats(frame);
+
+        frame.frameId = MISSING_ID;
+        frame.event = null;
+        frame.recordEvent = false;
+        notifyFrameIdListener(MISSING_ID);
+
+        if (recordEvent && event != null) {
+            event.frameId = frameId;
+            event.phaseId = phaseId;
+            event.simDeltaNs = simDeltaNs;
+            event.paused = paused;
+            event.timeScale = timeScale;
+            event.status = status != null ? status : "COMPLETE";
+            event.end();
+            if (event.shouldCommit()) {
+                event.commit();
+            }
+        }
+    }
+
+    public static SsoJfrEvents.SsoWorkEvent beginWork(final String kind) {
+        final SsoJfrEvents.SsoWorkEvent event = new SsoJfrEvents.SsoWorkEvent();
+        if (!event.isEnabled()) {
+            return null;
+        }
+        event.frameId = currentFrameId();
+        event.kind = kind;
+        event.batchId = MISSING_ID;
+        event.begin();
+        return event;
+    }
+
+    public static void endWork(final SsoJfrEvents.SsoWorkEvent event, final long batchId) {
+        if (event == null) {
+            return;
+        }
+        event.batchId = batchId;
+        event.end();
+        if (event.shouldCommit()) {
+            event.commit();
+        }
+    }
+
+    public static void recordSceneStats(final int ships,
+                                        final int fighters,
+                                        final int projectiles,
+                                        final int missiles,
+                                        final int particles) {
+        final SsoJfrEvents.SsoSceneStatsEvent event = new SsoJfrEvents.SsoSceneStatsEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.frameId = currentFrameId();
+        event.ships = ships;
+        event.fighters = fighters;
+        event.projectiles = projectiles;
+        event.missiles = missiles;
+        event.particles = particles;
+        event.commit();
+    }
+
+    public static void beginRootLoadStage(final String stageKind, final String detailTag) {
+        endActiveLoadStageIfAny();
+        final SsoJfrEvents.SsoLoadStageEvent event = new SsoJfrEvents.SsoLoadStageEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.phaseId = currentActivePhaseId;
+        event.stageKind = safeString(stageKind);
+        event.detailTag = safeString(detailTag);
+        event.begin();
+        activeRootLoadStage = event;
+    }
+
+    public static void endActiveLoadStageIfAny() {
+        final SsoJfrEvents.SsoLoadStageEvent event = activeRootLoadStage;
+        if (event == null) {
+            return;
+        }
+        activeRootLoadStage = null;
+        event.itemCount = 0;
+        event.end();
+        if (event.shouldCommit()) {
+            event.commit();
+        }
+    }
+
+    public static SsoJfrEvents.SsoSaveStageEvent beginSaveStage(final String stageKind, final String detailTag) {
+        final SsoJfrEvents.SsoSaveStageEvent event = new SsoJfrEvents.SsoSaveStageEvent();
+        if (!event.isEnabled()) {
+            return null;
+        }
+        event.phaseId = currentActivePhaseId;
+        event.stageKind = safeString(stageKind);
+        event.detailTag = safeString(detailTag);
+        event.begin();
+        return event;
+    }
+
+    public static void endSaveStage(final SsoJfrEvents.SsoSaveStageEvent event, final int itemCount) {
+        if (event == null) {
+            return;
+        }
+        event.itemCount = itemCount;
+        event.end();
+        if (event.shouldCommit()) {
+            event.commit();
+        }
+    }
+
+    /**
+     * 累加等待耗时。主线程在活动帧内按原因合并，帧闭合时一次性发射 {@code sso.WaitTotal}；
+     * 非帧上下文或辅助线程直接发射单条 {@code sso.WaitTotal}。
+     */
+    public static void recordWaitTotal(final String ownerKind,
+                                       final long ownerId,
+                                       final long threadKey,
+                                       final String reason,
+                                       final long exclusiveNs) {
+        if (exclusiveNs <= 0L) {
+            return;
+        }
+        final ActiveFrame frame = ACTIVE_FRAME.get();
+        if (frame != null && frame.frameId != MISSING_ID
+                && "FRAME".equals(ownerKind) && ownerId == frame.frameId) {
+            final WaitBucket bucket = frame.waitBuckets.computeIfAbsent(
+                    safeString(reason), k -> new WaitBucket());
+            bucket.exclusiveNs += exclusiveNs;
+            bucket.count++;
+            return;
+        }
+        emitWaitTotalEvent(ownerKind, ownerId, threadKey, reason, exclusiveNs, 1);
+    }
+
+    private static void flushFrameWaitTotals(final ActiveFrame frame) {
+        if (frame.waitBuckets.isEmpty()) {
+            return;
+        }
+        final long threadKey = Thread.currentThread().threadId();
+        for (final Map.Entry<String, WaitBucket> entry : frame.waitBuckets.entrySet()) {
+            final WaitBucket bucket = entry.getValue();
+            if (bucket.exclusiveNs > 0L) {
+                emitWaitTotalEvent("FRAME", frame.frameId, threadKey, entry.getKey(), bucket.exclusiveNs, bucket.count);
+            }
+        }
+        frame.waitBuckets.clear();
+    }
+
+    private static void emitWaitTotalEvent(final String ownerKind,
+                                           final long ownerId,
+                                           final long threadKey,
+                                           final String reason,
+                                           final long exclusiveNs,
+                                           final int count) {
+        final SsoJfrEvents.SsoWaitTotalEvent event = new SsoJfrEvents.SsoWaitTotalEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.ownerKind = safeString(ownerKind);
+        event.ownerId = ownerId;
+        event.threadKey = threadKey;
+        event.reason = safeString(reason);
+        event.exclusiveNs = exclusiveNs;
+        event.count = count;
+        event.commit();
+    }
+
+    private static void maybeEmitMemoryStats(final ActiveFrame frame) {
+        final SsoJfrEvents.SsoMemoryStatsEvent event = new SsoJfrEvents.SsoMemoryStatsEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        final long now = System.nanoTime();
+        if (frame.lastMemorySampleNanos != 0L && (now - frame.lastMemorySampleNanos) < MEMORY_SAMPLE_INTERVAL_NANOS) {
+            return;
+        }
+        frame.lastMemorySampleNanos = now;
+        event.frameId = frame.frameId;
+        if (DIRECT_BUFFER_POOL != null) {
+            event.directUsedBytes = DIRECT_BUFFER_POOL.getMemoryUsed();
+            event.directCount = DIRECT_BUFFER_POOL.getCount();
+        } else {
+            event.directUsedBytes = -1L;
+            event.directCount = -1L;
+        }
+        final LongSupplier ringAlloc = ringAllocatedBytesSupplier;
+        final LongSupplier ringPeak = ringPeakBytesSupplier;
+        event.ringAllocatedBytes = ringAlloc != null ? ringAlloc.getAsLong() : -1L;
+        event.ringPeakBytes = ringPeak != null ? ringPeak.getAsLong() : -1L;
+        event.texResidentBytes = -1L;
+        event.commit();
+    }
+
+    private static void emitPhaseBoundary(final long phaseId,
+                                          final long parentPhaseId,
+                                          final String kind,
+                                          final String boundary) {
+        final SsoJfrEvents.SsoPhaseEvent event = new SsoJfrEvents.SsoPhaseEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.phaseId = phaseId;
+        event.parentPhaseId = parentPhaseId;
+        event.kind = safeString(kind);
+        event.boundary = safeString(boundary);
+        event.commit();
+    }
+
+    static void emitSessionEvent() {
+        if (activeSessionId == MISSING_ID) {
+            return;
+        }
+        final SsoJfrEvents.SsoSessionEvent event = new SsoJfrEvents.SsoSessionEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        final SessionInfo info = activeSessionInfo;
+        event.sessionId = info.sessionId();
+        event.schemaVersion = EVENT_SCHEMA_VERSION;
+        event.build = info.build();
+        event.gameBuild = info.gameBuild();
+        event.namespace = info.namespace();
+        event.preset = info.preset().configValue();
+        event.profileEvent = info.profileEvent().configValue();
+        event.intervalMs = info.intervalMs();
+        event.enabledGroups = info.enabledGroups();
+        event.thresholds = info.thresholds();
+        event.commit();
+    }
+
+    static void emitEnvironmentEvent() {
+        if (activeSessionId == MISSING_ID) {
+            return;
+        }
+        final SsoJfrEvents.SsoEnvironmentEvent event = new SsoJfrEvents.SsoEnvironmentEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        final DriverInfo driver = driverInfo;
+        final List<ModEntrySnapshot> mods = collectSanitizedMods();
+        final StringBuilder modHashInput = new StringBuilder(mods.size() * 32);
+        final StringBuilder summary = new StringBuilder(Math.min(MAX_MOD_SUMMARY_CHARS, mods.size() * 24));
+        for (int i = 0; i < mods.size(); i++) {
+            final ModEntrySnapshot m = mods.get(i);
+            final String token = m.modId() + "@" + m.modVersion();
+            if (i > 0) {
+                modHashInput.append('\n');
+            }
+            modHashInput.append(token);
+            if (summary.length() + token.length() + 1 <= MAX_MOD_SUMMARY_CHARS) {
+                if (!summary.isEmpty()) {
+                    summary.append(',');
+                }
+                summary.append(token);
+            }
+        }
+
+        event.sessionId = activeSessionId;
+        event.osName = safeString(System.getProperty("os.name"));
+        event.osArch = safeString(System.getProperty("os.arch"));
+        event.cpuCores = Runtime.getRuntime().availableProcessors();
+        event.javaVersion = Runtime.version().toString();
+        event.glVendor = driver.vendor();
+        event.glRenderer = driver.renderer();
+        event.glVersion = driver.version();
+        event.flareTier = driver.flareTier();
+        populateDisplaySettings(event);
+        event.ssoFlagsDigest = computeSsoFlagsDigest();
+        event.modCount = mods.size();
+        event.modListSha256 = mods.isEmpty()
+                ? ""
+                : Digests.sha256Hex(modHashInput.toString().getBytes(StandardCharsets.UTF_8));
+        event.modsSummary = summary.toString();
+        event.commit();
+    }
+
+    static void emitModCodeSourceEvents() {
+        if (activeSessionId == MISSING_ID) {
+            return;
+        }
+        final SsoJfrEvents.SsoModCodeSourceEvent probe = new SsoJfrEvents.SsoModCodeSourceEvent();
+        if (!probe.isEnabled()) {
+            return;
+        }
+        final long sessionId = activeSessionId;
+        final List<ModEntrySnapshot> mods = collectSanitizedMods();
+        for (int i = 0; i < mods.size(); i++) {
+            final ModEntrySnapshot mod = mods.get(i);
+            final SsoJfrEvents.SsoModCodeSourceEvent event = new SsoJfrEvents.SsoModCodeSourceEvent();
+            event.sessionId = sessionId;
+            event.modId = mod.modId();
+            event.modName = mod.modName();
+            event.modVersion = mod.modVersion();
+            event.jarName = mod.jarName();
+            event.packagePrefixes = mod.packagePrefixes();
+            event.commit();
+        }
+    }
+
+    private static void populateDisplaySettings(final SsoJfrEvents.SsoEnvironmentEvent event) {
+        try {
+            final SettingsAPI settings = Global.getSettings();
+            if (settings == null) {
+                return;
+            }
+            event.widthPx = (int) Math.round(settings.getScreenWidthPixels());
+            event.heightPx = (int) Math.round(settings.getScreenHeightPixels());
+            event.uiScale = settings.getScreenScaleMult();
+            event.vsync = settings.getBoolean("vsync");
+            event.maxFps = settings.getInt("fps");
+        } catch (final LinkageError | RuntimeException e) {
+            LOGGER.debug("[SSO-Profiler] 读取游戏显示设置不可用（可能处于启动早期或单元测试环境）: " + e.getMessage());
+        }
+    }
+
+    private static List<ModEntrySnapshot> collectSanitizedMods() {
+        try {
+            final SettingsAPI settings = Global.getSettings();
+            if (settings == null) {
+                return List.of();
+            }
+            final ModManagerAPI modManager = settings.getModManager();
+            if (modManager == null) {
+                return List.of();
+            }
+            final List<ModSpecAPI> enabled = modManager.getEnabledModsCopy();
+            if (enabled == null || enabled.isEmpty()) {
+                return List.of();
+            }
+            final List<ModEntrySnapshot> result = new ArrayList<>(enabled.size());
+            for (final ModSpecAPI spec : enabled) {
+                if (spec == null) {
+                    continue;
+                }
+                result.add(new ModEntrySnapshot(
+                        safeString(spec.getId()),
+                        safeString(spec.getName()),
+                        safeString(spec.getVersion()),
+                        spec.isUtility(),
+                        sanitizeJarNames(spec.getJars()),
+                        extractPluginPackagePrefix(spec.getModPluginClassName())
+                ));
+            }
+            result.sort(Comparator.comparing(ModEntrySnapshot::modId));
+            return result;
+        } catch (final LinkageError | RuntimeException e) {
+            LOGGER.debug("[SSO-Profiler] 读取已启用模组列表不可用（可能处于启动早期或单元测试环境）: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    static String sanitizeJarNames(final List<String> rawJars) {
+        if (rawJars == null || rawJars.isEmpty()) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final String raw : rawJars) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            final int slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+            final String base = slash >= 0 ? raw.substring(slash + 1) : raw;
+            if (base.isBlank()) {
+                continue;
+            }
+            if (!sb.isEmpty()) {
+                sb.append(',');
+            }
+            sb.append(base);
+        }
+        return sb.toString();
+    }
+
+    static String extractPluginPackagePrefix(final String pluginClassName) {
+        if (pluginClassName == null || pluginClassName.isBlank()) {
+            return "";
+        }
+        final String trimmed = pluginClassName.trim();
+        final int lastDot = trimmed.lastIndexOf('.');
+        if (lastDot <= 0) {
+            return "";
+        }
+        final String pkg = trimmed.substring(0, lastDot);
+        final int firstDot = pkg.indexOf('.');
+        if (firstDot <= 0) {
+            return pkg;
+        }
+        final int secondDot = pkg.indexOf('.', firstDot + 1);
+        return secondDot > 0 ? pkg.substring(0, secondDot) : pkg;
+    }
+
+    private static String computeSsoFlagsDigest() {
+        try {
+            final SsoConfigData data = SsoConfig.current();
+            final StringBuilder sb = new StringBuilder(256);
+            for (final var option : SsoConfigSchema.allOptions()) {
+                sb.append(option.key()).append('=').append(data.getValue(option)).append('\n');
+            }
+            return Digests.sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (final RuntimeException e) {
+            LOGGER.debug("[SSO-Profiler] 计算配置摘要失败: " + e.getMessage());
+            return "";
+        }
+    }
+
+    private static String resolveSsoBuild() {
+        final Package pkg = GameFrameTelemetry.class.getPackage();
+        final String impl = pkg != null ? pkg.getImplementationVersion() : null;
+        return (impl != null && !impl.isBlank()) ? impl : "dev";
+    }
+
+    private static String resolveNamespace() {
+        final String prop = System.getProperty("ssoptimizer.namespace");
+        if (prop != null && !prop.isBlank()) {
+            return prop.trim();
+        }
+        return "unknown";
+    }
+
+    private static String resolveGameBuild() {
+        try {
+            final SettingsAPI settings = Global.getSettings();
+            if (settings != null && settings.getVersionString() != null) {
+                return settings.getVersionString();
+            }
+        } catch (final LinkageError | RuntimeException e) {
+            LOGGER.debug("[SSO-Profiler] 读取游戏版本不可用: " + e.getMessage());
+        }
+        return "unknown";
+    }
+
+    private static BufferPoolMXBean findDirectBufferPool() {
+        try {
+            for (final BufferPoolMXBean pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
+                if ("direct".equalsIgnoreCase(pool.getName())) {
+                    return pool;
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.warn("[SSO-Profiler] 获取 direct BufferPoolMXBean 失败", e);
+        }
+        return null;
+    }
+
+    private static void notifyFrameIdListener(final long frameId) {
+        final LongConsumer listener = frameIdListener;
+        if (listener != null) {
+            listener.accept(frameId);
+        }
+    }
+
+    static void resetForTesting() {
+        activeSessionId = MISSING_ID;
+        activeSessionInfo = SessionInfo.EMPTY;
+        driverInfo = DriverInfo.UNKNOWN;
+        currentRootPhaseId = MISSING_ID;
+        currentRootPhaseKind = null;
+        currentActivePhaseId = MISSING_ID;
+        currentSaveLoadPhaseId = MISSING_ID;
+        activeRootLoadStage = null;
+        ACTIVE_FRAME.remove();
+    }
+
+    private static String safeString(final String value) {
+        return value != null ? value : "";
+    }
+}

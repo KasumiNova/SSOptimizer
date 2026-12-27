@@ -1,0 +1,10 @@
+[package]
+name = "sso-profile-jfr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jfr.workspace = true
+sso-profile-core = { path = "../core" }

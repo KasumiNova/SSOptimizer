@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SSOptimizer JFR Event Dictionary v1",
+  "schemaVersion": 1,
+  "description": "Game-side, Flare2D, and Stride custom JFR events emitted by SSOptimizer.",
+  "presets": {
+    "BASIC": {
+      "description": "Existing JFR sampling plus session/environment/mod metadata and low-overhead JVM pause/thread lifecycle events.",
+      "jdkEvents": [
+        "jdk.ActiveSetting",
+        "jdk.GCPhasePause",
+        "jdk.SafepointBegin",
+        "jdk.ThreadStart",
+        "jdk.ThreadEnd"
+      ],
+      "customEvents": [
+        "sso.Session",
+        "sso.Environment",
+        "sso.ModCodeSource",
+        "sso.Phase"
+      ]
+    },
+    "FRAME": {
+      "description": "Default preset. Adds frame boundaries, combat sim delta, coarse work phases, queue submissions, replay/present spans, exclusive wait totals, render/memory/scene stats, load/save stages, and Stride batches.",
+      "extends": "BASIC",
+      "customEvents": [
+        "sso.LoadStage",
+        "sso.SaveStage",
+        "sso.Frame",
+        "sso.Work",
+        "sso.SceneStats",
+        "sso.MemoryStats",
+        "sso.Link",
+        "sso.WaitTotal",
+        "flare2d.Submission",
+        "flare2d.Replay",
+        "flare2d.Present",
+        "flare2d.Stats",
+        "stride.Batch"
+      ]
+    },
+    "DETAILED": {
+      "description": "Deep diagnostic preset. Adds per-span waits, Stride slices/waits, and selective stack traces on blocking sync/wait events.",
+      "extends": "FRAME",
+      "customEvents": [
+        "flare2d.Wait",
+        "stride.Slice",
+        "stride.Wait"
+      ]
+    }
+  },
+  "conventions": {
+    "missingIdValue": -1,
+    "stackTraceDefault": false,
+    "periodicMetadataPolicy": "beginChunk",
+    "privacy": "Never emit absolute host filesystem paths, OS usernames, or raw JVM command-line secrets."
+  },
+  "events": [
+    {
+      "name": "sso.Session",
+      "module": "sso-core",
+      "kind": "periodicPoint",
+      "period": "beginChunk",
+      "preset": "BASIC",
+      "fields": {
+        "sessionId": "long",
+        "schemaVersion": "int",
+        "build": "string",
+        "gameBuild": "string",
+        "namespace": "string",
+        "preset": "string",
+        "profileEvent": "string",
+        "intervalMs": "int",
+        "enabledGroups": "string",
+        "thresholds": "string"
+      }
+    },
+    {
+      "name": "sso.Environment",
+      "module": "sso-core",
+      "kind": "periodicPoint",
+      "period": "beginChunk",
+      "preset": "BASIC",
+      "fields": {
+        "sessionId": "long",
+        "osName": "string",
+        "osArch": "string",
+        "cpuCores": "int",
+        "javaVersion": "string",
+        "glVendor": "string",
+        "glRenderer": "string",
+        "glVersion": "string",
+        "flareTier": "string",
+        "widthPx": "int",
+        "heightPx": "int",
+        "uiScale": "float",
+        "vsync": "boolean",
+        "maxFps": "int",
+        "ssoFlagsDigest": "string",
+        "modCount": "int",
+        "modListSha256": "string",
+        "modsSummary": "string"
+      }
+    },
+    {
+      "name": "sso.ModCodeSource",
+      "module": "sso-core",
+      "kind": "periodicPoint",
+      "period": "beginChunk",
+      "preset": "BASIC",
+      "fields": {
+        "sessionId": "long",
+        "modId": "string",
+        "modName": "string",
+        "modVersion": "string",
+        "jarName": "string",
+        "packagePrefixes": "string"
+      }
+    },
+    {
+      "name": "sso.Phase",
+      "module": "sso-core",
+      "kind": "spanOrBoundary",
+      "preset": "BASIC",
+      "fields": {
+        "phaseId": "long",
+        "parentPhaseId": "long",
+        "kind": "string",
+        "boundary": "string"
+      }
+    },
+    {
+      "name": "sso.LoadStage",
+      "module": "sso-loading",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "phaseId": "long",
+        "stageKind": "string",
+        "itemCount": "int",
+        "detailTag": "string"
+      }
+    },
+    {
+      "name": "sso.SaveStage",
+      "module": "sso-save",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "phaseId": "long",
+        "stageKind": "string",
+        "itemCount": "int",
+        "detailTag": "string"
+      }
+    },
+    {
+      "name": "sso.Frame",
+      "module": "sso-core",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "frameId": "long",
+        "phaseId": "long",
+        "simDeltaNs": "long",
+        "paused": "boolean",
+        "timeScale": "float",
+        "status": "string"
+      }
+    },
+    {
+      "name": "sso.Work",
+      "module": "sso-core",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "frameId": "long",
+        "kind": "string",
+        "batchId": "long"
+      }
+    },
+    {
+      "name": "sso.SceneStats",
+      "module": "sso-combat",
+      "kind": "point",
+      "preset": "FRAME",
+      "fields": {
+        "frameId": "long",
+        "ships": "int",
+        "fighters": "int",
+        "projectiles": "int",
+        "missiles": "int",
+        "particles": "int"
+      }
+    },
+    {
+      "name": "sso.MemoryStats",
+      "module": "sso-core",
+      "kind": "point",
+      "preset": "FRAME",
+      "fields": {
+        "frameId": "long",
+        "directUsedBytes": "long",
+        "directCount": "long",
+        "ringAllocatedBytes": "long",
+        "ringPeakBytes": "long",
+        "texResidentBytes": "long"
+      }
+    },
+    {
+      "name": "sso.Link",
+      "module": "sso-core",
+      "kind": "point",
+      "preset": "FRAME",
+      "fields": {
+        "frameId": "long",
+        "targetKind": "string",
+        "ownerId": "long",
+        "targetId": "long",
+        "role": "string"
+      }
+    },
+    {
+      "name": "sso.WaitTotal",
+      "module": "sso-core",
+      "kind": "delta",
+      "preset": "FRAME",
+      "fields": {
+        "ownerKind": "string",
+        "ownerId": "long",
+        "threadKey": "long",
+        "reason": "string",
+        "exclusiveNs": "long",
+        "count": "int"
+      }
+    },
+    {
+      "name": "flare2d.Submission",
+      "module": "flare2d-glbridge",
+      "kind": "point",
+      "preset": "FRAME",
+      "fields": {
+        "queueId": "int",
+        "submissionId": "long",
+        "frameId": "long",
+        "kind": "string",
+        "tracked": "boolean",
+        "depth": "int",
+        "status": "string"
+      }
+    },
+    {
+      "name": "flare2d.Replay",
+      "module": "flare2d-glbridge",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "queueId": "int",
+        "submissionId": "long",
+        "sliceIndex": "int",
+        "outcome": "string"
+      }
+    },
+    {
+      "name": "flare2d.Present",
+      "module": "flare2d-glbridge",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "submissionId": "long",
+        "action": "string",
+        "outcome": "string"
+      }
+    },
+    {
+      "name": "flare2d.Wait",
+      "module": "flare2d-glbridge",
+      "kind": "span",
+      "preset": "DETAILED",
+      "fields": {
+        "reason": "string",
+        "frameId": "long",
+        "targetKind": "string",
+        "targetId": "long",
+        "result": "string"
+      }
+    },
+    {
+      "name": "flare2d.Stats",
+      "module": "flare2d-glbridge",
+      "kind": "delta",
+      "preset": "FRAME",
+      "fields": {
+        "submissionId": "long",
+        "draws": "int",
+        "batches": "int",
+        "breaksByReason": "string",
+        "uploadedBytes": "long",
+        "wraps": "int",
+        "fencesCreated": "int",
+        "fenceWaitNs": "long",
+        "stateChanges": "int",
+        "blockingCalls": "int",
+        "topBlockingSite": "string",
+        "topBlockingPname": "string"
+      }
+    },
+    {
+      "name": "stride.Batch",
+      "module": "stride",
+      "kind": "span",
+      "preset": "FRAME",
+      "fields": {
+        "schedulerId": "int",
+        "batchId": "long",
+        "parentBatchId": "long",
+        "taskCount": "int",
+        "workerCount": "int",
+        "outcome": "string"
+      }
+    },
+    {
+      "name": "stride.Slice",
+      "module": "stride",
+      "kind": "span",
+      "preset": "DETAILED",
+      "fields": {
+        "batchId": "long",
+        "kind": "string",
+        "workCount": "int",
+        "result": "string"
+      }
+    },
+    {
+      "name": "stride.Wait",
+      "module": "stride",
+      "kind": "span",
+      "preset": "DETAILED",
+      "fields": {
+        "batchId": "long",
+        "kind": "string",
+        "workCount": "int",
+        "result": "string"
+      }
+    }
+  ]
+}

@@ -50,6 +50,9 @@ public final class SsoConfigSchema {
     public static final ConfigOption RENDER_WEAPON_ATLAS = boolOpt(
             "render.weaponAtlas", RENDER, RESTART_REQUIRED, true,
             "舰船与武器纹理图集", "将舰船和武器贴图打包为大图集，显著减少纹理切换与批次打断。");
+    public static final ConfigOption RENDER_MODERN_ENTITY_PARALLEL = boolOpt(
+            "render.modernEntityParallel", RENDER, LIVE, true,
+            "战斗实体现代并行渲染", "使用无副作用 Flare2D 管线在工作线程并行编码战斗实体，并与主线程安全串行实体重叠执行后按序提交。");
 
     // 战役与战斗
     public static final ConfigOption COMBAT_AI_PARALLEL = boolOpt(
@@ -207,6 +210,9 @@ public final class SsoConfigSchema {
     public static final ConfigOption PROFILER_AUTO_SAVE_LOAD = boolOpt(
             "profiler.autoSaveLoad", PROFILER, LIVE, false,
             "存读档自动分析", "存档或读档开始时自动开始性能采样，完成时自动停止并导出独立报告。");
+    public static final ConfigOption PROFILER_PRESET = enumOpt(
+            "profiler.preset", PROFILER, LIVE, "frame", List.of("basic", "frame", "detailed"),
+            "观测采集档位", "选择性能录制采集深度：basic 仅基础采样与元数据、frame（默认）增加帧边界/等待汇总/渲染与调度统计、detailed 增加逐段等待与任务切片明细。");
     public static final ConfigOption PROFILER_EVENT = enumOpt(
             "profiler.event", PROFILER, LIVE, "cpu", List.of("cpu", "wall", "alloc", "lock"),
             "采样事件类型", "选择性能分析采样事件：cpu 计算耗时、wall 挂钟时间、alloc 内存分配、lock 锁竞争。").asAdvanced();
@@ -232,7 +238,7 @@ public final class SsoConfigSchema {
             RENDER_SPRITE_INSTANCED, RENDER_FORCE_MODERN_ON_INTEL, RENDER_SHIP_ENGINE_BATCH,
             RENDER_SHIELD_OPT, RENDER_SHIP_MASK_TESS, RENDER_WARROOM_TASKS,
             RENDER_CONTRAIL_LOD, RENDER_CONTRAIL_MAX_POINTS, RENDER_COMBAT_CONTRAIL_PARALLEL,
-            RENDER_WEAPON_ATLAS,
+            RENDER_WEAPON_ATLAS, RENDER_MODERN_ENTITY_PARALLEL,
             COMBAT_AI_PARALLEL, COMBAT_AUTOFIRE_BATCH, COMBAT_AUTOFIRE_MODE, COMBAT_COLLISION_BVH,
             CAMPAIGN_COMBAT_PAIRING, CAMPAIGN_TACTICAL_PREFILTER, CAMPAIGN_MARKET_ADVANCE_INTERVAL,
             RUNTIME_WORKER_THREADS, RUNTIME_SUPPRESS_EXPLICIT_GC,
@@ -249,7 +255,7 @@ public final class SsoConfigSchema {
             IME_ENABLE, IME_BACKEND,
             SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_FPS,
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
-            PROFILER_EVENT, PROFILER_INTERVAL_MS, PROFILER_FORMAT,
+            PROFILER_PRESET, PROFILER_EVENT, PROFILER_INTERVAL_MS, PROFILER_FORMAT,
             LOG_VERBOSE, LOG_SPRITE_STATS, LOG_BIND_STATS
     );
 

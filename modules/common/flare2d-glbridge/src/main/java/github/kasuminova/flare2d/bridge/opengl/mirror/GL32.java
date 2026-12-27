@@ -100,6 +100,49 @@ public final class GL32 extends GL32Gen {
             return org.lwjgl.opengl.GL32.GL_WAIT_FAILED;
         }
         final FrameFence fence = sync.fence();
+        final long waitStartNs = System.nanoTime();
+        final boolean mightBlock = timeout != 0L && !fence.isSignaled();
+        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent waitEvent =
+                mightBlock ? new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent() : null;
+        final boolean recordWait = waitEvent != null && waitEvent.isEnabled();
+        final long frameId = github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.currentFrameId();
+        if (recordWait) {
+            waitEvent.reason = "GPU_FENCE";
+            waitEvent.frameId = frameId;
+            waitEvent.targetKind = "FENCE";
+            waitEvent.targetId = github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.MISSING_ID;
+            waitEvent.begin();
+        }
+        int status = org.lwjgl.opengl.GL32.GL_WAIT_FAILED;
+        try {
+            status = glClientWaitSyncInternal(sync, fence, flags, timeout, mightBlock);
+            return status;
+        } finally {
+            if (mightBlock) {
+                final long elapsedNs = Math.max(0L, System.nanoTime() - waitStartNs);
+                github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.recordWaitTotal(
+                        "FRAME", frameId, "GPU_FENCE", elapsedNs);
+                if (recordWait) {
+                    waitEvent.result = switch (status) {
+                        case org.lwjgl.opengl.GL32.GL_ALREADY_SIGNALED -> "ALREADY_SIGNALED";
+                        case org.lwjgl.opengl.GL32.GL_CONDITION_SATISFIED -> "SATISFIED";
+                        case org.lwjgl.opengl.GL32.GL_TIMEOUT_EXPIRED -> "TIMED_OUT";
+                        default -> "WAIT_FAILED";
+                    };
+                    waitEvent.end();
+                    if (waitEvent.shouldCommit()) {
+                        waitEvent.commit();
+                    }
+                }
+            }
+        }
+    }
+
+    private static int glClientWaitSyncInternal(final GLSync sync,
+                                                final FrameFence fence,
+                                                final int flags,
+                                                final long timeout,
+                                                final boolean outerWaitRecorded) {
         final long driverTimeout;
         if (timeout == 0L) {
             if (!fence.isSignaled()) {
@@ -142,8 +185,11 @@ public final class GL32 extends GL32Gen {
             return BridgeSupport.callWithSharedContextLock(
                     () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
         }
-        return BridgeSupport.blockingGetResource(
-                () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
+        return outerWaitRecorded
+                ? BridgeSupport.blockingGetResourceUnrecorded(
+                        () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout))
+                : BridgeSupport.blockingGetResource(
+                        () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
     }
 
     /** 查询同步对象属性；{@code GL_SYNC_STATUS} 仅在真实 GPU 同步对象已发出信号时返回 {@code GL_SIGNALED}。 */

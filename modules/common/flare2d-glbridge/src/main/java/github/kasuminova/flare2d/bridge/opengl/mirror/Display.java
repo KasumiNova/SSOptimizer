@@ -9,6 +9,8 @@ import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
@@ -97,59 +99,82 @@ public final class Display {
         BridgeSupport.swapFramesAndSync();
         if ((syncBeforeSwap || PRESENTATION_GUARD.shouldSyncCurrentFrame()) && !q.isRenderThread()) {
             // 窗口从最小化恢复后的过渡期内等待本帧呈递完成再录制下一帧，防止 DWM 多缓冲表面竞态。
-            q.waitUncounted(() -> {});
+            q.awaitWindowRestoreSync();
         }
     }
 
     private static void presentOnRenderThread(final boolean processMessages) {
         resetPresentationIfContextChanged();
-        if (!org.lwjgl.opengl.Display.isCreated()) {
-            org.lwjgl.opengl.Display.update(processMessages);
-            onPresentation(false);
-            return;
+        final FlareJfrEvents.FlarePresentEvent presentEvent = new FlareJfrEvents.FlarePresentEvent();
+        final boolean recordPresent = presentEvent.isEnabled();
+        if (recordPresent) {
+            presentEvent.submissionId = FlareTelemetryContext.activeReplaySubmissionId();
+            presentEvent.begin();
         }
+        String actionName = "UNCREATED";
+        String outcomeName = "OK";
+        try {
+            if (!org.lwjgl.opengl.Display.isCreated()) {
+                org.lwjgl.opengl.Display.update(processMessages);
+                onPresentation(false);
+                return;
+            }
 
-        final DisplayPresentationGuard.PresentAction action =
-                PRESENTATION_GUARD.beforePresent(isWindowPresentableOnRenderThread());
-        switch (action) {
-            case SKIP_MINIMIZED -> {
-                // 消费可能因 WM_PAINT 置起的脏标志，避免最小化期间触发 SwapBuffers。
-                org.lwjgl.opengl.Display.isDirty();
-                flushIfCurrent();
-                if (processMessages) {
-                    org.lwjgl.opengl.Display.processMessages();
-                    if (PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+            final DisplayPresentationGuard.PresentAction action =
+                    PRESENTATION_GUARD.beforePresent(isWindowPresentableOnRenderThread());
+            actionName = action.name();
+            switch (action) {
+                case SKIP_MINIMIZED -> {
+                    // 消费可能因 WM_PAINT 置起的脏标志，避免最小化期间触发 SwapBuffers。
+                    org.lwjgl.opengl.Display.isDirty();
+                    flushIfCurrent();
+                    if (processMessages) {
+                        org.lwjgl.opengl.Display.processMessages();
+                        if (PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+                            rebindRestoredSurface();
+                        }
+                    }
+                    onPresentation(false);
+                }
+                case SKIP_AND_REBIND -> {
+                    // 本帧在表面恢复重绑之前绘制，跳过该过渡帧呈递并立即重绑上下文表面。
+                    org.lwjgl.opengl.Display.isDirty();
+                    rebindRestoredSurface();
+                    if (processMessages) {
+                        org.lwjgl.opengl.Display.processMessages();
+                        PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread());
+                    }
+                    onPresentation(false);
+                }
+                case PRESENT_SYNC -> {
+                    org.lwjgl.opengl.Display.update(processMessages);
+                    finishIfCurrent();
+                    if (processMessages
+                            && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
                         rebindRestoredSurface();
                     }
+                    onPresentation(true);
                 }
-                onPresentation(false);
+                case PRESENT_NORMAL -> {
+                    org.lwjgl.opengl.Display.update(processMessages);
+                    if (processMessages
+                            && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
+                        rebindRestoredSurface();
+                    }
+                    onPresentation(true);
+                }
             }
-            case SKIP_AND_REBIND -> {
-                // 本帧在表面恢复重绑之前绘制，跳过该过渡帧呈递并立即重绑上下文表面。
-                org.lwjgl.opengl.Display.isDirty();
-                rebindRestoredSurface();
-                if (processMessages) {
-                    org.lwjgl.opengl.Display.processMessages();
-                    PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread());
+        } catch (final RuntimeException | Error failure) {
+            outcomeName = "FAILED";
+            throw failure;
+        } finally {
+            if (recordPresent) {
+                presentEvent.action = actionName;
+                presentEvent.outcome = outcomeName;
+                presentEvent.end();
+                if (presentEvent.shouldCommit()) {
+                    presentEvent.commit();
                 }
-                onPresentation(false);
-            }
-            case PRESENT_SYNC -> {
-                org.lwjgl.opengl.Display.update(processMessages);
-                finishIfCurrent();
-                if (processMessages
-                        && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
-                    rebindRestoredSurface();
-                }
-                onPresentation(true);
-            }
-            case PRESENT_NORMAL -> {
-                org.lwjgl.opengl.Display.update(processMessages);
-                if (processMessages
-                        && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
-                    rebindRestoredSurface();
-                }
-                onPresentation(true);
             }
         }
     }
