@@ -8,10 +8,12 @@ import com.fs.starfarer.combat.CombatViewport;
 import com.fs.starfarer.combat.entities.BallisticProjectile;
 import com.fs.starfarer.combat.entities.BattleObjective;
 import com.fs.starfarer.combat.entities.BattlefieldWaypoint;
+import com.fs.starfarer.combat.entities.BeamWeaponRay;
 import com.fs.starfarer.combat.entities.Billboard;
 import com.fs.starfarer.combat.entities.CustomCombatEntity;
 import com.fs.starfarer.combat.entities.DamagingExplosion;
 import com.fs.starfarer.combat.entities.Missile;
+import com.fs.starfarer.combat.entities.MovingRay;
 import com.fs.starfarer.combat.entities.PlasmaShot;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.entities.terrain.Asteroid;
@@ -36,6 +38,7 @@ import github.kasuminova.ssoptimizer.common.runtime.LayeredRendererDirtyFlusher;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
 import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
 
@@ -44,6 +47,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -58,6 +62,8 @@ public final class ModernEntityRenderDispatcher {
     private static final Logger LOGGER = Logger.getLogger(ModernEntityRenderDispatcher.class);
     private static final CombatEngineLayers[] ALL_LAYERS = CombatEngineLayers.values();
     private static final long ERROR_LOG_COOLDOWN_NANOS = 5_000_000_000L;
+    private static final int MIN_PARALLEL_DISPATCH_WEIGHT = 256;
+    private static final int MIN_OVERLAP_PARALLEL_WEIGHT = 128;
 
     private static volatile boolean enabled =
             SsoConfig.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL);
@@ -70,6 +76,7 @@ public final class ModernEntityRenderDispatcher {
     private static final EntityRenderFrameStats FRAME_STATS = new EntityRenderFrameStats();
     private static CommandSegment[] slotSegments = new CommandSegment[128];
     private static boolean[] slotNeedsFallback = new boolean[128];
+    private static String[] slotFallbackReasons = new String[128];
 
     static {
         SsoConfig.addChangeListener(cfg ->
@@ -193,7 +200,7 @@ public final class ModernEntityRenderDispatcher {
                         continue;
                     }
                     final ModernEntityKind kind = classifyItem(
-                            item, layer, viewport, hasGlobalShipRenderListener, statsEnabled);
+                            item, layer, viewport, hasGlobalShipRenderListener, readyTexGen, statsEnabled);
                     if (kind == ModernEntityKind.SKIP) {
                         continue;
                     }
@@ -222,9 +229,13 @@ public final class ModernEntityRenderDispatcher {
                                                  final CombatEngineLayers layer,
                                                  final CombatViewport viewport,
                                                  final boolean hasGlobalShipRenderListener,
+                                                 final long readyTexGen,
                                                  final boolean statsEnabled) {
         final Class<?> type = item.getClass();
         if (type == DamagingExplosion.class || type == BattlefieldWaypoint.class || type == Flare.class) {
+            return ModernEntityKind.SKIP;
+        }
+        if (type == Ship.class && ((ShipAccessor) item).ssoptimizer$isDoNotRender()) {
             return ModernEntityKind.SKIP;
         }
         if (item instanceof ModernParallelEntity modern) {
@@ -237,6 +248,17 @@ public final class ModernEntityRenderDispatcher {
             if (modern.ssoptimizer$canRenderModernParallel(layer, viewport)) {
                 if (!modern.ssoptimizer$prepareMainThreadVisibility(layer, viewport)) {
                     return ModernEntityKind.SKIP;
+                }
+                if (!modern.ssoptimizer$areTexturesReady(readyTexGen)) {
+                    if (statsEnabled) {
+                        final String texReason = modern.ssoptimizer$textureFallbackReason(readyTexGen);
+                        if (type == Ship.class) {
+                            FRAME_STATS.recordShipFallback(texReason);
+                        } else {
+                            FRAME_STATS.recordFallbackReason(texReason);
+                        }
+                    }
+                    return ModernEntityKind.SAFE_SERIAL;
                 }
                 if (statsEnabled && type == Ship.class) {
                     FRAME_STATS.shipParallel++;
@@ -264,7 +286,8 @@ public final class ModernEntityRenderDispatcher {
             }
         }
         if (type == Planet.class || type == Billboard.class || type == BattleObjective.class
-                || type == EmpArcEntity.class || type == EmpArcVisual.class) {
+                || type == EmpArcEntity.class || type == EmpArcVisual.class
+                || type == MovingRay.class || type == BeamWeaponRay.class) {
             return ModernEntityKind.SAFE_SERIAL;
         }
         return ModernEntityKind.STRONG_BARRIER;
@@ -328,9 +351,26 @@ public final class ModernEntityRenderDispatcher {
             try {
                 for (int s = 0; s < serialCount; s++) {
                     final int slot = PLAN.serialSlotAt(s);
-                    final int idx = PLAN.slotItemStart(slot);
-                    invokeVanillaRender(PLAN.itemAt(idx), ALL_LAYERS[PLAN.itemLayerOrdinalAt(idx)], viewport);
+                    final int start = PLAN.slotItemStart(slot);
+                    final int count = PLAN.slotItemCount(slot);
+                    for (int i = start; i < start + count; i++) {
+                        invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
+                    }
                 }
+            } finally {
+                PLAN.reset();
+            }
+            return;
+        }
+
+        final JobScheduler scheduler = SharedFrameWorkers.get();
+        final int totalWeight = PLAN.totalParallelWeight();
+        final boolean runInline = scheduler.parallelism() <= 1
+                || (serialCount == 0 && (parallelCount == 1 || totalWeight < MIN_PARALLEL_DISPATCH_WEIGHT))
+                || (serialCount > 0 && totalWeight < MIN_OVERLAP_PARALLEL_WEIGHT);
+        if (runInline) {
+            try {
+                executeIntervalInline(slotCount, viewport, readyTexGen, statsEnabled);
             } finally {
                 PLAN.reset();
             }
@@ -340,27 +380,18 @@ public final class ModernEntityRenderDispatcher {
         ensureSlotResultCapacity(slotCount);
         Arrays.fill(slotSegments, 0, slotCount, null);
         Arrays.fill(slotNeedsFallback, 0, slotCount, false);
+        if (statsEnabled) {
+            Arrays.fill(slotFallbackReasons, 0, slotCount, null);
+        }
 
         try {
-            final JobScheduler scheduler = SharedFrameWorkers.get();
             if (serialCount == 0) {
-                if (parallelCount == 1 || scheduler.parallelism() <= 1) {
-                    for (int t = 0; t < parallelCount; t++) {
-                        encodeParallelTask(t, viewport, readyTexGen);
-                    }
-                } else {
-                    scheduler.executeIndexed(parallelCount, t -> encodeParallelTask(t, viewport, readyTexGen));
-                }
-            } else if (scheduler.parallelism() <= 1) {
-                for (int t = 0; t < parallelCount; t++) {
-                    encodeParallelTask(t, viewport, readyTexGen);
-                }
-                captureAllSafeSerialSlots(serialCount, viewport);
+                scheduler.executeIndexed(parallelCount, t -> encodeParallelTask(t, viewport, readyTexGen, statsEnabled));
             } else {
                 scheduler.executeWithCallerWork(
                         parallelCount,
-                        t -> encodeParallelTask(t, viewport, readyTexGen),
-                        () -> captureAllSafeSerialSlots(serialCount, viewport)
+                        t -> encodeParallelTask(t, viewport, readyTexGen, statsEnabled),
+                        () -> captureAllSafeSerialSlots(serialCount, viewport, statsEnabled)
                 );
             }
 
@@ -377,9 +408,15 @@ public final class ModernEntityRenderDispatcher {
                     final int count = PLAN.slotItemCount(slot);
                     if (statsEnabled) {
                         FRAME_STATS.encodeFallbacks++;
-                        final Object firstItem = PLAN.itemAt(start);
-                        final String tag = "encodeFallback:" + (firstItem != null ? firstItem.getClass().getSimpleName() : "null");
-                        FRAME_STATS.recordFallbackReason(tag);
+                        final String recorded = slotFallbackReasons[slot];
+                        slotFallbackReasons[slot] = null;
+                        if (recorded != null) {
+                            FRAME_STATS.recordFallbackReason(recorded);
+                        } else {
+                            final Object firstItem = PLAN.itemAt(start);
+                            FRAME_STATS.recordFallbackReason("encodeFallback:"
+                                    + (firstItem != null ? firstItem.getClass().getSimpleName() : "null"));
+                        }
                     }
                     for (int i = start; i < start + count; i++) {
                         invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
@@ -387,6 +424,9 @@ public final class ModernEntityRenderDispatcher {
                 }
             }
         } finally {
+            if (statsEnabled) {
+                Arrays.fill(slotFallbackReasons, 0, slotCount, null);
+            }
             releaseRemainingSegments(slotCount);
             PLAN.reset();
         }
@@ -394,7 +434,8 @@ public final class ModernEntityRenderDispatcher {
 
     private static void encodeParallelTask(final int taskIndex,
                                            final CombatViewport viewport,
-                                           final long readyTexGen) {
+                                           final long readyTexGen,
+                                           final boolean statsEnabled) {
         final int slot = PLAN.parallelSlotAt(taskIndex);
         final int start = PLAN.slotItemStart(slot);
         final int count = PLAN.slotItemCount(slot);
@@ -409,6 +450,10 @@ public final class ModernEntityRenderDispatcher {
                 final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);
                 if (outcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                     needsFallback = true;
+                    if (statsEnabled) {
+                        final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
+                        slotFallbackReasons[slot] = prefix + entity.getClass().getSimpleName();
+                    }
                     break;
                 }
             }
@@ -428,23 +473,100 @@ public final class ModernEntityRenderDispatcher {
                 pool.releaseUnused(encoder);
             }
             slotNeedsFallback[slot] = true;
+            if (statsEnabled) {
+                slotFallbackReasons[slot] = "encodeError:" + failure.getClass().getSimpleName();
+            }
             logEncodingErrorThrottled(failure);
         }
     }
 
-    private static void captureAllSafeSerialSlots(final int serialCount, final CombatViewport viewport) {
+    private static void executeIntervalInline(final int slotCount,
+                                              final CombatViewport viewport,
+                                              final long readyTexGen,
+                                              final boolean statsEnabled) {
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        for (int slot = 0; slot < slotCount; slot++) {
+            final int start = PLAN.slotItemStart(slot);
+            final int count = PLAN.slotItemCount(slot);
+            if (PLAN.slotType(slot) == ModernEntityPlan.SLOT_SAFE_SERIAL) {
+                for (int i = start; i < start + count; i++) {
+                    invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
+                }
+                continue;
+            }
+            final CommandEncoder encoder = pool.acquire();
+            boolean sealed = false;
+            boolean needsFallback = false;
+            String fallbackTag = null;
+            CommandSegment seg = null;
+            try {
+                for (int i = start; i < start + count; i++) {
+                    final ModernParallelEntity entity = (ModernParallelEntity) PLAN.itemAt(i);
+                    final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)];
+                    final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);
+                    if (outcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        needsFallback = true;
+                        if (statsEnabled) {
+                            final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
+                            fallbackTag = prefix + entity.getClass().getSimpleName();
+                        }
+                        break;
+                    }
+                }
+                if (needsFallback || encoder.isEmpty()) {
+                    pool.releaseUnused(encoder);
+                } else {
+                    seg = pool.sealToPool(encoder);
+                    sealed = true;
+                }
+            } catch (final Throwable failure) {
+                if (!sealed && !encoder.isSealed()) {
+                    pool.releaseUnused(encoder);
+                }
+                needsFallback = true;
+                if (statsEnabled) {
+                    fallbackTag = "encodeError:" + failure.getClass().getSimpleName();
+                }
+                logEncodingErrorThrottled(failure);
+            }
+            if (seg != null) {
+                Standard2DPipelines.submitSegment(seg);
+                continue;
+            }
+            if (needsFallback) {
+                if (statsEnabled) {
+                    FRAME_STATS.encodeFallbacks++;
+                    if (fallbackTag != null) {
+                        FRAME_STATS.recordFallbackReason(fallbackTag);
+                    }
+                }
+                for (int i = start; i < start + count; i++) {
+                    invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
+                }
+            }
+        }
+    }
+
+    private static void captureAllSafeSerialSlots(final int serialCount,
+                                                  final CombatViewport viewport,
+                                                  final boolean statsEnabled) {
         for (int s = 0; s < serialCount; s++) {
             final int slot = PLAN.serialSlotAt(s);
-            final int idx = PLAN.slotItemStart(slot);
-            final Object item = PLAN.itemAt(idx);
-            final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(idx)];
+            final int start = PLAN.slotItemStart(slot);
+            final int count = PLAN.slotItemCount(slot);
             try {
-                final CommandSegment captured = BridgeSupport.captureSerialSegment(
-                        () -> invokeVanillaRender(item, layer, viewport));
+                final CommandSegment captured = BridgeSupport.captureSerialSegment(() -> {
+                    for (int i = start; i < start + count; i++) {
+                        invokeVanillaRender(PLAN.itemAt(i), ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)], viewport);
+                    }
+                });
                 slotSegments[slot] = captured;
             } catch (final IllegalStateException captureBlocked) {
                 // 若安全串行实体意外触发阻塞查询，退回到屏障后主线程原位执行。
                 slotNeedsFallback[slot] = true;
+                if (statsEnabled) {
+                    slotFallbackReasons[slot] = "serialCaptureBlocked";
+                }
                 logEncodingErrorThrottled(captureBlocked);
             }
         }
@@ -467,6 +589,7 @@ public final class ModernEntityRenderDispatcher {
         }
         slotSegments = new CommandSegment[next];
         slotNeedsFallback = new boolean[next];
+        slotFallbackReasons = new String[next];
     }
 
     private static void releaseRemainingSegments(final int slotCount) {
@@ -502,6 +625,11 @@ public final class ModernEntityRenderDispatcher {
     private static final class EntityRenderFrameStats {
         private static final int TOP_LIMIT = 6;
 
+        private static final class Counter {
+            int count;
+            boolean customPlugin;
+        }
+
         private long activeFrameId = Long.MIN_VALUE;
         private boolean hasActivity;
         int intervals;
@@ -512,8 +640,8 @@ public final class ModernEntityRenderDispatcher {
         int encodeFallbacks;
         int shipParallel;
         int shipFallback;
-        private final Map<String, Integer> fallbackReasons = new HashMap<>(16);
-        private final Map<String, Integer> barrierTypes = new HashMap<>(16);
+        private final Map<String, Counter> fallbackReasons = new HashMap<>(16);
+        private final IdentityHashMap<Class<?>, Counter> barrierTypes = new IdentityHashMap<>(32);
 
         boolean hasPending() {
             return hasActivity;
@@ -549,18 +677,32 @@ public final class ModernEntityRenderDispatcher {
         }
 
         void recordFallbackReason(final String reason) {
-            fallbackReasons.merge(reason, 1, Integer::sum);
+            Counter counter = fallbackReasons.get(reason);
+            if (counter == null) {
+                counter = new Counter();
+                fallbackReasons.put(reason, counter);
+            }
+            counter.count++;
         }
 
         void recordBarrier(final Object item) {
             strongBarriers++;
-            final String label;
+            final Class<?> key;
+            final boolean isCustom;
             if (item instanceof CustomCombatEntity custom && custom.getPlugin() != null) {
-                label = "Custom:" + custom.getPlugin().getClass().getSimpleName();
+                key = custom.getPlugin().getClass();
+                isCustom = true;
             } else {
-                label = item.getClass().getSimpleName();
+                key = item.getClass();
+                isCustom = false;
             }
-            barrierTypes.merge(label, 1, Integer::sum);
+            Counter counter = barrierTypes.get(key);
+            if (counter == null) {
+                counter = new Counter();
+                counter.customPlugin = isCustom;
+                barrierTypes.put(key, counter);
+            }
+            counter.count++;
         }
 
         private void commitCurrent() {
@@ -574,8 +716,8 @@ public final class ModernEntityRenderDispatcher {
                     encodeFallbacks,
                     shipParallel,
                     shipFallback,
-                    formatTop(fallbackReasons),
-                    formatTop(barrierTypes)
+                    formatTopStrings(fallbackReasons),
+                    formatTopBarriers(barrierTypes)
             );
         }
 
@@ -594,22 +736,54 @@ public final class ModernEntityRenderDispatcher {
             barrierTypes.clear();
         }
 
-        private static String formatTop(final Map<String, Integer> counts) {
+        private static String formatTopStrings(final Map<String, Counter> counts) {
             if (counts.isEmpty()) {
                 return "";
             }
-            final List<Map.Entry<String, Integer>> entries = new ArrayList<>(counts.entrySet());
-            entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+            final List<Map.Entry<String, Counter>> entries = new ArrayList<>(counts.entrySet());
+            entries.sort((a, b) -> Integer.compare(b.getValue().count, a.getValue().count));
             final int limit = Math.min(TOP_LIMIT, entries.size());
             final StringBuilder sb = new StringBuilder(limit * 24);
             for (int i = 0; i < limit; i++) {
                 if (i > 0) {
                     sb.append(',');
                 }
-                final Map.Entry<String, Integer> entry = entries.get(i);
-                sb.append(entry.getKey()).append('=').append(entry.getValue());
+                final Map.Entry<String, Counter> entry = entries.get(i);
+                sb.append(entry.getKey()).append('=').append(entry.getValue().count);
             }
             return sb.toString();
+        }
+
+        private static String formatTopBarriers(final IdentityHashMap<Class<?>, Counter> counts) {
+            if (counts.isEmpty()) {
+                return "";
+            }
+            final List<Map.Entry<Class<?>, Counter>> entries = new ArrayList<>(counts.entrySet());
+            entries.sort((a, b) -> Integer.compare(b.getValue().count, a.getValue().count));
+            final int limit = Math.min(TOP_LIMIT, entries.size());
+            final StringBuilder sb = new StringBuilder(limit * 24);
+            for (int i = 0; i < limit; i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                final Map.Entry<Class<?>, Counter> entry = entries.get(i);
+                final Counter c = entry.getValue();
+                if (c.customPlugin) {
+                    sb.append("Custom:");
+                }
+                sb.append(shortClassName(entry.getKey())).append('=').append(c.count);
+            }
+            return sb.toString();
+        }
+
+        private static String shortClassName(final Class<?> cls) {
+            final String simple = cls.getSimpleName();
+            if (!simple.isEmpty()) {
+                return simple;
+            }
+            final String full = cls.getName();
+            final int dot = full.lastIndexOf('.');
+            return dot >= 0 ? full.substring(dot + 1) : full;
         }
     }
 }

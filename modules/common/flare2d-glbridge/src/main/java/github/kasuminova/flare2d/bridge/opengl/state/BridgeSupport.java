@@ -69,7 +69,7 @@ public final class BridgeSupport {
     private static volatile CommandPool<VertexBatchCommand> vertexBatches = new CommandPool<>(VertexBatchCommand::new);
     private static volatile CommandPool<PointerSnapshotGroup> snapshotGroups = new CommandPool<>(PointerSnapshotGroup::new);
     private static volatile VertexStreamBufferPool vertexStreamBuffers = new VertexStreamBufferPool();
-    private static final CommandEncoderPool SERIAL_CAPTURE_POOL = new CommandEncoderPool(64, 128, 0, 0);
+    private static final CommandEncoderPool SERIAL_CAPTURE_POOL = new CommandEncoderPool(512, 64, 0, 0);
     private static final ThreadLocal<RecordingContext> RECORDING_CONTEXT = ThreadLocal.withInitial(RecordingContext::new);
     /** 仅主录制线程在帧边界写入，其他线程仅在 owner 匹配时读取。 */
     private static volatile RecordingContext mainRecordingContext;

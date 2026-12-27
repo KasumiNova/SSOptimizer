@@ -38,6 +38,9 @@ public interface ShipAccessor {
     @Accessor("sprite")
     Sprite ssoptimizer$getSprite();
 
+    @Accessor("shadow")
+    Sprite ssoptimizer$getShadow();
+
     @Accessor("ffInd")
     FfIndicator ssoptimizer$getFfInd();
 

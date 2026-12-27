@@ -128,7 +128,15 @@ public abstract class MissileModernMixin implements ModernParallelEntity {
     @Override
     public boolean ssoptimizer$prepareMainThreadVisibility(final CombatEngineLayers layer, final CombatViewport viewport) {
         final Missile self = (Missile) (Object) this;
-        return viewport.isNearViewport(self.getLocation(), self.getCollisionRadius() * 2.0f);
+        if (!viewport.isNearViewport(self.getLocation(), self.getCollisionRadius() * 2.0f)) {
+            return false;
+        }
+        if (layer != CombatEngineLayers.FF_INDICATORS_LAYER) {
+            ModernSpriteGeometry.prepareAtlasRemap(this.sprite);
+            ModernSpriteGeometry.prepareAtlasRemap(this.glow);
+            ModernSpriteGeometry.prepareShineAtlasRemap(this.shine);
+        }
+        return true;
     }
 
     @Override

@@ -27,6 +27,19 @@ public interface ModernParallelEntity {
     }
 
     /**
+     * 主线程可见性与图集预重映射完成后的只读纹理就绪检查。
+     * 返回 {@code false} 时直接将单个实体路由到安全串行段，避免进入工作线程后中断并作废整组轻量微块。
+     */
+    default boolean ssoptimizer$areTexturesReady(final long readyTexGen) {
+        return true;
+    }
+
+    /** 仅在开启 JFR 诊断事件且 {@link #ssoptimizer$areTexturesReady(long)} 返回 {@code false} 时调用。 */
+    default String ssoptimizer$textureFallbackReason(final long readyTexGen) {
+        return getClass().getSimpleName() + ":texUnready";
+    }
+
+    /**
      * 主线程视锥裁剪与极轻量状态同步（例如更新 {@code Ship.visible}）。
      * 返回 {@code false} 表示本帧不可见，可直接跳过编码。
      */

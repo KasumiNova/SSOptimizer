@@ -7,7 +7,8 @@ import java.util.Arrays;
  * <ul>
  *   <li>将连续图层中的条目按 {@link ModernEntityKind#STRONG_BARRIER} 切分为若干无强屏障区间；</li>
  *   <li>区间内跳过 {@link ModernEntityKind#SKIP}，将相邻 {@link ModernEntityKind#PARALLEL_LIGHT}
- *       打包为连续微块，每个重实体、轻量微块和安全串行实体均按原始出现顺序获得唯一逻辑输出槽位；</li>
+ *       打包为连续微块、将相邻 {@link ModernEntityKind#SAFE_SERIAL} 合并为连续串行段，
+ *       每个重实体、轻量微块和串行段均按原始出现顺序获得唯一逻辑输出槽位；</li>
  *   <li>并行任务按预估耗时降序（LPT：重实体优先、轻量微块殿后）生成派发索引表，
  *       屏障结束后主线程严格按 {@code 0 .. slotCount - 1} 还原精确渲染顺序。</li>
  * </ul>
@@ -42,9 +43,11 @@ public final class ModernEntityPlan {
     private int[] serialSlots = new int[64];
     private int serialTaskCount;
 
-    // 当前是否正在累积相邻轻实体微块；记录该微块的槽位下标与当前微块所属层。
+    // 当前是否正在累积相邻轻实体微块或连续安全串行段。
     private int openLightSlot = -1;
     private int openLightLayer = -1;
+    private int openSerialSlot = -1;
+    private int totalParallelWeight;
 
     public ModernEntityPlan() {
         this(DEFAULT_LIGHT_CHUNK_SIZE, DEFAULT_LIGHT_CHUNK_WEIGHT);
@@ -75,6 +78,8 @@ public final class ModernEntityPlan {
         serialTaskCount = 0;
         openLightSlot = -1;
         openLightLayer = -1;
+        openSerialSlot = -1;
+        totalParallelWeight = 0;
     }
 
     public boolean isEmpty() {
@@ -97,7 +102,9 @@ public final class ModernEntityPlan {
         }
         final int itemIdx = appendItem(layerOrdinal, item);
         if (kind == ModernEntityKind.PARALLEL_LIGHT) {
+            openSerialSlot = -1;
             final int w = Math.max(1, estimatedWeight);
+            totalParallelWeight += w;
             if (openLightSlot >= 0
                     && openLightLayer == layerOrdinal
                     && slotItemCount[openLightSlot] < lightChunkSize
@@ -116,12 +123,20 @@ public final class ModernEntityPlan {
         openLightSlot = -1;
         openLightLayer = -1;
         if (kind == ModernEntityKind.PARALLEL_HEAVY) {
-            final int slotIdx = appendSlot(SLOT_PARALLEL, itemIdx, 1, Math.max(100, estimatedWeight));
+            openSerialSlot = -1;
+            final int w = Math.max(100, estimatedWeight);
+            totalParallelWeight += w;
+            final int slotIdx = appendSlot(SLOT_PARALLEL, itemIdx, 1, w);
             appendParallelTask(slotIdx);
+            return;
+        }
+        if (openSerialSlot >= 0) {
+            slotItemCount[openSerialSlot]++;
             return;
         }
         final int slotIdx = appendSlot(SLOT_SAFE_SERIAL, itemIdx, 1, 0);
         appendSerialTask(slotIdx);
+        openSerialSlot = slotIdx;
     }
 
     /**
@@ -130,6 +145,7 @@ public final class ModernEntityPlan {
     public void finalizeInterval() {
         openLightSlot = -1;
         openLightLayer = -1;
+        openSerialSlot = -1;
         for (int i = 1; i < parallelTaskCount; i++) {
             final int keySlot = parallelSlots[i];
             final int keyWeight = slotWeight[keySlot];
@@ -172,6 +188,10 @@ public final class ModernEntityPlan {
 
     public int serialSlotAt(final int serialIndex) {
         return serialSlots[serialIndex];
+    }
+
+    public int totalParallelWeight() {
+        return totalParallelWeight;
     }
 
     public Object itemAt(final int itemIndex) {

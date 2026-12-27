@@ -139,5 +139,48 @@ class ModernEntityPlanAndPrngTest {
         assertEquals(4, plan.slotItemCount(0));
         assertEquals(4, plan.slotItemCount(1));
         assertEquals(2, plan.slotItemCount(2));
+        assertEquals(160, plan.totalParallelWeight());
+    }
+
+    @Test
+    void adjacentSafeSerialItemsCoalesceAcrossLayersAndSplitAroundParallelItems() {
+        final ModernEntityPlan plan = new ModernEntityPlan(32, 64);
+        plan.append(1, "ray-1", ModernEntityKind.SAFE_SERIAL, 0);
+        plan.append(1, "ray-2", ModernEntityKind.SAFE_SERIAL, 0);
+        plan.append(2, "beam-1", ModernEntityKind.SAFE_SERIAL, 0);
+        plan.append(2, "ship-1", ModernEntityKind.PARALLEL_HEAVY, 350);
+        plan.append(2, "ray-3", ModernEntityKind.SAFE_SERIAL, 0);
+        plan.append(3, "arc-1", ModernEntityKind.SAFE_SERIAL, 0);
+        plan.finalizeInterval();
+
+        assertEquals(3, plan.slotCount());
+        assertEquals(2, plan.serialTaskCount());
+        assertEquals(1, plan.parallelTaskCount());
+        assertEquals(350, plan.totalParallelWeight());
+
+        assertEquals(ModernEntityPlan.SLOT_SAFE_SERIAL, plan.slotType(0));
+        assertEquals(0, plan.slotItemStart(0));
+        assertEquals(3, plan.slotItemCount(0));
+        assertEquals(1, plan.itemLayerOrdinalAt(0));
+        assertEquals(1, plan.itemLayerOrdinalAt(1));
+        assertEquals(2, plan.itemLayerOrdinalAt(2));
+
+        assertEquals(ModernEntityPlan.SLOT_PARALLEL, plan.slotType(1));
+        assertEquals(3, plan.slotItemStart(1));
+        assertEquals(1, plan.slotItemCount(1));
+
+        assertEquals(ModernEntityPlan.SLOT_SAFE_SERIAL, plan.slotType(2));
+        assertEquals(4, plan.slotItemStart(2));
+        assertEquals(2, plan.slotItemCount(2));
+
+        final List<Object> restored = new ArrayList<>();
+        for (int s = 0; s < plan.slotCount(); s++) {
+            final int start = plan.slotItemStart(s);
+            final int count = plan.slotItemCount(s);
+            for (int i = start; i < start + count; i++) {
+                restored.add(plan.itemAt(i));
+            }
+        }
+        assertEquals(List.of("ray-1", "ray-2", "beam-1", "ship-1", "ray-3", "arc-1"), restored);
     }
 }

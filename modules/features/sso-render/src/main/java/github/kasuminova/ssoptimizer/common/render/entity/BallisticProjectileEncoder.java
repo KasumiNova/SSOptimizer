@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -20,6 +21,58 @@ public final class BallisticProjectileEncoder {
     private static final int VBYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
 
     private BallisticProjectileEncoder() {
+    }
+
+    /** 纯只读检查弹丸所需贴图句柄是否全部就绪，供主线程分类阶段前置隔离未就绪弹丸。 */
+    public static boolean areTexturesReady(final ProjectileRenderer.ProjectileAnimator animator,
+                                           final long readyTexGen) {
+        if (animator == null) {
+            return true;
+        }
+        final TextureObject customTex = animator.getCustomTexture();
+        final TextureObject trailTex = animator.getTrailTexture();
+        final TextureObject bodyTex = animator.getBodyTexture();
+        if (customTex != null && ModernSpriteGeometry.peekRawTextureId(customTex, readyTexGen) < 0) {
+            return false;
+        }
+        if (trailTex != null && ModernSpriteGeometry.peekRawTextureId(trailTex, readyTexGen) < 0) {
+            return false;
+        }
+        return customTex != null || bodyTex == null || ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen) >= 0;
+    }
+
+    /** 仅在开启诊断且 {@link #areTexturesReady} 返回 {@code false} 时调用，细化未就绪的具体贴图与成因。 */
+    public static String describeUnreadyTexture(final ProjectileRenderer.ProjectileAnimator animator,
+                                                final long readyTexGen) {
+        if (animator == null) {
+            return "ballistic:nullAnimator";
+        }
+        final TextureObject customTex = animator.getCustomTexture();
+        if (customTex != null && ModernSpriteGeometry.peekRawTextureId(customTex, readyTexGen) < 0) {
+            return "ballistic:customTex:" + classifyRawTexIssue(customTex, readyTexGen);
+        }
+        final TextureObject trailTex = animator.getTrailTexture();
+        if (trailTex != null && ModernSpriteGeometry.peekRawTextureId(trailTex, readyTexGen) < 0) {
+            return "ballistic:trailTex:" + classifyRawTexIssue(trailTex, readyTexGen);
+        }
+        final TextureObject bodyTex = animator.getBodyTexture();
+        if (customTex == null && bodyTex != null && ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen) < 0) {
+            return "ballistic:bodyTex:" + classifyRawTexIssue(bodyTex, readyTexGen);
+        }
+        return "ballistic:texOther";
+    }
+
+    private static String classifyRawTexIssue(final TextureObject tex, final long readyTexGen) {
+        if (readyTexGen <= 0L) {
+            return "gen0";
+        }
+        if (tex.getClass() != TextureObject.class) {
+            return "subclass:" + tex.getClass().getSimpleName();
+        }
+        if (ShipWeaponAtlas.lookup(tex.getTexturePath()) != null) {
+            return "inAtlas";
+        }
+        return "unready";
     }
 
     public static ModernRenderOutcome encode(final CommandEncoder encoder,

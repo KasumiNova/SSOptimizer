@@ -89,7 +89,23 @@ public final class ShipModernEncoder {
         final float hullH = spriteSpec.getHeight();
         final float hullAngle = facing - 90.0f;
 
+        boolean encodedAny = false;
         float combinedAlpha = acc.ssoptimizer$getAlphaMult();
+        if (acc.ssoptimizer$isAnimatedLaunch()) {
+            final float sinceLaunch = acc.ssoptimizer$getSinceLaunch();
+            if (sinceLaunch >= 1.0f && sinceLaunch < 4.0f) {
+                final float shadowAlpha = sinceLaunch < 3.0f ? 1.0f : (1.0f - (sinceLaunch - 3.0f));
+                if (renderBody) {
+                    final ModernRenderOutcome shadowOut = encodeLaunchShadow(
+                            acc, shipX, shipY, hullW, hullH, hullAngle, sinceLaunch, shadowAlpha, readyTexGen, encoder);
+                    if (shadowOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= shadowOut == ModernRenderOutcome.ENCODED;
+                }
+                combinedAlpha = 1.0f;
+            }
+        }
         if (acc.ssoptimizer$isHulk()) {
             final Fader hulkFader = acc.ssoptimizer$getHulkFader();
             if (hulkFader != null) {
@@ -116,7 +132,6 @@ public final class ShipModernEncoder {
         final float modOriginX = shipX + rotatedOffset[0];
         final float modOriginY = shipY + rotatedOffset[1];
         final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
-        boolean encodedAny = false;
 
         // 1. 底层残影与底层抖动
         if (renderBody) {
@@ -912,5 +927,67 @@ public final class ShipModernEncoder {
         }
         final Color scaled = RenderStateUtils.scaleColorClamped(mul, 255.0f / maxChannel);
         return RenderStateUtils.setAlpha(scaled, imgColor.getAlpha());
+    }
+
+    /** 对应 {@code Ship.renderShadow(w, h, alpha)}：使用母舰船体精灵写模板 1，再绘制偏移后的战机阴影精灵。 */
+    private static ModernRenderOutcome encodeLaunchShadow(final ShipAccessor acc,
+                                                          final float shipX,
+                                                          final float shipY,
+                                                          final float hullW,
+                                                          final float hullH,
+                                                          final float hullAngle,
+                                                          final float sinceLaunch,
+                                                          final float shadowAlpha,
+                                                          final long readyTexGen,
+                                                          final CommandEncoder encoder) {
+        final Ship launchingShip = acc.ssoptimizer$getLaunchingShip();
+        final Sprite shadowSprite = acc.ssoptimizer$getShadow();
+        if (launchingShip == null || shadowSprite == null || shadowAlpha <= 0.0f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final Sprite carrierSprite = ((ShipAccessor) launchingShip).ssoptimizer$getSprite();
+        if (carrierSprite == null) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final Vector2f carrierLoc = launchingShip.getLocation();
+        final SpriteUvAccessor carrierSpriteAcc = (SpriteUvAccessor) carrierSprite;
+        final float clearRadius = Math.max(
+                launchingShip.getCollisionRadius() * 1.5f,
+                Math.max(carrierSpriteAcc.ssoptimizer$getWidth(), carrierSpriteAcc.ssoptimizer$getHeight()));
+        DecalModernEncoder.encodeStencilClearSquare(encoder, carrierLoc.x, carrierLoc.y, clearRadius);
+        final ModernRenderOutcome maskOut = ModernSpriteGeometry.emitSpriteAtCenter(
+                encoder,
+                Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                carrierSprite,
+                readyTexGen,
+                carrierLoc.x,
+                carrierLoc.y,
+                -1.0f,
+                -1.0f,
+                Float.NEGATIVE_INFINITY,
+                Float.NEGATIVE_INFINITY,
+                launchingShip.getFacing() - 90.0f,
+                0xFFFFFFFF,
+                BlendMode.DISABLED);
+        if (maskOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+        final float yOffset = Math.min(sinceLaunch * 75.0f, 112.5f);
+        final int shadowAbgr = ModernSpriteGeometry.packColor(
+                ((SpriteUvAccessor) shadowSprite).ssoptimizer$getColor(), shadowAlpha);
+        return ModernSpriteGeometry.emitSpriteAtCenter(
+                encoder,
+                Standard2DPipelines.texturedWorldStencilEqualOne(),
+                shadowSprite,
+                readyTexGen,
+                shipX,
+                shipY - yOffset,
+                hullW,
+                hullH,
+                Float.NEGATIVE_INFINITY,
+                Float.NEGATIVE_INFINITY,
+                hullAngle,
+                shadowAbgr,
+                null);
     }
 }

@@ -27,9 +27,11 @@ public final class CommandEncoderPool {
     private final int initialEntryCapacity;
     private final int initialDataCapacity;
     private final int maxRetainedDataBytes;
+    private final long maxTotalRetainedDataBytes;
     private final Object stackLock = new Object();
     private final CommandEncoder[] idleStack;
     private int idleTop;
+    private long pooledDataBytes;
     private final AtomicInteger borrowedCount = new AtomicInteger();
     private final Consumer<CommandEncoder> returnAction = this::returnToPool;
 
@@ -44,13 +46,28 @@ public final class CommandEncoderPool {
     /**
      * @param maxPooled            池中最多缓存的空闲编码器数量
      * @param initialEntryCapacity 新建编码器的初始命令条目数组容量
-     * @param initialDataCapacity  新建编码器首次写入数据时的初始直接内存页大小（0 表示按默认或无需数据页）
-     * @param maxRetainedDataBytes 归还时允许留在池中的最大数据页字节数，0 表示不限制
+     * @param initialDataCapacity  新建编码器首次写入数据时的初始堆内数据页大小（0 表示按默认或无需数据页）
+     * @param maxRetainedDataBytes 归还时允许留在池中的单个编码器最大数据页字节数，0 表示不限制
      */
     public CommandEncoderPool(final int maxPooled,
                               final int initialEntryCapacity,
                               final int initialDataCapacity,
                               final int maxRetainedDataBytes) {
+        this(maxPooled, initialEntryCapacity, initialDataCapacity, maxRetainedDataBytes, 0L);
+    }
+
+    /**
+     * @param maxPooled                 池中最多缓存的空闲编码器数量
+     * @param initialEntryCapacity      新建编码器的初始命令条目数组容量
+     * @param initialDataCapacity       新建编码器首次写入数据时的初始堆内数据页大小（0 表示按默认或无需数据页）
+     * @param maxRetainedDataBytes      归还时允许留在池中的单个编码器最大数据页字节数，0 表示不限制
+     * @param maxTotalRetainedDataBytes 池中所有空闲编码器合计允许保留的数据页总字节上限，0 表示不限制
+     */
+    public CommandEncoderPool(final int maxPooled,
+                              final int initialEntryCapacity,
+                              final int initialDataCapacity,
+                              final int maxRetainedDataBytes,
+                              final long maxTotalRetainedDataBytes) {
         if (maxPooled < 1) {
             throw new IllegalArgumentException("maxPooled 必须为正整数: " + maxPooled);
         }
@@ -63,10 +80,14 @@ public final class CommandEncoderPool {
         if (maxRetainedDataBytes < 0) {
             throw new IllegalArgumentException("maxRetainedDataBytes 不能为负数: " + maxRetainedDataBytes);
         }
+        if (maxTotalRetainedDataBytes < 0L) {
+            throw new IllegalArgumentException("maxTotalRetainedDataBytes 不能为负数: " + maxTotalRetainedDataBytes);
+        }
         this.maxPooled = maxPooled;
         this.initialEntryCapacity = initialEntryCapacity;
         this.initialDataCapacity = initialDataCapacity;
         this.maxRetainedDataBytes = maxRetainedDataBytes;
+        this.maxTotalRetainedDataBytes = maxTotalRetainedDataBytes;
         this.idleStack = new CommandEncoder[maxPooled];
     }
 
@@ -78,6 +99,7 @@ public final class CommandEncoderPool {
                 final int idx = --idleTop;
                 encoder = idleStack[idx];
                 idleStack[idx] = null;
+                pooledDataBytes -= encoder.dataPageCapacity();
             } else {
                 encoder = null;
             }
@@ -127,6 +149,12 @@ public final class CommandEncoderPool {
         }
     }
 
+    public long pooledDataBytes() {
+        synchronized (stackLock) {
+            return pooledDataBytes;
+        }
+    }
+
     public int borrowedCount() {
         return borrowedCount.get();
     }
@@ -137,12 +165,15 @@ public final class CommandEncoderPool {
         }
         borrowedCount.decrementAndGet();
         encoder.reset();
-        if (maxRetainedDataBytes > 0 && encoder.dataPageCapacity() > maxRetainedDataBytes) {
+        final int dataCap = encoder.dataPageCapacity();
+        if (maxRetainedDataBytes > 0 && dataCap > maxRetainedDataBytes) {
             return;
         }
         synchronized (stackLock) {
-            if (idleTop < maxPooled) {
+            if (idleTop < maxPooled
+                    && (maxTotalRetainedDataBytes <= 0L || pooledDataBytes + dataCap <= maxTotalRetainedDataBytes)) {
                 idleStack[idleTop++] = encoder;
+                pooledDataBytes += dataCap;
             }
         }
     }

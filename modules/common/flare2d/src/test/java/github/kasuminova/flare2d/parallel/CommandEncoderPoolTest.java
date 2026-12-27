@@ -56,6 +56,30 @@ class CommandEncoderPoolTest {
     }
 
     @Test
+    void enforcesMaxTotalRetainedDataBytesCap() {
+        final CommandEncoderPool pool = new CommandEncoderPool(8, 16, 1024, 4096, 2048);
+        final CommandEncoder e1 = pool.acquire();
+        final CommandEncoder e2 = pool.acquire();
+        final CommandEncoder e3 = pool.acquire();
+        e1.uploadBuffer(1, 1, 0L, 16, (dst, off) -> dst.putLong(off, 1L));
+        e2.uploadBuffer(1, 1, 0L, 16, (dst, off) -> dst.putLong(off, 2L));
+        e3.uploadBuffer(1, 1, 0L, 16, (dst, off) -> dst.putLong(off, 3L));
+
+        pool.releaseUnused(e1);
+        pool.releaseUnused(e2);
+        pool.releaseUnused(e3);
+
+        assertEquals(2, pool.idleCount());
+        assertEquals(2048L, pool.pooledDataBytes());
+
+        final CommandEncoder reused = pool.acquire();
+        assertSame(e2, reused);
+        assertEquals(1024L, pool.pooledDataBytes());
+        pool.releaseUnused(reused);
+        assertEquals(2048L, pool.pooledDataBytes());
+    }
+
+    @Test
     void sealReleaseReturnsEncoderOnceAndRejectsDoubleReleaseUnused() {
         final CommandEncoderPool pool = new CommandEncoderPool(2, 16, 1024, 65536);
         final CommandEncoder encoder = pool.acquire();

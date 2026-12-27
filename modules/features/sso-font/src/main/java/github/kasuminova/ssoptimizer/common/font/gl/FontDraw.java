@@ -32,7 +32,7 @@ import java.util.function.Function;
 public final class FontDraw {
     private static final Logger LOGGER = Logger.getLogger(FontDraw.class);
     private static final CommandEncoderPool ENCODER_POOL =
-            new CommandEncoderPool(1024, 16, 4_096, 256 * 1024);
+            new CommandEncoderPool(2048, 32, 4_096, 256 * 1024, 32L * 1024L * 1024L);
     private static final ThreadLocal<FontTextDraw.ExitStateScratch> EXIT_SCRATCH =
             ThreadLocal.withInitial(FontTextDraw.ExitStateScratch::new);
     private static final BlendMode DEFAULT_ALPHA_BLEND =

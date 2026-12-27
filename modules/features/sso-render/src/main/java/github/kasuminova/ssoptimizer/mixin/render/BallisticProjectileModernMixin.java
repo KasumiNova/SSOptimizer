@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
+import com.fs.graphics.Sprite;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.combat.CombatViewport;
 import com.fs.starfarer.combat.entities.BallisticProjectile;
@@ -14,6 +15,8 @@ import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ShineRendererAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -48,7 +51,41 @@ public abstract class BallisticProjectileModernMixin implements ModernParallelEn
     @Override
     public boolean ssoptimizer$prepareMainThreadVisibility(final CombatEngineLayers layer, final CombatViewport viewport) {
         final BallisticProjectile self = (BallisticProjectile) (Object) this;
-        return viewport.isNearViewport(self.getLocation(), this.spec.getLength() * 1.5f);
+        if (!viewport.isNearViewport(self.getLocation(), this.spec.getLength() * 1.5f)) {
+            return false;
+        }
+        ModernSpriteGeometry.prepareShineAtlasRemap(this.shine);
+        return true;
+    }
+
+    @Override
+    public boolean ssoptimizer$areTexturesReady(final long readyTexGen) {
+        if (this.shine != null) {
+            final Sprite glow = ((ShineRendererAccessor) this.shine).ssoptimizer$getGlowSprite();
+            if (glow != null) {
+                if (((SpriteUvAccessor) glow).ssoptimizer$isTexClamp()
+                        || ModernSpriteGeometry.peekSpriteTextureId(glow, readyTexGen) < 0) {
+                    return false;
+                }
+            }
+        }
+        return BallisticProjectileEncoder.areTexturesReady(this.projAnimator, readyTexGen);
+    }
+
+    @Override
+    public String ssoptimizer$textureFallbackReason(final long readyTexGen) {
+        if (this.shine != null) {
+            final Sprite glow = ((ShineRendererAccessor) this.shine).ssoptimizer$getGlowSprite();
+            if (glow != null) {
+                if (((SpriteUvAccessor) glow).ssoptimizer$isTexClamp()) {
+                    return "ballistic:shine:texClamp";
+                }
+                if (ModernSpriteGeometry.peekSpriteTextureId(glow, readyTexGen) < 0) {
+                    return readyTexGen <= 0L ? "ballistic:shine:gen0" : "ballistic:shine:unready";
+                }
+            }
+        }
+        return BallisticProjectileEncoder.describeUnreadyTexture(this.projAnimator, readyTexGen);
     }
 
     @Override

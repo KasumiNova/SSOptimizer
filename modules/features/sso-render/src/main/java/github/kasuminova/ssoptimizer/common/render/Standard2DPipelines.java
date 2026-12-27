@@ -137,9 +137,9 @@ public final class Standard2DPipelines {
             ShaderSource.of("sso-std2d-solid-world", SOLID_WORLD_VS, SOLID_FS);
 
     private static final CommandEncoderPool ENCODER_POOL =
-            new CommandEncoderPool(1024, 32, 8_192, 512 * 1024);
+            new CommandEncoderPool(2048, 32, 8_192, 512 * 1024, 64L * 1024L * 1024L);
     private static final CommandEncoderPool LARGE_ENCODER_POOL =
-            new CommandEncoderPool(256, 16, 32_768, 2 * 1024 * 1024);
+            new CommandEncoderPool(256, 16, 32_768, 2 * 1024 * 1024, 128L * 1024L * 1024L);
 
     private static volatile RenderPipeline texturedWorldTriangles;
     private static volatile RenderPipeline texturedWorldTriangleStrip;

@@ -55,6 +55,20 @@ public final class ModernSpriteGeometry {
         return ((AtlasUvState) sprite).ssoptimizer$peekSpriteTextureId(readyTexGen);
     }
 
+    /** 在主线程预先完成新构造精灵的图集 UV 重映射检查（纯 CPU 查表，不触碰 OpenGL），避免首帧进入工作线程后回退。 */
+    public static void prepareAtlasRemap(final Sprite sprite) {
+        if (sprite != null) {
+            ((AtlasUvState) sprite).ssoptimizer$ensureAtlasRemapped("modernPrepare");
+        }
+    }
+
+    /** 在主线程预先完成 {@link ShineRenderer} 内部辉光精灵的图集检查。 */
+    public static void prepareShineAtlasRemap(final ShineRenderer shine) {
+        if (shine != null) {
+            prepareAtlasRemap(((ShineRendererAccessor) shine).ssoptimizer$getGlowSprite());
+        }
+    }
+
     public static int peekRawTextureId(final TextureObject texture, final long readyTexGen) {
         if (texture == null) {
             return 0;

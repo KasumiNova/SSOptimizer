@@ -20,6 +20,7 @@ import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernEntityKind;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
+import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.entity.ShipModernEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.WeaponModernEncoder;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -57,7 +58,7 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         if (layer == CombatEngineLayers.FF_INDICATORS_LAYER) {
             return true;
         }
-        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
+        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 1.0f) {
             return false;
         }
         if (acc.ssoptimizer$isRenderBounds()) {
@@ -74,10 +75,16 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
         final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
 
-        if (renderBody && !acc.ssoptimizer$isDoNotRenderVentingAnimation()) {
+        if (renderBody) {
             final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
-            if (ft != null && ft.getEMPDisplayMult() > 0.0f && ft.isVenting()) {
-                return false;
+            if (ft != null && ft.getEMPDisplayMult() > 0.0f) {
+                if (!acc.ssoptimizer$isDoNotRenderVentingAnimation() && ft.isVenting()) {
+                    return false;
+                }
+                if (!ft.isVenting() && !acc.ssoptimizer$isDoNotRenderSprite()
+                        && acc.ssoptimizer$getEmpDecal() != null && acc.ssoptimizer$getVisualBounds() != null) {
+                    return false;
+                }
             }
         }
         if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
@@ -111,7 +118,7 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         if (acc.ssoptimizer$getCopyLocation() != null) {
             return "ship:copyLocation";
         }
-        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
+        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 1.0f) {
             return "ship:animatedLaunch";
         }
         if (acc.ssoptimizer$isRenderBounds()) {
@@ -131,10 +138,16 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                 && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
         final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
         final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
-        if (renderBody && !acc.ssoptimizer$isDoNotRenderVentingAnimation()) {
+        if (renderBody) {
             final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
-            if (ft != null && ft.getEMPDisplayMult() > 0.0f && ft.isVenting()) {
-                return "ship:venting";
+            if (ft != null && ft.getEMPDisplayMult() > 0.0f) {
+                if (!acc.ssoptimizer$isDoNotRenderVentingAnimation() && ft.isVenting()) {
+                    return "ship:venting";
+                }
+                if (!ft.isVenting() && !acc.ssoptimizer$isDoNotRenderSprite()
+                        && acc.ssoptimizer$getEmpDecal() != null && acc.ssoptimizer$getVisualBounds() != null) {
+                    return "ship:visualBoundsEmp";
+                }
             }
         }
         if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
@@ -191,9 +204,18 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
 
         if (layer != CombatEngineLayers.FF_INDICATORS_LAYER) {
             if (!acc.ssoptimizer$isDoNotRenderSprite()) {
+                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getSprite());
+                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getDHullOverlay());
+                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getExtraOverlay());
                 final DecalRenderer decalRenderer = acc.ssoptimizer$getDecalRenderer();
                 if (decalRenderer != null) {
                     ((DecalRendererState) decalRenderer).ssoptimizer$prepareForRender();
+                }
+            }
+            if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
+                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getShadow());
+                if (launchingShip != null) {
+                    ModernSpriteGeometry.prepareAtlasRemap(((ShipAccessor) launchingShip).ssoptimizer$getSprite());
                 }
             }
             if (acc.ssoptimizer$getVisualBounds() == null) {
