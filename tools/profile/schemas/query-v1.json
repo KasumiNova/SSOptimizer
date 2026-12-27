@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SSOptimizer Profile Query Protocol v1",
   "schemaVersion": 1,
-  "description": "Shared query envelope, tool catalog, error codes, and coverage markers used by Rust core, CLI, MCP stdio, and WebMCP.",
+  "description": "Query types, errors and coverage markers. The tools list distinguishes shared operations from MCP stdio session tools and WASM-only queries. CLI query dispatches a single MCP operation.",
   "types": {
     "TimeWindow": {
       "type": "object",
@@ -20,6 +20,168 @@
         "name": { "type": "string" },
         "descriptor": { "type": "string" }
       }
+    },
+    "WasmModIndex": {
+      "type": "array",
+      "description": "WasmWorkspace.apply_mod_index(recordingId, json) sets an external exact raw JVM class index only when the recording has no sso.ModClass events. An empty array clears it. Use empty id and name together for reserved game classes. Cross-mod collisions and reserved classes remain unattributed. When present, recorded enabled IDs constrain the local list and recorded names take precedence.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "classes"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "classes": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "JVM internal names such as com/fs/starfarer/combat/ai/VanguardAI. Each nested class needs its own entry. Omit the .class suffix."
+          }
+        },
+        "oneOf": [
+          { "properties": { "id": { "const": "" }, "name": { "const": "" } } },
+          { "properties": { "id": { "pattern": "\\S" }, "name": { "pattern": "\\S" } } }
+        ]
+      }
+    },
+    "WasmRecordingMetadata": {
+      "type": "object",
+      "description": "Returned by open, list, apply_mapping and apply_mod_index. A successful replacement or clear advances the recording revision.",
+      "required": ["schemaVersion", "recordingId", "revision", "hasMapping", "hasModIndex", "modSourceCount", "matchedClassCount"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "recordingId": { "type": "string" },
+        "revision": { "type": "string" },
+        "hasMapping": { "type": "boolean" },
+        "hasModIndex": { "type": "boolean" },
+        "modSourceCount": { "type": "integer", "minimum": 0, "description": "Distinct accepted mod IDs with nonempty class lists." },
+        "matchedClassCount": { "type": "integer", "minimum": 0, "description": "Unique, unambiguous raw method owner classes in the recording." }
+      }
+    },
+    "HotspotRowDto": {
+      "type": "object",
+      "required": ["methodId", "symbol", "weight", "share", "subsystem", "modId", "modName", "mapped"],
+      "properties": {
+        "methodId": { "type": "string", "pattern": "^m[0-9]+$" },
+        "symbol": { "type": "string" },
+        "weight": { "type": "string", "pattern": "^[0-9]+$" },
+        "share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "subsystem": { "type": "string" },
+        "modId": { "type": ["string", "null"] },
+        "modName": { "type": ["string", "null"] },
+        "mapped": { "type": "boolean" }
+      }
+    },
+    "ResolvedSymbol": {
+      "type": "object",
+      "description": "Exact class ownership uses the recorded owner independently of Tiny display mapping and subsystem rules.",
+      "required": ["raw_owner", "raw_name", "raw_descriptor", "display", "mapped", "ambiguous", "subsystem", "phase_tag", "work_type", "mod_id", "mod_name", "rule_id"],
+      "properties": {
+        "raw_owner": { "type": "string" },
+        "raw_name": { "type": "string" },
+        "raw_descriptor": { "type": "string" },
+        "display": { "type": "string" },
+        "mapped": { "type": "boolean" },
+        "ambiguous": { "type": "boolean" },
+        "subsystem": { "type": "string" },
+        "phase_tag": { "type": "string" },
+        "work_type": { "type": "string" },
+        "mod_id": { "type": ["string", "null"] },
+        "mod_name": { "type": ["string", "null"] },
+        "rule_id": { "type": ["string", "null"] }
+      }
+    },
+    "DiffRow": {
+      "type": "object",
+      "description": "Per-side ownership is null for subsystem comparisons, absent methods and symbols with conflicting owners.",
+      "required": ["key", "before_mod_id", "before_mod_name", "after_mod_id", "after_mod_name", "before_weight", "after_weight", "before_share", "after_share", "delta_pct_points", "relative_change"],
+      "properties": {
+        "key": { "type": "string" },
+        "before_mod_id": { "type": ["string", "null"] },
+        "before_mod_name": { "type": ["string", "null"] },
+        "after_mod_id": { "type": ["string", "null"] },
+        "after_mod_name": { "type": ["string", "null"] },
+        "before_weight": { "type": "string", "pattern": "^[0-9]+$" },
+        "after_weight": { "type": "string", "pattern": "^[0-9]+$" },
+        "before_share": { "type": "number" },
+        "after_share": { "type": "number" },
+        "delta_pct_points": { "type": "number" },
+        "relative_change": { "type": ["number", "null"] }
+      }
+    },
+    "WasmTreeOptions": {
+      "type": "object",
+      "description": "Optional parameters for the browser tree and callers queries. The denominator always covers the full source, window and thread selection.",
+      "properties": {
+        "threadGrouping": {
+          "enum": ["pool", "thread"],
+          "description": "Group matched paths by role and recognized worker pool or by thread ID. A method root, if supplied, is applied inside each group."
+        },
+        "branchThreadIds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^t[0-9]+$" },
+          "description": "Intersect the selected threads with these handles without changing the denominator. Omit threadGrouping when expanding a thread root."
+        },
+        "offset": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 8191 },
+        "depth": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "methodId": { "type": "string", "pattern": "^m[0-9]+$" },
+        "rootPath": { "type": "array", "items": { "type": "string", "pattern": "^m[0-9]+$" } },
+        "exactPath": { "type": "boolean" },
+        "selfOnly": { "type": "boolean" },
+        "attribution": {
+          "type": "object",
+          "required": ["kind", "key"],
+          "properties": {
+            "kind": { "enum": ["mods", "subsystems"] },
+            "key": { "type": "string", "description": "Bucket key returned by get_attribution." },
+            "metric": { "enum": ["self", "inclusive"], "default": "self" }
+          }
+        }
+      }
+    },
+    "CallTreeNode": {
+      "type": "object",
+      "required": ["method_id", "symbol", "subsystem", "mod_id", "mod_name", "self_weight", "inclusive_weight", "share", "has_more", "children"],
+      "properties": {
+        "method_id": { "type": "integer", "minimum": 0 },
+        "symbol": { "type": "string" },
+        "subsystem": { "type": "string" },
+        "mod_id": { "type": ["string", "null"] },
+        "mod_name": { "type": ["string", "null"] },
+        "self_weight": { "type": "integer", "minimum": 0 },
+        "inclusive_weight": { "type": "integer", "minimum": 0 },
+        "share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "has_more": { "type": "boolean" },
+        "children": { "type": "array", "items": { "$ref": "#/types/CallTreeNode" } }
+      }
+    },
+    "ThreadRoot": {
+      "type": "object",
+      "description": "A thread or pool is separate from method frames. Its weight includes stackless events unless a method path or attribution is requested. has_more marks deferred children only.",
+      "required": ["threadIds", "symbol", "inclusive_weight", "share", "has_more", "children"],
+      "properties": {
+        "threadIds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^t[0-9]+$" } },
+        "symbol": { "type": "string" },
+        "inclusive_weight": { "type": "integer", "minimum": 0 },
+        "share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "has_more": { "type": "boolean" },
+        "children": { "type": "array", "items": { "$ref": "#/types/CallTreeNode" } }
+      }
+    },
+    "WasmTreeResult": {
+      "type": "object",
+      "required": ["denominator", "unit", "roots", "nextOffset"],
+      "properties": {
+        "denominator": { "type": "string", "pattern": "^[0-9]+$" },
+        "unit": { "enum": ["samples", "bytes"] },
+        "roots": { "type": "array", "items": { "$ref": "#/types/CallTreeNode" } },
+        "threadRoots": { "type": "array", "items": { "$ref": "#/types/ThreadRoot" } },
+        "nextOffset": {
+          "type": ["integer", "null"],
+          "description": "Next thread root page when grouped, otherwise next root or focused method's child page."
+        }
+      },
+      "if": { "required": ["threadRoots"] },
+      "then": { "properties": { "roots": { "maxItems": 0 } } }
     },
     "EvidenceKind": {
       "type": "string",
@@ -80,25 +242,32 @@
     "defaultPageSize": 20,
     "maxPageSize": 200,
     "defaultTreeDepth": 2,
-    "maxTreeDepth": 8,
-    "responseBudgetBytes": 131072
+    "maxTreeDepth": 64,
+    "maxTreeNodes": 8192,
+    "wasmTree": {
+      "defaultDepth": 48,
+      "defaultPageSize": 1024,
+      "maxPageSize": 8191
+    }
   },
   "tools": [
-    { "name": "get_context", "surface": "shared", "readOnly": true },
+    { "name": "get_context", "surface": "mcp_stdio", "readOnly": true },
     { "name": "get_summary", "surface": "shared", "readOnly": true },
     { "name": "get_hotspots", "surface": "shared", "readOnly": true },
-    { "name": "get_call_tree", "surface": "shared", "readOnly": true },
-    { "name": "get_callers", "surface": "shared", "readOnly": true },
+    { "name": "get_call_tree", "surface": "shared", "readOnly": true, "wasmOptions": { "$ref": "#/types/WasmTreeOptions" }, "wasmResult": { "$ref": "#/types/WasmTreeResult" } },
+    { "name": "get_callers", "surface": "shared", "readOnly": true, "wasmOptions": { "$ref": "#/types/WasmTreeOptions" }, "wasmResult": { "$ref": "#/types/WasmTreeResult" } },
+    { "name": "get_frame_chart", "surface": "wasm", "readOnly": true },
+    { "name": "get_attribution", "surface": "shared", "readOnly": true },
     { "name": "get_timeline", "surface": "shared", "readOnly": true },
     { "name": "find_slow_frames", "surface": "shared", "readOnly": true },
     { "name": "inspect_frame", "surface": "shared", "readOnly": true },
     { "name": "analyze_waits", "surface": "shared", "readOnly": true },
     { "name": "get_render_stats", "surface": "shared", "readOnly": true },
     { "name": "get_worker_stats", "surface": "shared", "readOnly": true },
+    { "name": "get_stages", "surface": "shared", "readOnly": true },
+    { "name": "get_memory_stats", "surface": "shared", "readOnly": true },
     { "name": "compare_profiles", "surface": "shared", "readOnly": true },
     { "name": "resolve_symbol", "surface": "shared", "readOnly": true },
-    { "name": "select_time_range", "surface": "webmcp", "readOnly": false },
-    { "name": "focus_method", "surface": "webmcp", "readOnly": false },
     { "name": "open_recording", "surface": "mcp_stdio", "readOnly": true },
     { "name": "close_recording", "surface": "mcp_stdio", "readOnly": false }
   ]

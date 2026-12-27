@@ -275,6 +275,10 @@ impl TinyMapping {
         mapped_desc: &str,
         did_map: bool,
     ) -> String {
+        // async-profiler 的 JVM stub 和原生符号没有所属 Java 类。
+        if raw_owner.is_empty() && !raw_name.is_empty() {
+            return raw_name.to_owned();
+        }
         let raw_dotted = raw_owner.replace('/', ".");
         let raw_full = format!("{raw_dotted}.{raw_name}{raw_desc}");
         if !did_map || mode == SymbolDisplayMode::Raw {

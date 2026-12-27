@@ -2,11 +2,13 @@ use crate::error::{DecodeError, map_jfr_error};
 use jfr::chunk::{Chunk, ChunkHeader, HEADER_SIZE};
 use jfr::value::Value;
 use jfr::JfrFile;
+use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
     ActiveSettingRecord, ChunkMeta, CpuLoadRecord, EnvironmentMetadata, FlareStatsRecord,
     FrameRecord, MemoryStatsRecord, MethodId, ModCodeSourceRecord, NO_STACK, PhaseRecord,
     Recording, RecordingBuilder, SampleKind, SampleRecord, SceneStatsRecord, SessionMetadata,
-    SpanKind, SpanRecord, StackId, SubmissionRecord, ThreadId, WaitTotalRecord,
+    SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord, ThreadId,
+    WaitTotalRecord,
 };
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -54,6 +56,7 @@ pub struct StreamingJfrDecoder {
     budget: DecodeBudget,
     total_events: u64,
     chunks_processed: u32,
+    mod_classes: HashMap<String, ModClasses>,
 }
 
 impl StreamingJfrDecoder {
@@ -63,6 +66,7 @@ impl StreamingJfrDecoder {
             budget,
             total_events: 0,
             chunks_processed: 0,
+            mod_classes: HashMap::new(),
         }
     }
 
@@ -120,8 +124,18 @@ impl StreamingJfrDecoder {
         self.builder.quality.trailing_bytes = self.builder.quality.trailing_bytes.saturating_add(bytes);
     }
 
-    pub fn finish(self) -> Recording {
-        self.builder.finish()
+    pub fn finish(self) -> Result<Recording, DecodeError> {
+        let mut recording = self.builder.finish();
+        // 方法与类归属可能分处不同 Chunk，完整读取后再按原始类名关联。
+        if !self.mod_classes.is_empty() {
+            recording
+                .index_recorded_classes(self.mod_classes.into_values().collect())
+                .map_err(|detail| DecodeError::Corrupt {
+                    detail: format!("sso.ModClass: {detail}"),
+                    offset: recording.file_bytes,
+                })?;
+        }
+        Ok(recording)
     }
 
     fn preindex_constant_pools(&mut self, chunk: &Chunk<'_>) -> Result<ChunkCpMaps, DecodeError> {
@@ -245,6 +259,9 @@ impl StreamingJfrDecoder {
                         Some("JIT compiled") => 2,
                         Some("Inlined") => 3,
                         Some("Native") => 4,
+                        Some("C1 compiled") => 5,
+                        Some("C++") => 6,
+                        Some("Kernel") => 7,
                         _ => 0,
                     };
                     raw_frames.push((method_id, line_number, bci, frame_type));
@@ -496,6 +513,22 @@ impl StreamingJfrDecoder {
                         mods_summary: get_str(&obj, "modsSummary"),
                     });
                 }
+                "sso.ModClass" => {
+                    let id = get_str(&obj, "modId");
+                    let display = get_str(&obj, "modName");
+                    let entry = self.mod_classes.entry(id).or_insert_with_key(|id| ModClasses {
+                        id: id.clone(),
+                        name: display.clone(),
+                        classes: Vec::new(),
+                    });
+                    if entry.name != display {
+                        return Err(DecodeError::Corrupt {
+                            detail: format!("inconsistent sso.ModClass name for {}", entry.id),
+                            offset: file_offset + u64::from(byte_offset),
+                        });
+                    }
+                    entry.classes.push(get_str(&obj, "className"));
+                }
                 "sso.ModCodeSource" => {
                     let prefixes = get_str(&obj, "packagePrefixes")
                         .split(',')
@@ -744,8 +777,17 @@ impl StreamingJfrDecoder {
                     let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
                     self.builder.observe_time(start_ns);
                     self.builder.observe_time(end_ns);
-                    let label = self.builder.strings.intern(&get_str(&obj, "outcome"));
-                    let detail = self.builder.strings.intern(&format!("sched={}", get_i64(&obj, "schedulerId", 0)));
+                    let raw_tag = get_str(&obj, "tag");
+                    let label = self.builder.strings.intern(if raw_tag.is_empty() {
+                        "untagged"
+                    } else {
+                        &raw_tag
+                    });
+                    let detail = self.builder.strings.intern(&format!(
+                        "outcome={};sched={}",
+                        get_str(&obj, "outcome"),
+                        get_i64(&obj, "schedulerId", 0)
+                    ));
                     self.builder.spans.push(SpanRecord {
                         start_ns,
                         end_ns,
@@ -759,6 +801,28 @@ impl StreamingJfrDecoder {
                         count: get_i64(&obj, "taskCount", 0) as i32,
                         chunk_index: meta.index,
                         byte_offset,
+                    });
+                }
+                "stride.BatchSummary" => {
+                    let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
+                    self.builder.observe_time(start_ns);
+                    let raw_tag = get_str(&obj, "tag");
+                    let tag = self.builder.strings.intern(if raw_tag.is_empty() {
+                        "untagged"
+                    } else {
+                        &raw_tag
+                    });
+                    self.builder.stride_summaries.push(StrideBatchSummaryRecord {
+                        time_ns: start_ns,
+                        thread_id,
+                        scheduler_id: get_i64(&obj, "schedulerId", 0) as i32,
+                        frame_id: get_i64(&obj, "frameId", -1),
+                        tag,
+                        batch_count: get_i64(&obj, "batchCount", 0) as i32,
+                        total_tasks: get_i64(&obj, "totalTasks", 0),
+                        total_duration_ns: get_i64(&obj, "totalDurationNs", 0),
+                        max_duration_ns: get_i64(&obj, "maxDurationNs", 0),
+                        small_batch_count: get_i64(&obj, "smallBatchCount", 0) as i32,
                     });
                 }
                 "stride.Slice" => {
@@ -969,7 +1033,7 @@ pub fn decode_reader<R: Read + Seek>(
         pos = pos.saturating_add(chunk_len);
     }
 
-    Ok(decoder.finish())
+    decoder.finish()
 }
 
 /// 解析单个 68 字节 JFR Chunk 头，返回声明的 Chunk 字节长度（0 表示到文件末尾）。

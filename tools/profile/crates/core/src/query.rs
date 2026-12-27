@@ -1,12 +1,13 @@
 use crate::compare::{CompareResult, compare_hotspots};
 use crate::model::{
-    EnvironmentMetadata, MethodId, Recording, SampleKind, SessionMetadata, SpanKind, ThreadId,
+    EnvironmentMetadata, MethodId, Recording, SampleSource, SessionMetadata, SpanKind, ThreadId,
     ThreadRole,
 };
 use crate::stats::{
-    CallTreeNode, FrameMetrics, HotspotMetric, SymbolDisplayMode, SymbolResolver,
-    TargetSymbolFilter, TimeWindow, TimelineBucket, analyze_thread_waits, build_call_tree,
-    build_timeline, compute_frame_metrics, compute_hotspots, threads_by_role, union_duration_ns,
+    CallTreeFilter, CallTreeNode, FrameMetrics, HotspotMetric, SymbolDisplayMode, SymbolResolver,
+    TargetSymbolFilter, ThreadRoot, TimeWindow, TimelineBucket, analyze_thread_waits,
+    build_call_tree, build_timeline, compute_frame_metrics, compute_hotspots, selected_stacks,
+    threads_by_role, union_duration_ns,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -71,10 +72,18 @@ impl WindowDto {
 
     pub fn parse(&self) -> Result<TimeWindow, ErrorEnvelope> {
         let s: i64 = self.start_ns.parse().map_err(|_| {
-            ErrorEnvelope::new("INVALID_ARGUMENT", "invalid window.startNs integer string", false)
+            ErrorEnvelope::new(
+                "INVALID_ARGUMENT",
+                "invalid window.startNs integer string",
+                false,
+            )
         })?;
         let e: i64 = self.end_ns.parse().map_err(|_| {
-            ErrorEnvelope::new("INVALID_ARGUMENT", "invalid window.endNs integer string", false)
+            ErrorEnvelope::new(
+                "INVALID_ARGUMENT",
+                "invalid window.endNs integer string",
+                false,
+            )
         })?;
         if s < 0 || e <= s {
             return Err(ErrorEnvelope::new(
@@ -83,7 +92,10 @@ impl WindowDto {
                 false,
             ));
         }
-        Ok(TimeWindow { start_ns: s, end_ns: e })
+        Ok(TimeWindow {
+            start_ns: s,
+            end_ns: e,
+        })
     }
 }
 
@@ -113,7 +125,11 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
     });
     let has_waits = has_wait_spans || !rec.wait_totals.is_empty();
     let has_render = !rec.flare_stats.is_empty() || !rec.submissions.is_empty();
-    let has_worker = rec.spans.iter().any(|s| s.kind == SpanKind::StrideBatch);
+    let has_worker_summary = !rec.stride_summaries.is_empty();
+    let has_worker_spans = rec.spans.iter().any(|s| s.kind == SpanKind::StrideBatch);
+    let has_worker = has_worker_summary || has_worker_spans;
+    let worker_threshold_filtered =
+        !has_worker_summary && stride_batch_threshold_ns(rec).is_some_and(|v| v > 0);
     let has_gc = rec
         .spans
         .iter()
@@ -149,7 +165,11 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
             Coverage::Unavailable
         },
         worker_stats: if has_worker {
-            Coverage::Complete
+            if worker_threshold_filtered {
+                Coverage::Partial
+            } else {
+                Coverage::Complete
+            }
         } else {
             Coverage::Unavailable
         },
@@ -254,7 +274,7 @@ pub fn execute_summary(
     if rec.environment.is_none() {
         limitations.push("NO_ENVIRONMENT_SNAPSHOT".to_owned());
     }
-    if rec.mod_sources.is_empty() {
+    if rec.mod_index.names.is_empty() {
         limitations.push("NO_MOD_CODE_SOURCE".to_owned());
     }
     if rec.quality.truncated_stacks > 0 {
@@ -295,6 +315,8 @@ pub struct HotspotRowDto {
     pub subsystem: String,
     #[serde(rename = "modId")]
     pub mod_id: Option<String>,
+    #[serde(rename = "modName")]
+    pub mod_name: Option<String>,
     pub mapped: bool,
 }
 
@@ -325,14 +347,24 @@ pub fn execute_hotspots(
     mode: SymbolDisplayMode,
     window: Option<TimeWindow>,
     thread_filter: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
+    event_kind: impl Into<SampleSource>,
     metric: HotspotMetric,
     target: Option<&TargetSymbolFilter>,
     offset: usize,
     limit: usize,
 ) -> HotspotsResponse {
+    let event_kind = event_kind.into();
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let res = compute_hotspots(rec, resolver, mode, win, thread_filter, event_kind, metric, target);
+    let res = compute_hotspots(
+        rec,
+        resolver,
+        mode,
+        win,
+        thread_filter,
+        event_kind,
+        metric,
+        target,
+    );
     let page_limit = limit.clamp(1, 200);
     let total_rows = res.rows.len();
     let end = offset.saturating_add(page_limit).min(total_rows);
@@ -346,6 +378,7 @@ pub fn execute_hotspots(
                 share: r.share,
                 subsystem: r.subsystem.clone(),
                 mod_id: r.mod_id.clone(),
+                mod_name: r.mod_name.clone(),
                 mapped: r.mapped,
             })
             .collect()
@@ -364,13 +397,16 @@ pub fn execute_hotspots(
         } else {
             Coverage::Complete
         }
-    } else if rec.samples.iter().any(|s| s.kind == event_kind) {
+    } else if rec.samples.iter().any(|s| event_kind.includes(s.kind)) {
         Coverage::Complete
     } else {
         Coverage::Unavailable
     };
 
-    let mut limitations = vec!["SAMPLES_NOT_CALL_COUNT".to_owned(), "NO_GPU_TIMING".to_owned()];
+    let mut limitations = vec![
+        "SAMPLES_NOT_CALL_COUNT".to_owned(),
+        "NO_GPU_TIMING".to_owned(),
+    ];
     if rec.quality.truncated_stacks > 0 {
         limitations.push("TRUNCATED_STACK".to_owned());
     }
@@ -414,6 +450,10 @@ pub struct CallTreeResponse {
     pub evidence_kind: EvidenceKind,
     pub coverage: Coverage,
     pub roots: Vec<CallTreeNode>,
+    #[serde(rename = "threadRoots", skip_serializing_if = "Option::is_none")]
+    pub thread_roots: Option<Vec<ThreadRoot>>,
+    #[serde(rename = "nextOffset")]
+    pub next_offset: Option<usize>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -423,14 +463,15 @@ pub fn execute_call_tree(
     mode: SymbolDisplayMode,
     window: Option<TimeWindow>,
     thread_filter: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
-    root_method: Option<MethodId>,
+    event_kind: impl Into<SampleSource>,
+    root_method: impl Into<CallTreeFilter>,
     reverse_callers: bool,
     max_depth: usize,
     limit: usize,
 ) -> CallTreeResponse {
+    let event_kind = event_kind.into();
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let (denom, roots) = build_call_tree(
+    let page = build_call_tree(
         rec,
         resolver,
         mode,
@@ -440,19 +481,21 @@ pub fn execute_call_tree(
         root_method,
         reverse_callers,
         max_depth,
-        limit.clamp(1, 200),
+        limit,
     );
     CallTreeResponse {
         schema_version: QUERY_SCHEMA_VERSION,
-        denominator: denom.to_string(),
+        denominator: page.denominator.to_string(),
         unit: event_kind.unit().to_owned(),
         evidence_kind: EvidenceKind::Sampled,
-        coverage: if denom > 0 {
+        coverage: if page.denominator > 0 {
             Coverage::Complete
         } else {
             Coverage::Unavailable
         },
-        roots,
+        roots: page.roots,
+        thread_roots: page.thread_roots,
+        next_offset: page.next_offset,
     }
 }
 
@@ -608,9 +651,7 @@ pub fn execute_analyze_waits(
     thread_id: Option<ThreadId>,
 ) -> WaitsResponse {
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let target_tid = thread_id.or_else(|| {
-        threads_by_role(rec, ThreadRole::Main).into_iter().min()
-    });
+    let target_tid = thread_id.or_else(|| threads_by_role(rec, ThreadRole::Main).into_iter().min());
     let Some(tid) = target_tid else {
         return WaitsResponse {
             schema_version: QUERY_SCHEMA_VERSION,
@@ -765,32 +806,160 @@ pub fn execute_render_stats(rec: &Recording, window: Option<TimeWindow>) -> Rend
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StrideTagStatDto {
+    pub tag: String,
+    #[serde(rename = "batchCount")]
+    pub batch_count: u64,
+    #[serde(rename = "totalTasks")]
+    pub total_tasks: u64,
+    #[serde(rename = "totalDurationNs")]
+    pub total_duration_ns: String,
+    #[serde(rename = "avgDurationNs")]
+    pub avg_duration_ns: u64,
+    #[serde(rename = "maxDurationNs")]
+    pub max_duration_ns: u64,
+    #[serde(rename = "smallBatchCount")]
+    pub small_batch_count: u64,
+    #[serde(rename = "slowBatchCount")]
+    pub slow_batch_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkerStatsResponse {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
     #[serde(rename = "evidenceKind")]
     pub evidence_kind: EvidenceKind,
     pub coverage: Coverage,
+    #[serde(rename = "dataSource")]
+    pub data_source: String,
     #[serde(rename = "batchCount")]
     pub batch_count: u64,
     #[serde(rename = "totalTasks")]
     pub total_tasks: u64,
     #[serde(rename = "totalBatchSpanNs")]
     pub total_batch_span_ns: String,
+    #[serde(rename = "smallBatchCount")]
+    pub small_batch_count: u64,
+    #[serde(rename = "slowBatchCount")]
+    pub slow_batch_count: u64,
+    #[serde(rename = "slowBatchThresholdNs")]
+    pub slow_batch_threshold_ns: Option<u64>,
     #[serde(rename = "sliceCount")]
     pub slice_count: u64,
     #[serde(rename = "callerSliceWork")]
     pub caller_slice_work: u64,
     #[serde(rename = "workerSliceWork")]
     pub worker_slice_work: u64,
+    #[serde(rename = "byTag")]
+    pub by_tag: Vec<StrideTagStatDto>,
     pub limitations: Vec<String>,
+}
+
+const SMALL_BATCH_TASK_THRESHOLD: i32 = 4;
+
+fn parse_jfr_duration_ns(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (num_str, mult): (&str, f64) = if let Some(s) = trimmed.strip_suffix("ns") {
+        (s.trim(), 1.0)
+    } else if let Some(s) = trimmed.strip_suffix("us") {
+        (s.trim(), 1_000.0)
+    } else if let Some(s) = trimmed.strip_suffix("µs") {
+        (s.trim(), 1_000.0)
+    } else if let Some(s) = trimmed.strip_suffix("μs") {
+        (s.trim(), 1_000.0)
+    } else if let Some(s) = trimmed.strip_suffix("ms") {
+        (s.trim(), 1_000_000.0)
+    } else if let Some(s) = trimmed.strip_suffix('s') {
+        (s.trim(), 1_000_000_000.0)
+    } else if let Some(s) = trimmed.strip_suffix('m') {
+        (s.trim(), 60_000_000_000.0)
+    } else if let Some(s) = trimmed.strip_suffix('h') {
+        (s.trim(), 3_600_000_000_000.0)
+    } else {
+        (trimmed, 1.0)
+    };
+    let val = num_str.parse::<f64>().ok()?;
+    if !val.is_finite() || val < 0.0 {
+        return None;
+    }
+    Some((val * mult).round() as u64)
+}
+
+pub fn stride_batch_threshold_ns(rec: &Recording) -> Option<u64> {
+    let mut found: Option<u64> = None;
+    for s in &rec.active_settings {
+        if s.event_name == "stride.Batch" && s.setting_name == "threshold" {
+            if let Some(ns) = parse_jfr_duration_ns(&s.value) {
+                found = Some(match found {
+                    Some(prev) => prev.max(ns),
+                    None => ns,
+                });
+            }
+        }
+    }
+    found
+}
+
+#[derive(Default)]
+struct StrideTagAcc {
+    batch_count: u64,
+    total_tasks: u64,
+    total_duration_ns: u64,
+    max_duration_ns: u64,
+    small_batch_count: u64,
+    slow_batch_count: u64,
+}
+
+fn normalize_stride_tag(raw: &str) -> &str {
+    if raw.is_empty() || raw == "COMPLETED" || raw == "FAILED" || raw == "RECOVERED_RERUN" {
+        "untagged"
+    } else {
+        raw
+    }
 }
 
 pub fn execute_worker_stats(rec: &Recording, window: Option<TimeWindow>) -> WorkerStatsResponse {
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let mut batch_count = 0u64;
-    let mut total_tasks = 0u64;
-    let mut total_span_ns = 0i64;
+    let threshold_ns = stride_batch_threshold_ns(rec);
+
+    let mut summary_by_tag: BTreeMap<String, StrideTagAcc> = BTreeMap::new();
+    let mut summary_batches = 0u64;
+    let mut summary_tasks = 0u64;
+    let mut summary_duration_ns = 0u64;
+    let mut summary_small_batches = 0u64;
+
+    for sm in &rec.stride_summaries {
+        if sm.time_ns < win.start_ns || sm.time_ns >= win.end_ns {
+            continue;
+        }
+        let bc = sm.batch_count.max(0) as u64;
+        let tasks = sm.total_tasks.max(0) as u64;
+        let dur = sm.total_duration_ns.max(0) as u64;
+        let max_dur = sm.max_duration_ns.max(0) as u64;
+        let small = sm.small_batch_count.max(0) as u64;
+        summary_batches = summary_batches.saturating_add(bc);
+        summary_tasks = summary_tasks.saturating_add(tasks);
+        summary_duration_ns = summary_duration_ns.saturating_add(dur);
+        summary_small_batches = summary_small_batches.saturating_add(small);
+
+        let tag = normalize_stride_tag(rec.strings.get(sm.tag));
+        let entry = summary_by_tag.entry(tag.to_owned()).or_default();
+        entry.batch_count = entry.batch_count.saturating_add(bc);
+        entry.total_tasks = entry.total_tasks.saturating_add(tasks);
+        entry.total_duration_ns = entry.total_duration_ns.saturating_add(dur);
+        entry.max_duration_ns = entry.max_duration_ns.max(max_dur);
+        entry.small_batch_count = entry.small_batch_count.saturating_add(small);
+    }
+
+    let mut span_by_tag: BTreeMap<String, StrideTagAcc> = BTreeMap::new();
+    let mut span_batches = 0u64;
+    let mut span_tasks = 0u64;
+    let mut span_duration_ns = 0u64;
+    let mut span_small_batches = 0u64;
     let mut slice_count = 0u64;
     let mut caller_work = 0u64;
     let mut worker_work = 0u64;
@@ -801,9 +970,22 @@ pub fn execute_worker_stats(rec: &Recording, window: Option<TimeWindow>) -> Work
         }
         match sp.kind {
             SpanKind::StrideBatch => {
-                batch_count = batch_count.saturating_add(1);
-                total_tasks = total_tasks.saturating_add(sp.count.max(0) as u64);
-                total_span_ns = total_span_ns.saturating_add(sp.end_ns.saturating_sub(sp.start_ns).max(0));
+                let dur = sp.end_ns.saturating_sub(sp.start_ns).max(0) as u64;
+                let tasks = sp.count.max(0) as u64;
+                let small = if sp.count <= SMALL_BATCH_TASK_THRESHOLD { 1 } else { 0 };
+                span_batches = span_batches.saturating_add(1);
+                span_tasks = span_tasks.saturating_add(tasks);
+                span_duration_ns = span_duration_ns.saturating_add(dur);
+                span_small_batches = span_small_batches.saturating_add(small);
+
+                let tag = normalize_stride_tag(rec.strings.get(sp.label));
+                let entry = span_by_tag.entry(tag.to_owned()).or_default();
+                entry.batch_count = entry.batch_count.saturating_add(1);
+                entry.total_tasks = entry.total_tasks.saturating_add(tasks);
+                entry.total_duration_ns = entry.total_duration_ns.saturating_add(dur);
+                entry.max_duration_ns = entry.max_duration_ns.max(dur);
+                entry.small_batch_count = entry.small_batch_count.saturating_add(small);
+                entry.slow_batch_count = entry.slow_batch_count.saturating_add(1);
             }
             SpanKind::StrideSlice => {
                 slice_count = slice_count.saturating_add(1);
@@ -818,27 +1000,96 @@ pub fn execute_worker_stats(rec: &Recording, window: Option<TimeWindow>) -> Work
         }
     }
 
-    let coverage = if batch_count > 0 {
-        Coverage::Complete
-    } else {
-        Coverage::Unavailable
-    };
-    let limitations = if coverage == Coverage::Unavailable {
-        vec!["NO_WORKER_STATS".to_owned()]
-    } else {
-        Vec::new()
-    };
+    let mut limitations = Vec::new();
+    let (data_source, coverage, batch_count, total_tasks, total_span_ns, small_batch_count, tag_map) =
+        if summary_batches > 0 {
+            for (tag, span_acc) in &span_by_tag {
+                let entry = summary_by_tag.entry(tag.clone()).or_default();
+                entry.slow_batch_count = entry.slow_batch_count.saturating_add(span_acc.slow_batch_count);
+                entry.max_duration_ns = entry.max_duration_ns.max(span_acc.max_duration_ns);
+            }
+            (
+                "summary".to_owned(),
+                Coverage::Complete,
+                summary_batches,
+                summary_tasks,
+                summary_duration_ns,
+                summary_small_batches,
+                summary_by_tag,
+            )
+        } else if span_batches > 0 {
+            let cov = if threshold_ns.is_some_and(|v| v > 0) {
+                limitations.push("THRESHOLD_FILTERED".to_owned());
+                Coverage::Partial
+            } else {
+                Coverage::Complete
+            };
+            (
+                "batch_spans".to_owned(),
+                cov,
+                span_batches,
+                span_tasks,
+                span_duration_ns,
+                span_small_batches,
+                span_by_tag,
+            )
+        } else {
+            limitations.push("NO_WORKER_STATS".to_owned());
+            (
+                "none".to_owned(),
+                Coverage::Unavailable,
+                0,
+                0,
+                0,
+                0,
+                BTreeMap::new(),
+            )
+        };
+
+    let mut by_tag: Vec<StrideTagStatDto> = tag_map
+        .into_iter()
+        .map(|(tag, acc)| {
+            let avg = if acc.batch_count > 0 {
+                acc.total_duration_ns / acc.batch_count
+            } else {
+                0
+            };
+            StrideTagStatDto {
+                tag,
+                batch_count: acc.batch_count,
+                total_tasks: acc.total_tasks,
+                total_duration_ns: acc.total_duration_ns.to_string(),
+                avg_duration_ns: avg,
+                max_duration_ns: acc.max_duration_ns,
+                small_batch_count: acc.small_batch_count,
+                slow_batch_count: acc.slow_batch_count,
+            }
+        })
+        .collect();
+    by_tag.sort_by(|a, b| {
+        let a_dur = a.total_duration_ns.parse::<u64>().unwrap_or(0);
+        let b_dur = b.total_duration_ns.parse::<u64>().unwrap_or(0);
+        b_dur
+            .cmp(&a_dur)
+            .then_with(|| b.batch_count.cmp(&a.batch_count))
+            .then_with(|| a.tag.cmp(&b.tag))
+    });
 
     WorkerStatsResponse {
         schema_version: QUERY_SCHEMA_VERSION,
         evidence_kind: EvidenceKind::Measured,
         coverage,
+        data_source,
         batch_count,
         total_tasks,
         total_batch_span_ns: total_span_ns.to_string(),
+        small_batch_count,
+        slow_batch_count: span_batches,
+        slow_batch_threshold_ns: threshold_ns,
         slice_count,
         caller_slice_work: caller_work,
         worker_slice_work: worker_work,
+        by_tag,
         limitations,
     }
 }
@@ -854,7 +1105,7 @@ pub fn execute_compare(
     after_win: Option<TimeWindow>,
     before_threads: Option<&HashSet<ThreadId>>,
     after_threads: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
+    event_kind: impl Into<SampleSource>,
     metric: HotspotMetric,
     group_by_subsystem: bool,
     limit: usize,
@@ -949,7 +1200,9 @@ pub fn execute_stages(rec: &Recording, window: Option<TimeWindow>) -> StagesResp
         let sb = b.start_ns.parse::<i64>().unwrap_or(0);
         let ea = a.end_ns.parse::<i64>().unwrap_or(0);
         let eb = b.end_ns.parse::<i64>().unwrap_or(0);
-        sa.cmp(&sb).then_with(|| ea.cmp(&eb)).then_with(|| a.stage.cmp(&b.stage))
+        sa.cmp(&sb)
+            .then_with(|| ea.cmp(&eb))
+            .then_with(|| a.stage.cmp(&b.stage))
     });
 
     let mut phases: Vec<PhaseMarkerDto> = rec
@@ -1113,11 +1366,13 @@ pub fn execute_attribution(
     mode: SymbolDisplayMode,
     window: Option<TimeWindow>,
     thread_filter: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
+    event_kind: impl Into<SampleSource>,
     metric: HotspotMetric,
 ) -> AttributionResponse {
+    let event_kind = event_kind.into();
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let mut denom: u64 = 0;
+    let (denom, stacks) =
+        selected_stacks(rec, event_kind, win, thread_filter, |s| Some(s.stack_id));
     let mut method_cache: HashMap<MethodId, (String, String, String)> = HashMap::new();
     let mut sub_weights: BTreeMap<String, u64> = BTreeMap::new();
     let mut mod_weights: BTreeMap<String, u64> = BTreeMap::new();
@@ -1126,78 +1381,46 @@ pub fn execute_attribution(
     let mut seen_subs: HashSet<String> = HashSet::new();
     let mut seen_mods: HashSet<String> = HashSet::new();
 
-    for s in &rec.samples {
-        if s.kind != event_kind || !win.contains_point(s.time_ns) {
-            continue;
-        }
-        if let Some(tf) = thread_filter {
-            if !tf.contains(&s.thread_id) {
-                continue;
+    for (stack_id, weight) in stacks {
+        // 单条样本内按去重后的子系统/模组集合各计一次权重，确保每项占比不超过 100%。
+        seen_subs.clear();
+        seen_mods.clear();
+        let mut cur = stack_id;
+        while let Some(node) = rec.stacks.node(cur) {
+            let (sub, mod_key, _) = method_cache.entry(node.method).or_insert_with(|| {
+                let r = resolver.resolve(rec, node.method, mode);
+                (
+                    r.subsystem,
+                    r.mod_id.unwrap_or_else(|| "unattributed".to_owned()),
+                    r.display,
+                )
+            });
+            if metric == HotspotMetric::SelfWeight || seen_subs.insert(sub.clone()) {
+                let sw = sub_weights.entry(sub.clone()).or_insert(0);
+                *sw = sw.saturating_add(weight);
+                let st = sub_top
+                    .entry(sub.clone())
+                    .or_default()
+                    .entry(node.method)
+                    .or_insert(0);
+                *st = st.saturating_add(weight);
             }
-        }
-        denom = denom.saturating_add(s.weight);
-        if s.stack_id == crate::model::NO_STACK {
-            continue;
-        }
-        match metric {
-            HotspotMetric::SelfWeight => {
-                if let Some(node) = rec.stacks.node(s.stack_id) {
-                    let (sub, mod_key, _) = method_cache.entry(node.method).or_insert_with(|| {
-                        let r = resolver.resolve(rec, node.method, mode);
-                        (
-                            r.subsystem,
-                            r.mod_id.unwrap_or_else(|| "unattributed".to_owned()),
-                            r.display,
-                        )
-                    });
-                    let sw = sub_weights.entry(sub.clone()).or_insert(0);
-                    *sw = sw.saturating_add(s.weight);
-                    let st = sub_top.entry(sub.clone()).or_default().entry(node.method).or_insert(0);
-                    *st = st.saturating_add(s.weight);
-
-                    let mw = mod_weights.entry(mod_key.clone()).or_insert(0);
-                    *mw = mw.saturating_add(s.weight);
-                    let mt = mod_top.entry(mod_key.clone()).or_default().entry(node.method).or_insert(0);
-                    *mt = mt.saturating_add(s.weight);
-                }
+            if metric == HotspotMetric::SelfWeight || seen_mods.insert(mod_key.clone()) {
+                let mw = mod_weights.entry(mod_key.clone()).or_insert(0);
+                *mw = mw.saturating_add(weight);
+                let mt = mod_top
+                    .entry(mod_key.clone())
+                    .or_default()
+                    .entry(node.method)
+                    .or_insert(0);
+                *mt = mt.saturating_add(weight);
             }
-            HotspotMetric::InclusiveWeight => {
-                // 单条样本内按去重后的子系统/模组集合各计一次权重，确保每项占比不超过 100%。
-                seen_subs.clear();
-                seen_mods.clear();
-                let mut cur = s.stack_id;
-                while let Some(node) = rec.stacks.node(cur) {
-                    let (sub, mod_key, _) = method_cache.entry(node.method).or_insert_with(|| {
-                        let r = resolver.resolve(rec, node.method, mode);
-                        (
-                            r.subsystem,
-                            r.mod_id.unwrap_or_else(|| "unattributed".to_owned()),
-                            r.display,
-                        )
-                    });
-                    if seen_subs.insert(sub.clone()) {
-                        let sw = sub_weights.entry(sub.clone()).or_insert(0);
-                        *sw = sw.saturating_add(s.weight);
-                        let st = sub_top.entry(sub.clone()).or_default().entry(node.method).or_insert(0);
-                        *st = st.saturating_add(s.weight);
-                    }
-                    if seen_mods.insert(mod_key.clone()) {
-                        let mw = mod_weights.entry(mod_key.clone()).or_insert(0);
-                        *mw = mw.saturating_add(s.weight);
-                        let mt = mod_top.entry(mod_key.clone()).or_default().entry(node.method).or_insert(0);
-                        *mt = mt.saturating_add(s.weight);
-                    }
-                    cur = node.parent;
-                }
+            if metric == HotspotMetric::SelfWeight {
+                break;
             }
+            cur = node.parent;
         }
     }
-
-    let mod_names: BTreeMap<&str, &str> = rec
-        .mod_sources
-        .iter()
-        .map(|m| (m.mod_id.as_str(), m.mod_name.as_str()))
-        .collect();
 
     let to_buckets = |weights: BTreeMap<String, u64>,
                       tops: BTreeMap<String, HashMap<MethodId, u64>>,
@@ -1214,7 +1437,7 @@ pub fn execute_attribution(
                     })
                     .unwrap_or_default();
                 let label = if lookup_mod {
-                    mod_names
+                    rec.mod_index.names
                         .get(k.as_str())
                         .map(|n| format!("{n} ({k})"))
                         .unwrap_or_else(|| k.clone())
@@ -1245,7 +1468,7 @@ pub fn execute_attribution(
     };
 
     let mut limitations = vec!["SAMPLES_NOT_CALL_COUNT".to_owned()];
-    if rec.mod_sources.is_empty() {
+    if rec.mod_index.names.is_empty() {
         limitations.push("NO_MOD_CODE_SOURCE".to_owned());
     }
     let coverage = if denom > 0 {
@@ -1266,13 +1489,14 @@ pub fn execute_attribution(
         denominator: denom.to_string(),
         subsystems: to_buckets(sub_weights, sub_top, false),
         mods: to_buckets(mod_weights, mod_top, true),
-        mod_source_count: rec.mod_sources.len(),
+        mod_source_count: rec.mod_index.names.len(),
         limitations,
     }
 }
 
 pub fn full_recording_window(rec: &Recording) -> TimeWindow {
-    let start = rec.min_time_ns;
+    // 线程等事件可能早于第一个保留的 Chunk。公开窗口必须可原样交给 WindowDto::parse。
+    let start = rec.min_time_ns.max(0);
     let end = if rec.max_time_ns > start {
         rec.max_time_ns.saturating_add(1)
     } else {

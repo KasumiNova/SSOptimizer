@@ -217,6 +217,42 @@ impl SampleKind {
     }
 }
 
+/// 查询可合并同量纲的执行事件。原始记录仍保留实际 JFR 事件类型。
+#[derive(Debug, Clone, Copy)]
+pub enum SampleSource {
+    Execution,
+    Event(SampleKind),
+}
+
+impl From<SampleKind> for SampleSource {
+    fn from(kind: SampleKind) -> Self {
+        Self::Event(kind)
+    }
+}
+
+impl SampleSource {
+    pub fn includes(self, kind: SampleKind) -> bool {
+        match self {
+            Self::Execution => matches!(kind, SampleKind::ExecutionSample | SampleKind::NativeMethodSample),
+            Self::Event(event) => kind == event,
+        }
+    }
+
+    pub fn event_name(self) -> &'static str {
+        match self {
+            Self::Execution => "execution",
+            Self::Event(event) => event.event_name(),
+        }
+    }
+
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Execution => "samples",
+            Self::Event(event) => event.unit(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct SampleRecord {
     pub time_ns: i64,
@@ -396,6 +432,20 @@ pub struct MemoryStatsRecord {
 }
 
 #[derive(Debug, Clone)]
+pub struct StrideBatchSummaryRecord {
+    pub time_ns: i64,
+    pub thread_id: ThreadId,
+    pub scheduler_id: i32,
+    pub frame_id: i64,
+    pub tag: StringId,
+    pub batch_count: i32,
+    pub total_tasks: i64,
+    pub total_duration_ns: i64,
+    pub max_duration_ns: i64,
+    pub small_batch_count: i32,
+}
+
+#[derive(Debug, Clone)]
 pub struct CpuLoadRecord {
     pub time_ns: i64,
     pub jvm_user: f32,
@@ -446,6 +496,7 @@ pub struct Recording {
     pub session: Option<SessionMetadata>,
     pub environment: Option<EnvironmentMetadata>,
     pub mod_sources: Vec<ModCodeSourceRecord>,
+    pub mod_index: crate::mod_index::ModIndex,
     pub strings: StringPool,
     pub threads: Vec<ThreadRecord>,
     pub methods: Vec<MethodRecord>,
@@ -457,6 +508,7 @@ pub struct Recording {
     pub submissions: Vec<SubmissionRecord>,
     pub flare_stats: Vec<FlareStatsRecord>,
     pub wait_totals: Vec<WaitTotalRecord>,
+    pub stride_summaries: Vec<StrideBatchSummaryRecord>,
     pub scene_stats: Vec<SceneStatsRecord>,
     pub memory_stats: Vec<MemoryStatsRecord>,
     pub cpu_loads: Vec<CpuLoadRecord>,
@@ -473,13 +525,13 @@ impl Recording {
     }
 
     pub fn method_raw_symbol(&self, method_id: MethodId) -> String {
-        let Some(m) = self.methods.get(method_id as usize) else {
+        let Some((owner, name, desc)) = self.method_parts(method_id) else {
             return "<unknown>".to_owned();
         };
-        let owner = self.strings.get(m.owner).replace('/', ".");
-        let name = self.strings.get(m.name);
-        let desc = self.strings.get(m.descriptor);
-        format!("{owner}.{name}{desc}")
+        if owner.is_empty() && !name.is_empty() {
+            return name.to_owned();
+        }
+        format!("{}.{name}{desc}", owner.replace('/', "."))
     }
 
     pub fn method_parts(&self, method_id: MethodId) -> Option<(&str, &str, &str)> {
@@ -531,6 +583,7 @@ pub struct RecordingBuilder {
     pub submissions: Vec<SubmissionRecord>,
     pub flare_stats: Vec<FlareStatsRecord>,
     pub wait_totals: Vec<WaitTotalRecord>,
+    pub stride_summaries: Vec<StrideBatchSummaryRecord>,
     pub scene_stats: Vec<SceneStatsRecord>,
     pub memory_stats: Vec<MemoryStatsRecord>,
     pub cpu_loads: Vec<CpuLoadRecord>,
@@ -600,6 +653,7 @@ impl RecordingBuilder {
             submissions: Vec::new(),
             flare_stats: Vec::new(),
             wait_totals: Vec::new(),
+            stride_summaries: Vec::new(),
             scene_stats: Vec::new(),
             memory_stats: Vec::new(),
             cpu_loads: Vec::new(),
@@ -733,6 +787,7 @@ impl RecordingBuilder {
         self.submissions.sort_by_key(|s| (s.time_ns, s.submission_id));
         self.flare_stats.sort_by_key(|s| (s.time_ns, s.submission_id));
         self.wait_totals.sort_by_key(|w| (w.time_ns, w.owner_id));
+        self.stride_summaries.sort_by_key(|s| (s.time_ns, s.frame_id, s.tag));
         self.phases.sort_by_key(|p| (p.time_ns, p.phase_id));
         self.scene_stats.sort_by_key(|s| (s.time_ns, s.frame_id));
         self.memory_stats.sort_by_key(|m| (m.time_ns, m.frame_id));
@@ -764,6 +819,7 @@ impl RecordingBuilder {
             session: self.session,
             environment: self.environment,
             mod_sources: self.mod_sources,
+            mod_index: crate::mod_index::ModIndex::default(),
             strings: self.strings,
             threads: self.threads,
             methods: self.methods,
@@ -775,6 +831,7 @@ impl RecordingBuilder {
             submissions: self.submissions,
             flare_stats: self.flare_stats,
             wait_totals: self.wait_totals,
+            stride_summaries: self.stride_summaries,
             scene_stats: self.scene_stats,
             memory_stats: self.memory_stats,
             cpu_loads: self.cpu_loads,

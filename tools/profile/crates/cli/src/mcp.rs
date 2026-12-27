@@ -27,9 +27,28 @@ struct OpenSession {
     resolver: StarsectorResolver,
 }
 
+impl OpenSession {
+    fn description(&self) -> Value {
+        let mods = &self.recording.mod_index;
+        json!({
+            "schemaVersion": QUERY_SCHEMA_VERSION,
+            "recordingId": self.recording_id,
+            "alias": self.alias,
+            "revision": self.revision,
+            "state": "ready",
+            "capabilities": recording_capabilities(&self.recording),
+            "hasMapping": self.resolver.has_mapping(),
+            "hasModIndex": !mods.names.is_empty(),
+            "modSourceCount": mods.names.len(),
+            "matchedClassCount": mods.matched_class_count()
+        })
+    }
+}
+
 pub struct McpServer {
     allowed_inputs: BTreeMap<String, PathBuf>,
     allowed_mappings: BTreeMap<String, PathBuf>,
+    mod_indices: BTreeMap<String, PathBuf>,
     sessions: HashMap<String, OpenSession>,
     next_id: u64,
 }
@@ -38,10 +57,12 @@ impl McpServer {
     pub fn new(
         allowed_inputs: BTreeMap<String, PathBuf>,
         allowed_mappings: BTreeMap<String, PathBuf>,
+        mod_indices: BTreeMap<String, PathBuf>,
     ) -> Self {
         Self {
             allowed_inputs,
             allowed_mappings,
+            mod_indices,
             sessions: HashMap::new(),
             next_id: 1,
         }
@@ -133,16 +154,7 @@ impl McpServer {
                 let mut recs: Vec<Value> = self
                     .sessions
                     .values()
-                    .map(|s| {
-                        json!({
-                            "recordingId": s.recording_id,
-                            "alias": s.alias,
-                            "revision": s.revision,
-                            "state": "ready",
-                            "capabilities": recording_capabilities(&s.recording),
-                            "hasMapping": s.resolver.has_mapping()
-                        })
-                    })
+                    .map(OpenSession::description)
                     .collect();
                 recs.sort_by(|a, b| a["recordingId"].as_str().cmp(&b["recordingId"].as_str()));
                 let payload = json!({
@@ -150,6 +162,7 @@ impl McpServer {
                     "mode": "stdio",
                     "availableInputs": available_inputs,
                     "availableMappings": available_mappings,
+                    "inputsWithModIndex": self.mod_indices.keys().collect::<Vec<_>>(),
                     "recordings": recs,
                     "canNavigate": false,
                     "selection": null
@@ -164,6 +177,15 @@ impl McpServer {
                 ))
             }
             "open_recording" => {
+                if args.as_object().is_some_and(|fields| {
+                    fields.keys().any(|k| !matches!(k.as_str(), "alias" | "mappingAlias"))
+                }) {
+                    return Err(ErrorEnvelope::new(
+                        "INVALID_ARGUMENT",
+                        "open_recording only accepts alias and mappingAlias",
+                        false,
+                    ));
+                }
                 let alias = args
                     .get("alias")
                     .and_then(|v| v.as_str())
@@ -208,31 +230,29 @@ impl McpServer {
                     ErrorEnvelope::new("CORRUPT_INPUT", format!("failed to open alias '{alias}'"), false)
                 })?;
                 let mut reader = BufReader::new(file);
-                let rec = decode_reader(&mut reader, alias, DecodeBudget::default())
+                let mut rec = decode_reader(&mut reader, alias, DecodeBudget::default())
                     .map_err(decode_err_to_envelope)?;
+                if let Some(index) = self.mod_indices.get(alias) {
+                    crate::load_mod_index(&mut rec, index).map_err(|error| {
+                        ErrorEnvelope::new(
+                            "CORRUPT_INPUT",
+                            format!("invalid mod index for '{alias}': {error}"),
+                            false,
+                        )
+                    })?;
+                }
                 let resolver = StarsectorResolver::for_recording(&rec, mapping);
                 let recording_id = format!("r{}", self.next_id);
                 self.next_id += 1;
-                let revision = "v1".to_owned();
-                let caps = recording_capabilities(&rec);
-                self.sessions.insert(
-                    recording_id.clone(),
-                    OpenSession {
-                        recording_id: recording_id.clone(),
-                        alias: alias.to_owned(),
-                        revision: revision.clone(),
-                        recording: rec,
-                        resolver,
-                    },
-                );
-                let payload = json!({
-                    "schemaVersion": QUERY_SCHEMA_VERSION,
-                    "recordingId": recording_id,
-                    "alias": alias,
-                    "revision": revision,
-                    "state": "ready",
-                    "capabilities": caps
-                });
+                let session = OpenSession {
+                    recording_id: recording_id.clone(),
+                    alias: alias.to_owned(),
+                    revision: "v1".into(),
+                    recording: rec,
+                    resolver,
+                };
+                let payload = session.description();
+                self.sessions.insert(recording_id.clone(), session);
                 Ok((format!("opened '{alias}' as {recording_id}"), payload))
             }
             "close_recording" => {
@@ -812,10 +832,11 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "open_recording",
-            "description": "Open a pre-configured recording alias (and optional mapping alias) into an indexed session.",
+            "description": "Open a configured recording alias with its assigned mod index and an optional mapping alias.",
             "inputSchema": {
                 "type": "object",
                 "required": ["alias"],
+                "additionalProperties": false,
                 "properties": {
                     "alias": { "type": "string" },
                     "mappingAlias": { "type": "string" }

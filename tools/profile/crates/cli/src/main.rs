@@ -18,7 +18,7 @@ use sso_profile_starsector::{StarsectorResolver, TinyMapping, inspect_frame};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const EXIT_OK: u8 = 0;
@@ -39,8 +39,7 @@ fn main() -> ExitCode {
 
 fn run(cmd: &str, args: &[String]) -> u8 {
     match cmd {
-        "mcp" => run_mcp(args),
-        "query" => run_query_envelope(args),
+        "mcp" | "query" => run_server(cmd, args),
         "diff" => run_diff(args),
         "summary" | "hotspots" | "call-tree" | "callers" | "timeline" | "frames" | "frame"
         | "waits" | "render-stats" | "worker-stats" | "stages" | "memory-stats" | "attribution"
@@ -55,104 +54,73 @@ fn run(cmd: &str, args: &[String]) -> u8 {
     }
 }
 
-fn run_mcp(args: &[String]) -> u8 {
-    let mut inputs = BTreeMap::new();
-    let mut mappings = BTreeMap::new();
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--input" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("--input requires alias=path");
-                    return EXIT_BAD_ARGS;
-                };
-                let Some((alias, path)) = val.split_once('=') else {
-                    eprintln!("--input expects alias=path, got: {val}");
-                    return EXIT_BAD_ARGS;
-                };
-                inputs.insert(alias.to_owned(), PathBuf::from(path));
-                i += 2;
-            }
-            "--mapping" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("--mapping requires alias=path");
-                    return EXIT_BAD_ARGS;
-                };
-                let Some((alias, path)) = val.split_once('=') else {
-                    eprintln!("--mapping expects alias=path, got: {val}");
-                    return EXIT_BAD_ARGS;
-                };
-                mappings.insert(alias.to_owned(), PathBuf::from(path));
-                i += 2;
-            }
-            other => {
-                eprintln!("unknown mcp option: {other}");
-                return EXIT_BAD_ARGS;
-            }
-        }
-    }
-    let mut server = McpServer::new(inputs, mappings);
-    if let Err(e) = server.run_stdio() {
-        eprintln!("mcp stdio error: {e}");
-        return EXIT_IO_OR_PARSE;
-    }
-    EXIT_OK
+#[derive(Default)]
+struct ServerOptions {
+    inputs: BTreeMap<String, PathBuf>,
+    input_order: Vec<String>,
+    mappings: BTreeMap<String, PathBuf>,
+    default_mapping: Option<String>,
+    mod_indices: BTreeMap<String, PathBuf>,
+    request: Option<PathBuf>,
 }
 
-fn run_query_envelope(args: &[String]) -> u8 {
-    let mut inputs = BTreeMap::new();
-    let mut input_order: Vec<String> = Vec::new();
-    let mut mappings = BTreeMap::new();
-    let mut mapping_order: Vec<String> = Vec::new();
-    let mut req_path: Option<PathBuf> = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--input" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("--input requires alias=path");
-                    return EXIT_BAD_ARGS;
-                };
-                let Some((alias, path)) = val.split_once('=') else {
-                    eprintln!("--input expects alias=path");
-                    return EXIT_BAD_ARGS;
-                };
-                if !inputs.contains_key(alias) {
-                    input_order.push(alias.to_owned());
-                }
-                inputs.insert(alias.to_owned(), PathBuf::from(path));
-                i += 2;
-            }
-            "--mapping" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("--mapping requires alias=path");
-                    return EXIT_BAD_ARGS;
-                };
-                let Some((alias, path)) = val.split_once('=') else {
-                    eprintln!("--mapping expects alias=path");
-                    return EXIT_BAD_ARGS;
-                };
-                if !mappings.contains_key(alias) {
-                    mapping_order.push(alias.to_owned());
-                }
-                mappings.insert(alias.to_owned(), PathBuf::from(path));
-                i += 2;
-            }
-            "--request" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("--request requires path");
-                    return EXIT_BAD_ARGS;
-                };
-                req_path = Some(PathBuf::from(val));
-                i += 2;
-            }
-            other => {
-                eprintln!("unknown query option: {other}");
-                return EXIT_BAD_ARGS;
-            }
+fn parse_server_options(cmd: &str, args: &[String]) -> Result<ServerOptions, String> {
+    let mut opts = ServerOptions::default();
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        if cmd == "query" && flag == "--request" {
+            let path = args.next().ok_or("--request requires path")?;
+            opts.request = Some(PathBuf::from(path));
+            continue;
+        }
+        let paths = match flag.as_str() {
+            "--input" => &mut opts.inputs,
+            "--mapping" => &mut opts.mappings,
+            "--mod-index" => &mut opts.mod_indices,
+            other => return Err(format!("unknown {cmd} option: {other}")),
+        };
+        let (alias, path) = args
+            .next()
+            .and_then(|value| value.split_once('='))
+            .filter(|(alias, path)| !alias.trim().is_empty() && !path.trim().is_empty())
+            .ok_or_else(|| format!("{flag} requires alias=path"))?;
+        if paths.insert(alias.to_owned(), PathBuf::from(path)).is_some() {
+            return Err(format!("duplicate {flag} alias '{alias}'"));
+        }
+        if flag == "--input" {
+            opts.input_order.push(alias.to_owned());
+        } else if flag == "--mapping" && opts.default_mapping.is_none() {
+            opts.default_mapping = Some(alias.to_owned());
         }
     }
-    let Some(req_file) = req_path else {
+    // 允许任意声明顺序。索引只能与同名录制绑定，不能作为独立的 RPC 参数选择。
+    for alias in opts.mod_indices.keys() {
+        if !opts.inputs.contains_key(alias) {
+            return Err(format!(
+                "--mod-index alias '{alias}' requires a matching --input"
+            ));
+        }
+    }
+    Ok(opts)
+}
+
+fn run_server(cmd: &str, args: &[String]) -> u8 {
+    let opts = match parse_server_options(cmd, args) {
+        Ok(opts) => opts,
+        Err(message) => {
+            eprintln!("{message}");
+            return EXIT_BAD_ARGS;
+        }
+    };
+    let mut server = McpServer::new(opts.inputs, opts.mappings, opts.mod_indices);
+    if cmd == "mcp" {
+        if let Err(e) = server.run_stdio() {
+            eprintln!("mcp stdio error: {e}");
+            return EXIT_IO_OR_PARSE;
+        }
+        return EXIT_OK;
+    }
+    let Some(req_file) = opts.request else {
         eprintln!("query requires --request <file.json>");
         return EXIT_BAD_ARGS;
     };
@@ -179,12 +147,10 @@ fn run_query_envelope(args: &[String]) -> u8 {
     };
     let mut tool_args = env.get("arguments").cloned().unwrap_or_else(|| json!({}));
 
-    let mut server = McpServer::new(inputs, mappings);
-    let default_map = mapping_order.first().cloned();
     let mut opened_first: Option<String> = None;
-    for alias in &input_order {
+    for alias in &opts.input_order {
         let mut open_args = json!({ "alias": alias });
-        if let Some(m) = &default_map {
+        if let Some(m) = &opts.default_mapping {
             open_args["mappingAlias"] = json!(m);
         }
         match server.dispatch_tool("open_recording", &open_args) {
@@ -203,7 +169,7 @@ fn run_query_envelope(args: &[String]) -> u8 {
             }
         }
     }
-    if tool_args.get("recordingId").is_none() {
+    if tool != "open_recording" && tool_args.get("recordingId").is_none() {
         if let Some(rid) = opened_first {
             tool_args["recordingId"] = json!(rid);
         }
@@ -225,9 +191,33 @@ fn run_query_envelope(args: &[String]) -> u8 {
     }
 }
 
+#[derive(Default)]
+struct FileOptions {
+    mapping: Option<PathBuf>,
+    mod_index: Option<PathBuf>,
+}
+
+impl FileOptions {
+    fn set_path(&mut self, flag: &str, value: Option<&String>) -> Result<(), String> {
+        let path = value
+            .filter(|path| !path.is_empty() && !path.starts_with("--"))
+            .ok_or_else(|| format!("{flag} requires path"))?;
+        let slot = match flag {
+            "--mapping" => &mut self.mapping,
+            "--mod-index" => &mut self.mod_index,
+            _ => return Err(format!("unknown path option: {flag}")),
+        };
+        if slot.is_some() {
+            return Err(format!("duplicate {flag}"));
+        }
+        *slot = Some(PathBuf::from(path));
+        Ok(())
+    }
+}
+
 fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
     let mut file_path: Option<PathBuf> = None;
-    let mut mapping_path: Option<PathBuf> = None;
+    let mut options = FileOptions::default();
     let mut from_ns: Option<i64> = None;
     let mut to_ns: Option<i64> = None;
     let mut thread_role: Option<ThreadRole> = None;
@@ -254,12 +244,11 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
             "--json" => {
                 i += 1;
             }
-            "--mapping" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("--mapping requires path");
+            flag @ ("--mapping" | "--mod-index") => {
+                if let Err(message) = options.set_path(flag, args.get(i + 1)) {
+                    eprintln!("{message}");
                     return EXIT_BAD_ARGS;
-                };
-                mapping_path = Some(PathBuf::from(v));
+                }
                 i += 2;
             }
             "--from-ns" => {
@@ -531,7 +520,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
         return EXIT_BAD_ARGS;
     };
 
-    let (rec, resolver) = match load_recording(&path, mapping_path.as_ref()) {
+    let (rec, resolver) = match load_recording(&path, &options) {
         Ok(v) => v,
         Err(code) => return code,
     };
@@ -723,7 +712,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
 
 fn run_diff(args: &[String]) -> u8 {
     let mut files: Vec<PathBuf> = Vec::new();
-    let mut mapping_path: Option<PathBuf> = None;
+    let mut options = FileOptions::default();
     let mut event_kind = SampleKind::ExecutionSample;
     let mut metric = HotspotMetric::SelfWeight;
     let mut group_sub = false;
@@ -732,12 +721,11 @@ fn run_diff(args: &[String]) -> u8 {
     while i < args.len() {
         match args[i].as_str() {
             "--json" => i += 1,
-            "--mapping" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("--mapping requires path");
+            flag @ ("--mapping" | "--mod-index") => {
+                if let Err(message) = options.set_path(flag, args.get(i + 1)) {
+                    eprintln!("{message}");
                     return EXIT_BAD_ARGS;
-                };
-                mapping_path = Some(PathBuf::from(v));
+                }
                 i += 2;
             }
             "--event" => {
@@ -812,11 +800,11 @@ fn run_diff(args: &[String]) -> u8 {
         eprintln!("diff requires exactly two files: <before.jfr> <after.jfr>");
         return EXIT_BAD_ARGS;
     }
-    let (b_rec, b_res) = match load_recording(&files[0], mapping_path.as_ref()) {
+    let (b_rec, b_res) = match load_recording(&files[0], &options) {
         Ok(v) => v,
         Err(c) => return c,
     };
-    let (a_rec, a_res) = match load_recording(&files[1], mapping_path.as_ref()) {
+    let (a_rec, a_res) = match load_recording(&files[1], &options) {
         Ok(v) => v,
         Err(c) => return c,
     };
@@ -839,11 +827,22 @@ fn run_diff(args: &[String]) -> u8 {
     EXIT_OK
 }
 
+fn load_mod_index(rec: &mut Recording, path: &Path) -> Result<(), String> {
+    let metadata = std::fs::metadata(path).map_err(|e| format!("cannot access index: {e}"))?;
+    if !metadata.is_file() {
+        return Err("the mod index must be a regular file".into());
+    }
+    let file = File::open(path).map_err(|e| format!("cannot open index: {e}"))?;
+    let entries = serde_json::from_reader(BufReader::new(file))
+        .map_err(|e| format!("invalid mod index JSON: {e}"))?;
+    rec.apply_mod_index(entries)
+}
+
 fn load_recording(
-    path: &PathBuf,
-    mapping_path: Option<&PathBuf>,
+    path: &Path,
+    options: &FileOptions,
 ) -> Result<(Recording, StarsectorResolver), u8> {
-    let mapping = if let Some(mp) = mapping_path {
+    let mapping = if let Some(mp) = &options.mapping {
         let bytes = std::fs::read(mp).map_err(|e| {
             eprintln!("failed to read mapping {}: {e}", mp.display());
             EXIT_IO_OR_PARSE
@@ -865,13 +864,19 @@ fn load_recording(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("recording.jfr");
-    let rec = decode_reader(&mut reader, label, DecodeBudget::default()).map_err(|e| {
+    let mut rec = decode_reader(&mut reader, label, DecodeBudget::default()).map_err(|e| {
         eprintln!("failed to decode JFR: {e}");
         match e {
             DecodeError::ResourceLimit { .. } => EXIT_RESOURCE_LIMIT,
             _ => EXIT_IO_OR_PARSE,
         }
     })?;
+    if let Some(path) = &options.mod_index {
+        load_mod_index(&mut rec, path).map_err(|e| {
+            eprintln!("failed to load mod index {}: {e}", path.display());
+            EXIT_IO_OR_PARSE
+        })?;
+    }
     let resolver = StarsectorResolver::for_recording(&rec, mapping);
     Ok((rec, resolver))
 }
@@ -933,14 +938,64 @@ Usage:\n  \
   sso-profile summary <file.jfr> [--mapping <tiny>] [--from-ns N] [--to-ns N] [--json]\n  \
   sso-profile hotspots <file.jfr> [--thread-role ROLE] [--thread-id ID] [--event TYPE] [--metric self|inclusive] [--target SYM] [--limit N] [--json]\n  \
   sso-profile call-tree|callers <file.jfr> [--root-method mN] [--depth N] [--limit N] [--json]\n  \
+  sso-profile resolve-symbol <file.jfr> --method-id mN [--json]\n  \
   sso-profile timeline <file.jfr> [--buckets N] [--json]\n  \
   sso-profile frames <file.jfr> [--worst 1%] [--budget-ms 16.67] [--limit N] [--require frames] [--json]\n  \
   sso-profile frame <file.jfr> --id <frameId> [--context 2] [--json]\n  \
   sso-profile waits <file.jfr> [--thread-role ROLE] [--thread-id ID] [--json]\n  \
   sso-profile render-stats|worker-stats|stages|memory-stats|attribution <file.jfr> [--json]\n  \
   sso-profile diff <before.jfr> <after.jfr> [--group-by method|subsystem] [--limit N] [--json]\n  \
-  sso-profile query --input alias=file.jfr --request req.json\n  \
-  sso-profile mcp --input alias=file.jfr [--mapping alias=file.tiny.gz]",
+  sso-profile query --input alias=file.jfr [--mod-index alias=mods.json] --request req.json\n  \
+  sso-profile mcp --input alias=file.jfr [--mapping alias=file.tiny.gz] [--mod-index alias=mods.json]\n\n\
+SSO class origins load automatically. For recordings without sso.ModClass, file commands accept --mod-index <mods.json>.\n\
+For query and mcp, repeat --mod-index <input-alias>=<mods.json> for each indexed input.",
         env!("CARGO_PKG_VERSION")
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn index_is_bound_by_input_alias_regardless_of_declaration_order() {
+        let args = [
+            "--mod-index",
+            "alpha=mods=v1.json",
+            "--input",
+            "beta=b.jfr",
+            "--mapping",
+            "tiny=symbols.tiny",
+            "--input",
+            "alpha=a.jfr",
+        ]
+        .map(str::to_owned);
+        for cmd in ["query", "mcp"] {
+            let options = parse_server_options(cmd, &args).unwrap();
+            assert_eq!(options.input_order, ["beta", "alpha"]);
+            assert_eq!(options.default_mapping.as_deref(), Some("tiny"));
+            assert_eq!(
+                options.mod_indices,
+                BTreeMap::from([("alpha".into(), PathBuf::from("mods=v1.json"))])
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_or_ambiguous_aliases_are_rejected_before_loading() {
+        for args in [
+            "--input rec=run.jfr --mod-index orphan=mods.json",
+            "--mapping rec=map.tiny --mod-index rec=mods.json",
+            "--input rec=run.jfr --mod-index rec=one.json --mod-index rec=two.json",
+            "--input rec=a.jfr --input rec=b.jfr --mod-index rec=mods.json",
+            "--input rec=run.jfr --mod-index mods.json",
+            "--input rec=run.jfr --mod-index rec=",
+            "--input rec=run.jfr --mod-index =mods.json",
+        ] {
+            let args: Vec<_> = args.split_whitespace().map(str::to_owned).collect();
+            for cmd in ["query", "mcp"] {
+                assert!(parse_server_options(cmd, &args).is_err());
+            }
+        }
+    }
 }

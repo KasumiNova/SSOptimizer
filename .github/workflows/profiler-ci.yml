@@ -1,0 +1,102 @@
+name: Profiler CI
+
+on:
+  pull_request:
+    paths:
+      - 'tools/profile/**'
+      - 'tools/bench/chart/rubik.woff2'
+      - 'tools/bench/chart/Rubik-OFL.txt'
+      - 'mappings/*-subset.tiny.gz'
+      - '.github/workflows/profiler-ci.yml'
+  push:
+    branches: [main, master]
+    paths:
+      - 'tools/profile/**'
+      - 'tools/bench/chart/rubik.woff2'
+      - 'tools/bench/chart/Rubik-OFL.txt'
+      - 'mappings/*-subset.tiny.gz'
+      - '.github/workflows/profiler-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust-and-wasm:
+    name: Rust Core, CLI & WASM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen-cli 0.2.100
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.100
+
+      - name: Run Rust workspace unit tests
+        working-directory: tools/profile
+        run: cargo test --workspace
+
+      - name: Build CLI release binary
+        working-directory: tools/profile
+        run: cargo build --release -p sso-profile-cli
+
+      - name: Build WASM release and generate bindings
+        working-directory: tools/profile
+        run: |
+          cargo build -p sso-profile-wasm --target wasm32-unknown-unknown --release
+          mkdir -p web/src/wasm
+          wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/sso_profile_wasm.wasm
+
+      - name: Setup Node & pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tools/profile/web/pnpm-lock.yaml
+
+      - name: Install frontend dependencies & stage public subset mappings
+        working-directory: tools/profile/web
+        run: |
+          pnpm install --frozen-lockfile
+          mkdir -p public/mappings
+          cp ../../../mappings/*-subset.tiny.gz public/mappings/
+
+      - name: Typecheck and build Web bundle (subpath)
+        working-directory: tools/profile/web
+        env:
+          VITE_BASE_PATH: /SSOptimizer/profile/
+        run: |
+          pnpm run typecheck
+          pnpm run build
+
+      - name: Run browser regression tests against the Pages build
+        working-directory: tools/profile/web
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm run test:browser
+
+      - name: Verify strict release allowlist
+        working-directory: tools/profile/web
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -f dist/manifest.webmanifest
+          test -f dist/sw.js
+          while IFS= read -r rel; do
+            case "$rel" in
+              index.html|manifest.webmanifest|sw.js) ;;
+              assets/index-*.js|assets/index-*.css|assets/profiler.worker-*.js|assets/sso_profile_wasm_bg-*.wasm) ;;
+              mappings/windows-rc8-subset.tiny.gz|mappings/windows-0985-rc10-subset.tiny.gz) ;;
+              *)
+                echo "Disallowed file in dist/: $rel" >&2
+                exit 1
+                ;;
+            esac
+          done < <(cd dist && find . -type f | sed 's|^\./||' | sort)
+          ls -lh dist dist/assets dist/mappings

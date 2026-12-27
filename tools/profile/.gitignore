@@ -1,4 +1,6 @@
 /target/
+/dist-bin/
+/web/pages-root/
 /web/node_modules/
 /web/dist/
 /web/pkg/

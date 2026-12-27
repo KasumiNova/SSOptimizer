@@ -2,7 +2,7 @@ use crate::mapping::TinyMapping;
 use sso_profile_core::model::{MethodId, Recording};
 use sso_profile_core::stats::{ResolvedSymbol, SymbolDisplayMode, SymbolResolver};
 
-/// Starsector 专用符号映射、三维语义标记与基于 `sso.ModCodeSource` 的可信模组归属器。
+/// Starsector 专用符号映射、三维语义标记与基于类清单的精确模组归属器。
 pub struct StarsectorResolver {
     mapping: Option<TinyMapping>,
     recording_is_named: bool,
@@ -60,7 +60,7 @@ impl SymbolResolver for StarsectorResolver {
 
         let dotted_owner = mapped_owner.replace('/', ".");
         let (subsystem, phase_tag, work_type, rule_id) = classify_symbol(&dotted_owner, &mapped_name);
-        let mod_id = match_trusted_mod_source(rec, &dotted_owner);
+        let owner_mod = rec.method_mod(method_id);
 
         ResolvedSymbol {
             raw_owner: raw_owner.replace('.', "/"),
@@ -72,7 +72,8 @@ impl SymbolResolver for StarsectorResolver {
             subsystem: subsystem.to_owned(),
             phase_tag: phase_tag.to_owned(),
             work_type: work_type.to_owned(),
-            mod_id,
+            mod_id: owner_mod.map(|(id, _)| id.to_owned()),
+            mod_name: owner_mod.map(|(_, name)| name.to_owned()),
             rule_id: rule_id.map(str::to_owned),
         }
     }
@@ -157,26 +158,4 @@ fn classify_symbol(
         return ("jdk_runtime", "runtime", "jdk", Some("rule.pkg.jdk"));
     }
     ("unknown", "unknown", "unknown", None)
-}
-
-/// 仅依据录制内可信 `sso.ModCodeSource` 前缀进行模组归属，绝不凭猜测归责。
-fn match_trusted_mod_source(rec: &Recording, dotted_owner: &str) -> Option<String> {
-    if rec.mod_sources.is_empty() {
-        return None;
-    }
-    let mut best: Option<(&str, usize)> = None;
-    for src in &rec.mod_sources {
-        for prefix in &src.package_prefixes {
-            let matched = dotted_owner == prefix
-                || (dotted_owner.starts_with(prefix.as_str())
-                    && dotted_owner.as_bytes().get(prefix.len()) == Some(&b'.'));
-            if matched {
-                let len = prefix.len();
-                if best.is_none_or(|(_, bl)| len > bl) {
-                    best = Some((src.mod_id.as_str(), len));
-                }
-            }
-        }
-    }
-    best.map(|(id, _)| id.to_owned())
 }

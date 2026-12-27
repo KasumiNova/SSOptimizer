@@ -1,5 +1,6 @@
 use crate::model::{
-    MethodId, NO_STACK, Recording, SampleKind, SpanKind, ThreadId, ThreadRole,
+    MethodId, NO_STACK, Recording, SampleKind, SampleRecord, SampleSource, SpanKind, StackId,
+    ThreadId, ThreadRecord, ThreadRole,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -24,34 +25,46 @@ pub struct ResolvedSymbol {
     pub phase_tag: String,
     pub work_type: String,
     pub mod_id: Option<String>,
+    pub mod_name: Option<String>,
     pub rule_id: Option<String>,
 }
 
 /// 符号解析与语义标记接口：由 `crates/starsector` 提供映射和归类实现，通用模式回退到原始符号。
 pub trait SymbolResolver {
-    fn resolve(&self, rec: &Recording, method_id: MethodId, mode: SymbolDisplayMode) -> ResolvedSymbol;
+    fn resolve(
+        &self,
+        rec: &Recording,
+        method_id: MethodId,
+        mode: SymbolDisplayMode,
+    ) -> ResolvedSymbol;
 }
 
 #[derive(Debug, Default)]
 pub struct RawSymbolResolver;
 
 impl SymbolResolver for RawSymbolResolver {
-    fn resolve(&self, rec: &Recording, method_id: MethodId, _mode: SymbolDisplayMode) -> ResolvedSymbol {
-        let (owner, name, desc) = rec
-            .method_parts(method_id)
-            .unwrap_or(("<unknown>", "<unknown>", ""));
-        let dotted = owner.replace('/', ".");
+    fn resolve(
+        &self,
+        rec: &Recording,
+        method_id: MethodId,
+        _mode: SymbolDisplayMode,
+    ) -> ResolvedSymbol {
+        let (owner, name, desc) =
+            rec.method_parts(method_id)
+                .unwrap_or(("<unknown>", "<unknown>", ""));
+        let owner_mod = rec.method_mod(method_id);
         ResolvedSymbol {
             raw_owner: owner.to_owned(),
             raw_name: name.to_owned(),
             raw_descriptor: desc.to_owned(),
-            display: format!("{dotted}.{name}{desc}"),
+            display: rec.method_raw_symbol(method_id),
             mapped: false,
             ambiguous: false,
             subsystem: "unknown".to_owned(),
             phase_tag: "unknown".to_owned(),
             work_type: "unknown".to_owned(),
-            mod_id: None,
+            mod_id: owner_mod.map(|(id, _)| id.to_owned()),
+            mod_name: owner_mod.map(|(_, name)| name.to_owned()),
             rule_id: None,
         }
     }
@@ -105,6 +118,7 @@ pub struct HotspotRow {
     pub share: f64,
     pub subsystem: String,
     pub mod_id: Option<String>,
+    pub mod_name: Option<String>,
     pub mapped: bool,
 }
 
@@ -115,49 +129,64 @@ pub struct HotspotResult {
     pub rows: Vec<HotspotRow>,
 }
 
+/// 在一次扫描中按共享栈或「线程组、栈」合并权重。分支和归属只影响聚合键，不改变选区分母。
+pub(crate) fn selected_stacks<K: Eq + std::hash::Hash>(
+    rec: &Recording,
+    source: SampleSource,
+    window: TimeWindow,
+    threads: Option<&HashSet<ThreadId>>,
+    mut key: impl FnMut(&SampleRecord) -> Option<K>,
+) -> (u64, HashMap<K, u64>) {
+    let mut weights = HashMap::<K, u64>::new();
+    let mut denominator = 0u64;
+    for s in &rec.samples {
+        if source.includes(s.kind)
+            && window.contains_point(s.time_ns)
+            && threads.is_none_or(|ids| ids.contains(&s.thread_id))
+        {
+            denominator = denominator.saturating_add(s.weight);
+            if let Some(k) = key(s) {
+                let weight = weights.entry(k).or_default();
+                *weight = weight.saturating_add(s.weight);
+            }
+        }
+    }
+    (denominator, weights)
+}
+
 pub fn compute_hotspots(
     rec: &Recording,
     resolver: &dyn SymbolResolver,
     mode: SymbolDisplayMode,
     window: TimeWindow,
     thread_filter: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
+    event_kind: impl Into<SampleSource>,
     metric: HotspotMetric,
     target: Option<&TargetSymbolFilter>,
 ) -> HotspotResult {
-    let mut denominator: u64 = 0;
-    let mut stackless_weight: u64 = 0;
+    let (denominator, mut stacks) =
+        selected_stacks(rec, event_kind.into(), window, thread_filter, |s| {
+            Some(s.stack_id)
+        });
+    let stackless_weight = stacks.remove(&NO_STACK).unwrap_or_default();
     let mut weights: HashMap<MethodId, u64> = HashMap::new();
     let mut seen_methods: HashSet<MethodId> = HashSet::new();
 
-    for s in &rec.samples {
-        if s.kind != event_kind || !window.contains_point(s.time_ns) {
-            continue;
-        }
-        if let Some(tf) = thread_filter {
-            if !tf.contains(&s.thread_id) {
-                continue;
-            }
-        }
-        denominator = denominator.saturating_add(s.weight);
-        if s.stack_id == NO_STACK {
-            stackless_weight = stackless_weight.saturating_add(s.weight);
-            continue;
-        }
+    for (stack_id, weight) in stacks {
         match metric {
             HotspotMetric::SelfWeight => {
-                if let Some(node) = rec.stacks.node(s.stack_id) {
+                if let Some(node) = rec.stacks.node(stack_id) {
                     let entry = weights.entry(node.method).or_insert(0);
-                    *entry = entry.saturating_add(s.weight);
+                    *entry = entry.saturating_add(weight);
                 }
             }
             HotspotMetric::InclusiveWeight => {
                 seen_methods.clear();
-                let mut cur = s.stack_id;
+                let mut cur = stack_id;
                 while let Some(node) = rec.stacks.node(cur) {
                     if seen_methods.insert(node.method) {
                         let entry = weights.entry(node.method).or_insert(0);
-                        *entry = entry.saturating_add(s.weight);
+                        *entry = entry.saturating_add(weight);
                     }
                     cur = node.parent;
                 }
@@ -189,6 +218,7 @@ pub fn compute_hotspots(
             share,
             subsystem: resolved.subsystem,
             mod_id: resolved.mod_id,
+            mod_name: resolved.mod_name,
             mapped: resolved.mapped,
         });
     }
@@ -211,129 +241,441 @@ pub fn compute_hotspots(
 pub struct CallTreeNode {
     pub method_id: MethodId,
     pub symbol: String,
+    pub subsystem: String,
+    pub mod_id: Option<String>,
+    pub mod_name: Option<String>,
     pub self_weight: u64,
     pub inclusive_weight: u64,
     pub share: f64,
+    pub has_more: bool,
     pub children: Vec<CallTreeNode>,
 }
 
+/// 线程不属于方法表，独立于正向、反向树的栈帧层级。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThreadRoot {
+    #[serde(rename = "threadIds")]
+    pub thread_ids: Vec<String>,
+    pub symbol: String,
+    pub inclusive_weight: u64,
+    pub share: f64,
+    pub has_more: bool,
+    pub children: Vec<CallTreeNode>,
+}
+
+pub struct TreePage {
+    pub denominator: u64,
+    pub roots: Vec<CallTreeNode>,
+    pub thread_roots: Option<Vec<ThreadRoot>>,
+    pub next_offset: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadGrouping {
+    Pool,
+    Thread,
+}
+
+/// 只移除已知工作线程的序号。Thread-N、脚本预热和字体扫描的编号不表示池成员。
+fn pool_name(thread: &ThreadRecord) -> Option<&str> {
+    if matches!(thread.role, ThreadRole::Main | ThreadRole::Render) {
+        return None;
+    }
+    let numbered = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let (stem, index) = thread.name.rsplit_once('-')?;
+    if !numbered(index) {
+        return None;
+    }
+    match stem {
+        // StrideSchedulerImpl 允许调用者指定调度器名称，保留完整前缀以区分各池。
+        _ if stem.ends_with("-Worker") => Some(stem),
+        "Stride"
+        | "SSOptimizer-ImagePreload"
+        | "SSOptimizer-SoundLoad"
+        | "SSOptimizer-TexCompress" => Some(stem),
+        _ => {
+            if let Some(pool) = stem.strip_suffix("-thread") {
+                return pool
+                    .strip_prefix("pool-")
+                    .is_some_and(numbered)
+                    .then_some(pool);
+            }
+            let pool = stem.strip_suffix("-worker")?;
+            (pool == "ForkJoinPool.commonPool"
+                || pool.strip_prefix("ForkJoinPool-").is_some_and(numbered))
+            .then_some(pool)
+        }
+    }
+}
+
+pub const MAX_TREE_DEPTH: usize = 64;
+/// 对每次返回的 JSON 限制节点数。按分支权重分配，较冷的路径由调用者按需续查。
+const TREE_NODES: usize = 8192;
+/// 显式方法根本身占一个节点。
+pub const MAX_TREE_CHILDREN: usize = TREE_NODES - 1;
+
+#[derive(Debug, Clone, Copy)]
+pub enum AttributionGroup {
+    Subsystems,
+    Mods,
+}
+
+#[derive(Debug, Clone)]
+pub struct AttributionFilter {
+    pub kind: AttributionGroup,
+    pub key: String,
+    pub metric: HotspotMetric,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct CallTreeFilter {
+    /// 沿查询方向连续匹配的路径，末项作为返回子树的根。空路径选择整棵树。
+    pub root_path: Vec<MethodId>,
+    /// 从查询方向的栈首匹配。反向树的 Self 热点也使用该规则。
+    pub exact_path: bool,
+    pub attribution: Option<AttributionFilter>,
+    pub thread_grouping: Option<ThreadGrouping>,
+    /// 分组节点的线程集合。与外层选区取交集，续查时保留外层选区分母。
+    pub branch_thread_ids: Option<HashSet<ThreadId>>,
+    /// 指定偏移时对顶层方法（有方法根时为其直接子项）分页，否则逐层取前 N 项。
+    pub offset: Option<usize>,
+}
+
+impl From<Option<MethodId>> for CallTreeFilter {
+    fn from(method: Option<MethodId>) -> Self {
+        Self {
+            root_path: method.into_iter().collect(),
+            ..Self::default()
+        }
+    }
+}
+
+impl CallTreeFilter {
+    fn root_index(&self, path: &[MethodId]) -> Option<usize> {
+        let len = self.root_path.len();
+        if len == 0 {
+            return Some(0);
+        }
+        let index = if self.exact_path {
+            0
+        } else {
+            // 递归调用时只能沿上次定位的首个根续查，不能跳过中间分支再匹配同名方法。
+            path.iter().position(|&mid| mid == self.root_path[0])?
+        };
+        path[index..]
+            .starts_with(&self.root_path)
+            .then_some(index + len - 1)
+    }
+}
+
+struct WeightedPath {
+    methods: Box<[MethodId]>,
+    weight: u64,
+    /// 真实栈顶在显示路径中的位置。截断或反向重定根后可以不在显示范围内。
+    self_index: Option<usize>,
+    deeper: bool,
+}
+
+#[derive(Default)]
+struct ThreadBranch<'a> {
+    name: &'a str,
+    ids: Vec<ThreadId>,
+    weight: u64,
+    paths: Vec<WeightedPath>,
+}
+
+/// 相同方法前缀在排序后连续。只对实际返回的节点解析符号，避免反向树为每条路径建立全量哈希树。
+struct TreeBuilder<'a> {
+    rec: &'a Recording,
+    resolver: &'a dyn SymbolResolver,
+    mode: SymbolDisplayMode,
+    denominator: u64,
+    limit: usize,
+    page_depth: Option<usize>,
+    offset: Option<usize>,
+    next_offset: Option<usize>,
+}
+
+impl TreeBuilder<'_> {
+    fn page<T>(&mut self, rows: &mut Vec<T>, budget: usize) {
+        let start = self.offset.unwrap_or_default().min(rows.len());
+        let end = (start + self.limit.min(budget)).min(rows.len());
+        self.next_offset = (end < rows.len()).then_some(end);
+        rows.truncate(end);
+        rows.drain(..start);
+    }
+
+    fn level(&mut self, paths: &[WeightedPath], depth: usize, budget: usize) -> Vec<CallTreeNode> {
+        if budget == 0 {
+            return Vec::new();
+        }
+        let mut branches = Vec::new();
+        for group in paths.chunk_by(|a, b| a.methods.get(depth) == b.methods.get(depth)) {
+            let Some(&mid) = group[0].methods.get(depth) else {
+                continue;
+            };
+            let mut inclusive_weight = 0u64;
+            let mut self_weight = 0u64;
+            let mut deeper = false;
+            for path in group {
+                inclusive_weight = inclusive_weight.saturating_add(path.weight);
+                if path.self_index == Some(depth) {
+                    self_weight = self_weight.saturating_add(path.weight);
+                }
+                deeper |= path.methods.len() > depth + 1 || path.deeper;
+            }
+            branches.push((mid, group, inclusive_weight, self_weight, deeper));
+        }
+        // 只有当前查询的目标层可以分页。更深的子项整组返回或由前端携带完整路径续查。
+        branches.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+        if self.offset.is_some() && self.page_depth == Some(depth) {
+            self.page(&mut branches, budget);
+        } else {
+            if self.offset.is_none() {
+                branches.truncate(self.limit);
+            }
+            if branches.len() > budget.min(self.limit) {
+                return Vec::new();
+            }
+        }
+        let available = budget - branches.len();
+        let weight_sum: u128 = branches.iter().filter(|b| b.4).map(|b| b.2 as u128).sum();
+        branches
+            .into_iter()
+            .map(|(mid, group, inclusive_weight, self_weight, deeper)| {
+                let children = if deeper && weight_sum > 0 {
+                    let share = available as u128 * inclusive_weight as u128 / weight_sum;
+                    self.level(group, depth + 1, share as usize)
+                } else {
+                    Vec::new()
+                };
+                let sym = self.resolver.resolve(self.rec, mid, self.mode);
+                CallTreeNode {
+                    method_id: mid,
+                    symbol: sym.display,
+                    subsystem: sym.subsystem,
+                    mod_id: sym.mod_id,
+                    mod_name: sym.mod_name,
+                    self_weight,
+                    inclusive_weight,
+                    share: inclusive_weight as f64 / self.denominator.max(1) as f64,
+                    has_more: deeper && children.is_empty(),
+                    children,
+                }
+            })
+            .collect()
+    }
+}
+
 /// 构造正向调用树（root -> callee）或反向调用者树（callee -> caller）。
+/// 返回完整选区权重、当前页方法树以及下一页的偏移。方法根和归属条件不改变分母。
+#[allow(clippy::too_many_arguments)]
 pub fn build_call_tree(
     rec: &Recording,
     resolver: &dyn SymbolResolver,
     mode: SymbolDisplayMode,
     window: TimeWindow,
     thread_filter: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
-    root_method: Option<MethodId>,
+    event_kind: impl Into<SampleSource>,
+    filter: impl Into<CallTreeFilter>,
     reverse_callers: bool,
     max_depth: usize,
     max_children_per_node: usize,
-) -> (u64, Vec<CallTreeNode>) {
-    #[derive(Default)]
-    struct AccNode {
-        self_weight: u64,
-        inclusive_weight: u64,
-        children: HashMap<MethodId, AccNode>,
-    }
-
-    let mut denominator: u64 = 0;
-    let mut root_map: HashMap<MethodId, AccNode> = HashMap::new();
-    let mut path_buf: Vec<MethodId> = Vec::with_capacity(64);
-    let depth_cap = max_depth.clamp(1, 8);
-
-    for s in &rec.samples {
-        if s.kind != event_kind || !window.contains_point(s.time_ns) {
-            continue;
-        }
-        if let Some(tf) = thread_filter {
-            if !tf.contains(&s.thread_id) {
-                continue;
-            }
-        }
-        denominator = denominator.saturating_add(s.weight);
-        if s.stack_id == NO_STACK {
-            continue;
-        }
-        path_buf.clear();
-        let mut cur = s.stack_id;
-        while let Some(node) = rec.stacks.node(cur) {
-            path_buf.push(node.method);
-            cur = node.parent;
-        }
-        if path_buf.is_empty() {
-            continue;
-        }
-        // path_buf 目前是 [top(self), ..., root(caller)]
-        if !reverse_callers {
-            path_buf.reverse();
-        }
-        // 若指定了 root_method，从该节点首次出现处截取子树。
-        let (start_idx, slice) = if let Some(target_m) = root_method {
-            match path_buf.iter().position(|&m| m == target_m) {
-                Some(idx) => (idx, &path_buf[idx..]),
-                None => continue,
-            }
-        } else {
-            (0, &path_buf[..])
-        };
-
-        let mut cur_map = &mut root_map;
-        let walk_len = slice.len().min(depth_cap);
-        for (depth, &mid) in slice.iter().take(walk_len).enumerate() {
-            let entry = cur_map.entry(mid).or_default();
-            entry.inclusive_weight = entry.inclusive_weight.saturating_add(s.weight);
-            // 仅栈顶被调方法累加 self_weight：正向树为末位节点，反向调用者树为原始下标 0 节点。
-            let is_self_leaf = if reverse_callers {
-                start_idx == 0 && depth == 0
-            } else {
-                depth + 1 == slice.len()
+) -> TreePage {
+    let filter = filter.into();
+    let depth_cap = max_depth.clamp(1, MAX_TREE_DEPTH);
+    let mut groups = Vec::<ThreadBranch>::new();
+    let mut assignments = Vec::new();
+    if let Some(grouping) = filter.thread_grouping {
+        let mut pools = HashMap::new();
+        for thread in &rec.threads {
+            let pool = (grouping == ThreadGrouping::Pool)
+                .then(|| pool_name(thread))
+                .flatten();
+            let index = match pool {
+                Some(name) => *pools.entry((thread.role, name)).or_insert(groups.len()),
+                None => groups.len(),
             };
-            if is_self_leaf {
-                entry.self_weight = entry.self_weight.saturating_add(s.weight);
+            if index == groups.len() {
+                groups.push(ThreadBranch {
+                    name: pool.unwrap_or(&thread.name),
+                    ..Default::default()
+                });
             }
-            cur_map = &mut entry.children;
+            assignments.push((index, false));
+        }
+    } else {
+        groups.push(ThreadBranch::default());
+    }
+
+    let read_path = |mut stack: StackId, path: &mut Vec<MethodId>| {
+        path.clear();
+        while let Some(node) = rec.stacks.node(stack) {
+            path.push(node.method);
+            stack = node.parent;
+        }
+        if !reverse_callers {
+            path.reverse();
+        }
+    };
+    let mut path = Vec::with_capacity(64);
+    // 只有命中筛选条件的线程才能参与组装池。每条原始栈只计算一次归属和根位置。
+    let mut membership = HashMap::new();
+    let mut selected_roots = HashMap::new();
+    let filtered = !filter.root_path.is_empty() || filter.attribution.is_some();
+    let (denominator, stacks) =
+        selected_stacks(rec, event_kind.into(), window, thread_filter, |s| {
+            if filter
+                .branch_thread_ids
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&s.thread_id))
+            {
+                return None;
+            }
+            let root = if filtered {
+                let root = selected_roots.entry(s.stack_id).or_insert_with(|| {
+                    read_path(s.stack_id, &mut path);
+                    if let Some(group) = &filter.attribution {
+                        let methods = match group.metric {
+                            HotspotMetric::InclusiveWeight => &path[..],
+                            HotspotMetric::SelfWeight if reverse_callers => {
+                                std::slice::from_ref(path.first()?)
+                            }
+                            HotspotMetric::SelfWeight => std::slice::from_ref(path.last()?),
+                        };
+                        if !methods.iter().any(|&mid| {
+                            *membership.entry(mid).or_insert_with(|| {
+                                let symbol = resolver.resolve(rec, mid, mode);
+                                match group.kind {
+                                    AttributionGroup::Subsystems => symbol.subsystem == group.key,
+                                    AttributionGroup::Mods => {
+                                        symbol.mod_id.as_deref().unwrap_or("unattributed")
+                                            == group.key
+                                    }
+                                }
+                            })
+                        }) {
+                            return None;
+                        }
+                    }
+                    filter.root_index(&path)
+                });
+                (*root)?
+            } else {
+                0
+            };
+            let index = if filter.thread_grouping.is_some() {
+                let (index, active) = &mut assignments[s.thread_id as usize];
+                *active = true;
+                *index
+            } else {
+                0
+            };
+            Some((index, s.stack_id, root))
+        });
+    for (id, (index, active)) in assignments.into_iter().enumerate() {
+        if active {
+            groups[index].ids.push(id as ThreadId);
         }
     }
-
-    fn freeze(
-        map: HashMap<MethodId, AccNode>,
-        rec: &Recording,
-        resolver: &dyn SymbolResolver,
-        mode: SymbolDisplayMode,
-        denom: u64,
-        max_children: usize,
-    ) -> Vec<CallTreeNode> {
-        let mut items: Vec<(MethodId, AccNode)> = map.into_iter().collect();
-        items.sort_by(|a, b| {
-            b.1.inclusive_weight
-                .cmp(&a.1.inclusive_weight)
-                .then_with(|| a.0.cmp(&b.0))
+    for ((index, stack_id, root), weight) in stacks {
+        let group = &mut groups[index];
+        group.weight = group.weight.saturating_add(weight);
+        if stack_id == NO_STACK {
+            continue;
+        }
+        read_path(stack_id, &mut path);
+        let slice = &path[root..];
+        let self_index = if reverse_callers {
+            (root == 0).then_some(0)
+        } else {
+            Some(slice.len() - 1)
+        };
+        group.paths.push(WeightedPath {
+            methods: slice[..slice.len().min(depth_cap)].into(),
+            weight,
+            self_index,
+            deeper: slice.len() > depth_cap,
         });
-        items.truncate(max_children);
-        items
-            .into_iter()
-            .map(|(mid, acc)| {
-                let sym = resolver.resolve(rec, mid, mode);
-                let share = if denom > 0 {
-                    (acc.inclusive_weight as f64) / (denom as f64)
-                } else {
-                    0.0
-                };
-                CallTreeNode {
-                    method_id: mid,
-                    symbol: sym.display,
-                    self_weight: acc.self_weight,
-                    inclusive_weight: acc.inclusive_weight,
-                    share,
-                    children: freeze(acc.children, rec, resolver, mode, denom, max_children),
-                }
-            })
-            .collect()
+    }
+    let mut builder = TreeBuilder {
+        rec,
+        resolver,
+        mode,
+        denominator,
+        limit: max_children_per_node.clamp(
+            1,
+            if filter.offset.is_some() {
+                MAX_TREE_CHILDREN
+            } else {
+                200
+            },
+        ),
+        page_depth: filter
+            .thread_grouping
+            .is_none()
+            .then_some(usize::from(!filter.root_path.is_empty())),
+        offset: filter.offset,
+        next_offset: None,
+    };
+    if filter.thread_grouping.is_none() {
+        let paths = &mut groups[0].paths;
+        paths.sort_unstable_by(|a, b| a.methods.cmp(&b.methods));
+        let roots = builder.level(paths, 0, TREE_NODES);
+        return TreePage {
+            denominator,
+            roots,
+            thread_roots: None,
+            next_offset: builder.next_offset,
+        };
     }
 
-    let nodes = freeze(root_map, rec, resolver, mode, denominator, max_children_per_node);
-    (denominator, nodes)
+    groups.retain(|group| !group.ids.is_empty());
+    groups.sort_unstable_by(|a, b| {
+        b.weight
+            .cmp(&a.weight)
+            .then_with(|| a.ids[0].cmp(&b.ids[0]))
+    });
+    builder.page(&mut groups, TREE_NODES);
+    // 聚焦方法时，尽量让每个命中的线程直接显示该方法，避免冷分支需要再次请求同一个根。
+    let reserve_root = usize::from(!filter.root_path.is_empty() && groups.len() <= TREE_NODES / 2);
+    let available = TREE_NODES - groups.len() * (1 + reserve_root);
+    let total: u128 = groups
+        .iter()
+        .filter(|g| !g.paths.is_empty())
+        .map(|g| g.weight as u128)
+        .sum();
+    let mut threads = Vec::with_capacity(groups.len());
+    for mut group in groups {
+        let children = if group.paths.is_empty() {
+            Vec::new()
+        } else {
+            let budget =
+                reserve_root + (available as u128 * group.weight as u128 / total.max(1)) as usize;
+            group
+                .paths
+                .sort_unstable_by(|a, b| a.methods.cmp(&b.methods));
+            builder.level(&group.paths, 0, budget)
+        };
+        let symbol = match group.ids.as_slice() {
+            [id] => rec.threads[*id as usize].name.clone(),
+            _ => group.name.to_owned(),
+        };
+        threads.push(ThreadRoot {
+            thread_ids: group.ids.into_iter().map(|id| format!("t{id}")).collect(),
+            symbol,
+            inclusive_weight: group.weight,
+            share: group.weight as f64 / denominator.max(1) as f64,
+            has_more: !group.paths.is_empty() && children.is_empty(),
+            children,
+        });
+    }
+    TreePage {
+        denominator,
+        roots: Vec::new(),
+        thread_roots: Some(threads),
+        next_offset: builder.next_offset,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -486,7 +828,10 @@ pub struct WaitPartitionResult {
 }
 
 /// 对单线程等待区间执行边界切分与优先级归属，消除嵌套重叠的重复累加。
-pub fn partition_exclusive_waits(window: TimeWindow, intervals: &[WaitInterval]) -> WaitPartitionResult {
+pub fn partition_exclusive_waits(
+    window: TimeWindow,
+    intervals: &[WaitInterval],
+) -> WaitPartitionResult {
     let denom = window.duration_ns();
     if denom <= 0 || intervals.is_empty() {
         return WaitPartitionResult {
@@ -673,7 +1018,10 @@ pub fn analyze_thread_waits(
     }
 
     // 无明细区间时，检查是否存在属于该线程且完整落在选区内的 sso.WaitTotal 汇总。
-    let java_tid = rec.thread(thread_id).map(|t| t.java_thread_id).unwrap_or(-1);
+    let java_tid = rec
+        .thread(thread_id)
+        .map(|t| t.java_thread_id)
+        .unwrap_or(-1);
     let complete_frame_ids: HashSet<i64> = rec
         .frames
         .iter()
@@ -715,14 +1063,27 @@ pub fn analyze_thread_waits(
     None
 }
 
-pub fn effective_thread_window(rec: &Recording, window: TimeWindow, thread_id: ThreadId) -> TimeWindow {
+pub fn effective_thread_window(
+    rec: &Recording,
+    window: TimeWindow,
+    thread_id: ThreadId,
+) -> TimeWindow {
     let Some(t) = rec.thread(thread_id) else {
         return window;
     };
-    let s = t.start_ns.map(|v| v.max(window.start_ns)).unwrap_or(window.start_ns);
-    let e = t.end_ns.map(|v| v.min(window.end_ns)).unwrap_or(window.end_ns);
+    let s = t
+        .start_ns
+        .map(|v| v.max(window.start_ns))
+        .unwrap_or(window.start_ns);
+    let e = t
+        .end_ns
+        .map(|v| v.min(window.end_ns))
+        .unwrap_or(window.end_ns);
     if e > s {
-        TimeWindow { start_ns: s, end_ns: e }
+        TimeWindow {
+            start_ns: s,
+            end_ns: e,
+        }
     } else {
         window
     }
@@ -756,7 +1117,16 @@ pub fn union_duration_ns(window: TimeWindow, spans: &[(i64, i64)]) -> i64 {
 pub struct TimelineBucket {
     pub start_ns: String,
     pub end_ns: String,
+    /// 原查询协议的累计权重。跨采样源的事件个数单独使用 sample_count。
     pub samples: u64,
+    pub sample_count: u64,
+    pub java_samples: u64,
+    pub native_samples: u64,
+    pub allocation_bytes: u64,
+    pub avg_fps: Option<f64>,
+    pub low_fps: Option<f64>,
+    pub p99_frame_ms: Option<f64>,
+    pub sim_speed_pct: Option<f64>,
     pub gc_pause_ns: String,
     pub max_frame_ms: Option<f64>,
     pub frame_count: u32,
@@ -771,13 +1141,20 @@ pub fn build_timeline(
     let n = buckets.clamp(1, 2000);
     let dur = window.duration_ns().max(1);
     let mut counts = vec![0u64; n];
+    let mut weights = vec![0u64; n];
+    let mut java = vec![0u64; n];
+    let mut native = vec![0u64; n];
+    let mut allocations = vec![0u64; n];
+    let mut durations = vec![Vec::new(); n];
+    let mut sim = vec![(0i128, 0i128); n];
     let mut gc_ns = vec![0i64; n];
     let mut max_frame = vec![None::<f64>; n];
     let mut f_counts = vec![0u32; n];
 
     let bucket_of = |t: i64| -> usize {
         let rel = (t - window.start_ns).clamp(0, dur - 1) as u128;
-        ((rel * (n as u128)) / (dur as u128)).min((n - 1) as u128) as usize
+        // 返回的左右边界按向下取整计算。事件恰好落在边界时应进入右桶。
+        (((rel + 1) * n as u128 - 1) / dur as u128) as usize
     };
 
     for s in &rec.samples {
@@ -790,7 +1167,14 @@ pub fn build_timeline(
             }
         }
         let idx = bucket_of(s.time_ns);
-        counts[idx] = counts[idx].saturating_add(s.weight);
+        counts[idx] += 1;
+        weights[idx] = weights[idx].saturating_add(s.weight);
+        let bucket = match s.kind {
+            SampleKind::ExecutionSample => &mut java[idx],
+            SampleKind::NativeMethodSample => &mut native[idx],
+            SampleKind::ObjectAllocationSample => &mut allocations[idx],
+        };
+        *bucket = bucket.saturating_add(s.weight);
     }
 
     let mut gc_spans: Vec<(i64, i64)> = Vec::new();
@@ -806,7 +1190,13 @@ pub fn build_timeline(
             let bs = window.start_ns + (((dur as i128) * (i as i128)) / (n as i128)) as i64;
             let be = window.start_ns + (((dur as i128) * ((i + 1) as i128)) / (n as i128)) as i64;
             if be > bs {
-                gc_ns[i] = union_duration_ns(TimeWindow { start_ns: bs, end_ns: be }, &gc_spans);
+                gc_ns[i] = union_duration_ns(
+                    TimeWindow {
+                        start_ns: bs,
+                        end_ns: be,
+                    },
+                    &gc_spans,
+                );
             }
         }
     }
@@ -815,6 +1205,17 @@ pub fn build_timeline(
         if let Some((s, _)) = window.overlap(f.start_ns, f.end_ns) {
             let b = bucket_of(s);
             let ms = ((f.end_ns - f.start_ns).max(0) as f64) / 1_000_000.0;
+            // 趋势以帧起点归桶，避免跨桶帧被重复计数。边缘残帧不参与 FPS。
+            if window.contains_span_completely(f.start_ns, f.end_ns)
+                && f.status == "COMPLETE"
+                && !f.paused
+            {
+                durations[b].push(ms);
+                if f.sim_delta_ns > 0 {
+                    sim[b].0 += f.sim_delta_ns as i128;
+                    sim[b].1 += (f.end_ns - f.start_ns) as i128;
+                }
+            }
             f_counts[b] += 1;
             max_frame[b] = Some(match max_frame[b] {
                 Some(prev) => prev.max(ms),
@@ -827,10 +1228,21 @@ pub fn build_timeline(
         .map(|i| {
             let bs = window.start_ns + (((dur as i128) * (i as i128)) / (n as i128)) as i64;
             let be = window.start_ns + (((dur as i128) * ((i + 1) as i128)) / (n as i128)) as i64;
+            let frames = &mut durations[i];
+            frames.sort_unstable_by(f64::total_cmp);
             TimelineBucket {
                 start_ns: bs.to_string(),
                 end_ns: be.to_string(),
-                samples: counts[i],
+                samples: weights[i],
+                sample_count: counts[i],
+                java_samples: java[i],
+                native_samples: native[i],
+                allocation_bytes: allocations[i],
+                avg_fps: (!frames.is_empty())
+                    .then(|| 1000. * frames.len() as f64 / frames.iter().sum::<f64>()),
+                p99_frame_ms: (!frames.is_empty()).then(|| percentile_linear(frames, 0.99)),
+                low_fps: (!frames.is_empty()).then(|| tail_low_fps(frames, 0.01).0),
+                sim_speed_pct: (sim[i].1 > 0).then(|| 100. * sim[i].0 as f64 / sim[i].1 as f64),
                 gc_pause_ns: gc_ns[i].to_string(),
                 max_frame_ms: max_frame[i],
                 frame_count: f_counts[i],
@@ -845,4 +1257,549 @@ pub fn threads_by_role(rec: &Recording, role: ThreadRole) -> HashSet<ThreadId> {
         .filter(|t| t.role == role)
         .map(|t| t.id)
         .collect()
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+    use crate::model::{RecordingBuilder, SampleRecord};
+    use crate::query::{execute_attribution, execute_compare};
+    use HotspotMetric::{InclusiveWeight, SelfWeight};
+    use SampleKind::{ExecutionSample, NativeMethodSample, ObjectAllocationSample};
+
+    const WINDOW: TimeWindow = TimeWindow {
+        start_ns: 0,
+        end_ns: 100,
+    };
+    const MODE: SymbolDisplayMode = SymbolDisplayMode::Raw;
+
+    fn sample(stack_id: StackId, kind: SampleKind, weight: u64) -> SampleRecord {
+        SampleRecord {
+            time_ns: 10,
+            thread_id: 0,
+            stack_id,
+            kind,
+            weight,
+            chunk_index: 0,
+            byte_offset: 0,
+        }
+    }
+
+    struct Resolver;
+
+    impl SymbolResolver for Resolver {
+        fn resolve(
+            &self,
+            rec: &Recording,
+            mid: MethodId,
+            mode: SymbolDisplayMode,
+        ) -> ResolvedSymbol {
+            let mut symbol = RawSymbolResolver.resolve(rec, mid, mode);
+            if symbol.raw_owner == "pkg/Mod" {
+                symbol.mod_id = Some("test-mod".into());
+                symbol.subsystem = "combat".into();
+            }
+            symbol
+        }
+    }
+
+    #[test]
+    fn mixed_execution_preserves_weights_and_original_attribution_across_drilldown() {
+        let mut b = RecordingBuilder::new("mixed", 0);
+        let main = b.intern_method("", "pkg/Game", "start", "()V");
+        let run = b.intern_method("", "pkg/Mod", "run", "()V");
+        let stub = b.intern_method("", "", "itable stub", "()L;");
+        let a = b.stacks.intern_node(0, main, 1, 0, 2, false);
+        let b1 = b.stacks.intern_node(a, run, 2, 0, 2, false);
+        let c = b.stacks.intern_node(b1, stub, -1, 0, 3, false);
+        b.samples.extend([
+            sample(b1, ExecutionSample, 2),
+            sample(c, ExecutionSample, 1),
+            sample(c, NativeMethodSample, 4),
+            sample(a, NativeMethodSample, 2),
+            sample(NO_STACK, NativeMethodSample, 1),
+            sample(c, ObjectAllocationSample, 8192),
+            SampleRecord {
+                time_ns: 100,
+                ..sample(c, ExecutionSample, 10)
+            },
+            SampleRecord {
+                thread_id: 1,
+                ..sample(c, NativeMethodSample, 10)
+            },
+        ]);
+        let rec = b.finish();
+        let threads = HashSet::from([0]);
+        let tf = Some(&threads);
+        let source = SampleSource::Execution;
+        let tree = |filter: CallTreeFilter, reverse| {
+            let page = build_call_tree(
+                &rec, &Resolver, MODE, WINDOW, tf, source, filter, reverse, 48, 200,
+            );
+            assert_eq!(page.denominator, 10);
+            page.roots
+        };
+        let roots = tree(CallTreeFilter::default(), false);
+        let leaf = &roots[0].children[0].children[0];
+        assert_eq!(roots[0].inclusive_weight, 9);
+        assert_eq!(leaf.symbol, "itable stub");
+        assert_eq!(leaf.self_weight, 5);
+        assert_eq!(leaf.share, 0.5);
+        assert_eq!(Resolver.resolve(&rec, stub, MODE).raw_descriptor, "()L;");
+        let hot = compute_hotspots(&rec, &Resolver, MODE, WINDOW, tf, source, SelfWeight, None);
+        assert_eq!((hot.denominator, hot.stackless_weight), (10, 1));
+        assert_eq!(hot.rows[0].share, leaf.share);
+        let comparison = execute_compare(
+            &rec,
+            &rec,
+            &Resolver,
+            &Resolver,
+            MODE,
+            Some(WINDOW),
+            Some(WINDOW),
+            tf,
+            tf,
+            source,
+            SelfWeight,
+            false,
+            10,
+        );
+        let row = comparison
+            .rows
+            .iter()
+            .find(|r| r.key == leaf.symbol)
+            .unwrap();
+        assert_eq!((row.before_share, row.after_share), (0.5, 0.5));
+
+        for (metric, expected) in [(SelfWeight, 2), (InclusiveWeight, 7)] {
+            let buckets =
+                execute_attribution(&rec, &Resolver, MODE, Some(WINDOW), tf, source, metric);
+            for (kind, key, rows) in [
+                (AttributionGroup::Mods, "test-mod", &buckets.mods),
+                (AttributionGroup::Subsystems, "combat", &buckets.subsystems),
+            ] {
+                let bucket = rows.iter().find(|b| b.key == key).unwrap();
+                let filter = CallTreeFilter {
+                    root_path: vec![main, run],
+                    exact_path: true,
+                    attribution: Some(AttributionFilter {
+                        kind,
+                        key: key.into(),
+                        metric,
+                    }),
+                    offset: Some(0),
+                    ..Default::default()
+                };
+                let roots = tree(filter, false);
+                assert_eq!(roots[0].inclusive_weight, expected);
+                assert_eq!(roots[0].share, bucket.share);
+            }
+            let callers = tree(
+                CallTreeFilter {
+                    root_path: vec![run],
+                    exact_path: metric == SelfWeight,
+                    ..Default::default()
+                },
+                true,
+            );
+            assert_eq!(callers[0].inclusive_weight, expected);
+            assert_eq!(callers[0].self_weight, 2);
+            assert_eq!(callers[0].children[0].method_id, main);
+            assert_eq!(callers[0].children[0].self_weight, 0);
+        }
+    }
+
+    #[test]
+    fn worker_pool_names_respect_pool_number_and_role() {
+        let mut b = RecordingBuilder::new("pools", 0);
+        let method = b.intern_method("", "pkg/Game", "run", "()V");
+        let stack = b.stacks.intern_node(0, method, 1, 0, 2, false);
+        let names = [
+            ("SSOptimizer-Shared-Worker", "SSOptimizer-Shared-Worker"),
+            ("Stride", "Stride"),
+            ("Physics-Worker", "Physics-Worker"),
+            ("Physics-2-Worker", "Physics-2-Worker"),
+            ("SSOptimizer-ImagePreload", "SSOptimizer-ImagePreload"),
+            ("SSOptimizer-SoundLoad", "SSOptimizer-SoundLoad"),
+            ("SSOptimizer-TexCompress", "SSOptimizer-TexCompress"),
+            ("pool-1-thread", "pool-1"),
+            ("pool-2-thread", "pool-2"),
+            ("ForkJoinPool-1-worker", "ForkJoinPool-1"),
+            ("ForkJoinPool-2-worker", "ForkJoinPool-2"),
+            ("ForkJoinPool.commonPool-worker", "ForkJoinPool.commonPool"),
+        ];
+        let mut record = |name: &str, role| {
+            let id = b.threads.len() as i64 + 10;
+            let tid = b.intern_thread(id, id, name);
+            if let Some(role) = role {
+                b.threads[tid as usize].role = role;
+            }
+            b.samples.push(SampleRecord {
+                thread_id: tid,
+                ..sample(stack, ExecutionSample, 1)
+            });
+        };
+        for (stem, _) in names {
+            record(&format!("{stem}-0"), None);
+            record(&format!("{stem}-1"), None);
+        }
+        let separate = [
+            "SSOptimizer-TexCompress-Prep",
+            "SSOptimizer-ScriptWarmup-1",
+            "SSOptimizer-ScriptWarmup-2",
+            "SSOptimizer-FontScan-1",
+            "SSOptimizer-FontScan-2",
+            "Thread-1",
+            "Thread-2",
+            "main",
+            "SSOptimizer-Render",
+            "pool-a-thread-1",
+            "pool-a-thread-2",
+        ];
+        for name in separate {
+            record(name, None);
+        }
+        record("Stride-2", Some(ThreadRole::Other));
+        record("Stride-3", Some(ThreadRole::Main));
+        record("Stride-4", Some(ThreadRole::Render));
+        let rec = b.finish();
+        let filter = CallTreeFilter {
+            thread_grouping: Some(ThreadGrouping::Pool),
+            ..Default::default()
+        };
+        let page = build_call_tree(
+            &rec,
+            &Resolver,
+            MODE,
+            WINDOW,
+            None,
+            SampleSource::Execution,
+            filter,
+            false,
+            10,
+            100,
+        );
+        let groups = page.thread_roots.unwrap();
+        assert_eq!(groups.len(), names.len() + separate.len() + 3);
+        for (row, (_, expected)) in groups.iter().zip(names) {
+            assert_eq!(row.symbol, expected);
+            assert_eq!(row.thread_ids.len(), 2);
+            assert_eq!(row.children[0].inclusive_weight, 2);
+        }
+        assert!(
+            groups[names.len()..]
+                .iter()
+                .all(|r| r.thread_ids.len() == 1)
+        );
+    }
+
+    #[test]
+    fn grouped_paths_preserve_the_window_denominator_and_thread_intersection() {
+        let mut b = RecordingBuilder::new("mixed groups", 0);
+        let w1 = b.intern_thread(3, 3, "Stride-1");
+        let w2 = b.intern_thread(4, 4, "Stride-2");
+        let main = b.intern_thread(1, 1, "main");
+        let run = b.intern_method("", "pkg/Game", "run", "()V");
+        let work = b.intern_method("", "pkg/Mod", "tick", "()V");
+        let outer = b.stacks.intern_node(0, run, 1, 0, 2, false);
+        let inner = b.stacks.intern_node(outer, work, 2, 0, 2, false);
+        for (thread_id, stack, kind, weight) in [
+            (w1, inner, ExecutionSample, 2),
+            (w1, NO_STACK, NativeMethodSample, 1),
+            (w2, outer, NativeMethodSample, 3),
+            (main, inner, NativeMethodSample, 2),
+            (0, NO_STACK, ExecutionSample, 2),
+            (w1, inner, ObjectAllocationSample, 1024),
+            (w2, inner, ObjectAllocationSample, 3072),
+        ] {
+            b.samples.push(SampleRecord {
+                thread_id,
+                ..sample(stack, kind, weight)
+            });
+        }
+        let rec = b.finish();
+        let filter = CallTreeFilter {
+            thread_grouping: Some(ThreadGrouping::Pool),
+            offset: Some(0),
+            ..Default::default()
+        };
+        let query = |filter, reverse| {
+            build_call_tree(
+                &rec,
+                &Resolver,
+                MODE,
+                WINDOW,
+                None,
+                SampleSource::Execution,
+                filter,
+                reverse,
+                8,
+                100,
+            )
+        };
+        let page = query(filter.clone(), false);
+        let rows = page.thread_roots.unwrap();
+        assert_eq!(page.denominator, 10);
+        assert_eq!((rows[0].symbol.as_str(), rows[0].share), ("Stride", 0.6));
+        assert_eq!(rows[0].children[0].inclusive_weight, 5);
+        assert_eq!(rows[1].thread_ids, ["t0"]);
+        assert!(!rows[1].has_more && rows[1].children.is_empty());
+        for reverse in [false, true] {
+            let page = query(
+                CallTreeFilter {
+                    root_path: if reverse {
+                        vec![work, run]
+                    } else {
+                        vec![run, work]
+                    },
+                    exact_path: true,
+                    ..filter.clone()
+                },
+                reverse,
+            );
+            let rows = page.thread_roots.unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].symbol, "Stride-1");
+            assert_eq!(rows[0].thread_ids, ["t1"]);
+            assert_eq!(rows[0].share, 0.2);
+            assert_eq!(
+                rows[0].children[0].method_id,
+                if reverse { run } else { work }
+            );
+            assert_eq!(rows[0].children[0].self_weight, if reverse { 0 } else { 2 });
+            let grouped = query(
+                CallTreeFilter {
+                    attribution: Some(AttributionFilter {
+                        kind: AttributionGroup::Mods,
+                        key: "test-mod".into(),
+                        metric: SelfWeight,
+                    }),
+                    ..filter.clone()
+                },
+                reverse,
+            );
+            assert_eq!(grouped.thread_roots.unwrap()[0].thread_ids, ["t1"]);
+        }
+        let bytes = build_call_tree(
+            &rec,
+            &Resolver,
+            MODE,
+            WINDOW,
+            None,
+            ObjectAllocationSample,
+            filter,
+            false,
+            8,
+            100,
+        );
+        assert_eq!(bytes.denominator, 4096);
+        assert_eq!(
+            bytes.thread_roots.unwrap()[0].children[0].inclusive_weight,
+            4096
+        );
+        let branch = CallTreeFilter {
+            branch_thread_ids: Some(HashSet::from([w1, main])),
+            root_path: vec![run, work],
+            exact_path: true,
+            ..Default::default()
+        };
+        let selected = HashSet::from([w1, w2]);
+        let page = build_call_tree(
+            &rec,
+            &Resolver,
+            MODE,
+            WINDOW,
+            Some(&selected),
+            SampleSource::Execution,
+            branch,
+            false,
+            8,
+            100,
+        );
+        assert_eq!(page.denominator, 6);
+        assert_eq!(page.roots[0].share, 2. / 6.);
+        assert!(page.thread_roots.is_none());
+    }
+
+    #[test]
+    fn thread_roots_share_one_node_budget_and_defer_wide_method_lists() {
+        let mut b = RecordingBuilder::new("many threads", 0);
+        let method = b.intern_method("", "pkg/Game", "call", "()V");
+        let mut stack = NO_STACK;
+        for _ in 0..MAX_TREE_DEPTH {
+            stack = b.stacks.intern_node(stack, method, 1, 0, 2, false);
+        }
+        for i in 1..=256 {
+            let thread_id = b.intern_thread(i, i, &format!("Thread-{i}"));
+            b.samples.push(SampleRecord {
+                thread_id,
+                ..sample(stack, ExecutionSample, 1)
+            });
+        }
+        let rec = b.finish();
+        let filter = CallTreeFilter {
+            thread_grouping: Some(ThreadGrouping::Thread),
+            offset: Some(0),
+            ..Default::default()
+        };
+        let page = build_call_tree(
+            &rec,
+            &Resolver,
+            MODE,
+            WINDOW,
+            None,
+            SampleSource::Execution,
+            filter,
+            true,
+            64,
+            1024,
+        );
+        let rows = page.thread_roots.unwrap();
+        let mut nodes = rows.len();
+        for row in rows {
+            let mut children = &row.children;
+            while let Some(child) = children.first() {
+                nodes += 1;
+                assert_eq!(child.has_more, child.children.is_empty());
+                children = &child.children;
+            }
+        }
+        assert_eq!(nodes, TREE_NODES);
+
+        let mut uneven = rec;
+        uneven.samples[0].weight = 1_000_000;
+        let focus = CallTreeFilter {
+            root_path: vec![method],
+            thread_grouping: Some(ThreadGrouping::Thread),
+            offset: Some(0),
+            ..Default::default()
+        };
+        let page = build_call_tree(
+            &uneven,
+            &Resolver,
+            MODE,
+            WINDOW,
+            None,
+            SampleSource::Execution,
+            focus,
+            false,
+            64,
+            1024,
+        );
+        let rows = page.thread_roots.unwrap();
+        assert!(
+            rows.iter()
+                .all(|row| row.children.len() == 1 && row.children[0].method_id == method)
+        );
+        assert!(rows[1].children[0].has_more);
+    }
+
+    #[test]
+    fn wide_trees_page_roots_and_deferred_siblings_without_losing_weight() {
+        let mut b = RecordingBuilder::new("wide", 0);
+        let root = b.intern_method("", "pkg/Game", "dispatch", "()V");
+        let parent = b.stacks.intern_node(NO_STACK, root, 1, 0, 2, false);
+        for i in 0..TREE_NODES + 3 {
+            let method = b.intern_method("", "pkg/Game", &format!("call{i}"), "()V");
+            let stack = b.stacks.intern_node(parent, method, 2, 0, 2, false);
+            b.samples.push(sample(stack, ExecutionSample, 1));
+        }
+        let rec = b.finish();
+        let query = |root_path, offset, reverse| {
+            build_call_tree(
+                &rec,
+                &Resolver,
+                MODE,
+                WINDOW,
+                None,
+                SampleSource::Execution,
+                CallTreeFilter {
+                    root_path,
+                    offset: Some(offset),
+                    exact_path: true,
+                    ..Default::default()
+                },
+                reverse,
+                48,
+                MAX_TREE_CHILDREN,
+            )
+        };
+        let TreePage {
+            denominator: total,
+            roots: first,
+            next_offset: cursor,
+            ..
+        } = query(vec![], 0, false);
+        assert!(first[0].has_more && first[0].children.is_empty());
+        assert_eq!(cursor, None);
+        for reverse in [false, true] {
+            let mut seen = HashSet::new();
+            let mut offset = 0;
+            loop {
+                let path = if reverse { vec![] } else { vec![root] };
+                let TreePage {
+                    denominator: denom,
+                    roots,
+                    next_offset: next,
+                    ..
+                } = query(path, offset, reverse);
+                assert_eq!(denom, total);
+                let page = if reverse { &roots } else { &roots[0].children };
+                for row in page {
+                    assert_eq!(row.inclusive_weight, 1);
+                    assert!(seen.insert(row.method_id));
+                }
+                let Some(next) = next else { break };
+                assert_eq!(next, MAX_TREE_CHILDREN);
+                offset = next;
+            }
+            assert_eq!(seen.len(), total as usize);
+        }
+    }
+
+    #[test]
+    fn recursion_and_deferred_depth_respect_the_original_branch() {
+        let mut b = RecordingBuilder::new("recursive", 0);
+        let a = b.intern_method("", "pkg/A", "run", "()V");
+        let leaf = b.intern_method("", "pkg/A", "leaf", "()V");
+        let mut stack = NO_STACK;
+        for _ in 0..MAX_TREE_DEPTH + 1 {
+            stack = b.stacks.intern_node(stack, a, 1, 0, 2, false);
+        }
+        let stack = b.stacks.intern_node(stack, leaf, 1, 0, 2, false);
+        b.samples.push(sample(stack, ExecutionSample, 1));
+        let rec = b.finish();
+        let query = |root_path, exact_path| {
+            build_call_tree(
+                &rec,
+                &Resolver,
+                MODE,
+                WINDOW,
+                None,
+                SampleSource::Execution,
+                CallTreeFilter {
+                    root_path,
+                    exact_path,
+                    ..Default::default()
+                },
+                false,
+                MAX_TREE_DEPTH,
+                200,
+            )
+            .roots
+        };
+        let initial = query(vec![], true);
+        let mut last = &initial[0];
+        for _ in 1..MAX_TREE_DEPTH {
+            last = &last.children[0];
+        }
+        assert!(last.has_more && last.children.is_empty());
+        assert_eq!(last.self_weight, 0);
+        let tail = query(vec![a; MAX_TREE_DEPTH], true);
+        assert_eq!(tail[0].children[0].children[0].method_id, leaf);
+        assert_eq!(tail[0].children[0].children[0].self_weight, 1);
+        assert!(query(vec![a, leaf], false).is_empty());
+        assert!(query(vec![leaf], true).is_empty());
+        assert_eq!(query(vec![leaf], false)[0].share, 1.);
+    }
 }

@@ -1,0 +1,151 @@
+name: Profiler Release & Pages
+
+on:
+  push:
+    tags:
+      - 'profile-v[0-9]*.[0-9]*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profiler-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-cli:
+    name: Build sso-profile (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: sso-profile-linux-x86_64
+            bin: sso-profile
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: sso-profile-windows-x86_64.exe
+            bin: sso-profile.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Run tests & build release binary
+        working-directory: tools/profile
+        shell: bash
+        run: |
+          cargo test --workspace
+          cargo build --release -p sso-profile-cli --target ${{ matrix.target }}
+          mkdir -p dist-bin
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist-bin/${{ matrix.artifact }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: tools/profile/dist-bin/${{ matrix.artifact }}
+
+  build-web:
+    name: Build Web Pages Artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-bindgen-cli 0.2.100
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.100
+      - name: Build WASM
+        working-directory: tools/profile
+        run: |
+          cargo build -p sso-profile-wasm --target wasm32-unknown-unknown --release
+          mkdir -p web/src/wasm
+          wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/sso_profile_wasm.wasm
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tools/profile/web/pnpm-lock.yaml
+      - name: Build static site under /profile/ subpath
+        working-directory: tools/profile/web
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/profile/
+        run: |
+          pnpm install --frozen-lockfile
+          mkdir -p public/mappings
+          cp ../../../mappings/*-subset.tiny.gz public/mappings/
+          pnpm run typecheck
+          pnpm run build
+      - name: Verify strict release allowlist & stage Pages subpath
+        working-directory: tools/profile/web
+        run: |
+          set -euo pipefail
+          while IFS= read -r rel; do
+            case "$rel" in
+              index.html|manifest.webmanifest|sw.js) ;;
+              assets/index-*.js|assets/index-*.css|assets/profiler.worker-*.js|assets/sso_profile_wasm_bg-*.wasm) ;;
+              mappings/windows-rc8-subset.tiny.gz|mappings/windows-0985-rc10-subset.tiny.gz) ;;
+              *)
+                echo "Disallowed file in dist/: $rel" >&2
+                exit 1
+                ;;
+            esac
+          done < <(cd dist && find . -type f | sed 's|^\./||' | sort)
+          mkdir -p pages-root/profile
+          cp -r dist/* pages-root/profile/
+          cat > pages-root/index.html <<'EOF'
+          <!doctype html>
+          <html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./profile/"></head><body><a href="./profile/">SSOptimizer JFR Profiler</a></body></html>
+          EOF
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: tools/profile/web/pages-root
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: [build-web]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/profile-v')
+    needs: [build-cli, build-web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sso-profile-*
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        working-directory: release-artifacts
+        run: sha256sum sso-profile-* > SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release-artifacts/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release-artifacts/* \
+              --title "SSOptimizer Profiler ${GITHUB_REF_NAME}" \
+              --notes "Standalone sso-profile CLI + MCP stdio binaries (Linux & Windows) with SHA-256 checksums."
+          fi

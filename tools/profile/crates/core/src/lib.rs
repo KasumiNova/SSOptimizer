@@ -1,4 +1,6 @@
 pub mod compare;
+pub mod frames_chart;
+pub mod mod_index;
 pub mod model;
 pub mod query;
 pub mod stats;
@@ -166,7 +168,7 @@ mod tests {
             byte_offset: 0,
         });
         let rec = b.finish();
-        let (_, roots) = crate::stats::build_call_tree(
+        let roots = crate::stats::build_call_tree(
             &rec,
             &RawSymbolResolver,
             SymbolDisplayMode::Raw,
@@ -177,12 +179,159 @@ mod tests {
             true,
             4,
             20,
-        );
+        ).roots;
         assert_eq!(roots.len(), 1);
         assert_eq!(roots[0].method_id, m_leaf);
         assert_eq!(roots[0].self_weight, 10);
         assert_eq!(roots[0].children.len(), 1);
         assert_eq!(roots[0].children[0].method_id, m_root);
         assert_eq!(roots[0].children[0].self_weight, 0);
+        assert!(!roots[0].children[0].has_more);
+        let shallow = crate::stats::build_call_tree(
+            &rec, &RawSymbolResolver, SymbolDisplayMode::Raw, TimeWindow { start_ns: 0, end_ns: 100 }, None,
+            SampleKind::ExecutionSample, None, true, 1, 20,
+        ).roots;
+        assert!(shallow[0].has_more);
+    }
+
+    #[test]
+    fn timeline_preserves_sample_units_and_aligns_windows() {
+        use crate::query::{WindowDto, full_recording_window};
+        use crate::stats::build_timeline;
+        let mut b = RecordingBuilder::new("phases", 0);
+        b.observe_time(-175_000_000);
+        b.observe_time(9);
+        let tid = b.intern_thread(1, 1, "main");
+        for (time_ns, kind, weight) in [
+            (1, SampleKind::ExecutionSample, 1),
+            (3, SampleKind::NativeMethodSample, 1),
+            (4, SampleKind::ObjectAllocationSample, 8192),
+        ] {
+            b.samples.push(SampleRecord {
+                time_ns, kind, thread_id: tid, stack_id: 0, weight, chunk_index: 0, byte_offset: 0,
+            });
+        }
+        for (frame_id, start_ns, end_ns, paused) in [(1, 0, 4, false), (2, 4, 6, true), (3, 6, 15, false)] {
+            b.frames.push(FrameRecord {
+                start_ns, end_ns, thread_id: tid, frame_id, phase_id: 1, sim_delta_ns: 2,
+                paused, time_scale: 1.0, status: "COMPLETE".into(),
+            });
+        }
+        let rec = b.finish();
+        let win = WindowDto::from_window(full_recording_window(&rec)).parse().unwrap();
+        assert_eq!((win.start_ns, win.end_ns), (0, 10));
+        let rows = build_timeline(&rec, win, 3, None);
+        assert_eq!(rows[0].end_ns, "3");
+        assert_eq!(rows[0].java_samples, 1);
+        assert_eq!(rows[1].sample_count, 2);
+        assert_eq!(rows[1].native_samples, 1);
+        assert_eq!(rows[1].allocation_bytes, 8192);
+        assert_eq!(rows[0].sim_speed_pct, Some(50.0));
+        assert_eq!(rows[0].avg_fps, rows[0].low_fps);
+        assert!(rows[1].avg_fps.is_none());
+        assert!(rows[2].avg_fps.is_none());
+    }
+
+    #[test]
+    fn worker_stats_prefers_summaries_and_marks_threshold_filtered_spans() {
+        use crate::model::{
+            ActiveSettingRecord, SpanKind, SpanRecord, StrideBatchSummaryRecord,
+        };
+        use crate::query::{Coverage, execute_worker_stats};
+
+        let mut b = RecordingBuilder::new("stride_summary", 0);
+        let tid = b.intern_thread(1, 1, "main");
+        let tag_ai = b.strings.intern("combat.ai");
+        let tag_pack = b.strings.intern("render.particle.pack");
+        b.observe_time(0);
+        b.observe_time(10_000_000);
+        b.active_settings.push(ActiveSettingRecord {
+            event_name: "stride.Batch".into(),
+            setting_name: "threshold".into(),
+            value: "250 us".into(),
+        });
+        b.stride_summaries.push(StrideBatchSummaryRecord {
+            time_ns: 1_000_000,
+            thread_id: tid,
+            scheduler_id: 1,
+            frame_id: 1,
+            tag: tag_ai,
+            batch_count: 2,
+            total_tasks: 40,
+            total_duration_ns: 320_000,
+            max_duration_ns: 200_000,
+            small_batch_count: 0,
+        });
+        b.stride_summaries.push(StrideBatchSummaryRecord {
+            time_ns: 1_000_000,
+            thread_id: tid,
+            scheduler_id: 1,
+            frame_id: 1,
+            tag: tag_pack,
+            batch_count: 10,
+            total_tasks: 30,
+            total_duration_ns: 500_000,
+            max_duration_ns: 300_000,
+            small_batch_count: 7,
+        });
+        b.spans.push(SpanRecord {
+            start_ns: 500_000,
+            end_ns: 800_000,
+            thread_id: tid,
+            kind: SpanKind::StrideBatch,
+            stack_id: 0,
+            label: tag_pack,
+            detail: 0,
+            primary_id: 1,
+            secondary_id: -1,
+            count: 8,
+            chunk_index: 0,
+            byte_offset: 0,
+        });
+        let rec = b.finish();
+        let resp = execute_worker_stats(&rec, None);
+        assert_eq!(resp.coverage, Coverage::Complete);
+        assert_eq!(resp.data_source, "summary");
+        assert_eq!(resp.batch_count, 12);
+        assert_eq!(resp.total_tasks, 70);
+        assert_eq!(resp.small_batch_count, 7);
+        assert_eq!(resp.slow_batch_count, 1);
+        assert_eq!(resp.slow_batch_threshold_ns, Some(250_000));
+        assert_eq!(resp.by_tag.len(), 2);
+        assert_eq!(resp.by_tag[0].tag, "render.particle.pack");
+        assert_eq!(resp.by_tag[0].slow_batch_count, 1);
+        assert_eq!(resp.by_tag[1].tag, "combat.ai");
+
+        // 无 summary 但有非零阈值时，降级为 Partial + THRESHOLD_FILTERED。
+        let mut b2 = RecordingBuilder::new("stride_threshold_only", 0);
+        let tid2 = b2.intern_thread(1, 1, "main");
+        let tag2 = b2.strings.intern("combat.ai");
+        b2.observe_time(0);
+        b2.observe_time(10_000_000);
+        b2.active_settings.push(ActiveSettingRecord {
+            event_name: "stride.Batch".into(),
+            setting_name: "threshold".into(),
+            value: "250 us".into(),
+        });
+        b2.spans.push(SpanRecord {
+            start_ns: 1_000_000,
+            end_ns: 1_400_000,
+            thread_id: tid2,
+            kind: SpanKind::StrideBatch,
+            stack_id: 0,
+            label: tag2,
+            detail: 0,
+            primary_id: 1,
+            secondary_id: -1,
+            count: 3,
+            chunk_index: 0,
+            byte_offset: 0,
+        });
+        let rec2 = b2.finish();
+        let resp2 = execute_worker_stats(&rec2, None);
+        assert_eq!(resp2.coverage, Coverage::Partial);
+        assert_eq!(resp2.data_source, "batch_spans");
+        assert!(resp2.limitations.iter().any(|l| l == "THRESHOLD_FILTERED"));
+        assert_eq!(resp2.small_batch_count, 1);
     }
 }

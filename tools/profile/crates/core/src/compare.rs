@@ -1,6 +1,6 @@
-use crate::model::{Recording, SampleKind, ThreadId};
+use crate::model::{Recording, SampleSource, ThreadId};
 use crate::stats::{
-    HotspotMetric, SymbolDisplayMode, SymbolResolver, TimeWindow, compute_hotspots,
+    HotspotMetric, HotspotRow, SymbolDisplayMode, SymbolResolver, TimeWindow, compute_hotspots,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -16,6 +16,10 @@ pub enum Comparability {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiffRow {
     pub key: String,
+    pub before_mod_id: Option<String>,
+    pub before_mod_name: Option<String>,
+    pub after_mod_id: Option<String>,
+    pub after_mod_name: Option<String>,
     pub before_weight: String,
     pub after_weight: String,
     pub before_share: f64,
@@ -124,11 +128,12 @@ pub fn compare_hotspots(
     after_win: TimeWindow,
     before_threads: Option<&HashSet<ThreadId>>,
     after_threads: Option<&HashSet<ThreadId>>,
-    event_kind: SampleKind,
+    event_kind: impl Into<SampleSource>,
     metric: HotspotMetric,
     group_by_subsystem: bool,
     limit: usize,
 ) -> CompareResult {
+    let event_kind = event_kind.into();
     let (comparability, env_diffs) = assess_comparability(before, after);
     let b_res = compute_hotspots(
         before,
@@ -151,18 +156,25 @@ pub fn compare_hotspots(
         None,
     );
 
-    let mut b_map: BTreeMap<String, u64> = BTreeMap::new();
-    let mut a_map: BTreeMap<String, u64> = BTreeMap::new();
-    for r in b_res.rows {
-        let k = if group_by_subsystem { r.subsystem } else { r.symbol };
-        let entry = b_map.entry(k).or_insert(0);
-        *entry = entry.saturating_add(r.weight);
-    }
-    for r in a_res.rows {
-        let k = if group_by_subsystem { r.subsystem } else { r.symbol };
-        let entry = a_map.entry(k).or_insert(0);
-        *entry = entry.saturating_add(r.weight);
-    }
+    // 同符号可能折叠多个方法。冲突时不标记归属，前后两份录制各自独立判断。
+    let by_key = |rows: Vec<HotspotRow>| {
+        let mut map = BTreeMap::new();
+        for row in rows {
+            let (key, owner) = if group_by_subsystem {
+                (row.subsystem, None)
+            } else {
+                (row.symbol, row.mod_id.zip(row.mod_name))
+            };
+            let (weight, existing) = map.entry(key).or_insert_with(|| (0u64, owner.clone()));
+            *weight = weight.saturating_add(row.weight);
+            if *existing != owner {
+                *existing = None;
+            }
+        }
+        map
+    };
+    let mut b_map = by_key(b_res.rows);
+    let mut a_map = by_key(a_res.rows);
 
     let mut keys: Vec<String> = b_map
         .keys()
@@ -176,8 +188,10 @@ pub fn compare_hotspots(
     let mut rows: Vec<DiffRow> = keys
         .into_iter()
         .map(|k| {
-            let bw = *b_map.get(&k).unwrap_or(&0);
-            let aw = *a_map.get(&k).unwrap_or(&0);
+            let (bw, before_owner) = b_map.remove(&k).unwrap_or_default();
+            let (aw, after_owner) = a_map.remove(&k).unwrap_or_default();
+            let (before_mod_id, before_mod_name) = before_owner.unzip();
+            let (after_mod_id, after_mod_name) = after_owner.unzip();
             let bs = if b_res.denominator > 0 {
                 (bw as f64) / (b_res.denominator as f64)
             } else {
@@ -196,6 +210,10 @@ pub fn compare_hotspots(
             };
             DiffRow {
                 key: k,
+                before_mod_id,
+                before_mod_name,
+                after_mod_id,
+                after_mod_name,
                 before_weight: bw.to_string(),
                 after_weight: aw.to_string(),
                 before_share: bs,

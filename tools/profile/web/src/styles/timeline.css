@@ -1,0 +1,139 @@
+.timeline .graph {
+  --phase-height: 40px;
+  --phase-gap: 15px;
+  --main-height: clamp(54px, 7.6vh, 88px);
+  padding-top: 8px;
+  padding-bottom: 24px;
+}
+.timeline .graph.fps-axis {
+  padding-right: 58px;
+}
+.timeline .plot {
+  height: var(--main-height);
+}
+.timeline .compare-phases .plot {
+  height: calc(var(--main-height) + var(--phase-gap) + var(--phase-height));
+}
+.timeline .frame-axis,
+.timeline .phase-axis {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+}
+.timeline .frame-axis {
+  top: 0;
+  height: var(--main-height);
+}
+.timeline .phase-axis {
+  bottom: 0;
+  height: var(--phase-height);
+}
+.timeline .phase-axis .gridline:nth-child(2) {
+  border-color: color-mix(in srgb, var(--dim) 45%, var(--line));
+}
+.timeline .fps-axis .frame-axis .axis-left {
+  color: var(--violet);
+}
+.timeline .axis-right {
+  left: calc(100% + 9px);
+  transform: translateY(-52%);
+  color: var(--pink);
+}
+.timeline .plot .tick {
+  top: calc(100% + 6px);
+}
+.timeline .control.trend-window {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 0 6px;
+  min-height: 24px;
+  gap: 0;
+}
+.timeline .readout .trend-readout {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 3px 12px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.timeline .readout .trend-readout span:nth-child(3n + 1) {
+  text-align: left;
+  color: var(--tone);
+}
+.timeline .readout .trend-readout[data-rolling='false'] {
+  grid-template-columns: auto 1fr;
+}
+.timeline .trend-readout[data-rolling='false'] > :is(:nth-child(-n + 3), :nth-child(3n)) {
+  display: none;
+}
+.timeline .readout .trend-delta {
+  border-top: 1px solid var(--line);
+  padding-top: 3px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .timeline .timeline-title {
+    column-gap: 5px;
+  }
+  .timeline .legends {
+    gap: 1px;
+  }
+  .timeline .legends .legend,
+  .timeline .legends .frame-mode {
+    font-size: 11px;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+}
+@media (max-width: 700px) {
+  .timeline .legends {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0 6px;
+  }
+  .timeline .graph.fps-axis {
+    padding-right: 43px;
+  }
+  .timeline .axis-right {
+    left: calc(100% + 5px);
+  }
+  .timeline .graph {
+    --phase-height: 34px;
+    --main-height: 56px;
+  }
+  .timeline .plot .readout,
+  .timeline .plot .readout.flip {
+    bottom: 70%;
+  }
+}
+@media (max-width: 540px) {
+  .timeline .legends {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+  }
+  .timeline .legends .legend,
+  .timeline .legends .frame-mode,
+  .timeline .legends .trend-window {
+    justify-content: start;
+    padding-inline: 2px;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+  .timeline .legends .trend-window {
+    justify-self: start;
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+  .timeline .legends small {
+    grid-column: span 2;
+    font-size: 10px;
+  }
+  .timeline .readout .trend-readout,
+  .timeline .readout .trend-delta {
+    gap: 6px;
+  }
+}
