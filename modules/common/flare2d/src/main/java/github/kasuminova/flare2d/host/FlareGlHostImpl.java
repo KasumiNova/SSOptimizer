@@ -82,7 +82,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         this.maxBatchInstances = maxBatchInstances;
         this.stateTracker = GlStateTracker.create(backend);
         this.ringBuffer = StreamingRingBuffer.create(backend, this::ringCapabilities, ringBufferBytes, ringSegments);
-        this.tier2Helper = new Tier2ReplayHelper(backend, stateTracker);
+        this.tier2Helper = new Tier2ReplayHelper(backend, stateTracker, ringBuffer);
         this.replaySession = new ReplaySessionImpl();
         this.publicView = new PublicFlareDeviceView();
     }
@@ -420,6 +420,10 @@ final class FlareGlHostImpl implements FlareGlHost {
         ringBuffer.close();
     }
 
+    private static boolean isElementAlignedSlice(final RingSlice slice, final int stride) {
+        return stride > 0 && slice.byteOffset() == (long) slice.baseElement() * stride;
+    }
+
     private static int gcd(int a, int b) {
         while (b != 0) {
             final int t = a % b;
@@ -561,7 +565,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (ringBuffer.lastUploadBoundArrayBuffer()) {
                     stateTracker.onModernArrayBufferBound(slice.bufferId());
                 }
-                final boolean useBaseInstance = capabilities().baseInstance() && slice.persistent();
+                final boolean useBaseInstance = capabilities().baseInstance() && isElementAlignedSlice(slice, stride);
                 submitInstanced(
                         pipeline,
                         slice,
@@ -1222,7 +1226,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     stateTracker.onModernArrayBufferBound(slice.bufferId());
                 }
 
-                final boolean useBaseInstance = caps.baseInstance() && slice.persistent();
+                final boolean useBaseInstance = caps.baseInstance() && isElementAlignedSlice(slice, stride);
                 submitPreparedInstancedInternal(
                         pipeline,
                         slice,
@@ -1338,7 +1342,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                     textures,
                     textureCount,
                     instanceCount,
-                    useBaseInstance && capabilities().baseInstance() && slice.persistent()
+                    useBaseInstance
+                            && capabilities().baseInstance()
+                            && isElementAlignedSlice(slice, pipeline.descriptor().vertexLayout().strideBytes())
             );
         }
 
@@ -1402,7 +1408,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             final int stride = desc.vertexLayout().strideBytes();
             final boolean effectiveBaseVertex = useBaseVertex
                     && capabilities().drawElementsBaseVertex()
-                    && (slice.persistent() || slice.byteOffset() == 0);
+                    && isElementAlignedSlice(slice, stride);
             final long vaoBaseOffset = effectiveBaseVertex
                     ? 0L
                     : slice.byteOffset() + (long) vertexOffsetInSlice * stride;
@@ -2106,7 +2112,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
-                final boolean drawWithBaseInstance = useBaseInstance && capabilities().baseInstance() && slice.persistent();
+                final boolean drawWithBaseInstance = useBaseInstance
+                        && capabilities().baseInstance()
+                        && isElementAlignedSlice(slice, desc.vertexLayout().strideBytes());
                 final long vaoBaseOffset = drawWithBaseInstance ? 0L : slice.byteOffset();
                 ReplaySessionImpl.this.preparePipeline(pipeline, slice.bufferId(), vaoBaseOffset);
                 final int trackedCount = Math.min(textureCount, GlStateTracker.MAX_TRACKED_TEX_UNITS);
@@ -2170,7 +2178,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final int stride = desc.vertexLayout().strideBytes();
                 final boolean effectiveBaseVertex = useBaseVertex
                         && capabilities().drawElementsBaseVertex()
-                        && (slice.persistent() || slice.byteOffset() == 0);
+                        && isElementAlignedSlice(slice, stride);
                 final long vaoBaseOffset = effectiveBaseVertex
                         ? 0L
                         : slice.byteOffset() + (long) vertexOffsetInSlice * stride;

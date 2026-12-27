@@ -435,12 +435,81 @@ final class FlareDeviceBatchingTest {
         final FakeGlBackend fallbackBackend = new FakeGlBackend(FakeGlBackend.gl33OnlyCapabilities());
         try (StreamingRingBuffer ring = StreamingRingBuffer.create(
                 fallbackBackend, fallbackBackend::probeCapabilities, 3 * 192, 3)) {
-            final var slice = ring.write(80, 80, (dst, off) -> dst.putFloat(off, 42.0f));
-            assertFalse(slice.persistent());
+            final var slice1 = ring.write(80, 80, (dst, off) -> dst.putFloat(off, 42.0f));
+            assertFalse(slice1.persistent());
             assertTrue(ring.lastUploadBoundArrayBuffer());
-            assertEquals(0, slice.byteOffset());
-            assertEquals(80, fallbackBackend.buffers.get(slice.bufferId()).capacity());
-            assertEquals(42.0f, fallbackBackend.buffers.get(slice.bufferId()).getFloat(0));
+            assertEquals(0, slice1.byteOffset());
+            assertEquals(0, slice1.baseElement());
+            assertEquals(3 * 192, fallbackBackend.buffers.get(slice1.bufferId()).capacity());
+            assertEquals(42.0f, fallbackBackend.buffers.get(slice1.bufferId()).getFloat(0));
+
+            final var slice2 = ring.write(80, 80, (dst, off) -> dst.putFloat(off, 84.0f));
+            assertFalse(slice2.persistent());
+            assertEquals(slice1.bufferId(), slice2.bufferId());
+            assertEquals(80, slice2.byteOffset());
+            assertEquals(1, slice2.baseElement());
+            assertEquals(42.0f, fallbackBackend.buffers.get(slice2.bufferId()).getFloat(0));
+            assertEquals(84.0f, fallbackBackend.buffers.get(slice2.bufferId()).getFloat(80));
+            final long bufferDataCalls = fallbackBackend.calls.stream()
+                    .filter(c -> c.startsWith("bufferData:" + GL15.GL_ARRAY_BUFFER + ":"))
+                    .count();
+            assertEquals(1L, bufferDataCalls);
+        }
+    }
+
+    @Test
+    void nonPersistentLinearOffsetSlicesWorkAcrossInstancedIndexedAndArraysDraws() {
+        final VertexLayout vertexLayout = VertexLayout.builder(20)
+                .floatAttribute(0, 2, 0, 0)
+                .floatAttribute(1, 2, 8, 0)
+                .ubyteNormalizedAttribute(2, 4, 16, 0)
+                .build();
+        final RenderPipelineDescriptor quadDesc = RenderPipelineDescriptor.builder("non_persistent_quad")
+                .shader(ShaderSource.of("quad", "#version 330 core\nvoid main(){}", "#version 330 core\nvoid main(){}"))
+                .vertexLayout(vertexLayout)
+                .primitiveMode(GL11.GL_TRIANGLES)
+                .dynamicBlend(true)
+                .textureSlotCount(1)
+                .build();
+
+        // GL 4.2 禁用持久映射：非持久切片按步长对齐线性推进，复用 baseInstance 与 baseVertex 且不反复重绑 VAO。
+        final FakeGlBackend intelModernBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities().withoutBufferStorage());
+        try (FlareGlHost host = FlareGlHost.create(intelModernBackend, 4096, 4)) {
+            final RenderPipeline instPipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final RenderPipeline quadPipeline = host.registerPipeline(quadDesc);
+
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawInstanced(instPipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc.drawInstanced(instPipeline, BlendMode.ADDITIVE, 10, encodeInstance(3f, 4f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc.drawQuads(quadPipeline, BlendMode.ALPHA, 11, 1, (dst, off) -> dst.putFloat(off, 5f));
+            enc.drawArrays(quadPipeline, BlendMode.ADDITIVE, 11, 3, (dst, off) -> dst.putFloat(off, 7f));
+            host.execute(enc.seal());
+
+            assertFalse(host.streamingBuffer().isPersistent());
+            assertEquals(4, intelModernBackend.drawCalls.size());
+            assertEquals("drawArraysInstancedBaseInstance", intelModernBackend.drawCalls.get(0).kind());
+            assertEquals(0, intelModernBackend.drawCalls.get(0).baseInstance());
+            assertEquals("drawArraysInstancedBaseInstance", intelModernBackend.drawCalls.get(1).kind());
+            assertEquals(1, intelModernBackend.drawCalls.get(1).baseInstance());
+            assertEquals("drawElementsBaseVertex", intelModernBackend.drawCalls.get(2).kind());
+            assertTrue(intelModernBackend.drawCalls.get(2).first() > 0);
+            assertEquals("drawArrays", intelModernBackend.drawCalls.get(3).kind());
+            assertTrue(intelModernBackend.vaoAttribOffsets.get(0) > 0L);
+        }
+
+        // GL 3.3 无 baseInstance：两次非持久实例化绘制将递增偏移折叠到 VAO 属性指针。
+        final FakeGlBackend gl33Backend = new FakeGlBackend(FakeGlBackend.gl33OnlyCapabilities());
+        try (FlareGlHost host = FlareGlHost.create(gl33Backend, 4096, 4)) {
+            final RenderPipeline instPipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawInstanced(instPipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc.drawInstanced(instPipeline, BlendMode.ADDITIVE, 10, encodeInstance(3f, 4f, 1f), 0, INSTANCE_STRIDE, 1);
+            host.execute(enc.seal());
+
+            assertEquals(2, gl33Backend.drawCalls.size());
+            assertEquals("drawArraysInstanced", gl33Backend.drawCalls.get(0).kind());
+            assertEquals("drawArraysInstanced", gl33Backend.drawCalls.get(1).kind());
+            assertEquals(INSTANCE_STRIDE, gl33Backend.vaoAttribOffsets.get(0));
         }
     }
 

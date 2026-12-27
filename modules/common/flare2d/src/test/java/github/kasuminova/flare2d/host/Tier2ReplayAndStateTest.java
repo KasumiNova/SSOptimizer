@@ -16,9 +16,14 @@ import github.kasuminova.flare2d.state.StencilOp;
 import github.kasuminova.flare2d.state.StencilState;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,6 +34,11 @@ class Tier2ReplayAndStateTest {
             .floatAttribute(0, 2, 0, 0)
             .floatAttribute(1, 2, 8, 0)
             .ubyteNormalizedAttribute(2, 4, 16, 0)
+            .build();
+
+    private static final VertexLayout POS_UINT_ATTR = VertexLayout.builder(12)
+            .floatAttribute(0, 2, 0, 0)
+            .uintAttribute(1, 1, 8, 0)
             .build();
 
     @Test
@@ -83,6 +93,79 @@ class Tier2ReplayAndStateTest {
             assertTrue(backend.events.contains("colorMask(true,true,true,true)"));
             assertTrue(backend.events.contains("disable(" + GL11.GL_STENCIL_TEST + ")"));
             assertTrue(backend.events.contains("disable(" + GL11.GL_ALPHA_TEST + ")"));
+            assertEquals(2, backend.createdBufferCount);
+            assertTrue(backend.arrayBufferDataSizes.stream().allMatch(size -> size == 65536L));
+        }
+    }
+
+    @Test
+    void tier2aReusesSharedRingBufferWithLinearOffsetsOnGl31Fallback() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline pipeline = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-linear")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .dynamicBlend(true)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.drawQuads(pipeline, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, 11, 1, (dst, off) -> dst.putFloat(off, 2.0f));
+            host.execute(encoder.seal());
+
+            assertEquals(2, backend.createdBufferCount);
+            assertEquals(List.of(4096L), backend.arrayBufferDataSizes);
+            assertEquals(List.of(0L, 80L), backend.vertexPointerOffsets);
+            assertEquals(List.of(8L, 88L), backend.texCoordPointerOffsets);
+            assertEquals(List.of(16L, 96L), backend.colorPointerOffsets);
+            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            assertEquals(1.0f, ringMem.getFloat(0));
+            assertEquals(2.0f, ringMem.getFloat(80));
+        }
+    }
+
+    @Test
+    void tier2bPassesRingBaseOffsetToFloatAndIntegerVertexAttributes() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final ShaderSource custom = ShaderSource.of("custom-int", "vs330", "fs330")
+                    .withGl21Fallback("vs120", "fs120", List.of("aPos", "aFlags"));
+            final RenderPipeline pipeline = host.registerPipeline(RenderPipelineDescriptor.builder("custom-tier2b-offset")
+                    .shader(custom)
+                    .vertexLayout(POS_UINT_ATTR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .dynamicBlend(true)
+                    .build());
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.drawArrays(pipeline, BlendMode.ALPHA, 0, 3, (dst, off) -> {
+                dst.putFloat(off, 11.0f);
+                dst.putInt(off + 8, 0x1234);
+            });
+            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, 0, 3, (dst, off) -> {
+                dst.putFloat(off, 22.0f);
+                dst.putInt(off + 8, 0x5678);
+            });
+            host.execute(encoder.seal());
+
+            assertEquals(1, backend.createdBufferCount);
+            assertEquals(List.of(4096L), backend.arrayBufferDataSizes);
+            assertEquals(List.of(0L, 36L), backend.vertexAttribPointerOffsets);
+            assertEquals(List.of(8L, 44L), backend.vertexAttribIPointerOffsets);
+            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            assertEquals(11.0f, ringMem.getFloat(0));
+            assertEquals(0x1234, ringMem.getInt(8));
+            assertEquals(22.0f, ringMem.getFloat(36));
+            assertEquals(0x5678, ringMem.getInt(44));
         }
     }
 
@@ -129,10 +212,24 @@ class Tier2ReplayAndStateTest {
                 8, 16, 16, 10, "Intel", "Intel HD");
     }
 
+    private static GlCapabilitiesProfile gl31IntelCaps() {
+        return new GlCapabilitiesProfile(true, true, true, true, false, false,
+                8, 16, 16, 10, "Intel", "Intel UHD");
+    }
+
     private static final class RecordingGlBackend extends FakeGlBackendBase {
         final List<String> events = new ArrayList<>();
+        final Map<Integer, ByteBuffer> buffers = new HashMap<>();
+        final List<Long> arrayBufferDataSizes = new ArrayList<>();
+        final List<Long> vertexPointerOffsets = new ArrayList<>();
+        final List<Long> texCoordPointerOffsets = new ArrayList<>();
+        final List<Long> colorPointerOffsets = new ArrayList<>();
+        final List<Long> vertexAttribPointerOffsets = new ArrayList<>();
+        final List<Long> vertexAttribIPointerOffsets = new ArrayList<>();
         List<String> lastAttribBindings = List.of();
         int createdVaoCount;
+        int createdBufferCount;
+        int currentArrayBuffer;
 
         RecordingGlBackend(final GlCapabilitiesProfile caps) {
             super(caps);
@@ -142,6 +239,78 @@ class Tier2ReplayAndStateTest {
         public int createVertexArray() {
             createdVaoCount++;
             return super.createVertexArray();
+        }
+
+        @Override
+        public int createBuffer() {
+            createdBufferCount++;
+            return super.createBuffer();
+        }
+
+        @Override
+        public void bindBuffer(final int target, final int buffer) {
+            if (target == GL15.GL_ARRAY_BUFFER) {
+                currentArrayBuffer = buffer;
+            }
+        }
+
+        @Override
+        public void bufferData(final int target, final long sizeBytes, final int usage) {
+            if (target == GL15.GL_ARRAY_BUFFER && currentArrayBuffer != 0) {
+                arrayBufferDataSizes.add(sizeBytes);
+                buffers.put(currentArrayBuffer, ByteBuffer.allocate((int) sizeBytes).order(ByteOrder.nativeOrder()));
+            }
+        }
+
+        @Override
+        public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
+            if (target == GL15.GL_ARRAY_BUFFER) {
+                final ByteBuffer buf = buffers.get(currentArrayBuffer);
+                if (buf != null) {
+                    return buf.slice((int) offset, (int) length).order(ByteOrder.nativeOrder());
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public void bufferSubData(final int target, final long offset, final ByteBuffer data) {
+            if (target == GL15.GL_ARRAY_BUFFER) {
+                final ByteBuffer dst = buffers.get(currentArrayBuffer);
+                if (dst != null) {
+                    final int len = data.remaining();
+                    final byte[] tmp = new byte[len];
+                    data.get(data.position(), tmp, 0, len);
+                    dst.put((int) offset, tmp, 0, len);
+                }
+            }
+        }
+
+        @Override
+        public void vertexPointer(final int size, final int type, final int stride, final long byteOffset) {
+            vertexPointerOffsets.add(byteOffset);
+        }
+
+        @Override
+        public void texCoordPointer(final int size, final int type, final int stride, final long byteOffset) {
+            texCoordPointerOffsets.add(byteOffset);
+        }
+
+        @Override
+        public void colorPointer(final int size, final int type, final int stride, final long byteOffset) {
+            colorPointerOffsets.add(byteOffset);
+        }
+
+        @Override
+        public void vertexAttribPointer(final int location, final int components, final int glType,
+                                        final boolean normalized, final int strideBytes, final long byteOffset) {
+            vertexAttribPointerOffsets.add(byteOffset);
+        }
+
+        @Override
+        public void vertexAttribIPointer(final int location, final int components, final int glType,
+                                         final int strideBytes, final long byteOffset) {
+            vertexAttribIPointerOffsets.add(byteOffset);
         }
 
         @Override

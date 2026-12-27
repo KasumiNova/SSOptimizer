@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
+import com.fs.starfarer.util.InputEvent;
 import com.fs.starfarer.util.InputEventList;
 
 public final class TextFieldImeHooks {
@@ -43,5 +44,25 @@ public final class TextFieldImeHooks {
 
     public static void handleCandidatePanelMouseEvents(final InputEventList events) {
         CANDIDATE_PANEL_RENDERER.handleMouseEvents(events);
+    }
+
+    public static void consumeLeakedTextFieldKeys(final InputEventList events) {
+        if (events == null || events.isEmpty()) {
+            return;
+        }
+        for (final InputEvent event : events) {
+            if (event == null || event.isConsumed() || !event.isKeyboardEvent()) {
+                continue;
+            }
+            if (!event.isKeyDownEvent() && !event.isRepeat()) {
+                continue;
+            }
+            if (event.isCtrlDown() || event.isAltDown()) {
+                continue;
+            }
+            if (TextFieldKeyFilter.isTextShortcutKey(event.getEventValue())) {
+                event.consume();
+            }
+        }
     }
 }

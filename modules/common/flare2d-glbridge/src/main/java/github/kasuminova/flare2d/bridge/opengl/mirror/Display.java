@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.DisplayDrawable;
 import github.kasuminova.flare2d.bridge.opengl.state.DisplayPresentationGuard;
 import github.kasuminova.flare2d.bridge.opengl.state.NativeWindowState;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
+import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
@@ -80,10 +81,18 @@ public final class Display {
         RenderQueue q = BridgeSupport.queue();
         BridgeSupport.flushVertexStream();
         final boolean syncBeforeSwap = PRESENTATION_GUARD.shouldSyncCurrentFrame();
-        q.submit(() -> {
-            BridgeSupport.refillIdStashesIfLow();
-            fireFrameCaptureHook();
-            presentOnRenderThread(processMessages);
+        q.submit(new GlCommand() {
+            @Override
+            public void execute() {
+                BridgeSupport.refillIdStashesIfLow();
+                fireFrameCaptureHook();
+                presentOnRenderThread(processMessages);
+            }
+
+            @Override
+            public boolean subsumesPrecedingFlush() {
+                return true;
+            }
         });
         BridgeSupport.swapFramesAndSync();
         if ((syncBeforeSwap || PRESENTATION_GUARD.shouldSyncCurrentFrame()) && !q.isRenderThread()) {

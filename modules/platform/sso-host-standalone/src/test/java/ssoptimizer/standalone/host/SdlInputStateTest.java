@@ -18,17 +18,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SdlInputStateTest {
 
     @Test
-    void suppressesKeyQueueDuringImeCompositionWhileTrackingKeyDownState() {
+    void suppressesKeysDuringLocalImeCompositionAndReleasesPreCompositionKeys() {
         SdlInputState state = new SdlInputState();
-        state.setTextInputEnabled(true);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_W, 'w', 'w', 0, true, false, 90L);
+        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_W));
+        assertNotNull(state.nextKeyEvent());
 
+        state.setTextInputEnabled(true);
         state.onTextEditing("zhong");
         assertTrue(state.isComposing());
         assertEquals("zhong", state.currentPreeditText());
 
         state.onKeyEvent(SDLScancode.SDL_SCANCODE_RETURN, SDLKeycode.SDLK_RETURN,
                 SDLKeycode.SDLK_RETURN, 0, true, false, 100L);
-        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_RETURN));
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_RETURN));
         assertEquals(0, state.queuedKeyEvents());
         assertNull(state.nextKeyEvent());
 
@@ -36,6 +39,14 @@ class SdlInputStateTest {
                 SDLKeycode.SDLK_RETURN, 0, false, false, 110L);
         assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_RETURN));
         assertEquals(0, state.queuedKeyEvents());
+
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_W, 'w', 'w', 0, false, false, 115L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_W));
+        WindowBridge.KeyEvent releasedW = state.nextKeyEvent();
+        assertNotNull(releasedW);
+        assertEquals(SDLScancode.SDL_SCANCODE_W, releasedW.scancode());
+        assertFalse(releasedW.pressed());
+        assertEquals('\0', releasedW.character());
 
         state.onTextInput("中");
         assertFalse(state.isComposing());
@@ -53,18 +64,84 @@ class SdlInputStateTest {
     }
 
     @Test
-    void deduplicatesCharactersWhenTextInputEnabledAndTranslatesAsciiWhenDisabled() {
+    void classifiesTextProducingKeysAndBlocksThemInLocalTextInputMode() {
+        assertTrue(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_F, 'f', 'f', 0));
+        assertTrue(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_F, 'f', 'F', SDLKeycode.SDL_KMOD_LSHIFT));
+        assertTrue(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_3, '3', '3', 0));
+        assertTrue(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_SPACE, ' ', ' ', 0));
+        assertTrue(SdlInputState.isTextProducingKey(
+                SDLScancode.SDL_SCANCODE_KP_5, SDLKeycode.SDLK_KP_5, SDLKeycode.SDLK_KP_5, SDLKeycode.SDL_KMOD_NUM));
+        assertFalse(SdlInputState.isTextProducingKey(
+                SDLScancode.SDL_SCANCODE_KP_5, SDLKeycode.SDLK_KP_5, SDLKeycode.SDLK_KP_5, 0));
+        assertTrue(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_KP_PLUS, SDLKeycode.SDLK_KP_PLUS, SDLKeycode.SDLK_KP_PLUS, 0));
+
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_V, 'v', 'v', SDLKeycode.SDL_KMOD_LCTRL));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_F, 'f', 'f', SDLKeycode.SDL_KMOD_LALT));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_F, 'f', 'f', SDLKeycode.SDL_KMOD_LGUI));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_RETURN, SDLKeycode.SDLK_RETURN, SDLKeycode.SDLK_RETURN, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_KP_ENTER, SDLKeycode.SDLK_KP_ENTER, SDLKeycode.SDLK_KP_ENTER, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_TAB, SDLKeycode.SDLK_TAB, SDLKeycode.SDLK_TAB, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_ESCAPE, SDLKeycode.SDLK_ESCAPE, SDLKeycode.SDLK_ESCAPE, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_BACKSPACE, SDLKeycode.SDLK_BACKSPACE, SDLKeycode.SDLK_BACKSPACE, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_DELETE, SDLKeycode.SDLK_DELETE, SDLKeycode.SDLK_DELETE, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_LEFT, SDLKeycode.SDLK_LEFT, SDLKeycode.SDLK_LEFT, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_F1, SDLKeycode.SDLK_F1, SDLKeycode.SDLK_F1, 0));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_LSHIFT, SDLKeycode.SDLK_LSHIFT, SDLKeycode.SDLK_LSHIFT, SDLKeycode.SDL_KMOD_LSHIFT));
+
         SdlInputState state = new SdlInputState();
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_W, 'w', 'w', 0, true, false, 1L);
+        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_W));
+        assertNotNull(state.nextKeyEvent());
+
         state.setTextInputEnabled(true);
-        state.onKeyEvent(4, 'a', 'a', 0, true, false, 10L);
-        state.onTextInput("a");
 
-        WindowBridge.KeyEvent enabledKey = state.nextKeyEvent();
-        assertNotNull(enabledKey);
-        assertEquals('\0', enabledKey.character());
-        assertEquals("a", state.pollCommittedText());
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_F, 'f', 'f', 0, true, false, 10L);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_F, 'f', 'f', 0, false, false, 11L);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_3, '3', '3', 0, true, false, 12L);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_KP_5, SDLKeycode.SDLK_KP_5, SDLKeycode.SDLK_KP_5, SDLKeycode.SDL_KMOD_NUM, true, false, 13L);
+        state.onTextInput("f");
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_F));
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_3));
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_KP_5));
         assertNull(state.nextKeyEvent());
+        assertEquals("f", state.pollCommittedText());
 
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_W, 'w', 'w', 0, false, false, 14L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_W));
+        WindowBridge.KeyEvent wUp = state.nextKeyEvent();
+        assertNotNull(wUp);
+        assertEquals(SDLScancode.SDL_SCANCODE_W, wUp.scancode());
+        assertFalse(wUp.pressed());
+        assertEquals('\0', wUp.character());
+
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_RETURN, SDLKeycode.SDLK_RETURN, SDLKeycode.SDLK_RETURN, 0, true, false, 15L);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_V, 'v', 'v', SDLKeycode.SDL_KMOD_LCTRL, true, false, 16L);
+        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_RETURN));
+        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_V));
+        WindowBridge.KeyEvent enterDown = state.nextKeyEvent();
+        WindowBridge.KeyEvent ctrlVDown = state.nextKeyEvent();
+        assertNotNull(enterDown);
+        assertEquals(SDLScancode.SDL_SCANCODE_RETURN, enterDown.scancode());
+        assertNotNull(ctrlVDown);
+        assertEquals(SDLScancode.SDL_SCANCODE_V, ctrlVDown.scancode());
+        assertEquals('\0', ctrlVDown.character());
+
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_V, 'v', 'v', 0, false, false, 17L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_V));
+        WindowBridge.KeyEvent vUp = state.nextKeyEvent();
+        assertNotNull(vUp);
+        assertEquals(SDLScancode.SDL_SCANCODE_V, vUp.scancode());
+        assertFalse(vUp.pressed());
+
+        state.setExternalImeActive(true);
+        state.onKeyEvent(SDLScancode.SDL_SCANCODE_A, 'a', 'a', 0, true, false, 18L);
+        assertTrue(state.isKeyDown(SDLScancode.SDL_SCANCODE_A));
+        WindowBridge.KeyEvent externalKey = state.nextKeyEvent();
+        assertNotNull(externalKey);
+        assertEquals(SDLScancode.SDL_SCANCODE_A, externalKey.scancode());
+        assertEquals('a', externalKey.character());
+
+        state.setExternalImeActive(false);
         state.setTextInputEnabled(false);
         state.onTextInput("ignored");
         assertNull(state.pollCommittedText());
@@ -310,5 +387,23 @@ class SdlInputStateTest {
         assertNotNull(releasedAfterExternal);
         assertEquals(SDLScancode.SDL_SCANCODE_LALT, releasedAfterExternal.scancode());
         assertFalse(releasedAfterExternal.pressed());
+
+        state.setExternalImeActive(false);
+        state.setTextInputEnabled(true);
+        state.onTextEditing("ni");
+        snapshot.put(SDLScancode.SDL_SCANCODE_RSHIFT, (byte) 1);
+        state.reconcileModifierStates(snapshot, SDLKeycode.SDL_KMOD_RSHIFT, 160L);
+        assertFalse(state.isKeyDown(SDLScancode.SDL_SCANCODE_RSHIFT));
+        assertNull(state.nextKeyEvent());
+
+        state.onTextInput("你");
+        assertFalse(SdlInputState.isTextProducingKey(
+                SDLScancode.SDL_SCANCODE_KP_4, SDLKeycode.SDLK_KP_4, SDLKeycode.SDLK_KP_4, 0));
+        assertFalse(SdlInputState.isTextProducingKey(
+                SDLScancode.SDL_SCANCODE_KP_PERIOD, SDLKeycode.SDLK_KP_PERIOD, SDLKeycode.SDLK_KP_PERIOD, 0));
+        assertTrue(SdlInputState.isTextProducingKey(
+                SDLScancode.SDL_SCANCODE_KP_4, SDLKeycode.SDLK_KP_4, SDLKeycode.SDLK_KP_4, SDLKeycode.SDL_KMOD_NUM));
+        assertTrue(SdlInputState.isTextProducingKey(
+                SDLScancode.SDL_SCANCODE_KP_PLUS, SDLKeycode.SDLK_KP_PLUS, SDLKeycode.SDLK_KP_PLUS, 0));
     }
 }

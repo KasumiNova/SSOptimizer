@@ -63,7 +63,9 @@ final class FakeGlBackend implements GlBackend {
     int framebufferStatus = GL30.GL_FRAMEBUFFER_COMPLETE;
     boolean failOnVertexAttribPointer;
     boolean failOnCompileShader;
+    boolean failMapBufferRange;
     int nextClientWaitStatus = GL32.GL_CONDITION_SATISFIED;
+    final List<Integer> mapBufferRangeAccessFlags = new ArrayList<>();
 
     int currentProgram;
     int currentVao;
@@ -252,8 +254,16 @@ final class FakeGlBackend implements GlBackend {
     @Override
     public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
         calls.add("mapBufferRange:" + target + ":" + offset + ":" + length);
+        mapBufferRangeAccessFlags.add(accessFlags);
         if (target == GL15.GL_ARRAY_BUFFER) {
-            return buffers.get(currentArrayBuffer);
+            if (failMapBufferRange) {
+                return null;
+            }
+            final ByteBuffer buf = buffers.get(currentArrayBuffer);
+            if (buf == null) {
+                return null;
+            }
+            return buf.slice((int) offset, (int) length).order(ByteOrder.nativeOrder());
         }
         return null;
     }

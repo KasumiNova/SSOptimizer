@@ -13,6 +13,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.StateDedup;
 import github.kasuminova.flare2d.bridge.opengl.state.TexImageStorageChecks;
 import github.kasuminova.flare2d.bridge.opengl.state.TextureDeleteNotifier;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
+import github.kasuminova.flare2d.bridge.opengl.queue.FlushGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 
 import java.nio.ByteBuffer;
@@ -25,8 +26,29 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 public final class GL11 extends GL11Gen {
     /** 缓存上下文生命周期内不变的字符串；卸载时清空。 */
     private static final AtomicReferenceArray<String> STRING_CACHE = new AtomicReferenceArray<>(5);
+    private static final FlushGlCommand FLUSH_COMMAND = new FlushGlCommand(org.lwjgl.opengl.GL11::glFlush);
 
     private GL11() {
+    }
+
+    public static void glFlush() {
+        final RecordingContext ctx = BridgeSupport.recordingContext();
+        if (ctx.auxNative) {
+            BridgeSupport.runWithSharedContextLock(org.lwjgl.opengl.GL11::glFlush);
+            return;
+        }
+        if (ctx.isRecordingDisplayList()
+                || BridgeSupport.isCompilingDisplayList()
+                || ctx.sliceRecorder != null
+                || BridgeSupport.queue().isRenderThread()) {
+            GL11Gen.glFlush();
+            return;
+        }
+        if (BridgeSupport.isMainStreamAlreadyFlushed(ctx)) {
+            return;
+        }
+        BridgeSupport.enqueue(ctx, FLUSH_COMMAND);
+        BridgeSupport.markMainStreamFlushed(ctx);
     }
 
     public static void install(RenderQueue renderQueue) {

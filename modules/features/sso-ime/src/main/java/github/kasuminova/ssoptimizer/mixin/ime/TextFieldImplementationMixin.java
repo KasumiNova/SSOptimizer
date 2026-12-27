@@ -2,7 +2,10 @@ package github.kasuminova.ssoptimizer.mixin.ime;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import com.fs.starfarer.ui.ActionListener;
+import com.fs.starfarer.ui.FocusedComponentTracker;
+import com.fs.starfarer.ui.UIComponentBase;
 import com.fs.starfarer.util.InputEvent;
+import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.ime.core.TextFieldImeHooks;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
@@ -45,5 +48,14 @@ public abstract class TextFieldImplementationMixin {
     @Inject(method = "renderImpl(F)V", at = @At("TAIL"), remap = false)
     private void ssoptimizer$renderImePreeditOverlay(final float alphaMult, final CallbackInfo ci) {
         TextFieldImeHooks.renderPreeditOverlay((TextFieldAPI) (Object) this, alphaMult);
+    }
+
+    @Inject(method = "processInputImpl(Lcom/fs/starfarer/util/InputEventList;)V",
+            at = @At("RETURN"), remap = false)
+    private void ssoptimizer$consumeLeakedTextFieldKeys(final InputEventList events, final CallbackInfo ci) {
+        if (FocusedComponentTracker.getCurrentFocusedComponent() == (Object) this
+                && ((UIComponentBase) (Object) this).isEnabled()) {
+            TextFieldImeHooks.consumeLeakedTextFieldKeys(events);
+        }
     }
 }

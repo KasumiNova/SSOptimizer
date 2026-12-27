@@ -22,6 +22,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -493,5 +494,111 @@ final class RenderQueueReplaySessionTest {
         assertEquals(1, postCmd.discardCount.get());
         assertEquals(1, postSegRelease.get());
         assertEquals(1, segReleased.get());
+    }
+
+    @Test
+    void subsumesRedundantFlushBeforePresentationFenceOrDuplicateFlush() {
+        final RenderQueueImpl queue = new RenderQueueImpl(
+                new FramePool(4), new StallDetector(), RenderQueueImpl.GlErrorProbe.OFF, () -> 0);
+        final List<String> events = Collections.synchronizedList(new ArrayList<>());
+        final FlushGlCommand flush = new FlushGlCommand(() -> events.add("flush"));
+        final GlCommand present = new GlCommand() {
+            @Override
+            public void execute() {
+                events.add("present");
+            }
+
+            @Override
+            public boolean subsumesPrecedingFlush() {
+                return true;
+            }
+        };
+        try {
+            queue.submit(() -> events.add("draw1"));
+            queue.submit(flush);
+            queue.submit(flush);
+            queue.submit(() -> events.add("draw2"));
+            queue.submit(flush);
+            queue.submit(new SignalFenceCommand(new FrameFence(), () -> events.add("fenceFlush")));
+            queue.submit(() -> events.add("draw3"));
+            queue.submit(flush);
+            queue.submit(present);
+            queue.swapFramesAndSync();
+
+            queue.submit(() -> events.add("midDraw"));
+            queue.submit(flush);
+            queue.flushFrameSegment();
+            queue.waitUncounted(() -> {});
+
+            assertEquals(List.of(
+                    "draw1",
+                    "flush",
+                    "draw2",
+                    "fenceFlush",
+                    "draw3",
+                    "present",
+                    "midDraw",
+                    "flush"
+            ), events);
+        } finally {
+            queue.shutdown();
+        }
+    }
+
+    @Test
+    void yieldsFairExecutionLockBetweenFrameCommandsForQueuedAuxThread() throws Exception {
+        final RenderQueueImpl queue = new RenderQueueImpl(
+                new FramePool(4), new StallDetector(), RenderQueueImpl.GlErrorProbe.OFF, () -> 0);
+        final ReentrantLock fairLock = new ReentrantLock(true);
+        queue.setExecutionLock(fairLock);
+
+        final CountDownLatch firstCommandEntered = new CountDownLatch(1);
+        final CountDownLatch auxQueued = new CountDownLatch(1);
+        final CountDownLatch auxAcquiredBeforeSecondCommand = new CountDownLatch(1);
+        final AtomicBoolean auxRanMidFrame = new AtomicBoolean();
+        final Thread auxThread = new Thread(() -> {
+            try {
+                if (!firstCommandEntered.await(5, TimeUnit.SECONDS)) {
+                    return;
+                }
+                auxQueued.countDown();
+                fairLock.lock();
+                try {
+                    auxRanMidFrame.set(true);
+                    auxAcquiredBeforeSecondCommand.countDown();
+                } finally {
+                    fairLock.unlock();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "aux-lock-test");
+        auxThread.start();
+        try {
+            queue.submit(() -> {
+                firstCommandEntered.countDown();
+                try {
+                    auxQueued.await(5, TimeUnit.SECONDS);
+                    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    while (!fairLock.hasQueuedThreads() && System.nanoTime() < deadline) {
+                        Thread.onSpinWait();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            queue.submit(() -> {
+                try {
+                    assertTrue(auxAcquiredBeforeSecondCommand.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            queue.swapFramesAndSync();
+            auxThread.join(5_000L);
+            assertTrue(auxRanMidFrame.get());
+        } finally {
+            queue.shutdown();
+        }
     }
 }

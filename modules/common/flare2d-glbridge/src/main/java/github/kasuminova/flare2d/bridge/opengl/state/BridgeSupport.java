@@ -349,6 +349,19 @@ public final class BridgeSupport {
         }
     }
 
+    /** 判断主录制线程自上次显式冲刷或 fence 冲刷后是否尚未录制任何新 GL 命令。 */
+    public static boolean isMainStreamAlreadyFlushed(final RecordingContext ctx) {
+        return ctx.vertexStream.isEmpty()
+                && ctx.lastFlushedFrameSubmitSeq == frameSubmitSeq
+                && ctx.lastFlushedCommitSeq == currentDedupFrame(ctx).commitSeq();
+    }
+
+    /** 记录主录制线程当前录制位置已发出一次真实管线冲刷。 */
+    public static void markMainStreamFlushed(final RecordingContext ctx) {
+        ctx.lastFlushedFrameSubmitSeq = frameSubmitSeq;
+        ctx.lastFlushedCommitSeq = currentDedupFrame(ctx).commitSeq();
+    }
+
     /** 帧边界重置去重缓存，状态命令不得跨帧去重。 */
     private static void refreshMainRecordingContext() {
         RecordingContext ctx = RECORDING_CONTEXT.get();
@@ -1165,7 +1178,7 @@ public final class BridgeSupport {
         final boolean forceModernOnIntel = GlBridgeRuntime.isForceModernPipelineOnIntel();
         FLARE_HOST.setPersistentBufferMappingDisabled(detected.avoidPersistentBufferMapping());
         FLARE_HOST.setLegacyFallbackEnabled(detected.isWindowsIntel() && !forceModernOnIntel);
-        applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock() : null);
+        applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock(true) : null);
         if (detected.isWindowsIntel()) {
             if (forceModernOnIntel) {
                 LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()

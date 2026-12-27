@@ -18,6 +18,8 @@ final class SdlInputState {
     static final int MAX_MOUSE_EVENTS = 4096;
     private static final int MAX_COMMITTED_TEXTS = 1024;
     private static final int MAX_FOCUS_CHANGES = 64;
+    private static final int NON_TEXT_MODS =
+            SDLKeycode.SDL_KMOD_CTRL | SDLKeycode.SDL_KMOD_ALT | SDLKeycode.SDL_KMOD_GUI;
     private static final int[] RECONCILED_MODIFIER_SCANCODES = {
             SDLScancode.SDL_SCANCODE_LALT,
             SDLScancode.SDL_SCANCODE_RALT,
@@ -86,8 +88,7 @@ final class SdlInputState {
         if (!pressed || textInputEnabled) {
             return '\0';
         }
-        int nonTextMods = SDLKeycode.SDL_KMOD_CTRL | SDLKeycode.SDL_KMOD_ALT | SDLKeycode.SDL_KMOD_GUI;
-        if ((sdlMods & nonTextMods) != 0) {
+        if ((sdlMods & NON_TEXT_MODS) != 0) {
             return '\0';
         }
         int candidate = isPrintableAscii(translatedKeycode) ? translatedKeycode
@@ -107,6 +108,48 @@ final class SdlInputState {
             return applyUsShift((char) candidate);
         }
         return (char) candidate;
+    }
+
+    static boolean isTextProducingKey(int scancode, int keycode, int translatedKeycode, int sdlMods) {
+        if ((sdlMods & NON_TEXT_MODS) != 0) {
+            return false;
+        }
+        if (isPrintableUnicodeKeycode(translatedKeycode) || isPrintableUnicodeKeycode(keycode)) {
+            return true;
+        }
+        return isKeypadTextScancode(scancode, sdlMods);
+    }
+
+    private static boolean isPrintableUnicodeKeycode(int keycode) {
+        return keycode >= 0x20
+                && keycode != 0x7F
+                && (keycode & (SDLKeycode.SDLK_SCANCODE_MASK | SDLKeycode.SDLK_EXTENDED_MASK)) == 0;
+    }
+
+    private static boolean isKeypadTextScancode(int scancode, int sdlMods) {
+        return switch (scancode) {
+            case SDLScancode.SDL_SCANCODE_KP_DIVIDE,
+                 SDLScancode.SDL_SCANCODE_KP_MULTIPLY,
+                 SDLScancode.SDL_SCANCODE_KP_MINUS,
+                 SDLScancode.SDL_SCANCODE_KP_PLUS,
+                 SDLScancode.SDL_SCANCODE_KP_EQUALS,
+                 SDLScancode.SDL_SCANCODE_KP_00,
+                 SDLScancode.SDL_SCANCODE_KP_000,
+                 SDLScancode.SDL_SCANCODE_KP_COMMA,
+                 SDLScancode.SDL_SCANCODE_KP_EQUALSAS400 -> true;
+            case SDLScancode.SDL_SCANCODE_KP_1,
+                 SDLScancode.SDL_SCANCODE_KP_2,
+                 SDLScancode.SDL_SCANCODE_KP_3,
+                 SDLScancode.SDL_SCANCODE_KP_4,
+                 SDLScancode.SDL_SCANCODE_KP_5,
+                 SDLScancode.SDL_SCANCODE_KP_6,
+                 SDLScancode.SDL_SCANCODE_KP_7,
+                 SDLScancode.SDL_SCANCODE_KP_8,
+                 SDLScancode.SDL_SCANCODE_KP_9,
+                 SDLScancode.SDL_SCANCODE_KP_0,
+                 SDLScancode.SDL_SCANCODE_KP_PERIOD -> (sdlMods & SDLKeycode.SDL_KMOD_NUM) != 0;
+            default -> false;
+        };
     }
 
     private static boolean isPrintableAscii(int keycode) {
@@ -279,15 +322,31 @@ final class SdlInputState {
 
     void onKeyEvent(int scancode, int keycode, int translatedKeycode, int sdlMods,
                     boolean pressed, boolean repeat, long timestampNs) {
-        if (scancode >= 0 && scancode < keyDown.length()) {
-            keyDown.set(scancode, pressed ? 1 : 0);
-        }
-        if (composing && textInputEnabled && !externalImeActive
-                && (pressed || !isModifierScancode(scancode))) {
+        boolean validScancode = scancode >= 0 && scancode < keyDown.length();
+        boolean wasDown = validScancode && keyDown.get(scancode) != 0;
+        boolean localTextInput = textInputEnabled && !externalImeActive;
+        if (localTextInput && (composing || isTextProducingKey(scancode, keycode, translatedKeycode, sdlMods))) {
+            if (pressed) {
+                return;
+            }
+            if (wasDown) {
+                keyDown.set(scancode, 0);
+                keyEvents.offer(new WindowBridge.KeyEvent(
+                        scancode,
+                        keycode,
+                        false,
+                        false,
+                        '\0',
+                        timestampNs,
+                        sdlMods & 0xFFFF
+                ));
+            }
             return;
         }
-        boolean suppressSdlChar = textInputEnabled && !externalImeActive;
-        char character = resolveKeyCharacter(keycode, translatedKeycode, sdlMods, pressed, suppressSdlChar);
+        if (validScancode) {
+            keyDown.set(scancode, pressed ? 1 : 0);
+        }
+        char character = resolveKeyCharacter(keycode, translatedKeycode, sdlMods, pressed, localTextInput);
         keyEvents.offer(new WindowBridge.KeyEvent(
                 scancode,
                 keycode,
@@ -316,13 +375,10 @@ final class SdlInputState {
             if (osPressed == trackedPressed) {
                 continue;
             }
-            if (osPressed && externalCapturing) {
+            if (osPressed && (externalCapturing || localComposing)) {
                 continue;
             }
             keyDown.set(scancode, osPressed ? 1 : 0);
-            if (osPressed && localComposing) {
-                continue;
-            }
             keyEvents.offer(new WindowBridge.KeyEvent(
                     scancode,
                     RECONCILED_MODIFIER_KEYCODES[i],

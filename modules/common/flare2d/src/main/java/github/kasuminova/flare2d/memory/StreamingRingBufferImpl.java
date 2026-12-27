@@ -22,18 +22,27 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     private static final int MAX_WAIT_ATTEMPTS = 10;
     private static final int PERSISTENT_MAP_FLAGS =
             GL30.GL_MAP_WRITE_BIT | GL44.GL_MAP_PERSISTENT_BIT | GL44.GL_MAP_COHERENT_BIT;
+    private static final int UNSYNC_MAP_FLAGS =
+            GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_UNSYNCHRONIZED_BIT;
 
     private final GlBackend backend;
     private final Supplier<GlCapabilitiesProfile> capabilitiesSupplier;
     private final RingOffsetAllocator<Long> allocator;
     private final List<Integer> retiredPersistentBuffers = new ArrayList<>();
 
+    private GlCapabilitiesProfile activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
     private boolean initialized;
     private boolean persistent;
     private int bufferId;
     private ByteBuffer mappedBuffer;
     private ByteBuffer fallbackScratch;
     private boolean lastUploadBoundArrayBuffer;
+    private int dynamicBufferCapacity;
+    private int dynamicWriteCursor;
+    private boolean unsynchronizedMapAvailable;
+    private boolean unsynchronizedMapFallbackLogged;
+    private int lastDynamicSliceOffset;
+    private boolean lastDynamicOrphaned;
 
     StreamingRingBufferImpl(final GlBackend backend,
                             final Supplier<GlCapabilitiesProfile> capabilitiesSupplier,
@@ -80,10 +89,21 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             retirePersistentAndSwitchToOrphan(length);
         }
 
-        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
-        lastUploadBoundArrayBuffer = true;
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, length, GL15.GL_STREAM_DRAW);
+        final ByteBuffer mapped = tryBeginUnsyncMap(length, elementStride);
+        if (mapped != null) {
+            try {
+                mapped.put(0, data, offset, length);
+            } finally {
+                backend.unmapBuffer(GL15.GL_ARRAY_BUFFER);
+            }
+            final int alignedOffset = lastDynamicSliceOffset;
+            dynamicWriteCursor = alignedOffset + length;
+            return new RingSlice(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
+        }
+
+        ensureOrphanedForSubData();
         backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data, offset, length);
+        dynamicWriteCursor = length;
         return new RingSlice(bufferId, 0, length, 0, false);
     }
 
@@ -111,10 +131,21 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             retirePersistentAndSwitchToOrphan(length);
         }
 
-        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
-        lastUploadBoundArrayBuffer = true;
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, length, GL15.GL_STREAM_DRAW);
+        final ByteBuffer mapped = tryBeginUnsyncMap(length, elementStride);
+        if (mapped != null) {
+            try {
+                mapped.put(0, data, srcOffset, length);
+            } finally {
+                backend.unmapBuffer(GL15.GL_ARRAY_BUFFER);
+            }
+            final int alignedOffset = lastDynamicSliceOffset;
+            dynamicWriteCursor = alignedOffset + length;
+            return new RingSlice(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
+        }
+
+        ensureOrphanedForSubData();
         backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, data.slice(srcOffset, length));
+        dynamicWriteCursor = length;
         return new RingSlice(bufferId, 0, length, 0, false);
     }
 
@@ -140,17 +171,28 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             retirePersistentAndSwitchToOrphan(length);
         }
 
+        final ByteBuffer mapped = tryBeginUnsyncMap(length, elementStride);
+        if (mapped != null) {
+            try {
+                writer.write(mapped, 0);
+            } finally {
+                backend.unmapBuffer(GL15.GL_ARRAY_BUFFER);
+            }
+            final int alignedOffset = lastDynamicSliceOffset;
+            dynamicWriteCursor = alignedOffset + length;
+            return new RingSlice(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
+        }
+
         final ByteBuffer scratch = ensureFallbackScratch(length);
         writer.write(scratch, 0);
-        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
-        lastUploadBoundArrayBuffer = true;
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, length, GL15.GL_STREAM_DRAW);
+        ensureOrphanedForSubData();
         scratch.position(0).limit(length);
         try {
             backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, scratch);
         } finally {
             scratch.clear();
         }
+        dynamicWriteCursor = length;
         return new RingSlice(bufferId, 0, length, 0, false);
     }
 
@@ -173,13 +215,77 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         return byteOffset;
     }
 
-    /**
-     * Fence 等待超时后绝不覆写原有持久映射区间：保留旧持久缓冲至销毁或上下文重建，切换新可变缓冲走 orphan 上传。
-     */
+    static int alignUp(final int cursor, final int stride) {
+        if (cursor <= 0 || stride <= 1) {
+            return Math.max(0, cursor);
+        }
+        final int remainder = cursor % stride;
+        if (remainder == 0) {
+            return cursor;
+        }
+        final long aligned = (long) cursor + (stride - remainder);
+        return aligned > Integer.MAX_VALUE ? -1 : (int) aligned;
+    }
+
+    static int growDynamicCapacity(final int currentCapacity, final int requiredBytes) {
+        int next = currentCapacity > 0 ? currentCapacity : requiredBytes;
+        while (next < requiredBytes) {
+            final int doubled = next << 1;
+            next = doubled > next ? doubled : requiredBytes;
+        }
+        return next;
+    }
+
+    private ByteBuffer tryBeginUnsyncMap(final int length, final int elementStride) {
+        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+        lastUploadBoundArrayBuffer = true;
+        lastDynamicOrphaned = false;
+        int alignedOffset = alignUp(dynamicWriteCursor, elementStride);
+        if (length > dynamicBufferCapacity) {
+            dynamicBufferCapacity = growDynamicCapacity(dynamicBufferCapacity, length);
+            backend.bufferData(GL15.GL_ARRAY_BUFFER, dynamicBufferCapacity, GL15.GL_STREAM_DRAW);
+            dynamicWriteCursor = 0;
+            alignedOffset = 0;
+            lastDynamicOrphaned = true;
+        }
+        if (!unsynchronizedMapAvailable) {
+            return null;
+        }
+        if (alignedOffset < 0 || alignedOffset > dynamicBufferCapacity - length) {
+            backend.bufferData(GL15.GL_ARRAY_BUFFER, dynamicBufferCapacity, GL15.GL_STREAM_DRAW);
+            dynamicWriteCursor = 0;
+            alignedOffset = 0;
+            lastDynamicOrphaned = true;
+        }
+        final ByteBuffer mapped = backend.mapBufferRange(GL15.GL_ARRAY_BUFFER, alignedOffset, length, UNSYNC_MAP_FLAGS);
+        if (mapped != null) {
+            lastDynamicSliceOffset = alignedOffset;
+            return mapped.order(ByteOrder.nativeOrder());
+        }
+        if (!unsynchronizedMapFallbackLogged) {
+            unsynchronizedMapFallbackLogged = true;
+            LOGGER.warn(
+                    "glMapBufferRange(GL_MAP_UNSYNCHRONIZED_BIT) 返回 null（bufferId={}，offset={}，length={}），改用固定容量 orphan + glBufferSubData 上传",
+                    bufferId, alignedOffset, length
+            );
+        }
+        unsynchronizedMapAvailable = false;
+        return null;
+    }
+
+    private void ensureOrphanedForSubData() {
+        if (!lastDynamicOrphaned) {
+            backend.bufferData(GL15.GL_ARRAY_BUFFER, dynamicBufferCapacity, GL15.GL_STREAM_DRAW);
+            dynamicWriteCursor = 0;
+            lastDynamicOrphaned = true;
+        }
+    }
+
+    // Fence 等待超时后不覆写原有持久映射区间，保留旧持久缓冲至销毁或上下文重建，并切换新可变缓冲。
     private void retirePersistentAndSwitchToOrphan(final int requestBytes) {
         final int retiredId = bufferId;
         LOGGER.error(
-                "持久环形缓冲等待 GPU Fence 超时（bufferId={}，requestBytes={}，totalBytes={}），已废弃该持久缓冲并切换至安全 orphan 上传路径",
+                "持久环形缓冲等待 GPU Fence 超时（bufferId={}，requestBytes={}，totalBytes={}），已废弃该持久缓冲并切换至动态 VBO 上传路径",
                 retiredId, requestBytes, allocator.totalSizeBytes()
         );
         allocator.reset(sync -> {
@@ -195,18 +301,21 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         final int fallbackBuffer = backend.createBuffer();
         backend.bindBuffer(GL15.GL_ARRAY_BUFFER, fallbackBuffer);
         lastUploadBoundArrayBuffer = true;
+        final int initialCapacity = allocator.totalSizeBytes();
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, initialCapacity, GL15.GL_STREAM_DRAW);
         bufferId = fallbackBuffer;
+        dynamicBufferCapacity = initialCapacity;
+        dynamicWriteCursor = 0;
+        unsynchronizedMapAvailable = activeCapabilities.gl31();
+        unsynchronizedMapFallbackLogged = false;
     }
 
     private ByteBuffer ensureFallbackScratch(final int requiredBytes) {
         if (fallbackScratch != null && fallbackScratch.capacity() >= requiredBytes) {
             return fallbackScratch;
         }
-        int next = fallbackScratch == null ? Math.max(4096, requiredBytes) : fallbackScratch.capacity() * 2;
-        while (next < requiredBytes) {
-            final int doubled = next << 1;
-            next = doubled > next ? doubled : requiredBytes;
-        }
+        final int current = fallbackScratch == null ? 4096 : fallbackScratch.capacity();
+        final int next = growDynamicCapacity(current, requiredBytes);
         fallbackScratch = ByteBuffer.allocateDirect(next).order(ByteOrder.nativeOrder());
         return fallbackScratch;
     }
@@ -216,6 +325,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             return;
         }
         final GlCapabilitiesProfile caps = Objects.requireNonNullElse(capabilitiesSupplier.get(), GlCapabilitiesProfile.UNKNOWN);
+        activeCapabilities = caps;
         final int created = backend.createBuffer();
         backend.bindBuffer(GL15.GL_ARRAY_BUFFER, created);
         lastUploadBoundArrayBuffer = true;
@@ -233,26 +343,40 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
                 bufferId = created;
                 mappedBuffer = mapped.order(ByteOrder.nativeOrder());
                 persistent = true;
+                dynamicBufferCapacity = 0;
+                dynamicWriteCursor = 0;
+                unsynchronizedMapAvailable = false;
+                unsynchronizedMapFallbackLogged = false;
                 initialized = true;
                 return;
             }
-            LOGGER.warn("持久映射缓冲返回 null，回退到 orphan + glBufferSubData 路径");
-            // 不可变存储无法调用 glBufferData，销毁后新建可变缓冲用于兼容路径。
+            LOGGER.warn("持久映射缓冲返回 null，改用动态 VBO 上传路径");
+            // 不可变存储无法调用 glBufferData，销毁后新建可变缓冲。
             backend.deleteBuffer(created);
             final int fallbackBuffer = backend.createBuffer();
             backend.bindBuffer(GL15.GL_ARRAY_BUFFER, fallbackBuffer);
-            backend.bufferData(GL15.GL_ARRAY_BUFFER, allocator.totalSizeBytes(), GL15.GL_STREAM_DRAW);
+            final int initialCapacity = allocator.totalSizeBytes();
+            backend.bufferData(GL15.GL_ARRAY_BUFFER, initialCapacity, GL15.GL_STREAM_DRAW);
             bufferId = fallbackBuffer;
             mappedBuffer = null;
             persistent = false;
+            dynamicBufferCapacity = initialCapacity;
+            dynamicWriteCursor = 0;
+            unsynchronizedMapAvailable = caps.gl31();
+            unsynchronizedMapFallbackLogged = false;
             initialized = true;
             return;
         }
 
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, allocator.totalSizeBytes(), GL15.GL_STREAM_DRAW);
+        final int initialCapacity = allocator.totalSizeBytes();
+        backend.bufferData(GL15.GL_ARRAY_BUFFER, initialCapacity, GL15.GL_STREAM_DRAW);
         bufferId = created;
         mappedBuffer = null;
         persistent = false;
+        dynamicBufferCapacity = initialCapacity;
+        dynamicWriteCursor = 0;
+        unsynchronizedMapAvailable = caps.gl31();
+        unsynchronizedMapFallbackLogged = false;
         initialized = true;
     }
 
@@ -302,7 +426,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     @Override
     public int capacityBytes() {
-        return allocator.totalSizeBytes();
+        return Math.max(allocator.totalSizeBytes(), dynamicBufferCapacity);
     }
 
     @Override
@@ -312,11 +436,18 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     @Override
     public void onContextRecreated() {
+        activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
         initialized = false;
         persistent = false;
         bufferId = 0;
         mappedBuffer = null;
         lastUploadBoundArrayBuffer = false;
+        dynamicBufferCapacity = 0;
+        dynamicWriteCursor = 0;
+        unsynchronizedMapAvailable = false;
+        unsynchronizedMapFallbackLogged = false;
+        lastDynamicSliceOffset = 0;
+        lastDynamicOrphaned = false;
         retiredPersistentBuffers.clear();
         allocator.reset();
     }
@@ -345,9 +476,16 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             backend.deleteBuffer(bufferId);
             bufferId = 0;
         }
+        activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
         mappedBuffer = null;
         persistent = false;
         initialized = false;
         lastUploadBoundArrayBuffer = false;
+        dynamicBufferCapacity = 0;
+        dynamicWriteCursor = 0;
+        unsynchronizedMapAvailable = false;
+        unsynchronizedMapFallbackLogged = false;
+        lastDynamicSliceOffset = 0;
+        lastDynamicOrphaned = false;
     }
 }

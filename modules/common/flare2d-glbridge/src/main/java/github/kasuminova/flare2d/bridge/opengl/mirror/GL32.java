@@ -47,6 +47,7 @@ public final class GL32 extends GL32Gen {
         }));
         if (!queue.isRenderThread()) {
             BridgeSupport.flushFrameSegment();
+            BridgeSupport.markMainStreamFlushed(BridgeSupport.recordingContext());
         }
         return handle;
     }

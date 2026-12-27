@@ -20,6 +20,8 @@ public final class RecordingContext {
     public long auxStateEpoch;
     public long auxResyncSeq = -1;
     public RenderFrame dedupFrame;
+    public long lastFlushedFrameSubmitSeq = -1L;
+    public int lastFlushedCommitSeq = -1;
     public boolean vertexStreamStartsOpen;
     public Object displayListContextToken;
     /** 置位后当前线程的 bridge GL 调用直接原生执行，不再进入渲染队列。 */

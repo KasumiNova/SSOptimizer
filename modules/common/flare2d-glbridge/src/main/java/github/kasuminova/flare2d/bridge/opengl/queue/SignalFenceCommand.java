@@ -21,4 +21,9 @@ public final class SignalFenceCommand implements GlCommand {
         }
         fence.signal();
     }
+
+    @Override
+    public boolean subsumesPrecedingFlush() {
+        return onSignal != null;
+    }
 }

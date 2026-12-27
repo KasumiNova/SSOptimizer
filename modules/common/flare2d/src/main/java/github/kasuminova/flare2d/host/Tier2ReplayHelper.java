@@ -1,6 +1,8 @@
 package github.kasuminova.flare2d.host;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.pipeline.Standard2DProfile;
@@ -18,27 +20,20 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Flare2D 内部的二级兼容回放器（仅限渲染线程独占访问）：
- * <ul>
- *     <li>Tier 2A：面向标准 2D 语义管线，使用非持久共享 VBO + 共享 EBO 与固定管线顶点指针，
- *     避开 Windows Intel ICD 缺陷并支持 OpenGL 1.5~3.2 硬件。</li>
- *     <li>Tier 2B：面向提供 GL 2.1（GLSL 1.20）兼容源码的自定义着色器管线，在默认 VAO 0 上
- *     结合非持久共享 VBO 与 {@code glVertexAttribPointer} 执行，不创建或切换非零 VAO。</li>
- * </ul>
- */
 final class Tier2ReplayHelper {
     private static final String MVP_UNIFORM_NAME = "uMvp";
 
     private final GlBackend backend;
     private final GlStateTracker stateTracker;
+    private final StreamingRingBuffer ringBuffer;
     private final IdentityHashMap<RenderPipeline, float[]> tier2aMvpMatrices = new IdentityHashMap<>();
 
-    private int scratchVboId;
-
-    Tier2ReplayHelper(final GlBackend backend, final GlStateTracker stateTracker) {
+    Tier2ReplayHelper(final GlBackend backend,
+                      final GlStateTracker stateTracker,
+                      final StreamingRingBuffer ringBuffer) {
         this.backend = Objects.requireNonNull(backend, "backend");
         this.stateTracker = Objects.requireNonNull(stateTracker, "stateTracker");
+        this.ringBuffer = Objects.requireNonNull(ringBuffer, "ringBuffer");
     }
 
     boolean isTier2A(final RenderPipelineDescriptor desc) {
@@ -72,7 +67,8 @@ final class Tier2ReplayHelper {
         final AlphaTestMode effectiveAlpha = profile == Standard2DProfile.TEXTURED_COLOR_ALPHA_DISCARD
                 ? AlphaTestMode.NOT_EQUAL_ZERO
                 : desc.alphaTestMode();
-        final int vbo = uploadScratchVbo(dataPage, offset, byteLength);
+        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
+        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
         stateTracker.enterModern(
                 0,
                 0,
@@ -84,14 +80,14 @@ final class Tier2ReplayHelper {
                 textureCount
         );
         stateTracker.setModernTexture2dEnabled(0, profile != Standard2DProfile.SOLID_COLOR);
-        ensureVboBound(vbo);
+        ensureVboBound(slice.bufferId(), vboBound);
         final float[] mvp = tier2aMvpMatrices.get(pipeline);
         final boolean pushedMvp = mvp != null;
         if (pushedMvp) {
             pushProjectionAndIdentityModelView(mvp);
         }
         try {
-            enableAndBindTier2APointers(desc.vertexLayout(), profile);
+            enableAndBindTier2APointers(desc.vertexLayout(), profile, slice.byteOffset());
             try {
                 backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
             } finally {
@@ -120,7 +116,8 @@ final class Tier2ReplayHelper {
         final AlphaTestMode effectiveAlpha = profile == Standard2DProfile.TEXTURED_COLOR_ALPHA_DISCARD
                 ? AlphaTestMode.NOT_EQUAL_ZERO
                 : desc.alphaTestMode();
-        final int vbo = uploadScratchVbo(dataPage, offset, byteLength);
+        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
+        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
         stateTracker.enterModern(
                 0,
                 0,
@@ -132,7 +129,7 @@ final class Tier2ReplayHelper {
                 textureCount
         );
         stateTracker.setModernTexture2dEnabled(0, profile != Standard2DProfile.SOLID_COLOR);
-        ensureVboBound(vbo);
+        ensureVboBound(slice.bufferId(), vboBound);
         stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
         backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBufferId);
         stateTracker.onModernVao0ElementArrayBufferBound(elementBufferId);
@@ -143,7 +140,7 @@ final class Tier2ReplayHelper {
             pushProjectionAndIdentityModelView(mvp);
         }
         try {
-            enableAndBindTier2APointers(desc.vertexLayout(), profile);
+            enableAndBindTier2APointers(desc.vertexLayout(), profile, slice.byteOffset());
             try {
                 backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
             } finally {
@@ -167,7 +164,8 @@ final class Tier2ReplayHelper {
                           final int vertexCount) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
-        final int vbo = uploadScratchVbo(dataPage, offset, byteLength);
+        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
+        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
         stateTracker.enterModern(
                 pipeline.fallbackProgramId(),
                 0,
@@ -178,9 +176,9 @@ final class Tier2ReplayHelper {
                 textures,
                 textureCount
         );
-        ensureVboBound(vbo);
+        ensureVboBound(slice.bufferId(), vboBound);
         final List<VertexAttribute> attrs = desc.vertexLayout().attributes();
-        enableAndBindTier2BAttributes(desc.vertexLayout(), attrs);
+        enableAndBindTier2BAttributes(desc.vertexLayout(), attrs, slice.byteOffset());
         try {
             backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
         } finally {
@@ -202,7 +200,8 @@ final class Tier2ReplayHelper {
                            final int byteLength) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
-        final int vbo = uploadScratchVbo(dataPage, offset, byteLength);
+        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
+        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
         stateTracker.enterModern(
                 pipeline.fallbackProgramId(),
                 0,
@@ -213,12 +212,12 @@ final class Tier2ReplayHelper {
                 textures,
                 textureCount
         );
-        ensureVboBound(vbo);
+        ensureVboBound(slice.bufferId(), vboBound);
         stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
         backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBufferId);
         stateTracker.onModernVao0ElementArrayBufferBound(elementBufferId);
         final List<VertexAttribute> attrs = desc.vertexLayout().attributes();
-        enableAndBindTier2BAttributes(desc.vertexLayout(), attrs);
+        enableAndBindTier2BAttributes(desc.vertexLayout(), attrs, slice.byteOffset());
         try {
             backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
         } finally {
@@ -279,39 +278,46 @@ final class Tier2ReplayHelper {
         }
     }
 
-    private int uploadScratchVbo(final ByteBuffer dataPage, final int offset, final int byteLength) {
+    private RingSlice uploadVertices(final ByteBuffer dataPage,
+                                     final int offset,
+                                     final int byteLength,
+                                     final int strideBytes) {
         stateTracker.captureLegacyArrayBufferIfUnknown();
-        if (scratchVboId == 0) {
-            scratchVboId = backend.createBuffer();
+        final RingSlice slice = ringBuffer.upload(dataPage, offset, byteLength, strideBytes);
+        if (ringBuffer.lastUploadBoundArrayBuffer()) {
+            stateTracker.onModernArrayBufferBound(slice.bufferId());
         }
-        backend.bindBuffer(GL15.GL_ARRAY_BUFFER, scratchVboId);
-        stateTracker.onModernArrayBufferBound(scratchVboId);
-        backend.bufferData(GL15.GL_ARRAY_BUFFER, byteLength, GL15.GL_STREAM_DRAW);
-        backend.bufferSubData(GL15.GL_ARRAY_BUFFER, 0L, dataPage.slice(offset, byteLength));
-        return scratchVboId;
+        return slice;
     }
 
-    private void ensureVboBound(final int vbo) {
+    private void ensureVboBound(final int vbo, final boolean alreadyBound) {
+        if (alreadyBound) {
+            return;
+        }
+        stateTracker.captureLegacyArrayBufferIfUnknown();
         backend.bindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
         stateTracker.onModernArrayBufferBound(vbo);
     }
 
-    private void enableAndBindTier2APointers(final VertexLayout layout, final Standard2DProfile profile) {
+    private void enableAndBindTier2APointers(final VertexLayout layout,
+                                             final Standard2DProfile profile,
+                                             final long baseOffset) {
         final int stride = layout.strideBytes();
         final List<VertexAttribute> attrs = layout.attributes();
         final boolean textured = profile != Standard2DProfile.SOLID_COLOR;
         for (int i = 0; i < attrs.size(); i++) {
             final VertexAttribute attr = attrs.get(i);
             final int loc = attr.location();
+            final long attrOffset = baseOffset + attr.byteOffset();
             if (loc == 0) {
                 backend.enableClientState(GL11.GL_VERTEX_ARRAY);
-                backend.vertexPointer(attr.components(), attr.glType(), stride, attr.byteOffset());
+                backend.vertexPointer(attr.components(), attr.glType(), stride, attrOffset);
             } else if (textured && loc == 1) {
                 backend.enableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-                backend.texCoordPointer(attr.components(), attr.glType(), stride, attr.byteOffset());
+                backend.texCoordPointer(attr.components(), attr.glType(), stride, attrOffset);
             } else if ((textured && loc == 2) || (!textured && loc == 1)) {
                 backend.enableClientState(GL11.GL_COLOR_ARRAY);
-                backend.colorPointer(attr.components(), attr.glType(), stride, attr.byteOffset());
+                backend.colorPointer(attr.components(), attr.glType(), stride, attrOffset);
             }
         }
     }
@@ -331,19 +337,32 @@ final class Tier2ReplayHelper {
         }
     }
 
-    private void enableAndBindTier2BAttributes(final VertexLayout layout, final List<VertexAttribute> attrs) {
+    private void enableAndBindTier2BAttributes(final VertexLayout layout,
+                                               final List<VertexAttribute> attrs,
+                                               final long baseOffset) {
         final int stride = layout.strideBytes();
         for (int i = 0; i < attrs.size(); i++) {
             final VertexAttribute attr = attrs.get(i);
+            final long attrOffset = baseOffset + attr.byteOffset();
             backend.enableVertexAttribArray(attr.location());
-            backend.vertexAttribPointer(
-                    attr.location(),
-                    attr.components(),
-                    attr.glType(),
-                    attr.normalized(),
-                    stride,
-                    attr.byteOffset()
-            );
+            if (attr.integerAttribute()) {
+                backend.vertexAttribIPointer(
+                        attr.location(),
+                        attr.components(),
+                        attr.glType(),
+                        stride,
+                        attrOffset
+                );
+            } else {
+                backend.vertexAttribPointer(
+                        attr.location(),
+                        attr.components(),
+                        attr.glType(),
+                        attr.normalized(),
+                        stride,
+                        attrOffset
+                );
+            }
         }
     }
 
@@ -375,15 +394,10 @@ final class Tier2ReplayHelper {
     }
 
     void onContextRecreated() {
-        scratchVboId = 0;
         tier2aMvpMatrices.clear();
     }
 
     void close() {
-        if (scratchVboId != 0) {
-            backend.deleteBuffer(scratchVboId);
-            scratchVboId = 0;
-        }
         tier2aMvpMatrices.clear();
     }
 }

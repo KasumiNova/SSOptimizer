@@ -11,7 +11,8 @@ import java.util.function.Supplier;
  * 统一的 GPU 流式环形上传缓冲接口。
  *
  * <p>在支持不可变持久映射缓冲的上下文中自动使用 {@code GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT}
- * 配合分段 Fence 同步；不支持时采用缓冲 orphan（{@code glBufferData(STREAM_DRAW)}）加 {@code glBufferSubData} 路径。
+ * 配合分段 Fence 同步；不支持时在 OpenGL 3.1+ 上采用固定容量动态 VBO 线性追加（{@code GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT}
+ * 配合回绕 orphan），在更低版本或映射失败时采用固定容量 orphan 加 {@code glBufferSubData}。
  * 线程模型约束：仅限渲染线程调用。
  */
 @ExperimentalFlareApi
@@ -44,7 +45,7 @@ public interface StreamingRingBuffer extends AutoCloseable {
 
     /**
      * 按 {@code elementStride} 字节对齐预留 {@code length} 字节空间并回调 {@code writer} 零拷贝写入。
-     * 持久模式下直接写入原生字节序映射缓冲；非持久模式下写入内部复用直缓后再提交至 GPU。
+     * 持久模式与 OpenGL 3.1+ 非持久模式下直接写入原生字节序映射缓冲；不支持范围映射时写入内部复用直缓后再提交至 GPU。
      */
     RingSlice write(int length, int elementStride, BufferWriter writer);
 
@@ -69,7 +70,7 @@ public interface StreamingRingBuffer extends AutoCloseable {
     /** 返回总容量（字节）。 */
     int capacityBytes();
 
-    /** 返回最近一次 {@link #upload} 是否向后端发出了 {@code glBindBuffer(GL_ARRAY_BUFFER, ...)} 调用。 */
+    /** 返回最近一次 {@link #upload}、{@link #write} 或 {@link #ensureInitialized} 是否向后端发出了 {@code glBindBuffer(GL_ARRAY_BUFFER, ...)} 调用。 */
     boolean lastUploadBoundArrayBuffer();
 
     /** 上下文重建后丢弃旧缓冲与 Fence 引用，待下次上传时懒重建。 */

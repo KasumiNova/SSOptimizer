@@ -66,6 +66,8 @@ public final class RenderQueueImpl implements RenderQueue {
     private volatile Runnable frameFailureHook;
     /** 可选渲染任务互斥锁：用于在特定驱动上隔离主渲染线程与共享上下文辅助线程的并发 GL 调用。 */
     private volatile ReentrantLock executionLock;
+    /** 仅由渲染线程读写，记录当前帧执行期间实际持有的互斥锁，用于安全命令边界让锁与异常释放。 */
+    private ReentrantLock heldExecutionLock;
     /** 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。 */
     private volatile ReplaySession replaySession;
 
@@ -471,10 +473,15 @@ public final class RenderQueueImpl implements RenderQueue {
                     final ReentrantLock lock = executionLock;
                     if (lock != null) {
                         lock.lock();
+                        heldExecutionLock = lock;
                         try {
                             task.run();
                         } finally {
-                            lock.unlock();
+                            final ReentrantLock toUnlock = heldExecutionLock;
+                            heldExecutionLock = null;
+                            if (toUnlock != null) {
+                                toUnlock.unlock();
+                            }
                         }
                     } else {
                         task.run();
@@ -718,20 +725,8 @@ public final class RenderQueueImpl implements RenderQueue {
                     }
                     try {
                         if (command instanceof MergedBatchCommand merged) {
-                            final Object nextLogical;
-                            if (compositeSeg != null && innerIdx + 1 < compositeSeg.entryCount()) {
-                                nextLogical = compositeSeg.externalEntryAt(innerIdx + 1);
-                            } else {
-                                final int nextTopIdx = entryIdx + 1;
-                                if (nextTopIdx < totalEntries) {
-                                    final Object candidate = entries.get(nextTopIdx);
-                                    nextLogical = (candidate instanceof CommandSegment nextSeg && nextSeg.hasExternalEntries())
-                                            ? peekNextFromTop(entries, nextTopIdx, totalEntries)
-                                            : candidate;
-                                } else {
-                                    nextLogical = null;
-                                }
-                            }
+                            final Object nextLogical = peekNextLogicalEntry(
+                                    entries, compositeSeg, entryIdx, innerIdx, totalEntries);
                             final boolean runTail = nextLogical == null
                                     || nextLogical.getClass() != command.getClass();
                             nextEntry = (compositeSeg != null) ? entryIdx : (entryIdx + 1);
@@ -741,7 +736,14 @@ public final class RenderQueueImpl implements RenderQueue {
                         } else {
                             nextEntry = (compositeSeg != null) ? entryIdx : (entryIdx + 1);
                             nextInner = (compositeSeg != null) ? (innerIdx + 1) : 0;
-                            command.execute();
+                            final boolean skipRedundantFlush =
+                                    ProbeSiteCommand.unwrap(command) instanceof FlushGlCommand
+                                            && isPrecedingFlushSubsumedByNext(
+                                                    peekNextLogicalEntry(
+                                                            entries, compositeSeg, entryIdx, innerIdx, totalEntries));
+                            if (!skipRedundantFlush) {
+                                command.execute();
+                            }
                             inMergedRun = false;
                         }
                     } catch (SuspendFrameException suspend) {
@@ -750,7 +752,7 @@ public final class RenderQueueImpl implements RenderQueue {
                         }
                         nextEntry = entryIdx;
                         nextInner = innerIdx;
-                        LockSupport.parkNanos(SUSPEND_REQUEUE_BACKOFF_NANOS);
+                        parkWithLockReleased(SUSPEND_REQUEUE_BACKOFF_NANOS);
                         final ContinuationTask continuation;
                         if (activeContinuation != null) {
                             activeContinuation.updateCursor(entryIdx, innerIdx);
@@ -791,6 +793,10 @@ public final class RenderQueueImpl implements RenderQueue {
                     nextEntry = entryIdx;
                     nextInner = innerIdx;
                 }
+                final ReentrantLock activeLock = heldExecutionLock;
+                if (activeLock != null && !inMergedRun && !hasOpenModernSession && activeLock.hasQueuedThreads()) {
+                    yieldExecutionLock(activeLock);
+                }
             }
             return false;
         } catch (Throwable failure) {
@@ -809,6 +815,56 @@ public final class RenderQueueImpl implements RenderQueue {
                     session.ensureLegacy();
                 }
             }
+        }
+    }
+
+    private static Object peekNextLogicalEntry(final List<Object> entries,
+                                               final CommandSegment compositeSeg,
+                                               final int entryIdx,
+                                               final int innerIdx,
+                                               final int totalEntries) {
+        if (compositeSeg != null && innerIdx + 1 < compositeSeg.entryCount()) {
+            return compositeSeg.externalEntryAt(innerIdx + 1);
+        }
+        final int nextTopIdx = entryIdx + 1;
+        if (nextTopIdx >= totalEntries) {
+            return null;
+        }
+        final Object candidate = entries.get(nextTopIdx);
+        return (candidate instanceof CommandSegment nextSeg && nextSeg.hasExternalEntries())
+                ? peekNextFromTop(entries, nextTopIdx, totalEntries)
+                : candidate;
+    }
+
+    private static boolean isPrecedingFlushSubsumedByNext(final Object nextLogical) {
+        return nextLogical instanceof GlCommand nextCmd
+                && ProbeSiteCommand.unwrap(nextCmd).subsumesPrecedingFlush();
+    }
+
+    private void yieldExecutionLock(final ReentrantLock lock) {
+        heldExecutionLock = null;
+        lock.unlock();
+        try {
+            Thread.onSpinWait();
+        } finally {
+            lock.lock();
+            heldExecutionLock = lock;
+        }
+    }
+
+    private void parkWithLockReleased(final long nanos) {
+        final ReentrantLock lock = heldExecutionLock;
+        if (lock == null) {
+            LockSupport.parkNanos(nanos);
+            return;
+        }
+        heldExecutionLock = null;
+        lock.unlock();
+        try {
+            LockSupport.parkNanos(nanos);
+        } finally {
+            lock.lock();
+            heldExecutionLock = lock;
         }
     }
 
