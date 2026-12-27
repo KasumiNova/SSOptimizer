@@ -28,6 +28,10 @@
   - `sso-standalone`（Standalone 独立启动器进程）
 - 原生库子模块：各 C++ 支持模块下设 `native/`（或 `native-texcompress/`）子模块（`native-render`、`native-loading`、`native-texcompress`、`native-font`、`native-ime`），产物 `libssoptimizer_<module>.so` / `ssoptimizer_<module>.dll`，JNI 生成头统一输出到根级 `native-headers/generated/`。
 
+## Profiler 性能分析
+
+分析 Starsector 或 SSO 的 JFR、定位慢帧和线程等待、核对模组开销或比较性能回归时，先读 [workflow-ssoptimizer-profiler](.agent/skills/workflow-ssoptimizer-profiler/SKILL.md)。使用 `tools/profile` 的 CLI、`query` 或 MCP stdio 时按 [调用规范](.agent/skills/workflow-ssoptimizer-profiler/reference/invocation.md) 选择参数和验证结果。
+
 ## 模块依赖规则
 
 1. 允许严格单向分层依赖（严禁环路）：

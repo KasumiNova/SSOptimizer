@@ -192,6 +192,7 @@ build/standalone/linux/obf/launch-ssoptimizer.sh --game '/path/to/Starsector'
 - [运行配置与启动档位](docs/design/dev-environment-run-profiles.md)
 - [故障排查指引](docs/design/dev-environment-troubleshooting.md)
 - [调试能力设计](docs/design/debug-capability-design.md)
+- [JFR 性能分析器（Web、CLI 与 MCP）](tools/profile/README.md) · [Agent 分析流程](.agent/skills/workflow-ssoptimizer-profiler/SKILL.md) · [设计文档](docs/design/jfr-profiler.md)
 - [系统属性索引（历史参考）](docs/design/system-properties.md)
 
 ### 渲染、字体与纹理
