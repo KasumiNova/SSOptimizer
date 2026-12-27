@@ -72,8 +72,7 @@ impl Recording {
         let mut claims = HashMap::<StringId, Option<String>>::new();
         for entry in entries {
             let reserved = entry.id.is_empty();
-            if (embedded && reserved)
-                || reserved != entry.name.is_empty()
+            if reserved != entry.name.is_empty()
                 || (!reserved && (entry.id.trim().is_empty() || entry.name.trim().is_empty()))
             {
                 return Err(
@@ -179,6 +178,7 @@ mod tests {
         let mut b = RecordingBuilder::new("embedded", 0);
         let game_mod = b.intern_method("", "data/scripts/Ship", "run", "()V");
         let extension = b.intern_method("", "data/scripts/Render", "draw", "()V");
+        let revoked = b.intern_method("", "data/scripts/Revoked", "run", "()V");
         let ambiguous = b.intern_method("", "data/scripts/Shared", "run", "()V");
         b.event_type_counts.insert("sso.ModClass".into(), 4);
         b.upsert_mod_source(ModCodeSourceRecord {
@@ -193,8 +193,13 @@ mod tests {
             entry(
                 "ship",
                 "Ship Pack",
-                &["data/scripts/Ship", "data/scripts/Shared"],
+                &[
+                    "data/scripts/Ship",
+                    "data/scripts/Shared",
+                    "data/scripts/Revoked",
+                ],
             ),
+            entry("", "", &["data/scripts/Revoked"]),
             entry(
                 "sso:render",
                 "Renderer",
@@ -205,6 +210,7 @@ mod tests {
         assert_eq!(rec.method_mod(game_mod), Some(("ship", "Ship Pack")));
         assert_eq!(rec.method_mod(extension), Some(("sso:render", "Renderer")));
         assert_eq!(rec.method_mod(ambiguous), None);
+        assert_eq!(rec.method_mod(revoked), None);
         assert!(rec.apply_mod_index(vec![]).is_err());
         assert_eq!(rec.mod_index.matched_class_count(), 2);
     }

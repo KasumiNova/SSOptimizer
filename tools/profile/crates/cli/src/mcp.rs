@@ -1,10 +1,10 @@
 use serde_json::{Value, json};
-use sso_profile_core::model::{Recording, SampleKind, ThreadId, ThreadRole};
+use sso_profile_core::model::{Recording, ThreadId, ThreadRole};
 use sso_profile_core::query::{
     ErrorEnvelope, QUERY_SCHEMA_VERSION, WindowDto, execute_analyze_waits, execute_attribution,
     execute_call_tree, execute_compare, execute_find_slow_frames, execute_hotspots,
     execute_memory_stats, execute_render_stats, execute_stages, execute_summary, execute_timeline,
-    execute_worker_stats, recording_capabilities,
+    execute_worker_stats, parse_sample_source, recording_capabilities,
 };
 use sso_profile_core::stats::{
     HotspotMetric, SymbolDisplayMode, SymbolResolver, TargetSymbolFilter, TimeWindow,
@@ -286,7 +286,7 @@ impl McpServer {
             "get_hotspots" => {
                 let s = self.require_session(args)?;
                 let win = parse_opt_window(args)?;
-                let event_kind = parse_sample_kind(args)?;
+                let event_kind = parse_sample_source(args, &s.recording)?;
                 let metric = parse_metric(args)?;
                 let mode = parse_display_mode(args)?;
                 let tf = parse_thread_filter(&s.recording, args)?;
@@ -319,7 +319,7 @@ impl McpServer {
             "get_call_tree" | "get_callers" => {
                 let s = self.require_session(args)?;
                 let win = parse_opt_window(args)?;
-                let event_kind = parse_sample_kind(args)?;
+                let event_kind = parse_sample_source(args, &s.recording)?;
                 let mode = parse_display_mode(args)?;
                 let tf = parse_thread_filter(&s.recording, args)?;
                 let root_method = parse_opt_method_id(args)?;
@@ -347,7 +347,13 @@ impl McpServer {
                 let win = parse_opt_window(args)?;
                 let tf = parse_thread_filter(&s.recording, args)?;
                 let buckets = parse_opt_usize(args, "buckets", 60)?;
-                let resp = execute_timeline(&s.recording, win, buckets, tf.as_ref());
+                let resp = execute_timeline(
+                    &s.recording,
+                    win,
+                    buckets,
+                    tf.as_ref(),
+                    parse_sample_source(args, &s.recording)?,
+                );
                 Ok((
                     format!("timeline: {} buckets", resp.buckets.len()),
                     serde_json::to_value(resp).unwrap(),
@@ -450,7 +456,7 @@ impl McpServer {
             "get_attribution" => {
                 let s = self.require_session(args)?;
                 let win = parse_opt_window(args)?;
-                let event_kind = parse_sample_kind(args)?;
+                let event_kind = parse_sample_source(args, &s.recording)?;
                 let metric = parse_metric(args)?;
                 let mode = parse_display_mode(args)?;
                 let tf = parse_thread_filter(&s.recording, args)?;
@@ -482,7 +488,7 @@ impl McpServer {
                 let after = self.sessions.get(after_id).ok_or_else(|| {
                     ErrorEnvelope::new("UNKNOWN_HANDLE", format!("unknown afterRecordingId '{after_id}'"), false)
                 })?;
-                let event_kind = parse_sample_kind(args)?;
+                let event_kind = parse_sample_source(args, &before.recording)?;
                 let metric = parse_metric(args)?;
                 let mode = parse_display_mode(args)?;
                 let group_sub = match args.get("groupBy") {
@@ -607,16 +613,6 @@ fn parse_opt_window_key(args: &Value, key: &str) -> Result<Option<TimeWindow>, E
         ErrorEnvelope::new("INVALID_ARGUMENT", format!("invalid {key} object: {e}"), false)
     })?;
     Ok(Some(dto.parse()?))
-}
-
-fn parse_sample_kind(args: &Value) -> Result<SampleKind, ErrorEnvelope> {
-    let ev = args
-        .get("eventType")
-        .and_then(|v| v.as_str())
-        .unwrap_or("jdk.ExecutionSample");
-    SampleKind::from_event_name(ev).ok_or_else(|| {
-        ErrorEnvelope::new("INVALID_ARGUMENT", format!("unsupported sample eventType '{ev}'"), false)
-    })
 }
 
 fn parse_metric(args: &Value) -> Result<HotspotMetric, ErrorEnvelope> {
@@ -939,6 +935,7 @@ fn tool_definitions() -> Value {
                     "window": { "type": "object" },
                     "threadIds": { "type": "array", "items": { "type": "string" } },
                     "threadRole": { "type": "string" },
+                    "eventType": { "type": "string" },
                     "buckets": { "type": "integer" }
                 }
             }

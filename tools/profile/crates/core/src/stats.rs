@@ -139,15 +139,17 @@ pub(crate) fn selected_stacks<K: Eq + std::hash::Hash>(
 ) -> (u64, HashMap<K, u64>) {
     let mut weights = HashMap::<K, u64>::new();
     let mut denominator = 0u64;
+    let scale = source.scale(rec);
     for s in &rec.samples {
-        if source.includes(s.kind)
-            && window.contains_point(s.time_ns)
-            && threads.is_none_or(|ids| ids.contains(&s.thread_id))
-        {
-            denominator = denominator.saturating_add(s.weight);
+        if source.includes(s.kind) && threads.is_none_or(|ids| ids.contains(&s.thread_id)) {
+            let value = s.in_window(window).saturating_mul(scale(s));
+            if value == 0 {
+                continue;
+            }
+            denominator = denominator.saturating_add(value);
             if let Some(k) = key(s) {
                 let weight = weights.entry(k).or_default();
-                *weight = weight.saturating_add(s.weight);
+                *weight = weight.saturating_add(value);
             }
         }
     }
@@ -239,6 +241,10 @@ pub fn compute_hotspots(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CallTreeNode {
+    #[serde(rename = "frameType")]
+    pub frame_type: Option<String>,
+    #[serde(rename = "traceTarget")]
+    pub trace_target: Option<String>,
     pub method_id: MethodId,
     pub symbol: String,
     pub subsystem: String,
@@ -451,6 +457,13 @@ impl TreeBuilder<'_> {
                 };
                 let sym = self.resolver.resolve(self.rec, mid, self.mode);
                 CallTreeNode {
+                    frame_type: self
+                        .rec
+                        .methods
+                        .get(mid as usize)
+                        .and_then(|m| m.frame_type)
+                        .map(str::to_owned),
+                    trace_target: self.rec.trace_target(mid),
                     method_id: mid,
                     symbol: sym.display,
                     subsystem: sym.subsystem,
@@ -939,7 +952,6 @@ pub fn analyze_thread_waits(
 ) -> Option<(WaitPartitionResult, &'static str)> {
     let mut intervals: Vec<WaitInterval> = Vec::new();
     let mut has_explicit = false;
-    let mut has_jdk = false;
 
     for sp in &rec.spans {
         if sp.thread_id != thread_id || window.overlap(sp.start_ns, sp.end_ns).is_none() {
@@ -974,7 +986,6 @@ pub fn analyze_thread_waits(
                 });
             }
             SpanKind::ThreadPark => {
-                has_jdk = true;
                 intervals.push(WaitInterval {
                     start_ns: sp.start_ns,
                     end_ns: sp.end_ns,
@@ -983,7 +994,6 @@ pub fn analyze_thread_waits(
                 });
             }
             SpanKind::ThreadSleep => {
-                has_jdk = true;
                 intervals.push(WaitInterval {
                     start_ns: sp.start_ns,
                     end_ns: sp.end_ns,
@@ -991,12 +1001,16 @@ pub fn analyze_thread_waits(
                     priority: 1,
                 });
             }
-            SpanKind::JavaMonitorEnter | SpanKind::JavaMonitorWait => {
-                has_jdk = true;
+            SpanKind::JavaMonitorEnter | SpanKind::JavaMonitorWait | SpanKind::NativeLock => {
                 intervals.push(WaitInterval {
                     start_ns: sp.start_ns,
                     end_ns: sp.end_ns,
-                    reason: "LOCK_CONTENTION".to_owned(),
+                    reason: match sp.kind {
+                        SpanKind::NativeLock => "NATIVE_LOCK",
+                        SpanKind::JavaMonitorWait => "MONITOR_WAIT",
+                        _ => "LOCK_CONTENTION",
+                    }
+                    .to_owned(),
                     priority: 1,
                 });
             }
@@ -1006,18 +1020,14 @@ pub fn analyze_thread_waits(
 
     // 有效线程存活窗口裁剪
     let eff_win = effective_thread_window(rec, window, thread_id);
-    if !intervals.is_empty() {
-        let source = if has_explicit {
-            "measured_spans"
-        } else if has_jdk {
-            "jdk_threshold_lower_bound"
-        } else {
-            "measured_spans"
-        };
-        return Some((partition_exclusive_waits(eff_win, &intervals), source));
+    if has_explicit {
+        return Some((
+            partition_exclusive_waits(eff_win, &intervals),
+            "measured_spans",
+        ));
     }
 
-    // 无明细区间时，检查是否存在属于该线程且完整落在选区内的 sso.WaitTotal 汇总。
+    // 帧汇总没有可供去重的起止时刻，不能与阈值过滤后的底层等待直接相加。
     let java_tid = rec
         .thread(thread_id)
         .map(|t| t.java_thread_id)
@@ -1060,7 +1070,12 @@ pub fn analyze_thread_waits(
             "wait_totals",
         ));
     }
-    None
+    (!intervals.is_empty()).then(|| {
+        (
+            partition_exclusive_waits(eff_win, &intervals),
+            "jdk_threshold_lower_bound",
+        )
+    })
 }
 
 pub fn effective_thread_window(
@@ -1117,8 +1132,7 @@ pub fn union_duration_ns(window: TimeWindow, spans: &[(i64, i64)]) -> i64 {
 pub struct TimelineBucket {
     pub start_ns: String,
     pub end_ns: String,
-    /// 原查询协议的累计权重。跨采样源的事件个数单独使用 sample_count。
-    pub samples: u64,
+    pub weight: u64,
     pub sample_count: u64,
     pub java_samples: u64,
     pub native_samples: u64,
@@ -1137,6 +1151,7 @@ pub fn build_timeline(
     window: TimeWindow,
     buckets: usize,
     thread_filter: Option<&HashSet<ThreadId>>,
+    source: SampleSource,
 ) -> Vec<TimelineBucket> {
     let n = buckets.clamp(1, 2000);
     let dur = window.duration_ns().max(1);
@@ -1145,6 +1160,14 @@ pub fn build_timeline(
     let mut java = vec![0u64; n];
     let mut native = vec![0u64; n];
     let mut allocations = vec![0u64; n];
+    let allocation_kind = if rec
+        .sources
+        .contains(&SampleSource::Event(SampleKind::ObjectAllocationSample))
+    {
+        SampleKind::ObjectAllocationSample
+    } else {
+        SampleKind::Tlab
+    };
     let mut durations = vec![Vec::new(); n];
     let mut sim = vec![(0i128, 0i128); n];
     let mut gc_ns = vec![0i64; n];
@@ -1157,24 +1180,36 @@ pub fn build_timeline(
         (((rel + 1) * n as u128 - 1) / dur as u128) as usize
     };
 
+    let boundary = |i: usize| window.start_ns + (dur as i128 * i as i128 / n as i128) as i64;
+    let scale = source.scale(rec);
     for s in &rec.samples {
-        if !window.contains_point(s.time_ns) {
+        if thread_filter.is_some_and(|ids| !ids.contains(&s.thread_id)) {
             continue;
         }
-        if let Some(tf) = thread_filter {
-            if !tf.contains(&s.thread_id) {
-                continue;
+        let idx = bucket_of(s.time_ns);
+        if window.contains_point(s.time_ns) {
+            counts[idx] += 1;
+            match s.kind {
+                SampleKind::ExecutionSample => java[idx] += 1,
+                SampleKind::NativeMethodSample => native[idx] += 1,
+                kind if kind == allocation_kind => {
+                    allocations[idx] = allocations[idx].saturating_add(s.weight)
+                }
+                _ => {}
             }
         }
-        let idx = bucket_of(s.time_ns);
-        counts[idx] += 1;
-        weights[idx] = weights[idx].saturating_add(s.weight);
-        let bucket = match s.kind {
-            SampleKind::ExecutionSample => &mut java[idx],
-            SampleKind::NativeMethodSample => &mut native[idx],
-            SampleKind::ObjectAllocationSample => &mut allocations[idx],
-        };
-        *bucket = bucket.saturating_add(s.weight);
+        if !source.includes(s.kind) || s.in_window(window) == 0 {
+            continue;
+        }
+        let last = bucket_of(s.time_ns.saturating_add(s.span_ns));
+        let factor = scale(s);
+        for (i, weight) in weights.iter_mut().enumerate().take(last + 1).skip(idx) {
+            let part = s.in_window(TimeWindow {
+                start_ns: boundary(i),
+                end_ns: boundary(i + 1),
+            });
+            *weight = weight.saturating_add(part.saturating_mul(factor));
+        }
     }
 
     let mut gc_spans: Vec<(i64, i64)> = Vec::new();
@@ -1186,11 +1221,11 @@ pub fn build_timeline(
         }
     }
     if !gc_spans.is_empty() {
-        for i in 0..n {
-            let bs = window.start_ns + (((dur as i128) * (i as i128)) / (n as i128)) as i64;
-            let be = window.start_ns + (((dur as i128) * ((i + 1) as i128)) / (n as i128)) as i64;
+        for (i, pause) in gc_ns.iter_mut().enumerate() {
+            let bs = boundary(i);
+            let be = boundary(i + 1);
             if be > bs {
-                gc_ns[i] = union_duration_ns(
+                *pause = union_duration_ns(
                     TimeWindow {
                         start_ns: bs,
                         end_ns: be,
@@ -1233,7 +1268,7 @@ pub fn build_timeline(
             TimelineBucket {
                 start_ns: bs.to_string(),
                 end_ns: be.to_string(),
-                samples: weights[i],
+                weight: weights[i],
                 sample_count: counts[i],
                 java_samples: java[i],
                 native_samples: native[i],
@@ -1275,6 +1310,8 @@ mod tree_tests {
 
     fn sample(stack_id: StackId, kind: SampleKind, weight: u64) -> SampleRecord {
         SampleRecord {
+            state: 0,
+            span_ns: 0,
             time_ns: 10,
             thread_id: 0,
             stack_id,
@@ -1283,6 +1320,141 @@ mod tree_tests {
             chunk_index: 0,
             byte_offset: 0,
         }
+    }
+
+    #[test]
+    fn wall_batches_and_duration_events_conserve_weight_across_buckets() {
+        let mut b = RecordingBuilder::new("wall", 0);
+        b.sampling.push(crate::model::SamplingConfig {
+            wall_ns: Some(10),
+            has_wall: true,
+            ..Default::default()
+        });
+        // 实际命中 10、20、30、40、50，20 和 40 都恰好落在分桶边界。
+        b.samples.push(SampleRecord {
+            span_ns: 40,
+            ..sample(0, SampleKind::Wall, 5)
+        });
+        b.samples.push(SampleRecord {
+            span_ns: 40,
+            ..sample(0, SampleKind::ThreadPark, 40)
+        });
+        let rec = b.finish();
+        let weights = |source| {
+            build_timeline(&rec, WINDOW, 5, None, source)
+                .into_iter()
+                .map(|b| b.weight)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(weights(SampleKind::Wall.into()), [10, 20, 20, 0, 0]);
+        assert_eq!(weights(SampleSource::Waits), [10, 20, 10, 0, 0]);
+        let win = TimeWindow {
+            start_ns: 20,
+            end_ns: 50,
+        };
+        assert_eq!(
+            selected_stacks(&rec, SampleKind::Wall.into(), win, None, |_| Some(())).0,
+            30
+        );
+        assert_eq!(
+            selected_stacks(&rec, SampleSource::Waits, win, None, |_| Some(())).0,
+            30
+        );
+    }
+
+    #[test]
+    fn cpu_period_is_per_chunk_and_unknown_rates_only_allow_relative_weights() {
+        use crate::model::{ActiveSettingRecord, SamplingConfig};
+        let config = |engine: &str, period: &str| {
+            let mut config = SamplingConfig::from_settings(
+                &[
+                    ("jdk.ActiveRecording", "engine", engine),
+                    ("jdk.ActiveRecording", "event", "cpu"),
+                    ("jdk.ExecutionSample", "interval", period),
+                ]
+                .map(|(e, k, v)| ActiveSettingRecord {
+                    event_name: e.into(),
+                    setting_name: k.into(),
+                    value: v.into(),
+                }),
+            );
+            assert_eq!(config.execution, Some(SampleKind::Cpu));
+            config.has_cpu = true;
+            config
+        };
+        let mut b = RecordingBuilder::new("joint", 0);
+        b.sampling.extend([
+            SamplingConfig::default(),
+            config("perf_events", "500000"),
+            config("ctimer", "2000000"),
+        ]);
+        let tid = b.intern_thread(1, 1, "main");
+        b.samples.push(sample(0, ExecutionSample, 1));
+        b.samples.push(sample(0, NativeMethodSample, 1));
+        for chunk_index in 1..=2 {
+            b.samples.push(SampleRecord {
+                chunk_index,
+                thread_id: tid,
+                ..sample(0, SampleKind::Cpu, 1)
+            });
+        }
+        let mut rec = b.finish();
+        let cpu = rec.default_source();
+        assert_eq!(cpu.unit(&rec), "ns");
+        assert_eq!(cpu.interval(&rec), None);
+        let total =
+            |rec: &Recording, source| selected_stacks(rec, source, WINDOW, None, |_| Some(())).0;
+        assert_eq!(total(&rec, cpu), 2_500_000);
+        assert_eq!(total(&rec, SampleSource::Execution), 2);
+        let summary = crate::query::execute_summary("a", "v1", &rec, Some(WINDOW));
+        assert_eq!(
+            summary.threads[0].activity.cpu_ns.as_deref(),
+            Some("2500000")
+        );
+        assert_eq!(summary.threads[0].activity.wall_ns, None);
+        rec.sampling[1] = config("ctimer", "100000");
+        assert_eq!(cpu.unit(&rec), "samples");
+        assert_eq!(total(&rec, cpu), 2);
+    }
+
+    #[test]
+    fn trace_includes_partial_time_but_percentiles_use_only_complete_calls() {
+        let mut b = RecordingBuilder::new("trace", 0);
+        let method = b.intern_method("", "pkg/Engine", "update", "(F)V");
+        let init = b.intern_method("", "pkg/Engine", "<init>", "()V");
+        let stack = b.stacks.intern_node(0, method, 10, 0, 2, false);
+        for (time_ns, span_ns) in [(10, 5), (20, 12), (90, 50)] {
+            b.samples.push(SampleRecord {
+                time_ns,
+                span_ns,
+                ..sample(stack, SampleKind::Trace, span_ns as u64)
+            });
+        }
+        let rec = b.finish();
+        assert_eq!(rec.trace_target(init), None);
+        let hits = crate::query::execute_hotspots(
+            "a",
+            "v1",
+            &rec,
+            &RawSymbolResolver,
+            MODE,
+            Some(WINDOW),
+            None,
+            SampleKind::Trace,
+            SelfWeight,
+            None,
+            0,
+            10,
+        );
+        assert_eq!(hits.rows[0].weight, "27");
+        assert_eq!(
+            hits.rows[0].trace_target.as_deref(),
+            Some("pkg.Engine.update(F)V")
+        );
+        let trace = hits.rows[0].trace.as_ref().unwrap();
+        assert_eq!(trace.calls, 2);
+        assert_eq!(trace.p95_ns, "12");
+        assert_eq!(trace.p99_ns, "12");
     }
 
     struct Resolver;

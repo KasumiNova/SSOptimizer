@@ -1,7 +1,7 @@
 use crate::compare::{CompareResult, compare_hotspots};
 use crate::model::{
-    EnvironmentMetadata, MethodId, Recording, SampleSource, SessionMetadata, SpanKind, ThreadId,
-    ThreadRole,
+    EnvironmentMetadata, MethodId, Recording, SampleKind, SampleSource, SessionMetadata, SpanKind,
+    ThreadId, ThreadRole,
 };
 use crate::stats::{
     CallTreeFilter, CallTreeNode, FrameMetrics, HotspotMetric, SymbolDisplayMode, SymbolResolver,
@@ -10,9 +10,53 @@ use crate::stats::{
     threads_by_role, union_duration_ns,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const QUERY_SCHEMA_VERSION: u32 = 1;
+
+pub fn parse_sample_source(args: &Value, rec: &Recording) -> Result<SampleSource, ErrorEnvelope> {
+    match args.get("eventType") {
+        None | Some(Value::Null) => Ok(rec.default_source()),
+        Some(Value::String(name)) => SampleSource::parse(name).ok_or_else(|| {
+            ErrorEnvelope::new(
+                "INVALID_ARGUMENT",
+                format!("unsupported sample eventType '{name}'"),
+                false,
+            )
+        }),
+        _ => Err(ErrorEnvelope::new(
+            "INVALID_ARGUMENT",
+            "eventType must be a string",
+            false,
+        )),
+    }
+}
+
+fn source_limitations(source: SampleSource, rec: &Recording) -> Vec<String> {
+    let mut result = match source_evidence(source) {
+        EvidenceKind::Measured => vec!["THRESHOLD_FILTERED".to_owned()],
+        EvidenceKind::Sampled => vec!["SAMPLES_NOT_CALL_COUNT".to_owned()],
+        _ => Vec::new(),
+    };
+    if matches!(
+        source,
+        SampleSource::Event(SampleKind::Cpu | SampleKind::Wall)
+    ) && source.unit(rec) != "ns"
+    {
+        result.push("UNVERIFIED_SAMPLE_PERIOD".to_owned());
+    }
+    result
+}
+
+fn source_evidence(source: SampleSource) -> EvidenceKind {
+    match source {
+        SampleSource::Waits => EvidenceKind::Measured,
+        SampleSource::Event(k) if k.is_duration() => EvidenceKind::Measured,
+        SampleSource::Event(SampleKind::Outstanding | SampleKind::Free) => EvidenceKind::Derived,
+        _ => EvidenceKind::Sampled,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,13 +154,14 @@ pub struct CapabilitiesDto {
 }
 
 pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
-    let has_samples = !rec.samples.is_empty();
+    let has_samples = !rec.sources.is_empty();
     let has_frames = !rec.frames.is_empty();
     let has_wait_spans = rec.spans.iter().any(|s| {
         matches!(
             s.kind,
             SpanKind::FlareWait
                 | SpanKind::StrideWait
+                | SpanKind::NativeLock
                 | SpanKind::ThreadPark
                 | SpanKind::ThreadSleep
                 | SpanKind::JavaMonitorEnter
@@ -182,7 +227,92 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleSourceDto {
+    pub event_type: String,
+    pub unit: String,
+    pub interval_ns: Option<String>,
+    pub engine: Option<String>,
+    pub counter: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadActivity {
+    pub cpu_ns: Option<String>,
+    pub wall_ns: Option<String>,
+    pub wall_states: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+struct ThreadWeights {
+    cpu: u64,
+    wall: u64,
+    states: BTreeMap<u32, u64>,
+    records: u64,
+}
+
+impl ThreadWeights {
+    fn activity(&self, rec: &Recording) -> ThreadActivity {
+        let duration = |kind, value: u64| {
+            (SampleSource::Event(kind).unit(rec) == "ns").then(|| value.to_string())
+        };
+        ThreadActivity {
+            cpu_ns: duration(SampleKind::Cpu, self.cpu),
+            wall_ns: duration(SampleKind::Wall, self.wall),
+            wall_states: self
+                .states
+                .iter()
+                .map(|(&state, n)| {
+                    let label = if state == 0 {
+                        "STATE_UNKNOWN"
+                    } else {
+                        rec.strings.get(state)
+                    };
+                    (label.to_owned(), n.to_string())
+                })
+                .collect(),
+        }
+    }
+}
+
+fn thread_weights(
+    rec: &Recording,
+    win: TimeWindow,
+    thread: Option<ThreadId>,
+) -> HashMap<ThreadId, ThreadWeights> {
+    let mut weights = HashMap::<ThreadId, ThreadWeights>::new();
+    let cpu_scale = SampleSource::Event(SampleKind::Cpu).scale(rec);
+    let wall_scale = SampleSource::Event(SampleKind::Wall).scale(rec);
+    for sample in &rec.samples {
+        if thread.is_some_and(|id| sample.thread_id != id) {
+            continue;
+        }
+        let w = sample.in_window(win);
+        if w == 0 {
+            continue;
+        }
+        let row = weights.entry(sample.thread_id).or_default();
+        row.records += 1;
+        match sample.kind {
+            SampleKind::Cpu => {
+                row.cpu = row.cpu.saturating_add(w.saturating_mul(cpu_scale(sample)))
+            }
+            SampleKind::Wall => {
+                let w = w.saturating_mul(wall_scale(sample));
+                row.wall = row.wall.saturating_add(w);
+                *row.states.entry(sample.state).or_default() += w;
+            }
+            _ => {}
+        }
+    }
+    weights
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThreadSummaryDto {
+    #[serde(flatten)]
+    pub activity: ThreadActivity,
     #[serde(rename = "threadId")]
     pub thread_id: String,
     #[serde(rename = "javaThreadId")]
@@ -218,6 +348,8 @@ pub struct SummaryResponse {
     pub frame_metrics: Option<FrameMetrics>,
     #[serde(rename = "gcPauseUnionNs")]
     pub gc_pause_union_ns: String,
+    #[serde(rename = "sampleSources")]
+    pub sample_sources: Vec<SampleSourceDto>,
     pub threads: Vec<ThreadSummaryDto>,
     pub limitations: Vec<String>,
 }
@@ -231,12 +363,23 @@ pub fn execute_summary(
     let full_win = full_recording_window(rec);
     let win = window.unwrap_or(full_win);
     let caps = recording_capabilities(rec);
-    let mut thread_samples: HashMap<ThreadId, u64> = HashMap::new();
-    for s in &rec.samples {
-        if win.contains_point(s.time_ns) {
-            *thread_samples.entry(s.thread_id).or_insert(0) += 1;
-        }
-    }
+    let thread_samples = thread_weights(rec, win, None);
+    let empty = ThreadWeights::default();
+    let sample_sources = rec
+        .sources
+        .iter()
+        .map(|&source| SampleSourceDto {
+            event_type: source.event_name().to_owned(),
+            unit: source.unit(rec).to_owned(),
+            interval_ns: source.interval(rec).map(|v| v.to_string()),
+            engine: source.engine(rec).map(str::to_owned),
+            counter: if source == SampleSource::Event(SampleKind::Hardware) {
+                rec.sampling.iter().find_map(|c| c.counter.clone())
+            } else {
+                None
+            },
+        })
+        .collect();
     let mut threads: Vec<ThreadSummaryDto> = rec
         .threads
         .iter()
@@ -247,7 +390,12 @@ pub fn execute_summary(
             name: t.name.clone(),
             role: t.role,
             role_basis: t.role_basis.to_owned(),
-            samples: thread_samples.get(&t.id).copied().unwrap_or(0).to_string(),
+            samples: thread_samples
+                .get(&t.id)
+                .unwrap_or(&empty)
+                .records
+                .to_string(),
+            activity: thread_samples.get(&t.id).unwrap_or(&empty).activity(rec),
         })
         .collect();
     threads.sort_by(|a, b| {
@@ -265,6 +413,11 @@ pub fn execute_summary(
     let gc_union = union_duration_ns(win, &gc_pauses);
 
     let mut limitations = vec!["NO_GPU_TIMING".to_owned()];
+    if rec.sources.iter().any(|s| {
+        matches!(s, SampleSource::Event(SampleKind::Cpu | SampleKind::Wall)) && s.unit(rec) != "ns"
+    }) {
+        limitations.push("UNVERIFIED_SAMPLE_PERIOD".to_owned());
+    }
     if caps.frames == Coverage::Unavailable {
         limitations.push("NO_FRAME_BOUNDARIES".to_owned());
     }
@@ -300,13 +453,27 @@ pub fn execute_summary(
         environment: rec.environment.clone(),
         frame_metrics: compute_frame_metrics(rec, win, false),
         gc_pause_union_ns: gc_union.to_string(),
+        sample_sources,
         threads,
         limitations,
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceStats {
+    pub calls: usize,
+    pub p95_ns: String,
+    pub p99_ns: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HotspotRowDto {
+    #[serde(rename = "frameType")]
+    pub frame_type: Option<String>,
+    #[serde(rename = "traceTarget")]
+    pub trace_target: Option<String>,
+    pub trace: Option<TraceStats>,
     #[serde(rename = "methodId")]
     pub method_id: String,
     pub symbol: String,
@@ -368,11 +535,54 @@ pub fn execute_hotspots(
     let page_limit = limit.clamp(1, 200);
     let total_rows = res.rows.len();
     let end = offset.saturating_add(page_limit).min(total_rows);
+    // 分位数只包括完整落在选区内、栈顶确为目标方法的调用。父级聚合不代表父方法被追踪。
+    let mut traces = HashMap::<MethodId, Vec<u64>>::new();
+    if event_kind == SampleSource::Event(SampleKind::Trace) && offset < end {
+        for row in &res.rows[offset..end] {
+            traces.insert(row.method_id, Vec::new());
+        }
+        for sample in &rec.samples {
+            if sample.kind != SampleKind::Trace
+                || thread_filter.is_some_and(|ids| !ids.contains(&sample.thread_id))
+                || !win.contains_span_completely(
+                    sample.time_ns,
+                    sample.time_ns.saturating_add(sample.span_ns),
+                )
+            {
+                continue;
+            }
+            if let Some(values) = rec
+                .stacks
+                .node(sample.stack_id)
+                .and_then(|node| traces.get_mut(&node.method))
+            {
+                values.push(sample.weight);
+            }
+        }
+    }
     let page_rows = if offset < total_rows {
         res.rows[offset..end]
             .iter()
             .map(|r| HotspotRowDto {
                 method_id: format!("m{}", r.method_id),
+                frame_type: rec
+                    .methods
+                    .get(r.method_id as usize)
+                    .and_then(|m| m.frame_type)
+                    .map(str::to_owned),
+                trace_target: rec.trace_target(r.method_id),
+                trace: traces
+                    .remove(&r.method_id)
+                    .filter(|v| !v.is_empty())
+                    .map(|mut v| {
+                        v.sort_unstable();
+                        let rank = |p: usize| v[(v.len() * p).div_ceil(100) - 1].to_string();
+                        TraceStats {
+                            calls: v.len(),
+                            p95_ns: rank(95),
+                            p99_ns: rank(99),
+                        }
+                    }),
                 symbol: r.symbol.clone(),
                 weight: r.weight.to_string(),
                 share: r.share,
@@ -403,10 +613,8 @@ pub fn execute_hotspots(
         Coverage::Unavailable
     };
 
-    let mut limitations = vec![
-        "SAMPLES_NOT_CALL_COUNT".to_owned(),
-        "NO_GPU_TIMING".to_owned(),
-    ];
+    let mut limitations = source_limitations(event_kind, rec);
+    limitations.push("NO_GPU_TIMING".to_owned());
     if rec.quality.truncated_stacks > 0 {
         limitations.push("TRUNCATED_STACK".to_owned());
     }
@@ -429,10 +637,10 @@ pub fn execute_hotspots(
             "eventType": event_kind.event_name(),
             "metric": match metric { HotspotMetric::SelfWeight => "self", HotspotMetric::InclusiveWeight => "inclusive" }
         }),
-        unit: event_kind.unit().to_owned(),
+        unit: event_kind.unit(rec).to_owned(),
         denominator: res.denominator.to_string(),
         stackless_weight: res.stackless_weight.to_string(),
-        evidence_kind: EvidenceKind::Sampled,
+        evidence_kind: source_evidence(event_kind),
         coverage,
         rows: page_rows,
         limitations,
@@ -486,8 +694,8 @@ pub fn execute_call_tree(
     CallTreeResponse {
         schema_version: QUERY_SCHEMA_VERSION,
         denominator: page.denominator.to_string(),
-        unit: event_kind.unit().to_owned(),
-        evidence_kind: EvidenceKind::Sampled,
+        unit: event_kind.unit(rec).to_owned(),
+        evidence_kind: source_evidence(event_kind),
         coverage: if page.denominator > 0 {
             Coverage::Complete
         } else {
@@ -501,6 +709,7 @@ pub fn execute_call_tree(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimelineResponse {
+    pub unit: String,
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
     pub window: WindowDto,
@@ -515,14 +724,16 @@ pub fn execute_timeline(
     window: Option<TimeWindow>,
     buckets: usize,
     thread_filter: Option<&HashSet<ThreadId>>,
+    source: SampleSource,
 ) -> TimelineResponse {
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let rows = build_timeline(rec, win, buckets, thread_filter);
+    let rows = build_timeline(rec, win, buckets, thread_filter, source);
     TimelineResponse {
+        unit: source.unit(rec).to_owned(),
         schema_version: QUERY_SCHEMA_VERSION,
         window: WindowDto::from_window(win),
         evidence_kind: EvidenceKind::Derived,
-        coverage: if rec.samples.is_empty() && rec.frames.is_empty() {
+        coverage: if !rec.samples.iter().any(|s| source.includes(s.kind)) && rec.frames.is_empty() {
             Coverage::Unavailable
         } else {
             Coverage::Complete
@@ -628,6 +839,8 @@ pub fn execute_find_slow_frames(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WaitsResponse {
+    #[serde(flatten)]
+    pub activity: ThreadActivity,
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
     #[serde(rename = "evidenceKind")]
@@ -654,6 +867,7 @@ pub fn execute_analyze_waits(
     let target_tid = thread_id.or_else(|| threads_by_role(rec, ThreadRole::Main).into_iter().min());
     let Some(tid) = target_tid else {
         return WaitsResponse {
+            activity: ThreadActivity::default(),
             schema_version: QUERY_SCHEMA_VERSION,
             evidence_kind: EvidenceKind::Measured,
             coverage: Coverage::Unavailable,
@@ -666,6 +880,10 @@ pub fn execute_analyze_waits(
         };
     };
 
+    let activity = thread_weights(rec, win, Some(tid))
+        .remove(&tid)
+        .unwrap_or_default()
+        .activity(rec);
     match analyze_thread_waits(rec, win, tid) {
         Some((part, src)) => {
             let mut limitations = vec!["NO_GPU_TIMING".to_owned()];
@@ -676,6 +894,7 @@ pub fn execute_analyze_waits(
                 Coverage::Complete
             };
             WaitsResponse {
+                activity,
                 schema_version: QUERY_SCHEMA_VERSION,
                 evidence_kind: EvidenceKind::Measured,
                 coverage,
@@ -692,6 +911,7 @@ pub fn execute_analyze_waits(
             }
         }
         None => WaitsResponse {
+            activity,
             schema_version: QUERY_SCHEMA_VERSION,
             evidence_kind: EvidenceKind::Measured,
             coverage: Coverage::Unavailable,
@@ -1467,7 +1687,7 @@ pub fn execute_attribution(
         out
     };
 
-    let mut limitations = vec!["SAMPLES_NOT_CALL_COUNT".to_owned()];
+    let mut limitations = source_limitations(event_kind, rec);
     if rec.mod_index.names.is_empty() {
         limitations.push("NO_MOD_CODE_SOURCE".to_owned());
     }
@@ -1483,9 +1703,9 @@ pub fn execute_attribution(
 
     AttributionResponse {
         schema_version: QUERY_SCHEMA_VERSION,
-        evidence_kind: EvidenceKind::Sampled,
+        evidence_kind: source_evidence(event_kind),
         coverage,
-        unit: event_kind.unit().to_owned(),
+        unit: event_kind.unit(rec).to_owned(),
         denominator: denom.to_string(),
         subsystems: to_buckets(sub_weights, sub_top, false),
         mods: to_buckets(mod_weights, mod_top, true),

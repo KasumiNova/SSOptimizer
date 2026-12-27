@@ -3,6 +3,7 @@ pub mod frames_chart;
 pub mod mod_index;
 pub mod model;
 pub mod query;
+pub mod signals;
 pub mod stats;
 
 #[cfg(test)]
@@ -102,6 +103,8 @@ mod tests {
         let s3 = b.stacks.intern_node(s2, m_leaf, 20, 0, 2, false);
         b.observe_time(100);
         b.samples.push(SampleRecord {
+            state: 0,
+            span_ns: 0,
             time_ns: 100,
             kind: SampleKind::ExecutionSample,
             thread_id: tid,
@@ -159,6 +162,8 @@ mod tests {
         let s2 = b.stacks.intern_node(s1, m_leaf, 2, 0, 2, false);
         b.observe_time(50);
         b.samples.push(SampleRecord {
+            state: 0,
+            span_ns: 0,
             time_ns: 50,
             kind: SampleKind::ExecutionSample,
             thread_id: tid,
@@ -208,7 +213,15 @@ mod tests {
             (4, SampleKind::ObjectAllocationSample, 8192),
         ] {
             b.samples.push(SampleRecord {
-                time_ns, kind, thread_id: tid, stack_id: 0, weight, chunk_index: 0, byte_offset: 0,
+                state: 0,
+                span_ns: 0,
+                time_ns,
+                kind,
+                thread_id: tid,
+                stack_id: 0,
+                weight,
+                chunk_index: 0,
+                byte_offset: 0,
             });
         }
         for (frame_id, start_ns, end_ns, paused) in [(1, 0, 4, false), (2, 4, 6, true), (3, 6, 15, false)] {
@@ -220,7 +233,7 @@ mod tests {
         let rec = b.finish();
         let win = WindowDto::from_window(full_recording_window(&rec)).parse().unwrap();
         assert_eq!((win.start_ns, win.end_ns), (0, 10));
-        let rows = build_timeline(&rec, win, 3, None);
+        let rows = build_timeline(&rec, win, 3, None, rec.default_source());
         assert_eq!(rows[0].end_ns, "3");
         assert_eq!(rows[0].java_samples, 1);
         assert_eq!(rows[1].sample_count, 2);

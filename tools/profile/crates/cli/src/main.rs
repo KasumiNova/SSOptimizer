@@ -2,7 +2,7 @@ mod mcp;
 
 use mcp::McpServer;
 use serde_json::{Value, json};
-use sso_profile_core::model::{Recording, SampleKind, SpanKind, ThreadId, ThreadRole};
+use sso_profile_core::model::{Recording, SampleSource, SpanKind, ThreadId, ThreadRole};
 use sso_profile_core::query::{
     Coverage, execute_analyze_waits, execute_attribution, execute_call_tree, execute_compare,
     execute_find_slow_frames, execute_hotspots, execute_memory_stats, execute_render_stats,
@@ -222,7 +222,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
     let mut to_ns: Option<i64> = None;
     let mut thread_role: Option<ThreadRole> = None;
     let mut thread_raw: Option<String> = None;
-    let mut event_kind = SampleKind::ExecutionSample;
+    let mut event_kind = None;
     let mut metric = HotspotMetric::SelfWeight;
     let mut mode = SymbolDisplayMode::Named;
     let mut target: Option<TargetSymbolFilter> = None;
@@ -310,8 +310,8 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
                     eprintln!("--event requires value");
                     return EXIT_BAD_ARGS;
                 };
-                match SampleKind::from_event_name(v) {
-                    Some(k) => event_kind = k,
+                match SampleSource::parse(v) {
+                    Some(k) => event_kind = Some(k),
                     None => {
                         eprintln!("unsupported --event: {v}");
                         return EXIT_BAD_ARGS;
@@ -516,7 +516,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
     }
 
     let Some(path) = file_path else {
-        eprintln!("missing input .jfr file path");
+        eprintln!("missing recording path (.jfr.zst, .jfr, .ssojfr)");
         return EXIT_BAD_ARGS;
     };
 
@@ -525,6 +525,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
         Err(code) => return code,
     };
 
+    let event_kind = event_kind.unwrap_or_else(|| rec.default_source());
     let window = match (from_ns, to_ns) {
         (Some(s), Some(e)) if s >= 0 && e > s => Some(TimeWindow { start_ns: s, end_ns: e }),
         (Some(_), Some(_)) => {
@@ -601,7 +602,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
             (serde_json::to_value(&resp).unwrap(), cov)
         }
         "timeline" => {
-            let resp = execute_timeline(&rec, window, buckets, thread_filter.as_ref());
+            let resp = execute_timeline(&rec, window, buckets, thread_filter.as_ref(), event_kind);
             let cov = resp.coverage;
             (serde_json::to_value(&resp).unwrap(), cov)
         }
@@ -713,7 +714,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
 fn run_diff(args: &[String]) -> u8 {
     let mut files: Vec<PathBuf> = Vec::new();
     let mut options = FileOptions::default();
-    let mut event_kind = SampleKind::ExecutionSample;
+    let mut event_kind = None;
     let mut metric = HotspotMetric::SelfWeight;
     let mut group_sub = false;
     let mut limit: usize = 20;
@@ -733,8 +734,8 @@ fn run_diff(args: &[String]) -> u8 {
                     eprintln!("--event requires value");
                     return EXIT_BAD_ARGS;
                 };
-                match SampleKind::from_event_name(v) {
-                    Some(k) => event_kind = k,
+                match SampleSource::parse(v) {
+                    Some(k) => event_kind = Some(k),
                     None => {
                         eprintln!("unsupported --event: {v}");
                         return EXIT_BAD_ARGS;
@@ -808,6 +809,7 @@ fn run_diff(args: &[String]) -> u8 {
         Ok(v) => v,
         Err(c) => return c,
     };
+    let event_kind = event_kind.unwrap_or_else(|| b_rec.default_source());
     let diff = execute_compare(
         &b_rec,
         &a_rec,
@@ -937,16 +939,19 @@ fn print_usage() {
 Usage:\n  \
   sso-profile summary <file.jfr> [--mapping <tiny>] [--from-ns N] [--to-ns N] [--json]\n  \
   sso-profile hotspots <file.jfr> [--thread-role ROLE] [--thread-id ID] [--event TYPE] [--metric self|inclusive] [--target SYM] [--limit N] [--json]\n  \
-  sso-profile call-tree|callers <file.jfr> [--root-method mN] [--depth N] [--limit N] [--json]\n  \
+  sso-profile call-tree|callers <file.jfr> [--event TYPE] [--root-method mN] [--depth N] [--limit N] [--json]\n  \
   sso-profile resolve-symbol <file.jfr> --method-id mN [--json]\n  \
-  sso-profile timeline <file.jfr> [--buckets N] [--json]\n  \
+  sso-profile timeline <file.jfr> [--event TYPE] [--buckets N] [--json]\n  \
   sso-profile frames <file.jfr> [--worst 1%] [--budget-ms 16.67] [--limit N] [--require frames] [--json]\n  \
   sso-profile frame <file.jfr> --id <frameId> [--context 2] [--json]\n  \
   sso-profile waits <file.jfr> [--thread-role ROLE] [--thread-id ID] [--json]\n  \
-  sso-profile render-stats|worker-stats|stages|memory-stats|attribution <file.jfr> [--json]\n  \
-  sso-profile diff <before.jfr> <after.jfr> [--group-by method|subsystem] [--limit N] [--json]\n  \
+  sso-profile render-stats|worker-stats|stages|memory-stats <file.jfr> [--json]\n  \
+  sso-profile attribution <file.jfr> [--event TYPE] [--json]\n  \
+  sso-profile diff <before.jfr> <after.jfr> [--event TYPE] [--group-by method|subsystem] [--limit N] [--json]\n  \
+  TYPE: summary.sampleSources[].eventType (default: first source)\n  \
   sso-profile query --input alias=file.jfr [--mod-index alias=mods.json] --request req.json\n  \
   sso-profile mcp --input alias=file.jfr [--mapping alias=file.tiny.gz] [--mod-index alias=mods.json]\n\n\
+Recording inputs: .jfr.zst (standard Zstd), .jfr or .ssojfr (experimental).\n\
 SSO class origins load automatically. For recordings without sso.ModClass, file commands accept --mod-index <mods.json>.\n\
 For query and mcp, repeat --mod-index <input-alias>=<mods.json> for each indexed input.",
         env!("CARGO_PKG_VERSION")

@@ -6,9 +6,9 @@ use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
     ActiveSettingRecord, ChunkMeta, CpuLoadRecord, EnvironmentMetadata, FlareStatsRecord,
     FrameRecord, MemoryStatsRecord, MethodId, ModCodeSourceRecord, NO_STACK, PhaseRecord,
-    Recording, RecordingBuilder, SampleKind, SampleRecord, SceneStatsRecord, SessionMetadata,
-    SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord, ThreadId,
-    WaitTotalRecord,
+    Recording, RecordingBuilder, SampleKind, SampleRecord, SamplingConfig, SceneStatsRecord,
+    SessionMetadata, SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord,
+    ThreadId, WaitTotalRecord,
 };
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -57,6 +57,7 @@ pub struct StreamingJfrDecoder {
     total_events: u64,
     chunks_processed: u32,
     mod_classes: HashMap<String, ModClasses>,
+    native_addresses: Vec<(usize, i64)>,
 }
 
 impl StreamingJfrDecoder {
@@ -67,6 +68,7 @@ impl StreamingJfrDecoder {
             total_events: 0,
             chunks_processed: 0,
             mod_classes: HashMap::new(),
+            native_addresses: Vec::new(),
         }
     }
 
@@ -113,7 +115,20 @@ impl StreamingJfrDecoder {
             .map_err(|e| map_jfr_error(e, file_offset))?;
 
         let cp_maps = self.preindex_constant_pools(&chunk)?;
+        let first = self.builder.samples.len();
+        let settings = self.builder.active_settings.len();
         self.decode_chunk_events(&chunk, &meta, origin_ns, &cp_maps, file_offset)?;
+
+        // AP 的设置可出现在数据之后，不能将同步录制里其他 Chunk 的设置套到本块。
+        let mut config = SamplingConfig::from_settings(&self.builder.active_settings[settings..]);
+        for sample in &mut self.builder.samples[first..] {
+            if let (SampleKind::ExecutionSample, Some(kind)) = (sample.kind, config.execution) {
+                sample.kind = kind;
+            }
+            config.has_cpu |= sample.kind == SampleKind::Cpu;
+            config.has_wall |= sample.kind == SampleKind::Wall;
+        }
+        self.builder.sampling.push(config);
 
         self.builder.chunks.push(meta.clone());
         self.chunks_processed += 1;
@@ -124,7 +139,18 @@ impl StreamingJfrDecoder {
         self.builder.quality.trailing_bytes = self.builder.quality.trailing_bytes.saturating_add(bytes);
     }
 
-    pub fn finish(self) -> Result<Recording, DecodeError> {
+    pub fn finish(mut self) -> Result<Recording, DecodeError> {
+        // 不同线程的事件缓冲按块写出，释放与分配必须按时间配对。
+        pair_native_allocations(&mut self.builder.samples, self.native_addresses);
+        if self.builder.file_bytes == 0 {
+            self.builder.file_bytes = self
+                .builder
+                .chunks
+                .iter()
+                .map(|chunk| chunk.byte_len)
+                .sum::<u64>()
+                + self.builder.quality.trailing_bytes;
+        }
         let mut recording = self.builder.finish();
         // 方法与类归属可能分处不同 Chunk，完整读取后再按原始类名关联。
         if !self.mod_classes.is_empty() {
@@ -356,8 +382,10 @@ impl StreamingJfrDecoder {
                     });
                 }
                 let thread_field = match sample_kind {
-                    SampleKind::ExecutionSample | SampleKind::NativeMethodSample => "sampledThread",
-                    SampleKind::ObjectAllocationSample => "eventThread",
+                    SampleKind::ExecutionSample
+                    | SampleKind::NativeMethodSample
+                    | SampleKind::Wall => "sampledThread",
+                    _ => "eventThread",
                 };
                 let thread_id = resolve_thread_ref(&obj, thread_field, cp);
                 let (stack_id, truncated) = resolve_stack_ref(&obj, cp);
@@ -367,27 +395,64 @@ impl StreamingJfrDecoder {
                 if stack_id == NO_STACK {
                     self.builder.quality.stackless_samples += 1;
                 }
+                let mut state = 0;
+                let mut span_ns = 0;
+                if matches!(sample_kind, SampleKind::Wall | SampleKind::ExecutionSample) {
+                    if let Ok(value) = obj.path("state.name") {
+                        if let Some(name) = value.as_str() {
+                            state = self.builder.strings.intern(name);
+                        }
+                    }
+                }
                 let weight = match sample_kind {
-                    SampleKind::ObjectAllocationSample => obj
-                        .get("weight")
-                        .ok()
-                        .and_then(|v| v.as_i64())
-                        .map(|w| w.max(0) as u64)
-                        .unwrap_or(1),
+                    SampleKind::Wall => {
+                        let ticks = get_i64(&obj, "timeSpan", 0);
+                        span_ns = ticks_to_rel_ns(ticks, 0, 0, meta.ticks_per_second, 0).max(0);
+                        get_i64(&obj, "samples", 1).max(1) as u64
+                    }
+                    SampleKind::ObjectAllocationSample | SampleKind::Tlab | SampleKind::Live => {
+                        let field = match name {
+                            "jdk.ObjectAllocationSample" => "weight",
+                            "jdk.ObjectAllocationInNewTLAB" => "tlabSize",
+                            _ => "allocationSize",
+                        };
+                        get_i64(&obj, field, 0).max(0) as u64
+                    }
+                    SampleKind::Malloc | SampleKind::Free => {
+                        let address = get_i64(&obj, "address", 0);
+                        if address != 0 {
+                            self.native_addresses
+                                .push((self.builder.samples.len(), address));
+                        }
+                        get_i64(&obj, "size", 0).max(0) as u64
+                    }
+                    kind if kind.is_duration() => {
+                        span_ns = dur_ns;
+                        dur_ns as u64
+                    }
                     _ => 1,
                 };
+                let last_ns = start_ns.saturating_add(span_ns);
                 self.builder.observe_time(start_ns);
+                self.builder.observe_time(last_ns);
                 self.builder.observe_thread_time(thread_id, start_ns);
+                if last_ns > start_ns {
+                    self.builder.observe_thread_time(thread_id, last_ns);
+                }
                 self.builder.samples.push(SampleRecord {
                     time_ns: start_ns,
                     kind: sample_kind,
                     thread_id,
                     stack_id,
                     weight,
+                    state,
+                    span_ns,
                     chunk_index: meta.index,
                     byte_offset,
                 });
-                continue;
+                if !sample_kind.is_jvm_wait() && sample_kind != SampleKind::NativeLock {
+                    continue;
+                }
             }
 
             match name {
@@ -449,13 +514,86 @@ impl StreamingJfrDecoder {
                         machine_total: get_f32(&obj, "machineTotal", 0.0),
                     });
                 }
-                "jdk.ThreadPark" => self.push_jdk_span(SpanKind::ThreadPark, start_ns, end_ns, &obj, cp, meta.index, byte_offset, "parkedClass"),
-                "jdk.ThreadSleep" => self.push_jdk_span(SpanKind::ThreadSleep, start_ns, end_ns, &obj, cp, meta.index, byte_offset, ""),
-                "jdk.JavaMonitorEnter" => self.push_jdk_span(SpanKind::JavaMonitorEnter, start_ns, end_ns, &obj, cp, meta.index, byte_offset, "monitorClass"),
-                "jdk.JavaMonitorWait" => self.push_jdk_span(SpanKind::JavaMonitorWait, start_ns, end_ns, &obj, cp, meta.index, byte_offset, "monitorClass"),
-                "jdk.GarbageCollection" => self.push_jdk_span(SpanKind::GcCycle, start_ns, end_ns, &obj, cp, meta.index, byte_offset, "name"),
-                "jdk.GCPhasePause" => self.push_jdk_span(SpanKind::GcPause, start_ns, end_ns, &obj, cp, meta.index, byte_offset, "name"),
-                "jdk.SafepointBegin" => self.push_jdk_span(SpanKind::Safepoint, start_ns, end_ns, &obj, cp, meta.index, byte_offset, ""),
+                "profiler.NativeLock" => self.push_jdk_span(
+                    SpanKind::NativeLock,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "",
+                ),
+                "jdk.ThreadPark" => self.push_jdk_span(
+                    SpanKind::ThreadPark,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "parkedClass",
+                ),
+                "jdk.ThreadSleep" => self.push_jdk_span(
+                    SpanKind::ThreadSleep,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "",
+                ),
+                "jdk.JavaMonitorEnter" => self.push_jdk_span(
+                    SpanKind::JavaMonitorEnter,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "monitorClass",
+                ),
+                "jdk.JavaMonitorWait" => self.push_jdk_span(
+                    SpanKind::JavaMonitorWait,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "monitorClass",
+                ),
+                "jdk.GarbageCollection" => self.push_jdk_span(
+                    SpanKind::GcCycle,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "name",
+                ),
+                "jdk.GCPhasePause" => self.push_jdk_span(
+                    SpanKind::GcPause,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "name",
+                ),
+                "jdk.SafepointBegin" => self.push_jdk_span(
+                    SpanKind::Safepoint,
+                    start_ns,
+                    end_ns,
+                    &obj,
+                    cp,
+                    meta.index,
+                    byte_offset,
+                    "",
+                ),
                 "jdk.Compilation" => {
                     let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
                     self.builder.observe_time(start_ns);
@@ -919,6 +1057,21 @@ impl StreamingJfrDecoder {
     }
 }
 
+fn pair_native_allocations(samples: &mut [SampleRecord], mut addresses: Vec<(usize, i64)>) {
+    addresses.sort_unstable_by_key(|&(i, _)| (samples[i].time_ns, i));
+    let mut live = HashMap::new();
+    for (i, address) in addresses {
+        if samples[i].kind == SampleKind::Malloc {
+            live.insert(address, i);
+        } else if let Some(index) = live.remove(&address) {
+            samples[i].weight = samples[index].weight;
+        }
+    }
+    for index in live.into_values() {
+        samples[index].kind = SampleKind::Outstanding;
+    }
+}
+
 struct ChunkCpMaps {
     threads: HashMap<u64, ThreadId>,
     stacks: HashMap<u64, (StackId, bool)>,
@@ -968,6 +1121,23 @@ pub fn decode_reader<R: Read + Seek>(
     budget: DecodeBudget,
 ) -> Result<Recording, DecodeError> {
     let total_len = reader.seek(SeekFrom::End(0))?;
+    if total_len >= 16 {
+        reader.rewind()?;
+        let mut header = [0; 16];
+        reader.read_exact(&mut header)?;
+        let raw_size = crate::archive::archive_raw_size(&header)
+            .map_err(|detail| DecodeError::Corrupt { detail, offset: 0 })?;
+        if raw_size > 0 || crate::archive::is_zstd(&header) {
+            reader.rewind()?;
+            return crate::archive::decode_compressed(
+                reader,
+                total_len,
+                raw_size,
+                source_label,
+                budget,
+            );
+        }
+    }
     if total_len < HEADER_SIZE as u64 {
         return Err(DecodeError::Truncated {
             what: "chunk header",
@@ -1056,4 +1226,35 @@ pub fn decode_bytes(
 ) -> Result<Recording, DecodeError> {
     let mut cursor = std::io::Cursor::new(bytes);
     decode_reader(&mut cursor, source_label, budget)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_allocations_pair_by_timestamp_across_threads_and_address_reuse() {
+        let record = |time_ns, thread_id, kind, weight| SampleRecord {
+            time_ns,
+            thread_id,
+            kind,
+            weight,
+            stack_id: 0,
+            state: 0,
+            span_ns: 0,
+            chunk_index: 0,
+            byte_offset: 0,
+        };
+        let mut samples = [
+            record(21, 2, SampleKind::Free, 0),
+            record(30, 1, SampleKind::Malloc, 4096),
+            record(1, 2, SampleKind::Free, 0),
+            record(11, 1, SampleKind::Malloc, 256),
+        ];
+        pair_native_allocations(&mut samples, (0..4).map(|i| (i, 42)).collect());
+        assert_eq!(samples[0].weight, 256);
+        assert_eq!(samples[1].kind, SampleKind::Outstanding);
+        assert_eq!(samples[2].weight, 0);
+        assert_eq!(samples[3].kind, SampleKind::Malloc);
+    }
 }

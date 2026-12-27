@@ -134,7 +134,36 @@ pub fn compare_hotspots(
     limit: usize,
 ) -> CompareResult {
     let event_kind = event_kind.into();
-    let (comparability, env_diffs) = assess_comparability(before, after);
+    let (mut comparability, mut env_diffs) = assess_comparability(before, after);
+    if event_kind.interval(before) != event_kind.interval(after)
+        || event_kind.engine(before) != event_kind.engine(after)
+    {
+        env_diffs.push(format!(
+            "{} sampling engine or period differs: {:?}/{:?} ns vs {:?}/{:?} ns",
+            event_kind.event_name(),
+            event_kind.engine(before),
+            event_kind.interval(before),
+            event_kind.engine(after),
+            event_kind.interval(after)
+        ));
+        if comparability == Comparability::Comparable {
+            comparability = Comparability::Conditional;
+        }
+    }
+    if event_kind.unit(before) != event_kind.unit(after)
+        || (event_kind == SampleSource::Event(crate::model::SampleKind::Hardware)
+            && before.sampling.iter().find_map(|s| s.counter.as_ref())
+                != after.sampling.iter().find_map(|s| s.counter.as_ref()))
+        || [before, after]
+            .iter()
+            .any(|r| !r.samples.iter().any(|s| event_kind.includes(s.kind)))
+    {
+        comparability = Comparability::Incomparable;
+        env_diffs.push(format!(
+            "different or missing measurement source: {}",
+            event_kind.event_name()
+        ));
+    }
     let b_res = compute_hotspots(
         before,
         before_resolver,
@@ -237,7 +266,7 @@ pub fn compare_hotspots(
         environment_differences: env_diffs,
         before_denominator: b_res.denominator.to_string(),
         after_denominator: a_res.denominator.to_string(),
-        unit: event_kind.unit().to_owned(),
+        unit: event_kind.unit(before).to_owned(),
         rows,
     }
 }

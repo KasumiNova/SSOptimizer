@@ -83,6 +83,7 @@ pub struct MethodKey {
 #[derive(Debug, Clone)]
 pub struct MethodRecord {
     pub id: MethodId,
+    pub frame_type: Option<&'static str>,
     pub loader_domain: StringId,
     pub owner: StringId,
     pub name: StringId,
@@ -183,90 +184,12 @@ impl StackTree {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SampleKind {
-    ExecutionSample,
-    NativeMethodSample,
-    ObjectAllocationSample,
-}
-
-impl SampleKind {
-    pub fn event_name(self) -> &'static str {
-        match self {
-            SampleKind::ExecutionSample => "jdk.ExecutionSample",
-            SampleKind::NativeMethodSample => "jdk.NativeMethodSample",
-            SampleKind::ObjectAllocationSample => "jdk.ObjectAllocationSample",
-        }
-    }
-
-    pub fn from_event_name(name: &str) -> Option<Self> {
-        match name {
-            "jdk.ExecutionSample" => Some(SampleKind::ExecutionSample),
-            "jdk.NativeMethodSample" => Some(SampleKind::NativeMethodSample),
-            "jdk.ObjectAllocationSample" => Some(SampleKind::ObjectAllocationSample),
-            _ => None,
-        }
-    }
-
-    pub fn unit(self) -> &'static str {
-        match self {
-            SampleKind::ExecutionSample | SampleKind::NativeMethodSample => "samples",
-            SampleKind::ObjectAllocationSample => "bytes",
-        }
-    }
-}
-
-/// 查询可合并同量纲的执行事件。原始记录仍保留实际 JFR 事件类型。
-#[derive(Debug, Clone, Copy)]
-pub enum SampleSource {
-    Execution,
-    Event(SampleKind),
-}
-
-impl From<SampleKind> for SampleSource {
-    fn from(kind: SampleKind) -> Self {
-        Self::Event(kind)
-    }
-}
-
-impl SampleSource {
-    pub fn includes(self, kind: SampleKind) -> bool {
-        match self {
-            Self::Execution => matches!(kind, SampleKind::ExecutionSample | SampleKind::NativeMethodSample),
-            Self::Event(event) => kind == event,
-        }
-    }
-
-    pub fn event_name(self) -> &'static str {
-        match self {
-            Self::Execution => "execution",
-            Self::Event(event) => event.event_name(),
-        }
-    }
-
-    pub fn unit(self) -> &'static str {
-        match self {
-            Self::Execution => "samples",
-            Self::Event(event) => event.unit(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct SampleRecord {
-    pub time_ns: i64,
-    pub kind: SampleKind,
-    pub thread_id: ThreadId,
-    pub stack_id: StackId,
-    pub weight: u64,
-    pub chunk_index: u32,
-    pub byte_offset: u32,
-}
+pub use crate::signals::{SampleKind, SampleRecord, SampleSource, SamplingConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpanKind {
+    NativeLock,
     ThreadPark,
     ThreadSleep,
     JavaMonitorEnter,
@@ -501,6 +424,8 @@ pub struct Recording {
     pub threads: Vec<ThreadRecord>,
     pub methods: Vec<MethodRecord>,
     pub stacks: StackTree,
+    pub sources: Vec<SampleSource>,
+    pub sampling: Vec<SamplingConfig>,
     pub samples: Vec<SampleRecord>,
     pub spans: Vec<SpanRecord>,
     pub phases: Vec<PhaseRecord>,
@@ -522,6 +447,30 @@ impl Recording {
         } else {
             0
         }
+    }
+
+    /// 追踪 API 需要实际加载的二进制类名与 JVM 描述符，不能使用重映射后的展示名。
+    pub fn trace_target(&self, id: MethodId) -> Option<String> {
+        let (owner, name, desc) = self.method_parts(id)?;
+        if owner.is_empty()
+            || owner.starts_with('/')
+            || owner.ends_with('/')
+            || owner.contains("//")
+            || owner.contains([';', '[', ')', '('])
+            || name.is_empty()
+            || name.contains(['.', '/', ';', '[', '(', ')', '<', '>'])
+            || !desc.starts_with('(')
+            || !desc.contains(')')
+            || desc.contains('.')
+            || self.methods[id as usize].frame_type.is_some()
+            || [owner, name, desc].iter().any(|s| {
+                s.chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || ",:*?=%".contains(c))
+            })
+        {
+            return None;
+        }
+        Some(format!("{}.{name}{desc}", owner.replace('/', ".")))
     }
 
     pub fn method_raw_symbol(&self, method_id: MethodId) -> String {
@@ -576,6 +525,7 @@ pub struct RecordingBuilder {
     pub methods: Vec<MethodRecord>,
     method_index: HashMap<MethodKey, MethodId>,
     pub stacks: StackTree,
+    pub sampling: Vec<SamplingConfig>,
     pub samples: Vec<SampleRecord>,
     pub spans: Vec<SpanRecord>,
     pub phases: Vec<PhaseRecord>,
@@ -606,6 +556,7 @@ impl RecordingBuilder {
         };
         method_index.insert(key0, 0);
         let methods = vec![MethodRecord {
+            frame_type: None,
             id: 0,
             loader_domain: unknown_loader,
             owner: unknown_owner,
@@ -646,6 +597,7 @@ impl RecordingBuilder {
             methods,
             method_index,
             stacks: StackTree::new(),
+            sampling: Vec::new(),
             samples: Vec::new(),
             spans: Vec::new(),
             phases: Vec::new(),
@@ -760,6 +712,7 @@ impl RecordingBuilder {
         }
         let id = self.methods.len() as MethodId;
         self.methods.push(MethodRecord {
+            frame_type: None,
             id,
             loader_domain: key.loader_domain,
             owner: key.owner,
@@ -781,8 +734,42 @@ impl RecordingBuilder {
     }
 
     pub fn finish(mut self) -> Recording {
-        self.samples.sort_by_key(|s| (s.time_ns, s.chunk_index, s.byte_offset));
-        self.spans.sort_by_key(|s| (s.start_ns, s.end_ns, s.chunk_index, s.byte_offset));
+        for node in &self.stacks.nodes {
+            if let Some(method) = self.methods.get_mut(node.method as usize) {
+                let name = self.strings.get(method.name);
+                method.frame_type = match node.frame_type {
+                    4 | 6
+                        if self.strings.get(method.owner).is_empty()
+                            && (name.ends_with(" stub") || name.starts_with("StubRoutines::")) =>
+                    {
+                        Some("stub")
+                    }
+                    4 => Some("native"),
+                    6 => Some("cpp"),
+                    7 => Some("kernel"),
+                    _ => method.frame_type,
+                };
+            }
+        }
+        let mut sources = SampleSource::available(&self.samples);
+        // 专项采集优先展示目标信号，附带的诊断事件仍可独立查询。
+        if let Some(session) = &self.session {
+            let preferred = match session.profile_event.as_str() {
+                "wall" => "profiler.WallClockSample",
+                "live" => "profiler.LiveObject",
+                "lock" => "jdk.JavaMonitorEnter",
+                "nativelock" => "profiler.NativeLock",
+                "trace" => "jdk.MethodTrace",
+                "nativemem" => "profiler.Malloc",
+                "hardware" => "hardware",
+                _ => "",
+            };
+            sources.sort_by_key(|s| s.event_name() != preferred);
+        }
+        self.samples
+            .sort_by_key(|s| (s.time_ns, s.chunk_index, s.byte_offset));
+        self.spans
+            .sort_by_key(|s| (s.start_ns, s.end_ns, s.chunk_index, s.byte_offset));
         self.frames.sort_by_key(|f| (f.start_ns, f.frame_id));
         self.submissions.sort_by_key(|s| (s.time_ns, s.submission_id));
         self.flare_stats.sort_by_key(|s| (s.time_ns, s.submission_id));
@@ -824,6 +811,8 @@ impl RecordingBuilder {
             threads: self.threads,
             methods: self.methods,
             stacks: self.stacks,
+            sources,
+            sampling: self.sampling,
             samples: self.samples,
             spans: self.spans,
             phases: self.phases,

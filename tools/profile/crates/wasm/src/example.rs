@@ -106,6 +106,8 @@ pub fn combat() -> Recording {
                 _ => (worker, weapons, SampleKind::ExecutionSample),
             };
             b.samples.push(SampleRecord {
+                state: 0,
+                span_ns: 0,
                 time_ns: t + dt * i / count,
                 thread_id,
                 stack_id,

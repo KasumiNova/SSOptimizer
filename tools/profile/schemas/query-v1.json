@@ -4,6 +4,38 @@
   "schemaVersion": 1,
   "description": "Query types, errors and coverage markers. The tools list distinguishes shared operations from MCP stdio session tools and WASM-only queries. CLI query dispatches a single MCP operation.",
   "types": {
+    "SampleSource": {
+      "type": "object",
+      "description": "summary.sampleSources lists observed sources in display order. The first is the default. A frame-only recording can have no sources. Use eventType in hotspots, trees, callers, timeline, attribution and comparisons. CLI and MCP also accept individual JDK execution event names.",
+      "required": ["eventType", "unit", "intervalNs", "engine", "counter"],
+      "properties": {
+        "eventType": { "enum": ["cpu", "execution", "profiler.WallClockSample", "hardware", "jdk.MethodTrace", "jdk.ObjectAllocationSample", "tlab", "profiler.LiveObject", "profiler.Malloc", "profiler.Free", "outstanding", "profiler.NativeLock", "waits", "jdk.JavaMonitorEnter", "jdk.JavaMonitorWait", "jdk.ThreadPark", "jdk.ThreadSleep"] },
+        "unit": { "enum": ["ns", "samples", "events", "bytes"], "description": "Unit for denominator, tree and hotspot weights, attribution and timeline buckets[].weight. Only ns and bytes support absolute cost display. CPU and Wall times are estimates." },
+        "intervalNs": { "type": ["string", "null"], "description": "Uniform recorded time period. Null for a mixture of periods, unknown rates or non-periodic events." },
+        "engine": { "type": ["string", "null"], "description": "Recorded CPU or hardware engine when uniform across contributing chunks." },
+        "counter": { "type": ["string", "null"], "description": "Selected hardware event, when applicable." }
+      }
+    },
+    "ThreadActivity": {
+      "type": "object",
+      "description": "Flattened into each summary thread and analyze_waits. CPU and Wall are independent and cannot be subtracted to compute measured waits.",
+      "required": ["cpuNs", "wallNs", "wallStates"],
+      "properties": {
+        "cpuNs": { "type": ["string", "null"] },
+        "wallNs": { "type": ["string", "null"] },
+        "wallStates": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Per-state weights in the Wall source unit, for within-thread shares." }
+      }
+    },
+    "MethodTrace": {
+      "type": ["object", "null"],
+      "description": "Nearest-rank percentiles from complete recorded calls of the traced leaf in the selected window. Thresholds may exclude shorter calls.",
+      "required": ["calls", "p95Ns", "p99Ns"],
+      "properties": {
+        "calls": { "type": "integer", "minimum": 1 },
+        "p95Ns": { "type": "string" },
+        "p99Ns": { "type": "string" }
+      }
+    },
     "TimeWindow": {
       "type": "object",
       "required": ["startNs", "endNs"],
@@ -58,8 +90,11 @@
     },
     "HotspotRowDto": {
       "type": "object",
-      "required": ["methodId", "symbol", "weight", "share", "subsystem", "modId", "modName", "mapped"],
+      "required": ["frameType", "traceTarget", "trace", "methodId", "symbol", "weight", "share", "subsystem", "modId", "modName", "mapped"],
       "properties": {
+        "frameType": { "enum": ["native", "cpp", "kernel", "stub", null] },
+        "traceTarget": { "type": ["string", "null"], "description": "Original runtime Java method and descriptor for targeted recording." },
+        "trace": { "$ref": "#/types/MethodTrace" },
         "methodId": { "type": "string", "pattern": "^m[0-9]+$" },
         "symbol": { "type": "string" },
         "weight": { "type": "string", "pattern": "^[0-9]+$" },
@@ -140,8 +175,10 @@
     },
     "CallTreeNode": {
       "type": "object",
-      "required": ["method_id", "symbol", "subsystem", "mod_id", "mod_name", "self_weight", "inclusive_weight", "share", "has_more", "children"],
+      "required": ["frameType", "traceTarget", "method_id", "symbol", "subsystem", "mod_id", "mod_name", "self_weight", "inclusive_weight", "share", "has_more", "children"],
       "properties": {
+        "frameType": { "enum": ["native", "cpp", "kernel", "stub", null] },
+        "traceTarget": { "type": ["string", "null"], "description": "Original runtime Java method and descriptor for targeted recording." },
         "method_id": { "type": "integer", "minimum": 0 },
         "symbol": { "type": "string" },
         "subsystem": { "type": "string" },
@@ -223,6 +260,7 @@
         "MISSING_THREAD_LIFECYCLE",
         "PARTIAL_RECORDING_HEAD_DROPPED",
         "SAMPLES_NOT_CALL_COUNT",
+        "UNVERIFIED_SAMPLE_PERIOD",
         "UNMAPPED_SYMBOLS"
       ]
     },

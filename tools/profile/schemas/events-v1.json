@@ -3,6 +3,21 @@
   "title": "SSOptimizer JFR Event Dictionary v1",
   "schemaVersion": 1,
   "description": "Game-side, Flare2D, and Stride custom JFR events emitted by SSOptimizer.",
+  "recordingModes": {
+    "events": "JDK and preset events without periodic stack sampling.",
+    "cpu": "AP CPU plus Wall with synchronized JFR diagnostics, or JDK execution plus native-method and thresholded wait events on Windows.",
+    "cpu-only": "Execution stacks and preset events without the standard Wall or JVM wait streams.",
+    "cpu-clock": "Linux perf_events user-space CPU interval in microseconds with an independent Wall interval in milliseconds.",
+    "wall": "AP CPU and Wall at intervalMs, plus thresholded JVM events.",
+    "alloc": "JDK weighted object samples or AP in-TLAB and outside-TLAB allocation events.",
+    "live": "AP profiler.LiveObject and allocation events.",
+    "lock": "Java monitor contention. JDK mode also records thread parks.",
+    "nativelock": "AP profiler.NativeLock and JVM wait events.",
+    "nativemem": "AP profiler.Malloc and profiler.Free paired by address and time.",
+    "trace": "jdk.MethodTrace with original runtime method descriptor and minimum duration.",
+    "hardware": "Linux perf counter hits. Counter identity comes from the AP ActiveSetting event."
+  },
+  "chunkSemantics": "Synchronized JFR contains overlapping JDK and AP chunks. Interpret jdk.ExecutionSample using each chunk's own ActiveSetting event, engine and interval. Batched profiler.WallClockSample has samples and timeSpan. SSO session intervalMs alone does not identify CPU or Wall periods.",
   "presets": {
     "BASIC": {
       "description": "Existing JFR sampling plus session/environment/mod metadata and low-overhead JVM pause/thread lifecycle events.",
@@ -124,7 +139,7 @@
       "module": "sso-core",
       "kind": "point",
       "preset": "BASIC",
-      "description": "At recording stop, one entry per unambiguous runtime class read from a managed mod archive. Internal names use slashes. No file paths.",
+      "description": "Known managed classes at chunk start, then additions and revocations at chunk end. Empty modId and modName together revoke an ambiguous class for the entire recording. Internal names use slashes. No file paths.",
       "fields": {
         "sessionId": "long",
         "modId": "string",

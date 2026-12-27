@@ -1,12 +1,13 @@
+mod archive;
 mod example;
 use serde_json::{Value, json};
 use sso_profile_core::mod_index::ModClasses;
-use sso_profile_core::model::{Recording, SampleKind, SampleSource, ThreadId, ThreadRole};
+use sso_profile_core::model::{Recording, ThreadId, ThreadRole};
 use sso_profile_core::query::{
     ErrorEnvelope, QUERY_SCHEMA_VERSION, WindowDto, execute_analyze_waits, execute_attribution,
     execute_call_tree, execute_compare, execute_find_slow_frames, execute_hotspots,
     execute_memory_stats, execute_render_stats, execute_stages, execute_summary, execute_timeline,
-    execute_worker_stats, recording_capabilities,
+    execute_worker_stats, parse_sample_source, recording_capabilities,
 };
 use sso_profile_core::stats::{
     AttributionFilter, AttributionGroup, CallTreeFilter, HotspotMetric, SymbolDisplayMode,
@@ -129,7 +130,7 @@ impl WasmWorkspace {
             Err(err) => {
                 let env = decode_err_to_envelope(err);
                 Err(JsValue::from_str(
-                    &serde_json::to_string(&env).unwrap_or_else(|_| env.message),
+                    &serde_json::to_string(&env).unwrap_or(env.message),
                 ))
             }
         }
@@ -160,14 +161,14 @@ impl WasmWorkspace {
                 Some(TinyMapping::from_bytes(&bytes).map_err(|e| {
                     let env =
                         ErrorEnvelope::new("CORRUPT_INPUT", format!("invalid mapping: {e}"), false);
-                    JsValue::from_str(&serde_json::to_string(&env).unwrap_or_else(|_| env.message))
+                    JsValue::from_str(&serde_json::to_string(&env).unwrap_or(env.message))
                 })?)
             }
             _ => None,
         };
         let recording = imp.finish().map_err(|err| {
             let env = decode_err_to_envelope(err);
-            JsValue::from_str(&serde_json::to_string(&env).unwrap_or_else(|_| env.message))
+            JsValue::from_str(&serde_json::to_string(&env).unwrap_or(env.message))
         })?;
         self.open_recording(recording, mapping)
     }
@@ -233,7 +234,7 @@ impl WasmWorkspace {
                 Some(TinyMapping::from_bytes(&bytes).map_err(|e| {
                     let env =
                         ErrorEnvelope::new("CORRUPT_INPUT", format!("invalid mapping: {e}"), false);
-                    JsValue::from_str(&serde_json::to_string(&env).unwrap_or_else(|_| env.message))
+                    JsValue::from_str(&serde_json::to_string(&env).unwrap_or(env.message))
                 })?)
             }
             _ => None,
@@ -317,7 +318,7 @@ impl WasmWorkspace {
             "get_hotspots" => {
                 let s = self.require_recording(args)?;
                 let win = parse_opt_window_key(args, "window")?;
-                let event_kind = parse_sample_source(args)?;
+                let event_kind = parse_sample_source(args, &s.recording)?;
                 let metric = parse_metric(args)?;
                 let mode = parse_display_mode(args)?;
                 let tf = parse_thread_filter_keys(&s.recording, args, "threadRole", "threadIds")?;
@@ -342,7 +343,7 @@ impl WasmWorkspace {
             "get_call_tree" | "get_callers" => {
                 let s = self.require_recording(args)?;
                 let win = parse_opt_window_key(args, "window")?;
-                let event_kind = parse_sample_source(args)?;
+                let event_kind = parse_sample_source(args, &s.recording)?;
                 let mode = parse_display_mode(args)?;
                 let tf = parse_thread_filter_keys(&s.recording, args, "threadRole", "threadIds")?;
                 let reverse = tool == "get_callers";
@@ -377,7 +378,13 @@ impl WasmWorkspace {
                 let win = parse_opt_window_key(args, "window")?;
                 let tf = parse_thread_filter_keys(&s.recording, args, "threadRole", "threadIds")?;
                 let buckets = parse_opt_usize(args, "buckets", 120)?;
-                let resp = execute_timeline(&s.recording, win, buckets, tf.as_ref());
+                let resp = execute_timeline(
+                    &s.recording,
+                    win,
+                    buckets,
+                    tf.as_ref(),
+                    parse_sample_source(args, &s.recording)?,
+                );
                 to_json_value(resp)
             }
             "find_slow_frames" => {
@@ -458,7 +465,7 @@ impl WasmWorkspace {
             "get_attribution" => {
                 let s = self.require_recording(args)?;
                 let win = parse_opt_window_key(args, "window")?;
-                let event_kind = parse_sample_source(args)?;
+                let event_kind = parse_sample_source(args, &s.recording)?;
                 let metric = parse_metric(args)?;
                 let mode = parse_display_mode(args)?;
                 let tf = parse_thread_filter_keys(&s.recording, args, "threadRole", "threadIds")?;
@@ -490,7 +497,7 @@ impl WasmWorkspace {
                         false,
                     )
                 })?;
-                let event_kind = parse_sample_source(args)?;
+                let event_kind = parse_sample_source(args, &before.recording)?;
                 let metric = parse_metric(args)?;
                 let mode = parse_display_mode(args)?;
                 let group_sub = match args.get("groupBy") {
@@ -615,32 +622,6 @@ fn parse_opt_window_key(args: &Value, key: &str) -> Result<Option<TimeWindow>, E
         )
     })?;
     Ok(Some(dto.parse()?))
-}
-
-fn parse_sample_source(args: &Value) -> Result<SampleSource, ErrorEnvelope> {
-    let event = match args.get("eventType") {
-        None | Some(Value::Null) => "execution",
-        Some(Value::String(s)) => s.as_str(),
-        _ => {
-            return Err(ErrorEnvelope::new(
-                "INVALID_ARGUMENT",
-                "eventType must be a string",
-                false,
-            ));
-        }
-    };
-    if event == "execution" {
-        return Ok(SampleSource::Execution);
-    }
-    SampleKind::from_event_name(event)
-        .map(SampleSource::Event)
-        .ok_or_else(|| {
-            ErrorEnvelope::new(
-                "INVALID_ARGUMENT",
-                format!("unsupported sample eventType '{event}'"),
-                false,
-            )
-        })
 }
 
 fn parse_metric(args: &Value) -> Result<HotspotMetric, ErrorEnvelope> {
