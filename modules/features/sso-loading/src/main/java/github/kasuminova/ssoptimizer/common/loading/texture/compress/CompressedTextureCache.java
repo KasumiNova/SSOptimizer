@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import com.github.luben.zstd.Zstd;
+import com.github.luben.zstd.ZstdDecompressCtx;
 import com.github.luben.zstd.ZstdInputStream;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
@@ -16,10 +17,13 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 编码器版本参与缓存键；损坏或指纹不匹配的条目删除并视为未命中。
@@ -34,6 +38,12 @@ public final class CompressedTextureCache {
     private static final String                      FILE_EXTENSION   = ".ssobc.zst";
     private static final String                      INDEX_EXTENSION  = ".ssobcidx";
     private static final long                        MEMORY_MAX_BYTES = 64L << 20;
+    private static final int                         MAX_DECOMPRESS_CTX_POOL_SIZE = 8;
+    // zstd-jni 直接返回 libzstd 的 ZSTD_CONTENTSIZE_UNKNOWN / ZSTD_CONTENTSIZE_ERROR 哨兵值。
+    private static final long                        ZSTD_CONTENTSIZE_UNKNOWN = -1L;
+    private static final long                        ZSTD_CONTENTSIZE_ERROR   = -2L;
+    private static final ConcurrentLinkedDeque<ZstdDecompressCtx> DECOMPRESS_CTX_POOL = new ConcurrentLinkedDeque<>();
+    private static final AtomicInteger               DECOMPRESS_CTX_POOL_SIZE = new AtomicInteger(0);
     private static final Map<String, Object>         LOCKS                    = new ConcurrentHashMap<>();
     private static final Object                      MEMORY_CACHE_LOCK        = new Object();
     private static final LinkedHashMap<String, SsobcContainer> MEMORY_CACHE   = new LinkedHashMap<>(16, 0.75f, true);
@@ -67,42 +77,86 @@ public final class CompressedTextureCache {
         }
 
         final Path cacheFile = cacheFile(key, keyId);
-        if (!Files.isRegularFile(cacheFile)) {
-            return null;
-        }
-
         synchronized (lockFor(keyId)) {
             final SsobcContainer cachedInMemory = lookupMemory(keyId);
             if (cachedInMemory != null) {
                 return cachedInMemory;
             }
-            if (!Files.isRegularFile(cacheFile)) {
-                return null;
-            }
 
-            final byte[] containerBytes;
-            try {
-                containerBytes = zstdDecompress(Files.readAllBytes(cacheFile), maxContainerBytes(key));
-            } catch (IOException | RuntimeException e) {
-                LOGGER.warn("[SSOptimizer] 压缩纹理缓存读取失败（" + cacheFile + "），删除并按 miss 处理", e);
-                deleteQuietly(cacheFile);
+            final SsobcContainer container = readAndParseCacheFile(key, cacheFile);
+            if (container == null) {
                 return null;
             }
-            if (containerBytes == null) {
-                LOGGER.warn("[SSOptimizer] 压缩纹理缓存解压长度超限（" + cacheFile + "），删除并按 miss 处理");
-                deleteQuietly(cacheFile);
-                return null;
-            }
-
-            final SsobcContainer container = SsobcContainer.parse(containerBytes);
-            if (container == null || !matchesKey(container, key)) {
-                LOGGER.warn("[SSOptimizer] 压缩纹理缓存内容与键不符（" + cacheFile + "），删除并按 miss 处理");
-                deleteQuietly(cacheFile);
-                return null;
-            }
-
             rememberMemory(keyId, container);
             return container;
+        }
+    }
+
+    /**
+     * 供后台预加载读取并校验磁盘缓存，不写入 LRU 内存缓存以免启动期冲刷热条目。
+     */
+    public static SsobcContainer loadForPreload(final Key key) {
+        if (!isEnabled() || !isUsableKey(key)) {
+            return null;
+        }
+
+        final String keyId = keyId(key);
+        final SsobcContainer inMemory = lookupMemory(keyId);
+        if (inMemory != null) {
+            return inMemory;
+        }
+
+        final Path cacheFile = cacheFile(key, keyId);
+        synchronized (lockFor(keyId)) {
+            final SsobcContainer cachedInMemory = lookupMemory(keyId);
+            if (cachedInMemory != null) {
+                return cachedInMemory;
+            }
+            return readAndParseCacheFile(key, cacheFile);
+        }
+    }
+
+    private static SsobcContainer readAndParseCacheFile(final Key key, final Path cacheFile) {
+        final byte[] compressedBytes;
+        try {
+            compressedBytes = readCacheFileBytes(cacheFile);
+        } catch (final IOException | RuntimeException e) {
+            LOGGER.warn("[SSOptimizer] 压缩纹理缓存读取失败（" + cacheFile + "），删除并按 miss 处理", e);
+            deleteQuietly(cacheFile);
+            return null;
+        }
+        if (compressedBytes == null) {
+            return null;
+        }
+
+        final byte[] containerBytes;
+        try {
+            containerBytes = zstdDecompress(compressedBytes, maxContainerBytes(key));
+        } catch (final IOException | RuntimeException e) {
+            LOGGER.warn("[SSOptimizer] 压缩纹理缓存解压失败（" + cacheFile + "），删除并按 miss 处理", e);
+            deleteQuietly(cacheFile);
+            return null;
+        }
+        if (containerBytes == null) {
+            LOGGER.warn("[SSOptimizer] 压缩纹理缓存解压长度超限或帧头损坏（" + cacheFile + "），删除并按 miss 处理");
+            deleteQuietly(cacheFile);
+            return null;
+        }
+
+        final SsobcContainer container = SsobcContainer.parse(containerBytes);
+        if (container == null || !matchesKey(container, key)) {
+            LOGGER.warn("[SSOptimizer] 压缩纹理缓存内容与键不符（" + cacheFile + "），删除并按 miss 处理");
+            deleteQuietly(cacheFile);
+            return null;
+        }
+        return container;
+    }
+
+    private static byte[] readCacheFileBytes(final Path cacheFile) throws IOException {
+        try {
+            return Files.readAllBytes(cacheFile);
+        } catch (final NoSuchFileException e) {
+            return null;
         }
     }
 
@@ -251,12 +305,63 @@ public final class CompressedTextureCache {
         return Zstd.compress(containerBytes, 1);
     }
 
-    private static byte[] zstdDecompress(final byte[] compressedBytes,
-                                         final int maxExpected) throws IOException {
-        try (DataInputStream input = new DataInputStream(new BufferedInputStream(
-                new ZstdInputStream(new ByteArrayInputStream(compressedBytes))))) {
-            final byte[] bytes = input.readNBytes(maxExpected + 1);
+    static byte[] zstdDecompress(final byte[] compressedBytes,
+                                 final int maxExpected) throws IOException {
+        if (compressedBytes == null || compressedBytes.length == 0 || maxExpected < 0) {
+            return null;
+        }
+
+        final long frameSize = Zstd.getFrameContentSize(compressedBytes);
+        if (frameSize == ZSTD_CONTENTSIZE_ERROR
+                || (frameSize < 0L && frameSize != ZSTD_CONTENTSIZE_UNKNOWN)
+                || frameSize > maxExpected) {
+            return null;
+        }
+
+        if (frameSize >= 0L) {
+            final byte[] output = new byte[(int) frameSize];
+            final ZstdDecompressCtx ctx = borrowDecompressCtx();
+            boolean failed = true;
+            try {
+                final int decompressed = ctx.decompressByteArray(
+                        output, 0, output.length, compressedBytes, 0, compressedBytes.length);
+                if (Zstd.isError(decompressed) || decompressed != frameSize) {
+                    throw new IOException("Zstd decompressed size mismatch: expected=" + frameSize
+                            + ", actual=" + decompressed);
+                }
+                failed = false;
+                return output;
+            } finally {
+                releaseDecompressCtx(ctx, failed);
+            }
+        }
+
+        try (ZstdInputStream input = new ZstdInputStream(new ByteArrayInputStream(compressedBytes))) {
+            final int readLimit = maxExpected == Integer.MAX_VALUE ? Integer.MAX_VALUE : maxExpected + 1;
+            final byte[] bytes = input.readNBytes(readLimit);
             return bytes.length > maxExpected ? null : bytes;
+        }
+    }
+
+    private static ZstdDecompressCtx borrowDecompressCtx() {
+        final ZstdDecompressCtx pooled = DECOMPRESS_CTX_POOL.pollFirst();
+        if (pooled != null) {
+            DECOMPRESS_CTX_POOL_SIZE.decrementAndGet();
+            return pooled;
+        }
+        return new ZstdDecompressCtx();
+    }
+
+    private static void releaseDecompressCtx(final ZstdDecompressCtx ctx, final boolean failed) {
+        if (failed) {
+            ctx.close();
+            return;
+        }
+        if (DECOMPRESS_CTX_POOL_SIZE.incrementAndGet() <= MAX_DECOMPRESS_CTX_POOL_SIZE) {
+            DECOMPRESS_CTX_POOL.offerFirst(ctx);
+        } else {
+            DECOMPRESS_CTX_POOL_SIZE.decrementAndGet();
+            ctx.close();
         }
     }
 

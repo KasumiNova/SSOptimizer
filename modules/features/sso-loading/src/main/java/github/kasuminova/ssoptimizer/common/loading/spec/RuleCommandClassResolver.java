@@ -2,11 +2,15 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import com.fs.starfarer.loading.scripts.ScriptClassLoader;
 import com.fs.starfarer.loading.scripts.ScriptStore;
+import com.fs.starfarer.settings.StarfarerSettings;
 import com.fs.util.ResourceLoader;
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.log4j.Logger;
 import org.codehaus.janino.JavaSourceClassLoader;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 import java.io.File;
 import java.io.IOException;
@@ -21,7 +25,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +40,8 @@ public final class RuleCommandClassResolver {
     private static final Logger LOGGER = Logger.getLogger(RuleCommandClassResolver.class);
 
     private static final long JANINO_WAIT_TIMEOUT_NS = 30_000_000_000L;
+    private static final String DEFAULT_RULE_COMMAND_PACKAGE = "com.fs.starfarer.api.impl.campaign.rulecmd";
+    private static final String CLASS_SUFFIX = ".class";
 
     private static final RuleCommandClassResolver DEFAULT = new RuleCommandClassResolver();
 
@@ -46,17 +51,50 @@ public final class RuleCommandClassResolver {
     public RuleCommandClassResolver() {
     }
 
+    /**
+     * 在规则并行解析开始前由调用线程（如 SpecDag）触发，提前等待脚本加载器并并行扫描类路径归档建立命令索引快照。
+     */
+    public static void warmUpFromSettings() {
+        final org.json.JSONObject settings = StarfarerSettings.getSettingsJSON();
+        if (settings == null) {
+            return;
+        }
+        final List<String> packages = readConfiguredCommandPackages(settings);
+        final JavaSourceClassLoader sourceLoader = awaitJaninoClassLoader();
+        final ClassLoader compiledLoader = resolveCompiledLoader(sourceLoader);
+        final Snapshot current = DEFAULT.snapshot;
+        if (current == null || !current.matches(compiledLoader, packages)) {
+            DEFAULT.ensureSnapshot(compiledLoader, packages);
+        }
+    }
+
     public static String resolveGameCommand(final String command, final List<String> commandPackages) {
         final JavaSourceClassLoader sourceLoader = awaitJaninoClassLoader();
-        final ClassLoader compiledLoader;
-        if (sourceLoader != null) {
-            final ClassLoader parent = sourceLoader.getParent();
-            compiledLoader = parent != null ? parent : sourceLoader;
-        } else {
-            compiledLoader = ScriptStore.getScriptClassLoader();
-        }
+        final ClassLoader compiledLoader = resolveCompiledLoader(sourceLoader);
         return DEFAULT.resolve(command, commandPackages, compiledLoader, sourceLoader,
                 RuleCommandClassResolver::resourceSourceExists);
+    }
+
+    private static ClassLoader resolveCompiledLoader(final JavaSourceClassLoader sourceLoader) {
+        if (sourceLoader != null) {
+            final ClassLoader parent = sourceLoader.getParent();
+            return parent != null ? parent : sourceLoader;
+        }
+        return ScriptStore.getScriptClassLoader();
+    }
+
+    private static List<String> readConfiguredCommandPackages(final org.json.JSONObject settings) {
+        try {
+            final JSONArray arr = settings.getJSONArray("ruleCommandPackages");
+            final List<String> packages = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                packages.add(arr.getString(i));
+            }
+            return packages;
+        } catch (final JSONException e) {
+            LOGGER.warn("[SSOptimizer] 读取 ruleCommandPackages 失败，改用默认命令包", e);
+            return List.of(DEFAULT_RULE_COMMAND_PACKAGE);
+        }
     }
 
     public String resolve(final String command,
@@ -241,7 +279,6 @@ public final class RuleCommandClassResolver {
         final List<String> packages = new ArrayList<>(requestedPackages);
         final String[] slashPrefixes = new String[packages.size()];
         final Map<String, Integer> packageDirToFirstIndex = new HashMap<>(packages.size() * 2);
-        final Set<String> validFirstSegments = new HashSet<>();
         final int[] uniqueIndicesBuf = new int[packages.size()];
         int uniqueCount = 0;
 
@@ -255,8 +292,6 @@ public final class RuleCommandClassResolver {
             slashPrefixes[i] = slashDir + "/";
             if (packageDirToFirstIndex.putIfAbsent(slashDir, i) == null) {
                 uniqueIndicesBuf[uniqueCount++] = i;
-                final int firstSlash = slashDir.indexOf('/');
-                validFirstSegments.add(firstSlash < 0 ? slashDir : slashDir.substring(0, firstSlash));
             }
         }
         final int[] uniquePackageIndices = Arrays.copyOf(uniqueIndicesBuf, uniqueCount);
@@ -267,18 +302,42 @@ public final class RuleCommandClassResolver {
         int sourceCount = 0;
 
         if (compiledLoader != null && uniqueCount > 0) {
+            final PackageTrie packageTrie = PackageTrie.build(slashPrefixes, uniquePackageIndices);
+            final List<String> topLevelPackageDirs = collectTopLevelPackageDirs(packageDirToFirstIndex);
             final SourceCollection collected = collectClasspathSources(compiledLoader);
             hasOpaqueLoader = collected.hasOpaqueLoader;
             indexComplete = collected.allUrlsResolved;
             sourceCount = collected.sourceCount;
 
-            for (final Path sourcePath : collected.paths) {
-                if (Files.isDirectory(sourcePath)) {
-                    if (!indexDirectory(sourcePath, packageDirToFirstIndex, validFirstSegments, candidatesByCommand)) {
+            final List<Path> sourcePaths = new ArrayList<>(collected.paths);
+            if (sourcePaths.size() > 1 && !StartupWorkers.isStartupWorkerThread()) {
+                final List<SourceScanTask> tasks = new ArrayList<>(sourcePaths.size());
+                for (int i = 0; i < sourcePaths.size(); i++) {
+                    tasks.add(new SourceScanTask(sourcePaths.get(i)));
+                }
+                StartupWorkers.forEachBounded(
+                        tasks,
+                        StartupWorkers.defaultParallelism(),
+                        SpecLoadScheduler::isCurrentTaskAborted,
+                        task -> scanSingleSource(task, packageTrie, topLevelPackageDirs)
+                );
+                if (SpecLoadScheduler.isCurrentTaskAborted()) {
+                    throw new SpecLoadScheduler.TaskAbortedException(
+                            "Spec loading aborted while indexing rule command archives"
+                    );
+                }
+                for (int i = 0; i < tasks.size(); i++) {
+                    final SourceScanTask task = tasks.get(i);
+                    if (!task.complete) {
                         indexComplete = false;
                     }
-                } else if (Files.isRegularFile(sourcePath)) {
-                    if (!indexArchive(sourcePath, packageDirToFirstIndex, validFirstSegments, candidatesByCommand)) {
+                    if (!task.partialCandidates.isEmpty()) {
+                        mergeCandidates(candidatesByCommand, task.partialCandidates);
+                    }
+                }
+            } else {
+                for (int i = 0; i < sourcePaths.size(); i++) {
+                    if (!scanPathInto(sourcePaths.get(i), packageTrie, topLevelPackageDirs, candidatesByCommand)) {
                         indexComplete = false;
                     }
                 }
@@ -297,9 +356,37 @@ public final class RuleCommandClassResolver {
         );
     }
 
+    private static List<String> collectTopLevelPackageDirs(final Map<String, Integer> packageDirToFirstIndex) {
+        final List<String> result = new ArrayList<>(packageDirToFirstIndex.size());
+        for (final String slashDir : packageDirToFirstIndex.keySet()) {
+            if (!hasIndexedAncestorDir(slashDir, packageDirToFirstIndex)) {
+                result.add(slashDir);
+            }
+        }
+        return result;
+    }
+
+    private static void scanSingleSource(final SourceScanTask task,
+                                         final PackageTrie packageTrie,
+                                         final List<String> topLevelPackageDirs) {
+        task.complete = scanPathInto(task.path, packageTrie, topLevelPackageDirs, task.partialCandidates);
+    }
+
+    private static boolean scanPathInto(final Path sourcePath,
+                                        final PackageTrie packageTrie,
+                                        final List<String> topLevelPackageDirs,
+                                        final Map<String, Object> candidatesByCommand) {
+        if (Files.isDirectory(sourcePath)) {
+            return indexDirectory(sourcePath, packageTrie, topLevelPackageDirs, candidatesByCommand);
+        }
+        if (Files.isRegularFile(sourcePath)) {
+            return indexArchive(sourcePath, packageTrie, candidatesByCommand);
+        }
+        return true;
+    }
+
     private static boolean indexArchive(final Path archivePath,
-                                        final Map<String, Integer> packageDirToFirstIndex,
-                                        final Set<String> validFirstSegments,
+                                        final PackageTrie packageTrie,
                                         final Map<String, Object> candidatesByCommand) {
         try (ZipFile zip = new ZipFile(archivePath.toFile())) {
             final Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -309,10 +396,10 @@ public final class RuleCommandClassResolver {
                     continue;
                 }
                 final String name = entry.getName();
-                if (!name.endsWith(".class")) {
+                if (!name.endsWith(CLASS_SUFFIX)) {
                     continue;
                 }
-                indexClassEntry(name, packageDirToFirstIndex, validFirstSegments, candidatesByCommand);
+                packageTrie.indexClassEntry(name, candidatesByCommand);
             }
             return true;
         } catch (final IOException e) {
@@ -322,14 +409,12 @@ public final class RuleCommandClassResolver {
     }
 
     private static boolean indexDirectory(final Path rootDir,
-                                          final Map<String, Integer> packageDirToFirstIndex,
-                                          final Set<String> validFirstSegments,
+                                          final PackageTrie packageTrie,
+                                          final List<String> topLevelPackageDirs,
                                           final Map<String, Object> candidatesByCommand) {
         boolean complete = true;
-        for (final String slashDir : packageDirToFirstIndex.keySet()) {
-            if (hasIndexedAncestorDir(slashDir, packageDirToFirstIndex)) {
-                continue;
-            }
+        for (int i = 0; i < topLevelPackageDirs.size(); i++) {
+            final String slashDir = topLevelPackageDirs.get(i);
             final Path pkgDir = rootDir.resolve(slashDir);
             if (!Files.isDirectory(pkgDir)) {
                 continue;
@@ -337,11 +422,11 @@ public final class RuleCommandClassResolver {
             try (Stream<Path> stream = Files.walk(pkgDir)) {
                 stream.filter(Files::isRegularFile).forEach(file -> {
                     final String fileName = file.getFileName().toString();
-                    if (!fileName.endsWith(".class")) {
+                    if (!fileName.endsWith(CLASS_SUFFIX)) {
                         return;
                     }
                     final String rel = rootDir.relativize(file).toString().replace(File.separatorChar, '/');
-                    indexClassEntry(rel, packageDirToFirstIndex, validFirstSegments, candidatesByCommand);
+                    packageTrie.indexClassEntry(rel, candidatesByCommand);
                 });
             } catch (final IOException e) {
                 LOGGER.warn("[SSOptimizer] 无法扫描规则命令目录: " + pkgDir, e);
@@ -363,48 +448,36 @@ public final class RuleCommandClassResolver {
         return false;
     }
 
-    private static void indexClassEntry(final String entryName,
-                                        final Map<String, Integer> packageDirToFirstIndex,
-                                        final Set<String> validFirstSegments,
-                                        final Map<String, Object> candidatesByCommand) {
-        final int firstSlash = entryName.indexOf('/');
-        if (firstSlash <= 0) {
-            return;
-        }
-        if (!validFirstSegments.contains(entryName.substring(0, firstSlash))) {
-            return;
-        }
-        final String noExt = entryName.substring(0, entryName.length() - ".class".length());
-        if (isAnonymousOrLocalClass(noExt)) {
-            return;
-        }
-
-        int slash = noExt.lastIndexOf('/');
-        while (slash > 0) {
-            final Integer pkgIdx = packageDirToFirstIndex.get(noExt.substring(0, slash));
-            if (pkgIdx != null) {
-                final String commandName = noExt.substring(slash + 1).replace('/', '.');
-                recordCandidate(candidatesByCommand, commandName, pkgIdx);
-            }
-            slash = noExt.lastIndexOf('/', slash - 1);
-        }
-    }
-
-    private static boolean isAnonymousOrLocalClass(final String noExt) {
-        int idx = noExt.indexOf('$');
-        while (idx >= 0 && idx + 1 < noExt.length()) {
-            final char next = noExt.charAt(idx + 1);
+    private static boolean isAnonymousOrLocalClass(final String entryName, final int noExtEnd) {
+        int idx = entryName.indexOf('$');
+        while (idx >= 0 && idx + 1 < noExtEnd) {
+            final char next = entryName.charAt(idx + 1);
             if (next >= '0' && next <= '9') {
                 return true;
             }
-            idx = noExt.indexOf('$', idx + 1);
+            idx = entryName.indexOf('$', idx + 1);
         }
         return false;
     }
 
-    private static void recordCandidate(final Map<String, Object> candidatesByCommand,
-                                        final String commandName,
-                                        final int pkgIdx) {
+    private static void mergeCandidates(final Map<String, Object> target, final Map<String, Object> partial) {
+        for (final Map.Entry<String, Object> entry : partial.entrySet()) {
+            final String commandName = entry.getKey();
+            final Object value = entry.getValue();
+            if (value instanceof Integer pkgIdx) {
+                recordCandidate(target, commandName, pkgIdx);
+            } else {
+                final int[] indices = (int[]) value;
+                for (final int pkgIdx : indices) {
+                    recordCandidate(target, commandName, pkgIdx);
+                }
+            }
+        }
+    }
+
+    static void recordCandidate(final Map<String, Object> candidatesByCommand,
+                                final String commandName,
+                                final int pkgIdx) {
         final Object existing = candidatesByCommand.get(commandName);
         if (existing == null) {
             candidatesByCommand.put(commandName, pkgIdx);
@@ -503,15 +576,30 @@ public final class RuleCommandClassResolver {
             if (loader instanceof URLClassLoader urlClassLoader) {
                 count += urlClassLoader.getURLs().length;
             } else if (loader == systemLoader) {
-                final String classpath = System.getProperty("java.class.path", "");
-                if (!classpath.isEmpty()) {
-                    for (final String entry : classpath.split(File.pathSeparator)) {
-                        if (!entry.isEmpty()) {
-                            count++;
-                        }
-                    }
-                }
+                count += countClasspathEntries(System.getProperty("java.class.path", ""));
             }
+        }
+        return count;
+    }
+
+    private static int countClasspathEntries(final String classpath) {
+        if (classpath.isEmpty()) {
+            return 0;
+        }
+        final char sep = File.pathSeparatorChar;
+        final int len = classpath.length();
+        int count = 0;
+        int start = 0;
+        for (int i = 0; i < len; i++) {
+            if (classpath.charAt(i) == sep) {
+                if (i > start) {
+                    count++;
+                }
+                start = i + 1;
+            }
+        }
+        if (len > start) {
+            count++;
         }
         return count;
     }
@@ -616,6 +704,184 @@ public final class RuleCommandClassResolver {
             }
         }
         return false;
+    }
+
+    private static final class SourceScanTask {
+        final Path path;
+        final Map<String, Object> partialCandidates = new HashMap<>();
+        boolean complete = true;
+
+        SourceScanTask(final Path path) {
+            this.path = path;
+        }
+    }
+
+    /** 压缩前缀树，按包目录前缀零分配过滤不相关的 class 条目。 */
+    static final class PackageTrie {
+        private static final Node[] EMPTY_CHILDREN = new Node[0];
+        private static final char[] EMPTY_CHARS = new char[0];
+
+        private final Node root;
+
+        private PackageTrie(final Node root) {
+            this.root = root;
+        }
+
+        static PackageTrie build(final String[] slashPrefixes, final int[] uniquePackageIndices) {
+            final BuilderNode rootBuilder = new BuilderNode("", -1);
+            for (final int pkgIdx : uniquePackageIndices) {
+                final String prefix = slashPrefixes[pkgIdx];
+                if (prefix != null && !prefix.isEmpty()) {
+                    insert(rootBuilder, prefix, pkgIdx);
+                }
+            }
+            return new PackageTrie(freeze(rootBuilder));
+        }
+
+        private static void insert(final BuilderNode node, final String remaining, final int pkgIdx) {
+            final char first = remaining.charAt(0);
+            for (int i = 0; i < node.children.size(); i++) {
+                final BuilderNode child = node.children.get(i);
+                if (child.edge.charAt(0) != first) {
+                    continue;
+                }
+                final int common = commonPrefixLength(child.edge, remaining);
+                if (common == child.edge.length()) {
+                    if (common == remaining.length()) {
+                        if (child.packageIndex < 0) {
+                            child.packageIndex = pkgIdx;
+                        }
+                        return;
+                    }
+                    insert(child, remaining.substring(common), pkgIdx);
+                    return;
+                }
+                final BuilderNode split = new BuilderNode(child.edge.substring(0, common), -1);
+                child.edge = child.edge.substring(common);
+                split.children.add(child);
+                if (common == remaining.length()) {
+                    split.packageIndex = pkgIdx;
+                } else {
+                    split.children.add(new BuilderNode(remaining.substring(common), pkgIdx));
+                }
+                node.children.set(i, split);
+                return;
+            }
+            node.children.add(new BuilderNode(remaining, pkgIdx));
+        }
+
+        private static int commonPrefixLength(final String a, final String b) {
+            final int limit = Math.min(a.length(), b.length());
+            int i = 0;
+            while (i < limit && a.charAt(i) == b.charAt(i)) {
+                i++;
+            }
+            return i;
+        }
+
+        private static Node freeze(final BuilderNode builder) {
+            final int size = builder.children.size();
+            if (size == 0) {
+                return new Node(builder.edge, builder.packageIndex, EMPTY_CHARS, EMPTY_CHILDREN);
+            }
+            builder.children.sort((left, right) -> Character.compare(left.edge.charAt(0), right.edge.charAt(0)));
+            final char[] firstChars = new char[size];
+            final Node[] frozen = new Node[size];
+            for (int i = 0; i < size; i++) {
+                final BuilderNode child = builder.children.get(i);
+                firstChars[i] = child.edge.charAt(0);
+                frozen[i] = freeze(child);
+            }
+            return new Node(builder.edge, builder.packageIndex, firstChars, frozen);
+        }
+
+        void indexClassEntry(final String entryName, final Map<String, Object> candidatesByCommand) {
+            final int noExtEnd = entryName.length() - CLASS_SUFFIX.length();
+            if (noExtEnd <= 0) {
+                return;
+            }
+
+            Node current = root;
+            int pos = 0;
+            boolean checkedAnonymous = false;
+
+            while (pos < noExtEnd && current.childFirstChars.length > 0) {
+                final Node child = current.findChild(entryName.charAt(pos));
+                if (child == null) {
+                    return;
+                }
+                final String edge = child.edge;
+                final int edgeLen = edge.length();
+                if (pos + edgeLen > noExtEnd || !entryName.regionMatches(pos, edge, 0, edgeLen)) {
+                    return;
+                }
+                pos += edgeLen;
+                current = child;
+
+                if (current.packageIndex >= 0 && pos < noExtEnd) {
+                    if (!checkedAnonymous) {
+                        if (isAnonymousOrLocalClass(entryName, noExtEnd)) {
+                            return;
+                        }
+                        checkedAnonymous = true;
+                    }
+                    final String rawName = entryName.substring(pos, noExtEnd);
+                    final String commandName = rawName.indexOf('/') < 0 ? rawName : rawName.replace('/', '.');
+                    recordCandidate(candidatesByCommand, commandName, current.packageIndex);
+                }
+            }
+        }
+
+        private static final class BuilderNode {
+            String edge;
+            int packageIndex;
+            final List<BuilderNode> children = new ArrayList<>(4);
+
+            BuilderNode(final String edge, final int packageIndex) {
+                this.edge = edge;
+                this.packageIndex = packageIndex;
+            }
+        }
+
+        private static final class Node {
+            final String edge;
+            final int packageIndex;
+            final char[] childFirstChars;
+            final Node[] children;
+
+            Node(final String edge, final int packageIndex, final char[] childFirstChars, final Node[] children) {
+                this.edge = edge;
+                this.packageIndex = packageIndex;
+                this.childFirstChars = childFirstChars;
+                this.children = children;
+            }
+
+            Node findChild(final char c) {
+                final int len = childFirstChars.length;
+                if (len <= 8) {
+                    for (int i = 0; i < len; i++) {
+                        if (childFirstChars[i] == c) {
+                            return children[i];
+                        }
+                    }
+                    return null;
+                }
+                int lo = 0;
+                int hi = len - 1;
+                while (lo <= hi) {
+                    final int mid = (lo + hi) >>> 1;
+                    final char mc = childFirstChars[mid];
+                    if (mc < c) {
+                        lo = mid + 1;
+                    } else if (mc > c) {
+                        hi = mid - 1;
+                    } else {
+                        return children[mid];
+                    }
+                }
+                return null;
+            }
+        }
     }
 
     private static final class SourceCollection {

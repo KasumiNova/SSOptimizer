@@ -1,13 +1,18 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.NativeTextureCompressor;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 final class TexturePreparationRegistryStateTest {
@@ -41,6 +46,49 @@ final class TexturePreparationRegistryStateTest {
         assertSame(freshPrepared, awaited);
         awaited.consumeReadyPixels();
         assertEquals(baselineBytes, TexturePreparationRegistry.readyPixelBytesForTests());
+    }
+
+    @Test
+    void compressedPreparedTracksBudgetAndDoesNotClearUnrelatedSlotOnEmptyConsume() {
+        final long baselineBytes = TexturePreparationRegistry.readyPixelBytesForTests();
+        final SsobcContainer container = sampleBc1Container();
+        final int compressedBytes = container.raw().length;
+
+        final TextureResourceLoader.LazyTextureMetadata meta =
+                TextureResourceLoader.LazyTextureMetadata.headerOnly(4, 4, false, 4, 4, compressedBytes);
+        final TexturePreparationRegistry.Prepared compressedPrepared =
+                TexturePreparationRegistry.Prepared.compressed(
+                        "graphics/ships/bc1.png", compressedBytes, meta, null, "hash-bc1", container, false);
+        assertEquals(baselineBytes + compressedBytes, TexturePreparationRegistry.readyPixelBytesForTests());
+
+        assertNull(compressedPrepared.consumeReadyPixels());
+        assertEquals(baselineBytes + compressedBytes, TexturePreparationRegistry.readyPixelBytesForTests());
+
+        assertSame(container, compressedPrepared.consumeReadyCompressed());
+        assertEquals(baselineBytes, TexturePreparationRegistry.readyPixelBytesForTests());
+        assertNull(compressedPrepared.consumeReadyCompressed());
+
+        final TexturePreparationRegistry.Prepared pixelPrepared = newPreparedWithPixels(1024);
+        assertEquals(baselineBytes + 1024, TexturePreparationRegistry.readyPixelBytesForTests());
+        assertNull(pixelPrepared.consumeReadyCompressed());
+        assertEquals(baselineBytes + 1024, TexturePreparationRegistry.readyPixelBytesForTests());
+        assertNotNull(pixelPrepared.consumeReadyPixels());
+        assertEquals(baselineBytes, TexturePreparationRegistry.readyPixelBytesForTests());
+    }
+
+    private static SsobcContainer sampleBc1Container() {
+        final byte[] raw = new byte[16 + 16 + 8];
+        final ByteBuffer buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putInt(0, 0x424F5353);
+        buf.put(4, (byte) 1);
+        buf.put(5, (byte) NativeTextureCompressor.FORMAT_BC1);
+        buf.putShort(6, (short) 1);
+        buf.putInt(8, 4);
+        buf.putInt(12, 4);
+        buf.putInt(16, 4);
+        buf.putInt(20, 4);
+        buf.putInt(24, 8);
+        return SsobcContainer.parse(raw);
     }
 
     private static TexturePreparationRegistry.Prepared newPreparedWithPixels(final int bytes) {

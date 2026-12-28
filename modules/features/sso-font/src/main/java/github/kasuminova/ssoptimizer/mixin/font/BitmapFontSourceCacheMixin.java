@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.font;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.font.BitmapFont;
+import com.fs.graphics.font.BitmapGlyph;
 import com.fs.graphics.font.FontPage;
 import github.kasuminova.ssoptimizer.common.font.CachedBitmapFontSource;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
@@ -10,6 +11,7 @@ import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,6 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 @Mixin(value = BitmapFont.class, remap = false)
 public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSource {
@@ -28,6 +31,9 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     private FontPage[] pages;
 
     @Shadow(remap = false)
+    private BitmapGlyph[] glyphs;
+
+    @Shadow(remap = false)
     private String fontFile;
 
     @Shadow(remap = false)
@@ -35,6 +41,12 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
 
     @Shadow(remap = false)
     public abstract String getFontPath();
+
+    @Shadow(remap = false)
+    public abstract int getScaleWidth();
+
+    @Shadow(remap = false)
+    public abstract int getScaleHeight();
 
     @Shadow(remap = false)
     public abstract void loadFontTexture(String dirPath) throws IOException;
@@ -71,6 +83,28 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     public void ssoptimizer$cacheGlyphProvider(final GlyphProvider provider, final int revision) {
         ssoptimizer$cachedGlyphProvider = provider;
         ssoptimizer$cachedSourceRevision = revision;
+    }
+
+    /**
+     * @author SSOptimizer
+     * @reason 将线性 id+100 扩容与手写循环拷贝替换为倍增扩容和 Arrays.copyOf
+     */
+    @Overwrite(remap = false)
+    public void addGlyph(final BitmapGlyph glyph) {
+        final float scaleWidth = (float) getScaleWidth();
+        final float scaleHeight = (float) getScaleHeight();
+        glyph.setTexX((float) glyph.getX() / scaleWidth);
+        glyph.setTexY((float) glyph.getYFlipped() / scaleHeight);
+        glyph.setTexWidth((float) glyph.getWidth() / scaleWidth);
+        glyph.setTexHeight((float) glyph.getHeight() / scaleHeight);
+
+        final int glyphId = glyph.getGlyphId();
+        if (glyphId >= this.glyphs.length) {
+            final int doubled = this.glyphs.length >= 128 ? this.glyphs.length << 1 : 256;
+            final int newLength = Math.max(glyphId + 1, Math.max(doubled, 256));
+            this.glyphs = Arrays.copyOf(this.glyphs, newLength);
+        }
+        this.glyphs[glyphId] = glyph;
     }
 
     @Inject(method = "loadFontTexture(Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true, remap = false)

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
@@ -295,12 +296,46 @@ public final class ParallelImagePreloadWorker implements Runnable {
         if (expectedGeneration != TexturePreparationRegistry.currentGeneration()) {
             return;
         }
-        TexturePreparationRegistry.complete(
-                expectedGeneration,
-                effectivePath,
-                TexturePreparationRegistry.Prepared.converted(
-                        effectivePath, byteLength, convertedMetadata, probedFingerprint, sourceHash, result, foregroundClaim));
+        final SsobcContainer preloadedCompressed = tryPreloadCompressed(
+                effectivePath, convertedMetadata, result, sourceHash);
+        if (expectedGeneration != TexturePreparationRegistry.currentGeneration()) {
+            return;
+        }
+        final TexturePreparationRegistry.Prepared prepared = preloadedCompressed != null
+                ? TexturePreparationRegistry.Prepared.compressed(
+                        effectivePath, byteLength, convertedMetadata, probedFingerprint,
+                        sourceHash, preloadedCompressed, foregroundClaim)
+                : TexturePreparationRegistry.Prepared.converted(
+                        effectivePath, byteLength, convertedMetadata, probedFingerprint,
+                        sourceHash, result, foregroundClaim);
+        TexturePreparationRegistry.complete(expectedGeneration, effectivePath, prepared);
         removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
+    }
+
+    private static SsobcContainer tryPreloadCompressed(
+            final String effectivePath,
+            final TextureResourceLoader.LazyTextureMetadata metadata,
+            final TexturePixelConversionResult result,
+            final String sourceHash) {
+        if (sourceHash == null || !TextureCompressionSupport.isEnabled()) {
+            return null;
+        }
+        final TextureCompressionSupport.Format preferredFormat = TextureCompressionSupport.preferredFormat();
+        if (preferredFormat == TextureCompressionSupport.Format.NONE) {
+            return null;
+        }
+        final boolean generateMipmaps = TextureUploader.shouldGenerateMipmaps(
+                effectivePath, metadata.imageWidth, metadata.imageHeight);
+        return TextureCompressionEligibility.resolveCompressedUpload(
+                effectivePath,
+                result.textureWidth(),
+                result.textureHeight(),
+                result.alphaKind(),
+                preferredFormat,
+                TextureCompressionSupport.isS3tcAvailable(),
+                sourceHash,
+                generateMipmaps,
+                CompressedTextureCache::loadForPreload);
     }
 
     private static void removeSentinelIfCurrentGeneration(final LoaderAccess access,

@@ -11,7 +11,6 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBin
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import com.fs.graphics.TextureLoader;
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL13;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
@@ -45,16 +44,7 @@ public final class TextureUploader {
             final String sourceHash,
             final DecodedTextureData cached) {
         final TexturePixelConversionResult result = cached.conversionResult();
-        int textureId = TextureResidency.readTextureId(texture, -1);
-        if (textureId == -1) {
-            try (DirectBufferLease lease = DirectBufferPool.global().borrow(Integer.BYTES)) {
-                final IntBuffer ids = lease.buffer().asIntBuffer();
-                ids.limit(1);
-                GL11.glGenTextures(ids);
-                textureId = ids.get(0);
-            }
-            TextureResidency.setTextureId(texture, textureId);
-        }
+        final int textureId = allocateOrReadTextureId(texture);
 
         bindTexture(target, textureId);
         final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, cached.imageWidth(), cached.imageHeight());
@@ -117,6 +107,34 @@ public final class TextureUploader {
 
         maybeScheduleCompression(resourcePath, sourceHash, generateMipmaps, result);
         return TextureCompressionSupport.Format.NONE;
+    }
+
+    public static TextureCompressionSupport.Format uploadPreloadedCompressed(
+            final com.fs.graphics.TextureObject texture,
+            final int target,
+            final String resourcePath,
+            final int imageWidth,
+            final int imageHeight,
+            final SsobcContainer compressed) {
+        final int textureId = allocateOrReadTextureId(texture);
+        bindTexture(target, textureId);
+        final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, imageWidth, imageHeight);
+        uploadCompressedLevels(target, resourcePath, generateMipmaps, compressed);
+        return compressed.format();
+    }
+
+    private static int allocateOrReadTextureId(final com.fs.graphics.TextureObject texture) {
+        int textureId = TextureResidency.readTextureId(texture, -1);
+        if (textureId == -1) {
+            try (DirectBufferLease lease = DirectBufferPool.global().borrow(Integer.BYTES)) {
+                final IntBuffer ids = lease.buffer().asIntBuffer();
+                ids.limit(1);
+                GL11.glGenTextures(ids);
+                textureId = ids.get(0);
+            }
+            TextureResidency.setTextureId(texture, textureId);
+        }
+        return textureId;
     }
 
     // bridge 在入队时按 buffer limit 深拷贝；逐级上传前必须设置窗口并保持 mip 顺序。

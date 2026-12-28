@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderSnapshot;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
@@ -443,12 +444,28 @@ public final class TextureResourceLoader {
 
             if (trackResidency && defer) {
                 prepared.consumeReadyPixels();
+                prepared.consumeReadyCompressed();
                 TexturePreparationTelemetry.recordConsumedDeferred();
                 final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
                 applyMetadata(texture, metadata);
-                TextureResidency.trackPending(texture, effectivePath, null, metadata, now, true);
+                TextureResidency.trackPending(texture, effectivePath, prepared.sourceHash(), metadata, now, true);
                 cacheTexture(loader, textureCache, requestedPath, effectivePath, texture);
                 TextureUploader.maybeScheduleDeferredPrepass(effectivePath, prepared.sourceFingerprint(), metadata);
+                return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
+            }
+
+            final SsobcContainer readyCompressed = prepared.consumeReadyCompressed();
+            if (readyCompressed != null) {
+                TexturePreparationTelemetry.recordConsumedReadyHit(readyCompressed.raw().length);
+                final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
+                applyMetadata(texture, metadata);
+                final TextureCompressionSupport.Format usedFormat = TextureUploader.uploadPreloadedCompressed(
+                        texture, TARGET_2D, effectivePath, metadata.imageWidth, metadata.imageHeight, readyCompressed);
+                if (trackResidency) {
+                    TextureResidency.trackResident(
+                            texture, effectivePath, prepared.sourceHash(), metadata, now, true, usedFormat);
+                }
+                cacheTexture(loader, textureCache, requestedPath, effectivePath, texture);
                 return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
             }
 

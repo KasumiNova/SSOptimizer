@@ -26,7 +26,9 @@ import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.spec.FactionTagIndexSession;
+import github.kasuminova.ssoptimizer.common.loading.spec.SpecJsonPreparser;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
+import github.kasuminova.ssoptimizer.common.loading.spec.SpecSpreadsheetPreloader;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -38,6 +40,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.IOException;
@@ -153,6 +156,7 @@ public abstract class SpecStoreMixin {
 
         try {
             ssoptimizer$registerPluginScripts();
+            SpecSpreadsheetPreloader.preloadCriticalChain();
 
             SpecLoadScheduler.newDag()
                     .task("styles", () -> SpecStore.loadEngineAndHullStyles(state))
@@ -188,7 +192,7 @@ public abstract class SpecStoreMixin {
                     .task("shipData", ShipHullSpreadsheetLoader::load, "hulls", "weaponData")
                     .task("skins", ShipHullSpecLoader::loadHullSkins, "shipData")
                     .task("wings", FighterWingSpreadsheetLoader::load, "skins")
-                    .task("shipSystems", () -> SpecStore.loadShipSystems(state), "wings")
+                    .task("shipSystems", () -> ssoptimizer$loadShipSystemsParallel(state), "wings")
                     .task("simulationVariants", SpecStoreMixin::ssoptimizer$createSimulationVariants, "shipSystems", "weaponData")
                     .task("variants", SpecStoreMixin::loadVariants, "simulationVariants")
                     .task("skills", () -> SpecStore.loadSkills(state), "aptitudes", "hullmods")
@@ -208,14 +212,93 @@ public abstract class SpecStoreMixin {
             StartupSoundLoadScheduler.abortStartupSession();
             DeferredScriptLoadCoordinator.abortLoadingSession();
             throw t;
+        } finally {
+            SpecSpreadsheetPreloader.clear();
+        }
+    }
+
+    @Unique
+    private static void ssoptimizer$loadShipSystemsParallel(final ResourceLoaderState state)
+            throws IOException, JSONException {
+        try (SpecJsonPreparser.Session ignored = SpecJsonPreparser.openSession()) {
+            SpecStore.loadShipSystems(state);
         }
     }
 
     @Unique
     private static void ssoptimizer$loadFactionsIndexed(final ResourceLoaderState state) throws IOException, JSONException {
-        try (FactionTagIndexSession ignored = FactionTagIndexSession.open()) {
+        try (FactionTagIndexSession ignoredTagIndex = FactionTagIndexSession.open();
+             SpecJsonPreparser.Session ignoredJson = SpecJsonPreparser.openSession()) {
             SpecStore.loadFactions(state);
         }
+    }
+
+    @Redirect(method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;listFilesOfType(Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;"),
+            require = 1, remap = false)
+    private static List<String> ssoptimizer$listShipSystemFiles(final String directory, final String extension)
+            throws IOException {
+        final List<String> files = LoadingUtils.listFilesOfType(directory, extension);
+        SpecJsonPreparser.enqueueCurrentSession(files);
+        return files;
+    }
+
+    @Redirect(method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"),
+            require = 1, remap = false)
+    private static JSONObject ssoptimizer$readShipSystemJson(final String path) throws IOException, JSONException {
+        return SpecJsonPreparser.readJson(path);
+    }
+
+    @Redirect(method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readCSVMerged(Ljava/lang/String;Ljava/lang/String;)Lorg/json/JSONArray;"),
+            require = 1, remap = false)
+    private static JSONArray ssoptimizer$readShipSystemsCsv(final String keyColumn, final String path)
+            throws IOException, JSONException {
+        return SpecSpreadsheetPreloader.readCsvMerged(keyColumn, path);
+    }
+
+    @Redirect(method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readCSV(Ljava/lang/String;Ljava/lang/String;Z)Lorg/json/JSONArray;"),
+            require = 1, remap = false)
+    private static JSONArray ssoptimizer$readFactionsCsv(final String keyColumn,
+                                                         final String path,
+                                                         final boolean reverseOrder) throws IOException, JSONException {
+        final JSONArray rows = SpecSpreadsheetPreloader.readCsv(keyColumn, path, reverseOrder);
+        ssoptimizer$enqueueFactionJsonFiles(rows);
+        return rows;
+    }
+
+    @Redirect(method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"),
+            require = 5, remap = false)
+    private static JSONObject ssoptimizer$readFactionJson(final String path) throws IOException, JSONException {
+        return SpecJsonPreparser.readJson(path);
+    }
+
+    @Unique
+    private static void ssoptimizer$enqueueFactionJsonFiles(final JSONArray rows) {
+        final int count = rows.length();
+        final List<String> paths = new ArrayList<>(count + 3);
+        paths.add("data/world/factions/default_ship_roles.json");
+        paths.add("data/world/factions/default_fleet_type_names.json");
+        paths.add("data/world/factions/default_ranks.json");
+        for (int i = 0; i < count; i++) {
+            final JSONObject row = rows.optJSONObject(i);
+            if (row == null) {
+                continue;
+            }
+            final String factionPath = row.optString("faction", null);
+            if (factionPath != null && !factionPath.isEmpty()) {
+                paths.add(factionPath);
+            }
+        }
+        SpecJsonPreparser.enqueueCurrentSession(paths);
     }
 
     @Inject(method = "loadFactionList", at = @At("HEAD"), cancellable = true, remap = false)
