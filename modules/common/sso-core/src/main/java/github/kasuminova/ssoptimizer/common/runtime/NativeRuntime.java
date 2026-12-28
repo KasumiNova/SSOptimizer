@@ -19,6 +19,7 @@ public final class NativeRuntime {
     private static final Map<String, Boolean> MODULE_LOAD_STATE = new HashMap<>();
 
     private static final String[] WINDOWS_DEPENDENCY_DLLS = {
+        "libz.dll",
         "zlib1.dll",
         "brotlicommon.dll",
         "brotlidec.dll",

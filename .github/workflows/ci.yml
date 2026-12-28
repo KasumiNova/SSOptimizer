@@ -102,25 +102,30 @@ jobs:
           path: ${{ env.SSOPTIMIZER_GAME_CACHE_DIR }}
           key: sso-vanilla-cache-${{ runner.os }}-${{ hashFiles('build-logic/src/main/kotlin/sso/GameTarget.kt') }}
 
-      - name: Cache vcpkg Windows x64 dependencies
+      - name: Cache vcpkg Windows x64 static dependencies
         id: cache-vcpkg
         uses: actions/cache@v4
         with:
-          path: ${{ env.VCPKG_INSTALLATION_ROOT }}\installed\x64-windows
-          key: sso-vcpkg-x64-windows-libpng-freetype-v1
+          path: ${{ env.VCPKG_INSTALLATION_ROOT }}\installed\x64-windows-static
+          key: sso-vcpkg-x64-windows-static-libpng-freetype-v1
 
-      - name: Install vcpkg dependencies
+      - name: Install vcpkg static dependencies
         if: steps.cache-vcpkg.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          vcpkg install libpng freetype --triplet x64-windows
+          vcpkg install libpng freetype --triplet x64-windows-static
 
       - name: Build Windows x64 obf zip package
         shell: cmd
         run: |
           gradlew.bat packageStandaloneWindowsObf --no-daemon --console=plain ^
             -Pssoptimizer.native.windows.vcpkgRoot=%VCPKG_INSTALLATION_ROOT% ^
-            -Pssoptimizer.native.windows.triplet=x64-windows
+            -Pssoptimizer.native.windows.triplet=x64-windows-static
+
+      - name: Verify Windows native DLL static linkage
+        shell: pwsh
+        run: |
+          ./.github/scripts/verify-windows-native-dlls.ps1 -NativeDir build/standalone/windows/obf/ssoptimizer/native/windows
 
       - name: Upload Windows x64 obf package
         uses: actions/upload-artifact@v4

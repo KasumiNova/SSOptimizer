@@ -158,10 +158,17 @@ tasks.withType<CppCompile>().configureEach {
     val enableFreetype = ssoNative.freetype.get()
     val enableX11 = ssoNative.x11.get()
     if (isWindowsHost) {
+        doFirst {
+            winToolchain.validateForWindowsHost(
+                enableLibpng = enableLibpng,
+                enableFreetype = enableFreetype
+            )
+        }
         compilerArgs.addAll(
             listOf(
                 "/std:c++20",
                 "/O2",
+                "/Gy",
                 "/EHsc",
                 "/permissive-",
                 "/DWIN32_LEAN_AND_MEAN",
@@ -171,6 +178,10 @@ tasks.withType<CppCompile>().configureEach {
                 "/I${winToolchain.jniPlatformIncludeDir.absolutePath}"
             )
         )
+        if (winToolchain.usesStaticCrt) {
+            // 与 vcpkg x64-windows-static 的 lib/ 静态发布版 CRT 保持一致，避免 Debug/Release 变体产生 LNK2038 或依赖 VCRUNTIME140.dll。
+            compilerArgs.add("/MT")
+        }
         if (enableLibpng) {
             compilerArgs.addAll(winToolchain.libpngCompilerArgs)
             if (winToolchain.hasLibpng) {
@@ -223,9 +234,18 @@ tasks.withType<LinkSharedLibrary>().configureEach {
     val windowsSystemLibs = ssoNative.windowsSystemLibs.getOrElse(emptyList())
     val linuxSystemLibs = ssoNative.linuxSystemLibs.getOrElse(emptyList())
     if (isWindowsHost) {
+        val isDebugVariant = name.contains("Debug", ignoreCase = true)
+        doFirst {
+            winToolchain.validateForWindowsHost(
+                enableLibpng = enableLibpng,
+                enableFreetype = enableFreetype
+            )
+        }
+        if (!isDebugVariant) {
+            linkerArgs.addAll(listOf("/OPT:REF", "/OPT:ICF"))
+        }
         linkerArgs.addAll(windowsSystemLibs.map { "${it}.lib" })
-        if (enableLibpng) linkerArgs.addAll(winToolchain.libpngLinkerArgs)
-        if (enableFreetype) linkerArgs.addAll(winToolchain.freetypeLinkerArgs)
+        linkerArgs.addAll(winToolchain.resolveThirdPartyLinkerArgs(enableLibpng, enableFreetype))
     } else {
         linkerArgs.addAll(linuxSystemLibs.map { "-l$it" })
         linkerArgs.addAll(providers.provider { if (enableLibpng) libpngLinkerArgs else emptyList() })
@@ -333,24 +353,10 @@ if (isLinuxHost) {
         dependsOn(compileWindowsCrossObjects)
 
         val linkedLibraries = providers.provider {
-            val enableLibpng = ssoNative.libpng.get()
-            val enableFreetype = ssoNative.freetype.get()
-            val libs = LinkedHashSet<String>()
-            // 静态链接按依赖顺序排列：freetype -> libpng -> bzip2/brotli -> zlib。
-            if (enableFreetype) {
-                libs.addAll(winToolchain.freetypeLinkerArgs)
-            }
-            if (enableLibpng || (enableFreetype && winToolchain.freetypeNeedsLibpng)) {
-                libs.addAll(winToolchain.libpngLinkerArgs)
-            }
-            if (enableFreetype) {
-                libs.addAll(winToolchain.bzip2LinkerArgs)
-                libs.addAll(winToolchain.brotliLinkerArgs)
-            }
-            if (enableLibpng || enableFreetype) {
-                libs.addAll(winToolchain.zlibLinkerArgs)
-            }
-            libs.toList()
+            winToolchain.resolveThirdPartyLinkerArgs(
+                enableLibpng = ssoNative.libpng.get(),
+                enableFreetype = ssoNative.freetype.get()
+            )
         }
 
         val linkerArgs = providers.provider {

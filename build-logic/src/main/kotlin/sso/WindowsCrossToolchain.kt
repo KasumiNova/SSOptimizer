@@ -28,51 +28,121 @@ object WindowsCrossToolchain {
         val freetypeCompilerArgs: List<String> = includeDirArgs(freetypeRoot, isWindowsHost)
 
         val libpngLinkerArgs: List<String> = listOfNotNull(
-            resolveLibrary(
-                libpngRoot,
-                "libpng16.lib", "png.lib", "libpng.lib",
-                "libpng16.a", "libpng.a", "libpng16.dll.a", "libpng.dll.a"
-            )
+            if (isWindowsHost) {
+                resolveLibrary(
+                    libpngRoot,
+                    "libpng16.lib", "libpng16_static.lib", "png.lib", "libpng.lib"
+                )
+            } else {
+                resolveLibrary(
+                    libpngRoot,
+                    "libpng16.a", "libpng.a", "libpng16.dll.a", "libpng.dll.a",
+                    "libpng16.lib", "png.lib", "libpng.lib"
+                )
+            }
         )
 
         val freetypeLinkerArgs: List<String> = listOfNotNull(
-            resolveLibrary(
-                freetypeRoot,
-                "freetype.lib", "freetyped.lib",
-                "libfreetype.a", "libfreetype.dll.a"
-            )
+            if (isWindowsHost) {
+                resolveLibrary(freetypeRoot, "freetype.lib", "freetyped.lib")
+            } else {
+                resolveLibrary(
+                    freetypeRoot,
+                    "libfreetype.a", "libfreetype.dll.a",
+                    "freetype.lib", "freetyped.lib"
+                )
+            }
         )
 
-        private val dependencyRoot: File? = libpngRoot ?: freetypeRoot
+        private val dependencyRoots: List<File> = listOfNotNull(freetypeRoot, libpngRoot).distinct()
 
         val zlibLinkerArgs: List<String> = listOfNotNull(
-            resolveLibrary(dependencyRoot, "libzlib.a", "zlib.lib", "zlib1.lib", "libz.a")
+            if (isWindowsHost) {
+                resolveLibrary(
+                    dependencyRoots,
+                    "zlib.lib", "libz.lib", "zs.lib", "zlibstatic.lib", "z.lib", "zlib1.lib"
+                )
+            } else {
+                resolveLibrary(
+                    dependencyRoots,
+                    "libzlib.a", "libz.a", "libzs.a", "zlib.lib", "libz.lib", "zlib1.lib"
+                )
+            }
         )
 
         val bzip2LinkerArgs: List<String> = listOfNotNull(
-            resolveLibrary(dependencyRoot, "libbz2.a", "bz2.lib", "libbz2.lib")
+            if (isWindowsHost) {
+                resolveLibrary(dependencyRoots, "bz2.lib", "libbz2.lib")
+            } else {
+                resolveLibrary(dependencyRoots, "libbz2.a", "bz2.lib", "libbz2.lib")
+            }
         )
 
-        val brotliLinkerArgs: List<String> = listOfNotNull(
-            resolveLibrary(dependencyRoot, "libbrotlidec.a", "brotlidec.lib"),
-            resolveLibrary(dependencyRoot, "libbrotlicommon.a", "brotlicommon.lib")
-        )
+        val brotliLinkerArgs: List<String> = if (isWindowsHost) {
+            listOfNotNull(
+                resolveLibrary(dependencyRoots, "brotlidec.lib", "brotlidec-static.lib"),
+                resolveLibrary(dependencyRoots, "brotlicommon.lib", "brotlicommon-static.lib")
+            )
+        } else {
+            listOfNotNull(
+                resolveLibrary(dependencyRoots, "libbrotlidec.a", "libbrotlidec-static.a", "brotlidec.lib"),
+                resolveLibrary(dependencyRoots, "libbrotlicommon.a", "libbrotlicommon-static.a", "brotlicommon.lib")
+            )
+        }
 
         val hasLibpng: Boolean = libpngLinkerArgs.isNotEmpty() || libpngCompilerArgs.isNotEmpty()
         val hasFreetype: Boolean = freetypeLinkerArgs.isNotEmpty() || freetypeCompilerArgs.isNotEmpty()
 
-        /** FreeType 静态库（如 vcpkg x64-mingw-static）启用了 PNG 字形支持，链接阶段需要传递依赖 libpng。 */
-        val freetypeNeedsLibpng: Boolean = freetypeLinkerArgs.any { it.endsWith(".a") }
+        val isStaticTriplet: Boolean = triplet.contains("static", ignoreCase = true) ||
+            freetypeLinkerArgs.any { it.endsWith(".a") } ||
+            libpngLinkerArgs.any { it.endsWith(".a") }
+
+        val usesStaticCrt: Boolean = isStaticTriplet && !triplet.contains("static-md", ignoreCase = true)
+
+        /** FreeType 静态库（如 vcpkg x64-windows-static / x64-mingw-static）启用了 PNG 字形支持，链接阶段需要传递依赖 libpng。 */
+        val freetypeNeedsLibpng: Boolean = isStaticTriplet
+
+        /** 按链接依赖顺序返回第三方库参数（freetype -> libpng -> bzip2/brotli -> zlib）。 */
+        fun resolveThirdPartyLinkerArgs(enableLibpng: Boolean, enableFreetype: Boolean): List<String> {
+            val libs = LinkedHashSet<String>()
+            if (enableFreetype) {
+                libs.addAll(freetypeLinkerArgs)
+            }
+            if (enableLibpng || (enableFreetype && freetypeNeedsLibpng)) {
+                libs.addAll(libpngLinkerArgs)
+            }
+            if (isStaticTriplet) {
+                if (enableFreetype) {
+                    libs.addAll(bzip2LinkerArgs)
+                    libs.addAll(brotliLinkerArgs)
+                }
+                if (enableLibpng || enableFreetype) {
+                    libs.addAll(zlibLinkerArgs)
+                }
+            }
+            return libs.toList()
+        }
 
         fun runtimeDlls(enableLibpng: Boolean, enableFreetype: Boolean): List<File> {
+            if (isStaticTriplet) {
+                return emptyList()
+            }
             val found = LinkedHashSet<File>()
             if (enableLibpng) {
-                collectDlls(libpngRoot, listOf("libpng16.dll", "zlib1.dll"), found)
+                collectDlls(libpngRoot, listOf("libpng16.dll", "libz.dll", "zlib1.dll"), found)
             }
             if (enableFreetype) {
                 collectDlls(
                     freetypeRoot,
-                    listOf("freetype.dll", "libpng16.dll", "zlib1.dll", "bz2.dll", "brotlidec.dll", "brotlicommon.dll"),
+                    listOf(
+                        "freetype.dll",
+                        "libpng16.dll",
+                        "libz.dll",
+                        "zlib1.dll",
+                        "bz2.dll",
+                        "brotlidec.dll",
+                        "brotlicommon.dll"
+                    ),
                     found
                 )
             }
@@ -90,6 +160,14 @@ object WindowsCrossToolchain {
 
         fun hasValidJniHeaders(): Boolean = File(jniPlatformIncludeDir, "jni_md.h").isFile
 
+        fun validateForWindowsHost(enableLibpng: Boolean, enableFreetype: Boolean) {
+            val missing = collectMissingLibraryErrors(enableLibpng, enableFreetype)
+            if (missing.isNotEmpty()) {
+                val summary = missing.joinToString("\n  - ", prefix = "Windows 原生库依赖不完整：\n  - ")
+                throw IllegalStateException(summary)
+            }
+        }
+
         fun validateForCrossCompile(enableLibpng: Boolean, enableFreetype: Boolean) {
             val missing = mutableListOf<String>()
             if (!isCxxAvailable()) {
@@ -104,23 +182,70 @@ object WindowsCrossToolchain {
                         "可配置 ssoptimizer.native.windows.jniPlatformIncludeDir 或先执行 :prepareStandaloneWindowsJdk"
                 )
             }
+            missing.addAll(collectMissingLibraryErrors(enableLibpng, enableFreetype))
+            if (missing.isNotEmpty()) {
+                val summary = missing.joinToString("\n  - ", prefix = "Windows 交叉编译环境不完整：\n  - ")
+                throw IllegalStateException(summary)
+            }
+        }
+
+        private fun collectMissingLibraryErrors(enableLibpng: Boolean, enableFreetype: Boolean): List<String> {
+            val missing = mutableListOf<String>()
             val needLibpng = enableLibpng || (enableFreetype && freetypeNeedsLibpng)
+            if (enableLibpng && libpngCompilerArgs.isEmpty()) {
+                missing.add(
+                    "未找到 Windows libpng 头文件目录（triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}）"
+                )
+            }
             if (needLibpng && libpngLinkerArgs.isEmpty()) {
                 missing.add(
                     "未找到 Windows libpng 库（triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}），" +
-                        "请在 local.properties 中配置 ssoptimizer.native.windows.vcpkgRoot 或 ssoptimizer.native.windows.libpng.root"
+                        "可用库文件=${describeLibFiles(listOfNotNull(libpngRoot))}"
+                )
+            }
+            if (enableFreetype && freetypeCompilerArgs.isEmpty()) {
+                missing.add(
+                    "未找到 Windows freetype 头文件目录（triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}）"
                 )
             }
             if (enableFreetype && freetypeLinkerArgs.isEmpty()) {
                 missing.add(
                     "未找到 Windows freetype 库（triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}），" +
-                        "请在 local.properties 中配置 ssoptimizer.native.windows.vcpkgRoot 或 ssoptimizer.native.windows.freetype.root"
+                        "可用库文件=${describeLibFiles(listOfNotNull(freetypeRoot))}"
                 )
             }
-            if (missing.isNotEmpty()) {
-                val summary = missing.joinToString("\n  - ", prefix = "Windows 交叉编译环境不完整：\n  - ")
-                throw IllegalStateException(summary)
+            if (isStaticTriplet && enableFreetype && bzip2LinkerArgs.isEmpty()) {
+                missing.add(
+                    "静态链接缺少 Windows bzip2 库（triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}），" +
+                        "可用库文件=${describeLibFiles(dependencyRoots)}"
+                )
             }
+            if (isStaticTriplet && enableFreetype && brotliLinkerArgs.size < 2) {
+                missing.add(
+                    "静态链接缺少 Windows brotli 库（需要 brotlidec 与 brotlicommon，triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}），" +
+                        "可用库文件=${describeLibFiles(dependencyRoots)}"
+                )
+            }
+            if (isStaticTriplet && (enableLibpng || enableFreetype) && zlibLinkerArgs.isEmpty()) {
+                missing.add(
+                    "静态链接缺少 Windows zlib 库（triplet=$triplet，vcpkgRoot=${vcpkgRoot?.absolutePath ?: "<未配置>"}），" +
+                        "可用库文件=${describeLibFiles(dependencyRoots)}"
+                )
+            }
+            return missing
+        }
+
+        private fun describeLibFiles(roots: List<File>): String {
+            if (roots.isEmpty()) return "<未配置目录>"
+            val files = roots.flatMap { root ->
+                val libDir = root.resolve("lib")
+                if (!libDir.isDirectory) {
+                    emptyList()
+                } else {
+                    libDir.listFiles { file -> file.isFile }?.map { it.name }.orEmpty()
+                }
+            }.distinct().sorted()
+            return if (files.isEmpty()) "<空或 lib 目录不存在>" else files.joinToString(", ")
         }
 
         fun diagnosticLines(): List<String> = listOf(
@@ -168,7 +293,7 @@ object WindowsCrossToolchain {
         val cxx = resolveCommand(rawCxx, detectedToolchainBin)
         val rc = resolveCommand(rawRc, detectedToolchainBin)
 
-        val defaultTriplet = if (isWindowsHost) "x64-windows" else "x64-mingw-static"
+        val defaultTriplet = if (isWindowsHost) "x64-windows-static" else "x64-mingw-static"
         val triplet = LocalProperties.resolve(
             project,
             listOf("ssoptimizer.native.windows.triplet"),
@@ -319,15 +444,19 @@ object WindowsCrossToolchain {
         return listOf("$prefix${includeDir.absolutePath}")
     }
 
-    private fun resolveLibrary(root: File?, vararg candidates: String): String? {
-        if (root == null) return null
-        val candidateDirs = listOf(root.resolve("lib"), root.resolve("debug/lib"))
-        for (dir in candidateDirs) {
-            if (!dir.isDirectory) continue
-            for (name in candidates) {
-                val file = dir.resolve(name)
-                if (file.isFile) {
-                    return file.absolutePath
+    private fun resolveLibrary(root: File?, vararg candidates: String): String? =
+        if (root == null) null else resolveLibrary(listOf(root), *candidates)
+
+    private fun resolveLibrary(roots: List<File>, vararg candidates: String): String? {
+        for (root in roots) {
+            val candidateDirs = listOf(root.resolve("lib"), root.resolve("debug/lib"))
+            for (dir in candidateDirs) {
+                if (!dir.isDirectory) continue
+                for (name in candidates) {
+                    val file = dir.resolve(name)
+                    if (file.isFile) {
+                        return file.absolutePath
+                    }
                 }
             }
         }
