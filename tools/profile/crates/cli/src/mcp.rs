@@ -401,8 +401,7 @@ impl McpServer {
                 let s = self.require_session(args)?;
                 let win = parse_opt_window(args)?;
                 let tf = parse_thread_filter(&s.recording, args)?;
-                let tid = tf.and_then(|set| set.into_iter().min());
-                let resp = execute_analyze_waits(&s.recording, win, tid);
+                let resp = execute_analyze_waits(&s.recording, win, tf.as_ref());
                 Ok((
                     format!("waits: totalWaitNs={} ({:?})", resp.total_wait_ns, resp.coverage),
                     serde_json::to_value(resp).unwrap(),
@@ -865,7 +864,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_summary",
-            "description": "Return recording metadata, thread catalog, capabilities, frame summary, GC pause union, and limitations.",
+            "description": "Return recording metadata, JVM tuning options, thread catalog, capabilities, frame summary, scene peaks, GC pause union, and limitations.",
             "inputSchema": {
                 "type": "object",
                 "required": ["recordingId"],
@@ -987,7 +986,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "analyze_waits",
-            "description": "Partition exclusive waits by reason without double-counting nested JDK parks.",
+            "description": "Partition waits per thread, then sum thread time and effective durations across all selected members.",
             "inputSchema": {
                 "type": "object",
                 "required": ["recordingId"],
@@ -1054,7 +1053,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_system_stats",
-            "description": "Return CPU model metadata and system/process CPU, system/process RAM, and JVM heap usage time series.",
+            "description": "Return CPU model metadata and system/process CPU, system/process RAM, and JVM heap usage time series, plus the latest heap and non-heap pool snapshots and recorded post-GC usage in the window.",
             "inputSchema": {
                 "type": "object",
                 "required": ["recordingId"],

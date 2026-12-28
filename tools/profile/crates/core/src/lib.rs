@@ -57,6 +57,68 @@ mod tests {
     }
 
     #[test]
+    fn pool_waits_sum_member_time_and_partition_nested_waits_per_thread() {
+        use crate::model::{SpanKind, SpanRecord};
+        use crate::query::{Coverage, execute_analyze_waits, execute_summary};
+        use std::collections::HashSet;
+
+        let mut b = RecordingBuilder::new("workers", 0);
+        let a = b.intern_thread(21, 21, "Stride-1");
+        let b_id = b.intern_thread(22, 22, "Stride-2");
+        let missing = b.intern_thread(23, 23, "Stride-3");
+        let outside = b.intern_thread(24, 24, "Thread-5");
+        b.threads[b_id as usize].end_ns = Some(60);
+        b.threads[outside as usize].start_ns = Some(110);
+        let label = b.strings.intern("BARRIER");
+        for (thread_id, kind, start_ns, end_ns) in [
+            (a, SpanKind::StrideWait, 10, 50),
+            (a, SpanKind::ThreadPark, 20, 40),
+            (b_id, SpanKind::ThreadPark, 10, 80),
+        ] {
+            b.spans.push(SpanRecord {
+                start_ns,
+                end_ns,
+                thread_id,
+                kind,
+                stack_id: 0,
+                label,
+                detail: 0,
+                primary_id: 0,
+                secondary_id: 0,
+                count: 1,
+                chunk_index: 0,
+                byte_offset: 0,
+            });
+        }
+        let rec = b.finish();
+        let window = Some(TimeWindow {
+            start_ns: 0,
+            end_ns: 100,
+        });
+        let summary = execute_summary("test", "1", &rec, window);
+        assert_eq!(
+            summary
+                .threads
+                .iter()
+                .filter(|t| t.pool_name.as_deref() == Some("Stride"))
+                .count(),
+            3
+        );
+        let ids = HashSet::from([a, b_id, missing, outside]);
+        let waits = execute_analyze_waits(&rec, window, Some(&ids));
+        assert_eq!(waits.coverage, Coverage::Partial);
+        assert_eq!(waits.source.as_deref(), Some("mixed"));
+        assert_eq!(waits.denominator_ns, "260");
+        assert_eq!(waits.total_wait_ns, "90");
+        assert_eq!(waits.unclassified_ns, "170");
+        assert_eq!(waits.by_reason_ns["JDK_PARK"], "50");
+        assert_eq!(waits.by_reason_ns["STRIDE_BARRIER"], "40");
+        let single = execute_analyze_waits(&rec, window, Some(&HashSet::from([a])));
+        assert_eq!(single.total_wait_ns, "40");
+        assert_eq!(single.coverage, Coverage::Complete);
+    }
+
+    #[test]
     fn wait_partition_matches_nested_backpressure_park_and_frame_limit() {
         let win = TimeWindow {
             start_ns: 0,
@@ -470,6 +532,21 @@ mod tests {
     }
 
     #[test]
+    fn scene_peaks_respect_range_and_distinguish_zero_from_missing() {
+        let mut b = RecordingBuilder::new("scene", 0);
+        for (time_ns, ships, fighters) in [(10, 5, -1), (20, 3, 0), (30, 9, 9)] {
+            b.observe_time(time_ns);
+            b.scene_stats.push(crate::model::SceneStatsRecord {
+                time_ns, frame_id: time_ns, ships, fighters,
+                projectiles: -1, missiles: -1, particles: -1,
+            });
+        }
+        let window = TimeWindow { start_ns: 10, end_ns: 30 };
+        let result = crate::query::execute_summary("scene", "v1", &b.finish(), Some(window));
+        assert_eq!(result.scene_peaks, [("ships".into(), 5), ("fighters".into(), 0)].into());
+    }
+
+    #[test]
     fn system_stats_aligns_memory_buckets_and_preserves_missing_dimensions() {
         use crate::model::{
             CpuInfoMetadata, CpuLoadRecord, HeapUsageRecord, PhysicalMemoryRecord,
@@ -506,6 +583,7 @@ mod tests {
             peak_bytes: 2_400_000_000,
         });
         b.heap_usages.push(HeapUsageRecord {
+            after_gc_id: None,
             time_ns: 1_300_000_000,
             used_bytes: 1_000_000_000,
             committed_bytes: 1_500_000_000,
@@ -513,6 +591,7 @@ mod tests {
         });
         // 第 2 秒仅提供堆内存，不提供系统 RAM 和 RSS，用于确认缺测不会变成 0%。
         b.heap_usages.push(HeapUsageRecord {
+            after_gc_id: None,
             time_ns: 2_100_000_000,
             used_bytes: 2_000_000_000,
             committed_bytes: 2_500_000_000,
@@ -536,6 +615,64 @@ mod tests {
         assert!(resp.memory_points[1].system_pct.is_none());
         assert!(resp.memory_points[1].process_pct.is_none());
         assert!((resp.memory_points[1].heap_pct.unwrap() - 0.50).abs() < 1e-6);
+    }
+
+    #[test]
+    fn memory_snapshots_use_latest_observations_and_distinguish_zero_from_missing() {
+        use crate::model::{HeapUsageRecord, MemoryPoolRecord};
+        use crate::query::{Coverage, execute_system_stats};
+
+        let mut b = RecordingBuilder::new("pools", 0);
+        b.observe_time(0);
+        b.observe_time(100);
+        let name = b.strings.intern("Eden");
+        for (time_ns, used_bytes, after_gc_used_bytes) in [(80, 7, 5), (40, 3, 0), (20, 1, -1)] {
+            b.memory_pools.push(MemoryPoolRecord {
+                name,
+                heap: true,
+                time_ns,
+                used_bytes,
+                after_gc_used_bytes,
+                max_bytes: -1,
+                committed_bytes: 10,
+            });
+        }
+        for (time_ns, after_gc_id, used_bytes) in [(5, Some(1), 4), (33, Some(2), 0), (45, None, 8)] {
+            b.gc_heap_summaries.push(HeapUsageRecord {
+                time_ns,
+                after_gc_id,
+                used_bytes,
+                committed_bytes: -1,
+                max_bytes: -1,
+            });
+        }
+        b.heap_usages.push(HeapUsageRecord {
+            time_ns: 52,
+            after_gc_id: None,
+            used_bytes: 11,
+            committed_bytes: 16,
+            max_bytes: 32,
+        });
+        let rec = b.finish();
+        let query = |start_ns, end_ns| execute_system_stats(&rec, Some(TimeWindow { start_ns, end_ns }));
+        let selected = query(10, 80);
+        assert_eq!(selected.memory_snapshots.len(), 2);
+        let heap = &selected.memory_snapshots[0];
+        assert_eq!(heap.used_bytes, "11");
+        assert_eq!(heap.after_gc_id, Some(2));
+        assert_eq!(heap.after_gc_used_bytes.as_deref(), Some("0"));
+        let eden = &selected.memory_snapshots[1];
+        assert_eq!(eden.name.as_deref(), Some("Eden"));
+        assert_eq!(eden.used_bytes, "3");
+        assert_eq!(eden.after_gc_used_bytes.as_deref(), Some("0"));
+        assert!(eden.max_bytes.is_none());
+        let pool_only = query(10, 33);
+        assert_eq!(pool_only.coverage, Coverage::Partial);
+        assert!(pool_only.memory_snapshots[0].after_gc_used_bytes.is_none());
+        let before_only = query(45, 52);
+        assert!(before_only.memory_snapshots[0].after_gc_used_bytes.is_none());
+        assert!(before_only.memory_points[0].heap_committed_bytes.is_none());
+        assert_eq!(before_only.memory_points[0].heap_used_bytes.as_deref(), Some("8"));
     }
 
     #[test]
@@ -579,6 +716,7 @@ mod tests {
             peak_bytes: 4_000_000_000,
         });
         b.heap_usages.push(HeapUsageRecord {
+            after_gc_id: None,
             time_ns: 1_005_000_000,
             used_bytes: 1_000_000_000,
             committed_bytes: 2_000_000_000,

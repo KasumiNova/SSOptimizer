@@ -11,7 +11,6 @@ import {
   Gauge,
   Hourglass,
   Layers,
-  Monitor,
   Timer,
   TrendingDown,
   type LucideIcon,
@@ -23,7 +22,7 @@ import type { FrameChart } from '../types/frameChart';
 import { frameTrends } from '../utils/frameTrends';
 import { hasAmount, sourceHint, sourceLabel } from '../utils/sampleSources';
 import { TimelineView } from './TimelineView';
-import { SystemResourcesView, formatCpuModel } from './SystemResourcesView';
+import { EnvironmentView } from './SystemResourcesView';
 
 function Metric({
   icon: Icon,
@@ -265,7 +264,7 @@ export function OverviewView() {
         )}
       </div>
       <TimelineView chart={chart} history={hasFrames ? undefined : history} />
-      <SystemResourcesView />
+      <EnvironmentView key={rec.recordingId} selection={s} />
     </>
   );
 }
@@ -281,24 +280,9 @@ export function Metadata({
   const { rec, range, sel } = useProfile();
   const { t, d, locale } = useText();
   const s = rec.summary,
-    e = s.environment,
-    cpu = s.cpuInfo,
     v = s.session,
     c = s.capabilities,
     o = d.overview;
-  const cpuText = (() => {
-    const model = formatCpuModel(cpu, e?.cpu_model);
-    const topology =
-      cpu && cpu.cores > 0
-        ? cpu.hwThreads > cpu.cores
-          ? cpu.cores + t(' 核 / ', ' cores / ') + cpu.hwThreads + t(' 线程', ' threads')
-          : cpu.cores + t(' 核', ' cores')
-        : e?.cpu_cores
-          ? e.cpu_cores + t(' 核', ' cores')
-          : '';
-    if (model && topology) return model + ' · ' + topology;
-    return model || topology || null;
-  })();
   const selected = useQuery<SummaryResponse>('get_summary', sel.window ? range : null);
   const stats = sel.window ? selected : rec.summary;
   const f = stats?.frameMetrics;
@@ -311,8 +295,8 @@ export function Metadata({
       {rec.example ? (
         <p>
           {t(
-            '合成事件示例，用于体验分析流程。该示例没有关联的 JFR 文件或硬件快照。',
-            'Synthetic events for exploring the profiler. No JFR file or hardware snapshot is attached.',
+            '合成事件与环境数据仅用于体验分析流程，没有关联的 JFR 文件。',
+            'Synthetic events and environment for exploring the profiler. No JFR file is attached.',
           )}
         </p>
       ) : (
@@ -350,44 +334,6 @@ export function Metadata({
           />
         </>
       )}
-      {(e || cpuText) && (
-        <>
-          <h3>
-            <Monitor />
-            {t('运行环境', 'Environment')}
-          </h3>
-          <Facts
-            items={[
-              ...(e ? [[t('系统', 'OS'), e.os_name + ' · ' + e.os_arch] as [string, string]] : []),
-              ...(cpuText ? [['CPU', cpuText] as [string, string]] : []),
-              ...(e
-                ? ([
-                    ['Java', e.java_version],
-                    ['GPU', e.gl_renderer],
-                    ['OpenGL', e.gl_version],
-                    ['Flare2D', e.flare_tier],
-                    [
-                      t('显示', 'Display'),
-                      e.width_px +
-                        ' × ' +
-                        e.height_px +
-                        ' · ' +
-                        e.max_fps +
-                        ' FPS · VSync ' +
-                        (e.vsync ? 'On' : 'Off'),
-                    ],
-                  ] as [string, string][])
-                : []),
-            ]}
-          />
-          {e && (
-            <details>
-              <summary>Mods · {e.mod_count}</summary>
-              <p>{e.mods_summary.split(',').join(', ')}</p>
-            </details>
-          )}
-        </>
-      )}
       <h3>
         <Layers />
         {o.capabilities}
@@ -395,23 +341,6 @@ export function Metadata({
       <Facts
         items={[
           [o.capHotspots, d.coverage[c.hotspots]],
-          [
-            d.controls.event,
-            s.sampleSources
-              .map((x) =>
-                [
-                  sourceLabel(x, t),
-                  x.engine,
-                  x.intervalNs &&
-                    (Number(x.intervalNs) < 1e6
-                      ? Number(x.intervalNs) / 1000 + ' µs'
-                      : formatNsToMs(x.intervalNs)),
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              )
-              .join(' / ') || t('未录制调用栈', 'No stack data'),
-          ],
           [
             t('录制内模组索引', 'Embedded mod index'),
             rec.hasModIndex
@@ -462,25 +391,6 @@ export function Metadata({
       <details>
         <summary>{o.limitations}</summary>
         <p>{stats?.limitations.join(' · ')}</p>
-      </details>
-      <details>
-        <summary>
-          {t('计时与诊断事件 · 整份录制', 'Timing and diagnostic events · full recording')}
-        </summary>
-        <Facts
-          items={Object.entries(s.eventTypeCounts)
-            .filter(
-              ([name]) =>
-                ![
-                  'jdk.ExecutionSample',
-                  'jdk.NativeMethodSample',
-                  'jdk.ObjectAllocationSample',
-                  'profiler.WallClockSample',
-                ].includes(name),
-            )
-            .sort((a, b) => Number(b[1]) - Number(a[1]))
-            .map(([k, n]) => [k, formatInt(n)])}
-        />
       </details>
     </Sheet>
   );

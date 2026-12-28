@@ -226,6 +226,7 @@ mod tests {
             cpu_cores: 1,
             cpu_model: None,
             java_version: String::new(),
+            jvm_options: None,
             gl_vendor: String::new(),
             gl_renderer: String::new(),
             gl_version: String::new(),

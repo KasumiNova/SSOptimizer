@@ -621,8 +621,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
             (serde_json::to_value(&resp).unwrap(), cov)
         }
         "waits" => {
-            let tid = thread_filter.as_ref().and_then(|s| s.iter().copied().min());
-            let resp = execute_analyze_waits(&rec, window, tid);
+            let resp = execute_analyze_waits(&rec, window, thread_filter.as_ref());
             let cov = resp.coverage;
             (serde_json::to_value(&resp).unwrap(), cov)
         }

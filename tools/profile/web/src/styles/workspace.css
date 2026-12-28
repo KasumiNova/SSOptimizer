@@ -313,6 +313,7 @@ main {
 }
 .readout,
 .tip,
+.thread-picker,
 .menu {
   background: var(--raised);
   border: 1px solid var(--line);

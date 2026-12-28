@@ -27,8 +27,7 @@ import {
   ScanLine,
   Info,
   Sun,
-  Timer,
-  Undo2,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { detectDefaultLocale, type Locale } from './i18n';
@@ -51,7 +50,7 @@ const initial: SelectionState = {
   window: null,
   threadRole: '',
   mergePools: true,
-  threadId: '',
+  thread: null,
   eventType: 'execution',
   metric: 'self',
   symbolMode: 'named',
@@ -593,7 +592,19 @@ function Viewer({
         />
       )}
       {client && analyzing && win && (
-        <Workspace.Provider value={{ client, rec, sel, change, page, report, trailing, setTrailing }}>
+        <Workspace.Provider
+          value={{
+            client,
+            rec,
+            sel,
+            change,
+            page,
+            report,
+            trailing,
+            setTrailing,
+            back: history.length ? back : undefined,
+          }}
+        >
           {dialog === 'meta' && (
             <Metadata onClose={() => show(null)} exportJfr={exportJfr} busy={busy} />
           )}
@@ -603,20 +614,6 @@ function Viewer({
             controls={
               <>
                 <span className="rule" />
-                {history.length > 0 && (
-                  <IconButton label={d.controls.backSelection} icon={Undo2} onClick={back} />
-                )}
-                {sel.window && (
-                  <button
-                    className="selection"
-                    aria-label={d.controls.resetWindow}
-                    onClick={() => change({ window: null })}
-                  >
-                    <Timer />
-                    {clock(win.startNs, 3)} – {clock(win.endNs, 3)}
-                    <X />
-                  </button>
-                )}
                 <Menu
                   label={d.controls.symbols}
                   className="mapping"
@@ -718,6 +715,10 @@ function AnalysisLayout({
         !(e.target instanceof Element)
       )
         return;
+      if (e.target.closest('.sys-list')) {
+        cancel();
+        return;
+      }
       const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? main.clientHeight : 1);
       limit = main.scrollHeight - main.clientHeight;
       let list = e.target.closest<HTMLElement>(
@@ -786,18 +787,25 @@ function Navigation({ page, choose }: { page: Page; choose: (page: Page) => void
   const nav = useRef<HTMLElement>(null);
   const tabs = [
     ['tree', Network, t('调用树', 'Call tree')],
-    ['flame', Flame, d.calltree.modeFlame],
     ['hot', ListOrdered, t('热点方法', 'Hotspots')],
     ['frames', ScanLine, t('帧分析', 'Frames')],
+  ] as const;
+  const advanced = [
+    ['flame', Flame, d.calltree.modeFlame],
     ['render', Layers3, t('渲染与等待', 'Render & waits')],
     ['workers', GitFork, t('并行与加载', 'Workers & stages')],
     ['attribution', PanelsTopLeft, t('开销归属', 'Attribution')],
     ['compare', ArrowLeftRight, t('录制对比', 'Compare')],
   ] as const;
 
+  const selected = advanced.find(([id]) => id === page);
+  const AdvancedIcon = selected?.[1] ?? SlidersHorizontal;
+  const advancedLabel = t('高级选项', 'Advanced');
   useLayoutEffect(() => {
     const list = nav.current!;
-    const active = list.querySelector<HTMLButtonElement>('button[aria-pressed=true]')!;
+    const active = list.querySelector<HTMLButtonElement>(
+      'button[aria-pressed=true], button[aria-current=page]',
+    )!;
     const align = () => {
       list.style.setProperty('--offset', active.offsetLeft + 'px');
       list.style.setProperty('--width', active.offsetWidth + 'px');
@@ -820,6 +828,7 @@ function Navigation({ page, choose }: { page: Page; choose: (page: Page) => void
       aria-label={t('分析视图', 'Analysis views')}
       onKeyDown={(event) => {
         const list = event.currentTarget;
+        if (!list.contains(event.target as Node)) return;
         const buttons = [...list.querySelectorAll('button')];
         const current = buttons.indexOf(event.target as HTMLButtonElement);
         const next =
@@ -844,6 +853,26 @@ function Navigation({ page, choose }: { page: Page; choose: (page: Page) => void
           {name}
         </button>
       ))}
+      <Menu
+        label={advancedLabel}
+        className="advanced-tools"
+        current={selected?.[2]}
+        trigger={
+          <>
+            <AdvancedIcon />
+            {selected?.[2] ?? advancedLabel}
+          </>
+        }
+      >
+        <Group>{advancedLabel}</Group>
+        {advanced.map(([id, Icon, name]) => (
+          <Item key={id} onSelect={() => choose(id)}>
+            <Icon />
+            {name}
+            {page === id && <Check />}
+          </Item>
+        ))}
+      </Menu>
     </nav>
   );
 }

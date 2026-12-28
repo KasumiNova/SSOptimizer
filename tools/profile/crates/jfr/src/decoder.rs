@@ -5,7 +5,7 @@ use jfr::JfrFile;
 use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
     ActiveSettingRecord, ChunkMeta, CpuInfoMetadata, CpuLoadRecord, EnvironmentMetadata,
-    FlareStatsRecord, FrameRecord, HeapUsageRecord, MemoryStatsRecord, MethodId,
+    FlareStatsRecord, FrameRecord, HeapUsageRecord, MemoryPoolRecord, MemoryStatsRecord, MethodId,
     ModCodeSourceRecord, NO_STACK, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord, Recording,
     RecordingBuilder, SampleKind, SampleRecord, SamplingConfig, SceneStatsRecord, SessionMetadata,
     SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord, ThreadCpuLoadRecord,
@@ -568,6 +568,24 @@ impl StreamingJfrDecoder {
                         });
                     }
                 }
+                "sso.MemoryPool" | "jdk.GCHeapMemoryPoolUsage" => {
+                    let jdk = name == "jdk.GCHeapMemoryPoolUsage";
+                    let name = get_str(&obj, if jdk { "name" } else { "poolName" });
+                    let heap = jdk || get_bool(&obj, "heap", false);
+                    let used_bytes = get_i64(&obj, "used", -1);
+                    if used_bytes >= 0 && (!heap || !name.is_empty()) {
+                        self.builder.observe_time(start_ns);
+                        self.builder.memory_pools.push(MemoryPoolRecord {
+                            time_ns: start_ns,
+                            name: self.builder.strings.intern(&name),
+                            heap,
+                            used_bytes,
+                            committed_bytes: get_i64(&obj, "committed", -1),
+                            max_bytes: get_i64(&obj, "max", -1),
+                            after_gc_used_bytes: get_i64(&obj, "afterGcUsed", -1),
+                        });
+                    }
+                }
                 "jdk.GCHeapMemoryUsage" => {
                     let used_bytes = get_i64(&obj, "used", -1);
                     let committed_bytes = get_i64(&obj, "committed", -1);
@@ -578,9 +596,10 @@ impl StreamingJfrDecoder {
                             self.builder.heap_max_bytes = Some(max_bytes);
                         }
                         self.builder.heap_usages.push(HeapUsageRecord {
+                            after_gc_id: None,
                             time_ns: start_ns,
                             used_bytes,
-                            committed_bytes: committed_bytes.max(used_bytes),
+                            committed_bytes,
                             max_bytes,
                         });
                     }
@@ -600,10 +619,14 @@ impl StreamingJfrDecoder {
                         .unwrap_or(-1);
                     if used_bytes >= 0 {
                         self.builder.observe_time(start_ns);
+                        let after_gc_id = (get_str(&obj, "when") == "After GC")
+                            .then(|| u32::try_from(get_i64(&obj, "gcId", -1)).ok())
+                            .flatten();
                         self.builder.gc_heap_summaries.push(HeapUsageRecord {
+                            after_gc_id,
                             time_ns: start_ns,
                             used_bytes,
-                            committed_bytes: committed_bytes.max(used_bytes),
+                            committed_bytes,
                             max_bytes: -1,
                         });
                     }
@@ -731,6 +754,9 @@ impl StreamingJfrDecoder {
                         cpu_cores: get_i64(&obj, "cpuCores", 0) as i32,
                         cpu_model: None,
                         java_version: get_str(&obj, "javaVersion"),
+                        jvm_options: obj.get("jvmOptions").ok().and_then(|v| {
+                            v.as_str().map(|args| args.split_ascii_whitespace().map(str::to_owned).collect())
+                        }),
                         gl_vendor: get_str(&obj, "glVendor"),
                         gl_renderer: get_str(&obj, "glRenderer"),
                         gl_version: get_str(&obj, "glVersion"),

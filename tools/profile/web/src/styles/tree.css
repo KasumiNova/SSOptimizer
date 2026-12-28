@@ -6,7 +6,6 @@
   --row: 22px;
   --edge: 7px;
   --max-indent: min(27vw, 410px);
-  --cost-width: 59px;
   overflow: auto;
   position: relative;
   --head: 26px;
@@ -22,7 +21,6 @@
   order: 1;
 }
 .enter:not(.trailing-shares) .cost {
-  width: var(--cost-width);
   text-align: right;
   margin: 0;
   font-variant-numeric: tabular-nums;
@@ -254,6 +252,11 @@
   color: var(--muted);
 }
 .cost {
+  position: relative;
+  display: inline-grid;
+  overflow: clip;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   flex: none;
   margin-left: 3px;
   padding: 0 4px;
@@ -263,6 +266,47 @@
   color: var(--muted);
   font-size: 11.5px;
   line-height: 16px;
+}
+.cost::before,
+.cost > span {
+  grid-area: 1 / 1;
+  pointer-events: none;
+}
+.cost::before {
+  content: '00.00%';
+  visibility: hidden;
+}
+.cost i,
+.self-key {
+  height: 2px;
+  background-color: var(--teal);
+}
+.cost i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  /* 留出圆角裁切的部分，极小的非零值仍有可见像素。 */
+  min-width: 2px;
+  pointer-events: none;
+}
+.self-key {
+  display: inline-block;
+  border-radius: 1px;
+  margin: 0 4px 3px 0;
+  width: 11px;
+}
+.self-hint {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  max-width: calc(100vw - 12px);
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--fg);
+  box-shadow: 0 3px 10px #0002;
+  font-size: 12px;
 }
 .cost.local {
   color: var(--blue);
@@ -441,7 +485,6 @@ button.attribution:hover {
     --indent: 8px;
     --edge: 2px;
     --max-indent: 10vw;
-    --cost-width: 51px;
     --row: 29px;
   }
   .thread-row .thread-button:first-child {
@@ -567,8 +610,10 @@ button.attribution:hover {
     margin-right: 35px;
   }
 }
-.tree-scroll .more-thread {
-  margin: 4px 0 4px 24px;
+.descendants > .more {
+  margin: 0 0 0 24px;
+  min-height: var(--row);
+  height: var(--row);
   max-width: calc(100% - 32px);
   overflow: hidden;
   font-size: 12px;

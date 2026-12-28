@@ -95,6 +95,7 @@ export interface EnvironmentMetadata {
   cpu_cores: number;
   cpu_model?: string | null;
   java_version: string;
+  jvm_options: string[] | null;
   gl_vendor: string;
   gl_renderer: string;
   gl_version: string;
@@ -133,6 +134,7 @@ export interface ThreadSummaryDto extends ThreadActivity {
   name: string;
   role: ThreadRole;
   roleBasis: string;
+  poolName?: string;
   samples: string;
   avgCpuPct?: number | null;
   idleNative?: boolean | null;
@@ -152,6 +154,7 @@ export interface SummaryResponse {
   eventTypeCounts: Record<string, string>;
   session: SessionMetadata | null;
   environment: EnvironmentMetadata | null;
+  scenePeaks: Record<string, number>;
   cpuInfo?: CpuInfoMetadata | null;
   frameMetrics: FrameMetrics | null;
   gcPauseUnionNs: string;
@@ -174,6 +177,14 @@ export type OpenRecordingInfo = RecordingRevision & {
   mappingLabel?: string;
   capabilities: CapabilitiesDto;
   summary: SummaryResponse;
+  gcNames: string[];
+  modSources: {
+    mod_id: string;
+    mod_name: string;
+    mod_version: string;
+    jar_name: string;
+    package_prefixes: string[];
+  }[];
 } & ({ example: true } | { example?: false; format: RecordingFormat; sourceBytes: number });
 
 export interface HotspotRowDto {
@@ -494,6 +505,18 @@ export interface SystemMemoryPointDto {
   heapPct: number | null;
 }
 
+export interface MemorySnapshotDto {
+  timeNs: string;
+  heap: boolean;
+  name: string | null;
+  usedBytes: string;
+  committedBytes: string | null;
+  maxBytes: string | null;
+  afterGcUsedBytes: string | null;
+  afterGcTimeNs: string | null;
+  afterGcId: number | null;
+}
+
 export interface SystemStatsSummaryDto {
   avgMachineCpuPct: number | null;
   maxMachineCpuPct: number | null;
@@ -517,6 +540,7 @@ export interface SystemStatsResponse {
   heapMaxBytes: string | null;
   cpuPoints: SystemCpuPointDto[];
   memoryPoints: SystemMemoryPointDto[];
+  memorySnapshots: MemorySnapshotDto[];
   summary: SystemStatsSummaryDto;
   limitations: string[];
 }
@@ -596,7 +620,7 @@ export interface SelectionState {
   window: WindowDto | null;
   threadRole: ThreadRole | '';
   mergePools: boolean;
-  threadId: string;
+  thread: ThreadBranch | null;
   eventType: SampleEventType;
   metric: HotspotMetric;
   symbolMode: SymbolDisplayMode;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { Activity, ChevronDown, MousePointer2, RotateCcw, Table2 } from 'lucide-react';
+import { Activity, ChevronDown, MousePointer2, Timer, Undo2, X, Table2 } from 'lucide-react';
 import { useProfile, useText } from '../workspace';
 import type { TimelineResponse, WindowDto } from '../types/protocol';
 import type { FrameChart, FramePoint } from '../types/frameChart';
@@ -129,7 +129,7 @@ function phase(ns: number | null, duration: number) {
 
 export function TimelineView({ chart, history }: Props) {
   const { t, d } = useText();
-  const { rec, sel, change } = useProfile();
+  const { rec, sel, change, back } = useProfile();
   const [mode, setMode] = useState<Mode>('duration');
   const [smoothing, smooth] = useState<Smoothing>('auto');
   const [hidden, toggle] = useState<string[]>([]);
@@ -139,9 +139,25 @@ export function TimelineView({ chart, history }: Props) {
   const data = framed ? chart : history;
   const source = rec.summary.sampleSources.find((s) => s.eventType === sel.eventType);
   const line = useMemo(() => series(chart, history, mode, smoothing), [chart, history, mode, smoothing]);
+  const reset = () => change({ window: null });
+  const selection = (
+    <>
+      {back && <IconButton label={d.controls.backSelection} icon={Undo2} onClick={back} />}
+      {sel.window && (
+        <Hint label={t('重置时间范围 · 也可右键时间轴', 'Reset range · or right-click the timeline')}>
+          <button className="selection" aria-label={d.controls.resetWindow} onClick={reset}>
+            <Timer />
+            {clock(sel.window.startNs, 3)} – {clock(sel.window.endNs, 3)}
+            <X />
+          </button>
+        </Hint>
+      )}
+    </>
+  );
   if (!data)
     return (
       <div className={'timeline timeline-loading' + (fold ? ' folded' : '')}>
+        {data === null && <div className="row">{selection}</div>}
         <Pending failed={data === null} />
       </div>
     );
@@ -208,7 +224,15 @@ export function TimelineView({ chart, history }: Props) {
     show(false);
   }
   return (
-    <section className="timeline">
+    <section
+      className="timeline"
+      onContextMenu={(event) => {
+        if (!sel.window || event.defaultPrevented || !event.currentTarget.contains(event.target as Node))
+          return;
+        event.preventDefault();
+        reset();
+      }}
+    >
       <div className="line timeline-title">
         <button className="heading" aria-expanded={!fold} onClick={() => hide(!fold)}>
           <Activity />
@@ -265,18 +289,14 @@ export function TimelineView({ chart, history }: Props) {
             />
           )}
         </div>
-        <div className="row grow-end">
-          <span className="instruction">
-            <MousePointer2 />
-            {t('拖动框选时间范围', 'Drag to select a range')}
-          </span>
-          {sel.window && (
-            <IconButton
-              label={d.controls.resetWindow}
-              icon={RotateCcw}
-              onClick={() => change({ window: null })}
-            />
+        <div className="row grow-end timeline-actions">
+          {!sel.window && (
+            <span className="instruction">
+              <MousePointer2 />
+              {t('拖动框选时间范围', 'Drag to select a range')}
+            </span>
           )}
+          {selection}
           <IconButton
             label={d.timeline.bucketTable}
             icon={Table2}

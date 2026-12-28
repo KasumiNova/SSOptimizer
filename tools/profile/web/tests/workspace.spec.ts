@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+async function advanced(page: Page, name: string) {
+  await button(page, '高级选项').click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
 async function expandAll(page: Page) {
   await button(page, '折叠全部').click();
   await button(page, '展开全部').click();
@@ -42,7 +46,7 @@ test('range selection updates execution shares, compares within a recording and 
   await expect(page.locator('.selection')).toBeVisible();
   await expect(header).toBeVisible();
   await expect(header).not.toHaveText(initial);
-  await button(page, '录制对比').click();
+  await advanced(page, '录制对比');
   await expect(page.locator('tbody tr').first()).toBeVisible();
   await button(page, '交换').click();
   await expect(page.getByText('选区 → 整份')).toBeVisible();
@@ -97,14 +101,14 @@ test('slow frame to call path, timeline frame picker, and diagnostics', async ({
   await expect(page.getByRole('spinbutton', { name: '页码' })).toHaveValue('2');
   await page.getByRole('dialog').locator('tbody button').nth(30).click();
   await expect(page.locator('.selection')).toBeVisible();
-  await button(page, '渲染与等待').click();
+  await advanced(page, '渲染与等待');
   await expect(page.locator('.wait strong')).toHaveCount(2);
-  await button(page, '并行与加载').click();
+  await advanced(page, '并行与加载');
   await expect(page.locator('.reason .bar')).toHaveCount(2);
-  await button(page, '火焰图').click();
+  await advanced(page, '火焰图');
   await page.locator('.flame button').first().click();
   await expect(button(page, '清除聚焦')).toBeVisible();
-  await button(page, '开销归属').click();
+  await advanced(page, '开销归属');
   await expect(page.locator('.attribution').first()).toBeVisible();
   await button(page, '热点方法').click();
   await expect(page.locator('.hotspots .hot-row').first()).toBeVisible();
@@ -179,19 +183,25 @@ test('small-screen navigation stays reachable and motion can be disabled', async
 
 test('thread, event units and keyboard navigation', async ({ page }) => {
   await button(page, '线程').click();
-  await page.getByRole('menuitem', { name: '渲染线程', exact: true }).click();
+  await page.getByRole('button', { name: '渲染线程', exact: true }).click();
   await expect(page.locator('.tree-scroll .method').first()).toContainText('RenderQueueImpl');
   await expect(page.locator('.tree-row .cost').first()).toHaveText('100.00%');
   await expect(page.locator('.tree-scroll .method').last()).toContainText('glFenceSync');
   await button(page, '线程').click();
-  await page.getByRole('menuitem', { name: '全部线程' }).click();
+  await page.getByRole('button', { name: '全部线程' }).click();
   await button(page, '开销类型').click();
   await page.getByRole('menuitemradio', { name: '对象分配' }).click();
   await expect(page.locator('.tree-row .total').first()).toContainText('MiB');
   await button(page, '调用树').focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
-  await expect(button(page, '火焰图')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, '热点方法')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, '热点方法').focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: '火焰图' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button(page, '高级选项')).toContainText('火焰图');
 });
 
 test('narrow method details preserve row weights and flame keyboard actions', async ({ page }) => {
@@ -208,7 +218,7 @@ test('narrow method details preserve row weights and flame keyboard actions', as
   await expect(sheet).toContainText(share);
   await page.keyboard.press('Escape');
   await expect(row.locator('.method')).toBeFocused();
-  await button(page, '火焰图').click();
+  await advanced(page, '火焰图');
   const block = page.locator('.flame button').first();
   await block.focus();
   await page.keyboard.press('i');
@@ -274,7 +284,7 @@ test('hotspot callers and attributed paths retain global time shares', async ({ 
   await expect(button(page, '调用方向')).toContainText('反向调用');
   await expect(page.locator('.trail button')).toHaveCount(2);
   await expect(page.locator('.tree-row .cost').first()).toHaveText(share);
-  await button(page, '开销归属').click();
+  await advanced(page, '开销归属');
   await page.locator('.attribution').filter({ hasText: 'combat_ai' }).first().click();
   await expect(page.locator('.group-link')).toContainText('combat_ai');
   await expandAll(page);
@@ -364,7 +374,7 @@ if (combatFile && olderFile) {
     await expect(page.locator('.frame-tree .tree-row').first()).toBeVisible();
     await expect(button(page, '帧分析')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.tree-head')).toBeVisible();
-    await button(page, '录制对比').click();
+    await advanced(page, '录制对比');
     await input.setInputFiles(olderFile);
     await expect(page.getByText('整份 → 整份')).toBeVisible({ timeout: 30000 });
     await expect(page.locator('tbody tr').first()).toBeVisible();
@@ -546,7 +556,7 @@ test('thread pools combine identical stacks, and individual pins stay scoped acr
   await page.getByRole('menuitem', { name: '查调用者' }).click();
   await expect(page.locator('.method').last()).toContainText('drainSlot');
   await expect(shares.last()).toHaveText(weight);
-  await button(page, '火焰图').click();
+  await advanced(page, '火焰图');
   await expect(page.locator('.flame button').last()).toHaveAttribute('title', new RegExp(weight));
   await button(page, '调用树').click();
   await expect(shares.first()).toHaveText(weight);
@@ -561,16 +571,16 @@ test('thread role, member search and single-thread views have distinct scopes', 
   await expect(page.locator('.method').first()).toContainText('drainSlot');
   await search.clear();
   await button(page, '线程').click();
-  await page.getByRole('menuitem', { name: '工作线程', exact: true }).click();
+  await page.getByRole('button', { name: '工作线程', exact: true }).click();
   await expect(threads.locator('.cost')).toHaveText('100.00%');
-  await page.getByRole('checkbox', { name: '合并线程池' }).uncheck();
+  await page.locator('.tree-head').getByRole('checkbox', { name: '合并线程池' }).uncheck();
   await expect(threads).toHaveCount(2);
   await button(page, '调用方向').click();
   await page.getByRole('menuitemradio', { name: '反向调用' }).click();
   await expect(page.locator('.tree-row').first()).toContainText('WeaponAI.advance');
   await expect(threads).toHaveCount(2);
   await button(page, '线程').click();
-  await page.getByRole('menuitem', { name: /Stride-1/ }).click();
+  await page.getByRole('option', { name: /Stride-1/ }).click();
   await expect(page.locator('.tree-row .cost').first()).toHaveText('100.00%');
   await expect(threads).toHaveCount(0);
 });
@@ -588,7 +598,7 @@ if (indexedFile) {
     await button(page, '帧分析').click();
     await expandAll(page);
     await expect(page.locator('.frame-tree .mod-tag').first()).toBeVisible();
-    await button(page, '开销归属').click();
+    await advanced(page, '开销归属');
     await expect(
       page
         .locator('.columns section')
@@ -699,13 +709,13 @@ if (syncFile) {
     const parked = page.locator('.thread-row').first();
     await expect(parked.locator('.total')).toContainText('ms');
     const thread = await parked.locator('.symbol').innerText();
-    await button(page, '渲染与等待').click();
+    await advanced(page, '渲染与等待');
     await page.locator('.utilization summary').click();
     const activity = page.locator('.utilization tr').filter({ hasText: thread }).first();
     await activity.getByRole('button', { name: /Wall/ }).click();
     await expect(button(page, '线程')).toContainText(thread);
     await expect(sources).toContainText('Wall');
-    await button(page, '渲染与等待').click();
+    await advanced(page, '渲染与等待');
     await expect(page.locator('.wait .states').first()).toContainText('%');
     await expect(page.locator('.wait').first()).toContainText('总等待时间');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -753,3 +763,70 @@ if (fastFile) {
     await expect(page.getByRole('dialog')).toContainText(/Wall.*10(\.0+)? ms/);
   });
 }
+
+test('timeline context menu clears only time and undo restores the selection', async ({ page }) => {
+  await button(page, '线程').click();
+  await page.getByRole('button', { name: '渲染线程', exact: true }).click();
+  const plot = page.locator('.timeline .plot');
+  await plot.click({ position: { x: 40, y: 12 } });
+  const chip = page.locator('.timeline .selection');
+  await expect(chip).toBeVisible();
+  const range = await chip.innerText();
+  await plot.click({ button: 'right' });
+  await expect(chip).toHaveCount(0);
+  await expect(button(page, '线程')).toContainText('渲染线程');
+  await page.locator('.timeline').getByRole('button', { name: '回退选区' }).click();
+  await expect(chip).toHaveText(range, { useInnerText: true });
+  await chip.click();
+  await expect(chip).toHaveCount(0);
+});
+
+test('cost badges size to four digits, extend on demand and reveal local self cost', async ({
+  page,
+}) => {
+  await expandAll(page);
+  const badge = page.locator('.tree-row').filter({ hasText: 'selectTarget' }).first().locator('.cost');
+  await expect(badge.locator('i')).toBeVisible();
+  await badge.hover();
+  await expect(page.locator('.self-hint')).toContainText('占本节点 100.00%');
+  await expect(page.locator('.self-hint')).toContainText('自身');
+  const ordinary = await badge.evaluate((el) => el.getBoundingClientRect().width);
+  await button(page, '线程').click();
+  await page.getByRole('button', { name: '渲染线程', exact: true }).click();
+  const total = page.locator('.tree-row .cost').first();
+  await expect(total).toHaveText('100.00%');
+  expect(await total.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(ordinary);
+});
+
+test('pool picker scopes the full analysis, splits members and keeps the scope on return', async ({
+  page,
+}) => {
+  const trigger = button(page, '线程');
+  const picker = page.locator('.thread-picker');
+  const merge = picker.getByRole('checkbox', { name: '合并线程池' });
+  const pool = picker.getByRole('option', { name: /Stride.*2/ });
+  await trigger.click();
+  await expect(merge).toBeChecked();
+  await expect(pool).toHaveCount(1);
+  await merge.uncheck();
+  await expect(picker.getByRole('option', { name: /Stride-/ })).toHaveCount(2);
+  await merge.check();
+  await pool.click();
+  await expect(trigger).toContainText('Stride · 2 个线程');
+  await expect(page.locator('.thread-row')).toHaveCount(1);
+  await expect(page.locator('.thread-row .cost')).toHaveText('100.00%');
+  await page.locator('.tree-head .pool-toggle input').uncheck();
+  await expect(page.locator('.thread-row')).toHaveCount(2);
+  await button(page, '热点方法').click();
+  await expect(page.locator('.hot-row').first()).toContainText('WeaponAI');
+  await trigger.click();
+  await merge.check();
+  await expect(picker.getByRole('option', { selected: true })).toContainText('Stride');
+  await picker.getByRole('combobox').fill('stride-1');
+  await picker.getByRole('option').click();
+  await expect(trigger).toContainText('Stride-1');
+  await button(page, '回退选区').click();
+  await expect(trigger).toContainText('Stride · 2 个线程');
+  await advanced(page, '渲染与等待');
+  await expect(page.locator('.wait .threads').first()).toContainText('Stride · 2 个线程');
+});

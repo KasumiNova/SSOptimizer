@@ -2,7 +2,7 @@
 use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
     ActiveSettingRecord, CpuInfoMetadata, CpuLoadRecord, FlareStatsRecord, FrameRecord,
-    HeapUsageRecord, MemoryStatsRecord, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord,
+    HeapUsageRecord, MemoryPoolRecord, MemoryStatsRecord, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord,
     Recording, RecordingBuilder, SampleKind, SampleRecord, SpanKind, SpanRecord,
     StrideBatchSummaryRecord, SubmissionRecord,
 };
@@ -68,7 +68,20 @@ pub fn combat() -> Recording {
         cores: 8,
         hw_threads: 16,
     });
-    b.heap_max_bytes = Some(8 * 1024 * 1024 * 1024);
+    b.environment = Some(sso_profile_core::model::EnvironmentMetadata {
+        session_id: 1, os_name: "Linux".into(), os_arch: "amd64".into(), cpu_cores: 16, cpu_model: None,
+        java_version: "25".into(), jvm_options: Some(vec!["-Xmx8g".into(), "-XX:+UseG1GC".into()]),
+        gl_vendor: "AMD".into(), gl_renderer: "Radeon RX 7800 XT".into(), gl_version: "4.6".into(),
+        flare_tier: "TIER1".into(), width_px: 2560, height_px: 1440, ui_scale: 1.0, vsync: false,
+        max_fps: 160, sso_flags_digest: String::new(), mod_count: 1, mod_list_sha256: String::new(),
+        mods_summary: "demo_vanguard@1.0".into(),
+    });
+    b.upsert_mod_source(sso_profile_core::model::ModCodeSourceRecord {
+        mod_id: "demo_vanguard".into(), mod_name: "Vanguard Tactics".into(), mod_version: "1.0".into(),
+        jar_name: "vanguard.jar".into(), package_prefixes: Vec::new(),
+    });
+    let heap_max = 8 * 1024 * 1024 * 1024;
+    b.heap_max_bytes = Some(heap_max);
     b.active_settings.push(ActiveSettingRecord {
         event_name: "jdk.ExecutionSample".into(),
         setting_name: "period".into(),
@@ -89,6 +102,8 @@ pub fn combat() -> Recording {
         kind: "COMBAT".into(),
         boundary: "BEGIN".into(),
     });
+    let old_gen = 2_300_000_000;
+    let survivor = 100_000_000;
     for frame_id in 1..=9000 {
         let worker = workers[(frame_id - 1) as usize % workers.len()];
         let phase = frame_id as f64;
@@ -236,14 +251,15 @@ pub fn combat() -> Recording {
             0,
         );
         if frame_id % 487 == 0 {
-            span(
-                0,
-                SpanKind::GcPause,
-                t,
-                t + 1_000_000 + i64::from(random(6000000)),
-                "GC",
-                1,
-            );
+            let gc_end = t + 1_000_000 + i64::from(random(6000000));
+            span(0, SpanKind::GcPause, t, gc_end, "GC", 1);
+            b.gc_heap_summaries.push(HeapUsageRecord {
+                time_ns: gc_end,
+                after_gc_id: Some((frame_id / 487) as u32),
+                used_bytes: old_gen + survivor,
+                committed_bytes: 4_800_000_000,
+                max_bytes: heap_max,
+            });
         }
         b.submissions.push(SubmissionRecord {
             time_ns: t,
@@ -291,10 +307,28 @@ pub fn combat() -> Recording {
                 machine_total,
             });
             let total_ram: i64 = 32 * 1024 * 1024 * 1024;
-            let heap_used: i64 = (2_400_000_000.0
-                + (frame_id as f64 % 900.0) * 1_800_000.0
-                + f64::from(random(60_000_000))) as i64;
-            let heap_committed: i64 = (heap_used + 700_000_000).min(8 * 1024 * 1024 * 1024);
+            let eden = frame_id % 487 * 3_400_000 + i64::from(random(60_000_000));
+            let heap_used = old_gen + survivor + eden;
+            let heap_committed = 4_800_000_000;
+            for (name, heap, used, committed, max, after_gc) in [
+                ("G1 Eden Space", true, eden, 1_800_000_000, -1, 0),
+                ("G1 Survivor Space", true, survivor, 120_000_000, -1, survivor),
+                ("G1 Old Gen", true, old_gen, 2_880_000_000, heap_max, old_gen),
+                ("", false, 358_000_000, 398_000_000, -1, -1),
+                ("Metaspace", false, 242_000_000, 260_000_000, -1, -1),
+                ("Compressed Class Space", false, 32_000_000, 38_000_000, 1 << 30, -1),
+                ("Code Cache", false, 84_000_000, 100_000_000, 256 << 20, -1),
+            ] {
+                b.memory_pools.push(MemoryPoolRecord {
+                    time_ns: t,
+                    name: b.strings.intern(name),
+                    heap,
+                    used_bytes: used,
+                    committed_bytes: committed,
+                    max_bytes: max,
+                    after_gc_used_bytes: if frame_id >= 487 { after_gc } else { -1 },
+                });
+            }
             let proc_rss: i64 = heap_committed + 1_350_000_000 + i64::from(random(40_000_000));
             let sys_used: i64 = proc_rss + 9_200_000_000 + i64::from(random(120_000_000));
             b.physical_memories.push(PhysicalMemoryRecord {
@@ -308,10 +342,11 @@ pub fn combat() -> Recording {
                 peak_bytes: proc_rss + 128_000_000,
             });
             b.heap_usages.push(HeapUsageRecord {
+                after_gc_id: None,
                 time_ns: t,
                 used_bytes: heap_used,
                 committed_bytes: heap_committed,
-                max_bytes: 8 * 1024 * 1024 * 1024,
+                max_bytes: heap_max,
             });
         }
         if frame_id % 8 == 0 {
@@ -338,6 +373,8 @@ pub fn combat() -> Recording {
         ("sso.Frame", b.frames.len()),
         ("flare2d.Stats", b.flare_stats.len()),
         ("sso.MemoryStats", b.memory_stats.len()),
+        ("sso.MemoryPool", b.memory_pools.len()),
+        ("jdk.GCHeapSummary", b.gc_heap_summaries.len()),
         ("flare2d.Submission", b.submissions.len()),
         ("sso.Phase", b.phases.len()),
         ("stride.BatchSummary", b.stride_summaries.len()),

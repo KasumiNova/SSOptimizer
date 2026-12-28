@@ -137,3 +137,28 @@
     gap: 6px;
   }
 }
+
+.timeline-actions {
+  gap: 4px;
+}
+.timeline-actions .selection {
+  min-height: 26px;
+  font-size: 12px;
+  gap: 5px;
+  padding-inline: 7px;
+}
+.timeline-actions .selection svg {
+  width: 14px;
+}
+@media (max-width: 540px) {
+  .timeline-actions {
+    gap: 1px;
+  }
+  .timeline-actions .selection {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+  .timeline-actions .selection svg:first-child {
+    display: none;
+  }
+}

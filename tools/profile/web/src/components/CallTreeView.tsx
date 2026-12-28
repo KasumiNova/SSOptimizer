@@ -1,4 +1,5 @@
-import { MetricChoice, Sources, ThreadChoice } from './SampleFilters';
+import { ThreadChoice } from './ThreadChoice';
+import { MetricChoice, Sources } from './SampleFilters';
 import { useProfile, useQuery, useText } from '../workspace';
 import {
   useDeferredValue,
@@ -394,7 +395,7 @@ function Flame({
 
 export type PinState = Pick<
   SelectionState,
-  'callers' | 'attribution' | 'threadRole' | 'threadId' | 'eventType'
+  'callers' | 'attribution' | 'threadRole' | 'thread' | 'eventType'
 > & { root: TreeRoot; key: string };
 
 export function CallTreeView({
@@ -423,7 +424,7 @@ export function CallTreeView({
     treeState,
     reset,
     sel.threadRole,
-    sel.threadId,
+    sel.thread,
     sel.mergePools,
     sel.root,
     sel.callers,
@@ -442,8 +443,8 @@ export function CallTreeView({
 
   const [menu, showMenu] = useState<MenuRequest>();
   const activeGroup = tree || graph ? sel.attribution : null;
-  const { threadId, threadRole, eventType } = sel;
-  const filters = { threadId, threadRole, eventType, attribution: activeGroup };
+  const { thread, threadRole, eventType } = sel;
+  const filters = { thread, threadRole, eventType, attribution: activeGroup };
   const [resolved, setResolved] = useState<{
     mode: SelectionState['symbolMode'];
     labels: Record<string, string>;
@@ -476,11 +477,14 @@ export function CallTreeView({
       live = false;
     };
   }, [ids, client, rec.recordingId, rec.revision, sel.symbolMode, report, resolved]);
-  const groupThreads =
-    tree &&
-    !sel.root?.thread &&
-    !threadId &&
-    rec.summary.threads.filter((thread) => !threadRole || thread.role === threadRole).length > 1;
+  const groupThreads = useMemo(() => {
+    if (!tree || sel.root?.thread) return false;
+    if (thread) return thread.threadIds.length > 1;
+    let count = 0;
+    return rec.summary.threads.some(
+      (thread) => (!threadRole || thread.role === threadRole) && ++count === 2,
+    );
+  }, [tree, sel.root?.thread, thread, threadRole, rec.summary.threads]);
   const args = {
     ...sample,
     threadGrouping: groupThreads ? (sel.mergePools ? 'pool' : 'thread') : undefined,
@@ -549,7 +553,7 @@ export function CallTreeView({
   return (
     <>
       <div className="toolbar tree-tools">
-        <ThreadChoice items={rec.summary.threads} />
+        <ThreadChoice />
         <Sources />
         {(tree || graph) && (
           <Choice
@@ -679,9 +683,9 @@ export function CallTreeView({
                   .join(' → ')}
                 aria-pressed={!!sel.root && pathKey(sel.root, reverse) === p.key}
                 onClick={() => {
-                  const { root, callers, attribution, threadId, threadRole, eventType } = p;
+                  const { root, callers, attribution, thread, threadRole, eventType } = p;
                   clear();
-                  change({ root, callers, attribution, threadId, threadRole, eventType }, currentView);
+                  change({ root, callers, attribution, thread, threadRole, eventType }, currentView);
                 }}
               >
                 {p.callers ? <ArrowUpRight /> : <ArrowDownLeft />}

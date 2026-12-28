@@ -67,6 +67,7 @@ export function IconButton({
 export function Menu({
   label,
   trigger,
+  current,
   children,
   className = '',
   disabled = false,
@@ -74,6 +75,7 @@ export function Menu({
 }: {
   label: string;
   trigger: ReactNode;
+  current?: string;
   children: ReactNode;
   className?: string;
   disabled?: boolean;
@@ -81,7 +83,13 @@ export function Menu({
 }) {
   return (
     <Dropdown.Root modal={false}>
-      <Dropdown.Trigger className={'control ' + className} aria-label={label} disabled={disabled}>
+      <Dropdown.Trigger
+        className={'control ' + className}
+        aria-label={label}
+        aria-description={current}
+        aria-current={current ? 'page' : undefined}
+        disabled={disabled}
+      >
         {trigger}
         <ChevronDown className="chevron" />
       </Dropdown.Trigger>

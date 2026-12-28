@@ -6,11 +6,12 @@ import type {
   RenderStatsResponse,
   SampleEventType,
   SummaryResponse,
+  ThreadBranch,
   WaitsResponse,
 } from '../types/protocol';
 import { clock, formatBytes, formatInt, formatNsToMs, formatPct } from '../utils/format';
-import { Bar, Choice, Empty, Facts, Pending } from './ui';
-import { threadLabel } from './SampleFilters';
+import { Bar, Empty, Facts, Pending } from './ui';
+import { ThreadChoice, individual } from './ThreadChoice';
 import { sourceLabel } from '../utils/sampleSources';
 
 const wall: SampleEventType = 'profiler.WallClockSample';
@@ -22,7 +23,7 @@ const waitSources: Record<string, SampleEventType> = {
   NATIVE_LOCK: 'profiler.NativeLock',
 };
 
-function ThreadLink({ id, event }: { id: string; event: SampleEventType }) {
+function ThreadLink({ thread, event }: { thread: ThreadBranch; event: SampleEventType }) {
   const { rec, change } = useProfile();
   const { t } = useText();
   const source = rec.summary.sampleSources.find((s) => s.eventType === event);
@@ -33,7 +34,7 @@ function ThreadLink({ id, event }: { id: string; event: SampleEventType }) {
       onClick={() =>
         change(
           {
-            threadId: id,
+            thread,
             threadRole: '',
             eventType: event,
             callers: false,
@@ -101,11 +102,12 @@ function Utilization() {
             </thead>
             <tbody>
               {rows.map((row) => {
+                const thread = individual(row, t('未命名线程', 'Unnamed thread'));
                 const usage =
                   Number(row.cpuNs) > 0 && duration > 0 ? Number(row.cpuNs) / duration : null;
                 return (
                   <tr key={row.threadId}>
-                    <td>{threadLabel(row, t('未命名线程', 'Unnamed thread')).label}</td>
+                    <td>{thread.symbol}</td>
                     {hasCpu && (
                       <>
                         <td>
@@ -129,8 +131,8 @@ function Utilization() {
                       </td>
                     )}
                     <td>
-                      {Number(row.cpuNs) > 0 && <ThreadLink id={row.threadId} event="cpu" />}
-                      {Number(row.wallNs) > 0 && <ThreadLink id={row.threadId} event={wall} />}
+                      {Number(row.cpuNs) > 0 && <ThreadLink thread={thread} event="cpu" />}
+                      {Number(row.wallNs) > 0 && <ThreadLink thread={thread} event={wall} />}
                     </td>
                   </tr>
                 );
@@ -143,33 +145,28 @@ function Utilization() {
   );
 }
 
-function WaitPanel({ initial }: { initial: string }) {
-  const { range, rec } = useProfile();
+function WaitPanel({ initial }: { initial: ThreadBranch | null }) {
+  const { range } = useProfile();
   const { t, d } = useText();
-  const [id, set] = useState(initial);
-  const w = useQuery<WaitsResponse>('analyze_waits', id ? { ...range, threadIds: [id] } : null);
-  if (!id) return <Empty>{d.render.noWaits}</Empty>;
+  const [thread, set] = useState(initial);
+  const w = useQuery<WaitsResponse>(
+    'analyze_waits',
+    thread ? { ...range, threadIds: thread.threadIds } : null,
+  );
+  if (!thread) return <Empty>{d.render.noWaits}</Empty>;
   const states = Object.entries(w?.wallStates ?? {}).sort((a, b) => Number(b[1]) - Number(a[1]));
   const observed = states.reduce((total, [, value]) => total + Number(value), 0);
   const denom = Number(w?.denominatorNs);
   const sourceNames: Record<string, string> = {
     jdk_threshold_lower_bound: t('阈值事件下限', 'Thresholded lower bound'),
+    mixed: t('多种等待来源', 'Mixed wait sources'),
     measured_spans: t('等待区间并集', 'Union of wait intervals'),
     wait_totals: t('SSO 等待汇总', 'SSO wait totals'),
   };
   const share = (ns: string) => (denom > 0 ? formatPct(Number(ns) / denom) : '—');
   return (
     <div className="wait">
-      <Choice
-        icon={Clock3}
-        label={d.controls.thread}
-        value={id}
-        options={rec.summary.threads.map((th) => [
-          th.threadId,
-          threadLabel(th, t('未命名线程', 'Unnamed thread')).label,
-        ])}
-        onChange={set}
-      />
+      <ThreadChoice wait={{ thread, select: set }} />
       {!w ? (
         <Pending failed={w === null} />
       ) : (
@@ -178,13 +175,13 @@ function WaitPanel({ initial }: { initial: string }) {
             <div className="thread-costs">
               {w.cpuNs != null && Number(w.cpuNs) > 0 && (
                 <span>
-                  <ThreadLink id={id} event="cpu" />
+                  <ThreadLink thread={thread} event="cpu" />
                   {formatNsToMs(w.cpuNs)}
                 </span>
               )}
               {w.wallNs != null && Number(w.wallNs) > 0 && (
                 <span>
-                  <ThreadLink id={id} event={wall} />
+                  <ThreadLink thread={thread} event={wall} />
                   {formatNsToMs(w.wallNs)}
                 </span>
               )}
@@ -212,6 +209,17 @@ function WaitPanel({ initial }: { initial: string }) {
                 {d.render.totalWait} {formatNsToMs(w.totalWaitNs)} · {d.render.unclassified}{' '}
                 {formatNsToMs(w.unclassifiedNs)}
               </p>
+              {thread.threadIds.length > 1 && (
+                <p>
+                  {t('成员观测时长合计 ', 'Combined thread time ')}
+                  {formatNsToMs(w.denominatorNs)}
+                  {w.limitations.includes('MISSING_THREAD_WAITS') &&
+                    t(' · 部分成员未记录等待', ' · Missing waits for some members')}
+                  {w.source === 'mixed' &&
+                    w.limitations.includes('THRESHOLD_FILTERED') &&
+                    t(' · 含阈值过滤事件', ' · Includes thresholded events')}
+                </p>
+              )}
               {Object.entries(w.byReasonNs)
                 .sort((a, b) => Number(b[1]) - Number(a[1]))
                 .map(([reason, ns]) => (
@@ -219,7 +227,9 @@ function WaitPanel({ initial }: { initial: string }) {
                     <div className="line">
                       <span className="row">
                         <code>{reason}</code>
-                        {waitSources[reason] && <ThreadLink id={id} event={waitSources[reason]} />}
+                        {waitSources[reason] && (
+                          <ThreadLink thread={thread} event={waitSources[reason]} />
+                        )}
                       </span>
                       <span>
                         {formatNsToMs(ns)} · {share(ns)}
@@ -260,13 +270,12 @@ export function RenderWaitsView() {
   const r = useQuery<RenderStatsResponse>('get_render_stats', range);
   const m = useQuery<MemoryStatsResponse>('get_memory_stats', range);
   const threads = rec.summary.threads;
-  const a =
-    sel.threadId ||
-    threads.find((i) => i.role === (sel.threadRole || 'main'))?.threadId ||
-    threads[0]?.threadId;
+  const unnamed = t('未命名线程', 'Unnamed thread');
+  const primary = threads.find((i) => i.role === (sel.threadRole || 'main')) ?? threads[0];
+  const a = sel.thread ?? (primary ? individual(primary, unnamed) : null);
   const b =
-    threads.find((i) => i.role === 'render' && i.threadId !== a) ??
-    threads.find((i) => i.role === 'main' && i.threadId !== a);
+    threads.find((i) => i.role === 'render' && !a?.threadIds.includes(i.threadId)) ??
+    threads.find((i) => i.role === 'main' && !a?.threadIds.includes(i.threadId));
   const h = d.render;
   return (
     <div className="pad stack">
@@ -277,7 +286,7 @@ export function RenderWaitsView() {
         </h3>
         <div className="columns">
           <WaitPanel initial={a} />
-          {b && <WaitPanel initial={b.threadId} />}
+          {b && <WaitPanel initial={individual(b, unnamed)} />}
         </div>
         <Utilization />
         <p>

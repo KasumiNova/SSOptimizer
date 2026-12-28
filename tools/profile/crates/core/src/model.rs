@@ -293,6 +293,9 @@ pub struct EnvironmentMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_model: Option<String>,
     pub java_version: String,
+    /// None 表示旧录制没有该字段，空列表表示没有符合采集规则的参数。
+    #[serde(default)]
+    pub jvm_options: Option<Vec<String>>,
     pub gl_vendor: String,
     pub gl_renderer: String,
     pub gl_version: String,
@@ -446,7 +449,19 @@ pub struct ProcessRssRecord {
 }
 
 #[derive(Debug, Clone)]
+pub struct MemoryPoolRecord {
+    pub time_ns: i64,
+    pub name: StringId,
+    pub heap: bool,
+    pub used_bytes: i64,
+    pub committed_bytes: i64,
+    pub max_bytes: i64,
+    pub after_gc_used_bytes: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct HeapUsageRecord {
+    pub after_gc_id: Option<u32>,
     pub time_ns: i64,
     pub used_bytes: i64,
     pub committed_bytes: i64,
@@ -519,6 +534,7 @@ pub struct Recording {
     pub thread_cpu_loads: Vec<ThreadCpuLoadRecord>,
     pub physical_memories: Vec<PhysicalMemoryRecord>,
     pub process_rss: Vec<ProcessRssRecord>,
+    pub memory_pools: Vec<MemoryPoolRecord>,
     pub heap_usages: Vec<HeapUsageRecord>,
     pub gc_heap_summaries: Vec<HeapUsageRecord>,
     pub idle_native_threads: HashSet<ThreadId>,
@@ -627,6 +643,7 @@ pub struct RecordingBuilder {
     pub thread_cpu_loads: Vec<ThreadCpuLoadRecord>,
     pub physical_memories: Vec<PhysicalMemoryRecord>,
     pub process_rss: Vec<ProcessRssRecord>,
+    pub memory_pools: Vec<MemoryPoolRecord>,
     pub heap_usages: Vec<HeapUsageRecord>,
     pub gc_heap_summaries: Vec<HeapUsageRecord>,
     pub quality: QualitySignals,
@@ -706,6 +723,7 @@ impl RecordingBuilder {
             thread_cpu_loads: Vec::new(),
             physical_memories: Vec::new(),
             process_rss: Vec::new(),
+            memory_pools: Vec::new(),
             heap_usages: Vec::new(),
             gc_heap_summaries: Vec::new(),
             quality: QualitySignals::default(),
@@ -889,6 +907,7 @@ impl RecordingBuilder {
         self.thread_cpu_loads.sort_by_key(|c| (c.time_ns, c.thread_id));
         self.physical_memories.sort_by_key(|m| m.time_ns);
         self.process_rss.sort_by_key(|m| m.time_ns);
+        self.memory_pools.sort_by_key(|m| m.time_ns);
         self.heap_usages.sort_by_key(|m| m.time_ns);
         self.gc_heap_summaries.sort_by_key(|m| m.time_ns);
 
@@ -969,6 +988,7 @@ impl RecordingBuilder {
             thread_cpu_loads: self.thread_cpu_loads,
             physical_memories: self.physical_memories,
             process_rss: self.process_rss,
+            memory_pools: self.memory_pools,
             heap_usages: self.heap_usages,
             gc_heap_summaries: self.gc_heap_summaries,
             idle_native_threads,

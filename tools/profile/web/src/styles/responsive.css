@@ -67,10 +67,6 @@
     flex-wrap: wrap;
     padding: 3px 0;
   }
-  .section-title .selection {
-    order: 4;
-    margin-left: auto;
-  }
   .mapping.control {
     max-width: 32%;
   }
@@ -209,4 +205,19 @@ nav {
 nav button:focus-visible,
 .method:focus-visible {
   outline-offset: -2px;
+}
+
+@media (max-width: 450px) {
+  nav button > svg.lucide:not(.chevron) {
+    display: none;
+  }
+  nav button,
+  nav .advanced-tools.control {
+    padding: 0 4px;
+    gap: 2px;
+    font-size: 12px;
+  }
+  nav {
+    gap: 2px;
+  }
 }

@@ -16,6 +16,18 @@
         "counter": { "type": ["string", "null"], "description": "Selected hardware event, when applicable." }
       }
     },
+    "ThreadSummary": {
+      "type": "object",
+      "description": "Each get_summary thread includes ThreadActivity. Pool membership requires the same role and poolName. Use every matching threadId when selecting a pool.",
+      "required": ["threadId", "javaThreadId", "name", "role"],
+      "properties": {
+        "threadId": { "type": "string", "pattern": "^t[0-9]+$" },
+        "javaThreadId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "poolName": { "type": "string", "description": "Omitted for threads without a recognized pool." }
+      }
+    },
     "ThreadActivity": {
       "type": "object",
       "description": "Flattened into each summary thread and analyze_waits. CPU and Wall are independent and cannot be subtracted to compute measured waits.",
@@ -34,6 +46,22 @@
         "calls": { "type": "integer", "minimum": 1 },
         "p95Ns": { "type": "string" },
         "p99Ns": { "type": "string" }
+      }
+    },
+    "MemorySnapshot": {
+      "type": "object",
+      "description": "Last JVM reading in the selected window for each memory type and pool. Byte counts and relative timestamps are decimal strings. Null means unknown.",
+      "required": ["timeNs", "heap", "name", "usedBytes", "committedBytes", "maxBytes", "afterGcUsedBytes", "afterGcTimeNs", "afterGcId"],
+      "properties": {
+        "timeNs": { "type": "string" },
+        "heap": { "type": "boolean" },
+        "name": { "type": ["string", "null"], "description": "Null identifies the heap or non-heap total." },
+        "usedBytes": { "type": "string" },
+        "committedBytes": { "type": ["string", "null"] },
+        "maxBytes": { "type": ["string", "null"] },
+        "afterGcUsedBytes": { "type": ["string", "null"], "description": "Heap total uses the last After GC event in range. Pool collection usage is read at observation time and may predate the window." },
+        "afterGcTimeNs": { "type": ["string", "null"] },
+        "afterGcId": { "type": ["integer", "null"] }
       }
     },
     "TimeWindow": {
@@ -84,6 +112,8 @@
         "revision": { "type": "string" },
         "hasMapping": { "type": "boolean" },
         "hasModIndex": { "type": "boolean" },
+        "modSources": { "type": "array", "description": "Open only. Recorded mod_id, mod_name, mod_version, jar_name and package_prefixes per sso.ModCodeSource. Distinct from the class attribution index." },
+        "gcNames": { "type": "array", "items": { "type": "string" }, "description": "Open only. Distinct jdk.GarbageCollection names observed in the recording." },
         "modSourceCount": { "type": "integer", "minimum": 0, "description": "Distinct accepted mod IDs with nonempty class lists." },
         "matchedClassCount": { "type": "integer", "minimum": 0, "description": "Unique, unambiguous raw method owner classes in the recording." }
       }
@@ -290,7 +320,7 @@
   },
   "tools": [
     { "name": "get_context", "surface": "mcp_stdio", "readOnly": true },
-    { "name": "get_summary", "surface": "shared", "readOnly": true },
+    { "name": "get_summary", "surface": "shared", "readOnly": true, "description": "environment.jvm_options contains ordered JVM switches and numeric options, or null when not recorded. scenePeaks holds independent maxima of non-negative sso.SceneStats counts in the window. Missing dimensions are omitted. eventTypeCounts covers the full recording." },
     { "name": "get_hotspots", "surface": "shared", "readOnly": true },
     { "name": "get_call_tree", "surface": "shared", "readOnly": true, "wasmOptions": { "$ref": "#/types/WasmTreeOptions" }, "wasmResult": { "$ref": "#/types/WasmTreeResult" } },
     { "name": "get_callers", "surface": "shared", "readOnly": true, "wasmOptions": { "$ref": "#/types/WasmTreeOptions" }, "wasmResult": { "$ref": "#/types/WasmTreeResult" } },
@@ -299,10 +329,11 @@
     { "name": "get_timeline", "surface": "shared", "readOnly": true },
     { "name": "find_slow_frames", "surface": "shared", "readOnly": true },
     { "name": "inspect_frame", "surface": "shared", "readOnly": true },
-    { "name": "analyze_waits", "surface": "shared", "readOnly": true },
+    { "name": "analyze_waits", "surface": "shared", "readOnly": true, "description": "Partition waits within each selected thread and sum thread times. denominatorNs sums the effective member windows. A mixed source combines different thread evidence. Missing waits count as unclassified." },
     { "name": "get_render_stats", "surface": "shared", "readOnly": true },
     { "name": "get_worker_stats", "surface": "shared", "readOnly": true },
     { "name": "get_stages", "surface": "shared", "readOnly": true },
+    { "name": "get_system_stats", "surface": "shared", "readOnly": true, "description": "CPU and memory trends plus memorySnapshots (MemorySnapshot[])." },
     { "name": "get_memory_stats", "surface": "shared", "readOnly": true },
     { "name": "compare_profiles", "surface": "shared", "readOnly": true },
     { "name": "resolve_symbol", "surface": "shared", "readOnly": true },

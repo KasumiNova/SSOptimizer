@@ -65,7 +65,7 @@ progress {
   animation: enter var(--fast) var(--ease);
 }
 /* 分数缩放下，常驻合成层会让 Chromium 对菜单文字二次采样。保留 Radix 的定位变换。 */
-[data-radix-popper-content-wrapper]:has(> .menu) {
+[data-radix-popper-content-wrapper]:has(> :is(.menu, .thread-picker)) {
   will-change: auto !important;
 }
 .menu {
@@ -196,8 +196,124 @@ pre {
 .sheet .scroll {
   max-height: calc(100dvh - 170px);
 }
+.thread-picker[data-state='closed'],
 .menu[data-state='closed'],
 .tip[data-state='closed'] {
   pointer-events: none;
   animation: fade var(--fast) reverse both;
+}
+
+.thread-picker:focus {
+  outline: none;
+}
+.thread-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(434px, var(--radix-popover-content-available-width));
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: 8px;
+  animation: fade var(--fast) var(--ease);
+}
+.thread-roles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 8px;
+}
+.thread-roles button {
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: var(--fg);
+  gap: 4px;
+  font-size: 12px;
+  padding: 0 3px;
+}
+.thread-roles button:hover,
+.thread-picker [role='listbox']:not([data-keyboard]) [role='option']:hover {
+  background: var(--layer);
+}
+.thread-roles button[aria-pressed='true'],
+.thread-picker [aria-selected='true'] {
+  background: var(--wash);
+  color: var(--accent);
+}
+.thread-picker .search {
+  flex: none;
+  margin: 2px;
+  padding: 0 8px;
+  height: 32px;
+}
+.thread-picker small {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.thread-picker [role='listbox'] {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  min-height: 30px;
+  scrollbar-color: var(--dim) transparent;
+}
+.thread-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(54px, 17%) 76px 14px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  font-size: 13px;
+  text-align: right;
+}
+.thread-labels {
+  color: var(--muted);
+  font-size: 11px;
+  padding-block: 6px 4px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.thread-columns > :first-child {
+  text-align: left;
+}
+.thread-picker [role='option'] {
+  border-radius: 5px;
+  cursor: pointer;
+}
+.thread-picker .search:focus-within ~ [role='listbox'][data-keyboard] [data-active] {
+  background: var(--wash);
+}
+.thread-columns > span:not(:first-child) {
+  color: var(--muted);
+  font-size: 12px;
+}
+.thread-columns > svg.lucide,
+.thread-roles svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.thread-picker p {
+  text-align: center;
+}
+.thread-columns .pool-toggle {
+  font-size: 12px;
+  min-height: 19px;
+}
+.thread-columns .truncate svg.lucide {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  margin-right: 5px;
+  color: var(--muted);
+}
+
+@media (max-width: 380px) {
+  .thread-columns {
+    gap: 4px;
+    grid-template-columns: minmax(0, 1fr) 52px 70px 14px;
+  }
+  .thread-columns > span:not(:first-child),
+  .thread-columns .pool-toggle {
+    font-size: 11px;
+  }
 }

@@ -27,6 +27,17 @@ nav button {
 nav button:hover {
   color: var(--fg);
 }
+nav .advanced-tools.control {
+  font-weight: 460;
+  color: var(--muted);
+  background: transparent;
+}
+nav .advanced-tools.control:hover,
+nav .advanced-tools[data-state='open'] {
+  color: var(--fg);
+}
+nav .advanced-tools[aria-current='page'],
+nav .control[aria-current='page'] > svg:first-child,
 nav button[aria-pressed='true'] {
   color: var(--accent);
 }

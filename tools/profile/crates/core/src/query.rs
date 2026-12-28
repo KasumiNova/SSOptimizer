@@ -236,6 +236,7 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
             Coverage::Unavailable
         },
         system_stats: match sys_dims {
+            0 if !rec.memory_pools.is_empty() => Coverage::Partial,
             0 => Coverage::Unavailable,
             4 => Coverage::Complete,
             _ => Coverage::Partial,
@@ -296,13 +297,13 @@ impl ThreadWeights {
 fn thread_weights(
     rec: &Recording,
     win: TimeWindow,
-    thread: Option<ThreadId>,
+    threads: Option<&HashSet<ThreadId>>,
 ) -> HashMap<ThreadId, ThreadWeights> {
     let mut weights = HashMap::<ThreadId, ThreadWeights>::new();
     let cpu_scale = SampleSource::Event(SampleKind::Cpu).scale(rec);
     let wall_scale = SampleSource::Event(SampleKind::Wall).scale(rec);
     for sample in &rec.samples {
-        if thread.is_some_and(|id| sample.thread_id != id) {
+        if threads.is_some_and(|ids| !ids.contains(&sample.thread_id)) {
             continue;
         }
         let w = sample.in_window(win);
@@ -338,6 +339,8 @@ pub struct ThreadSummaryDto {
     pub role: ThreadRole,
     #[serde(rename = "roleBasis")]
     pub role_basis: String,
+    #[serde(rename = "poolName", skip_serializing_if = "Option::is_none")]
+    pub pool_name: Option<String>,
     pub samples: String,
     #[serde(rename = "avgCpuPct", skip_serializing_if = "Option::is_none")]
     pub avg_cpu_pct: Option<f64>,
@@ -365,6 +368,8 @@ pub struct SummaryResponse {
     pub event_type_counts: BTreeMap<String, String>,
     pub session: Option<SessionMetadata>,
     pub environment: Option<EnvironmentMetadata>,
+    #[serde(rename = "scenePeaks")]
+    pub scene_peaks: BTreeMap<String, i32>,
     #[serde(rename = "cpuInfo", skip_serializing_if = "Option::is_none")]
     pub cpu_info: Option<CpuInfoMetadata>,
     #[serde(rename = "frameMetrics")]
@@ -421,6 +426,7 @@ pub fn execute_summary(
             name: t.name.clone(),
             role: t.role,
             role_basis: t.role_basis.to_owned(),
+            pool_name: crate::stats::pool_name(t).map(str::to_owned),
             samples: thread_samples
                 .get(&t.id)
                 .unwrap_or(&empty)
@@ -470,7 +476,22 @@ pub fn execute_summary(
         limitations.push("TRUNCATED_STACK".to_owned());
     }
 
+    let start = rec.scene_stats.partition_point(|s| s.time_ns < win.start_ns);
+    let mut peaks = [-1; 5];
+    for scene in rec.scene_stats[start..].iter().take_while(|s| s.time_ns < win.end_ns) {
+        let counts = [scene.ships, scene.fighters, scene.projectiles, scene.missiles, scene.particles];
+        for (peak, count) in peaks.iter_mut().zip(counts) {
+            *peak = (*peak).max(count);
+        }
+    }
+    let scene_peaks = ["ships", "fighters", "projectiles", "missiles", "particles"]
+        .into_iter().zip(peaks)
+        .filter(|&(_, peak)| peak >= 0)
+        .map(|(key, peak)| (key.to_owned(), peak))
+        .collect();
+
     SummaryResponse {
+        scene_peaks,
         schema_version: QUERY_SCHEMA_VERSION,
         recording_id: recording_id.to_owned(),
         revision: revision.to_owned(),
@@ -906,67 +927,83 @@ pub struct WaitsResponse {
 pub fn execute_analyze_waits(
     rec: &Recording,
     window: Option<TimeWindow>,
-    thread_id: Option<ThreadId>,
+    threads: Option<&HashSet<ThreadId>>,
 ) -> WaitsResponse {
     let win = window.unwrap_or_else(|| full_recording_window(rec));
-    let target_tid = thread_id.or_else(|| threads_by_role(rec, ThreadRole::Main).into_iter().min());
-    let Some(tid) = target_tid else {
-        return WaitsResponse {
-            activity: ThreadActivity::default(),
-            schema_version: QUERY_SCHEMA_VERSION,
-            evidence_kind: EvidenceKind::Measured,
-            coverage: Coverage::Unavailable,
-            source: None,
-            denominator_ns: "0".to_owned(),
-            total_wait_ns: "0".to_owned(),
-            unclassified_ns: "0".to_owned(),
-            by_reason_ns: BTreeMap::new(),
-            limitations: vec!["NO_WAIT_EVENTS".to_owned()],
-        };
-    };
-
-    let activity = thread_weights(rec, win, Some(tid))
-        .remove(&tid)
-        .unwrap_or_default()
-        .activity(rec);
-    match analyze_thread_waits(rec, win, tid) {
-        Some((part, src)) => {
-            let mut limitations = vec!["NO_GPU_TIMING".to_owned()];
-            let coverage = if src == "jdk_threshold_lower_bound" {
-                limitations.push("THRESHOLD_FILTERED".to_owned());
-                Coverage::Partial
-            } else {
-                Coverage::Complete
-            };
-            WaitsResponse {
-                activity,
-                schema_version: QUERY_SCHEMA_VERSION,
-                evidence_kind: EvidenceKind::Measured,
-                coverage,
-                source: Some(src.to_owned()),
-                denominator_ns: part.denominator_ns.to_string(),
-                total_wait_ns: part.total_wait_ns.to_string(),
-                unclassified_ns: part.unclassified_ns.to_string(),
-                by_reason_ns: part
-                    .by_reason_ns
-                    .into_iter()
-                    .map(|(k, v)| (k, v.to_string()))
-                    .collect(),
-                limitations,
-            }
+    let default;
+    let ids = match threads {
+        Some(ids) => ids,
+        None => {
+            default = threads_by_role(rec, ThreadRole::Main)
+                .into_iter()
+                .min()
+                .into_iter()
+                .collect();
+            &default
         }
-        None => WaitsResponse {
-            activity,
-            schema_version: QUERY_SCHEMA_VERSION,
-            evidence_kind: EvidenceKind::Measured,
-            coverage: Coverage::Unavailable,
-            source: None,
-            denominator_ns: win.duration_ns().to_string(),
-            total_wait_ns: "0".to_owned(),
-            unclassified_ns: win.duration_ns().to_string(),
-            by_reason_ns: BTreeMap::new(),
-            limitations: vec!["NO_WAIT_EVENTS".to_owned()],
-        },
+    };
+    let mut weights = ThreadWeights::default();
+    for row in thread_weights(rec, win, Some(ids)).into_values() {
+        weights.cpu = weights.cpu.saturating_add(row.cpu);
+        weights.wall = weights.wall.saturating_add(row.wall);
+        for (state, weight) in row.states {
+            *weights.states.entry(state).or_default() += weight;
+        }
+    }
+    let mut denominator = 0u128;
+    let mut total = 0u128;
+    let mut unclassified = 0u128;
+    let mut reasons = BTreeMap::<String, u128>::new();
+    let mut sources = HashSet::new();
+    let mut missing = false;
+    for (part, source) in analyze_thread_waits(rec, win, ids) {
+        denominator += part.denominator_ns as u128;
+        total += part.total_wait_ns as u128;
+        unclassified += part.unclassified_ns as u128;
+        for (reason, ns) in part.by_reason_ns {
+            *reasons.entry(reason).or_default() += ns as u128;
+        }
+        if let Some(source) = source {
+            sources.insert(source);
+        } else {
+            missing = true;
+        }
+    }
+    let mut limitations = vec!["NO_GPU_TIMING".to_owned()];
+    let threshold = sources.contains("jdk_threshold_lower_bound");
+    if threshold {
+        limitations.push("THRESHOLD_FILTERED".to_owned());
+    }
+    let coverage = if sources.is_empty() {
+        limitations.push("NO_WAIT_EVENTS".to_owned());
+        Coverage::Unavailable
+    } else if threshold || missing {
+        if missing {
+            limitations.push("MISSING_THREAD_WAITS".to_owned());
+        }
+        Coverage::Partial
+    } else {
+        Coverage::Complete
+    };
+    let source = if sources.len() > 1 {
+        Some("mixed")
+    } else {
+        sources.into_iter().next()
+    };
+    WaitsResponse {
+        activity: weights.activity(rec),
+        schema_version: QUERY_SCHEMA_VERSION,
+        evidence_kind: EvidenceKind::Measured,
+        coverage,
+        source: source.map(str::to_owned),
+        denominator_ns: denominator.to_string(),
+        total_wait_ns: total.to_string(),
+        unclassified_ns: unclassified.to_string(),
+        by_reason_ns: reasons
+            .into_iter()
+            .map(|(k, v)| (k, v.to_string()))
+            .collect(),
+        limitations,
     }
 }
 
@@ -1625,6 +1662,21 @@ pub struct SystemMemoryPointDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MemorySnapshotDto {
+    pub time_ns: String,
+    pub heap: bool,
+    /// No name denotes the JVM total for this memory type.
+    pub name: Option<String>,
+    pub used_bytes: String,
+    pub committed_bytes: Option<String>,
+    pub max_bytes: Option<String>,
+    pub after_gc_used_bytes: Option<String>,
+    pub after_gc_time_ns: Option<String>,
+    pub after_gc_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SystemStatsSummaryDto {
     pub avg_machine_cpu_pct: Option<f64>,
     pub max_machine_cpu_pct: Option<f64>,
@@ -1650,6 +1702,7 @@ pub struct SystemStatsResponse {
     pub heap_max_bytes: Option<String>,
     pub cpu_points: Vec<SystemCpuPointDto>,
     pub memory_points: Vec<SystemMemoryPointDto>,
+    pub memory_snapshots: Vec<MemorySnapshotDto>,
     pub summary: SystemStatsSummaryDto,
     pub limitations: Vec<String>,
 }
@@ -1696,7 +1749,8 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
         .iter()
         .map(|m| m.total_bytes)
         .find(|&v| v > 0);
-    let heap_source = if !rec.heap_usages.is_empty() {
+    let periodic_heap = rec.heap_usages.iter().any(|h| win.contains_point(h.time_ns));
+    let heap_source = if periodic_heap {
         &rec.heap_usages
     } else {
         &rec.gc_heap_summaries
@@ -1707,6 +1761,45 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
             .map(|h| h.max_bytes)
             .find(|&v| v > 0)
     });
+
+    // 分池快照与整堆事件独立采集，保留各自的实际时刻。分池上限不能相加。
+    let mut pools = BTreeMap::new();
+    for pool in &rec.memory_pools {
+        if win.contains_point(pool.time_ns) {
+            pools.insert((pool.heap, pool.name), pool);
+        }
+    }
+    let mut memory_snapshots = Vec::with_capacity(pools.len() + 1);
+    let gc_in_window = rec.gc_heap_summaries.iter().rev().filter(|h| win.contains_point(h.time_ns));
+    let last_gc = gc_in_window.clone().find(|h| h.after_gc_id.is_some());
+    let last_heap = rec.heap_usages.iter().rev().find(|h| win.contains_point(h.time_ns));
+    if let Some(h) = last_heap.into_iter().chain(gc_in_window.take(1)).max_by_key(|h| h.time_ns) {
+        memory_snapshots.push(MemorySnapshotDto {
+            time_ns: h.time_ns.to_string(),
+            heap: true,
+            name: None,
+            used_bytes: h.used_bytes.to_string(),
+            committed_bytes: (h.committed_bytes >= 0).then(|| h.committed_bytes.to_string()),
+            max_bytes: (h.max_bytes > 0).then_some(h.max_bytes).or(heap_max).map(|v| v.to_string()),
+            after_gc_used_bytes: last_gc.map(|g| g.used_bytes.to_string()),
+            after_gc_time_ns: last_gc.map(|g| g.time_ns.to_string()),
+            after_gc_id: last_gc.and_then(|g| g.after_gc_id),
+        });
+    }
+    for pool in pools.into_values() {
+        let name = rec.strings.get(pool.name);
+        memory_snapshots.push(MemorySnapshotDto {
+            time_ns: pool.time_ns.to_string(),
+            heap: pool.heap,
+            name: (!name.is_empty()).then(|| name.to_owned()),
+            used_bytes: pool.used_bytes.to_string(),
+            committed_bytes: (pool.committed_bytes >= 0).then(|| pool.committed_bytes.to_string()),
+            max_bytes: (pool.max_bytes > 0).then(|| pool.max_bytes.to_string()),
+            after_gc_used_bytes: (pool.after_gc_used_bytes >= 0).then(|| pool.after_gc_used_bytes.to_string()),
+            after_gc_time_ns: None,
+            after_gc_id: None,
+        });
+    }
 
     // 按时间戳做 250ms 窗口聚类，把同周期触发的三类内存事件合并到同一采样点，
     // 既避免整秒边界几毫秒抖动导致的断线，也不会把同一秒内多次 GC 摘要静默覆盖。
@@ -1743,7 +1836,7 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
             h.time_ns,
             MemEvent::Heap {
                 used: h.used_bytes,
-                committed: h.committed_bytes.max(h.used_bytes),
+                committed: h.committed_bytes,
                 max: (h.max_bytes > 0).then_some(h.max_bytes),
             },
         ));
@@ -1801,7 +1894,7 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
                 max,
             } => {
                 target.heap_used = Some(used);
-                target.heap_committed = Some(committed);
+                target.heap_committed = (committed >= 0).then_some(committed);
                 target.heap_max = max;
             }
         }
@@ -1879,7 +1972,7 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
     if !has_heap {
         limitations.push("NO_HEAP_USAGE".to_owned());
     }
-    if rec.heap_usages.is_empty() && !rec.gc_heap_summaries.is_empty() {
+    if !periodic_heap && has_heap {
         limitations.push("HEAP_FROM_GC_SUMMARY".to_owned());
     }
 
@@ -1888,6 +1981,7 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
         + usize::from(has_proc_rss)
         + usize::from(has_heap);
     let coverage = match present_dims {
+        0 if !memory_snapshots.is_empty() => Coverage::Partial,
         0 => Coverage::Unavailable,
         4 => Coverage::Complete,
         _ => Coverage::Partial,
@@ -1904,6 +1998,7 @@ pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> Syst
         heap_max_bytes: heap_max.map(|v| v.to_string()),
         cpu_points,
         memory_points,
+        memory_snapshots,
         summary: SystemStatsSummaryDto {
             avg_machine_cpu_pct: has_cpu.then(|| machine_sum / cpu_n),
             max_machine_cpu_pct: has_cpu.then_some(machine_max),

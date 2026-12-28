@@ -1,33 +1,39 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type PointerEvent,
-  type ReactNode,
-  type SetStateAction,
-} from 'react';
-import { ChevronDown, Cpu, MemoryStick } from 'lucide-react';
+  ChartLine,
+  ChevronDown,
+  Cpu,
+  MemoryStick,
+  Activity,
+  Boxes,
+  Terminal,
+  Monitor,
+} from 'lucide-react';
 import { useProfile, useQuery, useText } from '../workspace';
 import type {
   CpuInfoMetadata,
+  SummaryResponse,
   SystemCpuPointDto,
   SystemMemoryPointDto,
   SystemStatsResponse,
 } from '../types/protocol';
 import { clock, formatBytes, formatPct } from '../utils/format';
+import { MemoryBreakdown } from './MemoryBreakdown';
+import { DeviceInfo, JvmInfo, ModList, Telemetry } from './EnvironmentPanels';
 import { Hint } from './ui';
 import '../styles/system.css';
 
 interface LineSeries {
   key: string;
+  label: string;
+  hint: string;
+  stat: string;
   tone: string;
   fill?: boolean;
   points: { t: number; v: number | null }[];
 }
 
-export function formatCpuModel(info: CpuInfoMetadata | null | undefined, fallback?: string | null) {
+function formatCpuModel(info: CpuInfoMetadata | null | undefined, fallback?: string | null) {
   if (info?.model?.trim()) return info.model.trim();
   const candidates = [info?.description, fallback, info?.cpu];
   for (const raw of candidates) {
@@ -90,7 +96,10 @@ function SeriesCanvas({
         const closeFill = () => {
           if (started) {
             if (countInSeg === 1) {
-              strokePath.lineTo(lastX + 0.5, lastY);
+              ctx.fillStyle = color(s.tone);
+              ctx.beginPath();
+              ctx.arc(lastX, lastY, 2.5, 0, Math.PI * 2);
+              ctx.fill();
             } else if (s.fill && countInSeg > 1) {
               fillPath.lineTo(lastX, height);
               fillPath.lineTo(segStartX, height);
@@ -152,6 +161,23 @@ function SeriesCanvas({
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
+interface PlotProps<T> {
+  points: T[];
+  start: number;
+  duration: number;
+  decimals: number;
+  yLabels: [string, string, string];
+  series: LineSeries[];
+  hidden: string[];
+  yMax: number;
+  select: (a: number, z: number) => void;
+  readout: (point: T | undefined, a: number, z: number) => ReactNode;
+}
+interface Visibility {
+  hidden: string[];
+  toggle: (key: string) => void;
+}
+
 function ResourcePlot<T extends { timeNs: string }>({
   points,
   start,
@@ -163,18 +189,7 @@ function ResourcePlot<T extends { timeNs: string }>({
   yMax,
   select,
   readout,
-}: {
-  points: T[];
-  start: number;
-  duration: number;
-  decimals: number;
-  yLabels: [string, string, string];
-  series: LineSeries[];
-  hidden: string[];
-  yMax: number;
-  select: (a: number, z: number) => void;
-  readout: (point: T | undefined, a: number, z: number) => ReactNode;
-}) {
+}: PlotProps<T>) {
   const [hover, setHover] = useState<number>();
   const [drag, setDrag] = useState<number>();
   const times = useMemo(() => points.map((p) => Number(p.timeNs)), [points]);
@@ -204,10 +219,12 @@ function ResourcePlot<T extends { timeNs: string }>({
   const pos = (v: number) => (duration > 0 ? (100 * (v - start)) / duration : 0);
   const a = Math.min(hover ?? start, drag ?? hover ?? start);
   const z = Math.max(hover ?? start, drag ?? hover ?? start);
-  const ticks = 6;
+  const ticks = 5;
+  const sample = hover === undefined || drag !== undefined ? undefined : nearest(hover);
+  const cursor = sample ? Number(sample.timeNs) : hover;
 
   return (
-    <div className="sys-graph">
+    <div className={'sys-graph' + (yLabels[0].endsWith('%') ? '' : ' sys-byte-axis')}>
       <div
         className="sys-plot"
         onPointerDown={(e) => {
@@ -232,7 +249,7 @@ function ResourcePlot<T extends { timeNs: string }>({
           const t = at(e);
           const lo = Math.min(drag, t);
           const hi = Math.max(drag, t);
-          if (hi - lo > 0) select(lo, hi);
+          if ((hi - lo) * e.currentTarget.clientWidth >= 3 * duration) select(lo, hi);
           setDrag(undefined);
           setHover(undefined);
         }}
@@ -244,21 +261,25 @@ function ResourcePlot<T extends { timeNs: string }>({
         ))}
         <SeriesCanvas series={series} start={start} duration={duration} yMax={yMax} hidden={hidden} />
         {Array.from({ length: ticks }, (_, i) => (
-          <span key={i} className="sys-tick" style={{ left: (i * 100) / (ticks - 1) + '%' }}>
+          <span
+            key={i}
+            className={i % 2 ? 'sys-tick minor' : 'sys-tick'}
+            style={{ left: (i * 100) / (ticks - 1) + '%' }}
+          >
             {clock(start + (duration * i) / (ticks - 1), decimals)}
           </span>
         ))}
-        {hover !== undefined && (
+        {hover !== undefined && cursor !== undefined && (
           <>
-            <div className="sys-cursor" style={{ left: pos(hover) + '%' }} />
+            <div className="sys-cursor" style={{ left: pos(cursor) + '%' }} />
             {drag !== undefined && z > a && (
               <div className="sys-brush" style={{ left: pos(a) + '%', width: pos(z) - pos(a) + '%' }} />
             )}
             <div
-              className={'sys-readout' + (pos(hover) > 50 ? ' flip' : '')}
-              style={{ left: pos(hover) + '%' }}
+              className={'sys-readout' + (pos(cursor) > 50 ? ' flip' : '')}
+              style={{ left: pos(cursor) + '%' }}
             >
-              {drag === undefined ? readout(nearest(hover), hover, hover) : readout(undefined, a, z)}
+              {drag === undefined ? readout(sample, hover, hover) : readout(undefined, a, z)}
             </div>
           </>
         )}
@@ -267,366 +288,361 @@ function ResourcePlot<T extends { timeNs: string }>({
   );
 }
 
-export function SystemResourcesView() {
-  const { rec, range, change } = useProfile();
-  const { t } = useText();
-  const [fold, setFold] = useState(() => Boolean(rec.example));
-  const [hiddenCpu, setHiddenCpu] = useState<string[]>([]);
-  const [hiddenMem, setHiddenMem] = useState<string[]>([]);
+function TrendCard<T extends { timeNs: string }>({
+  title,
+  series,
+  toggle,
+  hidden,
+  ...plot
+}: PlotProps<T> & Visibility & { title: ReactNode }) {
+  return (
+    <div className="sys-card">
+      <div className="sys-card-head">
+        <span className="sys-card-title">{title}</span>
+        <div className="sys-legends">
+          {series.map(({ key, label, hint, stat, tone }) => (
+            <Hint key={key} label={hint}>
+              <button
+                className={'sys-legend ' + tone}
+                aria-pressed={!hidden.includes(key)}
+                onClick={() => toggle(key)}
+              >
+                <i />
+                {label}
+                <b>{stat}</b>
+              </button>
+            </Hint>
+          ))}
+        </div>
+      </div>
+      <ResourcePlot {...plot} series={series} hidden={hidden} />
+    </div>
+  );
+}
 
-  const enabled = rec.capabilities.system_stats !== 'unavailable';
-  const latest = useQuery<SystemStatsResponse>('get_system_stats', enabled ? range : null);
-  const lastRef = useRef<{ id: string; data: SystemStatsResponse } | undefined>(undefined);
-  if (latest) lastRef.current = { id: rec.recordingId, data: latest };
-  const cached = lastRef.current?.id === rec.recordingId ? lastRef.current.data : undefined;
-  const data = latest === null ? null : (latest ?? cached);
-
-  const cpuSeries = useMemo<LineSeries[]>(() => {
-    if (!data?.cpuPoints.length) return [];
-    return [
-      {
-        key: 'machine',
-        tone: 'teal',
-        fill: true,
-        points: data.cpuPoints.map((p) => ({ t: Number(p.timeNs), v: p.machinePct })),
-      },
-      {
-        key: 'process',
-        tone: 'violet',
-        fill: true,
-        points: data.cpuPoints.map((p) => ({ t: Number(p.timeNs), v: p.processPct })),
-      },
-    ];
-  }, [data?.cpuPoints]);
-
-  const memState = useMemo(() => {
-    const pts = data?.memoryPoints ?? [];
-    const hasSysPct = pts.some((p) => p.systemPct != null);
-    const hasProcPct = pts.some((p) => p.processPct != null);
-    const hasHeapPct = pts.some((p) => p.heapPct != null);
-    const anyPct = hasSysPct || hasProcPct || hasHeapPct;
-
-    if (anyPct) {
-      const lines: LineSeries[] = [];
-      if (hasSysPct) {
-        lines.push({
-          key: 'sysRam',
-          tone: 'blue',
-          fill: true,
-          points: pts.map((p) => ({ t: Number(p.timeNs), v: p.systemPct })),
-        });
-      }
-      if (hasProcPct) {
-        lines.push({
-          key: 'procRam',
-          tone: 'pink',
-          points: pts.map((p) => ({ t: Number(p.timeNs), v: p.processPct })),
-        });
-      }
-      if (hasHeapPct) {
-        lines.push({
-          key: 'heap',
-          tone: 'amber',
-          points: pts.map((p) => ({ t: Number(p.timeNs), v: p.heapPct })),
-        });
-      }
-      return {
-        lines,
-        hasSys: hasSysPct,
-        hasProc: hasProcPct,
-        hasHeap: hasHeapPct,
-        isBytesFallback: false,
-        yMax: 1,
-        yLabels: ['100%', '50%', '0%'] as [string, string, string],
-      };
-    }
-
-    // 缺少物理内存总量或堆上限时按字节展示可用曲线，不伪造百分比。
-    const hasProcBytes = pts.some((p) => p.processRssBytes != null);
-    const hasHeapBytes = pts.some((p) => p.heapUsedBytes != null);
-    let maxBytes = 0;
-    for (const p of pts) {
-      if (p.processRssBytes != null) maxBytes = Math.max(maxBytes, Number(p.processRssBytes));
-      if (p.heapUsedBytes != null) maxBytes = Math.max(maxBytes, Number(p.heapUsedBytes));
-    }
-    const lines: LineSeries[] = [];
-    if (hasProcBytes) {
-      lines.push({
-        key: 'procRam',
-        tone: 'pink',
-        points: pts.map((p) => ({
-          t: Number(p.timeNs),
-          v: p.processRssBytes != null ? Number(p.processRssBytes) : null,
-        })),
-      });
-    }
-    if (hasHeapBytes) {
-      lines.push({
-        key: 'heap',
-        tone: 'amber',
-        points: pts.map((p) => ({
-          t: Number(p.timeNs),
-          v: p.heapUsedBytes != null ? Number(p.heapUsedBytes) : null,
-        })),
-      });
-    }
-    const ceil = maxBytes > 0 ? maxBytes * 1.1 : 1;
-    return {
-      lines,
-      hasSys: false,
-      hasProc: hasProcBytes,
-      hasHeap: hasHeapBytes,
-      isBytesFallback: true,
-      yMax: ceil,
-      yLabels: [formatBytes(ceil), formatBytes(ceil / 2), '0 B'] as [string, string, string],
-    };
-  }, [data?.memoryPoints]);
-
-  if (!enabled || !data || data.coverage === 'unavailable') return null;
-
-  const hasCpu = data.cpuPoints.length > 0;
-  const hasMem = memState.lines.length > 0;
-  if (!hasCpu && !hasMem) return null;
-
-  const win = data.window;
+function ResourceTrends({ data, hidden, toggle }: { data: SystemStatsResponse } & Visibility) {
+  const { change } = useProfile();
+  const { t, locale } = useText();
+  const { cpuPoints, memoryPoints, summary, window: win } = data;
   const start = Number(win.startNs);
   const end = Number(win.endNs);
   const duration = Math.max(1, end - start);
-  const decimals = duration < 10e9 ? 2 : duration < 60e9 ? 1 : 0;
-  const cpuModel = formatCpuModel(data.cpuInfo ?? rec.summary.cpuInfo, rec.summary.environment?.cpu_model);
+  const plot = {
+    hidden,
+    toggle,
+    start,
+    duration,
+    decimals: duration < 10e9 ? 2 : duration < 60e9 ? 1 : 0,
+    select(a: number, z: number) {
+      const startNs = String(Math.max(a, start));
+      const endNs = String(Math.min(z, end));
+      if (Number(startNs) < Number(endNs) && (startNs !== win.startNs || endNs !== win.endNs))
+        change({ window: { startNs, endNs } });
+    },
+  };
+  const cpuMax = Math.max(summary.maxMachineCpuPct ?? 0, summary.maxProcessCpuPct ?? 0);
+  const cpuScale = Math.min(1, Math.max(1, Math.ceil(cpuMax * 10)) / 10);
+  const cpuSeries = useMemo<LineSeries[]>(
+    () => [
+      {
+        key: 'machine',
+        label: t('系统', 'System'),
+        hint: t('系统 CPU 平均使用率', 'Mean CPU utilization across all processes'),
+        tone: 'teal',
+        fill: true,
+        stat: formatPct(summary.avgMachineCpuPct!, 1),
+        points: cpuPoints.map((p) => ({ t: Number(p.timeNs), v: p.machinePct })),
+      },
+      {
+        key: 'process',
+        label: t('进程', 'Process'),
+        hint: t(
+          'JVM 进程平均 CPU 使用率，含用户态和内核态',
+          'Mean JVM CPU utilization, user plus system',
+        ),
+        tone: 'violet',
+        fill: true,
+        stat: formatPct(summary.avgProcessCpuPct!, 1),
+        points: cpuPoints.map((p) => ({ t: Number(p.timeNs), v: p.processPct })),
+      },
+    ],
+    [data, locale],
+  );
 
-  function select(a: number, z: number) {
-    const startNs = String(Math.max(a, start));
-    const endNs = String(Math.min(z, end));
-    if (Number(startNs) < Number(endNs) && (startNs !== win.startNs || endNs !== win.endNs)) {
-      change({ window: { startNs, endNs } });
+  const memory = useMemo(() => {
+    // 任一曲线缺少占比分母时统一切换为容量轴，保留每条有实际读数的曲线。
+    const bytes = memoryPoints.some(
+      (p) =>
+        (p.processRssBytes != null && p.processPct == null) ||
+        (p.heapUsedBytes != null && p.heapPct == null) ||
+        (p.systemUsedBytes != null && p.systemPct == null),
+    );
+    const series: LineSeries[] = [];
+    let max = 0;
+    function add(
+      key: string,
+      tone: string,
+      label: string,
+      hint: string,
+      size: 'systemUsedBytes' | 'processRssBytes' | 'heapUsedBytes',
+      pct: 'systemPct' | 'processPct' | 'heapPct',
+    ) {
+      let peak: number | null = null;
+      const points = memoryPoints.map((p) => {
+        const v = bytes ? (p[size] == null ? null : Number(p[size])) : p[pct];
+        if (v != null) peak = Math.max(peak ?? 0, v);
+        return { t: Number(p.timeNs), v };
+      });
+      if (peak == null) return;
+      max = Math.max(max, peak);
+      series.push({
+        key,
+        tone,
+        label,
+        hint,
+        points,
+        fill: key === 'system',
+        stat: bytes ? formatBytes(peak) : formatPct(peak, 1),
+      });
     }
-  }
+    add(
+      'system',
+      'blue',
+      t('系统', 'System'),
+      t('系统物理内存用量峰值', 'Peak physical RAM usage'),
+      'systemUsedBytes',
+      'systemPct',
+    );
+    add(
+      'rss',
+      'pink',
+      t('进程 RSS', 'Process RSS'),
+      t('进程常驻内存峰值，占比按物理内存计算', 'Peak resident memory, relative to physical RAM'),
+      'processRssBytes',
+      'processPct',
+    );
+    add(
+      'heap',
+      'amber',
+      t('JVM 堆', 'JVM heap'),
+      t('JVM 堆已用量峰值，占比按堆上限计算', 'Peak JVM heap used, relative to heap max'),
+      'heapUsedBytes',
+      'heapPct',
+    );
+    return { series, bytes, scale: bytes ? Math.max(1, max * 1.1) : 1 };
+  }, [memoryPoints, locale]);
 
-  const toggleKey = (setter: Dispatch<SetStateAction<string[]>>, key: string) =>
-    setter((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
-
-  const summary = data.summary;
-  const fromGcSummary = data.limitations.includes('HEAP_FROM_GC_SUMMARY');
-
+  const header = (point: { timeNs: string } | undefined, a: number, z: number) => (
+    <>
+      <b>{point ? clock(point.timeNs, 2) : clock(a, 2) + (z > a ? ' – ' + clock(z, 2) : '')}</b>
+      {!point && z > a && t('松开以缩放选区', 'Release to zoom')}
+    </>
+  );
+  const sizeWithShare = (size: string, share: number | null) =>
+    (share == null ? '' : formatPct(share, 1) + ' · ') + formatBytes(size);
+  const fromGc = data.limitations.includes('HEAP_FROM_GC_SUMMARY');
   return (
-    <section className="sys-res">
-      <div className="line sys-res-head">
+    <div className={'sys-res-grid' + (cpuPoints.length && memory.series.length ? '' : ' single')}>
+      {cpuPoints.length > 0 && (
+        <TrendCard<SystemCpuPointDto>
+          {...plot}
+          title={
+            <>
+              <Cpu />
+              {t('CPU 使用率', 'CPU utilization')}
+              <small>{t('均值', 'Mean')}</small>
+            </>
+          }
+          points={cpuPoints}
+          series={cpuSeries}
+          yMax={cpuScale}
+          yLabels={[formatPct(cpuScale, 0), formatPct(cpuScale / 2, 0), '0%']}
+          readout={(p, a, z) => (
+            <>
+              {header(p, a, z)}
+              {p && (
+                <>
+                  <div className="teal">
+                    {t('系统总 CPU', 'System CPU')}
+                    <strong>{formatPct(p.machinePct, 1)}</strong>
+                  </div>
+                  <div className="violet">
+                    {t('进程 CPU', 'Process CPU')}
+                    <strong>{formatPct(p.processPct, 1)}</strong>
+                  </div>
+                  <div className="neutral">
+                    {t('用户态 / 内核态', 'User / Sys')}
+                    <strong>
+                      {formatPct(p.jvmUserPct, 1)} / {formatPct(p.jvmSystemPct, 1)}
+                    </strong>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        />
+      )}
+      {memory.series.length > 0 && (
+        <TrendCard<SystemMemoryPointDto>
+          {...plot}
+          title={
+            <>
+              <MemoryStick />
+              {t('内存与堆', 'RAM & heap')}
+              <small>{t('峰值', 'Peak')}</small>
+              {fromGc && <small>{t('堆仅在 GC 时记录', 'Heap at GC only')}</small>}
+            </>
+          }
+          points={memoryPoints}
+          series={memory.series}
+          yMax={memory.scale}
+          yLabels={
+            memory.bytes
+              ? [formatBytes(memory.scale), formatBytes(memory.scale / 2), '0 B']
+              : ['100%', '50%', '0%']
+          }
+          readout={(p, a, z) => (
+            <>
+              {header(p, a, z)}
+              {p?.systemUsedBytes != null && (
+                <div className="blue">
+                  {t('系统 RAM', 'System RAM')}
+                  <strong>{sizeWithShare(p.systemUsedBytes, p.systemPct)}</strong>
+                </div>
+              )}
+              {p?.processRssBytes != null && (
+                <div className="pink">
+                  {t('进程 RSS', 'Process RSS')}
+                  <strong>{sizeWithShare(p.processRssBytes, p.processPct)}</strong>
+                </div>
+              )}
+              {p?.heapUsedBytes != null && (
+                <div className="amber">
+                  {t('JVM 堆', 'JVM heap')}
+                  <strong>{sizeWithShare(p.heapUsedBytes, p.heapPct)}</strong>
+                </div>
+              )}
+              {p?.heapCommittedBytes != null && (
+                <div className="neutral">
+                  {t('堆已提交', 'Heap committed')}
+                  <strong>{formatBytes(p.heapCommittedBytes)}</strong>
+                </div>
+              )}
+            </>
+          )}
+        />
+      )}
+    </div>
+  );
+}
+
+export function EnvironmentView({ selection }: { selection?: SummaryResponse | null }) {
+  const { rec, range } = useProfile();
+  const { t } = useText();
+  const enabled = rec.capabilities.system_stats !== 'unavailable';
+  const [fold, setFold] = useState(() => Boolean(rec.example) || !enabled);
+  const [chosen, setMode] = useState<string>();
+  const [hidden, setHidden] = useState<string[]>([]);
+  const toggle = (key: string) =>
+    setHidden((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  const result = useQuery<SystemStatsResponse>('get_system_stats', enabled ? range : null);
+  // 查询期间保留图表高度，设备和模组清单不随时间选区变化。
+  const previous = useRef<SystemStatsResponse | null>(null);
+  useEffect(() => {
+    if (result) previous.current = result;
+  }, [result]);
+  const pending = enabled && result === undefined;
+  const data = pending ? previous.current : result;
+  const { environment: env, cpuInfo } = rec.summary;
+  const cpuModel = formatCpuModel(cpuInfo, env?.cpu_model);
+  const hasTrends =
+    data &&
+    (data.cpuPoints.length > 0 ||
+      data.memoryPoints.some(
+        (p) => p.heapUsedBytes != null || p.systemUsedBytes != null || p.processRssBytes != null,
+      ));
+  const hasMemory =
+    data &&
+    (data.memorySnapshots.length > 0 ||
+      data.memoryPoints.some((p) => p.systemUsedBytes != null || p.processRssBytes != null));
+  const mode = chosen ?? (!enabled ? 'telemetry' : hasMemory && !hasTrends ? 'memory' : 'trends');
+  const count = env?.mod_count ?? (rec.modSources.length || null);
+  const modes = [
+    ['trends', ChartLine, t('资源趋势', 'Trends'), enabled],
+    ['memory', MemoryStick, t('内存明细', 'Memory'), enabled],
+    ['hardware', Monitor, t('设备', 'Hardware'), !!(env || cpuInfo || enabled)],
+    ['jvm', Terminal, t('JVM 参数', 'JVM'), true],
+    ['telemetry', Activity, t('遥测', 'Telemetry'), true],
+    ['mods', Boxes, t('模组', 'Mods'), count != null],
+  ] as const;
+  const querying = !fold && pending && (mode === 'trends' || mode === 'memory');
+  return (
+    <section className="sys-res" aria-busy={querying}>
+      <div className="sys-res-head">
         <button className="heading" aria-expanded={!fold} onClick={() => setFold(!fold)}>
           <Cpu />
-          {t('系统与进程资源', 'System & process resources')}
+          {t('环境信息', 'Environment')}
           <ChevronDown className="chevron" />
         </button>
-        <div className="sys-res-meta truncate">
-          {cpuModel && <span className="truncate" title={cpuModel}>{cpuModel}</span>}
-          {data.physicalTotalBytes && (
-            <span>
-              {t('物理内存 ', 'RAM ')}
-              {formatBytes(data.physicalTotalBytes)}
+        <div className="sys-modes" role="group" aria-label={t('环境视图', 'Environment views')}>
+          {modes.map(
+            ([id, Icon, label, available]) =>
+              available && (
+                <button
+                  key={id}
+                  aria-pressed={!fold && mode === id}
+                  onClick={() => {
+                    setMode(id);
+                    setFold(false);
+                  }}
+                >
+                  <Icon />
+                  {label}
+                  {id === 'mods' && <small>{count}</small>}
+                </button>
+              ),
+          )}
+        </div>
+        <div className="sys-res-meta">
+          {cpuModel && (
+            <span className="sys-model" title={cpuModel}>
+              {cpuModel}
             </span>
           )}
-          {data.heapMaxBytes && (
+          {data?.physicalTotalBytes && (
+            <span>
+              {t('物理内存 ', 'RAM ')}
+              <b>{formatBytes(data.physicalTotalBytes)}</b>
+            </span>
+          )}
+          {data?.heapMaxBytes && (
             <span>
               {t('堆上限 ', 'Heap max ')}
-              {formatBytes(data.heapMaxBytes)}
+              <b>{formatBytes(data.heapMaxBytes)}</b>
             </span>
           )}
         </div>
       </div>
-
       {!fold && (
-        <div className={'sys-res-grid' + (hasCpu && hasMem ? '' : ' single')}>
-          {hasCpu && (
-            <div className="sys-card">
-              <div className="sys-card-head">
-                <span className="sys-card-title">
-                  <Cpu />
-                  {t('CPU 使用率', 'CPU utilization')}
-                </span>
-                <div className="row sys-legends">
-                  <Hint label={t('整机所有进程合计 CPU 使用率 (jdk.CPULoad.machineTotal)', 'Total machine CPU utilization across all processes (jdk.CPULoad.machineTotal)')}>
-                    <button
-                      className="sys-legend teal"
-                      aria-pressed={!hiddenCpu.includes('machine')}
-                      onClick={() => toggleKey(setHiddenCpu, 'machine')}
-                    >
-                      <i />
-                      {t('系统', 'System')}
-                      {summary.avgMachineCpuPct != null && <b>{formatPct(summary.avgMachineCpuPct, 1)}</b>}
-                    </button>
-                  </Hint>
-                  <Hint label={t('当前 JVM 进程 CPU 使用率 (jvmUser + jvmSystem)', 'Current JVM process CPU utilization (jvmUser + jvmSystem)')}>
-                    <button
-                      className="sys-legend violet"
-                      aria-pressed={!hiddenCpu.includes('process')}
-                      onClick={() => toggleKey(setHiddenCpu, 'process')}
-                    >
-                      <i />
-                      {t('进程', 'Process')}
-                      {summary.avgProcessCpuPct != null && <b>{formatPct(summary.avgProcessCpuPct, 1)}</b>}
-                    </button>
-                  </Hint>
-                </div>
-              </div>
-              <ResourcePlot<SystemCpuPointDto>
-                points={data.cpuPoints}
-                start={start}
-                duration={duration}
-                decimals={decimals}
-                yLabels={['100%', '50%', '0%']}
-                series={cpuSeries}
-                hidden={hiddenCpu}
-                yMax={1}
-                select={select}
-                readout={(p, a, z) => (
-                  <>
-                    <b>{p ? clock(p.timeNs, 2) : clock(a, 2) + (z > a ? ' – ' + clock(z, 2) : '')}</b>
-                    {!p && z > a && t('松开以缩放选区', 'Release to zoom')}
-                    {p && (
-                      <>
-                        <div className="teal">
-                          {t('系统总 CPU', 'System CPU')}
-                          <strong>{formatPct(p.machinePct, 1)}</strong>
-                        </div>
-                        <div className="violet">
-                          {t('进程 CPU', 'Process CPU')}
-                          <strong>{formatPct(p.processPct, 1)}</strong>
-                        </div>
-                        <div className="neutral">
-                          {t('用户态 / 内核态', 'User / Sys')}
-                          <strong>
-                            {formatPct(p.jvmUserPct, 1)} / {formatPct(p.jvmSystemPct, 1)}
-                          </strong>
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
-              />
+        <div className="sys-body" key={mode} inert={querying}>
+          {mode === 'trends' && hasTrends && (
+            <ResourceTrends data={data} hidden={hidden} toggle={toggle} />
+          )}
+          {mode === 'memory' && hasMemory && <MemoryBreakdown data={data} />}
+          {((mode === 'trends' && !hasTrends) || (mode === 'memory' && !hasMemory)) && (
+            <div className="sys-note">
+              {result === null
+                ? t('读取资源数据失败', 'Failed to load resources')
+                : t(
+                    '当前选区没有对应读数，请扩大时间范围。',
+                    'No readings in this selection. Try a wider range.',
+                  )}
             </div>
           )}
-
-          {hasMem && (
-            <div className="sys-card">
-              <div className="sys-card-head">
-                <span className="sys-card-title">
-                  <MemoryStick />
-                  {t('内存与堆使用率', 'RAM & JVM heap usage')}
-                </span>
-                <div className="row sys-legends">
-                  {memState.hasSys && (
-                    <Hint label={t('整机物理内存使用率 (jdk.PhysicalMemory)', 'System physical memory utilization (jdk.PhysicalMemory)')}>
-                      <button
-                        className="sys-legend blue"
-                        aria-pressed={!hiddenMem.includes('sysRam')}
-                        onClick={() => toggleKey(setHiddenMem, 'sysRam')}
-                      >
-                        <i />
-                        {t('系统 RAM', 'System RAM')}
-                        {summary.maxSystemRamPct != null && <b>{formatPct(summary.maxSystemRamPct, 1)}</b>}
-                      </button>
-                    </Hint>
-                  )}
-                  {memState.hasProc && (
-                    <Hint label={t('当前进程常驻内存 RSS 占物理内存比例 (jdk.ResidentSetSize)', 'Process resident set size share of physical RAM (jdk.ResidentSetSize)')}>
-                      <button
-                        className="sys-legend pink"
-                        aria-pressed={!hiddenMem.includes('procRam')}
-                        onClick={() => toggleKey(setHiddenMem, 'procRam')}
-                      >
-                        <i />
-                        {t('进程 RAM', 'Process RAM')}
-                        {summary.maxProcessRamPct != null ? (
-                          <b>{formatPct(summary.maxProcessRamPct, 1)}</b>
-                        ) : (
-                          summary.maxProcessRssBytes && <b>{formatBytes(summary.maxProcessRssBytes)}</b>
-                        )}
-                      </button>
-                    </Hint>
-                  )}
-                  {memState.hasHeap && (
-                    <Hint label={t('JVM 堆已用内存占堆上限比例 (jdk.GCHeapMemoryUsage)', 'JVM heap used divided by configured heap max (jdk.GCHeapMemoryUsage)')}>
-                      <button
-                        className="sys-legend amber"
-                        aria-pressed={!hiddenMem.includes('heap')}
-                        onClick={() => toggleKey(setHiddenMem, 'heap')}
-                      >
-                        <i />
-                        {t('JVM 堆', 'JVM heap')}
-                        {summary.maxHeapPct != null ? (
-                          <b>{formatPct(summary.maxHeapPct, 1)}</b>
-                        ) : (
-                          summary.maxHeapUsedBytes && <b>{formatBytes(summary.maxHeapUsedBytes)}</b>
-                        )}
-                      </button>
-                    </Hint>
-                  )}
-                </div>
-              </div>
-              <ResourcePlot<SystemMemoryPointDto>
-                points={data.memoryPoints}
-                start={start}
-                duration={duration}
-                decimals={decimals}
-                yLabels={memState.yLabels}
-                series={memState.lines}
-                hidden={hiddenMem}
-                yMax={memState.yMax}
-                select={select}
-                readout={(p, a, z) => (
-                  <>
-                    <b>{p ? clock(p.timeNs, 2) : clock(a, 2) + (z > a ? ' – ' + clock(z, 2) : '')}</b>
-                    {!p && z > a && t('松开以缩放选区', 'Release to zoom')}
-                    {p && (
-                      <>
-                        {p.systemPct != null && (
-                          <div className="blue">
-                            {t('系统 RAM', 'System RAM')}
-                            <strong>
-                              {formatPct(p.systemPct, 1)}
-                              {p.systemUsedBytes && ' · ' + formatBytes(p.systemUsedBytes)}
-                            </strong>
-                          </div>
-                        )}
-                        {p.processRssBytes != null && (
-                          <div className="pink">
-                            {t('进程 RSS', 'Process RSS')}
-                            <strong>
-                              {p.processPct != null ? formatPct(p.processPct, 1) + ' · ' : ''}
-                              {formatBytes(p.processRssBytes)}
-                            </strong>
-                          </div>
-                        )}
-                        {p.heapUsedBytes != null && (
-                          <div className="amber">
-                            {t('JVM 堆', 'JVM heap')}
-                            <strong>
-                              {p.heapPct != null ? formatPct(p.heapPct, 1) + ' · ' : ''}
-                              {formatBytes(p.heapUsedBytes)}
-                            </strong>
-                          </div>
-                        )}
-                        {p.heapCommittedBytes != null && (
-                          <div className="neutral">
-                            {t('堆已提交', 'Heap committed')}
-                            <strong>{formatBytes(p.heapCommittedBytes)}</strong>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </>
-                )}
-              />
-              {fromGcSummary && (
-                <div className="sys-note">
-                  {t(
-                    '堆使用率来自 jdk.GCHeapSummary（仅在 GC 时采样）；新版录制提供每秒 jdk.GCHeapMemoryUsage。',
-                    'Heap usage derived from jdk.GCHeapSummary (GC-boundary samples only); newer recordings include 1s jdk.GCHeapMemoryUsage.',
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          {mode === 'hardware' && <DeviceInfo model={cpuModel} stats={data} />}
+          {mode === 'jvm' && <JvmInfo stats={data} />}
+          {mode === 'telemetry' && <Telemetry selection={selection} />}
+          {mode === 'mods' && <ModList />}
         </div>
       )}
     </section>

@@ -196,6 +196,14 @@ impl WasmWorkspace {
             resolver,
         };
         let mut payload = open.description();
+        // 整份录制的静态清单仅在打开时传给 UI，不随每次选区查询重复传输。
+        payload["modSources"] = json!(open.recording.mod_sources);
+        let collectors: std::collections::BTreeSet<_> = open.recording.spans.iter()
+            .filter(|span| span.kind == sso_profile_core::model::SpanKind::GcCycle)
+            .map(|span| open.recording.strings.get(span.label))
+            .filter(|name| !name.is_empty())
+            .collect();
+        payload["gcNames"] = json!(collectors);
         payload["summary"] = json!(execute_summary(
             &recording_id,
             &open.revision(),
@@ -435,8 +443,7 @@ impl WasmWorkspace {
                 let s = self.require_recording(args)?;
                 let win = parse_opt_window_key(args, "window")?;
                 let tf = parse_thread_filter_keys(&s.recording, args, "threadRole", "threadIds")?;
-                let tid = tf.as_ref().and_then(|set| set.iter().copied().min());
-                let resp = execute_analyze_waits(&s.recording, win, tid);
+                let resp = execute_analyze_waits(&s.recording, win, tf.as_ref());
                 to_json_value(resp)
             }
             "get_render_stats" => {
@@ -943,7 +950,12 @@ mod tests {
     fn exact_class_index_follows_each_recording_across_queries_and_display_mapping() {
         let mut ws = WasmWorkspace::new();
         let before: Value = serde_json::from_str(&ws.open_example().unwrap()).unwrap();
-        let after: Value = serde_json::from_str(&ws.open_example().unwrap()).unwrap();
+        assert_eq!(before["modSources"][0]["mod_id"], "demo_vanguard");
+        // 外部清单用例要求第二份录制没有限制可用 ID 的已启用模组清单。
+        let mut unindexed = example::combat();
+        unindexed.mod_sources.clear();
+        unindexed.environment = None;
+        let after: Value = serde_json::from_str(&ws.open_recording(unindexed, None).unwrap()).unwrap();
         let id = after["recordingId"].as_str().unwrap();
         assert_eq!(before["hasModIndex"], true);
         assert_eq!(before["matchedClassCount"], 1);

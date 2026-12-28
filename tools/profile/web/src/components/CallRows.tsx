@@ -1,4 +1,5 @@
 import {
+  memo,
   useMemo,
   useRef,
   useLayoutEffect,
@@ -20,6 +21,7 @@ import {
   Cpu,
   UnfoldVertical,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useProfile, useQuery, useText } from '../workspace';
 import { formatPct, formatInt, shortSymbol, tone } from '../utils/format';
 import { absoluteWeight, hasAmount, frameLabels, sourceHint, sourceLabel } from '../utils/sampleSources';
@@ -37,7 +39,7 @@ import type {
   HotspotRowDto,
   AttributionResponse,
 } from '../types/protocol';
-import { threadLabel } from './SampleFilters';
+import { threadLabel } from './ThreadChoice';
 import { Bar, Empty, Pending, Hint } from './ui';
 
 export interface MethodSelection {
@@ -209,7 +211,15 @@ function Row({
 function highlights(rows: { share: number }[]) {
   return rows[Math.min(2, rows.length - 1)]?.share;
 }
-function Share({ share, cutoff }: { share: number; cutoff: number }) {
+function Share({
+  share,
+  cutoff,
+  self,
+}: {
+  share: number;
+  cutoff: number;
+  self?: { fraction: number; description: string };
+}) {
   const level =
     share >= 0.2
       ? 'heavy'
@@ -220,7 +230,16 @@ function Share({ share, cutoff }: { share: number; cutoff: number }) {
           : share > 0 && share >= cutoff
             ? 'local'
             : '';
-  return <span className={'cost ' + level}>{shareLabel(share)}</span>;
+  return (
+    <span
+      className={'cost ' + level}
+      data-self={self?.description}
+      aria-label={self ? shareLabel(share) + ' · ' + self.description : undefined}
+    >
+      <span>{shareLabel(share)}</span>
+      {self && self.fraction > 0 && <i style={{ width: formatPct(self.fraction) }} aria-hidden="true" />}
+    </span>
+  );
 }
 
 interface ListOptions {
@@ -280,7 +299,11 @@ function CostHeading({ unit, hot, groupedThreads }: ListOptions) {
       )}
       {!hot && (
         <span className="row-help">
-          {t('点击行展开 · 右键深入分析', 'Click to expand · Right-click for actions')}
+          <span className="self-key" />
+          {t(
+            '自身 / 累计 · 点击展开 · 右键深入分析',
+            'Self / total · Click to expand · Right-click for actions',
+          )}
         </span>
       )}
       {trace ? (
@@ -308,10 +331,32 @@ function CostHeading({ unit, hot, groupedThreads }: ListOptions) {
 
 // The scope boxes stay in normal flow even when their method buttons stick.
 // Find the scopes enclosing the first unobscured row, reserving the first slot for the enclosing thread.
-function CallList({ children, ...options }: ListOptions & { children: ReactNode }) {
+function CallList({
+  children,
+  bodyRef,
+  ...options
+}: ListOptions & { children: ReactNode; bodyRef?: React.RefObject<HTMLDivElement | null> }) {
   const viewport = useRef<HTMLDivElement>(null);
+  const hint = useRef<HTMLDivElement>(null);
+  function hideSelf() {
+    if (hint.current) hint.current.hidden = true;
+  }
+  function showSelf(event: MouseEvent<HTMLDivElement>) {
+    const badge = (event.target as HTMLElement).closest<HTMLElement>('.cost[data-self]');
+    const tip = hint.current;
+    if (!badge || !tip) return;
+    tip.textContent = badge.dataset.self!;
+    tip.hidden = false;
+    const rect = badge.getBoundingClientRect();
+    tip.style.left = Math.max(6, Math.min(rect.left, window.innerWidth - tip.offsetWidth - 6)) + 'px';
+    tip.style.top =
+      (rect.top > tip.offsetHeight + 6 ? rect.top - tip.offsetHeight - 5 : rect.bottom + 5) + 'px';
+  }
+  const syncDock = useRef<() => void>(null);
   useLayoutEffect(() => {
     const list = viewport.current!;
+    window.addEventListener('scroll', hideSelf, true);
+    window.addEventListener('resize', hideSelf);
     const body = list.lastElementChild as HTMLElement;
     const scopes = body.getElementsByClassName('call-scope') as HTMLCollectionOf<HTMLElement>;
     let docked: HTMLElement[] = [];
@@ -353,25 +398,41 @@ function CallList({ children, ...options }: ListOptions & { children: ReactNode 
       });
       docked = next;
     }
-    sync();
+    syncDock.current = sync;
+    // Inline callers can change their window without re-rendering the enclosing hotspot list.
+    const inlineObserver = options.hot ? new MutationObserver(sync) : null;
+    inlineObserver?.observe(body, { childList: true, subtree: true });
     const observer = new ResizeObserver(sync);
     observer.observe(list);
     observer.observe(body);
     list.addEventListener('scroll', sync);
     return () => {
       observer.disconnect();
+      inlineObserver?.disconnect();
+      window.removeEventListener('scroll', hideSelf, true);
+      window.removeEventListener('resize', hideSelf);
       list.removeEventListener('scroll', sync);
       for (const row of docked) row.removeAttribute('data-dock');
     };
-  }, [children, options.groupedThreads]);
+  }, [options.groupedThreads, options.hot]);
+  useLayoutEffect(() => {
+    hideSelf();
+    syncDock.current!();
+  }, [children]);
   return (
     <div
       className={options.hot ? 'tree-scroll hotspots' : 'tree-scroll'}
       data-unit={options.unit}
       ref={viewport}
+      onMouseOver={showSelf}
+      onMouseOut={hideSelf}
+      onContextMenuCapture={hideSelf}
     >
+      {createPortal(<div className="self-hint" aria-hidden="true" ref={hint} hidden />, document.body)}
       <CostHeading {...options} />
-      <div className="tree-body">{children}</div>
+      <div className="tree-body" ref={bodyRef}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -380,7 +441,264 @@ const PAGE_ROWS = 350;
 const THREAD_ROWS = 100;
 type TreeNode = CallTreeNode | ThreadRoot;
 function nodeKey(node: ThreadBranch | CallTreeNode) {
-  return 'threadIds' in node ? '/@' + node.threadIds.join(',') : '/' + node.method_id;
+  // Each thread belongs to exactly one root. Don't prefix every descendant with the full pool roster.
+  return 'threadIds' in node ? '/@' + node.threadIds[0] : '/' + node.method_id;
+}
+
+interface Branch {
+  node: TreeNode;
+  key: string;
+  overrideKey: string;
+  parent?: Branch;
+  thread?: ThreadBranch;
+  children: Branch[];
+  matches: boolean;
+}
+// end is exclusive, including any pagination row in the subtree.
+type TreeRow = { branch: Branch; end: number } & (
+  | { expanded: boolean; cutoff: number; chainEnd?: Branch }
+  | { offset: number }
+  | { shown: number; total: number }
+);
+
+// The parent links include compacted methods, even though those methods do not own a DOM row.
+function methodPath(branch: Branch, root: TreeRoot | null) {
+  const path: MethodStep[] = [];
+  for (let b: Branch | undefined = branch; b; b = b.parent) {
+    if (!('threadIds' in b.node)) path.push({ id: 'm' + b.node.method_id, symbol: b.node.symbol });
+  }
+  path.reverse();
+  return root ? root.path.slice(0, -1).concat(path) : path;
+}
+
+const TreeLine = memo(function TreeLine({
+  branch,
+  expanded,
+  cutoff,
+  chainEnd,
+  threads,
+  data,
+  full,
+  inline,
+  q,
+  root,
+  reverse,
+  menu,
+  pending,
+  toggle,
+  load,
+}: {
+  branch: Branch;
+  expanded: boolean;
+  cutoff: number;
+  chainEnd?: Branch;
+  threads: Map<string, ReturnType<typeof threadLabel>>;
+  data: CallTreeResponse;
+  full: boolean;
+  inline: boolean;
+  q: string;
+  root: TreeRoot | null;
+  reverse: boolean;
+  menu: OpenMenu;
+  pending: boolean;
+  toggle: Dispatch<SetStateAction<ExpansionOverrides>>;
+  load?: () => void;
+}) {
+  const { node, key, thread, children } = branch;
+  const hasChildren = !!children.length || node.has_more;
+  const path = methodPath(branch, root);
+  const chain = chainEnd && methodPath(chainEnd, root).slice(path.length - 1);
+  const { t } = useText();
+  const showAmount = hasAmount(data.unit);
+  const disclosure = chain
+    ? {
+        expanded: false,
+        toggle: () =>
+          toggle((old) => {
+            const opened = { ...old };
+            let prefix = key;
+            for (const [i, step] of chain.entries()) {
+              if (i) prefix += '/' + step.id.slice(1);
+              opened['|' + prefix] = true;
+            }
+            return opened;
+          }),
+      }
+    : {
+        expanded: hasChildren ? expanded : undefined,
+        toggle: hasChildren
+          ? () => {
+              if (load) load();
+              else toggle((old) => ({ ...old, [q + '|' + key]: !expanded }));
+            }
+          : undefined,
+      };
+  const arrow = chain ? (
+    <UnfoldVertical className="unfold" />
+  ) : pending ? (
+    <LoaderCircle className="spin" />
+  ) : hasChildren ? (
+    <ChevronRight className="twist" />
+  ) : (
+    <span className="leaf" />
+  );
+  const denomNum = Number(data.denominator);
+  const fraction =
+    'self_weight' in node && node.inclusive_weight ? node.self_weight / node.inclusive_weight : 0;
+  const share = (
+    <Share
+      share={node.share}
+      cutoff={cutoff}
+      self={
+        'self_weight' in node
+          ? {
+              fraction,
+              description: [
+                t('累计 ', 'Total ') + cost(node.inclusive_weight, data.denominator, data.unit),
+                t('自身 ', 'Self ') + cost(node.self_weight, data.denominator, data.unit),
+                t('占本节点 ', 'Of node ') + shareLabel(fraction),
+              ].join(' · '),
+            }
+          : undefined
+      }
+    />
+  );
+  const hasSplit = node.exec_weight != null && node.wait_weight != null && denomNum > 0;
+  const splitTitle = hasSplit
+    ? t('执行(估算) ', 'Exec (est.) ') +
+      absoluteWeight(data.unit, node.exec_weight!) +
+      ' · ' +
+      t('等待(实测) ', 'Wait (measured) ') +
+      absoluteWeight(data.unit, node.wait_weight!)
+    : undefined;
+  const totals = (
+    <>
+      {showAmount && (
+        <span className="total" title={splitTitle}>
+          {absoluteWeight(data.unit, node.inclusive_weight)}
+        </span>
+      )}
+      <Bar
+        share={node.share}
+        execShare={hasSplit ? node.exec_weight! / denomNum : undefined}
+        waitShare={hasSplit ? node.wait_weight! / denomNum : undefined}
+        title={splitTitle}
+      />
+    </>
+  );
+  let line: ReactNode;
+  if ('threadIds' in node) {
+    const members = node.threadIds.map((id) => threads.get(id)!);
+    const pool = members.length > 1;
+    line = (
+      <div className="call-line thread-row" title={members.map((member) => member.label).join('\n')}>
+        <RowButton className="thread-button" {...disclosure}>
+          <span className="branch">
+            <CornerLeftUp className="jump" />
+            {arrow}
+            {share}
+            {pool ? <Layers /> : <Cpu />}
+            <span className="symbol">
+              <bdi>{pool ? node.symbol : members[0].name}</bdi>
+            </span>
+            <span className="thread-info">
+              {pool ? members.length + t(' 个线程命中', ' matching threads') : members[0].id}
+            </span>
+            {!hasChildren && <span className="thread-info">{t('无调用栈', 'No stack')}</span>}
+          </span>
+          <span className="self" />
+          {totals}
+        </RowButton>
+      </div>
+    );
+  } else {
+    line = (
+      <Row
+        className={'tree-row ' + tone(node.subsystem)}
+        {...disclosure}
+        menu={menu}
+        selection={{
+          methodId: 'm' + node.method_id,
+          symbol: node.symbol,
+          frameType: node.frameType,
+          traceTarget: node.traceTarget,
+          reverse,
+          root: { path, exact: root?.exact ?? true, thread },
+          path: { node, unit: data.unit, denominator: data.denominator },
+        }}
+      >
+        <span className="branch">
+          <CornerLeftUp className="jump" />
+          {arrow}
+          {share}
+          <SymbolName name={node.symbol} query={q} full={full} />
+          {chain && (
+            <>
+              <span className="chain" title={chain.map((step) => step.symbol).join('\n')}>
+                {chain.length}
+                {t(' 层', ' levels')}
+                <span className="chain-action">{t(' · 展开', ' · expand')}</span>
+              </span>
+              <span className="symbol" title={chain.at(-1)!.symbol}>
+                <bdi dir="ltr">
+                  {shortSymbol(chain.at(-1)!.symbol)}
+                  {chain.at(-1)!.symbol.includes('(') && '()'}
+                </bdi>
+              </span>
+            </>
+          )}
+          <FrameBadge type={node.frameType} />
+          {node.mod_id && <ModBadge id={node.mod_id} name={node.mod_name} />}
+        </span>
+        {inline ? (
+          <span className="hot-group truncate">{node.subsystem}</span>
+        ) : (
+          <span className={node.self_weight ? 'self' : 'self zero'}>
+            {cost(node.self_weight, data.denominator, data.unit)}
+          </span>
+        )}
+        {totals}
+      </Row>
+    );
+  }
+
+  return line;
+});
+
+// Keep the surrounding scopes in normal flow for sticky breadcrumbs and CSS subtree hover.
+// Jump a block at a time so wheel scrolling doesn't reconcile the list on every pixel.
+function useTreeWindow(length: number) {
+  const body = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState({ start: 0, end: 48, focus: -1 });
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || length <= 48) return;
+    const list = el.closest<HTMLElement>('.tree-scroll')!;
+    const header = list.firstElementChild!;
+    const block = 6;
+    function sync() {
+      const height = parseFloat(getComputedStyle(list).getPropertyValue('--row'));
+      const top = Math.floor((list.scrollTop + header.clientHeight - el!.offsetTop) / height);
+      const page = Math.ceil(list.clientHeight / height);
+      const start = Math.max(0, (Math.floor(top / block) - 1) * block);
+      const end = Math.min(length, Math.max(0, (Math.floor(top / block) + 2) * block + page));
+      const focused = document.activeElement?.closest<HTMLElement>('[data-row]');
+      const focus = focused && el!.contains(focused) ? Number(focused.dataset.row) : -1;
+      setRange((old) =>
+        old.start === start && old.end === end && old.focus === focus ? old : { start, end, focus },
+      );
+    }
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(list);
+    observer.observe(list.lastElementChild!);
+    list.addEventListener('scroll', sync);
+    return () => {
+      list.removeEventListener('scroll', sync);
+      observer.disconnect();
+    };
+  }, [length]);
+  return { body, ...(length <= 48 ? { start: 0, end: length, focus: -1 } : range) };
 }
 
 export type ExpansionOverrides = Record<string, boolean>;
@@ -436,133 +754,126 @@ export function Tree({
     more(PAGE_ROWS);
     setThreadLimits((old) => (Object.keys(old).length ? {} : old));
   }, [treeState, reset]);
-  const rows = useMemo(() => {
-    type Branch = { key: string; path: MethodStep[]; depth: number; thread?: ThreadBranch };
-    type NodeRow = Branch & {
-      node: TreeNode;
-      expanded: boolean;
-      cutoff: number;
-      hasChildren: boolean;
-      chain?: MethodStep[];
-      continuation?: { shown: number; total: number };
-    };
-    const output: (NodeRow | (Branch & { offset: number }))[] = [];
-    const matches = new Set<TreeNode>();
-    const roots = extra['']?.nodes ?? topNodes;
 
-    function search(node: TreeNode, key: string): boolean {
-      let hit =
+  // Index the loaded paths once per query or search. Expansion only projects this index.
+  const branches = useMemo(() => {
+    function index(node: TreeNode, parent?: Branch): Branch {
+      const key = (parent?.key ?? '') + nodeKey(node);
+      const thread =
         'threadIds' in node
-          ? node.symbol.toLowerCase().includes(q) ||
-            node.threadIds.some((id) => id === q || threads.get(id)!.label.toLowerCase().includes(q))
-          : matchesMethod(node, q);
-      for (const child of extra[key]?.nodes ?? node.children)
-        if (search(child, key + nodeKey(child))) hit = true;
-      if (hit) matches.add(node);
-      return hit;
-    }
-    if (q) roots.forEach((n) => search(n, nodeKey(n)));
-    function walk(
-      nodes: TreeNode[],
-      prefix: string,
-      path: MethodStep[],
-      depth: number,
-      filter: boolean,
-      parentThread?: ThreadBranch,
-      parentWeight = nodes.reduce((sum, n) => sum + n.inclusive_weight, 0),
-    ) {
-      const visible = filter ? nodes.filter((node) => matches.has(node)) : nodes;
-      const cutoff = highlights(visible);
-      for (const node of visible) {
-        const key = prefix + nodeKey(node);
-        const children = extra[key]?.nodes ?? node.children;
-        const isThread = 'threadIds' in node;
-        const thread = isThread
           ? {
               threadIds: node.threadIds,
               symbol: node.threadIds.length === 1 ? threads.get(node.threadIds[0])!.label : node.symbol,
             }
-          : parentThread;
-        const next = isThread ? path : [...path, { id: 'm' + node.method_id, symbol: node.symbol }];
-        const changed = changes[q + '|' + key];
-        const showDescendants = filter && !children.some((child) => matches.has(child));
-        // Follow one dominant route. At a split expose all sibling costs, leaving the branches closed.
-        const dominant = node === nodes[0] && (isThread || node.inclusive_weight >= parentWeight * 0.9);
+          : (parent?.thread ?? root?.thread);
+      const branch: Branch = {
+        node,
+        key,
+        parent,
+        thread,
+        overrideKey: q + '|' + key,
+        children: [],
+        matches: false,
+      };
+      branch.children = (extra[key]?.nodes ?? node.children).map((child) => index(child, branch));
+      if (q)
+        branch.matches =
+          branch.children.some((b) => b.matches) ||
+          ('threadIds' in node
+            ? node.symbol.toLowerCase().includes(q) ||
+              node.threadIds.some((id) => id === q || threads.get(id)!.label.toLowerCase().includes(q))
+            : matchesMethod(node, q));
+      return branch;
+    }
+    return (extra['']?.nodes ?? topNodes).map((node) => index(node));
+  }, [topNodes, extra, root, threads, q]);
+
+  const { rows, totalRows } = useMemo(() => {
+    const output: TreeRow[] = [];
+    // Count beyond the paging limits without constructing paths, rows or React elements.
+    let count = 0;
+    function walk(
+      nodes: Branch[],
+      depth: number,
+      filter: boolean,
+      budget: number,
+      parentWeight: number,
+    ) {
+      const visible = filter ? nodes.filter((b) => b.matches) : nodes;
+      const cutoff = visible[Math.min(2, visible.length - 1)]?.node.share;
+      for (const branch of visible) {
+        const { node, children, key } = branch;
+        const isThread = 'threadIds' in node;
+        const changed = changes[branch.overrideKey];
+        const descend = filter && children.some((b) => b.matches);
+        const dominant =
+          branch === nodes[0] && (isThread || node.inclusive_weight >= parentWeight * 0.9);
+        const hidden = inline && depth === 0;
         const expanded =
-          changed ??
-          (filter
-            ? isThread || !showDescendants
-            : treeState === 'all' || (treeState === 'auto' && (dominant || (depth === 0 && !!root))));
-        const row: NodeRow = {
-          node,
-          thread,
-          cutoff,
-          key,
-          path: next,
-          expanded: !!children.length && expanded,
-          depth,
-          hasChildren: !!children.length || node.has_more,
-        };
-        if (!inline || depth > 0) output.push(row);
-        if ((inline && depth === 0) || expanded) {
-          const start = output.length;
-          // Coalesce only lossless links. Keep the actual fork/leaf visible and carry all
-          // intermediate IDs into deeper queries, even when those rows are not mounted.
-          let tail = node;
-          let tailKey = key;
-          let tailChildren = children;
-          let tailPath = next;
-          if (!q && !isThread && treeState !== 'all' && changed === undefined && !(inline && !depth)) {
-            while (tailChildren.length === 1 && !extra[tailKey] && !('threadIds' in tailChildren[0])) {
-              const child = tailChildren[0];
-              const childKey = tailKey + nodeKey(child);
-              if (
-                child.children.length !== 1 ||
-                child.mod_id !== node.mod_id ||
-                child.frameType !== node.frameType ||
-                child.self_weight ||
-                child.inclusive_weight !== node.inclusive_weight ||
-                changes['|' + childKey] !== undefined
-              )
-                break;
-              tail = child;
-              tailChildren = child.children;
-              tailKey = childKey;
-              tailPath = [...tailPath, { id: 'm' + child.method_id, symbol: child.symbol }];
-            }
+          hidden ||
+          (changed ??
+            (filter
+              ? isThread || descend
+              : treeState === 'all' || (treeState === 'auto' && (dominant || (!depth && !!root)))));
+        const row: TreeRow | undefined =
+          !hidden && count < budget
+            ? {
+                branch,
+                cutoff,
+                expanded: !!children.length && expanded,
+                end: output.length + 1,
+              }
+            : undefined;
+        if (!hidden) count++;
+        if (row) output.push(row);
+        if (!expanded || !children.length) continue;
+        let tail = branch;
+        if (!q && !isThread && treeState !== 'all' && changed === undefined && !hidden) {
+          while (tail.children.length === 1 && !extra[tail.key]) {
+            const child = tail.children[0];
+            const c = child.node;
+            if (
+              'threadIds' in c ||
+              c.children.length !== 1 ||
+              c.mod_id !== node.mod_id ||
+              c.frameType !== node.frameType ||
+              c.self_weight ||
+              c.inclusive_weight !== node.inclusive_weight ||
+              changes[child.overrideKey] !== undefined
+            )
+              break;
+            tail = child;
           }
-          if (tailPath.length >= next.length + 2) {
-            row.chain = tailPath.slice(next.length - 1);
-            walk(tailChildren, tailKey, tailPath, depth + 1, false, thread, tail.inclusive_weight);
-          } else {
-            walk(
-              children,
-              key,
-              next,
-              depth + 1,
-              filter && !showDescendants,
-              thread,
-              node.inclusive_weight,
-            );
-          }
-          const offset = extra[key]?.nextOffset;
-          if (offset != null && key !== topKey)
-            output.push({ key, path: isThread ? [] : next, depth: depth + 1, thread, offset });
-          // Keep a single busy thread from pushing the other roots off the first page.
-          if (isThread && visible.length > 1) {
-            const shown = threadLimits[key] ?? THREAD_ROWS;
-            const total = output.length - start;
-            if (total > shown) {
-              row.continuation = { shown, total };
-              output.length = start + shown;
-            }
-          }
+          if (tail.parent === branch) tail = branch;
+          if (row && tail !== branch) row.chainEnd = tail;
         }
+        const start = count;
+        const shown = isThread && visible.length > 1 ? (threadLimits[key] ?? THREAD_ROWS) : Infinity;
+        const childBudget = Math.min(budget, start + shown);
+        walk(tail.children, depth + 1, descend, childBudget, tail.node.inclusive_weight);
+        const offset = extra[key]?.nextOffset;
+        if (offset != null && key !== topKey) {
+          if (count < childBudget) output.push({ branch, offset, end: output.length + 1 });
+          count++;
+        }
+        const total = count - start;
+        if (total > shown) {
+          count = start + shown;
+          if (count <= budget) output.push({ branch, shown, total, end: output.length + 1 });
+        }
+        if (row) row.end = output.length;
       }
     }
-    walk(roots, '', root?.path.slice(0, -1) ?? [], 0, !!q, root?.thread);
-    return output;
-  }, [topNodes, threads, root, q, treeState, changes, extra, inline, topKey, threadLimits]);
+    walk(
+      branches,
+      0,
+      !!q,
+      limit,
+      branches.reduce((sum, b) => sum + b.node.inclusive_weight, 0),
+    );
+    return { rows: output, totalRows: count };
+  }, [branches, root, q, treeState, changes, extra, inline, topKey, threadLimits, limit]);
+  const { body, start, end, focus } = useTreeWindow(rows.length);
   async function loadPage(
     key: string,
     path: MethodStep[],
@@ -626,179 +937,95 @@ export function Tree({
         : (thread?.symbol ?? (data.threadRoots ? t('线程', 'Threads') : t('根方法', 'Root methods')))}
     </button>
   );
+
   if (inline && !rows.length && offset == null)
     return (
       <div className="no-callers">
         {t('该方法已在栈底，未记录更上层调用者。', 'No upstream caller was recorded.')}
       </div>
     );
-  const showAmount = hasAmount(data.unit);
+  function outside(pos: number) {
+    const after = rows[pos].end;
+    return (after <= start || pos >= end) && !(pos <= focus && focus < after);
+  }
   let index = 0;
-  function renderLevel(depth: number) {
+  function renderLevel(depth: number, stop: number) {
     const items: ReactNode[] = [];
-    while (index < rows.length && index < limit && rows[index].depth === depth) {
-      const row = rows[index++];
-      if ('offset' in row) {
-        items.push(nextPage(row.key, row.path, row.offset, row.thread));
+    while (index < stop) {
+      const pos = index;
+      const row = rows[index];
+      const { branch } = row;
+      const { key, thread, node } = branch;
+      if (outside(pos)) {
+        index = row.end;
+        while (index < stop && outside(index)) index = rows[index].end;
+        items.push(
+          <div
+            key={'gap' + pos}
+            aria-hidden="true"
+            style={{ height: 'calc(var(--row) * ' + (index - pos) + ')' }}
+          />,
+        );
         continue;
       }
-      const { node, key, path, expanded, hasChildren, thread } = row;
-      const chain = row.chain;
-      const disclosure = chain
-        ? {
-            expanded: false,
-            toggle: () =>
-              toggle((old) => {
-                const opened = { ...old };
-                let prefix = key;
-                for (const [i, step] of chain.entries()) {
-                  if (i) prefix += '/' + step.id.slice(1);
-                  opened['|' + prefix] = true;
-                }
-                return opened;
-              }),
-          }
-        : {
-            expanded: hasChildren ? expanded : undefined,
-            toggle: hasChildren
-              ? () => {
-                  if (node.has_more && !extra[key])
-                    void loadPage(key, 'threadIds' in node ? [] : path, 0, [], thread);
-                  else toggle((old) => ({ ...old, [q + '|' + key]: !expanded }));
-                }
-              : undefined,
-          };
-      const arrow = chain ? (
-        <UnfoldVertical className="unfold" />
-      ) : pending[key] ? (
-        <LoaderCircle className="spin" />
-      ) : hasChildren ? (
-        <ChevronRight className="twist" />
-      ) : (
-        <span className="leaf" />
-      );
-      const share = <Share share={node.share} cutoff={row.cutoff} />;
-      const denomNum = Number(data.denominator);
-      const hasSplit = node.exec_weight != null && node.wait_weight != null && denomNum > 0;
-      const splitTitle = hasSplit
-        ? t('执行(估算) ', 'Exec (est.) ') +
-          absoluteWeight(data.unit, node.exec_weight!) +
-          ' · ' +
-          t('等待(实测) ', 'Wait (measured) ') +
-          absoluteWeight(data.unit, node.wait_weight!)
-        : undefined;
-      const totals = (
-        <>
-          {showAmount && (
-            <span className="total" title={splitTitle}>
-              {absoluteWeight(data.unit, node.inclusive_weight)}
-            </span>
-          )}
-          <Bar
-            share={node.share}
-            execShare={hasSplit ? node.exec_weight! / denomNum : undefined}
-            waitShare={hasSplit ? node.wait_weight! / denomNum : undefined}
-            title={splitTitle}
-          />
-        </>
-      );
-      let line: ReactNode;
-      if ('threadIds' in node) {
-        const members = node.threadIds.map((id) => threads.get(id)!);
-        const pool = members.length > 1;
-        line = (
-          <div className="call-line thread-row" title={members.map((member) => member.label).join('\n')}>
-            <RowButton className="thread-button" {...disclosure}>
-              <span className="branch">
-                <CornerLeftUp className="jump" />
-                {arrow}
-                {share}
-                {pool ? <Layers /> : <Cpu />}
-                <span className="symbol">
-                  <bdi>{pool ? node.symbol : members[0].name}</bdi>
-                </span>
-                <span className="thread-info">
-                  {pool ? members.length + t(' 个线程', ' threads') : members[0].id}
-                </span>
-                {!hasChildren && <span className="thread-info">{t('无调用栈', 'No stack')}</span>}
-              </span>
-              <span className="self" />
-              {totals}
-            </RowButton>
-          </div>
+      index++;
+      if ('offset' in row) {
+        items.push(
+          nextPage(key, 'threadIds' in node ? [] : methodPath(branch, root), row.offset, thread),
         );
-      } else {
-        line = (
-          <Row
-            className={'tree-row ' + tone(node.subsystem)}
-            {...disclosure}
-            menu={menu}
-            selection={{
-              methodId: 'm' + node.method_id,
-              symbol: node.symbol,
-              frameType: node.frameType,
-              traceTarget: node.traceTarget,
-              reverse,
-              root: { path, exact: root?.exact ?? true, thread },
-              path: { node, unit: data.unit, denominator: data.denominator },
+        continue;
+      }
+      if ('shown' in row) {
+        items.push(
+          <button
+            key={'thread' + key}
+            className="more more-thread"
+            onClick={() => {
+              setThreadLimits((old) => ({ ...old, [key]: row.shown + PAGE_ROWS }));
+              more((size) => size + PAGE_ROWS);
             }}
           >
-            <span className="branch">
-              <CornerLeftUp className="jump" />
-              {arrow}
-              {share}
-              <SymbolName name={node.symbol} query={q} full={full} />
-              {chain && (
-                <>
-                  <span className="chain" title={chain.map((step) => step.symbol).join('\n')}>
-                    {chain.length}
-                    {t(' 层', ' levels')}
-                    <span className="chain-action">{t(' · 展开', ' · expand')}</span>
-                  </span>
-                  <span className="symbol" title={chain.at(-1)!.symbol}>
-                    <bdi dir="ltr">
-                      {shortSymbol(chain.at(-1)!.symbol)}
-                      {chain.at(-1)!.symbol.includes('(') && '()'}
-                    </bdi>
-                  </span>
-                </>
-              )}
-              <FrameBadge type={node.frameType} />
-              {node.mod_id && <ModBadge id={node.mod_id} name={node.mod_name} />}
-            </span>
-            {inline ? (
-              <span className="hot-group truncate">{node.subsystem}</span>
-            ) : (
-              <span className={node.self_weight ? 'self' : 'self zero'}>
-                {cost(node.self_weight, data.denominator, data.unit)}
-              </span>
-            )}
-            {totals}
-          </Row>
+            {t('继续查看', 'Show more')} · {thread!.symbol} · {row.shown} / {formatInt(row.total)}
+          </button>,
         );
+        continue;
       }
-      const continuation =
-        row.continuation && index + row.continuation.shown <= limit ? row.continuation : undefined;
       items.push(
-        <div className="call-scope" key={key} style={{ '--depth': depth } as CSSProperties}>
-          {line}
-          {index < limit && rows[index]?.depth === depth + 1 && (
-            <div className="descendants">
-              {renderLevel(depth + 1)}
-              {continuation && (
-                <button
-                  className="more more-thread"
-                  onClick={() => {
-                    setThreadLimits((old) => ({ ...old, [key]: continuation.shown + PAGE_ROWS }));
-                    more((size) => size + PAGE_ROWS);
-                  }}
-                >
-                  {t('继续查看', 'Show more')} · {thread!.symbol} · {continuation.shown} /{' '}
-                  {formatInt(continuation.total)}
-                </button>
-              )}
-            </div>
-          )}
+        <div
+          className="call-scope"
+          data-row={pos}
+          key={key}
+          style={{ '--depth': depth } as CSSProperties}
+        >
+          <TreeLine
+            branch={branch}
+            cutoff={row.cutoff}
+            expanded={row.expanded}
+            chainEnd={row.chainEnd}
+            threads={threads}
+            data={data}
+            full={full}
+            inline={inline}
+            q={q}
+            root={root}
+            reverse={reverse}
+            menu={menu}
+            pending={!!pending[key]}
+            toggle={toggle}
+            load={
+              node.has_more && !extra[key]
+                ? () =>
+                    void loadPage(
+                      key,
+                      'threadIds' in node ? [] : methodPath(branch, root),
+                      0,
+                      [],
+                      thread,
+                    )
+                : undefined
+            }
+          />
+          {index < row.end && <div className="descendants">{renderLevel(depth + 1, row.end)}</div>}
         </div>,
       );
     }
@@ -812,10 +1039,10 @@ export function Tree({
           {q && t(' 搜索仅覆盖已载入的路径。', ' Search covers loaded paths.')}
         </Empty>
       )}
-      {renderLevel(inline ? 1 : 0)}
-      {rows.length > limit ? (
+      {renderLevel(inline ? 1 : 0, rows.length)}
+      {totalRows > limit ? (
         <button className="more" onClick={() => more(limit + PAGE_ROWS)}>
-          {d.calltree.loadMore} · {limit} / {formatInt(rows.length)}
+          {d.calltree.loadMore} · {limit} / {formatInt(totalRows)}
         </button>
       ) : (
         offset != null && nextPage(topKey, topPath, offset, root?.thread)
@@ -823,9 +1050,11 @@ export function Tree({
     </>
   );
   return inline ? (
-    <div className="upstream">{content}</div>
+    <div className="upstream" ref={body}>
+      {content}
+    </div>
   ) : (
-    <CallList unit={data.unit} groupedThreads={!!data.threadRoots}>
+    <CallList bodyRef={body} unit={data.unit} groupedThreads={!!data.threadRoots}>
       {content}
     </CallList>
   );

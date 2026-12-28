@@ -321,7 +321,7 @@ pub enum ThreadGrouping {
 }
 
 /// 只移除已知工作线程的序号。Thread-N、脚本预热和字体扫描的编号不表示池成员。
-fn pool_name(thread: &ThreadRecord) -> Option<&str> {
+pub(crate) fn pool_name(thread: &ThreadRecord) -> Option<&str> {
     if matches!(thread.role, ThreadRole::Main | ThreadRole::Render) {
         return None;
     }
@@ -925,46 +925,35 @@ pub fn partition_exclusive_waits(
         };
     }
 
-    let mut clipped: Vec<(i64, i64, &str, u8)> = Vec::with_capacity(intervals.len());
-    let mut coords: Vec<i64> = Vec::with_capacity(intervals.len() * 2);
-    for iv in intervals {
-        if let Some((s, e)) = window.overlap(iv.start_ns, iv.end_ns) {
-            clipped.push((s, e, iv.reason.as_str(), iv.priority));
-            coords.push(s);
-            coords.push(e);
+    // 只考察当前时间段仍在等待的区间。按输入序号遍历，保留相同优先级下的归属顺序。
+    let mut events = Vec::with_capacity(intervals.len() * 2);
+    for (index, iv) in intervals.iter().enumerate() {
+        if let Some((start, end)) = window.overlap(iv.start_ns, iv.end_ns) {
+            events.push((start, true, index));
+            events.push((end, false, index));
         }
     }
-    if coords.is_empty() {
-        return WaitPartitionResult {
-            denominator_ns: denom,
-            total_wait_ns: 0,
-            unclassified_ns: denom,
-            by_reason_ns: BTreeMap::new(),
-            has_conflicts: false,
-        };
-    }
-
-    coords.sort_unstable();
-    coords.dedup();
-
-    let mut by_reason: BTreeMap<String, i64> = BTreeMap::new();
-    let mut total_wait_ns: i64 = 0;
+    events.sort_unstable();
+    let mut active = std::collections::BTreeSet::new();
+    let mut by_reason = BTreeMap::<&str, i64>::new();
+    let mut total_wait_ns = 0;
     let mut has_conflicts = false;
-
-    for pair in coords.windows(2) {
-        let seg_s = pair[0];
-        let seg_e = pair[1];
-        if seg_e <= seg_s {
-            continue;
-        }
-        let seg_dur = seg_e - seg_s;
-
-        // 找出覆盖该原子段的所有区间，优先选最高 priority；同 priority 下内层（更短跨度）优先于外层；
-        // 若既不互相包含且同 priority 同跨度不同原因，则归为 UNKNOWN_CONFLICT。
-        let mut best: Option<(i64, i64, &str, u8)> = None;
-        let mut conflict = false;
-        for &(s, e, reason, prio) in &clipped {
-            if s <= seg_s && e >= seg_e {
+    let mut previous = window.start_ns;
+    for (time, entering, index) in events {
+        let seg_dur = time - previous;
+        previous = time;
+        if seg_dur > 0 && !active.is_empty() {
+            // 找出覆盖该原子段的所有区间，优先选最高 priority；同 priority 下内层（更短跨度）优先于外层；
+            // 若既不互相包含且同 priority 同跨度不同原因，则归为 UNKNOWN_CONFLICT。
+            let mut best: Option<(i64, i64, &str, u8)> = None;
+            let mut conflict = false;
+            for &i in &active {
+                let iv: &WaitInterval = &intervals[i];
+                let (s, e) = (
+                    iv.start_ns.max(window.start_ns),
+                    iv.end_ns.min(window.end_ns),
+                );
+                let (reason, prio) = (iv.reason.as_str(), iv.priority);
                 match best {
                     None => best = Some((s, e, reason, prio)),
                     Some((bs, be, breason, bprio)) => {
@@ -990,17 +979,21 @@ pub fn partition_exclusive_waits(
                     }
                 }
             }
+            if let Some((_, _, reason, _)) = best {
+                total_wait_ns += seg_dur;
+                let key = if conflict {
+                    has_conflicts = true;
+                    "UNKNOWN_CONFLICT"
+                } else {
+                    reason
+                };
+                *by_reason.entry(key).or_insert(0) += seg_dur;
+            }
         }
-
-        if let Some((_, _, reason, _)) = best {
-            total_wait_ns += seg_dur;
-            let key = if conflict {
-                has_conflicts = true;
-                "UNKNOWN_CONFLICT"
-            } else {
-                reason
-            };
-            *by_reason.entry(key.to_owned()).or_insert(0) += seg_dur;
+        if entering {
+            active.insert(index);
+        } else {
+            active.remove(&index);
         }
     }
 
@@ -1008,143 +1001,118 @@ pub fn partition_exclusive_waits(
         denominator_ns: denom,
         total_wait_ns,
         unclassified_ns: (denom - total_wait_ns).max(0),
-        by_reason_ns: by_reason,
+        by_reason_ns: by_reason
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
         has_conflicts,
     }
 }
 
-/// 从录制中提取指定线程在选区内的等待区间并计算互斥占比；若无明细但有 `sso.WaitTotal` 则回退按完整帧汇总。
+/// 只扫描一次录制。嵌套等待按线程去重，不同线程重叠的等待分别计入线程时间。
 pub fn analyze_thread_waits(
     rec: &Recording,
     window: TimeWindow,
-    thread_id: ThreadId,
-) -> Option<(WaitPartitionResult, &'static str)> {
-    let mut intervals: Vec<WaitInterval> = Vec::new();
-    let mut has_explicit = false;
-
+    threads: &HashSet<ThreadId>,
+) -> Vec<(WaitPartitionResult, Option<&'static str>)> {
+    let mut spans = HashMap::<ThreadId, Vec<WaitInterval>>::new();
     for sp in &rec.spans {
-        if sp.thread_id != thread_id || window.overlap(sp.start_ns, sp.end_ns).is_none() {
+        if !threads.contains(&sp.thread_id) || window.overlap(sp.start_ns, sp.end_ns).is_none() {
             continue;
         }
-        match sp.kind {
-            SpanKind::FlareWait => {
-                has_explicit = true;
-                intervals.push(WaitInterval {
-                    start_ns: sp.start_ns,
-                    end_ns: sp.end_ns,
-                    reason: rec.strings.get(sp.label).to_owned(),
-                    priority: 3,
-                });
-            }
+        let (reason, priority) = match sp.kind {
+            SpanKind::FlareWait => (rec.strings.get(sp.label).to_owned(), 3),
             SpanKind::SsoWork if rec.strings.get(sp.label) == "FRAME_LIMIT_SLEEP" => {
-                has_explicit = true;
-                intervals.push(WaitInterval {
-                    start_ns: sp.start_ns,
-                    end_ns: sp.end_ns,
-                    reason: "FRAME_LIMIT".to_owned(),
-                    priority: 3,
-                });
+                ("FRAME_LIMIT".to_owned(), 3)
             }
-            SpanKind::StrideWait => {
-                has_explicit = true;
-                intervals.push(WaitInterval {
-                    start_ns: sp.start_ns,
-                    end_ns: sp.end_ns,
-                    reason: format!("STRIDE_{}", rec.strings.get(sp.label)),
-                    priority: 3,
-                });
-            }
-            SpanKind::ThreadPark => {
-                intervals.push(WaitInterval {
-                    start_ns: sp.start_ns,
-                    end_ns: sp.end_ns,
-                    reason: "JDK_PARK".to_owned(),
-                    priority: 1,
-                });
-            }
-            SpanKind::ThreadSleep => {
-                intervals.push(WaitInterval {
-                    start_ns: sp.start_ns,
-                    end_ns: sp.end_ns,
-                    reason: "JDK_SLEEP".to_owned(),
-                    priority: 1,
-                });
-            }
-            SpanKind::JavaMonitorEnter | SpanKind::JavaMonitorWait | SpanKind::NativeLock => {
-                intervals.push(WaitInterval {
-                    start_ns: sp.start_ns,
-                    end_ns: sp.end_ns,
-                    reason: match sp.kind {
-                        SpanKind::NativeLock => "NATIVE_LOCK",
-                        SpanKind::JavaMonitorWait => "MONITOR_WAIT",
-                        _ => "LOCK_CONTENTION",
-                    }
-                    .to_owned(),
-                    priority: 1,
-                });
-            }
-            _ => {}
-        }
+            SpanKind::StrideWait => (format!("STRIDE_{}", rec.strings.get(sp.label)), 3),
+            SpanKind::ThreadPark => ("JDK_PARK".to_owned(), 1),
+            SpanKind::ThreadSleep => ("JDK_SLEEP".to_owned(), 1),
+            SpanKind::NativeLock => ("NATIVE_LOCK".to_owned(), 1),
+            SpanKind::JavaMonitorWait => ("MONITOR_WAIT".to_owned(), 1),
+            SpanKind::JavaMonitorEnter => ("LOCK_CONTENTION".to_owned(), 1),
+            _ => continue,
+        };
+        spans.entry(sp.thread_id).or_default().push(WaitInterval {
+            start_ns: sp.start_ns,
+            end_ns: sp.end_ns,
+            reason,
+            priority,
+        });
     }
 
-    // 有效线程存活窗口裁剪
-    let eff_win = effective_thread_window(rec, window, thread_id);
-    if has_explicit {
-        return Some((
-            partition_exclusive_waits(eff_win, &intervals),
-            "measured_spans",
-        ));
+    // 帧汇总没有起止时刻，不能与同一线程的明细或阈值事件直接相加。
+    let mut totals = HashMap::<i64, BTreeMap<String, i64>>::new();
+    if !rec.wait_totals.is_empty() {
+        let java_ids: HashSet<_> = threads
+            .iter()
+            .filter_map(|&id| rec.thread(id))
+            .map(|t| t.java_thread_id)
+            .filter(|&id| id > 0)
+            .collect();
+        let complete_frame_ids: HashSet<i64> = rec
+            .frames
+            .iter()
+            .filter(|f| {
+                window.contains_span_completely(f.start_ns, f.end_ns) && f.status == "COMPLETE"
+            })
+            .map(|f| f.frame_id)
+            .collect();
+        for wt in &rec.wait_totals {
+            if !java_ids.contains(&wt.thread_key) {
+                continue;
+            }
+            if wt.owner_kind == "FRAME" && !complete_frame_ids.contains(&wt.owner_id) {
+                continue;
+            }
+            if wt.owner_kind != "FRAME" && !window.contains_point(wt.time_ns) {
+                continue;
+            }
+            if wt.exclusive_ns <= 0 {
+                continue;
+            }
+            let entry = totals
+                .entry(wt.thread_key)
+                .or_default()
+                .entry(wt.reason.clone())
+                .or_insert(0);
+            *entry = entry.saturating_add(wt.exclusive_ns);
+        }
     }
-
-    // 帧汇总没有可供去重的起止时刻，不能与阈值过滤后的底层等待直接相加。
-    let java_tid = rec
-        .thread(thread_id)
-        .map(|t| t.java_thread_id)
-        .unwrap_or(-1);
-    let complete_frame_ids: HashSet<i64> = rec
-        .frames
-        .iter()
-        .filter(|f| window.contains_span_completely(f.start_ns, f.end_ns) && f.status == "COMPLETE")
-        .map(|f| f.frame_id)
-        .collect();
-    let mut by_reason: BTreeMap<String, i64> = BTreeMap::new();
-    let mut total_wait: i64 = 0;
-    for wt in &rec.wait_totals {
-        if wt.thread_key != java_tid {
+    let mut parts = Vec::with_capacity(threads.len());
+    for &tid in threads {
+        let Some(thread) = rec.thread(tid) else {
+            continue;
+        };
+        let active = effective_thread_window(rec, window, tid);
+        let duration = active.duration_ns();
+        if duration == 0 {
             continue;
         }
-        if wt.owner_kind == "FRAME" && !complete_frame_ids.contains(&wt.owner_id) {
-            continue;
+        let intervals = spans.get(&tid).map(Vec::as_slice).unwrap_or_default();
+        if intervals.iter().any(|i| i.priority == 3) {
+            parts.push((
+                partition_exclusive_waits(active, intervals),
+                Some("measured_spans"),
+            ));
+        } else if let Some(reasons) = totals.remove(&thread.java_thread_id) {
+            let wait = reasons.values().copied().fold(0i64, i64::saturating_add);
+            parts.push((
+                WaitPartitionResult {
+                    denominator_ns: duration,
+                    total_wait_ns: wait,
+                    unclassified_ns: (duration - wait).max(0),
+                    by_reason_ns: reasons,
+                    has_conflicts: false,
+                },
+                Some("wait_totals"),
+            ));
+        } else {
+            let source = (!intervals.is_empty()).then_some("jdk_threshold_lower_bound");
+            parts.push((partition_exclusive_waits(active, intervals), source));
         }
-        if wt.owner_kind != "FRAME" && !window.contains_point(wt.time_ns) {
-            continue;
-        }
-        if wt.exclusive_ns <= 0 {
-            continue;
-        }
-        total_wait = total_wait.saturating_add(wt.exclusive_ns);
-        let entry = by_reason.entry(wt.reason.clone()).or_insert(0);
-        *entry = entry.saturating_add(wt.exclusive_ns);
     }
-    if total_wait > 0 {
-        let denom = eff_win.duration_ns();
-        return Some((
-            WaitPartitionResult {
-                denominator_ns: denom,
-                total_wait_ns: total_wait,
-                unclassified_ns: (denom - total_wait).max(0),
-                by_reason_ns: by_reason,
-                has_conflicts: false,
-            },
-            "wait_totals",
-        ));
-    }
-    (!intervals.is_empty()).then(|| {
-        (
-            partition_exclusive_waits(eff_win, &intervals),
-            "jdk_threshold_lower_bound",
-        )
-    })
+    parts
 }
 
 pub fn effective_thread_window(
@@ -1163,13 +1131,9 @@ pub fn effective_thread_window(
         .end_ns
         .map(|v| v.min(window.end_ns))
         .unwrap_or(window.end_ns);
-    if e > s {
-        TimeWindow {
-            start_ns: s,
-            end_ns: e,
-        }
-    } else {
-        window
+    TimeWindow {
+        start_ns: s,
+        end_ns: e.max(s),
     }
 }
 

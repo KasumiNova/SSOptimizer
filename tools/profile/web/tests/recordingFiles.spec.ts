@@ -68,7 +68,8 @@ if (raw) {
     await button(page, '录制详情').click();
     await expect(page.getByRole('dialog')).toContainText('Zstandard');
     await verifyExport(page, button(page, '导出原始 JFR'), original, basename(raw));
-    await button(page, '录制对比').click();
+    await button(page, '高级选项').click();
+    await page.getByRole('menuitem', { name: '录制对比' }).click();
     // Drop both real files in the same operation, without serializing their contents to strings.
     const picker = await page.evaluateHandle(() =>
       Object.assign(document.createElement('input'), { type: 'file', multiple: true }),

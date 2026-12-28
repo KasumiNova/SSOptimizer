@@ -14,6 +14,7 @@ interface View {
   client: ProfilerWorkerClient;
   rec: OpenRecordingInfo;
   sel: SelectionState;
+  back?: () => void;
   change: (patch: Partial<SelectionState>, page?: Page) => void;
   page: Page;
   trailing: boolean;
@@ -30,7 +31,7 @@ export function useProfile() {
   const threads = {
     ...range,
     threadRole: sel.threadRole || undefined,
-    threadIds: sel.threadId ? [sel.threadId] : undefined,
+    threadIds: sel.thread?.threadIds,
   };
   const sample = { ...threads, eventType: sel.eventType, symbolMode: sel.symbolMode };
   return { ...view, base, range, threads, sample };
