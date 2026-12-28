@@ -1,6 +1,6 @@
 .sys-res {
   margin: 0 0 var(--gutter);
-  padding: 3px 12px 4px;
+  padding: 3px 12px;
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 8px;
@@ -11,12 +11,14 @@
   justify-content: start;
   flex-wrap: nowrap;
   gap: 12px;
-  min-height: 28px;
+  height: 30px;
   overflow: hidden;
 }
 .sys-res .heading {
   font-size: 13px;
-  min-height: 26px;
+  line-height: 20px;
+  height: 28px;
+  min-height: 28px;
   gap: 6px;
   flex: none;
 }
@@ -25,7 +27,8 @@
   height: 16px;
 }
 .sys-res-meta {
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 20px;
   color: var(--muted);
   display: flex;
   align-items: center;
