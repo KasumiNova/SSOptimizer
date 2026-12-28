@@ -26,6 +26,7 @@ java {
 dependencies {
     compileOnly(project(":modules:api:sso-api"))
     compileOnly(project(":modules:common:flare2d"))
+    compileOnly(libs.asm.tree)
     compileOnly(libs.sponge.mixin)
     compileOnly(libs.mixinextras.common)
     compileOnly(gameWorkspace.vanillaCoreJar("starfarer.api.jar"))

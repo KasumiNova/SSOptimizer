@@ -1,5 +1,6 @@
 package github.kasuminova.ssomagiclib.mixin;
 
+import com.fs.starfarer.api.Global;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.pipeline.TrailPartAccess;
 import github.kasuminova.ssomagiclib.pipeline.TrailPartMath;
@@ -13,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Mixin(value = MagicTrailObject.class, remap = false)
 public abstract class MagicTrailObjectMixin implements TrailPartAccess {
@@ -41,6 +43,9 @@ public abstract class MagicTrailObjectMixin implements TrailPartAccess {
     @Shadow public float currentSpeed;
     @Shadow public Vector2f currentLocation;
     @Shadow public float currentOpacity;
+
+    @Unique private static final int SSO_MAX_NEGATIVE_LIFETIME_WARNS = 8;
+    @Unique private static final AtomicInteger SSO_NEGATIVE_LIFETIME_WARN_COUNT = new AtomicInteger();
 
     @Unique private Color ssoStartColorRef;
     @Unique private Color ssoEndColorRef;
@@ -73,6 +78,17 @@ public abstract class MagicTrailObjectMixin implements TrailPartAccess {
         float totalLifetime = inDuration + mainDuration + outDuration;
         if (spentLifetime > totalLifetime) {
             spentLifetime = totalLifetime;
+        }
+        if (spentLifetime < 0.0f) {
+            if (SSO_NEGATIVE_LIFETIME_WARN_COUNT.get() < SSO_MAX_NEGATIVE_LIFETIME_WARNS) {
+                int count = SSO_NEGATIVE_LIFETIME_WARN_COUNT.incrementAndGet();
+                if (count <= SSO_MAX_NEGATIVE_LIFETIME_WARNS) {
+                    Global.getLogger(getClass()).warn("Spent lifetime went below 0, setting to total lifetime\nspentLifetime = "
+                            + spentLifetime + "\namount = " + amount + "\ntotalLifetime = " + totalLifetime);
+                }
+            }
+            spentLifetime = totalLifetime;
+            return;
         }
         float lifeRatio = spentLifetime / totalLifetime;
         float invRatio = 1.0f - lifeRatio;

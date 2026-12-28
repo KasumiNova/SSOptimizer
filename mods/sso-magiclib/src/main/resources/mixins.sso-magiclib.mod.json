@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "github.kasuminova.ssomagiclib.mixin",
+  "plugin": "github.kasuminova.ssomagiclib.init.MagicLibMixinConfigPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "MagicTrailObjectMixin",
