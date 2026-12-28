@@ -115,6 +115,10 @@ pub struct HotspotRow {
     pub method_id: MethodId,
     pub symbol: String,
     pub weight: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exec_weight: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_weight: Option<u64>,
     pub share: f64,
     pub subsystem: String,
     pub mod_id: Option<String>,
@@ -129,31 +133,51 @@ pub struct HotspotResult {
     pub rows: Vec<HotspotRow>,
 }
 
-/// 在一次扫描中按共享栈或「线程组、栈」合并权重。分支和归属只影响聚合键，不改变选区分母。
-pub(crate) fn selected_stacks<K: Eq + std::hash::Hash>(
+/// 在一次扫描中按共享栈或「线程组、栈」合并权重，并拆分执行与等待两部分。
+pub(crate) fn selected_stacks_split<K: Eq + std::hash::Hash>(
     rec: &Recording,
     source: SampleSource,
     window: TimeWindow,
     threads: Option<&HashSet<ThreadId>>,
     mut key: impl FnMut(&SampleRecord) -> Option<K>,
-) -> (u64, HashMap<K, u64>) {
-    let mut weights = HashMap::<K, u64>::new();
+) -> (u64, HashMap<K, (u64, u64)>) {
+    let mut weights = HashMap::<K, (u64, u64)>::new();
     let mut denominator = 0u64;
     let scale = source.scale(rec);
     for s in &rec.samples {
-        if source.includes(s.kind) && threads.is_none_or(|ids| ids.contains(&s.thread_id)) {
+        if source.matches_sample(rec, s) && threads.is_none_or(|ids| ids.contains(&s.thread_id)) {
             let value = s.in_window(window).saturating_mul(scale(s));
             if value == 0 {
                 continue;
             }
             denominator = denominator.saturating_add(value);
             if let Some(k) = key(s) {
-                let weight = weights.entry(k).or_default();
-                *weight = weight.saturating_add(value);
+                let entry = weights.entry(k).or_default();
+                if s.kind.is_jvm_wait() {
+                    entry.1 = entry.1.saturating_add(value);
+                } else {
+                    entry.0 = entry.0.saturating_add(value);
+                }
             }
         }
     }
     (denominator, weights)
+}
+
+/// 在一次扫描中按共享栈或「线程组、栈」合并权重。分支和归属只影响聚合键，不改变选区分母。
+pub(crate) fn selected_stacks<K: Eq + std::hash::Hash>(
+    rec: &Recording,
+    source: SampleSource,
+    window: TimeWindow,
+    threads: Option<&HashSet<ThreadId>>,
+    key: impl FnMut(&SampleRecord) -> Option<K>,
+) -> (u64, HashMap<K, u64>) {
+    let (denominator, split) = selected_stacks_split(rec, source, window, threads, key);
+    let merged = split
+        .into_iter()
+        .map(|(k, (exec, wait))| (k, exec.saturating_add(wait)))
+        .collect();
+    (denominator, merged)
 }
 
 pub fn compute_hotspots(
@@ -166,20 +190,22 @@ pub fn compute_hotspots(
     metric: HotspotMetric,
     target: Option<&TargetSymbolFilter>,
 ) -> HotspotResult {
+    let source = event_kind.into();
+    let is_activity = source == SampleSource::Activity;
     let (denominator, mut stacks) =
-        selected_stacks(rec, event_kind.into(), window, thread_filter, |s| {
-            Some(s.stack_id)
-        });
-    let stackless_weight = stacks.remove(&NO_STACK).unwrap_or_default();
-    let mut weights: HashMap<MethodId, u64> = HashMap::new();
+        selected_stacks_split(rec, source, window, thread_filter, |s| Some(s.stack_id));
+    let stackless = stacks.remove(&NO_STACK).unwrap_or_default();
+    let stackless_weight = stackless.0.saturating_add(stackless.1);
+    let mut weights: HashMap<MethodId, (u64, u64)> = HashMap::new();
     let mut seen_methods: HashSet<MethodId> = HashSet::new();
 
-    for (stack_id, weight) in stacks {
+    for (stack_id, (exec_w, wait_w)) in stacks {
         match metric {
             HotspotMetric::SelfWeight => {
                 if let Some(node) = rec.stacks.node(stack_id) {
-                    let entry = weights.entry(node.method).or_insert(0);
-                    *entry = entry.saturating_add(weight);
+                    let entry = weights.entry(node.method).or_default();
+                    entry.0 = entry.0.saturating_add(exec_w);
+                    entry.1 = entry.1.saturating_add(wait_w);
                 }
             }
             HotspotMetric::InclusiveWeight => {
@@ -187,8 +213,9 @@ pub fn compute_hotspots(
                 let mut cur = stack_id;
                 while let Some(node) = rec.stacks.node(cur) {
                     if seen_methods.insert(node.method) {
-                        let entry = weights.entry(node.method).or_insert(0);
-                        *entry = entry.saturating_add(weight);
+                        let entry = weights.entry(node.method).or_default();
+                        entry.0 = entry.0.saturating_add(exec_w);
+                        entry.1 = entry.1.saturating_add(wait_w);
                     }
                     cur = node.parent;
                 }
@@ -197,7 +224,8 @@ pub fn compute_hotspots(
     }
 
     let mut rows: Vec<HotspotRow> = Vec::with_capacity(weights.len());
-    for (method_id, weight) in weights {
+    for (method_id, (exec_w, wait_w)) in weights {
+        let weight = exec_w.saturating_add(wait_w);
         let resolved = resolver.resolve(rec, method_id, mode);
         if let Some(t) = target {
             let norm_owner = t.owner.replace('.', "/");
@@ -217,6 +245,8 @@ pub fn compute_hotspots(
             method_id,
             symbol: resolved.display,
             weight,
+            exec_weight: is_activity.then_some(exec_w),
+            wait_weight: is_activity.then_some(wait_w),
             share,
             subsystem: resolved.subsystem,
             mod_id: resolved.mod_id,
@@ -252,6 +282,10 @@ pub struct CallTreeNode {
     pub mod_name: Option<String>,
     pub self_weight: u64,
     pub inclusive_weight: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exec_weight: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_weight: Option<u64>,
     pub share: f64,
     pub has_more: bool,
     pub children: Vec<CallTreeNode>,
@@ -264,6 +298,10 @@ pub struct ThreadRoot {
     pub thread_ids: Vec<String>,
     pub symbol: String,
     pub inclusive_weight: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exec_weight: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_weight: Option<u64>,
     pub share: f64,
     pub has_more: bool,
     pub children: Vec<CallTreeNode>,
@@ -377,6 +415,8 @@ impl CallTreeFilter {
 struct WeightedPath {
     methods: Box<[MethodId]>,
     weight: u64,
+    exec_weight: u64,
+    wait_weight: u64,
     /// 真实栈顶在显示路径中的位置。截断或反向重定根后可以不在显示范围内。
     self_index: Option<usize>,
     deeper: bool,
@@ -387,6 +427,8 @@ struct ThreadBranch<'a> {
     name: &'a str,
     ids: Vec<ThreadId>,
     weight: u64,
+    exec_weight: u64,
+    wait_weight: u64,
     paths: Vec<WeightedPath>,
 }
 
@@ -396,6 +438,7 @@ struct TreeBuilder<'a> {
     resolver: &'a dyn SymbolResolver,
     mode: SymbolDisplayMode,
     denominator: u64,
+    is_activity: bool,
     limit: usize,
     page_depth: Option<usize>,
     offset: Option<usize>,
@@ -422,15 +465,27 @@ impl TreeBuilder<'_> {
             };
             let mut inclusive_weight = 0u64;
             let mut self_weight = 0u64;
+            let mut exec_weight = 0u64;
+            let mut wait_weight = 0u64;
             let mut deeper = false;
             for path in group {
                 inclusive_weight = inclusive_weight.saturating_add(path.weight);
+                exec_weight = exec_weight.saturating_add(path.exec_weight);
+                wait_weight = wait_weight.saturating_add(path.wait_weight);
                 if path.self_index == Some(depth) {
                     self_weight = self_weight.saturating_add(path.weight);
                 }
                 deeper |= path.methods.len() > depth + 1 || path.deeper;
             }
-            branches.push((mid, group, inclusive_weight, self_weight, deeper));
+            branches.push((
+                mid,
+                group,
+                inclusive_weight,
+                self_weight,
+                exec_weight,
+                wait_weight,
+                deeper,
+            ));
         }
         // 只有当前查询的目标层可以分页。更深的子项整组返回或由前端携带完整路径续查。
         branches.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
@@ -445,37 +500,41 @@ impl TreeBuilder<'_> {
             }
         }
         let available = budget - branches.len();
-        let weight_sum: u128 = branches.iter().filter(|b| b.4).map(|b| b.2 as u128).sum();
+        let weight_sum: u128 = branches.iter().filter(|b| b.6).map(|b| b.2 as u128).sum();
         branches
             .into_iter()
-            .map(|(mid, group, inclusive_weight, self_weight, deeper)| {
-                let children = if deeper && weight_sum > 0 {
-                    let share = available as u128 * inclusive_weight as u128 / weight_sum;
-                    self.level(group, depth + 1, share as usize)
-                } else {
-                    Vec::new()
-                };
-                let sym = self.resolver.resolve(self.rec, mid, self.mode);
-                CallTreeNode {
-                    frame_type: self
-                        .rec
-                        .methods
-                        .get(mid as usize)
-                        .and_then(|m| m.frame_type)
-                        .map(str::to_owned),
-                    trace_target: self.rec.trace_target(mid),
-                    method_id: mid,
-                    symbol: sym.display,
-                    subsystem: sym.subsystem,
-                    mod_id: sym.mod_id,
-                    mod_name: sym.mod_name,
-                    self_weight,
-                    inclusive_weight,
-                    share: inclusive_weight as f64 / self.denominator.max(1) as f64,
-                    has_more: deeper && children.is_empty(),
-                    children,
-                }
-            })
+            .map(
+                |(mid, group, inclusive_weight, self_weight, exec_weight, wait_weight, deeper)| {
+                    let children = if deeper && weight_sum > 0 {
+                        let share = available as u128 * inclusive_weight as u128 / weight_sum;
+                        self.level(group, depth + 1, share as usize)
+                    } else {
+                        Vec::new()
+                    };
+                    let sym = self.resolver.resolve(self.rec, mid, self.mode);
+                    CallTreeNode {
+                        frame_type: self
+                            .rec
+                            .methods
+                            .get(mid as usize)
+                            .and_then(|m| m.frame_type)
+                            .map(str::to_owned),
+                        trace_target: self.rec.trace_target(mid),
+                        method_id: mid,
+                        symbol: sym.display,
+                        subsystem: sym.subsystem,
+                        mod_id: sym.mod_id,
+                        mod_name: sym.mod_name,
+                        self_weight,
+                        inclusive_weight,
+                        exec_weight: self.is_activity.then_some(exec_weight),
+                        wait_weight: self.is_activity.then_some(wait_weight),
+                        share: inclusive_weight as f64 / self.denominator.max(1) as f64,
+                        has_more: deeper && children.is_empty(),
+                        children,
+                    }
+                },
+            )
             .collect()
     }
 }
@@ -536,8 +595,10 @@ pub fn build_call_tree(
     let mut membership = HashMap::new();
     let mut selected_roots = HashMap::new();
     let filtered = !filter.root_path.is_empty() || filter.attribution.is_some();
+    let source = event_kind.into();
+    let is_activity = source == SampleSource::Activity;
     let (denominator, stacks) =
-        selected_stacks(rec, event_kind.into(), window, thread_filter, |s| {
+        selected_stacks_split(rec, source, window, thread_filter, |s| {
             if filter
                 .branch_thread_ids
                 .as_ref()
@@ -591,9 +652,12 @@ pub fn build_call_tree(
             groups[index].ids.push(id as ThreadId);
         }
     }
-    for ((index, stack_id, root), weight) in stacks {
+    for ((index, stack_id, root), (exec_weight, wait_weight)) in stacks {
+        let weight = exec_weight.saturating_add(wait_weight);
         let group = &mut groups[index];
         group.weight = group.weight.saturating_add(weight);
+        group.exec_weight = group.exec_weight.saturating_add(exec_weight);
+        group.wait_weight = group.wait_weight.saturating_add(wait_weight);
         if stack_id == NO_STACK {
             continue;
         }
@@ -607,6 +671,8 @@ pub fn build_call_tree(
         group.paths.push(WeightedPath {
             methods: slice[..slice.len().min(depth_cap)].into(),
             weight,
+            exec_weight,
+            wait_weight,
             self_index,
             deeper: slice.len() > depth_cap,
         });
@@ -616,6 +682,7 @@ pub fn build_call_tree(
         resolver,
         mode,
         denominator,
+        is_activity,
         limit: max_children_per_node.clamp(
             1,
             if filter.offset.is_some() {
@@ -678,6 +745,8 @@ pub fn build_call_tree(
             thread_ids: group.ids.into_iter().map(|id| format!("t{id}")).collect(),
             symbol,
             inclusive_weight: group.weight,
+            exec_weight: is_activity.then_some(group.exec_weight),
+            wait_weight: is_activity.then_some(group.wait_weight),
             share: group.weight as f64 / denominator.max(1) as f64,
             has_more: !group.paths.is_empty() && children.is_empty(),
             children,
@@ -1198,7 +1267,7 @@ pub fn build_timeline(
                 _ => {}
             }
         }
-        if !source.includes(s.kind) || s.in_window(window) == 0 {
+        if !source.matches_sample(rec, s) || s.in_window(window) == 0 {
             continue;
         }
         let last = bucket_of(s.time_ns.saturating_add(s.span_ns));

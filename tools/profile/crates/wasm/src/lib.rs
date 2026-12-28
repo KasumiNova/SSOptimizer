@@ -6,8 +6,9 @@ use sso_profile_core::model::{Recording, ThreadId, ThreadRole};
 use sso_profile_core::query::{
     ErrorEnvelope, QUERY_SCHEMA_VERSION, WindowDto, execute_analyze_waits, execute_attribution,
     execute_call_tree, execute_compare, execute_find_slow_frames, execute_hotspots,
-    execute_memory_stats, execute_render_stats, execute_stages, execute_summary, execute_timeline,
-    execute_worker_stats, parse_sample_source, recording_capabilities,
+    execute_memory_stats, execute_render_stats, execute_stages, execute_summary,
+    execute_system_stats, execute_timeline, execute_worker_stats, parse_sample_source,
+    recording_capabilities,
 };
 use sso_profile_core::stats::{
     AttributionFilter, AttributionGroup, CallTreeFilter, HotspotMetric, SymbolDisplayMode,
@@ -460,6 +461,12 @@ impl WasmWorkspace {
                 let s = self.require_recording(args)?;
                 let win = parse_opt_window_key(args, "window")?;
                 let resp = execute_memory_stats(&s.recording, win);
+                to_json_value(resp)
+            }
+            "get_system_stats" => {
+                let s = self.require_recording(args)?;
+                let win = parse_opt_window_key(args, "window")?;
+                let resp = execute_system_stats(&s.recording, win);
                 to_json_value(resp)
             }
             "get_attribution" => {

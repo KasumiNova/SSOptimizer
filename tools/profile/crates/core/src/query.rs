@@ -1,7 +1,7 @@
 use crate::compare::{CompareResult, compare_hotspots};
 use crate::model::{
-    EnvironmentMetadata, MethodId, Recording, SampleKind, SampleSource, SessionMetadata, SpanKind,
-    ThreadId, ThreadRole,
+    CpuInfoMetadata, EnvironmentMetadata, MethodId, Recording, SampleKind, SampleSource,
+    SessionMetadata, SpanKind, ThreadId, ThreadRole,
 };
 use crate::stats::{
     CallTreeFilter, CallTreeNode, FrameMetrics, HotspotMetric, SymbolDisplayMode, SymbolResolver,
@@ -39,6 +39,12 @@ fn source_limitations(source: SampleSource, rec: &Recording) -> Vec<String> {
         EvidenceKind::Sampled => vec!["SAMPLES_NOT_CALL_COUNT".to_owned()],
         _ => Vec::new(),
     };
+    if source == SampleSource::Activity {
+        result.push("EXECUTION_PERIOD_ESTIMATED".to_owned());
+        if !rec.idle_native_threads.is_empty() {
+            result.push("IDLE_NATIVE_FILTERED".to_owned());
+        }
+    }
     if matches!(
         source,
         SampleSource::Event(SampleKind::Cpu | SampleKind::Wall)
@@ -51,6 +57,7 @@ fn source_limitations(source: SampleSource, rec: &Recording) -> Vec<String> {
 
 fn source_evidence(source: SampleSource) -> EvidenceKind {
     match source {
+        SampleSource::Activity => EvidenceKind::Derived,
         SampleSource::Waits => EvidenceKind::Measured,
         SampleSource::Event(k) if k.is_duration() => EvidenceKind::Measured,
         SampleSource::Event(SampleKind::Outstanding | SampleKind::Free) => EvidenceKind::Derived,
@@ -151,6 +158,7 @@ pub struct CapabilitiesDto {
     pub render_stats: Coverage,
     pub worker_stats: Coverage,
     pub gc: Coverage,
+    pub system_stats: Coverage,
 }
 
 pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
@@ -179,6 +187,10 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
         .spans
         .iter()
         .any(|s| matches!(s.kind, SpanKind::GcCycle | SpanKind::GcPause));
+    let sys_dims = usize::from(!rec.cpu_loads.is_empty())
+        + usize::from(!rec.physical_memories.is_empty())
+        + usize::from(!rec.process_rss.is_empty())
+        + usize::from(!rec.heap_usages.is_empty() || !rec.gc_heap_summaries.is_empty());
 
     CapabilitiesDto {
         hotspots: if has_samples {
@@ -222,6 +234,11 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
             Coverage::Complete
         } else {
             Coverage::Unavailable
+        },
+        system_stats: match sys_dims {
+            0 => Coverage::Unavailable,
+            4 => Coverage::Complete,
+            _ => Coverage::Partial,
         },
     }
 }
@@ -322,6 +339,10 @@ pub struct ThreadSummaryDto {
     #[serde(rename = "roleBasis")]
     pub role_basis: String,
     pub samples: String,
+    #[serde(rename = "avgCpuPct", skip_serializing_if = "Option::is_none")]
+    pub avg_cpu_pct: Option<f64>,
+    #[serde(rename = "idleNative", skip_serializing_if = "Option::is_none")]
+    pub idle_native: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -344,6 +365,8 @@ pub struct SummaryResponse {
     pub event_type_counts: BTreeMap<String, String>,
     pub session: Option<SessionMetadata>,
     pub environment: Option<EnvironmentMetadata>,
+    #[serde(rename = "cpuInfo", skip_serializing_if = "Option::is_none")]
+    pub cpu_info: Option<CpuInfoMetadata>,
     #[serde(rename = "frameMetrics")]
     pub frame_metrics: Option<FrameMetrics>,
     #[serde(rename = "gcPauseUnionNs")]
@@ -380,6 +403,14 @@ pub fn execute_summary(
             },
         })
         .collect();
+    let mut thread_cpu_sums: HashMap<ThreadId, (f64, u64)> = HashMap::new();
+    for c in &rec.thread_cpu_loads {
+        if win.contains_point(c.time_ns) {
+            let entry = thread_cpu_sums.entry(c.thread_id).or_default();
+            entry.0 += (c.user.max(0.0) + c.system.max(0.0)) as f64;
+            entry.1 += 1;
+        }
+    }
     let mut threads: Vec<ThreadSummaryDto> = rec
         .threads
         .iter()
@@ -396,6 +427,11 @@ pub fn execute_summary(
                 .records
                 .to_string(),
             activity: thread_samples.get(&t.id).unwrap_or(&empty).activity(rec),
+            avg_cpu_pct: thread_cpu_sums
+                .get(&t.id)
+                .filter(|(_, n)| *n > 0)
+                .map(|&(sum, n)| (sum / n as f64).clamp(0.0, 1.0)),
+            idle_native: rec.idle_native_threads.contains(&t.id).then_some(true),
         })
         .collect();
     threads.sort_by(|a, b| {
@@ -451,6 +487,7 @@ pub fn execute_summary(
             .collect(),
         session: rec.session.clone(),
         environment: rec.environment.clone(),
+        cpu_info: rec.cpu_info.clone(),
         frame_metrics: compute_frame_metrics(rec, win, false),
         gc_pause_union_ns: gc_union.to_string(),
         sample_sources,
@@ -478,6 +515,10 @@ pub struct HotspotRowDto {
     pub method_id: String,
     pub symbol: String,
     pub weight: String,
+    #[serde(rename = "execWeight", skip_serializing_if = "Option::is_none")]
+    pub exec_weight: Option<String>,
+    #[serde(rename = "waitWeight", skip_serializing_if = "Option::is_none")]
+    pub wait_weight: Option<String>,
     pub share: f64,
     pub subsystem: String,
     #[serde(rename = "modId")]
@@ -585,6 +626,8 @@ pub fn execute_hotspots(
                     }),
                 symbol: r.symbol.clone(),
                 weight: r.weight.to_string(),
+                exec_weight: r.exec_weight.map(|v| v.to_string()),
+                wait_weight: r.wait_weight.map(|v| v.to_string()),
                 share: r.share,
                 subsystem: r.subsystem.clone(),
                 mod_id: r.mod_id.clone(),
@@ -607,7 +650,7 @@ pub fn execute_hotspots(
         } else {
             Coverage::Complete
         }
-    } else if rec.samples.iter().any(|s| event_kind.includes(s.kind)) {
+    } else if rec.samples.iter().any(|s| event_kind.matches_sample(rec, s)) {
         Coverage::Complete
     } else {
         Coverage::Unavailable
@@ -733,7 +776,9 @@ pub fn execute_timeline(
         schema_version: QUERY_SCHEMA_VERSION,
         window: WindowDto::from_window(win),
         evidence_kind: EvidenceKind::Derived,
-        coverage: if !rec.samples.iter().any(|s| source.includes(s.kind)) && rec.frames.is_empty() {
+        coverage: if !rec.samples.iter().any(|s| source.matches_sample(rec, s))
+            && rec.frames.is_empty()
+        {
             Coverage::Unavailable
         } else {
             Coverage::Complete
@@ -1549,6 +1594,328 @@ pub fn execute_memory_stats(rec: &Recording, window: Option<TimeWindow>) -> Memo
         max_ring_peak_bytes: max_ring.to_string(),
         max_tex_resident_bytes: max_tex.to_string(),
         points,
+        limitations,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCpuPointDto {
+    pub time_ns: String,
+    pub machine_pct: f64,
+    pub process_pct: f64,
+    pub jvm_user_pct: f64,
+    pub jvm_system_pct: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMemoryPointDto {
+    pub time_ns: String,
+    pub system_used_bytes: Option<String>,
+    pub system_total_bytes: Option<String>,
+    pub system_pct: Option<f64>,
+    pub process_rss_bytes: Option<String>,
+    pub process_pct: Option<f64>,
+    pub heap_used_bytes: Option<String>,
+    pub heap_committed_bytes: Option<String>,
+    pub heap_max_bytes: Option<String>,
+    pub heap_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemStatsSummaryDto {
+    pub avg_machine_cpu_pct: Option<f64>,
+    pub max_machine_cpu_pct: Option<f64>,
+    pub avg_process_cpu_pct: Option<f64>,
+    pub max_process_cpu_pct: Option<f64>,
+    pub avg_system_ram_pct: Option<f64>,
+    pub max_system_ram_pct: Option<f64>,
+    pub max_process_rss_bytes: Option<String>,
+    pub max_process_ram_pct: Option<f64>,
+    pub max_heap_used_bytes: Option<String>,
+    pub max_heap_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemStatsResponse {
+    pub schema_version: u32,
+    pub evidence_kind: EvidenceKind,
+    pub coverage: Coverage,
+    pub window: WindowDto,
+    pub cpu_info: Option<CpuInfoMetadata>,
+    pub physical_total_bytes: Option<String>,
+    pub heap_max_bytes: Option<String>,
+    pub cpu_points: Vec<SystemCpuPointDto>,
+    pub memory_points: Vec<SystemMemoryPointDto>,
+    pub summary: SystemStatsSummaryDto,
+    pub limitations: Vec<String>,
+}
+
+pub fn execute_system_stats(rec: &Recording, window: Option<TimeWindow>) -> SystemStatsResponse {
+    let win = window.unwrap_or_else(|| full_recording_window(rec));
+    let mut cpu_points = Vec::new();
+    let mut machine_sum = 0.0f64;
+    let mut machine_max = 0.0f64;
+    let mut process_sum = 0.0f64;
+    let mut process_max = 0.0f64;
+    for c in &rec.cpu_loads {
+        if !win.contains_point(c.time_ns) {
+            continue;
+        }
+        if !c.jvm_user.is_finite()
+            || !c.jvm_system.is_finite()
+            || !c.machine_total.is_finite()
+            || c.jvm_user < 0.0
+            || c.jvm_system < 0.0
+            || c.machine_total < 0.0
+        {
+            continue;
+        }
+        let jvm_user = (c.jvm_user as f64).clamp(0.0, 1.0);
+        let jvm_sys = (c.jvm_system as f64).clamp(0.0, 1.0);
+        let process = (jvm_user + jvm_sys).clamp(0.0, 1.0);
+        let machine = (c.machine_total as f64).clamp(0.0, 1.0);
+        machine_sum += machine;
+        machine_max = machine_max.max(machine);
+        process_sum += process;
+        process_max = process_max.max(process);
+        cpu_points.push(SystemCpuPointDto {
+            time_ns: c.time_ns.to_string(),
+            machine_pct: machine,
+            process_pct: process,
+            jvm_user_pct: jvm_user,
+            jvm_system_pct: jvm_sys,
+        });
+    }
+
+    let physical_total = rec
+        .physical_memories
+        .iter()
+        .map(|m| m.total_bytes)
+        .find(|&v| v > 0);
+    let heap_source = if !rec.heap_usages.is_empty() {
+        &rec.heap_usages
+    } else {
+        &rec.gc_heap_summaries
+    };
+    let heap_max = rec.heap_max_bytes.or_else(|| {
+        heap_source
+            .iter()
+            .map(|h| h.max_bytes)
+            .find(|&v| v > 0)
+    });
+
+    // 按时间戳做 250ms 窗口聚类，把同周期触发的三类内存事件合并到同一采样点，
+    // 既避免整秒边界几毫秒抖动导致的断线，也不会把同一秒内多次 GC 摘要静默覆盖。
+    #[derive(Clone, Copy)]
+    enum MemEvent {
+        Physical { used: Option<i64>, total: i64 },
+        Rss { size: i64 },
+        Heap { used: i64, committed: i64, max: Option<i64> },
+    }
+    let mut events: Vec<(i64, MemEvent)> = Vec::new();
+    for m in &rec.physical_memories {
+        if !win.contains_point(m.time_ns) || m.total_bytes <= 0 {
+            continue;
+        }
+        events.push((
+            m.time_ns,
+            MemEvent::Physical {
+                used: (m.used_bytes >= 0).then_some(m.used_bytes),
+                total: m.total_bytes,
+            },
+        ));
+    }
+    for r in &rec.process_rss {
+        if !win.contains_point(r.time_ns) || r.size_bytes <= 0 {
+            continue;
+        }
+        events.push((r.time_ns, MemEvent::Rss { size: r.size_bytes }));
+    }
+    for h in heap_source {
+        if !win.contains_point(h.time_ns) || h.used_bytes < 0 {
+            continue;
+        }
+        events.push((
+            h.time_ns,
+            MemEvent::Heap {
+                used: h.used_bytes,
+                committed: h.committed_bytes.max(h.used_bytes),
+                max: (h.max_bytes > 0).then_some(h.max_bytes),
+            },
+        ));
+    }
+    events.sort_by_key(|(t, _)| *t);
+
+    struct MemCluster {
+        time_ns: i64,
+        sys_used: Option<i64>,
+        sys_total: Option<i64>,
+        has_physical: bool,
+        rss: Option<i64>,
+        heap_used: Option<i64>,
+        heap_committed: Option<i64>,
+        heap_max: Option<i64>,
+    }
+    const MERGE_WINDOW_NS: i64 = 250_000_000;
+    let mut clusters: Vec<MemCluster> = Vec::new();
+    for (time_ns, ev) in events {
+        let can_merge = clusters.last().is_some_and(|c| {
+            time_ns.saturating_sub(c.time_ns) <= MERGE_WINDOW_NS
+                && match ev {
+                    MemEvent::Physical { .. } => !c.has_physical,
+                    MemEvent::Rss { .. } => c.rss.is_none(),
+                    MemEvent::Heap { .. } => c.heap_used.is_none(),
+                }
+        });
+        let target = if can_merge {
+            clusters.last_mut().unwrap()
+        } else {
+            clusters.push(MemCluster {
+                time_ns,
+                sys_used: None,
+                sys_total: None,
+                has_physical: false,
+                rss: None,
+                heap_used: None,
+                heap_committed: None,
+                heap_max: None,
+            });
+            clusters.last_mut().unwrap()
+        };
+        match ev {
+            MemEvent::Physical { used, total } => {
+                target.has_physical = true;
+                target.sys_used = used;
+                target.sys_total = Some(total);
+            }
+            MemEvent::Rss { size } => {
+                target.rss = Some(size);
+            }
+            MemEvent::Heap {
+                used,
+                committed,
+                max,
+            } => {
+                target.heap_used = Some(used);
+                target.heap_committed = Some(committed);
+                target.heap_max = max;
+            }
+        }
+    }
+
+    let mut memory_points = Vec::with_capacity(clusters.len());
+    let mut sys_ram_sum = 0.0f64;
+    let mut sys_ram_n = 0u64;
+    let mut sys_ram_max = None::<f64>;
+    let mut rss_max = None::<i64>;
+    let mut proc_ram_max = None::<f64>;
+    let mut heap_used_max = None::<i64>;
+    let mut heap_pct_max = None::<f64>;
+    for b in clusters {
+        let time_ns = b.time_ns;
+        let sys_total = b.sys_total.or(physical_total).filter(|&v| v > 0);
+        let sys_pct = match (b.sys_used, sys_total) {
+            (Some(u), Some(t)) if t > 0 => Some((u as f64 / t as f64).clamp(0.0, 1.0)),
+            _ => None,
+        };
+        let proc_pct = match (b.rss, sys_total) {
+            (Some(r), Some(t)) if t > 0 => Some((r as f64 / t as f64).clamp(0.0, 1.0)),
+            _ => None,
+        };
+        let eff_heap_max = b.heap_max.or(heap_max).filter(|&v| v > 0);
+        let heap_pct = match (b.heap_used, eff_heap_max) {
+            (Some(u), Some(m)) if m > 0 => Some((u as f64 / m as f64).clamp(0.0, 1.0)),
+            _ => None,
+        };
+        if let Some(p) = sys_pct {
+            sys_ram_sum += p;
+            sys_ram_n += 1;
+            sys_ram_max = Some(sys_ram_max.map_or(p, |cur| cur.max(p)));
+        }
+        if let Some(r) = b.rss {
+            rss_max = Some(rss_max.map_or(r, |cur| cur.max(r)));
+        }
+        if let Some(p) = proc_pct {
+            proc_ram_max = Some(proc_ram_max.map_or(p, |cur| cur.max(p)));
+        }
+        if let Some(u) = b.heap_used {
+            heap_used_max = Some(heap_used_max.map_or(u, |cur| cur.max(u)));
+        }
+        if let Some(p) = heap_pct {
+            heap_pct_max = Some(heap_pct_max.map_or(p, |cur| cur.max(p)));
+        }
+        memory_points.push(SystemMemoryPointDto {
+            time_ns: time_ns.to_string(),
+            system_used_bytes: b.sys_used.map(|v| v.to_string()),
+            system_total_bytes: sys_total.map(|v| v.to_string()),
+            system_pct: sys_pct,
+            process_rss_bytes: b.rss.map(|v| v.to_string()),
+            process_pct: proc_pct,
+            heap_used_bytes: b.heap_used.map(|v| v.to_string()),
+            heap_committed_bytes: b.heap_committed.map(|v| v.to_string()),
+            heap_max_bytes: eff_heap_max.map(|v| v.to_string()),
+            heap_pct,
+        });
+    }
+
+    let has_cpu = !cpu_points.is_empty();
+    let has_sys_ram = memory_points.iter().any(|p| p.system_pct.is_some());
+    let has_proc_rss = memory_points.iter().any(|p| p.process_rss_bytes.is_some());
+    let has_heap = memory_points.iter().any(|p| p.heap_used_bytes.is_some());
+    let mut limitations = Vec::new();
+    if !has_cpu {
+        limitations.push("NO_CPU_LOAD".to_owned());
+    }
+    if !has_sys_ram {
+        limitations.push("NO_PHYSICAL_MEMORY".to_owned());
+    }
+    if !has_proc_rss {
+        limitations.push("NO_PROCESS_RSS".to_owned());
+    }
+    if !has_heap {
+        limitations.push("NO_HEAP_USAGE".to_owned());
+    }
+    if rec.heap_usages.is_empty() && !rec.gc_heap_summaries.is_empty() {
+        limitations.push("HEAP_FROM_GC_SUMMARY".to_owned());
+    }
+
+    let present_dims = usize::from(has_cpu)
+        + usize::from(has_sys_ram)
+        + usize::from(has_proc_rss)
+        + usize::from(has_heap);
+    let coverage = match present_dims {
+        0 => Coverage::Unavailable,
+        4 => Coverage::Complete,
+        _ => Coverage::Partial,
+    };
+
+    let cpu_n = cpu_points.len() as f64;
+    SystemStatsResponse {
+        schema_version: QUERY_SCHEMA_VERSION,
+        evidence_kind: EvidenceKind::Measured,
+        coverage,
+        window: WindowDto::from_window(win),
+        cpu_info: rec.cpu_info.clone(),
+        physical_total_bytes: physical_total.map(|v| v.to_string()),
+        heap_max_bytes: heap_max.map(|v| v.to_string()),
+        cpu_points,
+        memory_points,
+        summary: SystemStatsSummaryDto {
+            avg_machine_cpu_pct: has_cpu.then(|| machine_sum / cpu_n),
+            max_machine_cpu_pct: has_cpu.then_some(machine_max),
+            avg_process_cpu_pct: has_cpu.then(|| process_sum / cpu_n),
+            max_process_cpu_pct: has_cpu.then_some(process_max),
+            avg_system_ram_pct: (sys_ram_n > 0).then(|| sys_ram_sum / sys_ram_n as f64),
+            max_system_ram_pct: sys_ram_max,
+            max_process_rss_bytes: rss_max.map(|v| v.to_string()),
+            max_process_ram_pct: proc_ram_max,
+            max_heap_used_bytes: heap_used_max.map(|v| v.to_string()),
+            max_heap_pct: heap_pct_max,
+        },
         limitations,
     }
 }

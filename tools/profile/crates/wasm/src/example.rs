@@ -1,8 +1,10 @@
 //! 浏览器入门录制。只合成输入事件，使用与导入 JFR 相同的索引、分类与统计。
 use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
-    FlareStatsRecord, FrameRecord, MemoryStatsRecord, PhaseRecord, Recording, RecordingBuilder,
-    SampleKind, SampleRecord, SpanKind, SpanRecord, StrideBatchSummaryRecord, SubmissionRecord,
+    ActiveSettingRecord, CpuInfoMetadata, CpuLoadRecord, FlareStatsRecord, FrameRecord,
+    HeapUsageRecord, MemoryStatsRecord, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord,
+    Recording, RecordingBuilder, SampleKind, SampleRecord, SpanKind, SpanRecord,
+    StrideBatchSummaryRecord, SubmissionRecord,
 };
 
 pub fn combat() -> Recording {
@@ -46,12 +48,32 @@ pub fn combat() -> Recording {
         "replayBody",
     );
     let sync = path(replay, "org/lwjgl/opengl/GL32C", "glFenceSync");
+    let wait_park = path(
+        paint,
+        "java/util/concurrent/locks/LockSupport",
+        "parkNanos",
+    );
     let parallel = path(
         0,
         "github/kasuminova/stride/StrideSchedulerImpl",
         "drainSlot",
     );
     let weapons = path(parallel, "com/fs/starfarer/combat/ai/WeaponAI", "advance");
+
+    b.cpu_info = Some(CpuInfoMetadata {
+        cpu: "x86_64".into(),
+        description: "Brand: AMD Ryzen 7 7800X3D 8-Core Processor, Vendor: AuthenticAMD".into(),
+        model: None,
+        sockets: 1,
+        cores: 8,
+        hw_threads: 16,
+    });
+    b.heap_max_bytes = Some(8 * 1024 * 1024 * 1024);
+    b.active_settings.push(ActiveSettingRecord {
+        event_name: "jdk.ExecutionSample".into(),
+        setting_name: "period".into(),
+        value: "1 ms".into(),
+    });
 
     let mut seed = 289u32;
     let mut random = |n: u32| {
@@ -258,6 +280,56 @@ pub fn combat() -> Recording {
                 ring_peak_bytes: 12582912,
                 tex_resident_bytes: 805306368,
             });
+            let wave = (phase / 500.0).sin() * 0.08 + (phase / 190.0).cos() * 0.04;
+            let jvm_user = (0.28 + wave).clamp(0.08, 0.72) as f32;
+            let jvm_system = (0.04 + wave.abs() * 0.2).clamp(0.01, 0.15) as f32;
+            let machine_total = (jvm_user + jvm_system + 0.12 + (random(40) as f32) * 0.002).clamp(0.1, 0.96);
+            b.cpu_loads.push(CpuLoadRecord {
+                time_ns: t,
+                jvm_user,
+                jvm_system,
+                machine_total,
+            });
+            let total_ram: i64 = 32 * 1024 * 1024 * 1024;
+            let heap_used: i64 = (2_400_000_000.0
+                + (frame_id as f64 % 900.0) * 1_800_000.0
+                + f64::from(random(60_000_000))) as i64;
+            let heap_committed: i64 = (heap_used + 700_000_000).min(8 * 1024 * 1024 * 1024);
+            let proc_rss: i64 = heap_committed + 1_350_000_000 + i64::from(random(40_000_000));
+            let sys_used: i64 = proc_rss + 9_200_000_000 + i64::from(random(120_000_000));
+            b.physical_memories.push(PhysicalMemoryRecord {
+                time_ns: t,
+                total_bytes: total_ram,
+                used_bytes: sys_used,
+            });
+            b.process_rss.push(ProcessRssRecord {
+                time_ns: t,
+                size_bytes: proc_rss,
+                peak_bytes: proc_rss + 128_000_000,
+            });
+            b.heap_usages.push(HeapUsageRecord {
+                time_ns: t,
+                used_bytes: heap_used,
+                committed_bytes: heap_committed,
+                max_bytes: 8 * 1024 * 1024 * 1024,
+            });
+        }
+        if frame_id % 8 == 0 {
+            let park_ns = (dt / 10).max(500_000) as u64;
+            b.samples.push(SampleRecord {
+                state: 0,
+                span_ns: park_ns as i64,
+                time_ns: end - park_ns as i64,
+                thread_id: main,
+                stack_id: wait_park,
+                kind: SampleKind::ThreadPark,
+                weight: park_ns,
+                chunk_index: 0,
+                byte_offset: 0,
+            });
+            *b.event_type_counts
+                .entry(SampleKind::ThreadPark.event_name().into())
+                .or_default() += 1;
         }
         t = end;
     }
@@ -269,6 +341,11 @@ pub fn combat() -> Recording {
         ("flare2d.Submission", b.submissions.len()),
         ("sso.Phase", b.phases.len()),
         ("stride.BatchSummary", b.stride_summaries.len()),
+        ("jdk.CPUInformation", 1),
+        ("jdk.CPULoad", b.cpu_loads.len()),
+        ("jdk.PhysicalMemory", b.physical_memories.len()),
+        ("jdk.ResidentSetSize", b.process_rss.len()),
+        ("jdk.GCHeapMemoryUsage", b.heap_usages.len()),
     ] {
         b.event_type_counts.insert(name.into(), count as u64);
     }

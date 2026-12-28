@@ -4,10 +4,11 @@ use jfr::value::Value;
 use jfr::JfrFile;
 use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
-    ActiveSettingRecord, ChunkMeta, CpuLoadRecord, EnvironmentMetadata, FlareStatsRecord,
-    FrameRecord, MemoryStatsRecord, MethodId, ModCodeSourceRecord, NO_STACK, PhaseRecord,
-    Recording, RecordingBuilder, SampleKind, SampleRecord, SamplingConfig, SceneStatsRecord,
-    SessionMetadata, SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord,
+    ActiveSettingRecord, ChunkMeta, CpuInfoMetadata, CpuLoadRecord, EnvironmentMetadata,
+    FlareStatsRecord, FrameRecord, HeapUsageRecord, MemoryStatsRecord, MethodId,
+    ModCodeSourceRecord, NO_STACK, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord, Recording,
+    RecordingBuilder, SampleKind, SampleRecord, SamplingConfig, SceneStatsRecord, SessionMetadata,
+    SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord, ThreadCpuLoadRecord,
     ThreadId, WaitTotalRecord,
 };
 use std::collections::HashMap;
@@ -506,13 +507,106 @@ impl StreamingJfrDecoder {
                     }
                 }
                 "jdk.CPULoad" => {
-                    self.builder.observe_time(start_ns);
-                    self.builder.cpu_loads.push(CpuLoadRecord {
-                        time_ns: start_ns,
-                        jvm_user: get_f32(&obj, "jvmUser", 0.0),
-                        jvm_system: get_f32(&obj, "jvmSystem", 0.0),
-                        machine_total: get_f32(&obj, "machineTotal", 0.0),
+                    let jvm_user = get_opt_f32(&obj, "jvmUser");
+                    let jvm_system = get_opt_f32(&obj, "jvmSystem");
+                    let machine_total = get_opt_f32(&obj, "machineTotal");
+                    if let (Some(u), Some(s), Some(m)) = (jvm_user, jvm_system, machine_total) {
+                        if u.is_finite() && s.is_finite() && m.is_finite() && u >= 0.0 && s >= 0.0 && m >= 0.0 {
+                            self.builder.observe_time(start_ns);
+                            self.builder.cpu_loads.push(CpuLoadRecord {
+                                time_ns: start_ns,
+                                jvm_user: u,
+                                jvm_system: s,
+                                machine_total: m,
+                            });
+                        }
+                    }
+                }
+                "jdk.CPUInformation" => {
+                    self.builder.cpu_info = Some(CpuInfoMetadata {
+                        cpu: get_str(&obj, "cpu"),
+                        description: get_str(&obj, "description"),
+                        model: None,
+                        sockets: get_i64(&obj, "sockets", 0) as i32,
+                        cores: get_i64(&obj, "cores", 0) as i32,
+                        hw_threads: get_i64(&obj, "hwThreads", 0) as i32,
                     });
+                }
+                "jdk.ThreadCPULoad" => {
+                    let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
+                    if thread_id != 0 {
+                        self.builder.observe_time(start_ns);
+                        self.builder.thread_cpu_loads.push(ThreadCpuLoadRecord {
+                            time_ns: start_ns,
+                            thread_id,
+                            user: get_f32(&obj, "user", 0.0),
+                            system: get_f32(&obj, "system", 0.0),
+                        });
+                    }
+                }
+                "jdk.PhysicalMemory" => {
+                    let total_bytes = get_i64(&obj, "totalSize", 0);
+                    let used_bytes = get_i64(&obj, "usedSize", -1);
+                    if total_bytes > 0 {
+                        self.builder.observe_time(start_ns);
+                        self.builder.physical_memories.push(PhysicalMemoryRecord {
+                            time_ns: start_ns,
+                            total_bytes,
+                            used_bytes,
+                        });
+                    }
+                }
+                "jdk.ResidentSetSize" => {
+                    let size_bytes = get_i64(&obj, "size", 0);
+                    let peak_bytes = get_i64(&obj, "peak", size_bytes);
+                    if size_bytes > 0 {
+                        self.builder.observe_time(start_ns);
+                        self.builder.process_rss.push(ProcessRssRecord {
+                            time_ns: start_ns,
+                            size_bytes,
+                            peak_bytes: peak_bytes.max(size_bytes),
+                        });
+                    }
+                }
+                "jdk.GCHeapMemoryUsage" => {
+                    let used_bytes = get_i64(&obj, "used", -1);
+                    let committed_bytes = get_i64(&obj, "committed", -1);
+                    let max_bytes = get_i64(&obj, "max", -1);
+                    if used_bytes >= 0 {
+                        self.builder.observe_time(start_ns);
+                        if max_bytes > 0 {
+                            self.builder.heap_max_bytes = Some(max_bytes);
+                        }
+                        self.builder.heap_usages.push(HeapUsageRecord {
+                            time_ns: start_ns,
+                            used_bytes,
+                            committed_bytes: committed_bytes.max(used_bytes),
+                            max_bytes,
+                        });
+                    }
+                }
+                "jdk.GCHeapConfiguration" => {
+                    let max_size = get_i64(&obj, "maxSize", -1);
+                    if max_size > 0 {
+                        self.builder.heap_max_bytes = Some(max_size);
+                    }
+                }
+                "jdk.GCHeapSummary" => {
+                    let used_bytes = get_i64(&obj, "heapUsed", -1);
+                    let committed_bytes = obj
+                        .path("heapSpace.committedSize")
+                        .ok()
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(-1);
+                    if used_bytes >= 0 {
+                        self.builder.observe_time(start_ns);
+                        self.builder.gc_heap_summaries.push(HeapUsageRecord {
+                            time_ns: start_ns,
+                            used_bytes,
+                            committed_bytes: committed_bytes.max(used_bytes),
+                            max_bytes: -1,
+                        });
+                    }
                 }
                 "profiler.NativeLock" => self.push_jdk_span(
                     SpanKind::NativeLock,
@@ -635,6 +729,7 @@ impl StreamingJfrDecoder {
                         os_name: get_str(&obj, "osName"),
                         os_arch: get_str(&obj, "osArch"),
                         cpu_cores: get_i64(&obj, "cpuCores", 0) as i32,
+                        cpu_model: None,
                         java_version: get_str(&obj, "javaVersion"),
                         gl_vendor: get_str(&obj, "glVendor"),
                         gl_renderer: get_str(&obj, "glRenderer"),
@@ -1095,12 +1190,15 @@ fn get_i64(obj: &jfr::value::Obj<'_>, field: &str, default: i64) -> i64 {
     obj.get(field).ok().and_then(|v| v.as_i64()).unwrap_or(default)
 }
 
-fn get_f32(obj: &jfr::value::Obj<'_>, field: &str, default: f32) -> f32 {
+fn get_opt_f32(obj: &jfr::value::Obj<'_>, field: &str) -> Option<f32> {
     obj.get(field)
         .ok()
         .and_then(|v| v.as_f64())
         .map(|v| v as f32)
-        .unwrap_or(default)
+}
+
+fn get_f32(obj: &jfr::value::Obj<'_>, field: &str, default: f32) -> f32 {
+    get_opt_f32(obj, field).unwrap_or(default)
 }
 
 fn get_bool(obj: &jfr::value::Obj<'_>, field: &str, default: bool) -> bool {

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub type StringId = u32;
 pub type ThreadId = u32;
@@ -240,11 +240,58 @@ pub struct SessionMetadata {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuInfoMetadata {
+    pub cpu: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub sockets: i32,
+    pub cores: i32,
+    pub hw_threads: i32,
+}
+
+impl CpuInfoMetadata {
+    pub fn display_model(&self) -> Option<String> {
+        if let Some(m) = self.model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(m.to_owned());
+        }
+        let first_line = self
+            .description
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty());
+        if let Some(line) = first_line {
+            let without_prefix = line
+                .strip_prefix("Brand:")
+                .or_else(|| line.strip_prefix("brand:"))
+                .unwrap_or(line);
+            let without_vendor = without_prefix
+                .split_once(", Vendor:")
+                .or_else(|| without_prefix.split_once(", vendor:"))
+                .map(|(head, _)| head)
+                .unwrap_or(without_prefix);
+            let collapsed = without_vendor
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !collapsed.is_empty() {
+                return Some(collapsed);
+            }
+        }
+        let cpu = self.cpu.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!cpu.is_empty()).then_some(cpu)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnvironmentMetadata {
     pub session_id: i64,
     pub os_name: String,
     pub os_arch: String,
     pub cpu_cores: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_model: Option<String>,
     pub java_version: String,
     pub gl_vendor: String,
     pub gl_renderer: String,
@@ -376,6 +423,36 @@ pub struct CpuLoadRecord {
     pub machine_total: f32,
 }
 
+#[derive(Debug, Clone)]
+pub struct ThreadCpuLoadRecord {
+    pub time_ns: i64,
+    pub thread_id: ThreadId,
+    pub user: f32,
+    pub system: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct PhysicalMemoryRecord {
+    pub time_ns: i64,
+    pub total_bytes: i64,
+    pub used_bytes: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProcessRssRecord {
+    pub time_ns: i64,
+    pub size_bytes: i64,
+    pub peak_bytes: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct HeapUsageRecord {
+    pub time_ns: i64,
+    pub used_bytes: i64,
+    pub committed_bytes: i64,
+    pub max_bytes: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActiveSettingRecord {
     pub event_name: String,
@@ -418,6 +495,8 @@ pub struct Recording {
     pub active_settings: Vec<ActiveSettingRecord>,
     pub session: Option<SessionMetadata>,
     pub environment: Option<EnvironmentMetadata>,
+    pub cpu_info: Option<CpuInfoMetadata>,
+    pub heap_max_bytes: Option<i64>,
     pub mod_sources: Vec<ModCodeSourceRecord>,
     pub mod_index: crate::mod_index::ModIndex,
     pub strings: StringPool,
@@ -437,6 +516,12 @@ pub struct Recording {
     pub scene_stats: Vec<SceneStatsRecord>,
     pub memory_stats: Vec<MemoryStatsRecord>,
     pub cpu_loads: Vec<CpuLoadRecord>,
+    pub thread_cpu_loads: Vec<ThreadCpuLoadRecord>,
+    pub physical_memories: Vec<PhysicalMemoryRecord>,
+    pub process_rss: Vec<ProcessRssRecord>,
+    pub heap_usages: Vec<HeapUsageRecord>,
+    pub gc_heap_summaries: Vec<HeapUsageRecord>,
+    pub idle_native_threads: HashSet<ThreadId>,
     pub quality: QualitySignals,
 }
 
@@ -516,6 +601,8 @@ pub struct RecordingBuilder {
     pub active_settings: Vec<ActiveSettingRecord>,
     pub session: Option<SessionMetadata>,
     pub environment: Option<EnvironmentMetadata>,
+    pub cpu_info: Option<CpuInfoMetadata>,
+    pub heap_max_bytes: Option<i64>,
     mod_source_seen: HashMap<String, usize>,
     pub mod_sources: Vec<ModCodeSourceRecord>,
     pub strings: StringPool,
@@ -537,6 +624,11 @@ pub struct RecordingBuilder {
     pub scene_stats: Vec<SceneStatsRecord>,
     pub memory_stats: Vec<MemoryStatsRecord>,
     pub cpu_loads: Vec<CpuLoadRecord>,
+    pub thread_cpu_loads: Vec<ThreadCpuLoadRecord>,
+    pub physical_memories: Vec<PhysicalMemoryRecord>,
+    pub process_rss: Vec<ProcessRssRecord>,
+    pub heap_usages: Vec<HeapUsageRecord>,
+    pub gc_heap_summaries: Vec<HeapUsageRecord>,
     pub quality: QualitySignals,
 }
 
@@ -588,6 +680,8 @@ impl RecordingBuilder {
             active_settings: Vec::new(),
             session: None,
             environment: None,
+            cpu_info: None,
+            heap_max_bytes: None,
             mod_source_seen: HashMap::new(),
             mod_sources: Vec::new(),
             strings,
@@ -609,6 +703,11 @@ impl RecordingBuilder {
             scene_stats: Vec::new(),
             memory_stats: Vec::new(),
             cpu_loads: Vec::new(),
+            thread_cpu_loads: Vec::new(),
+            physical_memories: Vec::new(),
+            process_rss: Vec::new(),
+            heap_usages: Vec::new(),
+            gc_heap_summaries: Vec::new(),
             quality: QualitySignals::default(),
         }
     }
@@ -751,7 +850,15 @@ impl RecordingBuilder {
                 };
             }
         }
-        let mut sources = SampleSource::available(&self.samples);
+        if self.sampling.is_empty() && !self.active_settings.is_empty() {
+            self.sampling
+                .push(SamplingConfig::from_settings(&self.active_settings));
+        }
+        let mut sources = SampleSource::available_for(
+            &self.samples,
+            &self.sampling,
+            self.session.as_ref(),
+        );
         // 专项采集优先展示目标信号，附带的诊断事件仍可独立查询。
         if let Some(session) = &self.session {
             let preferred = match session.profile_event.as_str() {
@@ -779,6 +886,22 @@ impl RecordingBuilder {
         self.scene_stats.sort_by_key(|s| (s.time_ns, s.frame_id));
         self.memory_stats.sort_by_key(|m| (m.time_ns, m.frame_id));
         self.cpu_loads.sort_by_key(|c| c.time_ns);
+        self.thread_cpu_loads.sort_by_key(|c| (c.time_ns, c.thread_id));
+        self.physical_memories.sort_by_key(|m| m.time_ns);
+        self.process_rss.sort_by_key(|m| m.time_ns);
+        self.heap_usages.sort_by_key(|m| m.time_ns);
+        self.gc_heap_summaries.sort_by_key(|m| m.time_ns);
+
+        if let Some(cpu_info) = self.cpu_info.as_mut() {
+            if cpu_info.model.is_none() {
+                cpu_info.model = cpu_info.display_model();
+            }
+        }
+        if let (Some(env), Some(cpu_info)) = (self.environment.as_mut(), self.cpu_info.as_ref()) {
+            if env.cpu_model.is_none() {
+                env.cpu_model = cpu_info.display_model();
+            }
+        }
 
         // 若有 sso.Frame 记录且归属真实线程（非占位线程 0），将该线程确认为主线程角色。
         if let Some(first_frame) = self.frames.iter().find(|f| f.thread_id != 0) {
@@ -787,6 +910,23 @@ impl RecordingBuilder {
                 t.role_basis = "sso.Frame";
             }
         }
+
+        let hw_threads = self
+            .cpu_info
+            .as_ref()
+            .map(|c| c.hw_threads.max(c.cores))
+            .filter(|&n| n > 0)
+            .or_else(|| self.environment.as_ref().map(|e| e.cpu_cores).filter(|&n| n > 0))
+            .unwrap_or(1);
+        let idle_native_threads = detect_idle_native_threads(
+            &self.threads,
+            &self.samples,
+            &self.thread_cpu_loads,
+            &self.stacks,
+            &self.methods,
+            &self.strings,
+            hw_threads,
+        );
 
         let (min_ns, max_ns) = if self.min_time_ns <= self.max_time_ns {
             (self.min_time_ns, self.max_time_ns)
@@ -805,6 +945,8 @@ impl RecordingBuilder {
             active_settings: self.active_settings,
             session: self.session,
             environment: self.environment,
+            cpu_info: self.cpu_info,
+            heap_max_bytes: self.heap_max_bytes,
             mod_sources: self.mod_sources,
             mod_index: crate::mod_index::ModIndex::default(),
             strings: self.strings,
@@ -824,9 +966,137 @@ impl RecordingBuilder {
             scene_stats: self.scene_stats,
             memory_stats: self.memory_stats,
             cpu_loads: self.cpu_loads,
+            thread_cpu_loads: self.thread_cpu_loads,
+            physical_memories: self.physical_memories,
+            process_rss: self.process_rss,
+            heap_usages: self.heap_usages,
+            gc_heap_summaries: self.gc_heap_summaries,
+            idle_native_threads,
             quality: self.quality,
         }
     }
+}
+
+pub fn is_idle_native_event_loop_frame(owner: &str, name: &str) -> bool {
+    matches!(
+        (owner, name),
+        ("sun/awt/windows/WToolkit", "eventLoop")
+            | ("sun/lwawt/macosx/LWCToolkit", "doAWTRunLoopImpl")
+            | ("sun/awt/X11/XToolkit", "waitForEvents")
+            | ("sun/nio/ch/WEPoll", "wait")
+            | ("sun/nio/ch/EPoll", "wait")
+            | ("sun/nio/ch/KQueue", "poll")
+    )
+}
+
+pub fn is_idle_native_top_frame(owner: &str, name: &str) -> bool {
+    is_idle_native_event_loop_frame(owner, name)
+        || matches!(
+            (owner, name),
+            ("sun/nio/ch/Net", "connect0" | "poll" | "accept")
+                | ("sun/nio/ch/SocketDispatcher", "read0" | "readv0")
+                | ("java/net/SocketInputStream", "socketRead0")
+                | ("java/net/PlainSocketImpl", "socketAccept" | "socketConnect")
+                | ("java/io/FileInputStream", "readBytes")
+        )
+}
+
+pub fn is_idle_native_sample(rec: &Recording, sample: &SampleRecord) -> bool {
+    if sample.kind != SampleKind::NativeMethodSample {
+        return false;
+    }
+    if rec.idle_native_threads.contains(&sample.thread_id) {
+        return true;
+    }
+    if let Some(thread) = rec.thread(sample.thread_id) {
+        if matches!(
+            thread.role,
+            ThreadRole::Main | ThreadRole::Render | ThreadRole::SharedWorker
+        ) || thread.name.starts_with("SSOptimizer-")
+        {
+            return false;
+        }
+    }
+    if let Some(node) = rec.stacks.node(sample.stack_id) {
+        if let Some((owner, name, _)) = rec.method_parts(node.method) {
+            return is_idle_native_event_loop_frame(owner, name);
+        }
+    }
+    false
+}
+
+fn detect_idle_native_threads(
+    threads: &[ThreadRecord],
+    samples: &[SampleRecord],
+    thread_cpu_loads: &[ThreadCpuLoadRecord],
+    stacks: &StackTree,
+    methods: &[MethodRecord],
+    strings: &StringPool,
+    hw_threads: i32,
+) -> HashSet<ThreadId> {
+    let mut exec_counts: HashMap<ThreadId, (u64, u64, u64)> = HashMap::new();
+    for s in samples {
+        match s.kind {
+            SampleKind::ExecutionSample => {
+                exec_counts.entry(s.thread_id).or_default().0 += s.weight;
+            }
+            SampleKind::NativeMethodSample => {
+                let entry = exec_counts.entry(s.thread_id).or_default();
+                entry.1 += s.weight;
+                if let Some(node) = stacks.node(s.stack_id) {
+                    if let Some(m) = methods.get(node.method as usize) {
+                        if is_idle_native_top_frame(strings.get(m.owner), strings.get(m.name)) {
+                            entry.2 += s.weight;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut cpu_sums: HashMap<ThreadId, (f64, u64)> = HashMap::new();
+    for c in thread_cpu_loads {
+        if !c.user.is_finite() || !c.system.is_finite() || c.user < 0.0 || c.system < 0.0 {
+            continue;
+        }
+        let e = cpu_sums.entry(c.thread_id).or_default();
+        e.0 += (c.user + c.system) as f64;
+        e.1 += 1;
+    }
+
+    // ThreadCPULoad 按整机逻辑处理器总算力归一化，阈值按单核 1% 折算，防止多核下误判活跃原生工作线程。
+    let single_core_idle_threshold = 0.01 / (hw_threads.max(1) as f64);
+
+    let mut idle = HashSet::new();
+    for (tid, (java_cnt, native_cnt, idle_frame_cnt)) in exec_counts {
+        let Some(thread) = threads.get(tid as usize) else {
+            continue;
+        };
+        if matches!(
+            thread.role,
+            ThreadRole::Main | ThreadRole::Render | ThreadRole::SharedWorker
+        ) || thread.name.starts_with("SSOptimizer-")
+        {
+            continue;
+        }
+        let total = java_cnt + native_cnt;
+        if native_cnt == 0 || total == 0 {
+            continue;
+        }
+        let mostly_native = native_cnt * 20 >= total * 19;
+        if !mostly_native {
+            continue;
+        }
+        let all_idle_frames = idle_frame_cnt * 20 >= native_cnt * 19;
+        let near_zero_cpu = cpu_sums
+            .get(&tid)
+            .is_some_and(|&(sum, n)| n >= 2 && (sum / n as f64) < single_core_idle_threshold);
+        if all_idle_frames || near_zero_cpu {
+            idle.insert(tid);
+        }
+    }
+    idle
 }
 
 fn classify_thread_role(name: &str, java_tid: i64) -> (ThreadRole, &'static str) {

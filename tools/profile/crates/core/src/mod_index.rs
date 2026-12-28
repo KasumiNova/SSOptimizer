@@ -224,6 +224,7 @@ mod tests {
             os_name: String::new(),
             os_arch: String::new(),
             cpu_cores: 1,
+            cpu_model: None,
             java_version: String::new(),
             gl_vendor: String::new(),
             gl_renderer: String::new(),

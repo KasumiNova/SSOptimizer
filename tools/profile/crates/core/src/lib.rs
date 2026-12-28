@@ -347,4 +347,328 @@ mod tests {
         assert!(resp2.limitations.iter().any(|l| l == "THRESHOLD_FILTERED"));
         assert_eq!(resp2.small_batch_count, 1);
     }
+
+    #[test]
+    fn activity_source_scales_execution_merges_waits_and_filters_idle_native_threads() {
+        use crate::model::{ActiveSettingRecord, SampleSource, ThreadCpuLoadRecord};
+        use crate::stats::build_call_tree;
+
+        let mut b = RecordingBuilder::new("win_activity", 0);
+        let main = b.intern_thread(1, 1, "main");
+        let awt = b.intern_thread(2, 2, "AWT-Windows");
+        let m_tick = b.intern_method("", "com/fs/starfarer/Combat", "advance", "()V");
+        let m_park = b.intern_method("", "java/util/concurrent/locks/LockSupport", "park", "()V");
+        let m_awt = b.intern_method("", "sun/awt/windows/WToolkit", "eventLoop", "()V");
+        let s_tick = b.stacks.intern_node(0, m_tick, 10, 0, 2, false);
+        let s_park = b.stacks.intern_node(s_tick, m_park, 20, 0, 2, false);
+        let s_awt = b.stacks.intern_node(0, m_awt, -1, 0, 1, false);
+
+        b.active_settings.push(ActiveSettingRecord {
+            event_name: "jdk.ExecutionSample".into(),
+            setting_name: "period".into(),
+            value: "1 ms".into(),
+        });
+        b.observe_time(0);
+        b.observe_time(100_000_000);
+        for i in 0..10 {
+            b.samples.push(SampleRecord {
+                state: 0,
+                span_ns: 0,
+                time_ns: i * 1_000_000,
+                kind: SampleKind::ExecutionSample,
+                thread_id: main,
+                stack_id: s_tick,
+                weight: 1,
+                chunk_index: 0,
+                byte_offset: 0,
+            });
+        }
+        b.samples.push(SampleRecord {
+            state: 0,
+            span_ns: 25_000_000,
+            time_ns: 20_000_000,
+            kind: SampleKind::ThreadPark,
+            thread_id: main,
+            stack_id: s_park,
+            weight: 25_000_000,
+            chunk_index: 0,
+            byte_offset: 0,
+        });
+        for i in 0..30 {
+            b.samples.push(SampleRecord {
+                state: 0,
+                span_ns: 0,
+                time_ns: i * 1_000_000,
+                kind: SampleKind::NativeMethodSample,
+                thread_id: awt,
+                stack_id: s_awt,
+                weight: 1,
+                chunk_index: 0,
+                byte_offset: 0,
+            });
+        }
+        b.thread_cpu_loads.push(ThreadCpuLoadRecord {
+            time_ns: 50_000_000,
+            thread_id: awt,
+            user: 0.0,
+            system: 0.0,
+        });
+        b.thread_cpu_loads.push(ThreadCpuLoadRecord {
+            time_ns: 50_000_000,
+            thread_id: main,
+            user: 0.4,
+            system: 0.05,
+        });
+
+        let rec = b.finish();
+        assert!(rec.idle_native_threads.contains(&awt));
+        assert!(!rec.idle_native_threads.contains(&main));
+        assert!(rec.sources.contains(&SampleSource::Activity));
+
+        let win = TimeWindow {
+            start_ns: 0,
+            end_ns: 100_000_000,
+        };
+        let hs = compute_hotspots(
+            &rec,
+            &RawSymbolResolver,
+            SymbolDisplayMode::Raw,
+            win,
+            None,
+            SampleSource::Activity,
+            HotspotMetric::SelfWeight,
+            None,
+        );
+        // 10 个 1ms 执行样本 = 10_000_000 ns，外加 25_000_000 ns park 等待；AWT-Windows 空闲原生样本被剔除。
+        assert_eq!(hs.denominator, 35_000_000);
+        let park_row = hs.rows.iter().find(|r| r.method_id == m_park).expect("park row");
+        assert_eq!(park_row.weight, 25_000_000);
+        assert_eq!(park_row.exec_weight, Some(0));
+        assert_eq!(park_row.wait_weight, Some(25_000_000));
+        let tick_row = hs.rows.iter().find(|r| r.method_id == m_tick).expect("tick row");
+        assert_eq!(tick_row.weight, 10_000_000);
+        assert_eq!(tick_row.exec_weight, Some(10_000_000));
+        assert_eq!(tick_row.wait_weight, Some(0));
+        assert!(hs.rows.iter().all(|r| r.method_id != m_awt));
+
+        let tree = build_call_tree(
+            &rec,
+            &RawSymbolResolver,
+            SymbolDisplayMode::Raw,
+            win,
+            None,
+            SampleSource::Activity,
+            None,
+            false,
+            4,
+            20,
+        );
+        assert_eq!(tree.denominator, 35_000_000);
+        assert_eq!(tree.roots.len(), 1);
+        assert_eq!(tree.roots[0].exec_weight, Some(10_000_000));
+        assert_eq!(tree.roots[0].wait_weight, Some(25_000_000));
+    }
+
+    #[test]
+    fn system_stats_aligns_memory_buckets_and_preserves_missing_dimensions() {
+        use crate::model::{
+            CpuInfoMetadata, CpuLoadRecord, HeapUsageRecord, PhysicalMemoryRecord,
+            ProcessRssRecord,
+        };
+        use crate::query::{Coverage, execute_system_stats};
+
+        let mut b = RecordingBuilder::new("sys_stats", 0);
+        b.cpu_info = Some(CpuInfoMetadata {
+            cpu: "x86_64".into(),
+            description: "Brand: Intel Core i7-13700H   , Vendor: GenuineIntel\nFamily: 6".into(),
+            model: None,
+            sockets: 1,
+            cores: 14,
+            hw_threads: 20,
+        });
+        b.heap_max_bytes = Some(4_000_000_000);
+        b.observe_time(0);
+        b.observe_time(3_000_000_000);
+        b.cpu_loads.push(CpuLoadRecord {
+            time_ns: 1_000_000_000,
+            jvm_user: 0.20,
+            jvm_system: 0.05,
+            machine_total: 0.50,
+        });
+        b.physical_memories.push(PhysicalMemoryRecord {
+            time_ns: 1_050_000_000,
+            total_bytes: 16_000_000_000,
+            used_bytes: 8_000_000_000,
+        });
+        b.process_rss.push(ProcessRssRecord {
+            time_ns: 1_200_000_000,
+            size_bytes: 2_000_000_000,
+            peak_bytes: 2_400_000_000,
+        });
+        b.heap_usages.push(HeapUsageRecord {
+            time_ns: 1_300_000_000,
+            used_bytes: 1_000_000_000,
+            committed_bytes: 1_500_000_000,
+            max_bytes: 4_000_000_000,
+        });
+        // 第 2 秒仅提供堆内存，不提供系统 RAM 和 RSS，用于确认缺测不会变成 0%。
+        b.heap_usages.push(HeapUsageRecord {
+            time_ns: 2_100_000_000,
+            used_bytes: 2_000_000_000,
+            committed_bytes: 2_500_000_000,
+            max_bytes: 4_000_000_000,
+        });
+
+        let rec = b.finish();
+        let resp = execute_system_stats(&rec, None);
+        assert_eq!(resp.coverage, Coverage::Complete);
+        assert_eq!(
+            resp.cpu_info.as_ref().and_then(|c| c.display_model()),
+            Some("Intel Core i7-13700H".to_owned())
+        );
+        assert_eq!(resp.cpu_points.len(), 1);
+        assert!((resp.cpu_points[0].machine_pct - 0.50).abs() < 1e-5);
+        assert!((resp.cpu_points[0].process_pct - 0.25).abs() < 1e-5);
+        assert_eq!(resp.memory_points.len(), 2);
+        assert!((resp.memory_points[0].system_pct.unwrap() - 0.50).abs() < 1e-6);
+        assert!((resp.memory_points[0].process_pct.unwrap() - 0.125).abs() < 1e-6);
+        assert!((resp.memory_points[0].heap_pct.unwrap() - 0.25).abs() < 1e-6);
+        assert!(resp.memory_points[1].system_pct.is_none());
+        assert!(resp.memory_points[1].process_pct.is_none());
+        assert!((resp.memory_points[1].heap_pct.unwrap() - 0.50).abs() < 1e-6);
+    }
+
+    #[test]
+    fn system_stats_ignores_nan_negative_and_clusters_across_second_boundary() {
+        use crate::model::{
+            CpuLoadRecord, HeapUsageRecord, PhysicalMemoryRecord, ProcessRssRecord,
+        };
+        use crate::query::execute_system_stats;
+
+        let mut b = RecordingBuilder::new("sys_edge", 0);
+        b.observe_time(0);
+        b.observe_time(3_000_000_000);
+        // NaN 和负值 CPU 读数应被跳过，不能污染均值或伪造 0%。
+        b.cpu_loads.push(CpuLoadRecord {
+            time_ns: 500_000_000,
+            jvm_user: f32::NAN,
+            jvm_system: 0.0,
+            machine_total: 0.4,
+        });
+        b.cpu_loads.push(CpuLoadRecord {
+            time_ns: 800_000_000,
+            jvm_user: -1.0,
+            jvm_system: 0.0,
+            machine_total: -1.0,
+        });
+        b.cpu_loads.push(CpuLoadRecord {
+            time_ns: 1_000_000_000,
+            jvm_user: 0.3,
+            jvm_system: 0.1,
+            machine_total: 0.6,
+        });
+        // 跨越 1.000s 整秒边界（0.998s、1.002s、1.005s）且 used_bytes = -1（缺测）。
+        b.physical_memories.push(PhysicalMemoryRecord {
+            time_ns: 998_000_000,
+            total_bytes: 16_000_000_000,
+            used_bytes: -1,
+        });
+        b.process_rss.push(ProcessRssRecord {
+            time_ns: 1_002_000_000,
+            size_bytes: 4_000_000_000,
+            peak_bytes: 4_000_000_000,
+        });
+        b.heap_usages.push(HeapUsageRecord {
+            time_ns: 1_005_000_000,
+            used_bytes: 1_000_000_000,
+            committed_bytes: 2_000_000_000,
+            max_bytes: 4_000_000_000,
+        });
+
+        let rec = b.finish();
+        let resp = execute_system_stats(&rec, None);
+        assert_eq!(resp.cpu_points.len(), 1);
+        assert!((resp.summary.avg_machine_cpu_pct.unwrap() - 0.6).abs() < 1e-5);
+        // 跨整秒边界的三类事件应聚成 1 个点；used_bytes = -1 必须保持 system_pct 为 None。
+        assert_eq!(resp.memory_points.len(), 1);
+        assert!(resp.memory_points[0].system_pct.is_none());
+        assert!((resp.memory_points[0].process_pct.unwrap() - 0.25).abs() < 1e-6);
+        assert!((resp.memory_points[0].heap_pct.unwrap() - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn idle_native_filter_preserves_main_io_and_active_multicore_native_workers() {
+        use crate::model::{
+            ActiveSettingRecord, CpuInfoMetadata, SampleSource, ThreadCpuLoadRecord,
+            is_idle_native_sample,
+        };
+
+        let mut b = RecordingBuilder::new("multicore_native", 0);
+        b.cpu_info = Some(CpuInfoMetadata {
+            cpu: "x86_64".into(),
+            description: "Brand: AMD Ryzen 9 9950X, Vendor: AuthenticAMD".into(),
+            model: None,
+            sockets: 1,
+            cores: 16,
+            hw_threads: 32,
+        });
+        b.active_settings.push(ActiveSettingRecord {
+            event_name: "jdk.ExecutionSample".into(),
+            setting_name: "period".into(),
+            value: "1 ms".into(),
+        });
+        let main = b.intern_thread(1, 1, "main");
+        let native_worker = b.intern_thread(10, 10, "OpenAL-Audio");
+        let m_read = b.intern_method("", "java/io/FileInputStream", "readBytes", "([BII)I");
+        let m_mix = b.intern_method("", "org/lwjgl/openal/AL10", "alSourcePlay", "(I)V");
+        let s_read = b.stacks.intern_node(0, m_read, -1, 0, 1, false);
+        let s_mix = b.stacks.intern_node(0, m_mix, -1, 0, 1, false);
+
+        b.observe_time(0);
+        b.observe_time(50_000_000);
+        b.samples.push(SampleRecord {
+            state: 0,
+            span_ns: 0,
+            time_ns: 10_000_000,
+            kind: SampleKind::NativeMethodSample,
+            thread_id: main,
+            stack_id: s_read,
+            weight: 1,
+            chunk_index: 0,
+            byte_offset: 0,
+        });
+        for i in 0..20 {
+            b.samples.push(SampleRecord {
+                state: 0,
+                span_ns: 0,
+                time_ns: i * 1_000_000,
+                kind: SampleKind::NativeMethodSample,
+                thread_id: native_worker,
+                stack_id: s_mix,
+                weight: 1,
+                chunk_index: 0,
+                byte_offset: 0,
+            });
+        }
+        // 在 32 线程处理器上，0.004 相当于单核 12.8% 占用，不应被误判为空闲线程。
+        for t in [10_000_000, 20_000_000] {
+            b.thread_cpu_loads.push(ThreadCpuLoadRecord {
+                time_ns: t,
+                thread_id: native_worker,
+                user: 0.004,
+                system: 0.0,
+            });
+        }
+
+        let rec = b.finish();
+        assert!(!rec.idle_native_threads.contains(&native_worker));
+        assert!(
+            !is_idle_native_sample(&rec, &rec.samples[0]),
+            "main thread FileInputStream.readBytes must not be filtered out"
+        );
+        assert!(
+            SampleSource::Activity.matches_sample(&rec, &rec.samples[0])
+                || rec.samples[0].kind == SampleKind::NativeMethodSample
+        );
+    }
 }

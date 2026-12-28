@@ -107,6 +107,22 @@ pub fn assess_comparability(before: &Recording, after: &Recording) -> (Comparabi
         }
     }
 
+    let before_cpu = before
+        .cpu_info
+        .as_ref()
+        .and_then(|c| c.display_model())
+        .or_else(|| before.environment.as_ref().and_then(|e| e.cpu_model.clone()));
+    let after_cpu = after
+        .cpu_info
+        .as_ref()
+        .and_then(|c| c.display_model())
+        .or_else(|| after.environment.as_ref().and_then(|e| e.cpu_model.clone()));
+    if let (Some(bc), Some(ac)) = (before_cpu, after_cpu) {
+        if bc != ac {
+            diffs.push(format!("CPU model differs: before='{bc}', after='{ac}'"));
+        }
+    }
+
     let status = if hard_mismatch {
         Comparability::Incomparable
     } else if diffs.is_empty() {
@@ -154,9 +170,13 @@ pub fn compare_hotspots(
         || (event_kind == SampleSource::Event(crate::model::SampleKind::Hardware)
             && before.sampling.iter().find_map(|s| s.counter.as_ref())
                 != after.sampling.iter().find_map(|s| s.counter.as_ref()))
-        || [before, after]
-            .iter()
-            .any(|r| !r.samples.iter().any(|s| event_kind.includes(s.kind)))
+        || [before, after].iter().any(|r| {
+            if event_kind == SampleSource::Activity {
+                !r.sources.contains(&SampleSource::Activity)
+            } else {
+                !r.samples.iter().any(|s| event_kind.matches_sample(r, s))
+            }
+        })
     {
         comparability = Comparability::Incomparable;
         env_diffs.push(format!(

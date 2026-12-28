@@ -3,8 +3,9 @@ use sso_profile_core::model::{Recording, ThreadId, ThreadRole};
 use sso_profile_core::query::{
     ErrorEnvelope, QUERY_SCHEMA_VERSION, WindowDto, execute_analyze_waits, execute_attribution,
     execute_call_tree, execute_compare, execute_find_slow_frames, execute_hotspots,
-    execute_memory_stats, execute_render_stats, execute_stages, execute_summary, execute_timeline,
-    execute_worker_stats, parse_sample_source, recording_capabilities,
+    execute_memory_stats, execute_render_stats, execute_stages, execute_summary,
+    execute_system_stats, execute_timeline, execute_worker_stats, parse_sample_source,
+    recording_capabilities,
 };
 use sso_profile_core::stats::{
     HotspotMetric, SymbolDisplayMode, SymbolResolver, TargetSymbolFilter, TimeWindow,
@@ -448,6 +449,20 @@ impl McpServer {
                         "memory_stats: {} samples, peakDirect={} ({:?})",
                         resp.points.len(),
                         resp.max_direct_used_bytes,
+                        resp.coverage
+                    ),
+                    serde_json::to_value(resp).unwrap(),
+                ))
+            }
+            "get_system_stats" => {
+                let s = self.require_session(args)?;
+                let win = parse_opt_window(args)?;
+                let resp = execute_system_stats(&s.recording, win);
+                Ok((
+                    format!(
+                        "system_stats: {} cpu points, {} memory points ({:?})",
+                        resp.cpu_points.len(),
+                        resp.memory_points.len(),
                         resp.coverage
                     ),
                     serde_json::to_value(resp).unwrap(),
@@ -1027,6 +1042,19 @@ fn tool_definitions() -> Value {
         {
             "name": "get_memory_stats",
             "description": "Return off-heap DirectBuffer, Flare2D ring buffer, and resident texture memory series.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["recordingId"],
+                "properties": {
+                    "recordingId": { "type": "string" },
+                    "revision": { "type": "string" },
+                    "window": { "type": "object" }
+                }
+            }
+        },
+        {
+            "name": "get_system_stats",
+            "description": "Return CPU model metadata and system/process CPU, system/process RAM, and JVM heap usage time series.",
             "inputSchema": {
                 "type": "object",
                 "required": ["recordingId"],

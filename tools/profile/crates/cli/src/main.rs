@@ -6,7 +6,7 @@ use sso_profile_core::model::{Recording, SampleSource, SpanKind, ThreadId, Threa
 use sso_profile_core::query::{
     Coverage, execute_analyze_waits, execute_attribution, execute_call_tree, execute_compare,
     execute_find_slow_frames, execute_hotspots, execute_memory_stats, execute_render_stats,
-    execute_stages, execute_summary, execute_timeline, execute_worker_stats,
+    execute_stages, execute_summary, execute_system_stats, execute_timeline, execute_worker_stats,
     recording_capabilities,
 };
 use sso_profile_core::stats::{
@@ -42,8 +42,8 @@ fn run(cmd: &str, args: &[String]) -> u8 {
         "mcp" | "query" => run_server(cmd, args),
         "diff" => run_diff(args),
         "summary" | "hotspots" | "call-tree" | "callers" | "timeline" | "frames" | "frame"
-        | "waits" | "render-stats" | "worker-stats" | "stages" | "memory-stats" | "attribution"
-        | "resolve-symbol" => {
+        | "waits" | "render-stats" | "worker-stats" | "stages" | "memory-stats" | "system-stats"
+        | "attribution" | "resolve-symbol" => {
             run_single_file_cmd(cmd, args)
         }
         other => {
@@ -646,6 +646,11 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
             let cov = resp.coverage;
             (serde_json::to_value(&resp).unwrap(), cov)
         }
+        "system-stats" => {
+            let resp = execute_system_stats(&rec, window);
+            let cov = resp.coverage;
+            (serde_json::to_value(&resp).unwrap(), cov)
+        }
         "attribution" => {
             let resp = execute_attribution(
                 &rec,
@@ -684,6 +689,7 @@ fn run_single_file_cmd(cmd: &str, args: &[String]) -> u8 {
             "worker" => caps.worker_stats,
             "hotspots" => caps.hotspots,
             "gc" => caps.gc,
+            "system" => caps.system_stats,
             "load" => {
                 if rec.spans.iter().any(|s| s.kind == SpanKind::SsoLoadStage) {
                     Coverage::Complete
@@ -945,7 +951,7 @@ Usage:\n  \
   sso-profile frames <file.jfr> [--worst 1%] [--budget-ms 16.67] [--limit N] [--require frames] [--json]\n  \
   sso-profile frame <file.jfr> --id <frameId> [--context 2] [--json]\n  \
   sso-profile waits <file.jfr> [--thread-role ROLE] [--thread-id ID] [--json]\n  \
-  sso-profile render-stats|worker-stats|stages|memory-stats <file.jfr> [--json]\n  \
+  sso-profile render-stats|worker-stats|stages|memory-stats|system-stats <file.jfr> [--json]\n  \
   sso-profile attribution <file.jfr> [--event TYPE] [--json]\n  \
   sso-profile diff <before.jfr> <after.jfr> [--event TYPE] [--group-by method|subsystem] [--limit N] [--json]\n  \
   TYPE: summary.sampleSources[].eventType (default: first source)\n  \

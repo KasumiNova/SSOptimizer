@@ -1,5 +1,8 @@
 //! 同一 JFR 可以包含 JDK 和 async-profiler 的独立 Chunk。统计口径由所属 Chunk 决定。
-use crate::model::{ActiveSettingRecord, Recording, StackId, StringId, ThreadId};
+use crate::model::{
+    ActiveSettingRecord, Recording, SessionMetadata, StackId, StringId, ThreadId,
+    is_idle_native_sample,
+};
 use crate::stats::TimeWindow;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -11,8 +14,35 @@ pub struct SamplingConfig {
     pub has_wall: bool,
     pub cpu_ns: Option<u64>,
     pub wall_ns: Option<u64>,
+    pub execution_ns: Option<u64>,
     pub counter: Option<String>,
     pub execution: Option<SampleKind>,
+}
+
+fn parse_jfr_period_ns(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(ns) = trimmed.parse::<u64>() {
+        return (ns > 0).then_some(ns);
+    }
+    let split = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    let num = trimmed[..split].trim().parse::<u64>().ok()?;
+    if num == 0 {
+        return None;
+    }
+    let unit = trimmed[split..].trim().to_ascii_lowercase();
+    let mult = match unit.as_str() {
+        "ns" => 1u64,
+        "us" | "µs" => 1_000,
+        "ms" => 1_000_000,
+        "s" => 1_000_000_000,
+        _ => return None,
+    };
+    num.checked_mul(mult)
 }
 
 impl SamplingConfig {
@@ -32,6 +62,7 @@ impl SamplingConfig {
         let mut config = Self {
             engine: setting("jdk.ActiveRecording", "engine").map(str::to_owned),
             wall_ns: period("wall"),
+            execution_ns: setting("jdk.ExecutionSample", "period").and_then(parse_jfr_period_ns),
             ..Self::default()
         };
         match setting("jdk.ActiveRecording", "event") {
@@ -148,6 +179,7 @@ impl SampleKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SampleSource {
+    Activity,
     Execution,
     Waits,
     Event(SampleKind),
@@ -158,17 +190,54 @@ impl From<SampleKind> for SampleSource {
     }
 }
 
+fn execution_period_ns_for(
+    sampling: &[SamplingConfig],
+    session: Option<&SessionMetadata>,
+    chunk_index: u32,
+) -> Option<u64> {
+    if let Some(ns) = sampling
+        .get(chunk_index as usize)
+        .and_then(|c| c.execution_ns)
+    {
+        return Some(ns);
+    }
+    if let Some(ns) = sampling.iter().find_map(|c| c.execution_ns) {
+        return Some(ns);
+    }
+    session
+        .and_then(|s| (s.interval_ms > 0).then_some(s.interval_ms as u64 * 1_000_000))
+}
+
 impl SampleSource {
     pub fn available(samples: &[SampleRecord]) -> Vec<Self> {
+        Self::available_for(samples, &[], None)
+    }
+
+    pub fn available_for(
+        samples: &[SampleRecord],
+        sampling: &[SamplingConfig],
+        session: Option<&SessionMetadata>,
+    ) -> Vec<Self> {
         use SampleKind::*;
         let kinds: HashSet<_> = samples
             .iter()
             .filter(|s| s.weight > 0)
             .map(|s| s.kind)
             .collect();
-        [
+        let has_timed_cpu = kinds.contains(&Cpu)
+            && !sampling.is_empty()
+            && sampling.iter().filter(|c| c.has_cpu).all(|c| c.cpu_ns.is_some())
+            && sampling.iter().any(|c| c.has_cpu);
+        let has_timed_exec = (kinds.contains(&ExecutionSample) || kinds.contains(&NativeMethodSample))
+            && execution_period_ns_for(sampling, session, 0).is_some();
+        let has_waits = kinds.iter().any(|k| k.is_jvm_wait());
+        let has_activity = has_waits && (has_timed_cpu || has_timed_exec);
+
+        let mut list = Vec::new();
+        for source in [
             Self::Event(Cpu),
             Self::Execution,
+            Self::Activity,
             Self::Event(Wall),
             Self::Event(Hardware),
             Self::Event(Trace),
@@ -184,13 +253,21 @@ impl SampleSource {
             Self::Event(MonitorWait),
             Self::Event(ThreadPark),
             Self::Event(ThreadSleep),
-        ]
-        .into_iter()
-        .filter(|s| kinds.iter().any(|&k| s.includes(k)))
-        .collect()
+        ] {
+            let present = match source {
+                Self::Activity => has_activity,
+                _ => kinds.iter().any(|&k| source.includes(k)),
+            };
+            if present {
+                list.push(source);
+            }
+        }
+        list
     }
+
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
+            "activity" => Self::Activity,
             "execution" => Self::Execution,
             "waits" => Self::Waits,
             "cpu" => Self::Event(SampleKind::Cpu),
@@ -203,8 +280,17 @@ impl SampleSource {
             }
         })
     }
+
     pub fn includes(self, kind: SampleKind) -> bool {
         match self {
+            Self::Activity => {
+                matches!(
+                    kind,
+                    SampleKind::Cpu
+                        | SampleKind::ExecutionSample
+                        | SampleKind::NativeMethodSample
+                ) || kind.is_jvm_wait()
+            }
             Self::Execution => matches!(
                 kind,
                 SampleKind::ExecutionSample | SampleKind::NativeMethodSample
@@ -216,14 +302,44 @@ impl SampleSource {
             Self::Event(event) => kind == event,
         }
     }
+
+    pub fn matches_sample(self, rec: &Recording, sample: &SampleRecord) -> bool {
+        if self != Self::Activity {
+            return self.includes(sample.kind);
+        }
+        if sample.kind.is_jvm_wait() {
+            return true;
+        }
+        let use_cpu = rec.sources.contains(&Self::Event(SampleKind::Cpu))
+            && Self::Event(SampleKind::Cpu).unit(rec) == "ns";
+        if use_cpu {
+            sample.kind == SampleKind::Cpu
+        } else {
+            matches!(
+                sample.kind,
+                SampleKind::ExecutionSample | SampleKind::NativeMethodSample
+            ) && !is_idle_native_sample(rec, sample)
+        }
+    }
+
     pub fn event_name(self) -> &'static str {
         match self {
+            Self::Activity => "activity",
             Self::Execution => "execution",
             Self::Waits => "waits",
             Self::Event(event) => event.event_name(),
         }
     }
     pub fn engine(self, rec: &Recording) -> Option<&str> {
+        if self == Self::Activity {
+            let use_cpu = rec.sources.contains(&Self::Event(SampleKind::Cpu))
+                && Self::Event(SampleKind::Cpu).unit(rec) == "ns";
+            return if use_cpu {
+                Self::Event(SampleKind::Cpu).engine(rec)
+            } else {
+                Some("jdk")
+            };
+        }
         let mut engines = rec
             .sampling
             .iter()
@@ -245,6 +361,20 @@ impl SampleSource {
         })
     }
     pub fn interval(self, rec: &Recording) -> Option<u64> {
+        if self == Self::Activity {
+            let use_cpu = rec.sources.contains(&Self::Event(SampleKind::Cpu))
+                && Self::Event(SampleKind::Cpu).unit(rec) == "ns";
+            return if use_cpu {
+                Self::Event(SampleKind::Cpu).interval(rec)
+            } else {
+                let mut exec_periods = rec.sampling.iter().filter_map(|c| c.execution_ns);
+                if let Some(first) = exec_periods.next() {
+                    exec_periods.all(|p| p == first).then_some(first)
+                } else {
+                    execution_period_ns_for(&rec.sampling, rec.session.as_ref(), 0)
+                }
+            };
+        }
         let mut periods = self.periods(rec);
         let first = periods.next()??;
         periods.all(|p| p == Some(first)).then_some(first)
@@ -254,8 +384,21 @@ impl SampleSource {
     pub fn scale(self, rec: &Recording) -> impl Fn(&SampleRecord) -> u64 + '_ {
         let timed = matches!(self, Self::Event(SampleKind::Cpu | SampleKind::Wall))
             && self.unit(rec) == "ns";
+        let activity = self == Self::Activity;
         move |s| {
-            if timed {
+            if activity {
+                if s.kind.is_jvm_wait() {
+                    1
+                } else if s.kind == SampleKind::Cpu {
+                    rec.sampling
+                        .get(s.chunk_index as usize)
+                        .and_then(|c| c.cpu_ns)
+                        .unwrap_or(1)
+                } else {
+                    execution_period_ns_for(&rec.sampling, rec.session.as_ref(), s.chunk_index)
+                        .unwrap_or(1_000_000)
+                }
+            } else if timed {
                 rec.sampling[s.chunk_index as usize]
                     .interval(s.kind)
                     .expect("verified sample period")
@@ -267,6 +410,7 @@ impl SampleSource {
     pub fn unit(self, rec: &Recording) -> &'static str {
         use SampleKind::*;
         match self {
+            Self::Activity => "ns",
             Self::Event(Cpu | Wall)
                 if {
                     let mut periods = self.periods(rec);
