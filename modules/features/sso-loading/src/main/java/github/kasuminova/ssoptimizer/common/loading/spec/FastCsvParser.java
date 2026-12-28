@@ -8,7 +8,7 @@ import org.json.JSONObject;
 import org.json.SsoJsonAccess;
 
 /**
- * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，直接基于 {@link String} 切片与共享表头模式解析。
+ * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，基于 {@code char[]} 裸索引扫描与 {@link String} 零压缩切片实现。
  */
 public final class FastCsvParser {
     private static final int INITIAL_CELL_CAPACITY = 128;
@@ -35,14 +35,17 @@ public final class FastCsvParser {
             return new JSONArray();
         }
 
-        final String[] headers = parseHeaders(text, firstNewline);
+        // 冷启动期 C2 尚未内联 String.charAt，使用 char[] 裸索引扫字符，同时保留 text 做 substring 与 indexOf。
+        final char[] chars = text.toCharArray();
+        final String[] headers = parseHeaders(text, chars, firstNewline);
         final StringKeySchema schema = StringKeySchema.ofWithOptionalKey(headers, reservedKey);
         final JSONArray result = SsoJsonAccess.newArrayWithCapacity(Math.max(16, len >>> 7));
-        parseBody(text, firstNewline + 1, len, schema, headers.length, result);
+        parseBody(text, chars, firstNewline + 1, len, schema, headers.length, result);
         return result;
     }
 
     private static void parseBody(final String text,
+                                  final char[] chars,
                                   final int bodyStart,
                                   final int len,
                                   final StringKeySchema schema,
@@ -53,18 +56,18 @@ public final class FastCsvParser {
         int i = bodyStart;
 
         while (i < len) {
-            final char first = text.charAt(i);
+            final char first = chars[i];
             if (first == '\n') {
                 i++;
                 continue;
             }
             if (first == '#') {
-                i = skipCommentRow(text, i, len, lastAddedRow);
+                i = skipCommentRow(text, chars, i, len, lastAddedRow);
                 continue;
             }
 
             final SchemaStringMap<Object> rowMap = new SchemaStringMap<>(schema);
-            i = parseDataRow(text, i, len, schema, headerCount, rowMap, cellBuf, lastAddedRow);
+            i = parseDataRow(text, chars, i, len, schema, headerCount, rowMap, cellBuf, lastAddedRow);
             final JSONObject row = SsoJsonAccess.wrapSchemaMap(rowMap);
             result.put(row);
             lastAddedRow = row;
@@ -72,6 +75,7 @@ public final class FastCsvParser {
     }
 
     private static int parseDataRow(final String text,
+                                    final char[] chars,
                                     int i,
                                     final int len,
                                     final StringKeySchema schema,
@@ -88,7 +92,7 @@ public final class FastCsvParser {
                 return len;
             }
 
-            final char ch = text.charAt(i);
+            final char ch = chars[i];
             if (ch == ',') {
                 if (colIndex < headerCount) {
                     rowMap.setAtSlot(schema.slotForColumn(colIndex), "");
@@ -106,7 +110,7 @@ public final class FastCsvParser {
 
             if (ch == '"') {
                 // 仅在首字符开启普通引号且闭合引号紧跟分隔符或结尾时走单次 indexOf 快路径，避免误切 "" 或 "a"b。
-                if (i + 1 < len && text.charAt(i + 1) != '"') {
+                if (i + 1 < len && chars[i + 1] != '"') {
                     final int close = text.indexOf('"', i + 1);
                     if (close > i) {
                         final int after = close + 1;
@@ -116,7 +120,7 @@ public final class FastCsvParser {
                             }
                             return len;
                         }
-                        final char next = text.charAt(after);
+                        final char next = chars[after];
                         if (next == ',') {
                             if (colIndex < headerCount) {
                                 rowMap.setAtSlot(schema.slotForColumn(colIndex), text.substring(i + 1, close));
@@ -134,7 +138,7 @@ public final class FastCsvParser {
                     }
                 }
                 final int nextPos = parseComplexCell(
-                        text, i, len, colIndex < headerCount, cellBuf, rowMap, schema, colIndex, lastAddedRow);
+                        chars, i, len, colIndex < headerCount, cellBuf, rowMap, schema, colIndex, lastAddedRow);
                 if (nextPos < 0) {
                     return ~nextPos;
                 }
@@ -147,7 +151,7 @@ public final class FastCsvParser {
             int p = i + 1;
             boolean hasQuote = false;
             while (p < len) {
-                final char c = text.charAt(p);
+                final char c = chars[p];
                 if (c == ',' || c == '\n') {
                     break;
                 }
@@ -160,7 +164,7 @@ public final class FastCsvParser {
 
             if (hasQuote) {
                 final int nextPos = parseComplexCell(
-                        text, cellStart, len, colIndex < headerCount, cellBuf, rowMap, schema, colIndex, lastAddedRow);
+                        chars, cellStart, len, colIndex < headerCount, cellBuf, rowMap, schema, colIndex, lastAddedRow);
                 if (nextPos < 0) {
                     return ~nextPos;
                 }
@@ -175,7 +179,7 @@ public final class FastCsvParser {
             if (p >= len) {
                 return len;
             }
-            if (text.charAt(p) == '\n') {
+            if (chars[p] == '\n') {
                 return p + 1;
             }
             colIndex++;
@@ -187,7 +191,7 @@ public final class FastCsvParser {
      * 解析含转义引号、内嵌引号或跨行引号的单元格。
      * 返回非负值表示遇到逗号后的下一列起始下标；返回按位取反的负值（{@code ~nextRowStart}）表示本行结束。
      */
-    private static int parseComplexCell(final String text,
+    private static int parseComplexCell(final char[] chars,
                                         final int cellStart,
                                         final int len,
                                         final boolean recordValue,
@@ -203,13 +207,13 @@ public final class FastCsvParser {
         int i = cellStart;
 
         while (i < len) {
-            final char c = text.charAt(i);
+            final char c = chars[i];
             if (c == '"') {
-                final char next = i + 1 < len ? text.charAt(i + 1) : '\n';
+                final char next = i + 1 < len ? chars[i + 1] : '\n';
                 if (next == '"') {
                     if (recordValue) {
                         if (runStart < i) {
-                            cellBuf.append(text, runStart, i);
+                            cellBuf.append(chars, runStart, i - runStart);
                         }
                         cellBuf.append('"');
                     }
@@ -221,7 +225,7 @@ public final class FastCsvParser {
                         lastQuoteOpenIndex = i;
                     }
                     if (recordValue && runStart < i) {
-                        cellBuf.append(text, runStart, i);
+                        cellBuf.append(chars, runStart, i - runStart);
                     }
                     i++;
                     runStart = i;
@@ -229,7 +233,7 @@ public final class FastCsvParser {
             } else if ((c == ',' || c == '\n') && !inQuotes) {
                 if (recordValue) {
                     if (runStart < i) {
-                        cellBuf.append(text, runStart, i);
+                        cellBuf.append(chars, runStart, i - runStart);
                     }
                     final String value = cellBuf.length() == 0 ? "" : cellBuf.toString();
                     rowMap.setAtSlot(schema.slotForColumn(colIndex), value);
@@ -241,12 +245,12 @@ public final class FastCsvParser {
         }
 
         if (inQuotes) {
-            throw mismatchedQuoteException(text, len, lastQuoteOpenIndex, lastAddedRow);
+            throw mismatchedQuoteException(chars, len, lastQuoteOpenIndex, lastAddedRow);
         }
 
         if (recordValue) {
             if (runStart < len) {
-                cellBuf.append(text, runStart, len);
+                cellBuf.append(chars, runStart, len - runStart);
             }
             final String value = cellBuf.length() == 0 ? "" : cellBuf.toString();
             rowMap.setAtSlot(schema.slotForColumn(colIndex), value);
@@ -255,6 +259,7 @@ public final class FastCsvParser {
     }
 
     private static int skipCommentRow(final String text,
+                                      final char[] chars,
                                       final int rowStart,
                                       final int len,
                                       final JSONObject lastAddedRow) throws JSONException {
@@ -269,9 +274,9 @@ public final class FastCsvParser {
         int lastQuoteOpenIndex = -1;
         int i = firstQuote;
         while (i < len) {
-            final char c = text.charAt(i);
+            final char c = chars[i];
             if (c == '"') {
-                if (i + 1 < len && text.charAt(i + 1) == '"') {
+                if (i + 1 < len && chars[i + 1] == '"') {
                     i += 2;
                 } else {
                     inQuotes = !inQuotes;
@@ -288,7 +293,7 @@ public final class FastCsvParser {
         }
 
         if (inQuotes) {
-            throw mismatchedQuoteException(text, len, lastQuoteOpenIndex, lastAddedRow);
+            throw mismatchedQuoteException(chars, len, lastQuoteOpenIndex, lastAddedRow);
         }
         return len;
     }
@@ -321,7 +326,7 @@ public final class FastCsvParser {
     /**
      * 按原版 {@code headerLine.split(",")}（limit=0）规则切分表头，再对各列执行 trim、剥除首尾单个引号及反转义 {@code ""}。
      */
-    private static String[] parseHeaders(final String text, final int end) {
+    private static String[] parseHeaders(final String text, final char[] chars, final int end) {
         if (end == 0) {
             return new String[]{""};
         }
@@ -353,16 +358,16 @@ public final class FastCsvParser {
         for (int i = 0; i < count; i++) {
             int s = starts[i];
             int e = ends[i];
-            while (s < e && text.charAt(s) <= ' ') {
+            while (s < e && chars[s] <= ' ') {
                 s++;
             }
-            while (e > s && text.charAt(e - 1) <= ' ') {
+            while (e > s && chars[e - 1] <= ' ') {
                 e--;
             }
-            if (s < e && text.charAt(s) == '"') {
+            if (s < e && chars[s] == '"') {
                 s++;
             }
-            if (s < e && text.charAt(e - 1) == '"') {
+            if (s < e && chars[e - 1] == '"') {
                 e--;
             }
             String header = s == e ? "" : text.substring(s, e);
@@ -374,11 +379,11 @@ public final class FastCsvParser {
         return headers;
     }
 
-    private static JSONException mismatchedQuoteException(final String text,
+    private static JSONException mismatchedQuoteException(final char[] chars,
                                                           final int len,
                                                           final int lastQuoteOpenIndex,
                                                           final JSONObject lastAddedRow) throws JSONException {
-        final String lastQuote = rebuildLastQuote(text, len, lastQuoteOpenIndex);
+        final String lastQuote = rebuildLastQuote(chars, len, lastQuoteOpenIndex);
         final String lastRowStr = lastAddedRow != null ? lastAddedRow.toString(2) : null;
         return new JSONException(
                 "Mismatched quotes in the string; last quote: [" + lastQuote + "], last added row:\n" + lastRowStr
@@ -386,14 +391,14 @@ public final class FastCsvParser {
     }
 
     /** 仅在未闭合引号错误路径执行，按原版 {@code lastQuote} 累积规则重建报错片段。 */
-    private static String rebuildLastQuote(final String text, final int len, final int lastQuoteOpenIndex) {
+    private static String rebuildLastQuote(final char[] chars, final int len, final int lastQuoteOpenIndex) {
         if (lastQuoteOpenIndex < 0) {
             return "";
         }
         final StringBuilder sb = new StringBuilder(Math.max(16, len - lastQuoteOpenIndex + 1));
         for (int i = lastQuoteOpenIndex + 1; i < len; i++) {
-            final char c = text.charAt(i);
-            if (c == '"' && i + 1 < len && text.charAt(i + 1) == '"') {
+            final char c = chars[i];
+            if (c == '"' && i + 1 < len && chars[i + 1] == '"') {
                 sb.append('"');
                 i++;
             } else {
