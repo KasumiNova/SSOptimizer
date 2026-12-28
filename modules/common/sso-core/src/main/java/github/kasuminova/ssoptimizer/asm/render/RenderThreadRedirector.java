@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
+import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -14,7 +15,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -58,10 +61,57 @@ public final class RenderThreadRedirector {
 
     private static volatile Map<String, String> ownerRemap;
     private static volatile Map<String, Set<String>> mirrorTable;
+    private static volatile String cachedRedirectFingerprint;
 
     private static final Set<String> WARNED_UNMIRRORED = ConcurrentHashMap.newKeySet();
 
     private RenderThreadRedirector() {
+    }
+
+    /**
+     * 返回当前重定向目标包名与镜像清单的 SHA-256 指纹，供脚本磁盘缓存校验。
+     * 任一目标包名、类型替换表或镜像清单变化时指纹都会改变，避免复用旧版重定向字节码。
+     */
+    public static String redirectFingerprint() {
+        String existing = cachedRedirectFingerprint;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (RenderThreadRedirector.class) {
+            existing = cachedRedirectFingerprint;
+            if (existing != null) {
+                return existing;
+            }
+            final MessageDigest digest = Digests.sha256();
+            Digests.updateUtf8(digest, "sso-redirect-v1");
+            Digests.updateUtf8(digest, BRIDGE_PREFIX);
+            Digests.updateUtf8(digest, BRIDGE_PACKAGE);
+            Digests.updateUtf8(digest, GLU_SUPPORT_OWNER);
+            Digests.updateUtf8(digest, GLU_SUPPORT_DRAW_DESC);
+            final List<String> typeKeys = new ArrayList<>(TYPE_REMAP.keySet());
+            Collections.sort(typeKeys);
+            for (final String key : typeKeys) {
+                Digests.updateUtf8(digest, key);
+                Digests.updateUtf8(digest, TYPE_REMAP.get(key));
+            }
+            final ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
+            if (loader != null) {
+                try (InputStream in = loader.getResourceAsStream(MIRROR_LIST_RESOURCE)) {
+                    if (in != null) {
+                        final byte[] listBytes = in.readAllBytes();
+                        digest.update(listBytes);
+                    } else {
+                        Digests.updateUtf8(digest, "mirror-list-missing");
+                    }
+                } catch (IOException e) {
+                    LOGGER.warn("[SSOptimizer] 读取 GL 镜像清单计算指纹失败，改用基础规则指纹", e);
+                    Digests.updateUtf8(digest, "mirror-list-io-error");
+                }
+            }
+            existing = Digests.hex(digest.digest());
+            cachedRedirectFingerprint = existing;
+            return existing;
+        }
     }
 
     public static byte[] redirect(final String internalClassName, final byte[] classBytes) {

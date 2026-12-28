@@ -164,18 +164,35 @@ public final class ParticleBatchHelper {
         if (ParticleBatchGl.trySubmit(params)) {
             return;
         }
-        int quadCount = params.quadCount();
-        Kind kind = params.kind();
-        params.release();
-        logRejectedSubmit(kind, quadCount);
+        final int quadCount = params.quadCount();
+        final Kind kind = params.kind();
+        final String reason;
+        final boolean fallbackDrawn;
+        try {
+            reason = ParticleBatchGl.diagnoseRejection(params);
+            if (quadCount > 0 && BridgeSupport.installedQueue() != null) {
+                final ParticleParameters.Vertices vertices = params.expand();
+                BridgeSupport.recordLegacyTexturedQuads(
+                        vertices.positions(), vertices.texCoords(), vertices.colors(), quadCount);
+                fallbackDrawn = true;
+            } else {
+                fallbackDrawn = false;
+            }
+        } finally {
+            params.release();
+        }
+        logRejectedSubmit(kind, quadCount, reason, fallbackDrawn);
     }
 
-    private static void logRejectedSubmit(Kind kind, int quadCount) {
+    private static void logRejectedSubmit(Kind kind, int quadCount, String reason, boolean fallbackDrawn) {
         long now = System.nanoTime();
         long last = LAST_REJECT_LOG_NANOS.get();
         if (now - last >= REJECT_LOG_INTERVAL_NANOS
                 && LAST_REJECT_LOG_NANOS.compareAndSet(last, now)) {
-            LOGGER.warn("[SSOptimizer] 粒子批次提交被当前录制状态拒绝，已跳过该批（kind=" + kind + ", quads=" + quadCount + "）");
+            LOGGER.warn("[SSOptimizer] 粒子批次提交被当前录制状态拒绝（kind=" + kind
+                    + ", quads=" + quadCount
+                    + ", reason=" + reason + "），"
+                    + (fallbackDrawn ? "已回退兼容顶点流绘制" : "队列未安装已跳过"));
         }
     }
 

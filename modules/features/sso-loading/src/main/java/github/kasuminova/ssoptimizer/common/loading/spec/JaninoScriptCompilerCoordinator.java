@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -357,7 +358,10 @@ public final class JaninoScriptCompilerCoordinator {
                 if (stream == null) {
                     continue;
                 }
-                return Digests.sha256Bytes(stream.readAllBytes());
+                final MessageDigest digest = Digests.sha256();
+                Digests.updateUtf8(digest, RenderThreadRedirector.redirectFingerprint());
+                digest.update(stream.readAllBytes());
+                return digest.digest();
             } catch (IOException e) {
                 LOGGER.debug("[SSOptimizer] 读取脚本源码失败: " + candidate, e);
                 return null;

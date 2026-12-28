@@ -1296,6 +1296,102 @@ public final class BridgeSupport {
     }
 
     /**
+     * 诊断当前录制线程为何无法提交 Flare2D 自有绘制，返回可读的拒因文本供节流日志定位。
+     */
+    public static String diagnoseOwnedDrawRejection(final boolean requireTexture2dEnabled) {
+        if (queue == null) {
+            return "noQueue";
+        }
+        if (!isMainRecordingThread()) {
+            return "notMainRecordingThread(" + Thread.currentThread().getName() + ")";
+        }
+        final RecordingContext ctx = recordingContext();
+        if (ctx.auxNative) {
+            return "auxNative";
+        }
+        if (ctx.isRecordingDisplayList()) {
+            return "displayList";
+        }
+        if (ctx.vertexStream.hasOpenSegment()) {
+            return "openPrimitive";
+        }
+        if (ctx.recordingRetainedList) {
+            return "retainedList";
+        }
+        final SimulatedGlState sim = ctx.simulatedState;
+        if (sim.fastCurrentProgram() != 0) {
+            return "program=" + sim.fastCurrentProgram();
+        }
+        if (!sim.isProgramPipelineZeroFast()) {
+            return "programPipeline=" + sim.getInteger(org.lwjgl.opengl.GL41.GL_PROGRAM_PIPELINE_BINDING);
+        }
+        if (!sim.isActiveTextureZeroFast()) {
+            return "activeTexture=" + sim.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE);
+        }
+        if (requireTexture2dEnabled) {
+            if (!sim.isTexture2dEnabledFast()) {
+                return "GL_TEXTURE_2D=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+            }
+            if (!sim.isTextureMatrixIdentity()) {
+                return "textureMatrix!=identity";
+            }
+        }
+        if (!sim.isFogDisabledFast()) {
+            return "GL_FOG=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_FOG);
+        }
+        if (!sim.isLightingDisabledFast()) {
+            return "GL_LIGHTING=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_LIGHTING);
+        }
+        if (sim.alphaTestCompatibilityFast() < 0) {
+            final Boolean alphaTest = sim.getBoolean(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+            if (alphaTest == null) {
+                return "GL_ALPHA_TEST=null";
+            }
+            return "GL_ALPHA_TEST(func=" + sim.getInteger(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_FUNC)
+                    + ",ref=" + sim.getFloat(org.lwjgl.opengl.GL11.GL_ALPHA_TEST_REF) + ")";
+        }
+        if (!sim.isBlendEnableKnownFast()) {
+            return "GL_BLEND=null";
+        }
+        if (sim.isBlendEnabledFast() && !sim.isBlendFuncAllValidFast()) {
+            return "GL_BLEND_FUNC=unknown";
+        }
+        return "unknown";
+    }
+
+    /**
+     * 在录制线程将已展开的 2D 纹理四边形提交到兼容顶点流。
+     * 当现代录制前置检查不满足时供粒子批处理保留绘制输出；若上游遗留了未闭合的 {@code glBegin}，会先告警并闭合再提交。
+     */
+    public static void recordLegacyTexturedQuads(final FloatBuffer positions,
+                                                 final FloatBuffer texCoords,
+                                                 final ByteBuffer colors,
+                                                 final int quadCount) {
+        if (quadCount <= 0 || queue == null) {
+            return;
+        }
+        final RecordingContext ctx = recordingContext();
+        closeLeakedOpenPrimitiveIfNeeded(ctx, "recordLegacyTexturedQuads");
+        final int vertexCount = Math.multiplyExact(quadCount, 4);
+        GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
+        try {
+            for (int v = 0; v < vertexCount; v++) {
+                final int cBase = v << 2;
+                final int pBase = v << 1;
+                GL11.glColor4ub(
+                        colors.get(cBase),
+                        colors.get(cBase + 1),
+                        colors.get(cBase + 2),
+                        colors.get(cBase + 3));
+                GL11.glTexCoord2f(texCoords.get(pBase), texCoords.get(pBase + 1));
+                GL11.glVertex2f(positions.get(pBase), positions.get(pBase + 1));
+            }
+        } finally {
+            GL11.glEnd();
+        }
+    }
+
+    /**
      * 在录制线程依据当前 {@link SimulatedGlState} 检查现代管线前置条件并构造兼容混合模式；
      * 若当前状态绑定了自定义程序、激活了非零纹理单元、开启了雾效/光照、使用了非单位纹理矩阵
      * 或不满足纹理启用条件，则返回 {@code null}。

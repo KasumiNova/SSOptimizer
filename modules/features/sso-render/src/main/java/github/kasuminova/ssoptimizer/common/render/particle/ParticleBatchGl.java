@@ -73,6 +73,16 @@ public final class ParticleBatchGl {
         }
     }
 
+    static String diagnoseRejection(final ParticleParameters params) {
+        final int quadCount = params.quadCount();
+        final long maxChunkBytes = (long) Math.min(quadCount, MAX_SHARED_SHORT_QUADS) * QUAD_BYTES;
+        final int maxDrawBytes = Standard2DPipelines.maxDrawBytes();
+        if (maxChunkBytes > maxDrawBytes) {
+            return "exceedsMaxDrawBytes(" + maxChunkBytes + ">" + maxDrawBytes + ")";
+        }
+        return BridgeSupport.diagnoseOwnedDrawRejection(true);
+    }
+
     /** 在主线程依据粒子类型与首粒子实例解析固定混合模式；逐段指定混合模式的类型返回 {@code null}。 */
     static BlendMode resolveFixedBlendMode(final ParticleParameters.Kind kind, final BaseParticle first) {
         return switch (kind) {

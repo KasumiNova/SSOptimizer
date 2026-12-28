@@ -112,7 +112,7 @@ public final class GlDriverProfile {
 
     /**
      * Windows Intel OpenGL ICD 对 GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT 持久映射缓冲
-     * 存在一致性与显存损坏风险；返回 true 时回退到 glBufferData(NULL) orphaning + glBufferSubData。
+     * 存在一致性与显存损坏风险；返回 true 时关闭持久映射，改用非持久动态 VBO 上传路径。
      */
     public boolean avoidPersistentBufferMapping() {
         return windowsIntel;

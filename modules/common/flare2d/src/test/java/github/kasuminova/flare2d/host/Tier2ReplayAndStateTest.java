@@ -66,6 +66,16 @@ class Tier2ReplayAndStateTest {
             ortho[10] = -1.0f;
             ortho[15] = 1.0f;
 
+            final float[] initialProj = new float[16];
+            final float[] initialMv = new float[16];
+            for (int i = 0; i < 16; i++) {
+                initialProj[i] = 100.0f + i;
+                initialMv[i] = 200.0f + i;
+            }
+            System.arraycopy(initialProj, 0, backend.projectionMatrix, 0, 16);
+            System.arraycopy(initialMv, 0, backend.modelViewMatrix, 0, 16);
+            backend.currentMatrixMode = GL11.GL_PROJECTION;
+
             final CommandEncoder encoder = host.createEncoder();
             encoder.uniformMatrix4f(pipeline, "uMvp", ortho);
             encoder.drawQuads(pipeline, BlendMode.ALPHA, 42, 1, (dst, off) -> {
@@ -91,6 +101,13 @@ class Tier2ReplayAndStateTest {
             assertTrue(backend.events.contains("stencilFunc(" + GL11.GL_NEVER + ",1,1)"));
             assertTrue(backend.events.contains("colorMask(false,false,false,true)"));
             assertTrue(backend.events.contains("loadMatrixf"));
+            assertFalse(backend.events.contains("pushMatrix"), "Tier 2A 覆盖 uMvp 时不应消耗 GL 矩阵栈深度");
+            assertFalse(backend.events.contains("popMatrix"), "Tier 2A 覆盖 uMvp 时不应消耗 GL 矩阵栈深度");
+            assertEquals(GL11.GL_PROJECTION, backend.currentMatrixMode);
+            for (int i = 0; i < 16; i++) {
+                assertEquals(initialProj[i], backend.projectionMatrix[i]);
+                assertEquals(initialMv[i], backend.modelViewMatrix[i]);
+            }
             assertTrue(backend.events.contains("drawElements(" + GL11.GL_TRIANGLES + ",6)"));
             // 退出 execute 后必须把颜色掩码、模板测试与 AlphaTest 恢复为兼容域默认值
             assertTrue(backend.events.contains("colorMask(true,true,true,true)"));
@@ -632,6 +649,7 @@ class Tier2ReplayAndStateTest {
                 case GL15.GL_ARRAY_BUFFER_BINDING -> currentArrayBuffer;
                 case GL30.GL_VERTEX_ARRAY_BINDING -> currentVao;
                 case GL13.GL_CLIENT_ACTIVE_TEXTURE -> clientActiveTextureUnit;
+                case GL11.GL_MATRIX_MODE -> currentMatrixMode;
                 case GL11.GL_VERTEX_ARRAY_SIZE -> state.vertexSize;
                 case GL11.GL_VERTEX_ARRAY_TYPE -> state.vertexType;
                 case GL11.GL_VERTEX_ARRAY_STRIDE -> state.vertexStride;
@@ -686,8 +704,47 @@ class Tier2ReplayAndStateTest {
             events.add("uniform1f(" + value + ")");
         }
 
+        int currentMatrixMode = GL11.GL_MODELVIEW;
+        final float[] projectionMatrix = new float[16];
+        final float[] modelViewMatrix = new float[16];
+
+        @Override
+        public void matrixMode(final int mode) {
+            currentMatrixMode = mode;
+            events.add("matrixMode(" + mode + ")");
+        }
+
+        @Override
+        public void pushMatrix() {
+            events.add("pushMatrix");
+        }
+
+        @Override
+        public void popMatrix() {
+            events.add("popMatrix");
+        }
+
+        @Override
+        public void loadIdentity() {
+            final float[] target = currentMatrixMode == GL11.GL_PROJECTION ? projectionMatrix : modelViewMatrix;
+            java.util.Arrays.fill(target, 0.0f);
+            target[0] = target[5] = target[10] = target[15] = 1.0f;
+            events.add("loadIdentity");
+        }
+
+        @Override
+        public void getFloatv(final int pname, final float[] out) {
+            if (pname == GL11.GL_PROJECTION_MATRIX) {
+                System.arraycopy(projectionMatrix, 0, out, 0, Math.min(16, out.length));
+            } else if (pname == GL11.GL_MODELVIEW_MATRIX) {
+                System.arraycopy(modelViewMatrix, 0, out, 0, Math.min(16, out.length));
+            }
+        }
+
         @Override
         public void loadMatrixf(final float[] matrix) {
+            final float[] target = currentMatrixMode == GL11.GL_PROJECTION ? projectionMatrix : modelViewMatrix;
+            System.arraycopy(matrix, 0, target, 0, 16);
             events.add("loadMatrixf");
         }
 

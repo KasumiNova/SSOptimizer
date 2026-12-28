@@ -38,6 +38,9 @@ final class Tier2ReplayHelper {
     private final SavedClientArray savedTexCoordArray = new SavedClientArray();
     private final SavedClientArray savedColorArray = new SavedClientArray();
     private SavedVertexAttrib[] savedVertexAttribs = new SavedVertexAttrib[8];
+    private final float[] savedProjectionMatrix = new float[16];
+    private final float[] savedModelViewMatrix = new float[16];
+    private int savedMatrixMode = GL11.GL_MODELVIEW;
 
     private int tier2VaoId;
 
@@ -102,9 +105,9 @@ final class Tier2ReplayHelper {
         stateTracker.setModernTexture2dEnabled(0, profile != Standard2DProfile.SOLID_COLOR);
         ensureVboBound(slice.bufferId(), vboBound);
         final float[] mvp = tier2aMvpMatrices.get(pipeline);
-        final boolean pushedMvp = mvp != null;
-        if (pushedMvp) {
-            pushProjectionAndIdentityModelView(mvp);
+        final boolean overriddenMvp = mvp != null;
+        if (overriddenMvp) {
+            saveAndLoadProjectionWithIdentityModelView(mvp);
         }
         try {
             final int prevClientActiveTex = prepareClientActiveTexture0IfNeeded(profile);
@@ -129,8 +132,8 @@ final class Tier2ReplayHelper {
                 restoreClientActiveTextureIfNeeded(prevClientActiveTex);
             }
         } finally {
-            if (pushedMvp) {
-                popProjectionAndModelView();
+            if (overriddenMvp) {
+                restoreProjectionAndModelView();
             }
         }
     }
@@ -170,9 +173,9 @@ final class Tier2ReplayHelper {
         bindElementBuffer(usePrivateVao, elementBufferId);
 
         final float[] mvp = tier2aMvpMatrices.get(pipeline);
-        final boolean pushedMvp = mvp != null;
-        if (pushedMvp) {
-            pushProjectionAndIdentityModelView(mvp);
+        final boolean overriddenMvp = mvp != null;
+        if (overriddenMvp) {
+            saveAndLoadProjectionWithIdentityModelView(mvp);
         }
         try {
             final int prevClientActiveTex = prepareClientActiveTexture0IfNeeded(profile);
@@ -197,8 +200,8 @@ final class Tier2ReplayHelper {
                 restoreClientActiveTextureIfNeeded(prevClientActiveTex);
             }
         } finally {
-            if (pushedMvp) {
-                popProjectionAndModelView();
+            if (overriddenMvp) {
+                restoreProjectionAndModelView();
             }
         }
     }
@@ -621,25 +624,24 @@ final class Tier2ReplayHelper {
         }
     }
 
-    private void pushProjectionAndIdentityModelView(final float[] mvp) {
-        stateTracker.captureLegacyMatrixModeIfUnknown();
+    // GL_PROJECTION 栈最小深度仅为 2，用 getFloatv/loadMatrixf 直接保存与恢复以避免 GL_STACK_OVERFLOW。
+    private void saveAndLoadProjectionWithIdentityModelView(final float[] mvp) {
+        final int queriedMode = backend.getInteger(GL11.GL_MATRIX_MODE);
+        savedMatrixMode = queriedMode != 0 ? queriedMode : GL11.GL_MODELVIEW;
+        backend.getFloatv(GL11.GL_PROJECTION_MATRIX, savedProjectionMatrix);
+        backend.getFloatv(GL11.GL_MODELVIEW_MATRIX, savedModelViewMatrix);
         backend.matrixMode(GL11.GL_PROJECTION);
-        backend.pushMatrix();
         backend.loadMatrixf(mvp);
         backend.matrixMode(GL11.GL_MODELVIEW);
-        backend.pushMatrix();
         backend.loadIdentity();
     }
 
-    private void popProjectionAndModelView() {
+    private void restoreProjectionAndModelView() {
         backend.matrixMode(GL11.GL_MODELVIEW);
-        backend.popMatrix();
+        backend.loadMatrixf(savedModelViewMatrix);
         backend.matrixMode(GL11.GL_PROJECTION);
-        backend.popMatrix();
-        final int prevMode = stateTracker.isLegacyMatrixModeKnown()
-                ? stateTracker.legacyMatrixMode()
-                : GL11.GL_MODELVIEW;
-        backend.matrixMode(prevMode);
+        backend.loadMatrixf(savedProjectionMatrix);
+        backend.matrixMode(savedMatrixMode);
     }
 
     void onContextRecreated() {

@@ -492,6 +492,12 @@ class VertexArrayBatchTest {
         while (batch.opKind(idx) != VertexArrayBatch.OP_SPRITE) {
             assertTrue(batch.canSkipSpriteRedundantStateOp(idx),
                     "直达带 BIND_TEXTURE 的 OP_SPRITE 前的幂等状态应可跳过 (idx=" + idx + ")");
+            if (batch.opKind(idx) == VertexArrayBatch.OP_BIND_TEXTURE
+                    || (batch.opKind(idx) == VertexArrayBatch.OP_ENABLE
+                    && batch.opArg(idx, 0) == GL11.GL_TEXTURE_2D)) {
+                assertFalse(batch.canSkipSpriteRedundantStateOp(idx, false),
+                        "非 0 纹理单元下禁止跳过纹理状态操作 (idx=" + idx + ")");
+            }
             idx++;
         }
         int bindBeforeNoBind = idx + 1;

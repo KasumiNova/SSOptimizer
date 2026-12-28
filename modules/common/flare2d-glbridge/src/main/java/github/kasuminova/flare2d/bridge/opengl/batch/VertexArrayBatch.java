@@ -1069,12 +1069,17 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 || spriteCount >= INTERMEDIATE_FLUSH_SPRITES);
     }
 
+    boolean canSkipSpriteRedundantStateOp(final int startIndex) {
+        return canSkipSpriteRedundantStateOp(startIndex, true);
+    }
+
     /**
      * 判断 ops[startIndex] 是否为可被后续 OP_SPRITE 完整覆盖的幂等状态指令。
      * 仅当从 startIndex 起连续仅由可覆盖状态与 OP_NOOP 组成并直达 OP_SPRITE 时返回 true；
      * 若区间内含 OP_BIND_TEXTURE，目标 OP_SPRITE 必须带 SPRITE_FLAG_BIND_TEXTURE。
+     * 当活跃纹理单元不是 GL_TEXTURE0 时，不得跳过纹理单元相关操作（OP_BIND_TEXTURE 与 OP_ENABLE(GL_TEXTURE_2D)）。
      */
-    boolean canSkipSpriteRedundantStateOp(final int startIndex) {
+    boolean canSkipSpriteRedundantStateOp(final int startIndex, final boolean activeTextureUnitZero) {
         boolean sawBindTexture = false;
         for (int j = startIndex; j < opCount; j++) {
             final int base = j * OP_STRIDE;
@@ -1083,7 +1088,11 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 }
                 case OP_ENABLE -> {
                     final int cap = ops[base + 1];
-                    if (cap != GL11.GL_TEXTURE_2D && cap != GL11.GL_BLEND) {
+                    if (cap == GL11.GL_TEXTURE_2D) {
+                        if (!activeTextureUnitZero) {
+                            return false;
+                        }
+                    } else if (cap != GL11.GL_BLEND) {
                         return false;
                     }
                 }
@@ -1094,7 +1103,12 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 }
                 case OP_BLEND_FUNC -> {
                 }
-                case OP_BIND_TEXTURE -> sawBindTexture = true;
+                case OP_BIND_TEXTURE -> {
+                    if (!activeTextureUnitZero) {
+                        return false;
+                    }
+                    sawBindTexture = true;
+                }
                 case OP_SPRITE -> {
                     if (!sawBindTexture) {
                         return true;
@@ -1279,7 +1293,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                         backend.drawArrays(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
                     case OP_ENABLE -> {
-                        if (canSkipSpriteRedundantStateOp(i)) {
+                        if (canSkipSpriteRedundantStateOp(i, !execState.isActiveTextureUnitBlocking())) {
                             break;
                         }
                         spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
@@ -1288,7 +1302,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                         execState.onEnable(cap);
                     }
                     case OP_DISABLE -> {
-                        if (canSkipSpriteRedundantStateOp(i)) {
+                        if (canSkipSpriteRedundantStateOp(i, !execState.isActiveTextureUnitBlocking())) {
                             break;
                         }
                         spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
@@ -1297,7 +1311,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                         execState.onDisable(cap);
                     }
                     case OP_BLEND_FUNC -> {
-                        if (canSkipSpriteRedundantStateOp(i)) {
+                        if (canSkipSpriteRedundantStateOp(i, !execState.isActiveTextureUnitBlocking())) {
                             break;
                         }
                         spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
@@ -1307,7 +1321,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                         execState.onBlendFunc(src, dst);
                     }
                     case OP_BIND_TEXTURE -> {
-                        if (canSkipSpriteRedundantStateOp(i)) {
+                        if (canSkipSpriteRedundantStateOp(i, !execState.isActiveTextureUnitBlocking())) {
                             break;
                         }
                         spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);

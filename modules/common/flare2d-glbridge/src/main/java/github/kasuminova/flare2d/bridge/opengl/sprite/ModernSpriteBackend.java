@@ -23,6 +23,7 @@ import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
@@ -131,6 +132,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
 
     private SessionMode sessionMode = SessionMode.NONE;
     private int sessionVboBoundBuffer;
+    private int sessionVboPrevClientActiveTex;
     private boolean sessionBlendKnown;
     private int sessionBlendSrc;
     private int sessionBlendDest;
@@ -300,21 +302,37 @@ public final class ModernSpriteBackend implements AutoCloseable {
                                    final float u, final float v, final float texWidth, final float texHeight) {
         endSpriteSession(state);
         final GlBackend backend = host.backend();
-        if (bindTexture) {
-            backend.bindTexture2d(textureId);
-            state.onBindTexture(GL11.GL_TEXTURE_2D, textureId);
+        final boolean switchActiveUnit = state.isActiveTextureUnitBlocking();
+        final int prevActiveUnit = switchActiveUnit ? backend.getInteger(GL13.GL_ACTIVE_TEXTURE) : GL13.GL_TEXTURE0;
+        final boolean switchedActiveUnit = switchActiveUnit && prevActiveUnit != 0 && prevActiveUnit != GL13.GL_TEXTURE0;
+        if (switchedActiveUnit) {
+            backend.activeTexture(GL13.GL_TEXTURE0);
+            state.onActiveTexture(GL13.GL_TEXTURE0);
+        } else if (switchActiveUnit && prevActiveUnit == GL13.GL_TEXTURE0) {
+            state.onActiveTexture(GL13.GL_TEXTURE0);
         }
-        backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
         try {
-            final int slot = planner.accept(mode, bindTexture, textureId, blendSrc, blendDest);
-            appendSpriteInstance(slot, rgba, x, y, width, height, centerX, centerY, angleDeg,
-                    u, v, texWidth, texHeight);
-            flushSprites(state, SpriteBatchPlanner.FlushReason.CLAMP);
+            if (bindTexture) {
+                backend.bindTexture2d(textureId);
+                state.onTexture2dBoundUnit(0, textureId);
+            }
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            try {
+                final int slot = planner.accept(mode, bindTexture, textureId, blendSrc, blendDest);
+                appendSpriteInstance(slot, rgba, x, y, width, height, centerX, centerY, angleDeg,
+                        u, v, texWidth, texHeight);
+                flushSprites(state, SpriteBatchPlanner.FlushReason.CLAMP);
+            } finally {
+                endSpriteSession(state);
+                backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+                backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            }
         } finally {
-            endSpriteSession(state);
-            backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-            backend.texParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            if (switchedActiveUnit) {
+                backend.activeTexture(prevActiveUnit);
+                state.onActiveTexture(prevActiveUnit);
+            }
         }
     }
 
@@ -476,30 +494,34 @@ public final class ModernSpriteBackend implements AutoCloseable {
         try {
             if (mode == SessionMode.INSTANCED) {
                 if (sessionHasLastBoundTex) {
-                    state.onBindTexture(GL11.GL_TEXTURE_2D, sessionLastBoundTex);
+                    state.onTexture2dBoundUnit(0, sessionLastBoundTex);
                 }
                 if (sessionBlendKnown) {
                     state.onBlendFunc(sessionBlendSrc, sessionBlendDest);
+                    state.onDisable(GL11.GL_BLEND);
                 }
-                state.onDisable(GL11.GL_BLEND);
                 tracker.ensureLegacy();
             } else {
                 LegacyFixedFunctionDraw.disableTexturedColorVertexArrays();
-                tracker.ensureLegacy();
+                if (sessionVboPrevClientActiveTex != 0) {
+                    host.backend().clientActiveTexture(sessionVboPrevClientActiveTex);
+                }
+                state.onTexture2dEnabledUnit(0, true);
                 if (sessionHasLastBoundTex) {
-                    state.onBindTexture(GL11.GL_TEXTURE_2D, sessionLastBoundTex);
+                    state.onTexture2dBoundUnit(0, sessionLastBoundTex);
                 }
                 if (sessionBlendKnown) {
                     state.onBlendFunc(sessionBlendSrc, sessionBlendDest);
+                    state.onDisable(GL11.GL_BLEND);
                 }
-                host.backend().disable(GL11.GL_BLEND);
-                state.onDisable(GL11.GL_BLEND);
+                tracker.ensureLegacy();
             }
             if (sessionHasColor) {
                 LegacyFixedFunctionDraw.color4ub(lastR, lastG, lastB, lastA);
             }
         } finally {
             sessionVboBoundBuffer = 0;
+            sessionVboPrevClientActiveTex = 0;
             sessionBlendKnown = false;
             sessionVboTex0Known = false;
             sessionHasLastBoundTex = false;
@@ -533,15 +555,20 @@ public final class ModernSpriteBackend implements AutoCloseable {
         final GlBackend backend = host.backend();
         final GlStateTracker tracker = host.stateTracker();
         sessionVboBoundBuffer = 0;
+        sessionVboPrevClientActiveTex = 0;
         sessionBlendKnown = false;
         sessionVboTex0Known = false;
         sessionHasLastBoundTex = false;
         sessionHasColor = false;
 
         tracker.setModernVao(0);
-        backend.enable(GL11.GL_TEXTURE_2D);
-        state.onEnable(GL11.GL_TEXTURE_2D);
-        backend.enable(GL11.GL_BLEND);
+        tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
+        tracker.setModernTexture2dEnabled(0, true);
+        final int prevClientActive = backend.getInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE);
+        if (prevClientActive != 0 && prevClientActive != GL13.GL_TEXTURE0) {
+            backend.clientActiveTexture(GL13.GL_TEXTURE0);
+            sessionVboPrevClientActiveTex = prevClientActive;
+        }
         tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
         backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, quadEbo);
         tracker.onModernVao0ElementArrayBufferBound(quadEbo);
@@ -640,7 +667,10 @@ public final class ModernSpriteBackend implements AutoCloseable {
         if (bindTexture && planner.slotCount() > 0) {
             final int tex = planner.slotTexture(0);
             if (!sessionVboTex0Known || sessionVboTex0 != tex) {
+                tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
+                tracker.captureLegacyTexture2dIfUnknown(0);
                 backend.bindTexture2d(tex);
+                tracker.onModernTexture2dBound(0, tex);
                 sessionVboTex0 = tex;
                 sessionVboTex0Known = true;
             }
@@ -651,7 +681,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
         final int blendSrc = planner.activeBlendSrc();
         final int blendDest = planner.activeBlendDest();
         if (!sessionBlendKnown || sessionBlendSrc != blendSrc || sessionBlendDest != blendDest) {
-            LegacyFixedFunctionDraw.blendFunc(blendSrc, blendDest);
+            tracker.setModernBlend(blendModeFor(blendSrc, blendDest));
             sessionBlendSrc = blendSrc;
             sessionBlendDest = blendDest;
             sessionBlendKnown = true;
@@ -713,6 +743,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
         batchCount = 0;
         sessionMode = SessionMode.NONE;
         sessionVboBoundBuffer = 0;
+        sessionVboPrevClientActiveTex = 0;
         sessionBlendKnown = false;
         sessionVboTex0Known = false;
         sessionHasLastBoundTex = false;
