@@ -514,7 +514,6 @@ public final class ProfilerRecorder {
                 case CPU, CPU_ONLY -> {
                     recording.enable("jdk.ExecutionSample").withPeriod(period).withStackTrace();
                     recording.enable("jdk.NativeMethodSample").withPeriod(period).withStackTrace();
-                    recording.enable("jdk.ThreadCPULoad").withPeriod(Duration.ofSeconds(1));
                 }
                 case ALLOC -> {
                     final int rate = Math.max(50, 300 / settings.intervalMs());
@@ -537,6 +536,13 @@ public final class ProfilerRecorder {
         recording.enable("jdk.Compilation").withThreshold(Duration.ofMillis(10));
         recording.enable("jdk.GarbageCollection").withThreshold(Duration.ZERO);
         recording.enable("jdk.CPULoad").withPeriod(Duration.ofSeconds(1));
+        recording.enable("jdk.ThreadCPULoad").withPeriod(Duration.ofSeconds(1));
+        recording.enable("jdk.CPUInformation").with("period", "beginChunk");
+        recording.enable("jdk.PhysicalMemory").withPeriod(Duration.ofSeconds(1));
+        recording.enable("jdk.ResidentSetSize").withPeriod(Duration.ofSeconds(1));
+        recording.enable("jdk.GCHeapMemoryUsage").withPeriod(Duration.ofSeconds(1));
+        recording.enable("jdk.GCHeapConfiguration").with("period", "beginChunk");
+        recording.enable("jdk.GCHeapSummary");
 
         // 所有档位均补齐低开销 JVM 停顿、线程生命周期与活动设置元数据，避免统计缺口。
         recording.enable("jdk.ActiveSetting");
