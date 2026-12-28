@@ -541,6 +541,7 @@ public final class ProfilerRecorder {
         recording.enable("jdk.PhysicalMemory").withPeriod(Duration.ofSeconds(1));
         recording.enable("jdk.ResidentSetSize").withPeriod(Duration.ofSeconds(1));
         recording.enable("jdk.GCHeapMemoryUsage").withPeriod(Duration.ofSeconds(1));
+        recording.enable("sso.MemoryPool").withPeriod(Duration.ofSeconds(1)).withoutStackTrace();
         recording.enable("jdk.GCHeapConfiguration").with("period", "beginChunk");
         recording.enable("jdk.GCHeapSummary");
 

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.profiler;
 
 import jdk.jfr.Category;
+import jdk.jfr.DataAmount;
 import jdk.jfr.Description;
 import jdk.jfr.Enabled;
 import jdk.jfr.Event;
@@ -47,6 +48,8 @@ public final class SsoJfrEvents {
         public String osArch;
         public int cpuCores;
         public String javaVersion;
+        @Label("JVM switches and numeric tuning options")
+        public String jvmOptions;
         public String glVendor;
         public String glRenderer;
         public String glVersion;
@@ -171,6 +174,22 @@ public final class SsoJfrEvents {
         public int projectiles;
         public int missiles;
         public int particles;
+    }
+
+    @Name("sso.MemoryPool")
+    @Label("JVM Memory Pool")
+    @Category({"SSOptimizer", "Memory"})
+    @Description("An empty pool name denotes the JVM non-heap total. Unknown sizes are -1.")
+    @Period("1 s")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class SsoMemoryPoolEvent extends Event {
+        public String poolName;
+        public boolean heap;
+        @DataAmount public long used;
+        @DataAmount public long committed;
+        @DataAmount public long max;
+        @DataAmount public long afterGcUsed;
     }
 
     @Name("sso.MemoryStats")

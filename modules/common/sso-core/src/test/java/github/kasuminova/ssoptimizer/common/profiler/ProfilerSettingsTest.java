@@ -14,6 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class ProfilerSettingsTest {
     @Test
+    void performanceOptionsPreserveOrderAndExcludeFreeTextAndPaths() {
+        assertEquals("-Xms1g -Xmx8G -Xss512k -XX:+UseG1GC -XX:-UseNUMA -XX:MaxRAMPercentage=70.5 -XX:MaxGCPauseMillis=40 -Xbatch",
+                GameFrameTelemetry.performanceOptions(List.of("-Xms1g", "-Xmx8G", "-Xss512k", "-XX:+UseG1GC",
+                        "-Dtoken=12345", "-XX:-UseNUMA", "-XX:MaxRAMPercentage=70.5", "-XX:MaxGCPauseMillis=40",
+                        "-XX:ErrorFile=/home/user/error.log", "-Xlog:gc:file=gc.log", "-javaagent:/tmp/test.jar",
+                        "-agentpath:/tmp/agent.so", "-Xmx4g -Dsecret=abc", "-XX:OnError=echo secret", "-Xbatch")));
+    }
+
+    @Test
     void traceTargetPreservesExactOverloadAndNormalizesOnlyClassName() {
         assertEquals("game.Engine$Inner.update(F)V",
                 ProfilerSettings.checkedTraceMethod("game.Engine$Inner.update(F)V"));

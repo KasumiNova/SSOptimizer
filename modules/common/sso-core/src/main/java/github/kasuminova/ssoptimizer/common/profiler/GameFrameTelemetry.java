@@ -17,6 +17,9 @@ import org.apache.log4j.Logger;
 
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
+import java.lang.management.MemoryUsage;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,6 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * SSOptimizer 游戏端观测状态机：协调会话/环境周期元数据、阶段嵌套、主循环逻辑帧边界、
@@ -42,6 +47,10 @@ public final class GameFrameTelemetry {
     private static final Logger LOGGER = Logger.getLogger(GameFrameTelemetry.class);
     private static final long MEMORY_SAMPLE_INTERVAL_NANOS = 250_000_000L;
     private static final int MAX_MOD_SUMMARY_CHARS = 2048;
+    // 只接受完整的开关、数值及容量选项。系统属性、路径、代理和应用参数不写入录制。
+    private static final Pattern PERFORMANCE_OPTION = Pattern.compile(
+            "-X(?:m[sxn]|ss)[0-9]+[kKmMgGtT]?|-X(?:int|mixed|comp|batch|noclassgc)"
+                    + "|-XX:(?:[+-][A-Za-z][A-Za-z0-9_]*|[A-Za-z][A-Za-z0-9_]*=-?[0-9]+(?:[.][0-9]+)?[kKmMgGtT]?)");
 
     private static final AtomicLong SESSION_ID_SEQ = new AtomicLong(1L);
     private static final AtomicLong PHASE_ID_SEQ = new AtomicLong(1L);
@@ -177,8 +186,9 @@ public final class GameFrameTelemetry {
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoEnvironmentEvent.class, GameFrameTelemetry::emitEnvironmentEvent);
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModCodeSourceEvent.class, GameFrameTelemetry::emitModCodeSourceEvents);
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModClassEvent.class, GameFrameTelemetry::emitModClasses);
+            FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoMemoryPoolEvent.class, GameFrameTelemetry::emitMemoryPools);
         } catch (final LinkageError | RuntimeException e) {
-            LOGGER.warn("[SSO-Profiler] 注册 JFR Chunk 周期元数据回调失败", e);
+            LOGGER.warn("[SSO-Profiler] 注册 JFR 周期回调失败", e);
         }
     }
 
@@ -536,6 +546,28 @@ public final class GameFrameTelemetry {
         event.commit();
     }
 
+    private static void emitMemoryPools() {
+        emitMemoryPool("", false, ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage(), null);
+        for (final MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+            final MemoryUsage usage = pool.getUsage();
+            if (usage != null) {
+                emitMemoryPool(pool.getName(), pool.getType() == MemoryType.HEAP, usage, pool.getCollectionUsage());
+            }
+        }
+    }
+
+    private static void emitMemoryPool(final String name, final boolean heap,
+                                       final MemoryUsage usage, final MemoryUsage collection) {
+        final SsoJfrEvents.SsoMemoryPoolEvent event = new SsoJfrEvents.SsoMemoryPoolEvent();
+        event.poolName = name;
+        event.heap = heap;
+        event.used = usage.getUsed();
+        event.committed = usage.getCommitted();
+        event.max = usage.getMax();
+        event.afterGcUsed = collection == null ? -1 : collection.getUsed();
+        event.commit();
+    }
+
     private static void maybeEmitMemoryStats(final ActiveFrame frame) {
         final SsoJfrEvents.SsoMemoryStatsEvent event = new SsoJfrEvents.SsoMemoryStatsEvent();
         if (!event.isEnabled()) {
@@ -604,6 +636,10 @@ public final class GameFrameTelemetry {
         }
     }
 
+    static String performanceOptions(final List<String> arguments) {
+        return arguments.stream().filter(PERFORMANCE_OPTION.asMatchPredicate()).collect(Collectors.joining(" "));
+    }
+
     static void emitEnvironmentEvent() {
         if (activeSessionId == MISSING_ID) {
             return;
@@ -636,6 +672,7 @@ public final class GameFrameTelemetry {
         event.osArch = safeString(System.getProperty("os.arch"));
         event.cpuCores = Runtime.getRuntime().availableProcessors();
         event.javaVersion = Runtime.version().toString();
+        event.jvmOptions = performanceOptions(ManagementFactory.getRuntimeMXBean().getInputArguments());
         event.glVendor = driver.vendor();
         event.glRenderer = driver.renderer();
         event.glVersion = driver.version();

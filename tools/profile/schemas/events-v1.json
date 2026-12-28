@@ -22,6 +22,15 @@
     "BASIC": {
       "description": "Existing JFR sampling plus session/environment/mod metadata and low-overhead JVM pause/thread lifecycle events.",
       "jdkEvents": [
+        "jdk.CPULoad",
+        "jdk.ThreadCPULoad",
+        "jdk.CPUInformation",
+        "jdk.PhysicalMemory",
+        "jdk.ResidentSetSize",
+        "jdk.GCHeapMemoryUsage",
+        "jdk.GCHeapConfiguration",
+        "jdk.GCHeapSummary",
+        "jdk.GarbageCollection",
         "jdk.ActiveSetting",
         "jdk.GCPhasePause",
         "jdk.SafepointBegin",
@@ -33,6 +42,7 @@
         "sso.Environment",
         "sso.ModCodeSource",
         "sso.ModClass",
+        "sso.MemoryPool",
         "sso.Phase"
       ]
     },
@@ -104,6 +114,7 @@
         "osArch": "string",
         "cpuCores": "int",
         "javaVersion": "string",
+        "jvmOptions": "string",
         "glVendor": "string",
         "glRenderer": "string",
         "glVersion": "string",
@@ -220,6 +231,21 @@
         "projectiles": "int",
         "missiles": "int",
         "particles": "int"
+      }
+    },
+    {
+      "name": "sso.MemoryPool",
+      "module": "sso-core",
+      "kind": "point",
+      "preset": "BASIC",
+      "description": "Each second. Empty poolName denotes the non-heap total from MemoryMXBean. Sizes are bytes, -1 means unknown. afterGcUsed is the pool's last collection usage at observation time.",
+      "fields": {
+        "poolName": "string",
+        "heap": "boolean",
+        "used": "long",
+        "committed": "long",
+        "max": "long",
+        "afterGcUsed": "long"
       }
     },
     {
