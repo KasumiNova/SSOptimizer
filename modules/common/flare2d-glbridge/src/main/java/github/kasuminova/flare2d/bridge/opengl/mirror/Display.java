@@ -81,6 +81,7 @@ public final class Display {
 
     public static void update(boolean processMessages) {
         RenderQueue q = BridgeSupport.queue();
+        BridgeSupport.closeLeakedOpenPrimitive("Display.update");
         BridgeSupport.flushVertexStream();
         final boolean syncBeforeSwap = PRESENTATION_GUARD.shouldSyncCurrentFrame();
         q.submit(new GlCommand() {

@@ -42,6 +42,7 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -51,6 +52,8 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public final class BridgeSupport {
     private static final Logger LOGGER = Logger.getLogger(BridgeSupport.class);
+    private static final int MAX_LEAKED_PRIMITIVE_WARN_LOGS = 8;
+    private static final AtomicInteger LEAKED_PRIMITIVE_WARN_COUNT = new AtomicInteger();
 
     public static volatile boolean stateDedupEnabled = true;
 
@@ -258,6 +261,7 @@ public final class BridgeSupport {
 
     public static void swapFramesAndSync() {
         ensureNotCapturingSerial("swapFramesAndSync");
+        closeLeakedOpenPrimitiveIfNeeded(recordingContext(), "swapFramesAndSync");
         flushVertexStream();
         queue().swapFramesAndSync();
         frameSubmitSeq++;
@@ -288,9 +292,7 @@ public final class BridgeSupport {
         if (ctx.serialCaptureEncoder != null) {
             throw new IllegalStateException("[SSOptimizer] 禁止嵌套调用 captureSerialSegment");
         }
-        if (ctx.vertexStream.hasOpenSegment()) {
-            throw new IllegalStateException("[SSOptimizer] 禁止在开放图元（glBegin/glEnd）内调用 captureSerialSegment");
-        }
+        closeLeakedOpenPrimitiveIfNeeded(ctx, "captureSerialSegment");
         flushVertexStream(ctx);
         ctx.stateDedup.invalidate();
 
@@ -299,12 +301,15 @@ public final class BridgeSupport {
         boolean succeeded = false;
         try {
             action.run();
+            closeLeakedOpenPrimitiveIfNeeded(ctx, "captureSerialSegment 结束");
             flushVertexStream(ctx);
             succeeded = true;
         } finally {
             ctx.serialCaptureEncoder = null;
             ctx.stateDedup.invalidate();
             if (!succeeded) {
+                ctx.vertexStream.discardPending();
+                ctx.vertexStreamStartsOpen = false;
                 if (!capture.isEmpty()) {
                     SERIAL_CAPTURE_POOL.sealToPool(capture).release();
                 } else {
@@ -505,9 +510,9 @@ public final class BridgeSupport {
      * 按当前逻辑位置提交一条 Flare2D 只读 {@link CommandSegment}，
      * 经单条物理队列内整帧共享的 {@code ReplaySession} 连续回放并跨段合批。
      *
-     * <p>禁止在共享上下文辅助线程（{@code auxNative}）、显示列表编译窗口或未闭合的
-     * {@code glBegin/glEnd} 开放图元内调用；若段内包含 {@code recordLegacy} 动作，
-     * 会自动使录制侧状态去重失效以避免错误跳过后续传统状态调用。
+     * <p>禁止在共享上下文辅助线程（{@code auxNative}）或显示列表编译窗口内调用；
+     * 若此前外部渲染遗留了未闭合的 {@code glBegin} 图元，会输出告警并补发一次 {@code glEnd} 闭合后继续提交。
+     * 若段内包含 {@code recordLegacy} 动作，会自动使录制侧状态去重失效以避免错误跳过后续传统状态调用。
      */
     public static void submitCommandSegment(final CommandSegment segment) {
         if (segment == null) {
@@ -521,13 +526,11 @@ public final class BridgeSupport {
         if (ctx.auxNative) {
             throw new IllegalStateException("[SSOptimizer] 禁止在共享上下文辅助线程提交 Flare2D CommandSegment");
         }
-        if (ctx.vertexStream.hasOpenSegment()) {
-            throw new IllegalStateException("[SSOptimizer] 禁止在开放图元（glBegin/glEnd）窗口提交 Flare2D CommandSegment");
-        }
         final boolean onRenderThread = queue().isRenderThread();
         if (onRenderThread ? isCompilingDisplayList() : ctx.isRecordingDisplayList()) {
             throw new IllegalStateException("[SSOptimizer] 禁止在显示列表编译窗口提交 Flare2D CommandSegment");
         }
+        closeLeakedOpenPrimitiveIfNeeded(ctx, "submitCommandSegment");
         if (ctx.recordingRetainedList) {
             ctx.retainedListUncacheable = true;
         }
@@ -553,6 +556,26 @@ public final class BridgeSupport {
         if (segment.containsLegacyActions() || segment.hasExternalEntries()) {
             ctx.stateDedup.invalidate();
         }
+    }
+
+    /** 在帧呈递等阶段边界闭合当前线程残留的未配对 glBegin 图元并记录诊断告警。 */
+    public static void closeLeakedOpenPrimitive(final String site) {
+        closeLeakedOpenPrimitiveIfNeeded(recordingContext(), site);
+    }
+
+    private static void closeLeakedOpenPrimitiveIfNeeded(final RecordingContext ctx, final String site) {
+        if (!ctx.vertexStream.hasOpenSegment()) {
+            return;
+        }
+        if (LEAKED_PRIMITIVE_WARN_COUNT.get() < MAX_LEAKED_PRIMITIVE_WARN_LOGS) {
+            final int count = LEAKED_PRIMITIVE_WARN_COUNT.incrementAndGet();
+            if (count <= MAX_LEAKED_PRIMITIVE_WARN_LOGS) {
+                LOGGER.warn("[SSOptimizer] 在 " + site
+                        + " 检测到未闭合的 glBegin 图元，可能由上游渲染遗漏 glEnd 导致；已自动补发 glEnd 闭合（第 "
+                        + count + " 次）", new Throwable("未闭合 glBegin 诊断堆栈"));
+            }
+        }
+        ctx.vertexStream.end();
     }
 
     /** 命令须排在当前顶点流之后；aux 线程在自己的共享上下文执行。 */

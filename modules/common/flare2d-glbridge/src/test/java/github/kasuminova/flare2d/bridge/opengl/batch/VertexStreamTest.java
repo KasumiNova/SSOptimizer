@@ -376,4 +376,68 @@ class VertexStreamTest {
         stream.transferBuffer();
         assertEquals(0, stream.spriteCount());
     }
+
+    @Test
+    void nestedBeginIsIgnoredAndSingleEndClosesPrimitive() {
+        VertexStream stream = new VertexStream();
+        stream.begin(org.lwjgl.opengl.GL11.GL_LINES);
+        assertTrue(stream.hasOpenSegment());
+        stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+        assertTrue(stream.hasOpenSegment());
+        stream.vertex2f(1f, 2f);
+        stream.end();
+        assertFalse(stream.hasOpenSegment());
+
+        RecordingSink sink = new RecordingSink();
+        replayInto(stream, sink);
+        assertEquals(List.of(
+                "begin:" + org.lwjgl.opengl.GL11.GL_LINES,
+                "vertex2f:1.0,2.0",
+                "end"), sink.calls);
+    }
+
+    @Test
+    void strayEndIsIgnoredAndDoesNotBreakSubsequentBegin() {
+        VertexStream stream = new VertexStream();
+        assertFalse(stream.hasOpenSegment());
+        stream.end();
+        assertFalse(stream.hasOpenSegment());
+        assertTrue(stream.isEmpty());
+
+        stream.begin(org.lwjgl.opengl.GL11.GL_TRIANGLES);
+        assertTrue(stream.hasOpenSegment());
+        stream.vertex2f(3f, 4f);
+        stream.end();
+        assertFalse(stream.hasOpenSegment());
+
+        RecordingSink sink = new RecordingSink();
+        replayInto(stream, sink);
+        assertEquals(List.of(
+                "begin:" + org.lwjgl.opengl.GL11.GL_TRIANGLES,
+                "vertex2f:3.0,4.0",
+                "end"), sink.calls);
+    }
+
+    @Test
+    void resetClearsOpenPrimitiveState() {
+        VertexStream stream = new VertexStream();
+        stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+        stream.vertex2f(1f, 2f);
+        assertTrue(stream.hasOpenSegment());
+
+        stream.reset();
+        assertFalse(stream.hasOpenSegment());
+        assertTrue(stream.isEmpty());
+
+        stream.begin(org.lwjgl.opengl.GL11.GL_LINES);
+        stream.vertex2f(5f, 6f);
+        stream.end();
+
+        RecordingSink sink = new RecordingSink();
+        replayInto(stream, sink);
+        assertEquals(List.of(
+                "begin:" + org.lwjgl.opengl.GL11.GL_LINES,
+                "vertex2f:5.0,6.0",
+                "end"), sink.calls);
+    }
 }

@@ -5,7 +5,9 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntUnaryOperator;
+import org.apache.log4j.Logger;
 import org.jctools.queues.SpscArrayQueue;
 import org.lwjgl.opengl.GL11;
 
@@ -60,13 +62,18 @@ public final class VertexStream {
     public static final int SPRITE_FLAG_CLAMP = 2;
     public static final int OP_SPRITE_BYTES = 62;
 
+    private static final Logger LOGGER = Logger.getLogger(VertexStream.class);
+    private static final int MAX_PRIMITIVE_PAIRING_WARN_LOGS = 8;
+    private static final AtomicInteger NESTED_BEGIN_WARN_COUNT = new AtomicInteger();
+    private static final AtomicInteger STRAY_END_WARN_COUNT = new AtomicInteger();
+
     private static final int INITIAL_CAPACITY = 4096;
     public static final int MAX_PREWARM_CAPACITY = 32768;
     public static final int PREWARM_WINDOW = 64;
 
     private byte[] buffer;
     private int pos;
-    private int beginDepth;
+    private boolean primitiveOpen;
     private int spriteCount;
     private int stateOpSeq;
     private int matrixOpSeq;
@@ -97,7 +104,7 @@ public final class VertexStream {
 
     /** 开放段跨越帧边界时必须逐指令回放，不能使用顶点数组。 */
     public boolean hasOpenSegment() {
-        return beginDepth > 0;
+        return primitiveOpen;
     }
 
     public boolean hasPendingStateOps() {
@@ -117,19 +124,41 @@ public final class VertexStream {
     }
 
     public void begin(int mode) {
+        if (primitiveOpen) {
+            if (NESTED_BEGIN_WARN_COUNT.get() < MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
+                final int count = NESTED_BEGIN_WARN_COUNT.incrementAndGet();
+                if (count <= MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
+                    LOGGER.warn("[SSOptimizer] 检测到在未闭合的 glBegin 内重复调用 glBegin(mode=0x"
+                                    + Integer.toHexString(mode) + ")，按 OpenGL 规范忽略（第 " + count + " 次）",
+                            new Throwable("嵌套 glBegin 诊断堆栈"));
+                }
+            }
+            return;
+        }
         ensure(5);
         final byte[] buf = buffer;
         final int p = pos;
         buf[p] = OP_BEGIN;
         INT_VH.set(buf, p + 1, mode);
         pos = p + 5;
-        beginDepth++;
+        primitiveOpen = true;
     }
 
     public void end() {
+        if (!primitiveOpen) {
+            if (STRAY_END_WARN_COUNT.get() < MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
+                final int count = STRAY_END_WARN_COUNT.incrementAndGet();
+                if (count <= MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
+                    LOGGER.warn("[SSOptimizer] 检测到无配对 glBegin 的孤立 glEnd 调用，按 OpenGL 规范忽略（第 "
+                                    + count + " 次）",
+                            new Throwable("孤立 glEnd 诊断堆栈"));
+                }
+            }
+            return;
+        }
         ensure(1);
         buffer[pos++] = OP_END;
-        beginDepth--;
+        primitiveOpen = false;
     }
 
     public void vertex2f(float x, float y) {
@@ -678,15 +707,16 @@ public final class VertexStream {
 
     public void reset() {
         pos = 0;
+        primitiveOpen = false;
         spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
     }
 
-    /** 中止未完成的次级切片录制时复位全部挂起内容（含未闭合 begin/end 深度），复用当前缓冲。 */
+    /** 中止未完成的次级切片录制时复位全部挂起内容（含未闭合图元状态），复用当前缓冲。 */
     public void discardPending() {
         pos = 0;
-        beginDepth = 0;
+        primitiveOpen = false;
         spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
