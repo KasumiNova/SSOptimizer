@@ -4,6 +4,7 @@ import com.fs.graphics.TextureObject;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteStreamEmitter;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
@@ -112,7 +113,13 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
         if (texture == null) {
             return;
         }
-        ((AtlasUvState) this).ssoptimizer$ensureAtlasRemapped("renderNoBind");
+        final AtlasUvState atlas = (AtlasUvState) this;
+        final boolean remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderNoBind");
+        final boolean useAtlasUv = remapped && ssoptimizer$isAtlasTextureBound(atlas);
+        final float u = useAtlasUv ? texX : atlas.ssoptimizer$originTexX();
+        final float v = useAtlasUv ? texY : atlas.ssoptimizer$originTexY();
+        final float tw = useAtlasUv ? texWidth : atlas.ssoptimizer$originTexWidth();
+        final float th = useAtlasUv ? texHeight : atlas.ssoptimizer$originTexHeight();
         final float w = width;
         final float h = height;
         final boolean hasCenter = centerX != -1.0f && centerY != -1.0f;
@@ -120,7 +127,7 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
                 x + offsetX, y + offsetY, w, h,
                 hasCenter ? centerX : w * 0.5f,
                 hasCenter ? centerY : h * 0.5f,
-                texX, texY, texWidth, texHeight);
+                u, v, tw, th);
     }
 
     @Overwrite(remap = false)
@@ -131,30 +138,34 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
         }
         final AtlasUvState atlas = (AtlasUvState) this;
         final int textureId;
-        final boolean remapped;
+        final boolean useAtlasUv;
         final boolean emitBindTexture;
         if (bindTexture && texture.getClass() != TextureObject.class) {
-            remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
+            atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
             texture.bind();
             textureId = 0;
+            useAtlasUv = false;
             emitBindTexture = false;
         } else if (bindTexture) {
             textureId = atlas.ssoptimizer$resolveSpriteTextureId();
-            remapped = atlas.ssoptimizer$isAtlasRemapped();
+            useAtlasUv = atlas.ssoptimizer$isAtlasRemapped();
             emitBindTexture = true;
         } else {
-            remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
+            final boolean remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
+            useAtlasUv = remapped && ssoptimizer$isAtlasTextureBound(atlas);
             textureId = 0;
             emitBindTexture = false;
         }
-        final float insetU = remapped ? atlas.ssoptimizer$atlasInsetU() : 0.001f;
-        final float insetV = remapped ? atlas.ssoptimizer$atlasInsetV() : 0.001f;
+        final float baseTexW = useAtlasUv ? texWidth : atlas.ssoptimizer$originTexWidth();
+        final float baseTexH = useAtlasUv ? texHeight : atlas.ssoptimizer$originTexHeight();
+        final float insetU = useAtlasUv ? atlas.ssoptimizer$atlasInsetU() : 0.001f;
+        final float insetV = useAtlasUv ? atlas.ssoptimizer$atlasInsetV() : 0.001f;
 
-        float u0 = regionX * texWidth + insetU;
-        float v0 = regionY * texHeight + insetV;
-        float u1 = (regionX + regionWidth) * texWidth - insetU;
-        float v1 = (regionY + regionHeight) * texHeight - insetV;
-        if (remapped) {
+        float u0 = regionX * baseTexW + insetU;
+        float v0 = regionY * baseTexH + insetV;
+        float u1 = (regionX + regionWidth) * baseTexW - insetU;
+        float v1 = (regionY + regionHeight) * baseTexH - insetV;
+        if (useAtlasUv) {
             u0 += texX;
             u1 += texX;
             v0 += texY;
@@ -175,6 +186,17 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
                 pivotX - regionX * w,
                 pivotY - regionY * h,
                 u0, v0, u1 - u0, v1 - v0);
+    }
+
+    @Unique
+    private static boolean ssoptimizer$isAtlasTextureBound(final AtlasUvState atlas) {
+        final int atlasTexId = atlas.ssoptimizer$atlasTextureId();
+        if (atlasTexId <= 0) {
+            return false;
+        }
+        final int boundTexId = BridgeSupport.currentRecordingTexture2dOrUnknown();
+        // 绑定状态未知（如 glCallList / glPopAttrib 后）时保持图集 UV，仅在明确绑定非图集纹理时切回原始 UV。
+        return boundTexId < 0 || boundTexId == atlasTexId;
     }
 
     @Unique

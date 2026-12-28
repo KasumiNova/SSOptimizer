@@ -306,7 +306,8 @@ class SimulatedGlStateTest {
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_DEPTH_TEST));
         assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_CULL_FACE));
         assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_DITHER));
-        assertNull(state.getBoolean(GL11.GL_TEXTURE_GEN_S), "未跟踪能力必须回退阻塞通道");
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_GEN_S));
+        assertNull(state.getBoolean(GL11.GL_AUTO_NORMAL), "未跟踪能力必须回退阻塞通道");
 
         state.onEnable(GL11.GL_BLEND);
         state.onEnable(GL11.GL_STENCIL_TEST);
@@ -493,8 +494,8 @@ class SimulatedGlStateTest {
         assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, state.getInteger(GL14.GL_BLEND_EQUATION));
 
         // 未跟踪能力的 adopt 是 no-op
-        state.adoptBoolean(GL11.GL_TEXTURE_GEN_S, true);
-        assertNull(state.getBoolean(GL11.GL_TEXTURE_GEN_S));
+        state.adoptBoolean(GL11.GL_AUTO_NORMAL, true);
+        assertNull(state.getBoolean(GL11.GL_AUTO_NORMAL));
     }
 
     @Test
@@ -734,5 +735,132 @@ class SimulatedGlStateTest {
         state.onCallList(10);
         assertNull(state.getInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE));
         assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+    }
+
+    @Test
+    void textureMatrixStacksAreIsolatedPerTextureUnit() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onMatrixMode(GL11.GL_TEXTURE);
+
+        // 单元 0 平移并压栈，不应影响单元 1。
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onTranslate(3.0, 4.0, 0.0);
+        state.onPushMatrix();
+        state.onScale(2.0, 2.0, 1.0);
+        assertFalse(state.isTextureMatrixIdentity());
+        assertEquals(2, state.getInteger(GL11.GL_TEXTURE_STACK_DEPTH));
+
+        // 切至单元 1：仍为单位矩阵且栈深为 1。
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertTrue(state.isTextureMatrixIdentity());
+        assertEquals(1, state.getInteger(GL11.GL_TEXTURE_STACK_DEPTH));
+        assertIdentity(matrixOf(state, GL11.GL_TEXTURE_MATRIX));
+
+        // 单元 1 独立修改后，切回单元 0 保持原值且弹栈仅恢复单元 0。
+        state.onTranslate(10.0, 20.0, 0.0);
+        assertFalse(state.isTextureMatrixIdentity());
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        final float[] unit0Top = matrixOf(state, GL11.GL_TEXTURE_MATRIX);
+        assertEquals(2.0f, unit0Top[0], EPS);
+        assertEquals(3.0f, unit0Top[12], EPS);
+        state.onPopMatrix();
+        assertEquals(1, state.getInteger(GL11.GL_TEXTURE_STACK_DEPTH));
+        final float[] unit0Popped = matrixOf(state, GL11.GL_TEXTURE_MATRIX);
+        assertEquals(1.0f, unit0Popped[0], EPS);
+        assertEquals(3.0f, unit0Popped[12], EPS);
+
+        // 单元 1 不受单元 0 弹栈或 glPushAttrib(GL_TRANSFORM_BIT) 影响。
+        state.onPushAttrib(GL11.GL_TRANSFORM_BIT);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        final float[] unit1 = matrixOf(state, GL11.GL_TEXTURE_MATRIX);
+        assertEquals(10.0f, unit1[12], EPS);
+        state.onPopAttrib();
+        assertEquals(GL11.GL_TEXTURE, state.getInteger(GL11.GL_MATRIX_MODE));
+        assertEquals(10.0f, matrixOf(state, GL11.GL_TEXTURE_MATRIX)[12], EPS);
+
+        // 越界纹理单元不得覆写单元 0/1，且越界时查询返回未知。
+        state.onActiveTexture(GL13.GL_TEXTURE0 + SimulatedGlState.MAX_TEXTURE_UNITS);
+        state.onTranslate(99.0, 99.0, 0.0);
+        assertFalse(state.isTextureMatrixIdentity());
+        assertNull(state.getInteger(GL11.GL_TEXTURE_STACK_DEPTH));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(10.0f, matrixOf(state, GL11.GL_TEXTURE_MATRIX)[12], EPS);
+    }
+
+    @Test
+    void tracksPerUnitTexGenTexEnvClipPlanesPolygonModeAndNonDefaultFboAlphaMask() {
+        final SimulatedGlState state = new SimulatedGlState();
+        assertTrue(state.areClipPlanesDisabledFast());
+        assertTrue(state.areTexGenDisabledFast());
+        assertTrue(state.areNonZeroTexture2dDisabledFast());
+        assertTrue(state.isTexEnvDefaultFast());
+        assertTrue(state.isPolygonModeFillFast());
+        assertFalse(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
+
+        // GL_CLIP_PLANE0..5 与 GL_TRANSFORM_BIT / GL_ENABLE_BIT 栈保护。
+        state.onPushAttrib(GL11.GL_TRANSFORM_BIT);
+        state.onEnable(GL11.GL_CLIP_PLANE2);
+        assertFalse(state.areClipPlanesDisabledFast());
+        state.onPopAttrib();
+        assertTrue(state.areClipPlanesDisabledFast());
+
+        // GL_TEXTURE_GEN_S/T/R/Q 按纹理单元独立追踪，并受 GL_TEXTURE_BIT / GL_ENABLE_BIT 保护。
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        state.onEnable(GL11.GL_TEXTURE_GEN_S);
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_TEXTURE_GEN_S));
+        assertFalse(state.areTexGenDisabledFast());
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_GEN_S));
+        assertFalse(state.areTexGenDisabledFast());
+
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        state.onDisable(GL11.GL_TEXTURE_GEN_S);
+        assertTrue(state.areTexGenDisabledFast());
+        state.onPopAttrib();
+        assertFalse(state.areTexGenDisabledFast());
+
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        state.onDisable(GL11.GL_TEXTURE_GEN_S);
+        assertTrue(state.areTexGenDisabledFast());
+
+        // 非零单元 GL_TEXTURE_2D 启用阻断快速门禁，单元 0 启用不阻断非零检查。
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        assertTrue(state.areNonZeroTexture2dDisabledFast());
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        assertFalse(state.areNonZeroTexture2dDisabledFast());
+        state.onDisable(GL11.GL_TEXTURE_2D);
+        assertTrue(state.areNonZeroTexture2dDisabledFast());
+
+        // GL_TEXTURE_ENV 按单元隔离，且受 GL_TEXTURE_BIT 保护。
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
+        assertFalse(state.isTexEnvDefaultFast());
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+        assertFalse(state.isTexEnvDefaultFast());
+        state.onPopAttrib();
+        assertTrue(state.isTexEnvDefaultFast());
+
+        // GL_POLYGON_MODE 检查前后两面均为 GL_FILL。
+        state.onPolygonMode(GL11.GL_FRONT, GL11.GL_LINE);
+        assertFalse(state.isPolygonModeFillFast());
+        state.onPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
+        assertTrue(state.isPolygonModeFillFast());
+
+        // 离屏 Draw Framebuffer 关闭或未知 Alpha 掩码判定。
+        state.onColorMask(true, true, true, false);
+        assertFalse(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
+        state.onBindFramebuffer(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER, 5);
+        assertTrue(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
+        state.onColorMask(true, true, true, true);
+        assertFalse(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
+        state.invalidateColorMask();
+        assertTrue(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
+        state.onBindFramebuffer(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER, 0);
+        assertFalse(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
     }
 }

@@ -17,6 +17,7 @@ import github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCach
 import github.kasuminova.ssoptimizer.mixin.render.accessor.BatchQuadAccessor;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.List;
 
 /**
@@ -303,6 +304,132 @@ public final class DecalModernEncoder {
             });
             cursor = nextCursor[0];
             remaining -= batchQuads;
+        }
+    }
+
+    public static int fillLegacyBaseQuads(final FloatBuffer positions,
+                                          final FloatBuffer texCoords,
+                                          final ByteBuffer colors,
+                                          final List<ShipDamageDecal> decals,
+                                          final int count,
+                                          final float alphaMult,
+                                          final float outerAngleDeg,
+                                          final float outerCos,
+                                          final float outerSin) {
+        int written = 0;
+        for (int i = 0; i < count; i++) {
+            final ShipDamageDecal decal = decals.get(i);
+            final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
+            if (0.9f + 0.1f * ds.ssoptimizer$getFlickerValue() < 0.0f) {
+                continue;
+            }
+            final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad1();
+            final float baseAlpha = ds.ssoptimizer$getAlpha() * DecalMath.INV_255 * alphaMult;
+            final int rgba = DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha);
+            writeRotatedQuadLegacy(positions, texCoords, colors, written, qa, outerAngleDeg, outerCos, outerSin, rgba);
+            written++;
+        }
+        return written;
+    }
+
+    public static int fillLegacyGlowQuads(final FloatBuffer positions,
+                                          final FloatBuffer texCoords,
+                                          final ByteBuffer colors,
+                                          final List<ShipDamageDecal> decals,
+                                          final int count,
+                                          final float alphaMult,
+                                          final float outerAngleDeg,
+                                          final float outerCos,
+                                          final float outerSin) {
+        int written = 0;
+        for (int i = 0; i < count; i++) {
+            final ShipDamageDecal decal = decals.get(i);
+            final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
+            final float flicker = 0.9f + 0.1f * ds.ssoptimizer$getFlickerValue();
+            if (flicker < 0.0f) {
+                continue;
+            }
+            final int glowLevel = ds.ssoptimizer$computeGlowLevel(alphaMult, flicker);
+            if (glowLevel <= 0) {
+                continue;
+            }
+            final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad2();
+            final int rgba = DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha());
+            writeRotatedQuadLegacy(positions, texCoords, colors, written, qa, outerAngleDeg, outerCos, outerSin, rgba);
+            written++;
+        }
+        return written;
+    }
+
+    private static void writeRotatedQuadLegacy(final FloatBuffer positions,
+                                               final FloatBuffer texCoords,
+                                               final ByteBuffer colors,
+                                               final int quadIndex,
+                                               final BatchQuadAccessor qa,
+                                               final float outerAngleDeg,
+                                               final float outerCos,
+                                               final float outerSin,
+                                               final int rgba) {
+        final float qw = qa.ssoptimizer$getWidth();
+        final float qh = qa.ssoptimizer$getHeight();
+        final float lx = qa.ssoptimizer$getCenterX();
+        final float ly = qa.ssoptimizer$getCenterY();
+        final float cx = lx * outerCos - ly * outerSin;
+        final float cy = lx * outerSin + ly * outerCos;
+
+        final float totalAngle = qa.ssoptimizer$getRotation() + outerAngleDeg;
+        final float cos;
+        final float sin;
+        if (totalAngle == 0.0f) {
+            cos = 1.0f;
+            sin = 0.0f;
+        } else {
+            final double rad = Math.toRadians(totalAngle);
+            cos = (float) Math.cos(rad);
+            sin = (float) Math.sin(rad);
+        }
+        final float ux = qw * cos;
+        final float uy = qw * sin;
+        final float vx = -qh * sin;
+        final float vy = qh * cos;
+        final float ox = cx - (ux * 0.5f + vx * 0.5f);
+        final float oy = cy - (uy * 0.5f + vy * 0.5f);
+
+        final float u0 = qa.ssoptimizer$getU();
+        final float v0 = qa.ssoptimizer$getV();
+        final float u1 = u0 + qa.ssoptimizer$getUWidth();
+        final float v1 = v0 + qa.ssoptimizer$getVHeight();
+
+        final int pBase = quadIndex << 3;
+        positions.put(pBase, ox);
+        positions.put(pBase + 1, oy);
+        positions.put(pBase + 2, ox + vx);
+        positions.put(pBase + 3, oy + vy);
+        positions.put(pBase + 4, ox + ux + vx);
+        positions.put(pBase + 5, oy + uy + vy);
+        positions.put(pBase + 6, ox + ux);
+        positions.put(pBase + 7, oy + uy);
+
+        texCoords.put(pBase, u0);
+        texCoords.put(pBase + 1, v0);
+        texCoords.put(pBase + 2, u0);
+        texCoords.put(pBase + 3, v1);
+        texCoords.put(pBase + 4, u1);
+        texCoords.put(pBase + 5, v1);
+        texCoords.put(pBase + 6, u1);
+        texCoords.put(pBase + 7, v0);
+
+        final byte r = (byte) ((rgba >>> 24) & 0xFF);
+        final byte g = (byte) ((rgba >>> 16) & 0xFF);
+        final byte b = (byte) ((rgba >>> 8) & 0xFF);
+        final byte a = (byte) (rgba & 0xFF);
+        final int cBase = quadIndex << 4;
+        for (int v = 0; v < 4; v++) {
+            final int off = cBase + (v << 2);
+            colors.put(off, r);
+            colors.put(off + 1, g);
+            colors.put(off + 2, b);
+            colors.put(off + 3, a);
         }
     }
 

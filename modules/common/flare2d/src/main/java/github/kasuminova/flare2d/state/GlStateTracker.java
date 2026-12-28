@@ -252,6 +252,18 @@ public interface GlStateTracker {
     /** 将兼容域 Alpha Test 比较函数标记为未知。 */
     void invalidateLegacyAlphaFunc();
 
+    /** 将兼容域模板参数（Func、Mask、Op）标记为未知，强制后续覆盖前重新采样驱动状态。 */
+    default void invalidateLegacyStencilParams() {
+    }
+
+    /** 将兼容域的 {@code GL_TEXTURE_ENV} 状态标记为未知。 */
+    default void invalidateLegacyTexEnv() {
+    }
+
+    /** 恢复兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 非默认位图与已知位图（供 {@code glPopAttrib} 使用）。 */
+    default void restoreLegacyTexEnvState(int nonDefaultMask, int knownMask) {
+    }
+
     /** 将兼容域矩阵模式标记为未知。 */
     default void invalidateLegacyMatrixMode() {
     }
@@ -330,6 +342,16 @@ public interface GlStateTracker {
 
     boolean isLegacyTexture2dEnableKnown(int unit);
 
+    /** 返回是否存在非零纹理单元（unit &gt; 0）启用了 {@code GL_TEXTURE_2D} 或其启用态未知。 */
+    default boolean hasLegacyNonZeroTexture2dEnabledOrUnknown() {
+        for (int unit = 1; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+            if (!isLegacyTexture2dEnableKnown(unit) || isLegacyTexture2dEnabled(unit)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     BlendMode legacyBlendMode();
 
     default boolean isLegacyBlendEnableKnown() {
@@ -387,6 +409,22 @@ public interface GlStateTracker {
     boolean isLegacyFogEnabled();
 
     boolean isLegacyTexEnvDefault();
+
+    /** 返回兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 非默认位图（位 {@code i} 为 1 表示单元 {@code i} 非默认）。 */
+    default int legacyTexEnvNonDefaultMask() {
+        return isLegacyTexEnvDefault() ? 0 : 1;
+    }
+
+    /** 返回兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 已知位图（位 {@code i} 为 1 表示单元 {@code i} 状态已知）。 */
+    default int legacyTexEnvKnownMask() {
+        return (1 << MAX_TRACKED_TEX_UNITS) - 1;
+    }
+
+    /** 返回兼容域 {@code GL_TEXTURE_ENV} 追踪状态是否全部单元已知。 */
+    default boolean isLegacyTexEnvKnown() {
+        final int allMask = (1 << MAX_TRACKED_TEX_UNITS) - 1;
+        return (legacyTexEnvKnownMask() & allMask) == allMask;
+    }
 
     int legacyMatrixMode();
 

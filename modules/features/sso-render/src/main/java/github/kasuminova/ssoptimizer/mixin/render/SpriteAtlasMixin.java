@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasRenderDiag;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
@@ -110,30 +111,112 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(this.texture);
     }
 
-    @Inject(method = "renderWithCorners(FFFFFFFF)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$healBeforeRenderWithCorners(final float x1, final float y1,
-                                                         final float x2, final float y2,
-                                                         final float x3, final float y3,
-                                                         final float x4, final float y4,
-                                                         final CallbackInfo ci) {
-        ssoptimizer$ensureAtlasRemapped("renderWithCorners");
+    @Redirect(method = {"renderWithCorners(FFFFFFFF)V", "renderAtCenterWithCornerColors(FF)V"},
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/graphics/TextureObject;bind()V"),
+            remap = false)
+    private void ssoptimizer$bindSpriteTextureRequired(final TextureObject targetTexture) {
+        this.ssoptimizer$bindSpriteTexture(targetTexture);
     }
 
-    @Redirect(method = {"renderNoBlendOrRotate(FFZ)V", "renderAtCenterWithCornerColors(FF)V"},
+    @Redirect(method = {"renderNoBlendOrRotate(FFZ)V", "renderNoBlendOrRotate(FFZZ)V"},
+            at = @At(value = "INVOKE",
+                    target = "Lcom/fs/graphics/TextureObject;bind()V"),
+            remap = false,
+            require = 0)
+    private void ssoptimizer$bindSpriteTextureOptional(final TextureObject targetTexture) {
+        this.ssoptimizer$bindSpriteTexture(targetTexture);
+    }
+
+    @Unique
+    private void ssoptimizer$bindSpriteTexture(final TextureObject targetTexture) {
+        if (targetTexture == null) {
+            return;
+        }
+        if (targetTexture.getClass() != TextureObject.class) {
+            this.ssoptimizer$ensureAtlasRemapped("bindSpriteTexture");
+            targetTexture.bind();
+            return;
+        }
+        if (targetTexture == this.texture) {
+            BridgeSupport.recordBindTexture2d(this.ssoptimizer$resolveSpriteTextureId());
+            return;
+        }
+        targetTexture.bind();
+    }
+
+    @Redirect(method = "renderAtCenterWithCornerColors(FF)V",
             at = @At(value = "INVOKE",
                     target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"),
             remap = false)
+    private void ssoptimizer$texCoordCornerColors(final float u, final float v) {
+        this.ssoptimizer$emitResolvedTexCoord(u, v);
+    }
+
+    @Redirect(method = {
+            "renderNoBlendOrRotate(FFZ)V",
+            "renderNoBlendOrRotate(FFZZ)V",
+            "renderVerticesAndTexCoordsOnly(FF)V",
+            "renderVerticesAndTexCoordsAndColorsOnly(FFLjava/awt/Color;Ljava/awt/Color;Ljava/awt/Color;Ljava/awt/Color;F)V"
+    },
+            at = @At(value = "INVOKE",
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"),
+            remap = false,
+            require = 0)
     private void ssoptimizer$texCoordWithAtlasOriginBridged(final float u, final float v) {
-        if (this.ssoptimizer$ensureAtlasRemapped("texCoordOriginFixup")) {
-            SpriteBatchBridge.setTexCoord2f(u + this.texX, v + this.texY);
-        } else {
+        this.ssoptimizer$emitResolvedTexCoord(u, v);
+    }
+
+    @Unique
+    private void ssoptimizer$emitResolvedTexCoord(final float u, final float v) {
+        if (!this.ssoptimizer$ensureAtlasRemapped("texCoordOriginFixup")) {
             SpriteBatchBridge.setTexCoord2f(u, v);
+            return;
         }
+        final int boundTexId = BridgeSupport.currentRecordingTexture2dOrUnknown();
+        if (boundTexId < 0 || (this.ssoptimizer$atlasTextureId > 0 && boundTexId == this.ssoptimizer$atlasTextureId)) {
+            SpriteBatchBridge.setTexCoord2f(u + this.texX, v + this.texY);
+            return;
+        }
+        // 外部明确绑定了非图集纹理时，将原版基于图集子区域 texWidth/texHeight 算出的 UV 还原回原始单图 UV 空间。
+        final float resolvedU = ssoptimizer$restoreNonAtlasCoord(
+                u, this.texWidth, this.ssoptimizer$originTexX(), this.ssoptimizer$originTexWidth(),
+                this.ssoptimizer$atlasScaleU);
+        final float resolvedV = ssoptimizer$restoreNonAtlasCoord(
+                v, this.texHeight, this.ssoptimizer$originTexY(), this.ssoptimizer$originTexHeight(),
+                this.ssoptimizer$atlasScaleV);
+        SpriteBatchBridge.setTexCoord2f(resolvedU, resolvedV);
+    }
+
+    @Unique
+    private static float ssoptimizer$restoreNonAtlasCoord(final float coord,
+                                                          final float atlasSpan,
+                                                          final float originOffset,
+                                                          final float originSpan,
+                                                          final float scale) {
+        if (coord == 0.0f) {
+            return originOffset;
+        }
+        if (coord == 0.001f) {
+            return originOffset + 0.001f;
+        }
+        if (coord == atlasSpan) {
+            return originOffset + originSpan;
+        }
+        if (coord == atlasSpan - 0.001f) {
+            return originOffset + originSpan - 0.001f;
+        }
+        return originOffset + AtlasUvMapper.atlasToOriginal(0.0f, scale, coord);
     }
 
     @Override
     public boolean ssoptimizer$isAtlasRemapped() {
         return this.ssoptimizer$atlasRemapped;
+    }
+
+    @Override
+    public int ssoptimizer$atlasTextureId() {
+        return this.ssoptimizer$atlasRemapped ? this.ssoptimizer$atlasTextureId : 0;
     }
 
     @Override
@@ -277,6 +360,46 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     @Override
     public float ssoptimizer$rawTexHeight() {
         return this.texHeight;
+    }
+
+    @Override
+    public float ssoptimizer$originTexX() {
+        if (!this.ssoptimizer$atlasRemapped) {
+            return this.texX;
+        }
+        return this.texX == this.ssoptimizer$atlasLastTexX
+                ? this.ssoptimizer$atlasOriginTexX
+                : AtlasUvMapper.atlasToOriginal(this.ssoptimizer$atlasOriginU, this.ssoptimizer$atlasScaleU, this.texX);
+    }
+
+    @Override
+    public float ssoptimizer$originTexY() {
+        if (!this.ssoptimizer$atlasRemapped) {
+            return this.texY;
+        }
+        return this.texY == this.ssoptimizer$atlasLastTexY
+                ? this.ssoptimizer$atlasOriginTexY
+                : AtlasUvMapper.atlasToOriginal(this.ssoptimizer$atlasOriginV, this.ssoptimizer$atlasScaleV, this.texY);
+    }
+
+    @Override
+    public float ssoptimizer$originTexWidth() {
+        if (!this.ssoptimizer$atlasRemapped) {
+            return this.texWidth;
+        }
+        return this.texWidth == this.ssoptimizer$atlasLastTexWidth
+                ? this.ssoptimizer$atlasOriginTexWidth
+                : AtlasUvMapper.atlasToOriginal(0.0F, this.ssoptimizer$atlasScaleU, this.texWidth);
+    }
+
+    @Override
+    public float ssoptimizer$originTexHeight() {
+        if (!this.ssoptimizer$atlasRemapped) {
+            return this.texHeight;
+        }
+        return this.texHeight == this.ssoptimizer$atlasLastTexHeight
+                ? this.ssoptimizer$atlasOriginTexHeight
+                : AtlasUvMapper.atlasToOriginal(0.0F, this.ssoptimizer$atlasScaleV, this.texHeight);
     }
 
     private boolean ssoptimizer$cacheOriginAndRemap(final TextureObject source) {

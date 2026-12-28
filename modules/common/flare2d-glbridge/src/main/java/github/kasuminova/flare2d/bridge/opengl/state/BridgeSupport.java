@@ -123,6 +123,7 @@ public final class BridgeSupport {
     private static final FlareGlHost FLARE_HOST = FlareGlHost.createLwjgl3();
     private static final RenderExecutionState EXECUTION_STATE =
             new RenderExecutionState(FLARE_HOST.stateTracker());
+    private static final SharedGlHandleRegistry SHARED_HANDLES = new SharedGlHandleRegistry();
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
     private static final int[] clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
     private static final int[] clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
@@ -205,6 +206,9 @@ public final class BridgeSupport {
         mainRecordingContext = null;
         executedArrayBufferBinding = 0;
         EXECUTION_STATE.onContextRecreated();
+        SHARED_HANDLES.clear();
+        LEAKED_PRIMITIVE_WARN_COUNT.set(0);
+        VertexStream.consumeLastBeginTrace();
         FLARE_HOST.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
         GluSphereMeshCache.onContextRecreated();
@@ -567,15 +571,81 @@ public final class BridgeSupport {
         if (!ctx.vertexStream.hasOpenSegment()) {
             return;
         }
+        final Throwable originTrace = ctx.vertexStream.consumeOpenBeginTrace();
         if (LEAKED_PRIMITIVE_WARN_COUNT.get() < MAX_LEAKED_PRIMITIVE_WARN_LOGS) {
             final int count = LEAKED_PRIMITIVE_WARN_COUNT.incrementAndGet();
             if (count <= MAX_LEAKED_PRIMITIVE_WARN_LOGS) {
-                LOGGER.warn("[SSOptimizer] 在 " + site
-                        + " 检测到未闭合的 glBegin 图元，可能由上游渲染遗漏 glEnd 导致；已自动补发 glEnd 闭合（第 "
-                        + count + " 次）", new Throwable("未闭合 glBegin 诊断堆栈"));
+                if (originTrace != null) {
+                    LOGGER.warn("[SSOptimizer] 在 " + site
+                            + " 检测到未闭合的 glBegin 图元，可能由上游渲染遗漏 glEnd 导致；已自动补发 glEnd 闭合（第 "
+                            + count + " 次）。捕获到的上游 glBegin 源头调用栈：", originTrace);
+                } else if (count < MAX_LEAKED_PRIMITIVE_WARN_LOGS) {
+                    VertexStream.armNextBeginTrace();
+                    LOGGER.warn("[SSOptimizer] 在 " + site
+                            + " 检测到未闭合的 glBegin 图元，可能由上游渲染遗漏 glEnd 导致；已自动补发 glEnd 闭合（第 "
+                            + count + " 次），已开启下一次 glBegin 源头采样", new Throwable("未闭合 glBegin 诊断堆栈"));
+                } else {
+                    LOGGER.warn("[SSOptimizer] 在 " + site
+                            + " 检测到未闭合的 glBegin 图元，可能由上游渲染遗漏 glEnd 导致；已自动补发 glEnd 闭合（第 "
+                            + count + " 次）", new Throwable("未闭合 glBegin 诊断堆栈"));
+                }
             }
         }
         ctx.vertexStream.end();
+    }
+
+    public static void enqueueMultiTexCoord1f(final int target, final float s) {
+        final RecordingContext ctx = recordingContext();
+        if (ctx.vertexStream.hasOpenSegment()) {
+            ctx.vertexStream.multiTexCoord1f(target, s);
+            return;
+        }
+        final RenderQueue q = queue;
+        if (q != null && q.isRenderThread()) {
+            if (!ctx.vertexStream.isEmpty()) {
+                flushVertexStream(ctx);
+            }
+            org.lwjgl.opengl.GL13.glMultiTexCoord1f(target, s);
+            return;
+        }
+        if (ctx.isRecordingDisplayList() || isCompilingDisplayList()) {
+            if (!ctx.vertexStream.isEmpty()) {
+                flushVertexStream(ctx);
+            }
+            enqueue(ctx, () -> org.lwjgl.opengl.GL13.glMultiTexCoord1f(target, s));
+            return;
+        }
+        ctx.vertexStream.multiTexCoord1f(target, s);
+        if (ctx.auxNative || ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
+    }
+
+    public static void enqueueMultiTexCoord2f(final int target, final float s, final float t) {
+        final RecordingContext ctx = recordingContext();
+        if (ctx.vertexStream.hasOpenSegment()) {
+            ctx.vertexStream.multiTexCoord2f(target, s, t);
+            return;
+        }
+        final RenderQueue q = queue;
+        if (q != null && q.isRenderThread()) {
+            if (!ctx.vertexStream.isEmpty()) {
+                flushVertexStream(ctx);
+            }
+            org.lwjgl.opengl.GL13.glMultiTexCoord2f(target, s, t);
+            return;
+        }
+        if (ctx.isRecordingDisplayList() || isCompilingDisplayList()) {
+            if (!ctx.vertexStream.isEmpty()) {
+                flushVertexStream(ctx);
+            }
+            enqueue(ctx, () -> org.lwjgl.opengl.GL13.glMultiTexCoord2f(target, s, t));
+            return;
+        }
+        ctx.vertexStream.multiTexCoord2f(target, s, t);
+        if (ctx.auxNative || ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
+            flushVertexStream(ctx);
+        }
     }
 
     /** 命令须排在当前顶点流之后；aux 线程在自己的共享上下文执行。 */
@@ -1342,6 +1412,21 @@ public final class BridgeSupport {
         if (!sim.isLightingDisabledFast()) {
             return "GL_LIGHTING=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_LIGHTING);
         }
+        if (!sim.areClipPlanesDisabledFast()) {
+            return "GL_CLIP_PLANE";
+        }
+        if (!sim.areTexGenDisabledFast()) {
+            return "GL_TEXTURE_GEN";
+        }
+        if (!sim.areNonZeroTexture2dDisabledFast()) {
+            return "nonZeroTex2dEnabled";
+        }
+        if (!sim.isTexEnvDefaultFast()) {
+            return "GL_TEXTURE_ENV!=default";
+        }
+        if (!sim.isPolygonModeFillFast()) {
+            return "GL_POLYGON_MODE!=GL_FILL";
+        }
         if (sim.alphaTestCompatibilityFast() < 0) {
             final Boolean alphaTest = sim.getBoolean(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
             if (alphaTest == null) {
@@ -1438,6 +1523,21 @@ public final class BridgeSupport {
         if (!sim.isLightingDisabledFast()) {
             return rejectRecordingBlend(ctx, 1 << 5, "GL_LIGHTING=" + sim.getBoolean(org.lwjgl.opengl.GL11.GL_LIGHTING));
         }
+        if (!sim.areClipPlanesDisabledFast()) {
+            return rejectRecordingBlend(ctx, 1 << 10, "GL_CLIP_PLANE 启用或处于未知态");
+        }
+        if (!sim.areTexGenDisabledFast()) {
+            return rejectRecordingBlend(ctx, 1 << 11, "GL_TEXTURE_GEN 启用或处于未知态");
+        }
+        if (!sim.areNonZeroTexture2dDisabledFast()) {
+            return rejectRecordingBlend(ctx, 1 << 12, "非零纹理单元 GL_TEXTURE_2D 启用或处于未知态");
+        }
+        if (!sim.isTexEnvDefaultFast()) {
+            return rejectRecordingBlend(ctx, 1 << 13, "GL_TEXTURE_ENV 非默认或处于未知态");
+        }
+        if (!sim.isPolygonModeFillFast()) {
+            return rejectRecordingBlend(ctx, 1 << 14, "GL_POLYGON_MODE 非 GL_FILL 或处于未知态");
+        }
         if (sim.alphaTestCompatibilityFast() < 0) {
             final Boolean alphaTest = sim.getBoolean(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
             if (alphaTest == null) {
@@ -1516,9 +1616,14 @@ public final class BridgeSupport {
         return new BlendMode(true, srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha);
     }
 
-    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元）。 */
+    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。 */
     public static int currentRecordingTexture2d() {
         return recordingContext().simulatedState.currentTexture2dBindingFast();
+    }
+
+    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元），状态未知时返回 -1。 */
+    public static int currentRecordingTexture2dOrUnknown() {
+        return recordingContext().simulatedState.currentTexture2dBindingOrUnknownFast();
     }
 
     /** 返回当前录制线程上是否开启了混合。 */
@@ -1534,6 +1639,127 @@ public final class BridgeSupport {
     /** 返回当前录制线程上记录的深度遮罩、模板与裁剪是否未处于 Display List 编译期。 */
     public static boolean isRecordingCompilingDisplayList() {
         return recordingContext().isRecordingDisplayList();
+    }
+
+    /** 返回当前录制线程是否绑定了非默认 Draw Framebuffer 且关闭（或未知）了 Alpha 写入掩码。 */
+    public static boolean isRecordingNonDefaultFramebufferWithAlphaMaskDisabled() {
+        return recordingContext().simulatedState.isNonDefaultFramebufferWithAlphaMaskDisabledFast();
+    }
+
+    public static void onSharedTextureCreated(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        if (!isMainRecordingThread()) {
+            SHARED_HANDLES.markAuxActivity();
+        }
+        SHARED_HANDLES.addTexture(texture);
+    }
+
+    public static void onSharedTextureDeleted(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        if (!isMainRecordingThread()) {
+            SHARED_HANDLES.markAuxActivity();
+        }
+        SHARED_HANDLES.removeTexture(texture);
+    }
+
+    public static boolean queryIsTexture(final int texture) {
+        if (texture <= 0) {
+            return false;
+        }
+        if (isMainRecordingThread()) {
+            resyncSimulatedStateIfAuxDirty();
+            if (SHARED_HANDLES.isTextureLive(texture)) {
+                return true;
+            }
+            final SimulatedGlState sim = simulatedState();
+            if (SHARED_HANDLES.wasTextureDeleted(texture)) {
+                sim.onDeleteTexture(texture);
+                return false;
+            }
+            if (sim.isTexture(texture)) {
+                return true;
+            }
+            final long auxEpoch = RenderQueueImpl.auxSubmissionEpoch();
+            final boolean hasCrossThreadActivity = auxEpoch != 0L || SHARED_HANDLES.hasAuxActivityObserved();
+            if (!hasCrossThreadActivity || SHARED_HANDLES.isTextureKnownAbsent(texture, auxEpoch)) {
+                return false;
+            }
+            final boolean authoritative = blockingGet(() -> org.lwjgl.opengl.GL11.glIsTexture(texture));
+            if (authoritative) {
+                SHARED_HANDLES.addTexture(texture);
+                sim.onGenTexture(texture);
+            } else {
+                SHARED_HANDLES.markTextureAbsent(texture, auxEpoch);
+            }
+            return authoritative;
+        }
+        final boolean live = blockingGet(() -> org.lwjgl.opengl.GL11.glIsTexture(texture));
+        if (live && !SHARED_HANDLES.wasTextureDeleted(texture)) {
+            SHARED_HANDLES.addTexture(texture);
+        }
+        return live;
+    }
+
+    public static void onSharedProgramCreated(final int program) {
+        if (program <= 0) {
+            return;
+        }
+        if (!isMainRecordingThread()) {
+            SHARED_HANDLES.markAuxActivity();
+        }
+        SHARED_HANDLES.addProgram(program);
+    }
+
+    public static void onSharedProgramDeleted(final int program) {
+        if (program <= 0) {
+            return;
+        }
+        if (!isMainRecordingThread()) {
+            SHARED_HANDLES.markAuxActivity();
+        }
+        SHARED_HANDLES.removeProgram(program);
+    }
+
+    public static boolean queryIsProgram(final int program) {
+        if (program <= 0) {
+            return false;
+        }
+        if (isMainRecordingThread()) {
+            resyncSimulatedStateIfAuxDirty();
+            final SimulatedGlState sim = simulatedState();
+            if (SHARED_HANDLES.isProgramLive(program)) {
+                return true;
+            }
+            if (SHARED_HANDLES.wasProgramDeleted(program)) {
+                sim.onDeleteProgram(program);
+                return sim.isProgram(program);
+            }
+            if (sim.isProgram(program)) {
+                return true;
+            }
+            final long auxEpoch = RenderQueueImpl.auxSubmissionEpoch();
+            final boolean hasCrossThreadActivity = auxEpoch != 0L || SHARED_HANDLES.hasAuxActivityObserved();
+            if (!hasCrossThreadActivity || SHARED_HANDLES.isProgramKnownAbsent(program, auxEpoch)) {
+                return false;
+            }
+            final boolean authoritative = blockingGet(() -> org.lwjgl.opengl.GL20.glIsProgram(program));
+            if (authoritative) {
+                SHARED_HANDLES.addProgram(program);
+                sim.onCreateProgram(program);
+            } else {
+                SHARED_HANDLES.markProgramAbsent(program, auxEpoch);
+            }
+            return authoritative;
+        }
+        final boolean live = blockingGet(() -> org.lwjgl.opengl.GL20.glIsProgram(program));
+        if (live && !SHARED_HANDLES.wasProgramDeleted(program)) {
+            SHARED_HANDLES.addProgram(program);
+        }
+        return live;
     }
 
     /** 在录制线程同步 2D 纹理启用与混合状态到模拟队列，供与游戏原版交错的绘制边界保持兼容状态一致。 */
@@ -1615,6 +1841,63 @@ public final class BridgeSupport {
         GL11.glDisable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
     }
 
+    /** 保存兼容域启用态、颜色缓冲（含混合/颜色掩码）与模板状态。 */
+    public static void recordLegacyDecalAttribPush() {
+        GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ENABLE_BIT
+                | org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT
+                | org.lwjgl.opengl.GL11.GL_STENCIL_BUFFER_BIT);
+    }
+
+    /** 还原由 {@link #recordLegacyDecalAttribPush()} 保存的兼容域状态。 */
+    public static void recordLegacyDecalAttribPop() {
+        GL11.glPopAttrib();
+    }
+
+    /** 在录制线程更新兼容域颜色通道写入掩码。 */
+    public static void recordColorMask(final boolean red, final boolean green,
+                                       final boolean blue, final boolean alpha) {
+        GL11.glColorMask(red, green, blue, alpha);
+    }
+
+    /** 在录制线程使用兼容顶点流清空当前局部坐标系 [-halfSize, halfSize] 区域内的模板值为 0。 */
+    public static void recordLegacyStencilClearSquare(final float halfSize) {
+        GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ENABLE_BIT
+                | org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT
+                | org.lwjgl.opengl.GL11.GL_STENCIL_BUFFER_BIT);
+        try {
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
+            GL11.glColorMask(false, false, false, false);
+            GL11.glEnable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
+            GL11.glStencilMask(0xFF);
+            GL11.glStencilFunc(org.lwjgl.opengl.GL11.GL_NEVER, 0, 1);
+            GL11.glStencilOp(org.lwjgl.opengl.GL11.GL_REPLACE,
+                    org.lwjgl.opengl.GL11.GL_REPLACE,
+                    org.lwjgl.opengl.GL11.GL_REPLACE);
+            GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
+            try {
+                GL11.glVertex2f(-halfSize, -halfSize);
+                GL11.glVertex2f(-halfSize, halfSize);
+                GL11.glVertex2f(halfSize, halfSize);
+                GL11.glVertex2f(halfSize, -halfSize);
+            } finally {
+                GL11.glEnd();
+            }
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    /** 在录制线程开启兼容域模板相等（值为 1）裁剪测试且不修改模板内容。 */
+    public static void recordStencilTestEqualOne() {
+        GL11.glEnable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
+        GL11.glStencilFunc(org.lwjgl.opengl.GL11.GL_EQUAL, 1, 1);
+        GL11.glStencilOp(org.lwjgl.opengl.GL11.GL_KEEP,
+                org.lwjgl.opengl.GL11.GL_KEEP,
+                org.lwjgl.opengl.GL11.GL_KEEP);
+    }
+
     /** 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。 */
     public static void onRenderThreadGlContextReady() {
         resetMainGlContext();
@@ -1646,6 +1929,7 @@ public final class BridgeSupport {
         ctx.stateDedup.invalidate();
         ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
         resetAllIdStashes();
+        SHARED_HANDLES.clear();
         EXECUTION_STATE.onContextRecreated();
         FLARE_HOST.onContextRecreated();
         VertexBatchCommand.onContextRecreated();
@@ -1712,6 +1996,7 @@ public final class BridgeSupport {
     public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
     public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }
     public static void onExecutedTexEnvBuffer(final int target, final int pname) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnvBuffer(target, pname); }
+    public static void onExecutedPolygonMode(final int face, final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onPolygonMode(face, mode); }
     public static void onExecutedBindVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onBindVertexArray(vao); }
     public static void onExecutedDeleteVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteVertexArray(vao); }
     public static void onExecutedBindElementArrayBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindElementArrayBuffer(buffer); }
@@ -1720,7 +2005,14 @@ public final class BridgeSupport {
     public static void onExecutedBindFramebuffer(final int target, final int framebuffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindFramebuffer(target, framebuffer); }
     public static void onExecutedDeleteFramebuffer(final int framebuffer) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteFramebuffer(framebuffer); }
     public static void onExecutedBindTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTexture(target, texture); }
-    public static void onExecutedCreateTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onCreateTexture(target, texture); }
+    public static void onExecutedCreateTexture(final int target, final int texture) {
+        if (texture > 0) {
+            SHARED_HANDLES.addTexture(texture);
+        }
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCreateTexture(target, texture);
+        }
+    }
     public static void onExecutedBindTextureUnit(final int unit, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextureUnit(unit, texture); }
     public static void onExecutedBindTextures(final int first, final int count, final IntBuffer textures) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextures(first, count, textures); }
     public static void onExecutedDeleteTexture(final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteTexture(texture); }

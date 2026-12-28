@@ -1,21 +1,42 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.log4j.Logger;
+import org.lwjgl.opengl.GL11;
 
 /**
  * 单个录制线程的 client pointer 状态。离散 pointer 与 interleaved 快照互斥；
  * 实例非线程安全，每个生产者线程独立持有。
  */
 public final class ClientPointerState {
+    private static final Logger LOGGER = Logger.getLogger(ClientPointerState.class);
+    private static final int MAX_STACK_WARN_LOGS = 8;
+    private static final AtomicInteger PUSH_OVERFLOW_WARN_COUNT = new AtomicInteger();
+    private static final AtomicInteger POP_UNDERFLOW_WARN_COUNT = new AtomicInteger();
+
+    private static final int CAP_VERTEX = 1;
+    private static final int CAP_COLOR = 1 << 1;
+    private static final int CAP_TEX_COORD = 1 << 2;
+    private static final int CAP_NORMAL = 1 << 3;
+
     private PointerSnapshot vertex;
     private PointerSnapshot color;
     private PointerSnapshot texCoord;
     private PointerSnapshot normal;
     private PointerSnapshot interleaved;
     private int arrayBufferBinding;
+    private int enabledClientCaps;
+
     private static final int ATTRIB_STACK_MAX = 64;
-    private final int[] attribMasks       = new int[ATTRIB_STACK_MAX];
+    private final int[] attribMasks = new int[ATTRIB_STACK_MAX];
     private final int[] attribArrayBuffer = new int[ATTRIB_STACK_MAX];
+    private final int[] attribEnabledCaps = new int[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribVertex = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribColor = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribTexCoord = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribNormal = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribInterleaved = new PointerSnapshot[ATTRIB_STACK_MAX];
     private int attribDepth;
 
     public int arrayBufferBinding() {
@@ -26,22 +47,118 @@ public final class ClientPointerState {
         this.arrayBufferBinding = buffer;
     }
 
-    public void pushClientAttrib(int mask) {
-        if (attribDepth >= ATTRIB_STACK_MAX) {
+    public void setClientStateEnabled(final int arrayCap, final boolean enabled) {
+        final int bit = capBit(arrayCap);
+        if (bit == 0) {
             return;
         }
-        attribMasks[attribDepth] = mask;
-        attribArrayBuffer[attribDepth] = arrayBufferBinding;
-        attribDepth++;
+        if (enabled) {
+            enabledClientCaps |= bit;
+        } else {
+            enabledClientCaps &= ~bit;
+        }
+    }
+
+    boolean isClientStateEnabled(final int arrayCap) {
+        final int bit = capBit(arrayCap);
+        return bit != 0 && (enabledClientCaps & bit) != 0;
+    }
+
+    int attribDepth() {
+        return attribDepth;
+    }
+
+    public void onDeleteBuffer(final int bufferId) {
+        if (bufferId <= 0) {
+            return;
+        }
+        if (arrayBufferBinding == bufferId) {
+            arrayBufferBinding = 0;
+        }
+        vertex = clearIfDeletedBuffer(vertex, bufferId);
+        color = clearIfDeletedBuffer(color, bufferId);
+        texCoord = clearIfDeletedBuffer(texCoord, bufferId);
+        normal = clearIfDeletedBuffer(normal, bufferId);
+        interleaved = clearIfDeletedBuffer(interleaved, bufferId);
+
+        for (int i = 0; i < attribDepth; i++) {
+            if ((attribMasks[i] & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) == 0) {
+                continue;
+            }
+            if (attribArrayBuffer[i] == bufferId) {
+                attribArrayBuffer[i] = 0;
+            }
+            attribVertex[i] = clearIfDeletedBuffer(attribVertex[i], bufferId);
+            attribColor[i] = clearIfDeletedBuffer(attribColor[i], bufferId);
+            attribTexCoord[i] = clearIfDeletedBuffer(attribTexCoord[i], bufferId);
+            attribNormal[i] = clearIfDeletedBuffer(attribNormal[i], bufferId);
+            attribInterleaved[i] = clearIfDeletedBuffer(attribInterleaved[i], bufferId);
+        }
+    }
+
+    public void pushClientAttrib(int mask) {
+        if (attribDepth >= ATTRIB_STACK_MAX) {
+            if (PUSH_OVERFLOW_WARN_COUNT.get() < MAX_STACK_WARN_LOGS) {
+                final int count = PUSH_OVERFLOW_WARN_COUNT.incrementAndGet();
+                if (count <= MAX_STACK_WARN_LOGS) {
+                    LOGGER.warn("[SSOptimizer] ClientPointerState 属性栈溢出（depth=" + attribDepth
+                            + "），跳过本次 pushClientAttrib（第 " + count + " 次）");
+                }
+            }
+            return;
+        }
+        final int slot = attribDepth;
+        attribMasks[slot] = mask;
+        if ((mask & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0) {
+            attribArrayBuffer[slot] = arrayBufferBinding;
+            attribEnabledCaps[slot] = enabledClientCaps;
+            attribVertex[slot] = retainHeld(vertex);
+            attribColor[slot] = retainHeld(color);
+            attribTexCoord[slot] = retainHeld(texCoord);
+            attribNormal[slot] = retainHeld(normal);
+            attribInterleaved[slot] = retainHeld(interleaved);
+        }
+        attribDepth = slot + 1;
     }
 
     public void popClientAttrib() {
         if (attribDepth <= 0) {
+            if (POP_UNDERFLOW_WARN_COUNT.get() < MAX_STACK_WARN_LOGS) {
+                final int count = POP_UNDERFLOW_WARN_COUNT.incrementAndGet();
+                if (count <= MAX_STACK_WARN_LOGS) {
+                    LOGGER.warn("[SSOptimizer] ClientPointerState 属性栈下溢，忽略孤立 popClientAttrib（第 "
+                            + count + " 次）");
+                }
+            }
             return;
         }
-        final int mask = attribMasks[--attribDepth];
-        if ((mask & org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0) {
-            arrayBufferBinding = attribArrayBuffer[attribDepth];
+        final int slot = --attribDepth;
+        final int mask = attribMasks[slot];
+        if ((mask & GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0) {
+            final PointerSnapshot savedVertex = attribVertex[slot];
+            final PointerSnapshot savedColor = attribColor[slot];
+            final PointerSnapshot savedTexCoord = attribTexCoord[slot];
+            final PointerSnapshot savedNormal = attribNormal[slot];
+            final PointerSnapshot savedInterleaved = attribInterleaved[slot];
+            attribVertex[slot] = null;
+            attribColor[slot] = null;
+            attribTexCoord[slot] = null;
+            attribNormal[slot] = null;
+            attribInterleaved[slot] = null;
+
+            releaseHeld(vertex);
+            releaseHeld(color);
+            releaseHeld(texCoord);
+            releaseHeld(normal);
+            releaseHeld(interleaved);
+
+            vertex = savedVertex;
+            color = savedColor;
+            texCoord = savedTexCoord;
+            normal = savedNormal;
+            interleaved = savedInterleaved;
+            arrayBufferBinding = attribArrayBuffer[slot];
+            enabledClientCaps = attribEnabledCaps[slot];
         }
     }
 
@@ -91,6 +208,49 @@ public final class ClientPointerState {
         color = null;
         texCoord = null;
         normal = null;
+        if (snapshot != null) {
+            enabledClientCaps = interleavedCapsMask(snapshot.size);
+        }
+    }
+
+    private static int capBit(final int arrayCap) {
+        return switch (arrayCap) {
+            case GL11.GL_VERTEX_ARRAY -> CAP_VERTEX;
+            case GL11.GL_COLOR_ARRAY -> CAP_COLOR;
+            case GL11.GL_TEXTURE_COORD_ARRAY -> CAP_TEX_COORD;
+            case GL11.GL_NORMAL_ARRAY -> CAP_NORMAL;
+            default -> 0;
+        };
+    }
+
+    private static int interleavedCapsMask(final int format) {
+        return switch (format) {
+            case GL11.GL_V2F, GL11.GL_V3F -> CAP_VERTEX;
+            case GL11.GL_C4UB_V2F, GL11.GL_C4UB_V3F, GL11.GL_C3F_V3F -> CAP_COLOR | CAP_VERTEX;
+            case GL11.GL_N3F_V3F -> CAP_NORMAL | CAP_VERTEX;
+            case GL11.GL_C4F_N3F_V3F -> CAP_COLOR | CAP_NORMAL | CAP_VERTEX;
+            case GL11.GL_T2F_V3F, GL11.GL_T4F_V4F -> CAP_TEX_COORD | CAP_VERTEX;
+            case GL11.GL_T2F_C4UB_V3F, GL11.GL_T2F_C3F_V3F -> CAP_TEX_COORD | CAP_COLOR | CAP_VERTEX;
+            case GL11.GL_T2F_N3F_V3F -> CAP_TEX_COORD | CAP_NORMAL | CAP_VERTEX;
+            case GL11.GL_T2F_C4F_N3F_V3F, GL11.GL_T4F_C4F_N3F_V4F ->
+                    CAP_TEX_COORD | CAP_COLOR | CAP_NORMAL | CAP_VERTEX;
+            default -> CAP_VERTEX;
+        };
+    }
+
+    private static PointerSnapshot retainHeld(final PointerSnapshot snapshot) {
+        if (snapshot != null) {
+            snapshot.retain();
+        }
+        return snapshot;
+    }
+
+    private static PointerSnapshot clearIfDeletedBuffer(final PointerSnapshot snapshot, final int bufferId) {
+        if (snapshot != null && snapshot.data == null && snapshot.vboId == bufferId) {
+            snapshot.release();
+            return null;
+        }
+        return snapshot;
     }
 
     private static void releaseHeld(PointerSnapshot snapshot) {
@@ -100,31 +260,33 @@ public final class ClientPointerState {
     }
 
     /**
-     * 捕获当前快照组并增加各快照的引用计数；draw 执行完后由
+     * 捕获当前已启用的快照组并增加各快照的引用计数；draw 执行完后由
      * {@link PointerSnapshotGroup#release()} 配对归还。
      *
-     * @return 当前快照组（全未设置时为空组）
+     * @return 当前快照组（无已启用指针时为空组）
      */
     public PointerSnapshotGroup capture() {
         PointerSnapshotGroup group = BridgeSupport.acquireSnapshotGroup();
         if (interleaved != null) {
-            interleaved.retain();
-            group.add(interleaved);
+            if (enabledClientCaps != 0) {
+                interleaved.retain();
+                group.add(interleaved);
+            }
             return group;
         }
-        if (vertex != null) {
+        if (vertex != null && (enabledClientCaps & CAP_VERTEX) != 0) {
             vertex.retain();
             group.add(vertex);
         }
-        if (color != null) {
+        if (color != null && (enabledClientCaps & CAP_COLOR) != 0) {
             color.retain();
             group.add(color);
         }
-        if (texCoord != null) {
+        if (texCoord != null && (enabledClientCaps & CAP_TEX_COORD) != 0) {
             texCoord.retain();
             group.add(texCoord);
         }
-        if (normal != null) {
+        if (normal != null && (enabledClientCaps & CAP_NORMAL) != 0) {
             normal.retain();
             group.add(normal);
         }

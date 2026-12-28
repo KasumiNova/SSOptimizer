@@ -6,6 +6,7 @@ import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.entities.ship.trackers.AimTracker;
 import com.fs.starfarer.combat.entities.ship.trackers.ShieldWeaponTracker;
 import com.fs.starfarer.combat.systems.OffsetPoint;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
@@ -14,9 +15,11 @@ import github.kasuminova.ssoptimizer.common.render.shield.ShieldRenderHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.*;
 
@@ -91,9 +94,13 @@ public abstract class ShieldRenderMixin implements ShieldModernState {
     @Unique
     private final ShieldRenderHelper.Params ssoptimizer$renderParams = new ShieldRenderHelper.Params();
 
-    @Overwrite(remap = false)
-    public void render(float amount) {
+    @Inject(method = "render(F)V", at = @At("HEAD"), cancellable = true, remap = false)
+    private void ssoptimizer$renderModern(final float amount, final CallbackInfo ci) {
         if (this.skipRendering) {
+            ci.cancel();
+            return;
+        }
+        if (BridgeSupport.resolveRecordingBlendMode(true) == null) {
             return;
         }
 
@@ -128,6 +135,7 @@ public abstract class ShieldRenderMixin implements ShieldModernState {
         p.bandTexture = this.bandTexture;
 
         ShieldRenderHelper.render(p);
+        ci.cancel();
     }
 
     @Override

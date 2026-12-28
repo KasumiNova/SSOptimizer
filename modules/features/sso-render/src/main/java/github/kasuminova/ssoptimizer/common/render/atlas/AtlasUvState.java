@@ -5,6 +5,8 @@ import com.fs.graphics.TextureObject;
 public interface AtlasUvState {
     boolean ssoptimizer$isAtlasRemapped();
 
+    int ssoptimizer$atlasTextureId();
+
     float ssoptimizer$atlasInsetU();
 
     float ssoptimizer$atlasInsetV();
@@ -28,4 +30,12 @@ public interface AtlasUvState {
     float ssoptimizer$rawTexWidth();
 
     float ssoptimizer$rawTexHeight();
+
+    float ssoptimizer$originTexX();
+
+    float ssoptimizer$originTexY();
+
+    float ssoptimizer$originTexWidth();
+
+    float ssoptimizer$originTexHeight();
 }

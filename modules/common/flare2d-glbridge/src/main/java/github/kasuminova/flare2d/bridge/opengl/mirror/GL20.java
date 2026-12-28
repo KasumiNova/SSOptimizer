@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 
 import java.nio.IntBuffer;
 
@@ -22,7 +23,10 @@ public final class GL20 extends GL20Gen {
     }
 
     public static void glUseProgram(int program) {
-        BridgeSupport.simulatedState().onUseProgram(program);
+        if (program > 0) {
+            BridgeSupport.onSharedProgramCreated(program);
+        }
+        BridgeSupport.simulatedState().onUseProgram(program, BridgeSupport::onSharedProgramDeleted);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL20.glUseProgram(program);
             BridgeSupport.onExecutedUseProgram(program);
@@ -98,11 +102,16 @@ public final class GL20 extends GL20Gen {
     public static int glCreateProgram() {
         final int program = GL20Gen.glCreateProgram();
         BridgeSupport.simulatedState().onCreateProgram(program);
+        BridgeSupport.onSharedProgramCreated(program);
         return program;
     }
 
     public static void glDeleteProgram(int program) {
-        BridgeSupport.simulatedState().onDeleteProgram(program);
+        final SimulatedGlState sim = BridgeSupport.simulatedState();
+        sim.onDeleteProgram(program);
+        if (!sim.isProgram(program)) {
+            BridgeSupport.onSharedProgramDeleted(program);
+        }
         GL20Gen.glDeleteProgram(program);
     }
 
@@ -135,10 +144,6 @@ public final class GL20 extends GL20Gen {
     }
 
     public static boolean glIsProgram(int program) {
-        if (BridgeSupport.isMainRecordingThread()) {
-            BridgeSupport.resyncSimulatedStateIfAuxDirty();
-            return BridgeSupport.simulatedState().isProgram(program);
-        }
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL20.glIsProgram(program));
+        return BridgeSupport.queryIsProgram(program);
     }
 }

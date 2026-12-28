@@ -245,7 +245,12 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         when (category) {
             "program_create", "program_create_linked" -> {
                 val register = if (category == "program_create") "created" else "createdLinked"
-                sb.append("        return BridgeSupport.blockingGetResource(() -> UniformLookup.$register($real($args)));\n")
+                sb.append("        final int program = BridgeSupport.blockingGetResource(() -> UniformLookup.$register($real($args)));\n")
+                sb.append("        if (program > 0) {\n")
+                sb.append("            BridgeSupport.simulatedState().onCreateProgram(program);\n")
+                sb.append("            BridgeSupport.onSharedProgramCreated(program);\n")
+                sb.append("        }\n")
+                sb.append("        return program;\n")
             }
             "uniform_location" -> {
                 val lookup = if (owner == "ARBShaderObjects") "arb" else "core"
@@ -256,6 +261,13 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        UniformLookup.link(p0, () -> $real(p0), $arb);\n")
             }
             "program_delete" -> {
+                if (owner == "ARBShaderObjects") {
+                    sb.append("        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState sim = BridgeSupport.simulatedState();\n")
+                    sb.append("        sim.onDeleteProgram(p0);\n")
+                    sb.append("        if (!sim.isProgram(p0)) {\n")
+                    sb.append("            BridgeSupport.onSharedProgramDeleted(p0);\n")
+                    sb.append("        }\n")
+                }
                 sb.append("        UniformLookup.delete(p0, () -> $real(p0));\n")
             }
             "program_binary" -> {
@@ -294,9 +306,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             }
             "command_delete_buffer" -> {
                 sb.append("        BridgeSupport.simulatedState().onDeleteBuffer(p0);\n")
-                sb.append("        if (BridgeSupport.pointerState().arrayBufferBinding() == p0) {\n")
-                sb.append("            BridgeSupport.pointerState().setArrayBufferBinding(0);\n")
-                sb.append("        }\n")
+                sb.append("        BridgeSupport.pointerState().onDeleteBuffer(p0);\n")
                 sb.append("        final String recordThread = Thread.currentThread().getName();\n")
                 sb.append("        BridgeSupport.enqueue(() -> {\n")
                 sb.append("            $real($args);\n")
@@ -310,9 +320,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {\n")
                 sb.append("            final int id = p0.get(i);\n")
                 sb.append("            BridgeSupport.simulatedState().onDeleteBuffer(id);\n")
-                sb.append("            if (BridgeSupport.pointerState().arrayBufferBinding() == id) {\n")
-                sb.append("                BridgeSupport.pointerState().setArrayBufferBinding(0);\n")
-                sb.append("            }\n")
+                sb.append("            BridgeSupport.pointerState().onDeleteBuffer(id);\n")
                 sb.append("        }\n")
                 sb.append("        final String recordThread = Thread.currentThread().getName();\n")
                 sb.append("        BridgeSupport.enqueueSnapshot(p0, snapshot -> {\n")
@@ -483,6 +491,9 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             m == "glBindTextureUnit" && params == listOf("int", "int") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onBindTextureUnit(p0, p1);
+                |        if (p1 > 0) {
+                |            BridgeSupport.onSharedTextureCreated(p1);
+                |        }
                 |        BridgeSupport.invalidateStateTex2d();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1);
@@ -499,6 +510,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |            return created;
                 |        });
                 |        BridgeSupport.simulatedState().onCreateTexture(p0, texture);
+                |        BridgeSupport.onSharedTextureCreated(texture);
                 |        return texture;
                 |    }
             """.trimMargin()
@@ -515,7 +527,9 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        });
                 |        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState state = BridgeSupport.simulatedState();
                 |        for (int i = base; i < base + count; i++) {
-                |            state.onCreateTexture(p0, p1.get(i));
+                |            final int tex = p1.get(i);
+                |            state.onCreateTexture(p0, tex);
+                |            BridgeSupport.onSharedTextureCreated(tex);
                 |        }
                 |    }
             """.trimMargin()
@@ -534,6 +548,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState state = BridgeSupport.simulatedState();
                 |        for (int tex : p1) {
                 |            state.onCreateTexture(p0, tex);
+                |            BridgeSupport.onSharedTextureCreated(tex);
                 |        }
                 |    }
             """.trimMargin()
@@ -541,6 +556,14 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             m == "glBindTextures" && params == listOf("int", "int", "java.nio.IntBuffer") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onBindTextures(p0, p1, p2);
+                |        if (p2 != null) {
+                |            for (int i = p2.position(), lim = Math.min(p2.limit(), p2.position() + Math.max(0, p1)); i < lim; i++) {
+                |                final int tex = p2.get(i);
+                |                if (tex > 0) {
+                |                    BridgeSupport.onSharedTextureCreated(tex);
+                |                }
+                |            }
+                |        }
                 |        BridgeSupport.invalidateStateTex2d();
                 |        if (p2 == null) {
                 |            BridgeSupport.enqueue(() -> {
@@ -565,6 +588,12 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        }
                 |        final int count = p1.remaining();
                 |        BridgeSupport.simulatedState().onBindTextures(p0, count, p1);
+                |        for (int i = p1.position(), lim = p1.limit(); i < lim; i++) {
+                |            final int tex = p1.get(i);
+                |            if (tex > 0) {
+                |                BridgeSupport.onSharedTextureCreated(tex);
+                |            }
+                |        }
                 |        BridgeSupport.invalidateStateTex2d();
                 |        BridgeSupport.enqueueSnapshot(p1, snapshot -> {
                 |            final java.nio.IntBuffer view = snapshot.asIntBuffer();
@@ -582,6 +611,11 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        }
                 |        final int[] copy = p1.clone();
                 |        BridgeSupport.simulatedState().onBindTextures(p0, copy);
+                |        for (int tex : copy) {
+                |            if (tex > 0) {
+                |                BridgeSupport.onSharedTextureCreated(tex);
+                |            }
+                |        }
                 |        BridgeSupport.invalidateStateTex2d();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, copy);
@@ -627,6 +661,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glUseProgramObjectARB" && params == listOf("int") -> """
                 |    $sig {
+                |        if (p0 > 0) {
+                |            BridgeSupport.onSharedProgramCreated(p0);
+                |        }
+                |        BridgeSupport.simulatedState().onUseProgram(p0, BridgeSupport::onSharedProgramDeleted);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0);
                 |            BridgeSupport.onExecutedUseProgram(p0);

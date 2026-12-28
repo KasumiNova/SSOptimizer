@@ -38,9 +38,13 @@ final class GlStateSnapshot {
     int matrixMode;
     final int[] texture2dBinding = new int[SimulatedGlState.MAX_TEXTURE_UNITS];
     int tex2dEnabledMask;
+    final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
+    int texEnvNonDefaultMask;
     final float[] modelviewTop = new float[16];
     final float[] projectionTop = new float[16];
     final float[] textureMatrixTop = new float[16];
+    float[][] textureMatrixTops;
+    boolean allTextureMatricesCaptured;
     long capEnabledBits;
     long capValidBits;
     int blendSrcRgb;
@@ -75,8 +79,8 @@ final class GlStateSnapshot {
     int clearStencil;
     int cullFaceMode;
     int frontFace;
-    int polygonModeFront;
-    int polygonModeBack;
+    int polygonModeFront = org.lwjgl.opengl.GL11.GL_FILL;
+    int polygonModeBack = org.lwjgl.opengl.GL11.GL_FILL;
     float polygonOffsetFactor;
     float polygonOffsetUnits;
     float lineWidth;
@@ -129,12 +133,44 @@ final class GlStateSnapshot {
         intBuf.get(0, s.scissorBox, 0, s.scissorBox.length);
 
         s.matrixMode = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MATRIX_MODE);
+        final int maxFixedUnits = Math.min(
+                SimulatedGlState.MAX_TEXTURE_UNITS,
+                Math.max(1, org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_MAX_TEXTURE_UNITS)));
+        s.textureMatrixTops = new float[SimulatedGlState.MAX_TEXTURE_UNITS][16];
+        s.allTextureMatricesCaptured = true;
         for (int unit = 0; unit < SimulatedGlState.MAX_TEXTURE_UNITS; unit++) {
             org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + unit);
             s.texture2dBinding[unit] =
                     org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+            final int bit = 1 << unit;
             if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_2D)) {
-                s.tex2dEnabledMask |= (1 << unit);
+                s.tex2dEnabledMask |= bit;
+            }
+            if (unit < maxFixedUnits) {
+                if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_GEN_S)) {
+                    s.texGenEnabledMask[0] |= bit;
+                }
+                if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_GEN_T)) {
+                    s.texGenEnabledMask[1] |= bit;
+                }
+                if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_GEN_R)) {
+                    s.texGenEnabledMask[2] |= bit;
+                }
+                if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_GEN_Q)) {
+                    s.texGenEnabledMask[3] |= bit;
+                }
+                if (org.lwjgl.opengl.GL11.glGetTexEnvi(
+                        org.lwjgl.opengl.GL11.GL_TEXTURE_ENV,
+                        org.lwjgl.opengl.GL11.GL_TEXTURE_ENV_MODE) != org.lwjgl.opengl.GL11.GL_MODULATE) {
+                    s.texEnvNonDefaultMask |= bit;
+                }
+                readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
+                        s.textureMatrixTops[unit], floatBuf);
+            } else {
+                s.textureMatrixTops[unit][0] = 1.0f;
+                s.textureMatrixTops[unit][5] = 1.0f;
+                s.textureMatrixTops[unit][10] = 1.0f;
+                s.textureMatrixTops[unit][15] = 1.0f;
             }
         }
         org.lwjgl.opengl.GL13.glActiveTexture(s.activeTexture);
@@ -143,8 +179,13 @@ final class GlStateSnapshot {
                 s.modelviewTop, floatBuf);
         readMatrixTop(org.lwjgl.opengl.GL11.GL_PROJECTION, org.lwjgl.opengl.GL11.GL_PROJECTION_MATRIX,
                 s.projectionTop, floatBuf);
-        readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
-                s.textureMatrixTop, floatBuf);
+        final int activeIdx = s.activeTexture - org.lwjgl.opengl.GL13.GL_TEXTURE0;
+        if (activeIdx >= 0 && activeIdx < SimulatedGlState.MAX_TEXTURE_UNITS) {
+            System.arraycopy(s.textureMatrixTops[activeIdx], 0, s.textureMatrixTop, 0, 16);
+        } else {
+            readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
+                    s.textureMatrixTop, floatBuf);
+        }
         org.lwjgl.opengl.GL11.glMatrixMode(s.matrixMode);
 
         long enabledBits = 0L;

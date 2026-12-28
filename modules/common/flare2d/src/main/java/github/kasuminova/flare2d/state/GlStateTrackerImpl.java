@@ -15,6 +15,7 @@ import java.util.Objects;
 
 final class GlStateTrackerImpl implements GlStateTracker {
     private static final int ALL_UNITS_KNOWN_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
+    private static final int NON_ZERO_UNITS_MASK = ALL_UNITS_KNOWN_MASK & ~1;
 
     private static final int DIRTY_PROGRAM = 1;
     private static final int DIRTY_VAO = 1 << 1;
@@ -99,7 +100,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean legacyColorMaskUnknown;
 
     private boolean legacyFogEnabled;
-    private boolean legacyTexEnvDefault = true;
+    private int legacyTexEnvNonDefaultMask;
+    private int legacyTexEnvKnownMask = ALL_UNITS_KNOWN_MASK;
     private int legacyMatrixMode = GL11.GL_MODELVIEW;
     private boolean legacyMatrixModeUnknown;
 
@@ -1608,6 +1610,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
             final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
             if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
                 onLegacyTexture2dEnabled(unit, true);
+            } else {
+                legacyTex2dEnableKnownMask &= 1;
             }
         }
     }
@@ -1642,6 +1646,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
             final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
             if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
                 onLegacyTexture2dEnabled(unit, false);
+            } else {
+                legacyTex2dEnableKnownMask &= 1;
             }
         }
     }
@@ -1677,6 +1683,12 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyAlphaFunc = func;
         legacyAlphaRef = ref;
         legacyAlphaFuncUnknown = false;
+        if (domain == GlExecutionDomain.MODERN) {
+            if (!modernAlphaFuncKnown || modernAlphaFunc != func || Float.compare(modernAlphaRef, ref) != 0) {
+                dirtyMask |= DIRTY_ALPHA_TEST_FUNC;
+            }
+            modernAlphaFuncKnown = false;
+        }
     }
 
     @Override
@@ -1686,6 +1698,16 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyColorMaskBlue = blue;
         legacyColorMaskAlpha = alpha;
         legacyColorMaskUnknown = false;
+        if (domain == GlExecutionDomain.MODERN) {
+            if (!modernColorMaskKnown
+                    || modernColorMaskRed != red
+                    || modernColorMaskGreen != green
+                    || modernColorMaskBlue != blue
+                    || modernColorMaskAlpha != alpha) {
+                dirtyMask |= DIRTY_COLOR_MASK;
+            }
+            modernColorMaskKnown = false;
+        }
     }
 
     @Override
@@ -1693,7 +1715,22 @@ final class GlStateTrackerImpl implements GlStateTracker {
         if (target != GL11.GL_TEXTURE_ENV) {
             return;
         }
-        legacyTexEnvDefault = (pname == GL11.GL_TEXTURE_ENV_MODE && param == GL11.GL_MODULATE);
+        if (legacyActiveTextureUnitUnknown) {
+            legacyTexEnvKnownMask = 0;
+            return;
+        }
+        final int unit = legacyActiveTextureUnit - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            legacyTexEnvKnownMask = 0;
+            return;
+        }
+        final int bit = 1 << unit;
+        legacyTexEnvKnownMask |= bit;
+        if (pname == GL11.GL_TEXTURE_ENV_MODE && param == GL11.GL_MODULATE) {
+            legacyTexEnvNonDefaultMask &= ~bit;
+        } else {
+            legacyTexEnvNonDefaultMask |= bit;
+        }
     }
 
     @Override
@@ -1737,6 +1774,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void invalidateLegacyColorMask() {
         legacyColorMaskUnknown = true;
+        if (domain == GlExecutionDomain.MODERN) {
+            modernColorMaskKnown = false;
+            dirtyMask &= ~DIRTY_COLOR_MASK;
+        }
     }
 
     @Override
@@ -1762,6 +1803,28 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void invalidateLegacyAlphaFunc() {
         legacyAlphaFuncUnknown = true;
+        if (domain == GlExecutionDomain.MODERN) {
+            modernAlphaFuncKnown = false;
+        }
+    }
+
+    @Override
+    public void invalidateLegacyStencilParams() {
+        legacyStencilParamsUnknown = true;
+        if (domain == GlExecutionDomain.MODERN) {
+            modernStencilParamsKnown = false;
+        }
+    }
+
+    @Override
+    public void invalidateLegacyTexEnv() {
+        legacyTexEnvKnownMask = 0;
+    }
+
+    @Override
+    public void restoreLegacyTexEnvState(final int nonDefaultMask, final int knownMask) {
+        legacyTexEnvNonDefaultMask = nonDefaultMask;
+        legacyTexEnvKnownMask = knownMask;
     }
 
     @Override
@@ -1801,7 +1864,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyStencilParamsUnknown = true;
         legacyColorMaskUnknown = true;
         legacyFogEnabled = false;
-        legacyTexEnvDefault = false;
+        legacyTexEnvNonDefaultMask = 0;
+        legacyTexEnvKnownMask = 0;
         legacyMatrixMode = GL11.GL_MODELVIEW;
         legacyMatrixModeUnknown = true;
         if (domain == GlExecutionDomain.MODERN) {
@@ -1891,7 +1955,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyColorMaskUnknown = false;
 
         legacyFogEnabled = false;
-        legacyTexEnvDefault = true;
+        legacyTexEnvNonDefaultMask = 0;
+        legacyTexEnvKnownMask = ALL_UNITS_KNOWN_MASK;
         legacyMatrixMode = GL11.GL_MODELVIEW;
         legacyMatrixModeUnknown = false;
 
@@ -2039,6 +2104,12 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public boolean hasLegacyNonZeroTexture2dEnabledOrUnknown() {
+        return (legacyTex2dEnableKnownMask & NON_ZERO_UNITS_MASK) != NON_ZERO_UNITS_MASK
+                || (legacyTex2dEnabledMask & NON_ZERO_UNITS_MASK) != 0;
+    }
+
+    @Override
     public BlendMode legacyBlendMode() {
         return new BlendMode(
                 legacyBlendEnabled,
@@ -2133,7 +2204,17 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     @Override
     public boolean isLegacyTexEnvDefault() {
-        return legacyTexEnvDefault;
+        return legacyTexEnvKnownMask == ALL_UNITS_KNOWN_MASK && legacyTexEnvNonDefaultMask == 0;
+    }
+
+    @Override
+    public int legacyTexEnvNonDefaultMask() {
+        return legacyTexEnvNonDefaultMask;
+    }
+
+    @Override
+    public int legacyTexEnvKnownMask() {
+        return legacyTexEnvKnownMask;
     }
 
     @Override

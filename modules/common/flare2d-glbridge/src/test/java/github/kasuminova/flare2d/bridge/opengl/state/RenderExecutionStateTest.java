@@ -169,4 +169,169 @@ final class RenderExecutionStateTest {
         assertTrue(state.isMatrixModeUnknown());
         assertFalse(state.canFold2dMatrix());
     }
+
+    @Test
+    void gatesInstancedShaderOnClipPlanesTexGenNonZeroTex2dPerUnitTexEnvAndPolygonMode() {
+        final RenderExecutionState state = new RenderExecutionState();
+        assertTrue(state.canUseInstancedShader());
+
+        // GL_CLIP_PLANE0..5 启用后禁止走实例化着色器，GL_TRANSFORM_BIT 弹栈恢复。
+        state.onPushAttrib(GL11.GL_TRANSFORM_BIT);
+        state.onEnable(GL11.GL_CLIP_PLANE0);
+        assertFalse(state.canUseInstancedShader());
+        state.onPopAttrib();
+        assertTrue(state.canUseInstancedShader());
+
+        // GL_TEXTURE_GEN_S/T/R/Q 按纹理单元独立追踪，任意单元启用即阻断。
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onEnable(GL11.GL_TEXTURE_GEN_T);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertFalse(state.canUseInstancedShader());
+        state.onPopAttrib();
+        assertTrue(state.canUseInstancedShader());
+
+        // 非零单元启用 GL_TEXTURE_2D 阻断实例化着色器，单元 0 启用不阻断。
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        assertTrue(state.canUseInstancedShader());
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertFalse(state.canUseInstancedShader());
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onDisable(GL11.GL_TEXTURE_2D);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        assertTrue(state.canUseInstancedShader());
+
+        // 按纹理单元隔离 GL_TEXTURE_ENV：单元 1 改非默认后，单元 0 设回 GL_MODULATE 不得放行。
+        state.onPushAttrib(GL11.GL_TEXTURE_BIT);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+        assertFalse(state.canUseInstancedShader());
+        state.onPopAttrib();
+        assertTrue(state.canUseInstancedShader());
+
+        // GL_POLYGON_MODE 非 GL_FILL 阻断实例化着色器，GL_POLYGON_BIT 弹栈恢复。
+        state.onPushAttrib(GL11.GL_POLYGON_BIT);
+        state.onPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
+        assertFalse(state.canUseInstancedShader());
+        state.onPopAttrib();
+        assertTrue(state.canUseInstancedShader());
+    }
+
+    @Test
+    void isolatesTextureMatrixStackPerUnitAndInvalidatesStencilParamsOnPopAttrib() {
+        final RenderExecutionState state = new RenderExecutionState();
+
+        // 单元 1 修改纹理矩阵不影响单元 0，也不影响在单元 0 上走实例化着色器。
+        state.onMatrixMode(GL11.GL_TEXTURE);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onPushMatrix();
+        state.onMatrixModified();
+        assertFalse(state.isTextureMatrixIdentity(1));
+        assertTrue(state.isTextureMatrixIdentity(0));
+
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        assertTrue(state.isTextureMatrixIdentity());
+        assertTrue(state.canUseInstancedShader());
+
+        // 切回单元 1 弹栈恢复单位矩阵，不影响单元 0。
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        state.onMatrixMode(GL11.GL_TEXTURE);
+        state.onPopMatrix();
+        assertTrue(state.isTextureMatrixIdentity(1));
+        assertTrue(state.isTextureMatrixIdentity(0));
+
+        // 验证 onPopAttrib 含 GL_STENCIL_BUFFER_BIT 时通知底层 GlStateTracker 作废模板参数。
+        final boolean[] stencilInvalidated = {false};
+        final GlStateTracker base = GlStateTracker.create(GlBackend.lwjgl3());
+        final GlStateTracker spyTracker = new GlStateTracker() {
+            @Override public github.kasuminova.flare2d.state.GlExecutionDomain domain() { return base.domain(); }
+            @Override public int availableTextureSlots(int m) { return base.availableTextureSlots(m); }
+            @Override public void enterModern(int p, int v, github.kasuminova.flare2d.state.BlendMode b,
+                                              github.kasuminova.flare2d.state.StencilMode s,
+                                              github.kasuminova.flare2d.state.AlphaTestMode a, int[] t, int c) {
+                base.enterModern(p, v, b, s, a, t, c);
+            }
+            @Override public void ensureLegacy() { base.ensureLegacy(); }
+            @Override public void onModernProgramBound(int p) { base.onModernProgramBound(p); }
+            @Override public void onModernVaoBound(int v) { base.onModernVaoBound(v); }
+            @Override public void onModernArrayBufferBound(int b) { base.onModernArrayBufferBound(b); }
+            @Override public void onModernVao0ElementArrayBufferBound(int b) { base.onModernVao0ElementArrayBufferBound(b); }
+            @Override public void setModernVao(int v) { base.setModernVao(v); }
+            @Override public void setModernActiveTextureUnit(int u) { base.setModernActiveTextureUnit(u); }
+            @Override public void setModernTexture2dEnabled(int u, boolean e) { base.setModernTexture2dEnabled(u, e); }
+            @Override public void setModernBlend(github.kasuminova.flare2d.state.BlendMode b) { base.setModernBlend(b); }
+            @Override public void onModernTexture2dBound(int u, int t) { base.onModernTexture2dBound(u, t); }
+            @Override public void invalidateModernTexture2d(int u) { base.invalidateModernTexture2d(u); }
+            @Override public void invalidateModernVao0Buffers() { base.invalidateModernVao0Buffers(); }
+            @Override public void invalidateModernBindings() { base.invalidateModernBindings(); }
+            @Override public void onModernColorMaskChanged(boolean r, boolean g, boolean b, boolean a) { base.onModernColorMaskChanged(r, g, b, a); }
+            @Override public boolean hasDirtyModernState() { return base.hasDirtyModernState(); }
+            @Override public void onLegacyUseProgram(int p) { base.onLegacyUseProgram(p); }
+            @Override public void onLegacyBindVao(int v) { base.onLegacyBindVao(v); }
+            @Override public void onLegacyDeleteVao(int v) { base.onLegacyDeleteVao(v); }
+            @Override public void onLegacyBindBuffer(int t, int b) { base.onLegacyBindBuffer(t, b); }
+            @Override public void onLegacyDeleteBuffer(int b) { base.onLegacyDeleteBuffer(b); }
+            @Override public void onLegacyActiveTexture(int u) { base.onLegacyActiveTexture(u); }
+            @Override public void onLegacyBindTexture2d(int t) { base.onLegacyBindTexture2d(t); }
+            @Override public void onLegacyBindTexture2dUnit(int u, int t) { base.onLegacyBindTexture2dUnit(u, t); }
+            @Override public void onLegacyDeleteTexture2d(int t) { base.onLegacyDeleteTexture2d(t); }
+            @Override public void onLegacyBlendFunc(int s, int d) { base.onLegacyBlendFunc(s, d); }
+            @Override public void onLegacyBlendFuncSeparate(int sr, int dr, int sa, int da) { base.onLegacyBlendFuncSeparate(sr, dr, sa, da); }
+            @Override public void onLegacyBlendEquation(int m) { base.onLegacyBlendEquation(m); }
+            @Override public void onLegacyBlendEquationSeparate(int mr, int ma) { base.onLegacyBlendEquationSeparate(mr, ma); }
+            @Override public void onLegacyEnable(int c) { base.onLegacyEnable(c); }
+            @Override public void onLegacyDisable(int c) { base.onLegacyDisable(c); }
+            @Override public void onLegacyTexture2dEnabled(int u, boolean e) { base.onLegacyTexture2dEnabled(u, e); }
+            @Override public void invalidateLegacyTexture2dEnable(int u) { base.invalidateLegacyTexture2dEnable(u); }
+            @Override public void onLegacyAlphaFunc(int f, float r) { base.onLegacyAlphaFunc(f, r); }
+            @Override public void onLegacyColorMask(boolean r, boolean g, boolean b, boolean a) { base.onLegacyColorMask(r, g, b, a); }
+            @Override public void onLegacyTexEnv(int t, int p, int v) { base.onLegacyTexEnv(t, p, v); }
+            @Override public void onLegacyMatrixMode(int m) { base.onLegacyMatrixMode(m); }
+            @Override public void invalidateLegacyTexture2dUnit(int u) { base.invalidateLegacyTexture2dUnit(u); }
+            @Override public void invalidateLegacyNonZeroTexture2dUnits() { base.invalidateLegacyNonZeroTexture2dUnits(); }
+            @Override public void invalidateLegacyProgram() { base.invalidateLegacyProgram(); }
+            @Override public void invalidateLegacyActiveTextureUnit() { base.invalidateLegacyActiveTextureUnit(); }
+            @Override public void invalidateLegacyBlendFunc() { base.invalidateLegacyBlendFunc(); }
+            @Override public void invalidateLegacyBlendEquation() { base.invalidateLegacyBlendEquation(); }
+            @Override public void invalidateLegacyColorMask() { base.invalidateLegacyColorMask(); }
+            @Override public void invalidateLegacyCapability(int c) { base.invalidateLegacyCapability(c); }
+            @Override public void invalidateLegacyAlphaFunc() { base.invalidateLegacyAlphaFunc(); }
+            @Override public void invalidateLegacyStencilParams() {
+                stencilInvalidated[0] = true;
+                base.invalidateLegacyStencilParams();
+            }
+            @Override public void invalidateLegacyUnknown() { base.invalidateLegacyUnknown(); }
+            @Override public void onContextRecreated() { base.onContextRecreated(); }
+            @Override public int legacyProgram() { return base.legacyProgram(); }
+            @Override public int legacyVao() { return base.legacyVao(); }
+            @Override public int legacyVao0ArrayBuffer() { return base.legacyVao0ArrayBuffer(); }
+            @Override public int legacyVao0ElementArrayBuffer() { return base.legacyVao0ElementArrayBuffer(); }
+            @Override public int legacyActiveTextureUnit() { return base.legacyActiveTextureUnit(); }
+            @Override public int legacyBoundTexture2d(int u) { return base.legacyBoundTexture2d(u); }
+            @Override public boolean isLegacyTexture2dKnown(int u) { return base.isLegacyTexture2dKnown(u); }
+            @Override public boolean isLegacyTexture2dEnabled(int u) { return base.isLegacyTexture2dEnabled(u); }
+            @Override public boolean isLegacyTexture2dEnableKnown(int u) { return base.isLegacyTexture2dEnableKnown(u); }
+            @Override public github.kasuminova.flare2d.state.BlendMode legacyBlendMode() { return base.legacyBlendMode(); }
+            @Override public boolean isLegacyAlphaTestEnabled() { return base.isLegacyAlphaTestEnabled(); }
+            @Override public int legacyAlphaFunc() { return base.legacyAlphaFunc(); }
+            @Override public float legacyAlphaRef() { return base.legacyAlphaRef(); }
+            @Override public boolean isLegacyStencilEnabled() { return base.isLegacyStencilEnabled(); }
+            @Override public boolean isLegacyFogEnabled() { return base.isLegacyFogEnabled(); }
+            @Override public boolean isLegacyTexEnvDefault() { return base.isLegacyTexEnvDefault(); }
+            @Override public int legacyMatrixMode() { return base.legacyMatrixMode(); }
+        };
+        final RenderExecutionState stencilState = new RenderExecutionState(spyTracker);
+        stencilState.onPushAttrib(GL11.GL_COLOR_BUFFER_BIT);
+        stencilState.onPopAttrib();
+        assertFalse(stencilInvalidated[0]);
+
+        stencilState.onPushAttrib(GL11.GL_STENCIL_BUFFER_BIT);
+        stencilState.onPopAttrib();
+        assertTrue(stencilInvalidated[0]);
+    }
 }

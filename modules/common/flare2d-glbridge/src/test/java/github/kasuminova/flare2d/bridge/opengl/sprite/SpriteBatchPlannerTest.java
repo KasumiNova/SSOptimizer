@@ -145,7 +145,7 @@ class SpriteBatchPlannerTest {
         state.onMatrixMode(GL11.GL_MODELVIEW);
         assertTrue(state.canUseInstancedShader());
 
-        // 外部未知状态隔离矩阵折叠与实例化着色器，显式恢复全部关键状态后重新允许
+        // 外部未知状态隔离矩阵折叠与实例化着色器，仅恢复基础状态只恢复矩阵折叠，补齐全部门禁后重新允许实例化着色器
         state.onUnknownExternalState();
         assertFalse(state.canUseInstancedShader());
         assertFalse(state.canFold2dMatrix());
@@ -156,6 +156,24 @@ class SpriteBatchPlannerTest {
         state.onMatrixLoadIdentity();
         state.onMatrixMode(GL11.GL_MODELVIEW);
         assertTrue(state.canFold2dMatrix());
+        assertFalse(state.canUseInstancedShader());
+
+        for (int i = 0; i < 6; i++) {
+            state.onDisable(GL11.GL_CLIP_PLANE0 + i);
+        }
+        state.onPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
+        for (int unit = 0; unit < RenderExecutionState.MAX_TRACKED_TEX_UNITS; unit++) {
+            state.onActiveTexture(GL13.GL_TEXTURE0 + unit);
+            state.onTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+            state.onDisable(GL11.GL_TEXTURE_GEN_S);
+            state.onDisable(GL11.GL_TEXTURE_GEN_T);
+            state.onDisable(GL11.GL_TEXTURE_GEN_R);
+            state.onDisable(GL11.GL_TEXTURE_GEN_Q);
+            if (unit > 0) {
+                state.onDisable(GL11.GL_TEXTURE_2D);
+            }
+        }
+        state.onActiveTexture(GL13.GL_TEXTURE0);
         assertTrue(state.canUseInstancedShader());
     }
 

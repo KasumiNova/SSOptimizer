@@ -49,14 +49,33 @@ final class GlCapRegistry {
     private static final long MASK_TRANSFORM_BIT = computeMaskForAttribBit(GL11.GL_TRANSFORM_BIT);
     private static final long MASK_MULTISAMPLE_BIT = computeMaskForAttribBit(GL13.GL_MULTISAMPLE_BIT);
 
-    static final long CAP_MASK_BLEND      = 1L << 0;
-    static final long CAP_MASK_ALPHA_TEST = 1L << 1;
-    static final long CAP_MASK_FOG        = 1L << 6;
-    static final long CAP_MASK_LIGHTING   = 1L << 7;
+    static final long CAP_MASK_BLEND       = 1L << 0;
+    static final long CAP_MASK_ALPHA_TEST  = 1L << 1;
+    static final long CAP_MASK_FOG         = 1L << 6;
+    static final long CAP_MASK_LIGHTING    = 1L << 7;
+    static final long CAP_MASK_CLIP_PLANES = computeClipPlanesMask();
+
+    static final int TEX_GEN_COUNT = 4;
 
     private static final Map<Integer, Integer> ENUM_TO_BIT = buildLookupMap();
 
     private GlCapRegistry() {
+    }
+
+    /** 返回 GL_TEXTURE_GEN_S/T/R/Q 的下标（0..3），其余枚举返回 -1。 */
+    static int texGenIndex(final int cap) {
+        switch (cap) {
+            case GL11.GL_TEXTURE_GEN_S:
+                return 0;
+            case GL11.GL_TEXTURE_GEN_T:
+                return 1;
+            case GL11.GL_TEXTURE_GEN_R:
+                return 2;
+            case GL11.GL_TEXTURE_GEN_Q:
+                return 3;
+            default:
+                return -1;
+        }
     }
 
     /** 返回能力对应的位下标（0..COUNT-1）；未收录或按纹理单元独立的能力返回 -1。 */
@@ -195,6 +214,16 @@ final class GlCapRegistry {
         long mask = 0L;
         for (final Entry entry : ENTRIES) {
             if ((entry.pushAttribMask & attribBit) != 0) {
+                mask |= (1L << entry.bit);
+            }
+        }
+        return mask;
+    }
+
+    private static long computeClipPlanesMask() {
+        long mask = 0L;
+        for (final Entry entry : ENTRIES) {
+            if (entry.glEnum >= GL11.GL_CLIP_PLANE0 && entry.glEnum <= GL11.GL_CLIP_PLANE5) {
                 mask |= (1L << entry.bit);
             }
         }

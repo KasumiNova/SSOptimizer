@@ -58,6 +58,14 @@ public final class LegacyFixedFunctionDraw {
         GL11.glTexCoord2f(s, t);
     }
 
+    public static void multiTexCoord1f(final int target, final float s) {
+        GL13.glMultiTexCoord1f(target, s);
+    }
+
+    public static void multiTexCoord2f(final int target, final float s, final float t) {
+        GL13.glMultiTexCoord2f(target, s, t);
+    }
+
     public static void normal3f(final float nx, final float ny, final float nz) {
         GL11.glNormal3f(nx, ny, nz);
     }
@@ -133,6 +141,60 @@ public final class LegacyFixedFunctionDraw {
                 }
                 final int pb = v * 3;
                 GL11.glVertex3f(posBuf.get(pb), posBuf.get(pb + 1), posBuf.get(pb + 2));
+            }
+        } finally {
+            GL11.glEnd();
+        }
+    }
+
+    public static void emitImmediateVerticesWithMultiTex(final int mode, final int first, final int count,
+                                                         final boolean hasTex, final boolean hasColor,
+                                                         final boolean hasNorm,
+                                                         final FloatBuffer posBuf, final FloatBuffer texBuf,
+                                                         final ByteBuffer colorBuf, final FloatBuffer normBuf,
+                                                         final int extraStart, final int extraEnd,
+                                                         final int[] extraVertexIdx, final int[] extraTarget,
+                                                         final float[] extraS, final float[] extraT,
+                                                         final boolean[] extraIs1f) {
+        final int end = first + count;
+        int ei = extraStart;
+        GL11.glBegin(mode);
+        try {
+            for (int v = first; v < end; v++) {
+                while (ei < extraEnd && extraVertexIdx[ei] == v) {
+                    if (extraIs1f[ei]) {
+                        GL13.glMultiTexCoord1f(extraTarget[ei], extraS[ei]);
+                    } else {
+                        GL13.glMultiTexCoord2f(extraTarget[ei], extraS[ei], extraT[ei]);
+                    }
+                    ei++;
+                }
+                if (hasNorm) {
+                    final int nb = v * 3;
+                    GL11.glNormal3f(normBuf.get(nb), normBuf.get(nb + 1), normBuf.get(nb + 2));
+                }
+                if (hasColor) {
+                    final int cb = v * 4;
+                    GL11.glColor4ub(
+                            colorBuf.get(cb),
+                            colorBuf.get(cb + 1),
+                            colorBuf.get(cb + 2),
+                            colorBuf.get(cb + 3));
+                }
+                if (hasTex) {
+                    final int tb = v * 2;
+                    GL11.glTexCoord2f(texBuf.get(tb), texBuf.get(tb + 1));
+                }
+                final int pb = v * 3;
+                GL11.glVertex3f(posBuf.get(pb), posBuf.get(pb + 1), posBuf.get(pb + 2));
+            }
+            while (ei < extraEnd) {
+                if (extraIs1f[ei]) {
+                    GL13.glMultiTexCoord1f(extraTarget[ei], extraS[ei]);
+                } else {
+                    GL13.glMultiTexCoord2f(extraTarget[ei], extraS[ei], extraT[ei]);
+                }
+                ei++;
             }
         } finally {
             GL11.glEnd();

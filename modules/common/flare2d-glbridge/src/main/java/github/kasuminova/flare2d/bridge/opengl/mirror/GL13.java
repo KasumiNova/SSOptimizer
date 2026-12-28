@@ -14,6 +14,14 @@ public final class GL13 extends GL13Gen {
         });
     }
 
+    public static void glMultiTexCoord1f(int target, float s) {
+        BridgeSupport.enqueueMultiTexCoord1f(target, s);
+    }
+
+    public static void glMultiTexCoord2f(int target, float s, float t) {
+        BridgeSupport.enqueueMultiTexCoord2f(target, s, t);
+    }
+
     public static void glCompressedTexImage2D(int target, int level, int internalformat, int width, int height,
                                               int border, java.nio.ByteBuffer data) {
         BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);

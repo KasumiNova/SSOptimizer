@@ -3,8 +3,6 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import org.apache.log4j.Logger;
 
@@ -22,7 +20,6 @@ public final class TextureBinding {
     private static final AtomicLong BIND_STATS_CALLS = new AtomicLong();
     private static final AtomicLong BIND_STATS_REAL = new AtomicLong();
     private static final AtomicLong BIND_STATS_DEDUPED = new AtomicLong();
-    private static final AtomicLong BIND_STATS_ATLAS = new AtomicLong();
     private static volatile boolean bindStatsEnabled =
             SsoConfig.getBoolean(SsoConfigSchema.LOG_BIND_STATS);
     private static final int PERIODIC_SAMPLE_MASK = 0x3FFF;
@@ -72,22 +69,13 @@ public final class TextureBinding {
         return true;
     }
 
+    // 与 getTextureId 语义保持一致：始终绑定独立单图纹理，图集页仅由 Sprite 渲染路径显式解析绑定。
     public static void bindTexture(final com.fs.graphics.TextureObject texture,
                                    final int target) {
         if (texture == null) {
             return;
         }
         BIND_STATS_CALLS.incrementAndGet();
-        final ShipWeaponAtlas.Region atlasRegion = texture.getClass() == com.fs.graphics.TextureObject.class
-                ? ShipWeaponAtlas.lookup(texture.getTexturePath())
-                : null;
-        if (atlasRegion != null) {
-            bindTextureDeduped(target, atlasRegion.textureId());
-            noteCurrentBoundTexture(texture);
-            BIND_STATS_ATLAS.incrementAndGet();
-            maybeLogBindStats();
-            return;
-        }
         if (!TextureResidency.requiresStrictTracking()
                 && texture instanceof TextureFastState fast
                 && fast.ssoptimizer$getFastReadyContextGen() == fastReadyGeneration()
@@ -191,8 +179,7 @@ public final class TextureBinding {
         nextBindStatsLogNanos = now + 10_000_000_000L;
         final String summary = "[SSOptimizer] texture binds: calls=" + BIND_STATS_CALLS.get()
                 + " real=" + BIND_STATS_REAL.get()
-                + " deduped=" + BIND_STATS_DEDUPED.get()
-                + " atlas=" + BIND_STATS_ATLAS.get();
+                + " deduped=" + BIND_STATS_DEDUPED.get();
         if (statsEnabled) {
             LOGGER.info(summary);
         } else {

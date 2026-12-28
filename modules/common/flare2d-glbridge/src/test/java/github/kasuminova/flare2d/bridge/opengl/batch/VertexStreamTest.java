@@ -59,6 +59,16 @@ class VertexStreamTest {
         }
 
         @Override
+        public void multiTexCoord1f(int target, float s) {
+            calls.add("multiTexCoord1f:" + target + "," + s);
+        }
+
+        @Override
+        public void multiTexCoord2f(int target, float s, float t) {
+            calls.add("multiTexCoord2f:" + target + "," + s + "," + t);
+        }
+
+        @Override
         public void color4ub(byte red, byte green, byte blue, byte alpha) {
             calls.add("color4ub:" + red + "," + green + "," + blue + "," + alpha);
         }
@@ -439,5 +449,90 @@ class VertexStreamTest {
                 "begin:" + org.lwjgl.opengl.GL11.GL_LINES,
                 "vertex2f:5.0,6.0",
                 "end"), sink.calls);
+    }
+
+    @Test
+    void multiTexCoordOpsRoundtripExactlyAndRetainedScanPreservesLength() {
+        VertexStream stream = new VertexStream();
+        stream.multiTexCoord1f(org.lwjgl.opengl.GL13.GL_TEXTURE1, 0.25f);
+        stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+        stream.multiTexCoord2f(org.lwjgl.opengl.GL13.GL_TEXTURE0, 0.1f, 0.2f);
+        stream.multiTexCoord2f(org.lwjgl.opengl.GL13.GL_TEXTURE2, 0.75f, 0.5f);
+        stream.vertex2f(1f, 2f);
+        stream.end();
+
+        byte[] data = new byte[stream.length()];
+        stream.copyTo(data);
+
+        VertexStream.RetainedSideEffects effects = VertexStream.scanRetainedSideEffects(data, data.length, cap -> -1);
+        assertFalse(effects.hasAnyInvalidation());
+
+        RecordingSink sink = new RecordingSink();
+        VertexStream.replay(data, data.length, sink);
+        assertEquals(List.of(
+                "multiTexCoord1f:" + org.lwjgl.opengl.GL13.GL_TEXTURE1 + ",0.25",
+                "begin:" + org.lwjgl.opengl.GL11.GL_QUADS,
+                "multiTexCoord2f:" + org.lwjgl.opengl.GL13.GL_TEXTURE0 + ",0.1,0.2",
+                "multiTexCoord2f:" + org.lwjgl.opengl.GL13.GL_TEXTURE2 + ",0.75,0.5",
+                "vertex2f:1.0,2.0",
+                "end"), sink.calls);
+    }
+
+    @Test
+    void beginTraceCapturesUnclosedBeginAfterClosedPrimitivesAndDisarmsOnConsume() {
+        try {
+            VertexStream.consumeLastBeginTrace();
+            assertFalse(VertexStream.isBeginTraceArmed());
+
+            VertexStream stream = new VertexStream();
+            stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+            assertNull(VertexStream.consumeLastBeginTrace(), "未开启采样时不得捕获堆栈");
+            stream.end();
+
+            VertexStream.armNextBeginTrace();
+            assertTrue(VertexStream.isBeginTraceArmed());
+
+            // 正常闭合的 begin/end 会清除自身记录，不影响后续未闭合图元捕获。
+            stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+            stream.vertex2f(0f, 0f);
+            stream.end();
+
+            stream.begin(org.lwjgl.opengl.GL11.GL_TRIANGLES);
+            stream.begin(org.lwjgl.opengl.GL11.GL_LINES); // 嵌套 begin 被忽略，不得覆盖原始未闭合图元
+
+            Throwable leaked = VertexStream.consumeLastBeginTrace();
+            assertNotNull(leaked);
+            assertTrue(leaked.getMessage().contains("0x" + Integer.toHexString(org.lwjgl.opengl.GL11.GL_TRIANGLES)));
+            assertFalse(VertexStream.isBeginTraceArmed(), "消费后必须自动关闭采样回归零分配稳态");
+            assertNull(VertexStream.consumeLastBeginTrace(), "二次消费必须返回 null");
+            stream.end();
+
+            // 仅出现正常闭合图元后消费返回 null 并关闭采样。
+            VertexStream.armNextBeginTrace();
+            stream.begin(org.lwjgl.opengl.GL11.GL_LINES);
+            stream.end();
+            assertNull(VertexStream.consumeLastBeginTrace());
+            assertFalse(VertexStream.isBeginTraceArmed());
+
+            // reset 也会清除自身未闭合图元的采样槽。
+            VertexStream.armNextBeginTrace();
+            stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+            stream.reset();
+            assertNull(VertexStream.consumeLastBeginTrace());
+
+            // 预算耗尽后自动关闭采样。
+            VertexStream.armNextBeginTraceWithBudget(2);
+            stream.begin(org.lwjgl.opengl.GL11.GL_LINES);
+            stream.end();
+            stream.begin(org.lwjgl.opengl.GL11.GL_LINES);
+            stream.end();
+            assertTrue(VertexStream.isBeginTraceArmed());
+            stream.begin(org.lwjgl.opengl.GL11.GL_QUADS);
+            assertFalse(VertexStream.isBeginTraceArmed(), "预算耗尽后必须自动关闭采样");
+            assertNull(VertexStream.consumeLastBeginTrace());
+            stream.end();
+        } finally {
+            VertexStream.consumeLastBeginTrace();
+        }
     }
 }

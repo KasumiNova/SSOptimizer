@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
+import com.fs.graphics.Sprite;
+import com.fs.graphics.util.Fader;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.CombatViewport;
@@ -14,6 +16,7 @@ import com.fs.starfarer.combat.entities.ship.FluxTracker;
 import com.fs.starfarer.combat.entities.ship.ShipSlotEntity;
 import com.fs.starfarer.combat.systems.EmpSystem;
 import com.fs.starfarer.combat.systems.ShipSystemBase;
+import com.fs.starfarer.loading.specs.ShipSpriteSpec;
 import com.fs.starfarer.renderers.JitterRenderer;
 import com.fs.starfarer.renderers.damage.DecalRenderer;
 import github.kasuminova.flare2d.command.CommandEncoder;
@@ -219,26 +222,77 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         this.ssoptimizer$preparedLayer = layer;
 
         if (layer != CombatEngineLayers.FF_INDICATORS_LAYER) {
-            if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 4.0f) {
-                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getShadow());
-                if (launchingShip != null) {
-                    ModernSpriteGeometry.prepareAtlasRemap(((ShipAccessor) launchingShip).ssoptimizer$getSprite());
+            final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
+            final boolean hasStationWeapons = shipLayers != null
+                    && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
+            final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+            final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+
+            final ShipSpriteSpec spriteSpec = acc.ssoptimizer$getSpec().getHullSpec().getSpriteSpec();
+            final float hullW = spriteSpec.getWidth();
+            final float hullH = spriteSpec.getHeight();
+            final float hullAngle = self.getFacing() - 90.0f;
+
+            float combinedAlpha = acc.ssoptimizer$getAlphaMult();
+            if (acc.ssoptimizer$isAnimatedLaunch()) {
+                final float sinceLaunch = acc.ssoptimizer$getSinceLaunch();
+                if (sinceLaunch >= 1.0f && sinceLaunch < 4.0f) {
+                    if (renderBody) {
+                        final Sprite shadow = acc.ssoptimizer$getShadow();
+                        if (shadow != null) {
+                            ModernSpriteGeometry.prepareAtlasRemap(shadow);
+                            if (launchingShip != null) {
+                                final float shadowAlpha = sinceLaunch < 3.0f ? 1.0f : (1.0f - (sinceLaunch - 3.0f));
+                                shadow.setAngle(hullAngle);
+                                shadow.setSize(hullW, hullH);
+                                shadow.setAlphaMult(shadowAlpha);
+                            }
+                        }
+                        if (launchingShip != null) {
+                            ModernSpriteGeometry.prepareAtlasRemap(((ShipAccessor) launchingShip).ssoptimizer$getSprite());
+                        }
+                    }
+                    combinedAlpha = 1.0f;
                 }
             }
+            if (acc.ssoptimizer$isHulk()) {
+                final Fader hulkFader = acc.ssoptimizer$getHulkFader();
+                if (hulkFader != null) {
+                    combinedAlpha *= hulkFader.getBrightness();
+                }
+            }
+            combinedAlpha *= acc.ssoptimizer$getExtraAlphaMult() * acc.ssoptimizer$getExtraAlphaMult2();
+
             if (sys != null && sys.getClass() == EmpSystem.class && ssoptimizer$hasActiveSystemLayer(sys, layer)) {
                 EmpArcModernEncoder.prepareEmpSystemMainThread((EmpSystem) sys);
                 return true;
             }
-            if (!acc.ssoptimizer$isDoNotRenderSprite()) {
-                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getSprite());
-                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getDHullOverlay());
-                ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getExtraOverlay());
+            if (renderBody && !acc.ssoptimizer$isDoNotRenderSprite()) {
+                final Sprite hullSprite = acc.ssoptimizer$getSprite();
+                ModernSpriteGeometry.prepareAtlasRemap(hullSprite);
+                if (hullSprite != null) {
+                    hullSprite.setAlphaMult(combinedAlpha);
+                    hullSprite.setSize(hullW, hullH);
+                    hullSprite.setAngle(hullAngle);
+                }
+                final Sprite dHullOverlay = acc.ssoptimizer$getDHullOverlay();
+                ModernSpriteGeometry.prepareAtlasRemap(dHullOverlay);
+                if (dHullOverlay != null) {
+                    dHullOverlay.setAlphaMult(combinedAlpha);
+                    dHullOverlay.setAngle(hullAngle + acc.ssoptimizer$getDHullOverlayAngleOffset());
+                }
+                final Sprite extraOverlay = acc.ssoptimizer$getExtraOverlay();
+                ModernSpriteGeometry.prepareAtlasRemap(extraOverlay);
+                if (extraOverlay != null) {
+                    extraOverlay.setAlphaMult(combinedAlpha);
+                    extraOverlay.setAngle(hullAngle + acc.ssoptimizer$getExtraOverlayAngleOffset());
+                }
                 final DecalRenderer decalRenderer = acc.ssoptimizer$getDecalRenderer();
                 if (decalRenderer != null) {
                     ((DecalRendererState) decalRenderer).ssoptimizer$prepareForRender();
                 }
             }
-            if (acc.ssoptimizer$getVisualBounds() == null) {
+            if (renderBody && acc.ssoptimizer$getVisualBounds() == null) {
                 final List<?> afterimages = acc.ssoptimizer$getAfterimages();
                 final JitterRenderer jitterUnder = acc.ssoptimizer$getJitterUnder();
                 if (afterimages != null && !afterimages.isEmpty() && jitterUnder != null
@@ -246,11 +300,11 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                     jitterUnder.updateSeed();
                 }
             }
-            if (!acc.ssoptimizer$isDoNotRenderWeapons()) {
+            if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons()) {
                 final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
                 if (modules != null) {
                     for (int i = 0, n = modules.size(); i < n; i++) {
-                        WeaponModernEncoder.prepareMainThread(modules.get(i));
+                        WeaponModernEncoder.prepareMainThread(modules.get(i), combinedAlpha);
                     }
                 }
             }

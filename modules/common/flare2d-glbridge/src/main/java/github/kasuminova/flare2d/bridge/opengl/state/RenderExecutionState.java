@@ -13,6 +13,7 @@ import org.lwjgl.opengl.GL43;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Objects;
 
@@ -28,6 +29,7 @@ public final class RenderExecutionState {
     public static final int DEFAULT_MAX_TEXTURE_STACK_DEPTH = 10;
     private static final int MAX_TEXTURE_PUSHES_CAP = 64;
     public static final int MAX_TRACKED_TEX_UNITS = GlStateTracker.MAX_TRACKED_TEX_UNITS;
+    private static final int ALL_TEX_UNITS_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
 
     public static final int SIDE_TEX_ENV = 1;
     public static final int SIDE_TEX_MATRIX = 1 << 1;
@@ -45,14 +47,28 @@ public final class RenderExecutionState {
     public static final int SIDE_STENCIL_ENABLE = 1 << 13;
     public static final int SIDE_COLOR_MASK = 1 << 14;
     public static final int SIDE_TEX2D_ENABLE = 1 << 15;
+    public static final int SIDE_CLIP_PLANE = 1 << 16;
+    public static final int SIDE_TEX_GEN = 1 << 17;
+    public static final int SIDE_POLYGON_MODE = 1 << 18;
+
+    private static final int ALL_CLIP_PLANES_MASK = (1 << 6) - 1;
 
     private final GlStateTracker tracker;
 
     private int programPipeline;
-    private boolean textureMatrixIdentity = true;
-    private long textureMatrixStackMask;
-    private int textureMatrixDepth;
+    private final boolean[] textureMatrixIdentity = new boolean[MAX_TRACKED_TEX_UNITS];
+    private final long[] textureMatrixStackMask = new long[MAX_TRACKED_TEX_UNITS];
+    private final int[] textureMatrixDepth = new int[MAX_TRACKED_TEX_UNITS];
     private int maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
+    private int clipPlaneEnabledMask;
+    private int clipPlaneKnownMask = ALL_CLIP_PLANES_MASK;
+    private final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
+    private final int[] texGenKnownMask = {
+            ALL_TEX_UNITS_MASK, ALL_TEX_UNITS_MASK, ALL_TEX_UNITS_MASK, ALL_TEX_UNITS_MASK
+    };
+    private int polygonModeFront = GL11.GL_FILL;
+    private int polygonModeBack = GL11.GL_FILL;
+    private boolean polygonModeKnown = true;
     private final BitSet knownTex2dIds = new BitSet();
     private final BitSet knownNon2dTexIds = new BitSet();
 
@@ -82,7 +98,8 @@ public final class RenderExecutionState {
     private final boolean[] attribFog = new boolean[MAX_ATTRIB_STACK];
     private final int[] attribMatrixMode = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribMatrixModeUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribTexEnvDefault = new boolean[MAX_ATTRIB_STACK];
+    private final int[] attribTexEnvNonDefaultMask = new int[MAX_ATTRIB_STACK];
+    private final int[] attribTexEnvKnownMask = new int[MAX_ATTRIB_STACK];
     private final int[] attribActiveTextureUnit = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribActiveTextureUnitUnknown = new boolean[MAX_ATTRIB_STACK];
     private final int[] attribListBase = new int[MAX_ATTRIB_STACK];
@@ -90,6 +107,13 @@ public final class RenderExecutionState {
     private final int[] attribBoundTex2dKnownMask = new int[MAX_ATTRIB_STACK];
     private final int[] attribTex2dEnabledMask = new int[MAX_ATTRIB_STACK];
     private final int[] attribTex2dEnableKnownMask = new int[MAX_ATTRIB_STACK];
+    private final int[] attribClipPlaneEnabledMask = new int[MAX_ATTRIB_STACK];
+    private final int[] attribClipPlaneKnownMask = new int[MAX_ATTRIB_STACK];
+    private final int[][] attribTexGenEnabledMask = new int[MAX_ATTRIB_STACK][GlCapRegistry.TEX_GEN_COUNT];
+    private final int[][] attribTexGenKnownMask = new int[MAX_ATTRIB_STACK][GlCapRegistry.TEX_GEN_COUNT];
+    private final int[] attribPolygonModeFront = new int[MAX_ATTRIB_STACK];
+    private final int[] attribPolygonModeBack = new int[MAX_ATTRIB_STACK];
+    private final boolean[] attribPolygonModeKnown = new boolean[MAX_ATTRIB_STACK];
     private int attribDepth;
     private int maxAttribStackDepth = DEFAULT_MAX_ATTRIB_STACK;
 
@@ -101,7 +125,10 @@ public final class RenderExecutionState {
     private int compilingListMatrixMode = GL11.GL_MODELVIEW;
     private int compilingListInitialActiveTextureUnit = GL13.GL_TEXTURE0;
     private int compilingListActiveTextureUnit = GL13.GL_TEXTURE0;
-    private int compilingListTexMatrixDepth;
+    private final int[] compilingListTexMatrixDepth = new int[MAX_TRACKED_TEX_UNITS];
+    private int compilingListTexMatrixDirtyMask;
+    private int compilingListTexEnvDirtyMask;
+    private boolean compilingListTexEnvUnknown;
 
     public RenderExecutionState() {
         this(GlStateTracker.create(GlBackend.lwjgl3()));
@@ -109,6 +136,7 @@ public final class RenderExecutionState {
 
     public RenderExecutionState(final GlStateTracker tracker) {
         this.tracker = Objects.requireNonNull(tracker, "tracker");
+        Arrays.fill(this.textureMatrixIdentity, true);
     }
 
     public GlStateTracker stateTracker() {
@@ -130,10 +158,35 @@ public final class RenderExecutionState {
                 && tracker.isLegacyMatrixModeKnown()
                 && tracker.isLegacyActiveTextureUnitKnown()
                 && tracker.legacyActiveTextureUnit() == GL13.GL_TEXTURE0
-                && textureMatrixIdentity
+                && isTextureMatrixIdentity()
                 && (!tracker.isLegacyAlphaTestEnabled() || isAlphaTestNotEqualZero())
                 && !tracker.isLegacyFogEnabled()
-                && tracker.isLegacyTexEnvDefault();
+                && tracker.isLegacyTexEnvDefault()
+                && areClipPlanesDisabled()
+                && areTexGenDisabled()
+                && !hasNonZeroTexture2dEnabledOrUnknown()
+                && isPolygonModeFill();
+    }
+
+    public boolean areClipPlanesDisabled() {
+        return clipPlaneKnownMask == ALL_CLIP_PLANES_MASK && clipPlaneEnabledMask == 0;
+    }
+
+    public boolean areTexGenDisabled() {
+        return (texGenKnownMask[0] & texGenKnownMask[1] & texGenKnownMask[2] & texGenKnownMask[3] & ALL_TEX_UNITS_MASK)
+                == ALL_TEX_UNITS_MASK
+                && ((texGenEnabledMask[0] | texGenEnabledMask[1] | texGenEnabledMask[2] | texGenEnabledMask[3])
+                & ALL_TEX_UNITS_MASK) == 0;
+    }
+
+    public boolean hasNonZeroTexture2dEnabledOrUnknown() {
+        return tracker.hasLegacyNonZeroTexture2dEnabledOrUnknown();
+    }
+
+    public boolean isPolygonModeFill() {
+        return polygonModeKnown
+                && polygonModeFront == GL11.GL_FILL
+                && polygonModeBack == GL11.GL_FILL;
     }
 
     public boolean isAlphaTestNotEqualZero() {
@@ -167,8 +220,10 @@ public final class RenderExecutionState {
     public void configureStackLimits(final int maxTextureStackDepth, final int maxAttribDepth) {
         if (maxTextureStackDepth >= 2) {
             maxTexturePushes = Math.min(MAX_TEXTURE_PUSHES_CAP, Math.max(1, maxTextureStackDepth - 1));
-            if (textureMatrixDepth > maxTexturePushes) {
-                textureMatrixDepth = maxTexturePushes;
+            for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+                if (textureMatrixDepth[unit] > maxTexturePushes) {
+                    textureMatrixDepth[unit] = maxTexturePushes;
+                }
             }
         }
         if (maxAttribDepth >= 1) {
@@ -266,7 +321,28 @@ public final class RenderExecutionState {
     }
 
     public boolean isTextureMatrixIdentity() {
-        return textureMatrixIdentity;
+        final int unit = activeTextureUnitIndex();
+        if (unit >= 0) {
+            return textureMatrixIdentity[unit];
+        }
+        for (int i = 0; i < MAX_TRACKED_TEX_UNITS; i++) {
+            if (!textureMatrixIdentity[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean isTextureMatrixIdentity(final int unit) {
+        return unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && textureMatrixIdentity[unit];
+    }
+
+    private int activeTextureUnitIndex() {
+        if (!tracker.isLegacyActiveTextureUnitKnown()) {
+            return -1;
+        }
+        final int unit = tracker.legacyActiveTextureUnit() - GL13.GL_TEXTURE0;
+        return (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) ? unit : -1;
     }
 
     public boolean isAlphaTestEnabled() {
@@ -336,7 +412,10 @@ public final class RenderExecutionState {
         compilingListMatrixMode = currentMatrixMode;
         compilingListInitialActiveTextureUnit = currentActiveUnit;
         compilingListActiveTextureUnit = currentActiveUnit;
-        compilingListTexMatrixDepth = 0;
+        Arrays.fill(compilingListTexMatrixDepth, 0);
+        compilingListTexMatrixDirtyMask = 0;
+        compilingListTexEnvDirtyMask = 0;
+        compilingListTexEnvUnknown = false;
     }
 
     public void onEndList() {
@@ -344,8 +423,11 @@ public final class RenderExecutionState {
             return;
         }
         int extra = 0;
-        if (compilingListTexMatrixDepth != 0) {
-            extra |= SIDE_TEX_MATRIX;
+        for (int unit = 0; unit < MAX_TRACKED_TEX_UNITS; unit++) {
+            if (compilingListTexMatrixDepth[unit] != 0) {
+                extra |= SIDE_TEX_MATRIX;
+                break;
+            }
         }
         if (compilingListMatrixMode != compilingListInitialMatrixMode) {
             extra |= SIDE_MATRIX_MODE;
@@ -402,8 +484,12 @@ public final class RenderExecutionState {
         if ((childEffects & SIDE_TEX_ENV) != 0) {
             displayLists.recordSideEffect(SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT);
         }
-        if ((childEffects & SIDE_TEX_MATRIX) != 0 && compilingListTexMatrixDepth == 0) {
-            displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
+        if ((childEffects & SIDE_TEX_MATRIX) != 0) {
+            final int unit = compilingListActiveTextureUnit - GL13.GL_TEXTURE0;
+            if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS || compilingListTexMatrixDepth[unit] == 0) {
+                compilingListTexMatrixDirtyMask = -1;
+                displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
+            }
         }
         if ((childEffects & SIDE_NON_ZERO_TEX_UNIT) != 0) {
             displayLists.recordSideEffect(SIDE_NON_ZERO_TEX_UNIT, GL11.GL_TEXTURE_BIT);
@@ -444,6 +530,15 @@ public final class RenderExecutionState {
         if ((childEffects & SIDE_TEX2D_ENABLE) != 0) {
             displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
         }
+        if ((childEffects & SIDE_CLIP_PLANE) != 0) {
+            displayLists.recordSideEffect(SIDE_CLIP_PLANE, GL11.GL_ENABLE_BIT | GL11.GL_TRANSFORM_BIT);
+        }
+        if ((childEffects & SIDE_TEX_GEN) != 0) {
+            displayLists.recordSideEffect(SIDE_TEX_GEN, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+        }
+        if ((childEffects & SIDE_POLYGON_MODE) != 0) {
+            displayLists.recordSideEffect(SIDE_POLYGON_MODE, GL11.GL_POLYGON_BIT);
+        }
     }
 
     private void applyDisplayListSideEffects(final int effects) {
@@ -454,10 +549,25 @@ public final class RenderExecutionState {
             onUnknownExternalState();
         }
         if ((effects & SIDE_TEX_ENV) != 0) {
-            tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
+            if ((effects & (SIDE_NON_ZERO_TEX_UNIT | SIDE_ACTIVE_TEX_UNIT)) != 0
+                    || !tracker.isLegacyActiveTextureUnitKnown()) {
+                tracker.invalidateLegacyTexEnv();
+            } else {
+                tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
+            }
         }
         if ((effects & SIDE_TEX_MATRIX) != 0) {
-            textureMatrixIdentity = false;
+            if ((effects & (SIDE_NON_ZERO_TEX_UNIT | SIDE_ACTIVE_TEX_UNIT)) != 0
+                    || !tracker.isLegacyActiveTextureUnitKnown()) {
+                Arrays.fill(textureMatrixIdentity, false);
+            } else {
+                final int unit = activeTextureUnitIndex();
+                if (unit >= 0) {
+                    textureMatrixIdentity[unit] = false;
+                } else {
+                    Arrays.fill(textureMatrixIdentity, false);
+                }
+            }
         }
         if ((effects & SIDE_NON_ZERO_TEX_UNIT) != 0) {
             tracker.invalidateLegacyNonZeroTexture2dUnits();
@@ -502,6 +612,15 @@ public final class RenderExecutionState {
                 tracker.invalidateLegacyTexture2dEnable(unit);
             }
         }
+        if ((effects & SIDE_CLIP_PLANE) != 0) {
+            clipPlaneKnownMask = 0;
+        }
+        if ((effects & SIDE_TEX_GEN) != 0) {
+            Arrays.fill(texGenKnownMask, 0);
+        }
+        if ((effects & SIDE_POLYGON_MODE) != 0) {
+            polygonModeKnown = false;
+        }
     }
 
     private void resetCompileExtras() {
@@ -509,7 +628,10 @@ public final class RenderExecutionState {
         compilingListMatrixMode = GL11.GL_MODELVIEW;
         compilingListInitialActiveTextureUnit = GL13.GL_TEXTURE0;
         compilingListActiveTextureUnit = GL13.GL_TEXTURE0;
-        compilingListTexMatrixDepth = 0;
+        Arrays.fill(compilingListTexMatrixDepth, 0);
+        compilingListTexMatrixDirtyMask = 0;
+        compilingListTexEnvDirtyMask = 0;
+        compilingListTexEnvUnknown = false;
     }
 
     public void onUseProgram(final int program) {
@@ -563,61 +685,38 @@ public final class RenderExecutionState {
 
     public void onMatrixLoadIdentity() {
         if (displayLists.isCompiling()) {
-            if (compilingListMatrixMode == GL11.GL_TEXTURE && compilingListTexMatrixDepth == 0) {
-                displayLists.clearImmediateSideEffect(SIDE_TEX_MATRIX);
+            if (compilingListMatrixMode == GL11.GL_TEXTURE) {
+                final int unit = compilingListActiveTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS && compilingListTexMatrixDepth[unit] == 0) {
+                    compilingListTexMatrixDirtyMask &= ~(1 << unit);
+                    if (compilingListTexMatrixDirtyMask == 0) {
+                        displayLists.clearImmediateSideEffect(SIDE_TEX_MATRIX);
+                    }
+                }
             }
             if (displayLists.isCompileOnly()) {
                 return;
             }
         }
         if (tracker.isLegacyMatrixModeKnown() && tracker.legacyMatrixMode() == GL11.GL_TEXTURE) {
-            textureMatrixIdentity = true;
+            final int unit = activeTextureUnitIndex();
+            if (unit >= 0) {
+                textureMatrixIdentity[unit] = true;
+            }
         }
     }
 
     public void onMatrixModified() {
         if (displayLists.isCompiling()) {
-            if (compilingListMatrixMode == GL11.GL_TEXTURE && compilingListTexMatrixDepth == 0) {
-                displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
-            }
-            if (displayLists.isCompileOnly()) {
-                return;
-            }
-        }
-        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() == GL11.GL_TEXTURE) {
-            textureMatrixIdentity = false;
-        }
-    }
-
-    public void onPushMatrix() {
-        if (displayLists.isCompiling()) {
             if (compilingListMatrixMode == GL11.GL_TEXTURE) {
-                compilingListTexMatrixDepth++;
-            }
-            if (displayLists.isCompileOnly()) {
-                return;
-            }
-        }
-        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() != GL11.GL_TEXTURE) {
-            return;
-        }
-        if (textureMatrixDepth >= maxTexturePushes) {
-            return;
-        }
-        if (textureMatrixIdentity) {
-            textureMatrixStackMask |= (1L << textureMatrixDepth);
-        } else {
-            textureMatrixStackMask &= ~(1L << textureMatrixDepth);
-        }
-        textureMatrixDepth++;
-    }
-
-    public void onPopMatrix() {
-        if (displayLists.isCompiling()) {
-            if (compilingListMatrixMode == GL11.GL_TEXTURE) {
-                if (compilingListTexMatrixDepth > 0) {
-                    compilingListTexMatrixDepth--;
+                final int unit = compilingListActiveTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    if (compilingListTexMatrixDepth[unit] == 0) {
+                        compilingListTexMatrixDirtyMask |= (1 << unit);
+                        displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
+                    }
                 } else {
+                    compilingListTexMatrixDirtyMask = -1;
                     displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
                 }
             }
@@ -625,17 +724,107 @@ public final class RenderExecutionState {
                 return;
             }
         }
-        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() != GL11.GL_TEXTURE) {
+        if (!tracker.isLegacyMatrixModeKnown() || tracker.legacyMatrixMode() == GL11.GL_TEXTURE) {
+            if (!tracker.isLegacyActiveTextureUnitKnown()) {
+                Arrays.fill(textureMatrixIdentity, false);
+            } else {
+                final int unit = tracker.legacyActiveTextureUnit() - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    textureMatrixIdentity[unit] = false;
+                }
+            }
+        }
+    }
+
+    public void onPushMatrix() {
+        if (displayLists.isCompiling()) {
+            if (compilingListMatrixMode == GL11.GL_TEXTURE) {
+                final int unit = compilingListActiveTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    compilingListTexMatrixDepth[unit]++;
+                } else {
+                    compilingListTexMatrixDirtyMask = -1;
+                    displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
+                }
+            }
+            if (displayLists.isCompileOnly()) {
+                return;
+            }
+        }
+        if (!tracker.isLegacyMatrixModeKnown()) {
+            Arrays.fill(textureMatrixIdentity, false);
             return;
         }
-        if (textureMatrixDepth <= 0) {
+        if (tracker.legacyMatrixMode() != GL11.GL_TEXTURE) {
             return;
         }
-        textureMatrixDepth--;
-        textureMatrixIdentity = (textureMatrixStackMask & (1L << textureMatrixDepth)) != 0L;
+        if (!tracker.isLegacyActiveTextureUnitKnown()) {
+            Arrays.fill(textureMatrixIdentity, false);
+            return;
+        }
+        final int unit = tracker.legacyActiveTextureUnit() - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            return;
+        }
+        final int depth = textureMatrixDepth[unit];
+        if (depth >= maxTexturePushes) {
+            return;
+        }
+        if (textureMatrixIdentity[unit]) {
+            textureMatrixStackMask[unit] |= (1L << depth);
+        } else {
+            textureMatrixStackMask[unit] &= ~(1L << depth);
+        }
+        textureMatrixDepth[unit] = depth + 1;
+    }
+
+    public void onPopMatrix() {
+        if (displayLists.isCompiling()) {
+            if (compilingListMatrixMode == GL11.GL_TEXTURE) {
+                final int unit = compilingListActiveTextureUnit - GL13.GL_TEXTURE0;
+                if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                    if (compilingListTexMatrixDepth[unit] > 0) {
+                        compilingListTexMatrixDepth[unit]--;
+                    } else {
+                        compilingListTexMatrixDirtyMask |= (1 << unit);
+                        displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
+                    }
+                } else {
+                    compilingListTexMatrixDirtyMask = -1;
+                    displayLists.addImmediateSideEffect(SIDE_TEX_MATRIX);
+                }
+            }
+            if (displayLists.isCompileOnly()) {
+                return;
+            }
+        }
+        if (!tracker.isLegacyMatrixModeKnown()) {
+            Arrays.fill(textureMatrixIdentity, false);
+            return;
+        }
+        if (tracker.legacyMatrixMode() != GL11.GL_TEXTURE) {
+            return;
+        }
+        if (!tracker.isLegacyActiveTextureUnitKnown()) {
+            Arrays.fill(textureMatrixIdentity, false);
+            return;
+        }
+        final int unit = tracker.legacyActiveTextureUnit() - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            return;
+        }
+        final int depth = textureMatrixDepth[unit];
+        if (depth <= 0) {
+            return;
+        }
+        final int restoredDepth = depth - 1;
+        textureMatrixDepth[unit] = restoredDepth;
+        textureMatrixIdentity[unit] = (textureMatrixStackMask[unit] & (1L << restoredDepth)) != 0L;
     }
 
     public void onEnable(final int cap) {
+        final int clipIdx = clipPlaneIndex(cap);
+        final int texGenIdx = GlCapRegistry.texGenIndex(cap);
         if (displayLists.isCompiling()) {
             if (cap == GL11.GL_ALPHA_TEST) {
                 displayLists.recordSideEffect(SIDE_ALPHA_TEST, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
@@ -647,15 +836,31 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
             } else if (cap == GL11.GL_TEXTURE_2D) {
                 displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+            } else if (clipIdx >= 0) {
+                displayLists.recordSideEffect(SIDE_CLIP_PLANE, GL11.GL_ENABLE_BIT | GL11.GL_TRANSFORM_BIT);
+            } else if (texGenIdx >= 0) {
+                displayLists.recordSideEffect(SIDE_TEX_GEN, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
                 return;
             }
         }
+        if (clipIdx >= 0) {
+            final int bit = 1 << clipIdx;
+            clipPlaneEnabledMask |= bit;
+            clipPlaneKnownMask |= bit;
+            return;
+        }
+        if (texGenIdx >= 0) {
+            setActiveTexGenEnabled(texGenIdx, true);
+            return;
+        }
         tracker.onLegacyEnable(cap);
     }
 
     public void onDisable(final int cap) {
+        final int clipIdx = clipPlaneIndex(cap);
+        final int texGenIdx = GlCapRegistry.texGenIndex(cap);
         if (displayLists.isCompiling()) {
             if (cap == GL11.GL_ALPHA_TEST) {
                 displayLists.clearSideEffectIfUncovered(SIDE_ALPHA_TEST,
@@ -668,15 +873,31 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
             } else if (cap == GL11.GL_TEXTURE_2D) {
                 displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+            } else if (clipIdx >= 0) {
+                displayLists.recordSideEffect(SIDE_CLIP_PLANE, GL11.GL_ENABLE_BIT | GL11.GL_TRANSFORM_BIT);
+            } else if (texGenIdx >= 0) {
+                displayLists.recordSideEffect(SIDE_TEX_GEN, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
                 return;
             }
         }
+        if (clipIdx >= 0) {
+            final int bit = 1 << clipIdx;
+            clipPlaneEnabledMask &= ~bit;
+            clipPlaneKnownMask |= bit;
+            return;
+        }
+        if (texGenIdx >= 0) {
+            setActiveTexGenEnabled(texGenIdx, false);
+            return;
+        }
         tracker.onLegacyDisable(cap);
     }
 
     public void onCapUnknown(final int cap) {
+        final int clipIdx = clipPlaneIndex(cap);
+        final int texGenIdx = GlCapRegistry.texGenIndex(cap);
         if (displayLists.isCompiling()) {
             if (cap == GL11.GL_BLEND) {
                 displayLists.recordSideEffect(SIDE_BLEND_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
@@ -686,12 +907,65 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
             } else if (cap == GL11.GL_TEXTURE_2D) {
                 displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
+            } else if (clipIdx >= 0) {
+                displayLists.recordSideEffect(SIDE_CLIP_PLANE, GL11.GL_ENABLE_BIT | GL11.GL_TRANSFORM_BIT);
+            } else if (texGenIdx >= 0) {
+                displayLists.recordSideEffect(SIDE_TEX_GEN, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
                 return;
             }
         }
+        if (clipIdx >= 0) {
+            clipPlaneKnownMask &= ~(1 << clipIdx);
+            return;
+        }
+        if (texGenIdx >= 0) {
+            texGenKnownMask[texGenIdx] = 0;
+            return;
+        }
         tracker.invalidateLegacyCapability(cap);
+    }
+
+    public void onPolygonMode(final int face, final int mode) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_POLYGON_MODE, GL11.GL_POLYGON_BIT)) {
+            return;
+        }
+        if (face == GL11.GL_FRONT_AND_BACK) {
+            polygonModeFront = mode;
+            polygonModeBack = mode;
+            polygonModeKnown = true;
+        } else if (face == GL11.GL_FRONT) {
+            polygonModeFront = mode;
+        } else if (face == GL11.GL_BACK) {
+            polygonModeBack = mode;
+        } else {
+            polygonModeKnown = false;
+        }
+    }
+
+    private static int clipPlaneIndex(final int cap) {
+        final int idx = cap - GL11.GL_CLIP_PLANE0;
+        return (idx >= 0 && idx < 6) ? idx : -1;
+    }
+
+    private void setActiveTexGenEnabled(final int genIdx, final boolean enabled) {
+        if (!tracker.isLegacyActiveTextureUnitKnown()) {
+            texGenKnownMask[genIdx] = 0;
+            return;
+        }
+        final int unit = tracker.legacyActiveTextureUnit() - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
+            texGenKnownMask[genIdx] = 0;
+            return;
+        }
+        final int bit = 1 << unit;
+        if (enabled) {
+            texGenEnabledMask[genIdx] |= bit;
+        } else {
+            texGenEnabledMask[genIdx] &= ~bit;
+        }
+        texGenKnownMask[genIdx] |= bit;
     }
 
     public void onBlendFunc(final int sfactor, final int dfactor) {
@@ -754,9 +1028,20 @@ public final class RenderExecutionState {
     public void onTexEnv(final int target, final int pname, final int param) {
         if (displayLists.isCompiling()) {
             if (target == GL11.GL_TEXTURE_ENV) {
+                final int unit = compilingListActiveTextureUnit - GL13.GL_TEXTURE0;
                 if (pname == GL11.GL_TEXTURE_ENV_MODE && param == GL11.GL_MODULATE) {
-                    displayLists.clearSideEffectIfUncovered(SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT);
+                    if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                        compilingListTexEnvDirtyMask &= ~(1 << unit);
+                        if (!compilingListTexEnvUnknown && compilingListTexEnvDirtyMask == 0) {
+                            displayLists.clearSideEffectIfUncovered(SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT);
+                        }
+                    }
                 } else {
+                    if (unit >= 0 && unit < MAX_TRACKED_TEX_UNITS) {
+                        compilingListTexEnvDirtyMask |= (1 << unit);
+                    } else {
+                        compilingListTexEnvUnknown = true;
+                    }
                     displayLists.recordSideEffect(SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT);
                 }
             }
@@ -770,6 +1055,7 @@ public final class RenderExecutionState {
     public void onTexEnvBuffer(final int target, final int pname) {
         if (displayLists.isCompiling()) {
             if (target == GL11.GL_TEXTURE_ENV) {
+                compilingListTexEnvUnknown = true;
                 displayLists.recordSideEffect(SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT);
             }
             if (displayLists.isCompileOnly()) {
@@ -944,10 +1230,18 @@ public final class RenderExecutionState {
         attribFog[attribDepth] = tracker.isLegacyFogEnabled();
         attribMatrixMode[attribDepth] = tracker.legacyMatrixMode();
         attribMatrixModeUnknown[attribDepth] = !tracker.isLegacyMatrixModeKnown();
-        attribTexEnvDefault[attribDepth] = tracker.isLegacyTexEnvDefault();
+        attribTexEnvNonDefaultMask[attribDepth] = tracker.legacyTexEnvNonDefaultMask();
+        attribTexEnvKnownMask[attribDepth] = tracker.legacyTexEnvKnownMask();
         attribActiveTextureUnit[attribDepth] = tracker.legacyActiveTextureUnit();
         attribActiveTextureUnitUnknown[attribDepth] = !tracker.isLegacyActiveTextureUnitKnown();
         attribListBase[attribDepth] = displayLists.listBase();
+        attribClipPlaneEnabledMask[attribDepth] = clipPlaneEnabledMask;
+        attribClipPlaneKnownMask[attribDepth] = clipPlaneKnownMask;
+        System.arraycopy(texGenEnabledMask, 0, attribTexGenEnabledMask[attribDepth], 0, GlCapRegistry.TEX_GEN_COUNT);
+        System.arraycopy(texGenKnownMask, 0, attribTexGenKnownMask[attribDepth], 0, GlCapRegistry.TEX_GEN_COUNT);
+        attribPolygonModeFront[attribDepth] = polygonModeFront;
+        attribPolygonModeBack[attribDepth] = polygonModeBack;
+        attribPolygonModeKnown[attribDepth] = polygonModeKnown;
 
         int boundKnownMask = 0;
         int tex2dEnabledMask = 0;
@@ -1049,6 +1343,9 @@ public final class RenderExecutionState {
                 tracker.onLegacyDisable(GL11.GL_STENCIL_TEST);
             }
         }
+        if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
+            tracker.invalidateLegacyStencilParams();
+        }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_FOG_BIT)) != 0) {
             if (attribFog[idx]) {
                 tracker.onLegacyEnable(GL11.GL_FOG);
@@ -1056,12 +1353,21 @@ public final class RenderExecutionState {
                 tracker.onLegacyDisable(GL11.GL_FOG);
             }
         }
+        if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_TRANSFORM_BIT)) != 0) {
+            clipPlaneEnabledMask = attribClipPlaneEnabledMask[idx];
+            clipPlaneKnownMask = attribClipPlaneKnownMask[idx];
+        }
         if ((mask & GL11.GL_TRANSFORM_BIT) != 0) {
             if (attribMatrixModeUnknown[idx]) {
                 tracker.invalidateLegacyMatrixMode();
             } else {
                 tracker.onLegacyMatrixMode(attribMatrixMode[idx]);
             }
+        }
+        if ((mask & GL11.GL_POLYGON_BIT) != 0) {
+            polygonModeFront = attribPolygonModeFront[idx];
+            polygonModeBack = attribPolygonModeBack[idx];
+            polygonModeKnown = attribPolygonModeKnown[idx];
         }
         if ((mask & GL11.GL_LIST_BIT) != 0) {
             displayLists.restoreListBase(attribListBase[idx]);
@@ -1077,12 +1383,11 @@ public final class RenderExecutionState {
                     tracker.invalidateLegacyTexture2dEnable(unit);
                 }
             }
+            System.arraycopy(attribTexGenEnabledMask[idx], 0, texGenEnabledMask, 0, GlCapRegistry.TEX_GEN_COUNT);
+            System.arraycopy(attribTexGenKnownMask[idx], 0, texGenKnownMask, 0, GlCapRegistry.TEX_GEN_COUNT);
         }
         if ((mask & GL11.GL_TEXTURE_BIT) != 0) {
-            tracker.onLegacyTexEnv(
-                    GL11.GL_TEXTURE_ENV,
-                    GL11.GL_TEXTURE_ENV_MODE,
-                    attribTexEnvDefault[idx] ? GL11.GL_MODULATE : GL11.GL_REPLACE);
+            tracker.restoreLegacyTexEnvState(attribTexEnvNonDefaultMask[idx], attribTexEnvKnownMask[idx]);
             if (attribActiveTextureUnitUnknown[idx]) {
                 tracker.invalidateLegacyActiveTextureUnit();
             } else {
@@ -1101,16 +1406,26 @@ public final class RenderExecutionState {
     }
 
     public void onUnknownExternalState() {
-        textureMatrixIdentity = false;
+        Arrays.fill(textureMatrixIdentity, false);
+        clipPlaneKnownMask = 0;
+        Arrays.fill(texGenKnownMask, 0);
+        polygonModeKnown = false;
         tracker.invalidateLegacyUnknown();
     }
 
     public void onContextRecreated() {
         programPipeline = 0;
-        textureMatrixIdentity = true;
-        textureMatrixStackMask = 0L;
-        textureMatrixDepth = 0;
+        Arrays.fill(textureMatrixIdentity, true);
+        Arrays.fill(textureMatrixStackMask, 0L);
+        Arrays.fill(textureMatrixDepth, 0);
         maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
+        clipPlaneEnabledMask = 0;
+        clipPlaneKnownMask = ALL_CLIP_PLANES_MASK;
+        Arrays.fill(texGenEnabledMask, 0);
+        Arrays.fill(texGenKnownMask, ALL_TEX_UNITS_MASK);
+        polygonModeFront = GL11.GL_FILL;
+        polygonModeBack = GL11.GL_FILL;
+        polygonModeKnown = true;
         knownTex2dIds.clear();
         knownNon2dTexIds.clear();
         attribDepth = 0;

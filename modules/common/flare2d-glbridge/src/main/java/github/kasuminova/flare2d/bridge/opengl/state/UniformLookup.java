@@ -27,6 +27,7 @@ public final class UniformLookup {
         if (program == 0) {
             return 0;
         }
+        BridgeSupport.onSharedProgramCreated(program);
         if (!BridgeSupport.queue().isRenderThread()) {
             LOCATIONS.invalidate(program);
             return program;
@@ -40,6 +41,7 @@ public final class UniformLookup {
         if (program == 0) {
             return 0;
         }
+        BridgeSupport.onSharedProgramCreated(program);
         if (!BridgeSupport.queue().isRenderThread()) {
             LOCATIONS.invalidate(program);
             return program;

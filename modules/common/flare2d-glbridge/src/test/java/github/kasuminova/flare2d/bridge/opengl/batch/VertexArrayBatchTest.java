@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -683,6 +684,85 @@ class VertexArrayBatchTest {
         batch.startReplay();
         assertEquals(VertexArrayBatch.RETAINED_SHRINK_TARGET, batch.vertexCapacity(),
                 "连续低用量达到缩容等待轮数后应缩回 RETAINED_SHRINK_TARGET 而非初始 1024");
+    }
+
+    @Test
+    void multiTexCoordHandlesUnitZeroFastPathAndNonZeroMultiTexPath() {
+        VertexStream stream = new VertexStream();
+        // 图元外非零单元设置应生成独立状态指令。
+        stream.multiTexCoord1f(GL13.GL_TEXTURE1, 0.5f);
+        stream.multiTexCoord2f(GL13.GL_TEXTURE2, 0.25f, 0.75f);
+
+        // 仅使用 GL_TEXTURE0 走原有单纹理数组快路径且保持可合并。
+        stream.begin(GL11.GL_QUADS);
+        stream.multiTexCoord1f(GL13.GL_TEXTURE0, 0.2f);
+        stream.vertex2f(0f, 0f);
+        stream.multiTexCoord2f(GL13.GL_TEXTURE0, 0.4f, 0.6f);
+        stream.vertex2f(1f, 0f);
+        stream.vertex2f(1f, 1f);
+        stream.vertex2f(0f, 1f);
+        stream.end();
+
+        // 图元内含非零单元多纹理坐标：保留全部单元记录，标记 FLAG_MULTI_TEX 且不与前段合并。
+        stream.begin(GL11.GL_QUADS);
+        stream.multiTexCoord2f(GL13.GL_TEXTURE0, 0.0f, 0.0f);
+        stream.multiTexCoord2f(GL13.GL_TEXTURE1, 0.1f, 0.2f);
+        stream.vertex2f(2f, 0f);
+        stream.multiTexCoord1f(GL13.GL_TEXTURE2, 0.9f);
+        stream.vertex2f(3f, 0f);
+        stream.vertex2f(3f, 1f);
+        stream.vertex2f(2f, 1f);
+        stream.end();
+
+        // 空图元段内修改非零单元坐标不得丢弃。
+        stream.begin(GL11.GL_LINES);
+        stream.multiTexCoord2f(GL13.GL_TEXTURE3, 0.3f, 0.8f);
+        stream.end();
+
+        VertexArrayBatch batch = replay(stream);
+
+        assertEquals(5, batch.opCount());
+        assertEquals(VertexArrayBatch.OP_MULTI_TEXCOORD1F, batch.opKind(0));
+        assertEquals(GL13.GL_TEXTURE1, batch.opArg(0, 0));
+        assertEquals(0.5f, Float.intBitsToFloat(batch.opArg(0, 1)));
+        assertFalse(batch.canSkipSpriteRedundantStateOp(0));
+
+        assertEquals(VertexArrayBatch.OP_MULTI_TEXCOORD2F, batch.opKind(1));
+        assertEquals(GL13.GL_TEXTURE2, batch.opArg(1, 0));
+        assertEquals(0.25f, Float.intBitsToFloat(batch.opArg(1, 1)));
+        assertEquals(0.75f, Float.intBitsToFloat(batch.opArg(1, 2)));
+
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(2));
+        assertEquals(VertexArrayBatch.FLAG_TEX, batch.opDrawFlags(2));
+        assertEquals(0, batch.opArg(2, 1));
+        assertEquals(4, batch.opArg(2, 2));
+        assertEquals(0.2f, batch.texAt(0, 0));
+        assertEquals(0.0f, batch.texAt(0, 1));
+        assertEquals(0.4f, batch.texAt(1, 0));
+        assertEquals(0.6f, batch.texAt(1, 1));
+
+        assertEquals(VertexArrayBatch.OP_DRAW, batch.opKind(3));
+        assertEquals(VertexArrayBatch.FLAG_TEX | VertexArrayBatch.FLAG_MULTI_TEX, batch.opDrawFlags(3));
+        assertEquals(4, batch.opArg(3, 1));
+        assertEquals(4, batch.opArg(3, 2));
+        assertEquals(0, batch.opArg(3, 3));
+        assertEquals(2, batch.opArg(3, 4));
+
+        assertEquals(4, batch.extraTexVertexIndex(0));
+        assertEquals(GL13.GL_TEXTURE1, batch.extraTexTarget(0));
+        assertEquals(0.1f, batch.extraTexS(0));
+        assertEquals(0.2f, batch.extraTexT(0));
+        assertFalse(batch.extraTexIs1f(0));
+
+        assertEquals(5, batch.extraTexVertexIndex(1));
+        assertEquals(GL13.GL_TEXTURE2, batch.extraTexTarget(1));
+        assertEquals(0.9f, batch.extraTexS(1));
+        assertTrue(batch.extraTexIs1f(1));
+
+        assertEquals(VertexArrayBatch.OP_MULTI_TEXCOORD2F, batch.opKind(4));
+        assertEquals(GL13.GL_TEXTURE3, batch.opArg(4, 0));
+        assertEquals(0.3f, Float.intBitsToFloat(batch.opArg(4, 1)));
+        assertEquals(0.8f, Float.intBitsToFloat(batch.opArg(4, 2)));
     }
 
     private static void emitDummyVertices(VertexArrayBatch batch, int count) {

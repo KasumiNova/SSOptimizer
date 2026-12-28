@@ -51,7 +51,7 @@ public final class PointerSnapshot {
         snapshot.data = null;
         snapshot.offset = offset;
         snapshot.vboId = vboId;
-        snapshot.pendingDraws.set(0);
+        snapshot.pendingDraws.set(1);
         return snapshot;
     }
 
@@ -61,18 +61,24 @@ public final class PointerSnapshot {
     }
 
     public void retain() {
-        if (data != null) {
-            pendingDraws.incrementAndGet();
-        }
+        pendingDraws.incrementAndGet();
     }
 
     /** 最后一份引用释放后对象可立即复用，调用方不得再访问。 */
     public void release() {
-        if (data != null && pendingDraws.decrementAndGet() == 0) {
-            BridgeSupport.releaseSnapshot(data);
-            data = null;
+        if (pendingDraws.decrementAndGet() == 0) {
+            if (data != null) {
+                BridgeSupport.releaseSnapshot(data);
+                data = null;
+            }
+            offset = 0L;
+            vboId = 0;
             POOL.offer(this);
         }
+    }
+
+    int refCount() {
+        return pendingDraws.get();
     }
 
     public void apply() {

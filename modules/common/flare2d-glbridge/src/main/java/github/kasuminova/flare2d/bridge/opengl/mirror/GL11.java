@@ -110,6 +110,9 @@ public final class GL11 extends GL11Gen {
     public static void streamBindTexture(int texture) {
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
+        if (texture > 0) {
+            BridgeSupport.onSharedTextureCreated(texture);
+        }
         if (BridgeSupport.canTrackStreamShadowState(ctx)) {
             ctx.stateDedup.recordStreamBindTexture(BridgeSupport.currentDedupFrame(ctx), texture);
         } else {
@@ -141,6 +144,9 @@ public final class GL11 extends GL11Gen {
         final SimulatedGlState sim = ctx.simulatedState;
         if (bindTexture) {
             sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
+            if (textureId > 0) {
+                BridgeSupport.onSharedTextureCreated(textureId);
+            }
         }
         sim.onEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
         sim.onBlendFunc(blendSrc, blendDest);
@@ -516,8 +522,10 @@ public final class GL11 extends GL11Gen {
 
     public static void glPolygonMode(int face, int mode) {
         BridgeSupport.simulatedState().onPolygonMode(face, mode);
-        BridgeSupport.enqueueState(StateDedup.TYPE_POLYGON_MODE, face, mode, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glPolygonMode(face, mode));
+        BridgeSupport.enqueueState(StateDedup.TYPE_POLYGON_MODE, face, mode, 0, 0, () -> {
+            org.lwjgl.opengl.GL11.glPolygonMode(face, mode);
+            BridgeSupport.onExecutedPolygonMode(face, mode);
+        });
     }
 
     public static void glHint(int target, int mode) {
@@ -690,6 +698,18 @@ public final class GL11 extends GL11Gen {
             org.lwjgl.opengl.GL11.glPopClientAttrib();
             BridgeSupport.onExecutedPopClientAttrib(recordThread);
         });
+    }
+
+    public static void glEnableClientState(int cap) {
+        BridgeSupport.flushVertexStream();
+        BridgeSupport.pointerState().setClientStateEnabled(cap, true);
+        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glEnableClientState(cap));
+    }
+
+    public static void glDisableClientState(int cap) {
+        BridgeSupport.flushVertexStream();
+        BridgeSupport.pointerState().setClientStateEnabled(cap, false);
+        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glDisableClientState(cap));
     }
 
     public static void glVertexPointer(int size, int stride, DoubleBuffer buffer) {
@@ -880,6 +900,9 @@ public final class GL11 extends GL11Gen {
     public static void glBindTexture(int target, int texture) {
         RecordingContext ctx = BridgeSupport.recordingContext();
         ctx.simulatedState.onBindTexture(target, texture);
+        if (texture > 0) {
+            BridgeSupport.onSharedTextureCreated(texture);
+        }
         if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D && BridgeSupport.shouldStreamStateOps(ctx)) {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_BIND_TEXTURE, target, texture);
             return;
@@ -893,6 +916,7 @@ public final class GL11 extends GL11Gen {
     public static int glGenTextures() {
         final int texture = BridgeSupport.acquireTextureId();
         BridgeSupport.simulatedState().onGenTexture(texture);
+        BridgeSupport.onSharedTextureCreated(texture);
         return texture;
     }
 
@@ -900,13 +924,17 @@ public final class GL11 extends GL11Gen {
         final int base = textures.position();
         final int count = textures.remaining();
         BridgeSupport.acquireTextureIds(textures, base, count);
+        final SimulatedGlState sim = BridgeSupport.simulatedState();
         for (int i = base; i < base + count; i++) {
-            BridgeSupport.simulatedState().onGenTexture(textures.get(i));
+            final int id = textures.get(i);
+            sim.onGenTexture(id);
+            BridgeSupport.onSharedTextureCreated(id);
         }
     }
 
     public static void glDeleteTextures(int texture) {
         BridgeSupport.simulatedState().onDeleteTexture(texture);
+        BridgeSupport.onSharedTextureDeleted(texture);
         BridgeSupport.onDeleteTexture(texture);
         BridgeSupport.enqueue(() -> {
             TextureDeleteNotifier.notifyBeforeDelete(texture);
@@ -917,8 +945,11 @@ public final class GL11 extends GL11Gen {
 
     public static void glDeleteTextures(IntBuffer textures) {
         // 绝对读取遍历，不改动 buffer 位置；删除后各单元绑定簿记清零
+        final SimulatedGlState sim = BridgeSupport.simulatedState();
         for (int i = textures.position(); i < textures.limit(); i++) {
-            BridgeSupport.simulatedState().onDeleteTexture(textures.get(i));
+            final int id = textures.get(i);
+            sim.onDeleteTexture(id);
+            BridgeSupport.onSharedTextureDeleted(id);
         }
         BridgeSupport.onDeleteTextures(textures);
         BridgeSupport.enqueueSnapshot(textures, snapshot -> {
@@ -1049,6 +1080,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexEnvf(int target, int pname, float param) {
+        BridgeSupport.simulatedState().onTexEnv(target, pname, (int) param);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glTexEnvf(target, pname, param);
             BridgeSupport.onExecutedTexEnv(target, pname, (int) param);
@@ -1056,6 +1088,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexEnvi(int target, int pname, int param) {
+        BridgeSupport.simulatedState().onTexEnv(target, pname, param);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL11.glTexEnvi(target, pname, param);
             BridgeSupport.onExecutedTexEnv(target, pname, param);
@@ -1063,6 +1096,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexEnv(int target, int pname, FloatBuffer params) {
+        BridgeSupport.simulatedState().onTexEnvBuffer(target, pname);
         BridgeSupport.enqueueSnapshot(params, snapshot -> {
             org.lwjgl.opengl.GL11.glTexEnv(target, pname, snapshot.asFloatBuffer());
             BridgeSupport.onExecutedTexEnvBuffer(target, pname);
@@ -1070,6 +1104,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexEnv(int target, int pname, IntBuffer params) {
+        BridgeSupport.simulatedState().onTexEnvBuffer(target, pname);
         BridgeSupport.enqueueSnapshot(params, snapshot -> {
             org.lwjgl.opengl.GL11.glTexEnv(target, pname, snapshot.asIntBuffer());
             BridgeSupport.onExecutedTexEnvBuffer(target, pname);
@@ -1489,13 +1524,9 @@ public final class GL11 extends GL11Gen {
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsEnabled(cap));
     }
 
-    /** 主线程读取名字簿记，aux 线程阻塞查询真实状态。 */
+    /** 主线程先查询跨线程共享句柄表与本地状态，未命中且存在跨线程活动时回退阻塞查询并回填。 */
     public static boolean glIsTexture(int texture) {
-        if (BridgeSupport.isMainRecordingThread()) {
-            BridgeSupport.resyncSimulatedStateIfAuxDirty();
-            return BridgeSupport.simulatedState().isTexture(texture);
-        }
-        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsTexture(texture));
+        return BridgeSupport.queryIsTexture(texture);
     }
 
     public static void glDrawBuffer(int mode) {

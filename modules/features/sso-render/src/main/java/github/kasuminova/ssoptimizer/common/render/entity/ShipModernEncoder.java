@@ -150,7 +150,7 @@ public final class ShipModernEncoder {
         final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
 
         // 1. 底层残影与底层抖动
-        if (renderBody) {
+        if (renderBody && combinedAlpha > 0.0f) {
             final ModernRenderOutcome afterLow = encodeAfterimages(
                     acc, hullSprite, shipX, shipY, hullW, hullH, hullAngle, combinedAlpha, false, readyTexGen, encoder);
             if (afterLow == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
@@ -179,7 +179,7 @@ public final class ShipModernEncoder {
         }
 
         // 3. 船体主精灵 + D-Hull 覆层 + Extra 覆层
-        if (renderBody && !acc.ssoptimizer$isDoNotRenderSprite() && hullSprite != null) {
+        if (renderBody && combinedAlpha > 0.0f && !acc.ssoptimizer$isDoNotRenderSprite() && hullSprite != null) {
             final ModernRenderOutcome hullOut = encodeHullAndOverlays(
                     ship, acc, hullSprite, visualBounds, shipX, shipY, modOriginX, modOriginY,
                     facing, hullW, hullH, hullAngle, combinedAlpha, readyTexGen, encoder);
@@ -190,7 +190,7 @@ public final class ShipModernEncoder {
         }
 
         // 4. 槽位盖与底层武器（renderUnder）
-        if (renderBody && !acc.ssoptimizer$isDoNotRenderSprite()) {
+        if (renderBody && combinedAlpha > 0.0f && !acc.ssoptimizer$isDoNotRenderSprite()) {
             final ModernRenderOutcome coverOut = encodeSlotCovers(
                     ship, acc, hullSprite, modOriginX, modOriginY, null, false, combinedAlpha,
                     Standard2DPipelines.texturedWorldTriangles(), readyTexGen, encoder);
@@ -199,7 +199,7 @@ public final class ShipModernEncoder {
             }
             encodedAny |= coverOut == ModernRenderOutcome.ENCODED;
         }
-        if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons() && modules != null) {
+        if (renderWeapons && combinedAlpha > 0.0f && !acc.ssoptimizer$isDoNotRenderWeapons() && modules != null) {
             for (int i = 0, n = modules.size(); i < n; i++) {
                 final ModernRenderOutcome uOut = WeaponModernEncoder.encodeUnder(
                         encoder, modules.get(i), modOriginX, modOriginY, combinedAlpha, readyTexGen);
@@ -211,7 +211,7 @@ public final class ShipModernEncoder {
         }
 
         // 5. 受损贴花
-        if (renderBody && !acc.ssoptimizer$isDoNotRenderSprite()) {
+        if (renderBody && combinedAlpha > 0.0f && !acc.ssoptimizer$isDoNotRenderSprite()) {
             final DecalRenderer decalRenderer = acc.ssoptimizer$getDecalRenderer();
             if (decalRenderer != null) {
                 final float decalAlpha = ship.isFighter() ? combinedAlpha * 0.5f : combinedAlpha;
@@ -243,7 +243,7 @@ public final class ShipModernEncoder {
         }
 
         // 7. EMP 电弧覆层
-        if (empDisplayMult > 0.0f && fluxTracker != null && !fluxTracker.isVenting()
+        if (combinedAlpha > 0.0f && empDisplayMult > 0.0f && fluxTracker != null && !fluxTracker.isVenting()
                 && renderBody && !acc.ssoptimizer$isDoNotRenderSprite()) {
             final EmpArcRenderer empDecal = acc.ssoptimizer$getEmpDecal();
             if (empDecal != null) {
@@ -262,7 +262,7 @@ public final class ShipModernEncoder {
         }
 
         // 8. 武器主体
-        if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons() && modules != null) {
+        if (renderWeapons && combinedAlpha > 0.0f && !acc.ssoptimizer$isDoNotRenderWeapons() && modules != null) {
             for (int i = 0, n = modules.size(); i < n; i++) {
                 final ModernRenderOutcome wOut = WeaponModernEncoder.encodeMain(
                         encoder, modules.get(i), modOriginX, modOriginY, combinedAlpha, null, false, readyTexGen);
@@ -274,7 +274,7 @@ public final class ShipModernEncoder {
         }
 
         // 9. 顶层残影
-        if (renderBody) {
+        if (renderBody && combinedAlpha > 0.0f) {
             final ModernRenderOutcome afterHigh = encodeAfterimages(
                     acc, hullSprite, shipX, shipY, hullW, hullH, hullAngle, combinedAlpha, true, readyTexGen, encoder);
             if (afterHigh == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
@@ -285,7 +285,7 @@ public final class ShipModernEncoder {
 
         // 10. 护盾
         final Shield shield = ship.getShield();
-        if (shield != null && renderWeapons && !acc.ssoptimizer$isDoNotRenderShield()) {
+        if (shield != null && combinedAlpha > 0.0f && renderWeapons && !acc.ssoptimizer$isDoNotRenderShield()) {
             final ModernRenderOutcome shieldOut = ((ShieldModernState) shield).ssoptimizer$encodeWorldSpace(
                     combinedAlpha, shipX, shipY, null, null, false, readyTexGen, encoder);
             if (shieldOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
@@ -295,7 +295,7 @@ public final class ShipModernEncoder {
         }
 
         // 11. 顶层抖动
-        if (renderWeapons) {
+        if (renderWeapons && combinedAlpha > 0.0f) {
             final ModernRenderOutcome jitterHigh = encodeJitterPass(
                     ship, acc, hullSprite, modules, shipX, shipY, facing, hullW, hullH, hullAngle,
                     combinedAlpha, false, readyTexGen, encoder);
@@ -378,6 +378,9 @@ public final class ShipModernEncoder {
                                                              final float combinedAlpha,
                                                              final long readyTexGen,
                                                              final CommandEncoder encoder) {
+        if (combinedAlpha <= 0.0f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
         final boolean clipped = visualBounds != null;
         final RenderPipeline drawPipeline = clipped
                 ? Standard2DPipelines.texturedWorldStencilEqualOne()
@@ -466,6 +469,9 @@ public final class ShipModernEncoder {
                                                          final boolean matchHullColor,
                                                          final long readyTexGen,
                                                          final CommandEncoder encoder) {
+        if (combinedAlpha <= 0.0f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
         final int imageWidth = overlaySprite.getImageWidth();
         if (imageWidth <= 0) {
             return ModernRenderOutcome.SKIPPED;
@@ -565,7 +571,7 @@ public final class ShipModernEncoder {
                                                          final boolean renderLayerFlag,
                                                          final long readyTexGen,
                                                          final CommandEncoder encoder) {
-        if (acc.ssoptimizer$getVisualBounds() != null || hullSprite == null) {
+        if (combinedAlpha <= 0.0f || acc.ssoptimizer$getVisualBounds() != null || hullSprite == null) {
             return ModernRenderOutcome.SKIPPED;
         }
         final List<?> afterimages = acc.ssoptimizer$getAfterimages();
@@ -595,6 +601,9 @@ public final class ShipModernEncoder {
                 color = computeAverageTintedColor(avgColor, color);
             }
             final float alpha = combinedAlpha * img.getAlphaMult();
+            if (alpha <= 0.0f) {
+                continue;
+            }
             final BlendMode blend = imgAcc.ssoptimizer$isAdditiveBlend() ? BlendMode.ADDITIVE : BlendMode.ALPHA;
             final Vector2f imgLoc = imgAcc.ssoptimizer$getLocation();
             final ModernRenderOutcome out = ModernSpriteGeometry.emitJitteredSprite(
@@ -626,7 +635,7 @@ public final class ShipModernEncoder {
                                                         final boolean under,
                                                         final long readyTexGen,
                                                         final CommandEncoder encoder) {
-        if (acc.ssoptimizer$isPiece()) {
+        if (combinedAlpha <= 0.0f || acc.ssoptimizer$isPiece()) {
             return ModernRenderOutcome.SKIPPED;
         }
         final ColorShifter colorShifter = under

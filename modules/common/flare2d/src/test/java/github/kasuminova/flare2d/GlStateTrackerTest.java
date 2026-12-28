@@ -776,4 +776,124 @@ final class GlStateTrackerTest {
         assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
         assertEquals(GL14.GL_MAX, backend.blendEqAlpha);
     }
+
+    @Test
+    void tracksPerUnitTexEnvAndHandlesUnknownOrOutOfRangeUnits() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        assertTrue(tracker.isLegacyTexEnvDefault());
+        assertTrue(tracker.isLegacyTexEnvKnown());
+        assertEquals(0, tracker.legacyTexEnvNonDefaultMask());
+
+        // 单元 1 修改为非默认后，仅把单元 0 设回 GL_MODULATE 不得错误清除单元 1 的非默认状态。
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE1);
+        tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
+        assertFalse(tracker.isLegacyTexEnvDefault());
+        assertEquals(1 << 1, tracker.legacyTexEnvNonDefaultMask());
+
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE0);
+        tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+        assertFalse(tracker.isLegacyTexEnvDefault());
+        assertEquals(1 << 1, tracker.legacyTexEnvNonDefaultMask());
+
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE1);
+        tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+        assertTrue(tracker.isLegacyTexEnvDefault());
+        assertEquals(0, tracker.legacyTexEnvNonDefaultMask());
+
+        // 保存快照，超出跟踪范围（单元 32）后标为未知，按快照恢复后重新变回已知。
+        final int savedMask = tracker.legacyTexEnvNonDefaultMask();
+        final int savedKnownMask = tracker.legacyTexEnvKnownMask();
+        tracker.onLegacyActiveTexture(GL13.GL_TEXTURE0 + 32);
+        tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_REPLACE);
+        assertFalse(tracker.isLegacyTexEnvKnown());
+        assertFalse(tracker.isLegacyTexEnvDefault());
+
+        tracker.restoreLegacyTexEnvState(savedMask, savedKnownMask);
+        assertTrue(tracker.isLegacyTexEnvKnown());
+        assertTrue(tracker.isLegacyTexEnvDefault());
+
+        // 活跃纹理单元未知时执行 glTexEnv 必须把状态标为未知。
+        tracker.invalidateLegacyActiveTextureUnit();
+        tracker.onLegacyTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+        assertFalse(tracker.isLegacyTexEnvKnown());
+        assertFalse(tracker.isLegacyTexEnvDefault());
+
+        tracker.onContextRecreated();
+        assertTrue(tracker.isLegacyTexEnvKnown());
+        assertTrue(tracker.isLegacyTexEnvDefault());
+    }
+
+    @Test
+    void invalidatesModernCacheWhenLegacyColorMaskOrAlphaFuncMutatesDuringModernDomain() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        tracker.enterModern(
+                10,
+                20,
+                BlendMode.ALPHA,
+                github.kasuminova.flare2d.state.StencilState.INHERIT,
+                github.kasuminova.flare2d.state.ColorMask.ALL,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                null,
+                0
+        );
+        backend.clearCallLog();
+
+        // 现代域期间外部兼容调用修改了 colorMask 与 alphaFunc。
+        tracker.onLegacyColorMask(true, true, true, false);
+        tracker.onLegacyAlphaFunc(GL11.GL_GREATER, 0.25f);
+
+        // 后续再次进入现代域请求原现代值时，不得误用陈旧缓存跳过下发。
+        tracker.enterModern(
+                10,
+                20,
+                BlendMode.ALPHA,
+                github.kasuminova.flare2d.state.StencilState.INHERIT,
+                github.kasuminova.flare2d.state.ColorMask.ALL,
+                AlphaTestMode.NOT_EQUAL_ZERO,
+                null,
+                0
+        );
+        assertTrue(backend.calls.stream().anyMatch(c -> c.startsWith("colorMask:")));
+        assertTrue(backend.calls.stream().anyMatch(c -> c.startsWith("alphaFunc:")));
+
+        // 退回兼容域时必须还原到更新后的兼容基线。
+        tracker.ensureLegacy();
+        assertFalse(backend.colorMaskA);
+        assertEquals(GL11.GL_GREATER, backend.alphaFunc);
+        assertEquals(0.25f, backend.alphaRef);
+    }
+
+    @Test
+    void invalidateLegacyStencilParamsForcesDriverResampleBeforeNextOverride() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        final github.kasuminova.flare2d.state.StencilState writeOne =
+                github.kasuminova.flare2d.state.StencilState.enabled(
+                        github.kasuminova.flare2d.state.CompareFunc.ALWAYS,
+                        1,
+                        0xFF,
+                        0xFF,
+                        github.kasuminova.flare2d.state.StencilOp.REPLACE,
+                        github.kasuminova.flare2d.state.StencilOp.REPLACE,
+                        github.kasuminova.flare2d.state.StencilOp.REPLACE
+                );
+
+        backend.stencilFunc(GL11.GL_EQUAL, 2, 0x0F);
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        // 模拟在会话期间发生 glPopAttrib(GL_STENCIL_BUFFER_BIT) 改变了底层模板参数。
+        backend.stencilFunc(GL11.GL_LESS, 5, 0x3F);
+        tracker.invalidateLegacyStencilParams();
+
+        // 再次请求覆盖模板参数时必须重新采样驱动权威值，再覆盖，并在 ensureLegacy 时还原为新权威值。
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        assertEquals(GL11.GL_ALWAYS, backend.stencilFunc);
+        tracker.ensureLegacy();
+        assertEquals(GL11.GL_LESS, backend.stencilFunc);
+        assertEquals(5, backend.stencilRef);
+        assertEquals(0x3F, backend.stencilValueMask);
+    }
 }

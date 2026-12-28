@@ -12,6 +12,7 @@ import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchPlanner;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
@@ -33,11 +34,12 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     static final int RETAINED_SHRINK_TARGET = 65536;
     static final int SHRINK_HYSTERESIS_REPLAYS = 16;
 
-    static final int FLAG_TEX   = 1;
-    static final int FLAG_COLOR = 2;
-    static final int FLAG_NORM  = 4;
+    static final int FLAG_TEX       = 1;
+    static final int FLAG_COLOR     = 2;
+    static final int FLAG_NORM      = 4;
+    static final int FLAG_MULTI_TEX = 8;
 
-    static final int OP_DRAW         = 0; // a=mode, b=first, c=count, flags=段属性标志
+    static final int OP_DRAW         = 0; // a=mode, b=first, c=count, d=extraTexStart, e=extraTexEnd, flags=段属性标志
     public static final int OP_ENABLE       = 1; // a=cap
     static final int OP_DISABLE      = 2; // a=cap
     static final int OP_BLEND_FUNC   = 3; // a=src, b=dst
@@ -59,11 +61,13 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     public static final int OP_STENCIL_OP   = 19; // a=fail, b=zfail, c=zpass
     public static final int OP_COLOR_MASK   = 20; // a=maskBits
     public static final int OP_ALPHA_FUNC   = 21; // a=func, b=ref 的 float 位模式
-    public static final int OP_LINE_WIDTH   = 22; // a=width 的 float 位模式
-    public static final int OP_HINT         = 23; // a=target, b=mode
+    public static final int OP_LINE_WIDTH        = 22; // a=width 的 float 位模式
+    public static final int OP_HINT              = 23; // a=target, b=mode
+    public static final int OP_MULTI_TEXCOORD1F  = 24; // a=target, b=s 的 float 位模式
+    public static final int OP_MULTI_TEXCOORD2F  = 25; // a=target, b=s, c=t 的 float 位模式
     static final int OP_NOOP         = -1;
 
-    private static final int SEG_STRIDE = 4; // mode, first, count, flags
+    private static final int SEG_STRIDE = 6; // mode, first, count, flags, extraTexStart, extraTexEnd
     private static final int OP_STRIDE  = 6; // kind, a, b, c, d, e（DRAW 的标志在 opFlags 平行数组）
     private static final int SPRITE_INT_STRIDE = 5;   // flags, textureId, rgba, blendSrc, blendDest
     private static final int SPRITE_FLOAT_STRIDE = 11; // x, y, w, h, cx, cy, angle, u, v, tw, th
@@ -168,6 +172,15 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private int openMode = -1;
     private int openStart;
     private int openFlags;
+    private int openExtraTexStart;
+
+    // 仅在图元内部出现非 GL_TEXTURE0 的多纹理坐标时懒分配，稳态零堆内存占用。
+    private int[] extraTexVertexIdx;
+    private int[] extraTexTarget;
+    private float[] extraTexS;
+    private float[] extraTexT;
+    private boolean[] extraTexIs1f;
+    private int extraTexCount;
 
     public VertexArrayBatch() {
         final FlareGlHost host = BridgeSupport.flareHost();
@@ -273,6 +286,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         curNy = 0.0f;
         curNz = 1.0f;
         openMode = -1;
+        openExtraTexStart = 0;
+        extraTexCount = 0;
         drawStamp = 0;
         capEntryCount = 0;
         blendKnown = false;
@@ -297,6 +312,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         openMode = mode;
         openStart = vertexCount;
         openFlags = definedFlags;
+        openExtraTexStart = extraTexCount;
     }
 
     @Override
@@ -336,6 +352,69 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         activateAttribute(FLAG_TEX);
         curS = (float) s;
         curT = (float) t;
+    }
+
+    @Override
+    public void multiTexCoord1f(final int target, final float s) {
+        if (openMode == -1) {
+            if (target == GL13.GL_TEXTURE0) {
+                curS = s;
+                curT = 0.0f;
+            }
+            flushSegmentsToOps();
+            addOp(OP_MULTI_TEXCOORD1F, target, Float.floatToRawIntBits(s), 0, 0, 0, 0);
+            return;
+        }
+        if (target == GL13.GL_TEXTURE0) {
+            texCoord2f(s, 0.0f);
+            return;
+        }
+        appendExtraTexCoord(vertexCount, target, s, 0.0f, true);
+        openFlags |= FLAG_MULTI_TEX;
+    }
+
+    @Override
+    public void multiTexCoord2f(final int target, final float s, final float t) {
+        if (openMode == -1) {
+            if (target == GL13.GL_TEXTURE0) {
+                curS = s;
+                curT = t;
+            }
+            flushSegmentsToOps();
+            addOp(OP_MULTI_TEXCOORD2F, target, Float.floatToRawIntBits(s), Float.floatToRawIntBits(t), 0, 0, 0);
+            return;
+        }
+        if (target == GL13.GL_TEXTURE0) {
+            texCoord2f(s, t);
+            return;
+        }
+        appendExtraTexCoord(vertexCount, target, s, t, false);
+        openFlags |= FLAG_MULTI_TEX;
+    }
+
+    private void appendExtraTexCoord(final int vertexIndex, final int target,
+                                     final float s, final float t, final boolean is1f) {
+        if (extraTexVertexIdx == null) {
+            final int init = 32;
+            extraTexVertexIdx = new int[init];
+            extraTexTarget = new int[init];
+            extraTexS = new float[init];
+            extraTexT = new float[init];
+            extraTexIs1f = new boolean[init];
+        } else if (extraTexCount == extraTexVertexIdx.length) {
+            final int grown = extraTexVertexIdx.length * 2;
+            extraTexVertexIdx = Arrays.copyOf(extraTexVertexIdx, grown);
+            extraTexTarget = Arrays.copyOf(extraTexTarget, grown);
+            extraTexS = Arrays.copyOf(extraTexS, grown);
+            extraTexT = Arrays.copyOf(extraTexT, grown);
+            extraTexIs1f = Arrays.copyOf(extraTexIs1f, grown);
+        }
+        final int idx = extraTexCount++;
+        extraTexVertexIdx[idx] = vertexIndex;
+        extraTexTarget[idx] = target;
+        extraTexS[idx] = s;
+        extraTexT[idx] = t;
+        extraTexIs1f[idx] = is1f;
     }
 
     @Override
@@ -898,8 +977,11 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             closeOpenSegment();
             openMode = mode;
             openStart = vertexCount;
+            openExtraTexStart = extraTexCount;
+            openFlags = definedFlags;
+        } else {
+            openFlags = (openFlags & FLAG_MULTI_TEX) | definedFlags;
         }
-        openFlags = definedFlags;
     }
 
     private void appendVertex(final float x, final float y, final float z) {
@@ -933,6 +1015,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             return;
         }
         final int count = vertexCount - openStart;
+        final int extraStart = openExtraTexStart;
+        final int extraEnd = extraTexCount;
         if (count > 0) {
             if (segmentCount * SEG_STRIDE == segments.length) {
                 final int[] grown = new int[segments.length * 2];
@@ -944,18 +1028,38 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             segments[base + 1] = openStart;
             segments[base + 2] = count;
             segments[base + 3] = openFlags;
+            segments[base + 4] = extraStart;
+            segments[base + 5] = extraEnd;
             segmentCount++;
+        } else if (extraEnd > extraStart) {
+            // 空图元段内修改了非零纹理单元 current 坐标时不得丢弃，按顺序转为独立多纹理状态指令。
+            openMode = -1;
+            flushPendingSegmentsOnly();
+            for (int i = extraStart; i < extraEnd; i++) {
+                if (extraTexIs1f[i]) {
+                    addOp(OP_MULTI_TEXCOORD1F, extraTexTarget[i], Float.floatToRawIntBits(extraTexS[i]), 0, 0, 0, 0);
+                } else {
+                    addOp(OP_MULTI_TEXCOORD2F, extraTexTarget[i],
+                            Float.floatToRawIntBits(extraTexS[i]), Float.floatToRawIntBits(extraTexT[i]), 0, 0, 0);
+                }
+            }
+            return;
         }
         openMode = -1;
     }
 
-    private void flushSegmentsToOps() {
-        closeOpenSegment();
+    private void flushPendingSegmentsOnly() {
         for (int i = 0; i < segmentCount; i++) {
             final int base = i * SEG_STRIDE;
-            addOp(OP_DRAW, segments[base], segments[base + 1], segments[base + 2], 0, segments[base + 3]);
+            addOp(OP_DRAW, segments[base], segments[base + 1], segments[base + 2],
+                    segments[base + 4], segments[base + 5], segments[base + 3]);
         }
         segmentCount = 0;
+    }
+
+    private void flushSegmentsToOps() {
+        closeOpenSegment();
+        flushPendingSegmentsOnly();
     }
 
     /** 仅合并固定顶点数且前段对齐图元边界的离散图元，连续图元一律不合并。 */
@@ -982,7 +1086,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             while (prev >= 0 && ops[prev * OP_STRIDE] == OP_NOOP) {
                 prev--;
             }
-            if (prev >= 0 && ops[prev * OP_STRIDE] == OP_DRAW
+            if ((flags & FLAG_MULTI_TEX) == 0
+                    && prev >= 0 && ops[prev * OP_STRIDE] == OP_DRAW
                     && ops[prev * OP_STRIDE + 1] == a
                     && opFlags[prev] == flags
                     && ops[prev * OP_STRIDE + 2] + ops[prev * OP_STRIDE + 3] == b
@@ -1207,6 +1312,13 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                     }
                     case OP_DRAW -> {
                         spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.OP_DRAW);
+                        if ((opFlags[i] & FLAG_MULTI_TEX) != 0) {
+                            host.replaySession().ensureLegacy();
+                            emitImmediateDrawWithMultiTex(
+                                    ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i],
+                                    ops[base + 4], ops[base + 5]);
+                            break;
+                        }
                         if (avoidClientArrays) {
                             emitImmediateDraw(ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i]);
                             break;
@@ -1219,7 +1331,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                 int drawVertexEnd = 0;
                                 for (int j = i; j < opCount; j++) {
                                     final int opBase = j * OP_STRIDE;
-                                    if (ops[opBase] == OP_DRAW) {
+                                    if (ops[opBase] == OP_DRAW && (opFlags[j] & FLAG_MULTI_TEX) == 0) {
                                         drawFlagsMask |= opFlags[j];
                                         final int end = ops[opBase + 2] + ops[opBase + 3];
                                         if (end > drawVertexEnd) {
@@ -1418,15 +1530,15 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                 Float.intBitsToFloat(ops[base + 5]));
                     }
                     case OP_STENCIL_FUNC -> {
-                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        flushBeforeNonSpriteStateOp(OP_STENCIL_FUNC, execState);
                         backend.stencilFunc(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
                     case OP_STENCIL_OP -> {
-                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        flushBeforeNonSpriteStateOp(OP_STENCIL_OP, execState);
                         backend.stencilOp(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
                     case OP_COLOR_MASK -> {
-                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        flushBeforeNonSpriteStateOp(OP_COLOR_MASK, execState);
                         final int bits = ops[base + 1];
                         final boolean red = (bits & 1) != 0;
                         final boolean green = (bits & 2) != 0;
@@ -1436,19 +1548,30 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                         execState.onColorMask(red, green, blue, alpha);
                     }
                     case OP_ALPHA_FUNC -> {
-                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        flushBeforeNonSpriteStateOp(OP_ALPHA_FUNC, execState);
                         final int func = ops[base + 1];
                         final float ref = Float.intBitsToFloat(ops[base + 2]);
                         backend.alphaFunc(func, ref);
                         execState.onAlphaFunc(func, ref);
                     }
                     case OP_LINE_WIDTH -> {
-                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        flushBeforeNonSpriteStateOp(OP_LINE_WIDTH, execState);
                         LegacyFixedFunctionDraw.lineWidth(Float.intBitsToFloat(ops[base + 1]));
                     }
                     case OP_HINT -> {
-                        spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+                        flushBeforeNonSpriteStateOp(OP_HINT, execState);
                         LegacyFixedFunctionDraw.hint(ops[base + 1], ops[base + 2]);
+                    }
+                    case OP_MULTI_TEXCOORD1F -> {
+                        flushBeforeNonSpriteStateOp(OP_MULTI_TEXCOORD1F, execState);
+                        LegacyFixedFunctionDraw.multiTexCoord1f(ops[base + 1], Float.intBitsToFloat(ops[base + 2]));
+                    }
+                    case OP_MULTI_TEXCOORD2F -> {
+                        flushBeforeNonSpriteStateOp(OP_MULTI_TEXCOORD2F, execState);
+                        LegacyFixedFunctionDraw.multiTexCoord2f(
+                                ops[base + 1],
+                                Float.intBitsToFloat(ops[base + 2]),
+                                Float.intBitsToFloat(ops[base + 3]));
                     }
                     case OP_NOOP -> {
                     }
@@ -1479,8 +1602,49 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 spriteCount = 0;
                 segmentCount = 0;
                 vertexCount = 0;
+                extraTexCount = 0;
+                openExtraTexStart = 0;
             }
         }
+    }
+
+    private void flushBeforeNonSpriteStateOp(final int opKind, final RenderExecutionState execState) {
+        if (shouldEndSpriteSessionForStateOp(opKind)) {
+            spriteBackend.flushAndEndSession(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+        } else {
+            spriteBackend.flushSprites(execState, SpriteBatchPlanner.FlushReason.NON_SPRITE_STATE);
+        }
+    }
+
+    private static boolean shouldEndSpriteSessionForStateOp(final int opKind) {
+        return switch (opKind) {
+            case OP_ENABLE, OP_DISABLE, OP_BLEND_FUNC, OP_BIND_TEXTURE,
+                 OP_STENCIL_FUNC, OP_STENCIL_OP, OP_COLOR_MASK, OP_ALPHA_FUNC,
+                 OP_MULTI_TEXCOORD1F, OP_MULTI_TEXCOORD2F -> true;
+            default -> false;
+        };
+    }
+
+    private void emitImmediateDrawWithMultiTex(final int mode, final int first, final int count, final int flags,
+                                               final int extraStart, final int extraEnd) {
+        LegacyFixedFunctionDraw.emitImmediateVerticesWithMultiTex(
+                mode,
+                first,
+                count,
+                (flags & FLAG_TEX) != 0,
+                (flags & FLAG_COLOR) != 0,
+                (flags & FLAG_NORM) != 0,
+                posBuf,
+                texBuf,
+                colorBuf,
+                normBuf,
+                extraStart,
+                extraEnd,
+                extraTexVertexIdx,
+                extraTexTarget,
+                extraTexS,
+                extraTexT,
+                extraTexIs1f);
     }
 
     private void emitImmediateDraw(final int mode, final int first, final int count, final int flags) {
@@ -1617,6 +1781,30 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
 
     int colorAt(final int vi, final int component) {
         return colorBuf.get(vi * 4 + component) & 0xFF;
+    }
+
+    int extraTexCount() {
+        return extraTexCount;
+    }
+
+    int extraTexVertexIndex(final int index) {
+        return extraTexVertexIdx[index];
+    }
+
+    int extraTexTarget(final int index) {
+        return extraTexTarget[index];
+    }
+
+    float extraTexS(final int index) {
+        return extraTexS[index];
+    }
+
+    float extraTexT(final int index) {
+        return extraTexT[index];
+    }
+
+    boolean extraTexIs1f(final int index) {
+        return extraTexIs1f[index];
     }
 
     private static int packRgbaNative(final byte r, final byte g, final byte b, final byte a) {

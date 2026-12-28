@@ -130,11 +130,17 @@ public final class WeaponModernEncoder {
     }
 
     /**
-     * 在主线程前移武器渲染期的真实状态写入：
-     * 1. {@code WeaponDamageEffect.beginDamageRender} 中的 {@code forceShowDamage = true}；
-     * 2. {@code MissileWeapon.render} 中外露导弹挂架（{@code perBarrelFlash}）的 {@code brightness} 推进。
+     * 在主线程执行武器渲染期的状态同步：
+     * 1. 设置 {@code WeaponDamageEffect.forceShowDamage = true}；
+     * 2. 推进外露导弹挂架（{@code perBarrelFlash}）的 {@code brightness}；
+     * 3. 同步原版渲染每帧写回各类武器 {@link Sprite} 的角度、透明度、混合模式与后坐力中心偏移，
+     *    供复用 {@code WeaponAPI.getSprite()} 等接口的外部渲染器读取一致状态。
      */
     public static void prepareMainThread(final ShipSlotEntity entity) {
+        prepareMainThread(entity, 1.0f);
+    }
+
+    public static void prepareMainThread(final ShipSlotEntity entity, final float alphaMult) {
         if (entity == null) {
             return;
         }
@@ -144,6 +150,7 @@ public final class WeaponModernEncoder {
             final BeamWeaponAccessor acc = (BeamWeaponAccessor) entity;
             if (!acc.ssoptimizer$isHidden()) {
                 wde = acc.ssoptimizer$getWeaponDamageEffect();
+                syncBeamWeaponSprites(acc, alphaMult);
             }
         } else if (cls == MissileWeapon.class) {
             final MissileWeaponAccessor acc = (MissileWeaponAccessor) entity;
@@ -151,14 +158,174 @@ public final class WeaponModernEncoder {
                 wde = acc.ssoptimizer$getWeaponDamageEffect();
             }
             prepareMissileBarrelBrightness(acc);
+            syncMissileWeaponSprites(acc, alphaMult);
         } else if (cls == PlasmaWeapon.class) {
             final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) entity;
             if (!acc.ssoptimizer$isHidden()) {
                 wde = acc.ssoptimizer$getDamageEffect();
+                syncPlasmaWeaponSprites(acc, alphaMult);
             }
         }
         if (wde != null) {
             ((WeaponDamageEffectAccessor) wde).ssoptimizer$setForceShowDamage(true);
+        }
+    }
+
+    private static void syncUnderSprite(final Sprite underSprite,
+                                        final WeaponSlot slot,
+                                        final Ship ship,
+                                        final float alphaMult,
+                                        final boolean additive) {
+        if (underSprite == null || slot == null || ship == null) {
+            return;
+        }
+        if (additive) {
+            underSprite.setAdditiveBlend();
+        }
+        underSprite.setAlphaMult(alphaMult);
+        underSprite.setAngle(slot.computeMidArcAngle(ship) - 90.0f);
+    }
+
+    private static void syncBeamWeaponSprites(final BeamWeaponAccessor acc, final float alphaMult) {
+        final boolean additive = acc.ssoptimizer$isAdditiveBlend();
+        syncUnderSprite(acc.ssoptimizer$getUnderSprite(), acc.ssoptimizer$getSlot(), acc.ssoptimizer$getShip(),
+                alphaMult, additive);
+        final AimTracker aim = acc.ssoptimizer$getAimTracker();
+        if (aim == null) {
+            return;
+        }
+        final float angle = aim.getFacing() - 90.0f;
+        float weaponAlpha = alphaMult;
+        final Sprite mainSprite;
+        if (acc.ssoptimizer$isAnimated()) {
+            final Animation anim = acc.ssoptimizer$getAnimation();
+            weaponAlpha *= anim.getAlphaMult();
+            mainSprite = acc.ssoptimizer$getAnimationFrames()[anim.getCurrFrame()];
+        } else {
+            mainSprite = acc.ssoptimizer$getBarrelSprite();
+        }
+        if (mainSprite != null) {
+            mainSprite.setAlphaMult(weaponAlpha);
+            mainSprite.setAngle(angle);
+            if (additive) {
+                mainSprite.setAdditiveBlend();
+            }
+        }
+        final Sprite glowSprite = acc.ssoptimizer$getGlowSprite();
+        if (glowSprite != null) {
+            final float beamGlow = acc.ssoptimizer$getRecoilAnimator().getRecoil()
+                    * acc.ssoptimizer$getBeamFireTracker().getFireTimeElapsed();
+            glowSprite.setAngle(angle);
+            glowSprite.setAlphaMult(beamGlow * weaponAlpha);
+        }
+    }
+
+    private static void syncMissileWeaponSprites(final MissileWeaponAccessor acc, final float alphaMult) {
+        final boolean additive = acc.ssoptimizer$isAdditiveBlend();
+        final Ship ship = acc.ssoptimizer$getShip();
+        final WeaponSlot slot = acc.ssoptimizer$getSlot();
+        final AimTracker aim = acc.ssoptimizer$getAimTracker();
+        float weaponAlpha = alphaMult;
+        if (!acc.ssoptimizer$isHidden()) {
+            syncUnderSprite(acc.ssoptimizer$getUnderSprite(), slot, ship, alphaMult, additive);
+            if (aim != null) {
+                final float angle = aim.getFacing() - 90.0f;
+                final Sprite mainSprite;
+                if (acc.ssoptimizer$isAnimated()) {
+                    final Animation anim = acc.ssoptimizer$getAnimation();
+                    weaponAlpha *= anim.getAlphaMult();
+                    mainSprite = acc.ssoptimizer$getAnimationFrames()[anim.getCurrFrame()];
+                } else {
+                    mainSprite = acc.ssoptimizer$getBarrelSprite();
+                }
+                if (acc.ssoptimizer$hasRecoilAnimation()) {
+                    final MultiBarrelRecoilTracker tracker = acc.ssoptimizer$getMultiBarrelRecoilTracker();
+                    if (tracker != null) {
+                        final MultiBarrelRecoilTrackerAccessor rAcc = (MultiBarrelRecoilTrackerAccessor) tracker;
+                        final Sprite recoilSprite = rAcc.ssoptimizer$getRecoilSprite();
+                        final int barrelCount = rAcc.ssoptimizer$getBarrelCount();
+                        if (recoilSprite != null) {
+                            recoilSprite.setAngle(angle);
+                            if (barrelCount > 0) {
+                                recoilSprite.setAlphaMult(weaponAlpha);
+                                final ProjectileWeaponSpec spec = rAcc.ssoptimizer$getWeaponSpec();
+                                if (spec == null || !spec.hasHint(BaseWeaponSpec.WeaponRenderHint.SUSPEND_RECOIL)) {
+                                    recoilSprite.setCenterY(
+                                            rAcc.ssoptimizer$getBaseCenterY() + rAcc.ssoptimizer$getBarrelRecoil(barrelCount - 1));
+                                }
+                            }
+                        }
+                    }
+                }
+                if (mainSprite != null) {
+                    mainSprite.setAlphaMult(weaponAlpha);
+                    mainSprite.setAngle(angle);
+                    if (additive) {
+                        mainSprite.setAdditiveBlend();
+                    }
+                }
+                if (acc.ssoptimizer$isLoopAnimation()) {
+                    final BurstFireTracker burst = acc.ssoptimizer$getBurstFireTracker();
+                    final float charge = burst != null ? burst.getChargeProgress() : 0.0f;
+                    final Sprite glowApi = acc.ssoptimizer$getGlowSpriteAPI();
+                    final var recoil = acc.ssoptimizer$getRecoilAnimator();
+                    if (charge != 0.0f && glowApi != null && recoil != null) {
+                        final float gAlpha = recoil.getRecoil() * charge;
+                        glowApi.setAngle(angle);
+                        glowApi.setAlphaMult(gAlpha * weaponAlpha);
+                    }
+                }
+            }
+        }
+        if (aim != null && slot != null && ship != null && acc.ssoptimizer$isPerBarrelFlash()) {
+            final int ammo = acc.ssoptimizer$getAmmoTracker().getAmmo();
+            final ComponentHealthTracker health = acc.ssoptimizer$getComponentHealthTracker();
+            if (ammo > 0 && !ship.isHulk() && health != null && !health.isPermanentlyDisabled()) {
+                final ProjectileWeaponSpec spec = acc.ssoptimizer$getSpec();
+                final List<?> renderSprites = acc.ssoptimizer$getMissileRenderSprites();
+                if (renderSprites != null && !renderSprites.isEmpty()) {
+                    final float facing = aim.getFacing();
+                    final int fireCount = WeaponSpriteRenderer.getFireOffsetCount(slot, spec);
+                    final int count = Math.min(fireCount, renderSprites.size());
+                    for (int i = 0; i < count; i++) {
+                        final MissileRenderSpriteAccessor mrs = (MissileRenderSpriteAccessor) renderSprites.get(i);
+                        final Sprite mSprite = mrs.ssoptimizer$getSprite();
+                        if (mSprite == null) {
+                            continue;
+                        }
+                        mSprite.setAlphaMult(mrs.ssoptimizer$getBrightness() * weaponAlpha);
+                        mSprite.setAngle(facing + WeaponSpriteRenderer.getAngleOffset(slot, spec, i) - 90.0f);
+                        if (additive) {
+                            mSprite.setAdditiveBlend();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void syncPlasmaWeaponSprites(final PlasmaWeaponAccessor acc, final float alphaMult) {
+        syncUnderSprite(acc.ssoptimizer$getUnderSprite(), acc.ssoptimizer$getSlot(), acc.ssoptimizer$getShip(),
+                alphaMult, false);
+        final AimTracker aim = acc.ssoptimizer$getAimTracker();
+        if (aim == null) {
+            return;
+        }
+        final float angle = aim.getFacing() - 90.0f;
+        final Sprite barrelSprite = acc.ssoptimizer$getBarrelSprite();
+        if (barrelSprite != null) {
+            barrelSprite.setAlphaMult(alphaMult);
+            barrelSprite.setAngle(angle);
+        }
+        final Sprite chargeSprite = acc.ssoptimizer$getChargeSprite();
+        if (chargeSprite != null) {
+            final var recoil = acc.ssoptimizer$getRecoilAnimator();
+            final var chargeTracker = acc.ssoptimizer$getChargeFireTracker();
+            if (recoil != null && chargeTracker != null) {
+                final float gAlpha = recoil.getRecoil() * chargeTracker.getChargeProgress();
+                chargeSprite.setAngle(angle);
+                chargeSprite.setAlphaMult(gAlpha * alphaMult);
+            }
         }
     }
 

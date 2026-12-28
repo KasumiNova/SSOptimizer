@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntConsumer;
 
 /**
  * 主录制线程本地簿记 OpenGL 1.1～4.6 标准渲染状态；aux 提交后必须通过屏障再同步，实例非线程安全。
@@ -40,7 +41,7 @@ public final class SimulatedGlState {
     private static final int MODE_MODELVIEW  = 0;
     private static final int MODE_PROJECTION = 1;
     private static final int MODE_TEXTURE    = 2;
-    private static final int MODE_COUNT      = 3;
+    private static final int NON_TEX_MODE_COUNT = 2;
 
     // 除 GL_TEXTURE_2D 外的 6 个常用纹理目标（按活跃纹理单元独立追踪绑定句柄）
     private static final int AUX_TEX_1D         = 0;
@@ -109,6 +110,7 @@ public final class SimulatedGlState {
     private static final int LIST_SIDE_CLEAR_BLEND_COL = 1 << 19;
     private static final int LIST_SIDE_AUX_TEX_BINDING = 1 << 20;
     private static final int LIST_SIDE_TEX_MATRIX      = 1 << 21;
+    private static final int LIST_SIDE_TEX_ENV         = 1 << 22;
     /** 未知显示列表按保守范围使可变状态失效，不清除既有纹理对象尺寸缓存（除非列表内显式编译了 glTexImage2D）。 */
     private static final int LIST_SIDE_ALL             = LIST_SIDE_ACTIVE_TEXTURE
             | LIST_SIDE_TEX2D_BINDING
@@ -117,6 +119,7 @@ public final class SimulatedGlState {
             | LIST_SIDE_MATRIX_MODE
             | LIST_SIDE_MATRICES
             | LIST_SIDE_TEX_MATRIX
+            | LIST_SIDE_TEX_ENV
             | LIST_SIDE_CAPS
             | LIST_SIDE_BLEND_EQ
             | LIST_SIDE_ALPHA_FUNC
@@ -151,6 +154,10 @@ public final class SimulatedGlState {
         int texture2dBindingValidMask;
         int tex2dEnabledMask;
         int tex2dEnabledValidMask;
+        final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
+        final int[] texGenValidMask = new int[GlCapRegistry.TEX_GEN_COUNT];
+        int texEnvNonDefaultMask;
+        int texEnvValidMask;
         long capEnabledBits;
         long capValidBits;
         int drawBuffer;
@@ -251,11 +258,15 @@ public final class SimulatedGlState {
 
     private int matrixMode = GL11.GL_MODELVIEW;
     private boolean matrixModeValid = true;
-    private final float[][] matrixStacks = new float[MODE_COUNT][MAX_MATRIX_STACK * 16];
-    private final int[] matrixDepths = new int[MODE_COUNT];
+    private final float[][] matrixStacks = new float[NON_TEX_MODE_COUNT][MAX_MATRIX_STACK * 16];
+    private final int[] matrixDepths = new int[NON_TEX_MODE_COUNT];
     private boolean matrixStackDepthValid = true;
     /** 按栈槽位记录矩阵有效性（位 idx 对应深度 idx+1），避免 push + loadIdentity + pop 误恢复底层失效矩阵。 */
-    private final long[] matrixValidMask = {1L, 1L, 1L};
+    private final long[] matrixValidMask = {1L, 1L};
+    private final float[][] texMatrixStacks = new float[MAX_TEXTURE_UNITS][];
+    private final int[] texMatrixDepths = new int[MAX_TEXTURE_UNITS];
+    private final long[] texMatrixValidMask = new long[MAX_TEXTURE_UNITS];
+    private int texMatrixDepthValidMask = -1;
 
     private final AttribSnap[] attribStack = createAttribStack();
     private int attribDepth;
@@ -266,9 +277,13 @@ public final class SimulatedGlState {
     private boolean unpairedServerPopWarned;
     private boolean unpairedClientPopWarned;
 
-    /** GL_TEXTURE_2D 按纹理单元独立追踪；其余 53 项标准全局能力收入 64-bit 位图。 */
+    /** GL_TEXTURE_2D 与 GL_TEXTURE_GEN_S/T/R/Q 按纹理单元独立追踪；其余标准全局能力收入 64-bit 位图。 */
     private int tex2dEnabledMask;
     private int tex2dEnabledValidMask = -1;
+    private final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
+    private final int[] texGenValidMask = {-1, -1, -1, -1};
+    private int texEnvNonDefaultMask;
+    private int texEnvValidMask = -1;
     private long capEnabledBits = GlCapRegistry.DEFAULT_ENABLED_MASK;
     private long capValidBits = GlCapRegistry.ALL_VALID_MASK;
 
@@ -397,10 +412,14 @@ public final class SimulatedGlState {
     private final Map<Long, Integer> fbConstantCache = new HashMap<>();
 
     public SimulatedGlState() {
-        for (int mode = 0; mode < MODE_COUNT; mode++) {
+        for (int mode = 0; mode < NON_TEX_MODE_COUNT; mode++) {
             matrixDepths[mode] = 1;
             identity(matrixStacks[mode], 0);
         }
+        Arrays.fill(texMatrixDepths, 1);
+        Arrays.fill(texMatrixValidMask, 1L);
+        texMatrixStacks[0] = new float[MAX_MATRIX_STACK * 16];
+        identity(texMatrixStacks[0], 0);
     }
 
     private static AttribSnap[] createAttribStack() {
@@ -485,11 +504,18 @@ public final class SimulatedGlState {
     }
 
     public void onUseProgram(final int program) {
+        onUseProgram(program, null);
+    }
+
+    public void onUseProgram(final int program, final IntConsumer onRetiredPendingDelete) {
         currentProgram = program;
         if (!pendingDeletePrograms.isEmpty()) {
             for (final Integer pending : pendingDeletePrograms) {
                 if (pending != program) {
                     programNames.remove(pending);
+                    if (onRetiredPendingDelete != null) {
+                        onRetiredPendingDelete.accept(pending);
+                    }
                 }
             }
             pendingDeletePrograms.removeIf(pending -> pending != program);
@@ -950,6 +976,17 @@ public final class SimulatedGlState {
             setActiveTex2dEnabled(true);
             return;
         }
+        final int texGenIdx = GlCapRegistry.texGenIndex(cap);
+        if (texGenIdx >= 0) {
+            if (displayLists.isCompiling()) {
+                displayLists.recordSideEffect(LIST_SIDE_CAPS, GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT);
+                if (displayLists.isCompileOnly()) {
+                    return;
+                }
+            }
+            setActiveTexGenEnabled(texGenIdx, true);
+            return;
+        }
         final int bit = GlCapRegistry.bitIndexOf(cap);
         if (displayLists.isCompiling()) {
             if (bit >= 0) {
@@ -975,6 +1012,17 @@ public final class SimulatedGlState {
                 }
             }
             setActiveTex2dEnabled(false);
+            return;
+        }
+        final int texGenIdx = GlCapRegistry.texGenIndex(cap);
+        if (texGenIdx >= 0) {
+            if (displayLists.isCompiling()) {
+                displayLists.recordSideEffect(LIST_SIDE_CAPS, GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT);
+                if (displayLists.isCompileOnly()) {
+                    return;
+                }
+            }
+            setActiveTexGenEnabled(texGenIdx, false);
             return;
         }
         final int bit = GlCapRegistry.bitIndexOf(cap);
@@ -1003,6 +1051,17 @@ public final class SimulatedGlState {
                 }
             }
             tex2dEnabledValidMask = 0;
+            return;
+        }
+        final int texGenIdx = GlCapRegistry.texGenIndex(cap);
+        if (texGenIdx >= 0) {
+            if (displayLists.isCompiling()) {
+                displayLists.recordSideEffect(LIST_SIDE_CAPS, GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT);
+                if (displayLists.isCompileOnly()) {
+                    return;
+                }
+            }
+            texGenValidMask[texGenIdx] = 0;
             return;
         }
         final int bit = GlCapRegistry.bitIndexOf(cap);
@@ -1034,7 +1093,74 @@ public final class SimulatedGlState {
                 tex2dEnabledMask &= ~bit;
             }
             tex2dEnabledValidMask |= bit;
+        } else {
+            tex2dEnabledValidMask &= 1;
         }
+    }
+
+    private void setActiveTexGenEnabled(final int genIdx, final boolean enabled) {
+        if (!activeTextureValid) {
+            texGenValidMask[genIdx] = 0;
+            return;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+            texGenValidMask[genIdx] = 0;
+            return;
+        }
+        final int bit = 1 << unit;
+        if (enabled) {
+            texGenEnabledMask[genIdx] |= bit;
+        } else {
+            texGenEnabledMask[genIdx] &= ~bit;
+        }
+        texGenValidMask[genIdx] |= bit;
+    }
+
+    public void onTexEnv(final int target, final int pname, final int param) {
+        if (target != GL11.GL_TEXTURE_ENV) {
+            return;
+        }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT)) {
+            return;
+        }
+        if (!activeTextureValid) {
+            texEnvValidMask = 0;
+            return;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+            texEnvValidMask = 0;
+            return;
+        }
+        final int bit = 1 << unit;
+        if (pname == GL11.GL_TEXTURE_ENV_MODE && param == GL11.GL_MODULATE) {
+            texEnvNonDefaultMask &= ~bit;
+        } else {
+            texEnvNonDefaultMask |= bit;
+        }
+        texEnvValidMask |= bit;
+    }
+
+    public void onTexEnvBuffer(final int target, final int pname) {
+        if (target != GL11.GL_TEXTURE_ENV) {
+            return;
+        }
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_TEX_ENV, GL11.GL_TEXTURE_BIT)) {
+            return;
+        }
+        if (!activeTextureValid) {
+            texEnvValidMask = 0;
+            return;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+            texEnvValidMask = 0;
+            return;
+        }
+        final int bit = 1 << unit;
+        texEnvNonDefaultMask |= bit;
+        texEnvValidMask |= bit;
     }
 
     public void onBlendFunc(final int sfactor, final int dfactor) {
@@ -1587,7 +1713,11 @@ public final class SimulatedGlState {
             invalidateAllMatricesIfModeUnknown();
             return;
         }
-        identity(matrixStacks[mode], topOffset(mode));
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
+        identity(stack, activeMatrixTopOffset(mode));
         setTopMatrixValid(mode, true);
     }
 
@@ -1603,8 +1733,11 @@ public final class SimulatedGlState {
         if (matrix.remaining() < 16) {
             return;
         }
-        final float[] stack = matrixStacks[mode];
-        final int top = topOffset(mode);
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
+        final int top = activeMatrixTopOffset(mode);
         final int position = matrix.position();
         for (int i = 0; i < 16; i++) {
             stack[top + i] = matrix.get(position + i);
@@ -1624,12 +1757,16 @@ public final class SimulatedGlState {
         if (matrix.remaining() < 16) {
             return;
         }
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
         final float[] operand = new float[16];
         final int position = matrix.position();
         for (int i = 0; i < 16; i++) {
             operand[i] = matrix.get(position + i);
         }
-        multiplyInPlace(matrixStacks[mode], topOffset(mode), operand);
+        multiplyInPlace(stack, activeMatrixTopOffset(mode), operand);
     }
 
     public void onLoadMatrix(final DoubleBuffer matrix) {
@@ -1644,8 +1781,11 @@ public final class SimulatedGlState {
         if (matrix.remaining() < 16) {
             return;
         }
-        final float[] stack = matrixStacks[mode];
-        final int top = topOffset(mode);
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
+        final int top = activeMatrixTopOffset(mode);
         final int position = matrix.position();
         for (int i = 0; i < 16; i++) {
             stack[top + i] = (float) matrix.get(position + i);
@@ -1665,12 +1805,16 @@ public final class SimulatedGlState {
         if (matrix.remaining() < 16) {
             return;
         }
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
         final float[] operand = new float[16];
         final int position = matrix.position();
         for (int i = 0; i < 16; i++) {
             operand[i] = (float) matrix.get(position + i);
         }
-        multiplyInPlace(matrixStacks[mode], topOffset(mode), operand);
+        multiplyInPlace(stack, activeMatrixTopOffset(mode), operand);
     }
 
     public void onTranslate(final double x, final double y, final double z) {
@@ -1682,8 +1826,11 @@ public final class SimulatedGlState {
             invalidateAllMatricesIfModeUnknown();
             return;
         }
-        final float[] stack = matrixStacks[mode];
-        final int top = topOffset(mode);
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
+        final int top = activeMatrixTopOffset(mode);
         for (int row = 0; row < 4; row++) {
             stack[top + 12 + row] = (float) (stack[top + row] * x
                     + stack[top + 4 + row] * y
@@ -1701,8 +1848,11 @@ public final class SimulatedGlState {
             invalidateAllMatricesIfModeUnknown();
             return;
         }
-        final float[] stack = matrixStacks[mode];
-        final int top = topOffset(mode);
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
+        final int top = activeMatrixTopOffset(mode);
         for (int row = 0; row < 4; row++) {
             stack[top + row] *= (float) x;
             stack[top + 4 + row] *= (float) y;
@@ -1723,6 +1873,10 @@ public final class SimulatedGlState {
         if (length == 0.0) {
             return;
         }
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
         final double nx = x / length;
         final double ny = y / length;
         final double nz = z / length;
@@ -1741,7 +1895,7 @@ public final class SimulatedGlState {
         rotation[9] = (float) (t * ny * nz - s * nx);
         rotation[10] = (float) (t * nz * nz + c);
         rotation[15] = 1.0f;
-        multiplyInPlace(matrixStacks[mode], topOffset(mode), rotation);
+        multiplyInPlace(stack, activeMatrixTopOffset(mode), rotation);
     }
 
     public void onOrtho(final double left, final double right, final double bottom, final double top,
@@ -1754,6 +1908,10 @@ public final class SimulatedGlState {
             invalidateAllMatricesIfModeUnknown();
             return;
         }
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
         final float[] ortho = new float[16];
         ortho[0] = (float) (2.0 / (right - left));
         ortho[5] = (float) (2.0 / (top - bottom));
@@ -1762,7 +1920,7 @@ public final class SimulatedGlState {
         ortho[13] = (float) (-(top + bottom) / (top - bottom));
         ortho[14] = (float) (-(zFar + zNear) / (zFar - zNear));
         ortho[15] = 1.0f;
-        multiplyInPlace(matrixStacks[mode], topOffset(mode), ortho);
+        multiplyInPlace(stack, activeMatrixTopOffset(mode), ortho);
     }
 
     public void onFrustum(final double left, final double right, final double bottom, final double top,
@@ -1778,6 +1936,10 @@ public final class SimulatedGlState {
         if (right == left || top == bottom || zNear <= 0.0 || zFar <= 0.0 || zNear == zFar) {
             return;
         }
+        final float[] stack = activeMatrixStackForWrite(mode);
+        if (stack == null) {
+            return;
+        }
         final float[] frustum = new float[16];
         frustum[0] = (float) ((2.0 * zNear) / (right - left));
         frustum[5] = (float) ((2.0 * zNear) / (top - bottom));
@@ -1786,7 +1948,7 @@ public final class SimulatedGlState {
         frustum[10] = (float) (-(zFar + zNear) / (zFar - zNear));
         frustum[11] = -1.0f;
         frustum[14] = (float) ((-2.0 * zFar * zNear) / (zFar - zNear));
-        multiplyInPlace(matrixStacks[mode], topOffset(mode), frustum);
+        multiplyInPlace(stack, activeMatrixTopOffset(mode), frustum);
     }
 
     public void onNewList(final int list, final int mode) {
@@ -1876,14 +2038,19 @@ public final class SimulatedGlState {
             matrixValidMask[MODE_MODELVIEW] = 0L;
             matrixValidMask[MODE_PROJECTION] = 0L;
             if (enteredTextureOrUnknownMode || (mask & LIST_SIDE_TEX_MATRIX) != 0) {
-                matrixValidMask[MODE_TEXTURE] = 0L;
+                invalidateAllTextureMatrices();
+                texMatrixDepthValidMask = 0;
             }
         } else if ((mask & LIST_SIDE_TEX_MATRIX) != 0) {
-            matrixStackDepthValid = false;
-            matrixValidMask[MODE_TEXTURE] = 0L;
+            invalidateAllTextureMatrices();
+            texMatrixDepthValidMask = 0;
+        }
+        if ((mask & LIST_SIDE_TEX_ENV) != 0) {
+            texEnvValidMask = 0;
         }
         if ((mask & LIST_SIDE_CAPS) != 0) {
             tex2dEnabledValidMask = 0;
+            Arrays.fill(texGenValidMask, 0);
             capValidBits = 0L;
         }
         if ((mask & LIST_SIDE_BLEND_EQ) != 0) blendEquationValidMask = 0;
@@ -1938,6 +2105,27 @@ public final class SimulatedGlState {
             invalidateAllMatricesIfModeUnknown();
             return;
         }
+        if (mode == MODE_TEXTURE) {
+            if (!activeTextureValid) {
+                invalidateAllTextureMatrices();
+                texMatrixDepthValidMask = 0;
+                return;
+            }
+            final int unit = activeTexture - GL13.GL_TEXTURE0;
+            if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+                return;
+            }
+            final int depth = texMatrixDepths[unit];
+            if (depth >= MAX_MATRIX_STACK) {
+                return;
+            }
+            final float[] stack = ensureTextureMatrixStack(unit);
+            System.arraycopy(stack, (depth - 1) * 16, stack, depth * 16, 16);
+            final boolean topValid = (texMatrixValidMask[unit] & (1L << (depth - 1))) != 0L;
+            texMatrixDepths[unit] = depth + 1;
+            setTopMatrixValid(MODE_TEXTURE, topValid);
+            return;
+        }
         final int depth = matrixDepths[mode];
         if (depth >= MAX_MATRIX_STACK) {
             return;
@@ -1958,6 +2146,18 @@ public final class SimulatedGlState {
             invalidateAllMatricesIfModeUnknown();
             return;
         }
+        if (mode == MODE_TEXTURE) {
+            if (!activeTextureValid) {
+                invalidateAllTextureMatrices();
+                texMatrixDepthValidMask = 0;
+                return;
+            }
+            final int unit = activeTexture - GL13.GL_TEXTURE0;
+            if (unit >= 0 && unit < MAX_TEXTURE_UNITS && texMatrixDepths[unit] > 1) {
+                texMatrixDepths[unit]--;
+            }
+            return;
+        }
         if (matrixDepths[mode] > 1) {
             matrixDepths[mode]--;
         }
@@ -1966,17 +2166,77 @@ public final class SimulatedGlState {
     private void invalidateAllMatricesIfModeUnknown() {
         if (!matrixModeValid) {
             matrixStackDepthValid = false;
-            for (int m = 0; m < MODE_COUNT; m++) {
-                matrixValidMask[m] = 0L;
-            }
+            matrixValidMask[MODE_MODELVIEW] = 0L;
+            matrixValidMask[MODE_PROJECTION] = 0L;
+            invalidateAllTextureMatrices();
+            texMatrixDepthValidMask = 0;
         }
     }
 
+    private void invalidateAllTextureMatrices() {
+        Arrays.fill(texMatrixValidMask, 0L);
+    }
+
+    private int activeTextureUnitIndex() {
+        if (!activeTextureValid) {
+            return -1;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        return (unit >= 0 && unit < MAX_TEXTURE_UNITS) ? unit : -1;
+    }
+
+    private float[] ensureTextureMatrixStack(final int unit) {
+        float[] stack = texMatrixStacks[unit];
+        if (stack == null) {
+            stack = new float[MAX_MATRIX_STACK * 16];
+            identity(stack, 0);
+            texMatrixStacks[unit] = stack;
+        }
+        return stack;
+    }
+
+    private float[] activeMatrixStackForWrite(final int mode) {
+        if (mode != MODE_TEXTURE) {
+            return matrixStacks[mode];
+        }
+        if (!activeTextureValid) {
+            invalidateAllTextureMatrices();
+            return null;
+        }
+        final int unit = activeTexture - GL13.GL_TEXTURE0;
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+            return null;
+        }
+        return ensureTextureMatrixStack(unit);
+    }
+
+    private int activeMatrixTopOffset(final int mode) {
+        if (mode == MODE_TEXTURE) {
+            final int unit = activeTexture - GL13.GL_TEXTURE0;
+            return (texMatrixDepths[unit] - 1) * 16;
+        }
+        return (matrixDepths[mode] - 1) * 16;
+    }
+
     private boolean isTopMatrixValid(final int mode) {
+        if (mode == MODE_TEXTURE) {
+            final int unit = activeTextureUnitIndex();
+            return unit >= 0 && (texMatrixValidMask[unit] & (1L << (texMatrixDepths[unit] - 1))) != 0L;
+        }
         return (matrixValidMask[mode] & (1L << (matrixDepths[mode] - 1))) != 0L;
     }
 
     private void setTopMatrixValid(final int mode, final boolean valid) {
+        if (mode == MODE_TEXTURE) {
+            final int unit = activeTexture - GL13.GL_TEXTURE0;
+            final long bit = 1L << (texMatrixDepths[unit] - 1);
+            if (valid) {
+                texMatrixValidMask[unit] |= bit;
+            } else {
+                texMatrixValidMask[unit] &= ~bit;
+            }
+            return;
+        }
         final long bit = 1L << (matrixDepths[mode] - 1);
         if (valid) {
             matrixValidMask[mode] |= bit;
@@ -2022,12 +2282,16 @@ public final class SimulatedGlState {
             snap.activeTextureValid = activeTextureValid;
             System.arraycopy(texture2dBinding, 0, snap.texture2dBinding, 0, MAX_TEXTURE_UNITS);
             snap.texture2dBindingValidMask = texture2dBindingValidMask;
+            snap.texEnvNonDefaultMask = texEnvNonDefaultMask;
+            snap.texEnvValidMask = texEnvValidMask;
         } else {
             snap.texture2dBindingValidMask = 0;
         }
         if ((mask & (GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT)) != 0) {
             snap.tex2dEnabledMask = tex2dEnabledMask;
             snap.tex2dEnabledValidMask = tex2dEnabledValidMask;
+            System.arraycopy(texGenEnabledMask, 0, snap.texGenEnabledMask, 0, GlCapRegistry.TEX_GEN_COUNT);
+            System.arraycopy(texGenValidMask, 0, snap.texGenValidMask, 0, GlCapRegistry.TEX_GEN_COUNT);
         }
         final long coveredCaps = GlCapRegistry.capMaskForPushAttrib(mask);
         snap.capEnabledBits = capEnabledBits & coveredCaps;
@@ -2160,11 +2424,15 @@ public final class SimulatedGlState {
             }
             System.arraycopy(snap.texture2dBinding, 0, texture2dBinding, 0, MAX_TEXTURE_UNITS);
             texture2dBindingValidMask = snap.texture2dBindingValidMask;
+            texEnvNonDefaultMask = snap.texEnvNonDefaultMask;
+            texEnvValidMask = snap.texEnvValidMask;
             Arrays.fill(auxTextureValidMask, 0);
         }
         if ((mask & (GL11.GL_TEXTURE_BIT | GL11.GL_ENABLE_BIT)) != 0) {
             tex2dEnabledMask = snap.tex2dEnabledMask;
             tex2dEnabledValidMask = snap.tex2dEnabledValidMask;
+            System.arraycopy(snap.texGenEnabledMask, 0, texGenEnabledMask, 0, GlCapRegistry.TEX_GEN_COUNT);
+            System.arraycopy(snap.texGenValidMask, 0, texGenValidMask, 0, GlCapRegistry.TEX_GEN_COUNT);
         }
         final long coveredCaps = GlCapRegistry.capMaskForPushAttrib(mask);
         if (coveredCaps != 0L) {
@@ -2341,10 +2609,22 @@ public final class SimulatedGlState {
         matrixMode = GL11.GL_MODELVIEW;
         matrixModeValid = true;
         matrixStackDepthValid = true;
-        for (int mode = 0; mode < MODE_COUNT; mode++) {
+        for (int mode = 0; mode < NON_TEX_MODE_COUNT; mode++) {
             matrixDepths[mode] = 1;
             matrixValidMask[mode] = 1L;
             identity(matrixStacks[mode], 0);
+        }
+        Arrays.fill(texMatrixDepths, 1);
+        Arrays.fill(texMatrixValidMask, 1L);
+        texMatrixDepthValidMask = -1;
+        for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
+            if (texMatrixStacks[unit] != null) {
+                if (unit == 0) {
+                    identity(texMatrixStacks[0], 0);
+                } else {
+                    texMatrixStacks[unit] = null;
+                }
+            }
         }
         attribDepth = 0;
         attribStackDepthValid = true;
@@ -2352,6 +2632,10 @@ public final class SimulatedGlState {
         clientStackDepthValid = true;
         tex2dEnabledMask = 0;
         tex2dEnabledValidMask = -1;
+        Arrays.fill(texGenEnabledMask, 0);
+        Arrays.fill(texGenValidMask, -1);
+        texEnvNonDefaultMask = 0;
+        texEnvValidMask = -1;
         capEnabledBits = GlCapRegistry.DEFAULT_ENABLED_MASK;
         capValidBits = GlCapRegistry.ALL_VALID_MASK;
         blendSrcRgb = GL11.GL_ONE;
@@ -2461,13 +2745,25 @@ public final class SimulatedGlState {
         displayLists.reset(MAX_ATTRIB_STACK);
     }
 
-    /** 零装箱快速检查纹理矩阵栈顶是否有效且为单位矩阵。 */
+    /** 零装箱快速检查当前活跃纹理单元的纹理矩阵栈顶是否有效且为单位矩阵。 */
     public boolean isTextureMatrixIdentity() {
-        if (!isTopMatrixValid(MODE_TEXTURE)) {
+        return isTextureMatrixIdentity(activeTextureUnitIndex());
+    }
+
+    /** 零装箱快速检查指定纹理单元的纹理矩阵栈顶是否有效且为单位矩阵。 */
+    public boolean isTextureMatrixIdentity(final int unit) {
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
             return false;
         }
-        final float[] stack = matrixStacks[MODE_TEXTURE];
-        final int o = topOffset(MODE_TEXTURE);
+        final int depth = texMatrixDepths[unit];
+        if ((texMatrixValidMask[unit] & (1L << (depth - 1))) == 0L) {
+            return false;
+        }
+        final float[] stack = texMatrixStacks[unit];
+        if (stack == null) {
+            return true;
+        }
+        final int o = (depth - 1) * 16;
         return stack[o] == 1.0f && stack[o + 1] == 0.0f && stack[o + 2] == 0.0f && stack[o + 3] == 0.0f
                 && stack[o + 4] == 0.0f && stack[o + 5] == 1.0f && stack[o + 6] == 0.0f && stack[o + 7] == 0.0f
                 && stack[o + 8] == 0.0f && stack[o + 9] == 0.0f && stack[o + 10] == 1.0f && stack[o + 11] == 0.0f
@@ -2490,12 +2786,18 @@ public final class SimulatedGlState {
 
     /** 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。 */
     public int currentTexture2dBindingFast() {
+        final int binding = currentTexture2dBindingOrUnknownFast();
+        return Math.max(binding, 0);
+    }
+
+    /** 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），状态未知时返回 -1。 */
+    public int currentTexture2dBindingOrUnknownFast() {
         if (!activeTextureValid) {
-            return 0;
+            return -1;
         }
         final int unit = activeTexture - GL13.GL_TEXTURE0;
         if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (texture2dBindingValidMask & (1 << unit)) == 0) {
-            return 0;
+            return -1;
         }
         return texture2dBinding[unit];
     }
@@ -2539,6 +2841,43 @@ public final class SimulatedGlState {
     boolean isLightingDisabledFast() {
         return (capValidBits & GlCapRegistry.CAP_MASK_LIGHTING) != 0L
                 && (capEnabledBits & GlCapRegistry.CAP_MASK_LIGHTING) == 0L;
+    }
+
+    /** 检查 GL_CLIP_PLANE0..5 是否全部已知且处于关闭状态。 */
+    public boolean areClipPlanesDisabledFast() {
+        return (capValidBits & GlCapRegistry.CAP_MASK_CLIP_PLANES) == GlCapRegistry.CAP_MASK_CLIP_PLANES
+                && (capEnabledBits & GlCapRegistry.CAP_MASK_CLIP_PLANES) == 0L;
+    }
+
+    /** 检查任意纹理单元的 GL_TEXTURE_GEN_S/T/R/Q 是否全部已知且处于关闭状态。 */
+    public boolean areTexGenDisabledFast() {
+        return (texGenValidMask[0] & texGenValidMask[1] & texGenValidMask[2] & texGenValidMask[3]) == -1
+                && (texGenEnabledMask[0] | texGenEnabledMask[1] | texGenEnabledMask[2] | texGenEnabledMask[3]) == 0;
+    }
+
+    /** 检查全部非零纹理单元（unit > 0）的 GL_TEXTURE_2D 是否已知且均处于关闭状态。 */
+    public boolean areNonZeroTexture2dDisabledFast() {
+        return (tex2dEnabledValidMask & ~1) == ~1 && (tex2dEnabledMask & ~1) == 0;
+    }
+
+    /** 检查全部已跟踪纹理单元的 GL_TEXTURE_ENV 是否已知且均为默认 GL_MODULATE。 */
+    public boolean isTexEnvDefaultFast() {
+        return texEnvValidMask == -1 && texEnvNonDefaultMask == 0;
+    }
+
+    /** 检查前后 GL_POLYGON_MODE 是否已知且均为 GL_FILL。 */
+    public boolean isPolygonModeFillFast() {
+        return polygonModeValid
+                && polygonModeFront == GL11.GL_FILL
+                && polygonModeBack == GL11.GL_FILL;
+    }
+
+    /** 检查当前 Draw Framebuffer 绑定非默认（!= 0）且 Alpha 通道写入掩码关闭或未知。 */
+    boolean isNonDefaultFramebufferWithAlphaMaskDisabledFast() {
+        if (!drawFramebufferBindingValid || drawFramebufferBinding == 0) {
+            return false;
+        }
+        return !colorMaskValid || (colorMaskBits & 8) == 0;
     }
 
     /** 返回 0 表示 Alpha Test 关闭；1 表示开启且为 NOTEQUAL 0；-1 表示未知或不兼容。 */
@@ -2585,6 +2924,17 @@ public final class SimulatedGlState {
                 return null;
             }
             return (tex2dEnabledMask & (1 << unit)) != 0;
+        }
+        final int texGenIdx = GlCapRegistry.texGenIndex(pname);
+        if (texGenIdx >= 0) {
+            if (!activeTextureValid) {
+                return null;
+            }
+            final int unit = activeTexture - GL13.GL_TEXTURE0;
+            if (unit < 0 || unit >= MAX_TEXTURE_UNITS || (texGenValidMask[texGenIdx] & (1 << unit)) == 0) {
+                return null;
+            }
+            return (texGenEnabledMask[texGenIdx] & (1 << unit)) != 0;
         }
         final int bit = GlCapRegistry.bitIndexOf(pname);
         if (bit < 0) {
@@ -2724,8 +3074,13 @@ public final class SimulatedGlState {
                 return matrixStackDepthValid ? matrixDepths[MODE_MODELVIEW] : null;
             case GL11.GL_PROJECTION_STACK_DEPTH:
                 return matrixStackDepthValid ? matrixDepths[MODE_PROJECTION] : null;
-            case GL11.GL_TEXTURE_STACK_DEPTH:
-                return matrixStackDepthValid ? matrixDepths[MODE_TEXTURE] : null;
+            case GL11.GL_TEXTURE_STACK_DEPTH: {
+                final int unit = activeTextureUnitIndex();
+                if (unit < 0 || !matrixStackDepthValid || (texMatrixDepthValidMask & (1 << unit)) == 0) {
+                    return null;
+                }
+                return texMatrixDepths[unit];
+            }
             case GL11.GL_ATTRIB_STACK_DEPTH:
                 return attribStackDepthValid ? attribDepth : null;
             case GL11.GL_CLIENT_ATTRIB_STACK_DEPTH:
@@ -3054,6 +3409,16 @@ public final class SimulatedGlState {
         if (!isTopMatrixValid(mode) || params.remaining() < 16) {
             return false;
         }
+        if (mode == MODE_TEXTURE) {
+            final int unit = activeTextureUnitIndex();
+            final float[] stack = texMatrixStacks[unit];
+            if (stack == null) {
+                writeIdentityFloat(params, pos);
+                return true;
+            }
+            params.put(pos, stack, (texMatrixDepths[unit] - 1) * 16, 16);
+            return true;
+        }
         params.put(pos, matrixStacks[mode], topOffset(mode), 16);
         return true;
     }
@@ -3062,12 +3427,37 @@ public final class SimulatedGlState {
         if (!isTopMatrixValid(mode) || params.remaining() < 16) {
             return false;
         }
+        if (mode == MODE_TEXTURE) {
+            final int unit = activeTextureUnitIndex();
+            final float[] stack = texMatrixStacks[unit];
+            if (stack == null) {
+                writeIdentityDouble(params, pos);
+                return true;
+            }
+            final int top = (texMatrixDepths[unit] - 1) * 16;
+            for (int i = 0; i < 16; i++) {
+                params.put(pos + i, stack[top + i]);
+            }
+            return true;
+        }
         final float[] stack = matrixStacks[mode];
         final int top = topOffset(mode);
         for (int i = 0; i < 16; i++) {
             params.put(pos + i, stack[top + i]);
         }
         return true;
+    }
+
+    private static void writeIdentityFloat(final FloatBuffer params, final int pos) {
+        for (int i = 0; i < 16; i++) {
+            params.put(pos + i, (i % 5) == 0 ? 1.0f : 0.0f);
+        }
+    }
+
+    private static void writeIdentityDouble(final DoubleBuffer params, final int pos) {
+        for (int i = 0; i < 16; i++) {
+            params.put(pos + i, (i % 5) == 0 ? 1.0 : 0.0);
+        }
     }
 
     private static boolean isMultiValuePname(final int pname) {
@@ -3101,6 +3491,11 @@ public final class SimulatedGlState {
         }
         if (pname == GL11.GL_TEXTURE_2D) {
             setActiveTex2dEnabled(value);
+            return;
+        }
+        final int texGenIdx = GlCapRegistry.texGenIndex(pname);
+        if (texGenIdx >= 0) {
+            setActiveTexGenEnabled(texGenIdx, value);
             return;
         }
         final int bit = GlCapRegistry.bitIndexOf(pname);
@@ -3449,7 +3844,9 @@ public final class SimulatedGlState {
                     intConstantCache.put(pname, value);
                 } else if (kind == GlConstantRegistry.Kind.FRAMEBUFFER_INT_1) {
                     adoptFramebufferConstant(pname, value);
-                } else if (pname == GL11.GL_TEXTURE_2D || GlCapRegistry.bitIndexOf(pname) >= 0) {
+                } else if (pname == GL11.GL_TEXTURE_2D
+                        || GlCapRegistry.texGenIndex(pname) >= 0
+                        || GlCapRegistry.bitIndexOf(pname) >= 0) {
                     adoptBoolean(pname, value != 0);
                 }
                 break;
@@ -3474,6 +3871,8 @@ public final class SimulatedGlState {
 
     private void invalidateVolatileNonTextureState() {
         tex2dEnabledValidMask = 0;
+        Arrays.fill(texGenValidMask, 0);
+        texEnvValidMask = 0;
         capValidBits = 0L;
         blendFuncValidMask = 0;
         blendEquationValidMask = 0;
@@ -3515,6 +3914,7 @@ public final class SimulatedGlState {
         }
         if (fx.mutatesUnknownCap) {
             capValidBits = 0L;
+            Arrays.fill(texGenValidMask, 0);
         } else if (fx.mutatedCapMask != 0L) {
             capValidBits &= ~fx.mutatedCapMask;
         }
@@ -3546,7 +3946,8 @@ public final class SimulatedGlState {
             matrixValidMask[MODE_MODELVIEW] = 0L;
             matrixValidMask[MODE_PROJECTION] = 0L;
             if (enteredTextureOrUnknownMode || fx.touchedTextureMatrixMode) {
-                matrixValidMask[MODE_TEXTURE] = 0L;
+                invalidateAllTextureMatrices();
+                texMatrixDepthValidMask = 0;
             }
         }
     }
@@ -3565,9 +3966,11 @@ public final class SimulatedGlState {
         if (mutatesMatrices) {
             matrixModeValid = false;
             matrixStackDepthValid = false;
-            for (int mode = 0; mode < MODE_COUNT; mode++) {
+            for (int mode = 0; mode < NON_TEX_MODE_COUNT; mode++) {
                 matrixValidMask[mode] = 0L;
             }
+            invalidateAllTextureMatrices();
+            texMatrixDepthValidMask = 0;
         }
     }
 
@@ -3605,9 +4008,32 @@ public final class SimulatedGlState {
         clientStackDepthValid = false;
         adoptMatrixTop(MODE_MODELVIEW, snapshot.modelviewTop);
         adoptMatrixTop(MODE_PROJECTION, snapshot.projectionTop);
-        adoptMatrixTop(MODE_TEXTURE, snapshot.textureMatrixTop);
+        Arrays.fill(texMatrixDepths, 1);
+        texMatrixDepthValidMask = 0;
+        if (snapshot.allTextureMatricesCaptured && snapshot.textureMatrixTops != null) {
+            for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
+                final float[] captured = snapshot.textureMatrixTops[unit];
+                if (captured != null) {
+                    System.arraycopy(captured, 0, ensureTextureMatrixStack(unit), 0, 16);
+                    texMatrixValidMask[unit] = 1L;
+                } else {
+                    texMatrixValidMask[unit] = 0L;
+                }
+            }
+        } else {
+            invalidateAllTextureMatrices();
+            final int activeIdx = snapshot.activeTexture - GL13.GL_TEXTURE0;
+            if (activeIdx >= 0 && activeIdx < MAX_TEXTURE_UNITS) {
+                System.arraycopy(snapshot.textureMatrixTop, 0, ensureTextureMatrixStack(activeIdx), 0, 16);
+                texMatrixValidMask[activeIdx] = 1L;
+            }
+        }
         tex2dEnabledMask = snapshot.tex2dEnabledMask;
         tex2dEnabledValidMask = -1;
+        System.arraycopy(snapshot.texGenEnabledMask, 0, texGenEnabledMask, 0, GlCapRegistry.TEX_GEN_COUNT);
+        Arrays.fill(texGenValidMask, -1);
+        texEnvNonDefaultMask = snapshot.texEnvNonDefaultMask;
+        texEnvValidMask = -1;
         capEnabledBits = snapshot.capEnabledBits;
         capValidBits = snapshot.capValidBits;
         blendSrcRgb = snapshot.blendSrcRgb;

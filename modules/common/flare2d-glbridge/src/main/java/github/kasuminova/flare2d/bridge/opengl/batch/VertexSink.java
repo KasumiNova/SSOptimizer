@@ -23,6 +23,14 @@ public interface VertexSink {
 
     public void texCoord2d(double s, double t);
 
+    default void multiTexCoord1f(int target, float s) {
+        throw new UnsupportedOperationException("sink 不支持流内多纹理坐标指令 multiTexCoord1f");
+    }
+
+    default void multiTexCoord2f(int target, float s, float t) {
+        throw new UnsupportedOperationException("sink 不支持流内多纹理坐标指令 multiTexCoord2f");
+    }
+
     public void color4ub(byte red, byte green, byte blue, byte alpha);
 
     public void color3ub(byte red, byte green, byte blue);

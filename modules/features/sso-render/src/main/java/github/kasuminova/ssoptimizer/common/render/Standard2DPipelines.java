@@ -207,7 +207,7 @@ public final class Standard2DPipelines {
                 p = texturedWorldTriangles;
                 if (p == null) {
                     p = registerTexturedWorld("sso-std2d-tex-tri", PrimitiveTopology.TRIANGLES,
-                            StencilState.INHERIT, ColorMask.ALL, false);
+                            StencilState.INHERIT, null, false);
                     texturedWorldTriangles = p;
                 }
             }
@@ -222,7 +222,7 @@ public final class Standard2DPipelines {
                 p = texturedWorldTriangleStrip;
                 if (p == null) {
                     p = registerTexturedWorld("sso-std2d-tex-strip", PrimitiveTopology.TRIANGLE_STRIP,
-                            StencilState.INHERIT, ColorMask.ALL, false);
+                            StencilState.INHERIT, null, false);
                     texturedWorldTriangleStrip = p;
                 }
             }
@@ -237,7 +237,7 @@ public final class Standard2DPipelines {
                 p = texturedWorldTriangleFan;
                 if (p == null) {
                     p = registerTexturedWorld("sso-std2d-tex-fan", PrimitiveTopology.TRIANGLE_FAN,
-                            StencilState.INHERIT, ColorMask.ALL, false);
+                            StencilState.INHERIT, null, false);
                     texturedWorldTriangleFan = p;
                 }
             }
@@ -252,7 +252,7 @@ public final class Standard2DPipelines {
                 p = solidWorldTriangles;
                 if (p == null) {
                     p = registerSolidWorld("sso-std2d-solid-tri", PrimitiveTopology.TRIANGLES,
-                            StencilState.INHERIT, ColorMask.ALL);
+                            StencilState.INHERIT, null);
                     solidWorldTriangles = p;
                 }
             }
@@ -267,7 +267,7 @@ public final class Standard2DPipelines {
                 p = solidWorldTriangleStrip;
                 if (p == null) {
                     p = registerSolidWorld("sso-std2d-solid-strip", PrimitiveTopology.TRIANGLE_STRIP,
-                            StencilState.INHERIT, ColorMask.ALL);
+                            StencilState.INHERIT, null);
                     solidWorldTriangleStrip = p;
                 }
             }
@@ -282,7 +282,7 @@ public final class Standard2DPipelines {
                 p = solidWorldTriangleFan;
                 if (p == null) {
                     p = registerSolidWorld("sso-std2d-solid-fan", PrimitiveTopology.TRIANGLE_FAN,
-                            StencilState.INHERIT, ColorMask.ALL);
+                            StencilState.INHERIT, null);
                     solidWorldTriangleFan = p;
                 }
             }
@@ -342,7 +342,7 @@ public final class Standard2DPipelines {
                     p = registerSolidWorld("sso-std2d-stencil-clear0", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.NEVER, 0, 1, 0xFF,
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            ColorMask.ALL);
+                            null);
                     solidWorldStencilClearZero = p;
                 }
             }
@@ -359,7 +359,7 @@ public final class Standard2DPipelines {
                     p = registerSolidWorld("sso-std2d-solid-stencil-write1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.NEVER, 1, 1, 0xFF,
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            ColorMask.ALL);
+                            null);
                     solidWorldStencilWriteOne = p;
                 }
             }
@@ -376,7 +376,7 @@ public final class Standard2DPipelines {
                     p = registerSolidWorld("sso-std2d-solid-stencil-eq1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.EQUAL, 1, 1, 0xFF,
                                     StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
-                            ColorMask.ALL);
+                            null);
                     solidWorldStencilEqualOne = p;
                 }
             }
@@ -393,7 +393,7 @@ public final class Standard2DPipelines {
                     p = registerTexturedWorld("sso-std2d-stencil-write1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.NEVER, 1, 1, 0xFF,
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            ColorMask.ALL, true);
+                            null, true);
                     texturedWorldStencilWriteOneAlphaDiscard = p;
                 }
             }
@@ -411,7 +411,7 @@ public final class Standard2DPipelines {
                     p = registerTexturedWorld("sso-std2d-stencil-always-write1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.ALWAYS, 1, 1, 0xFF,
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            ColorMask.ALL, true);
+                            null, true);
                     texturedWorldStencilAlwaysWriteOneAlphaDiscard = p;
                 }
             }
@@ -428,7 +428,7 @@ public final class Standard2DPipelines {
                     p = registerTexturedWorld("sso-std2d-stencil-eq1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.EQUAL, 1, 1, 0xFF,
                                     StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
-                            ColorMask.ALL, false);
+                            null, false);
                     texturedWorldStencilEqualOne = p;
                 }
             }

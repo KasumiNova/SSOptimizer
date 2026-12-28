@@ -153,7 +153,8 @@ final class SimulatedGlStateBufferTest {
         for (final GlCapRegistry.Entry entry : GlCapRegistry.ENTRIES) {
             assertEquals(entry.defaultEnabled, state.getBoolean(entry.glEnum));
         }
-        assertNull(state.getBoolean(GL11.GL_TEXTURE_GEN_S));
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_GEN_S));
+        assertNull(state.getBoolean(GL11.GL_AUTO_NORMAL));
 
         state.onEnable(GL11.GL_BLEND);
         state.onEnable(GL11.GL_SCISSOR_TEST);

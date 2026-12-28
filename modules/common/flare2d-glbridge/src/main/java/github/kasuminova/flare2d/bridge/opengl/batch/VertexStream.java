@@ -6,6 +6,7 @@ import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntUnaryOperator;
 import org.apache.log4j.Logger;
 import org.jctools.queues.SpscArrayQueue;
@@ -57,6 +58,8 @@ public final class VertexStream {
     private static final byte OP_ALPHA_FUNC = 36;
     private static final byte OP_LINE_WIDTH = 37;
     private static final byte OP_HINT = 38;
+    private static final byte OP_MULTI_TEXCOORD1F = 39;
+    private static final byte OP_MULTI_TEXCOORD2F = 40;
 
     public static final int SPRITE_FLAG_BIND_TEXTURE = 1;
     public static final int SPRITE_FLAG_CLAMP = 2;
@@ -67,6 +70,11 @@ public final class VertexStream {
     private static final AtomicInteger NESTED_BEGIN_WARN_COUNT = new AtomicInteger();
     private static final AtomicInteger STRAY_END_WARN_COUNT = new AtomicInteger();
 
+    private static final int DEFAULT_BEGIN_TRACE_BUDGET = 32768;
+    private static volatile boolean beginTraceArmed;
+    private static final AtomicInteger BEGIN_TRACE_BUDGET = new AtomicInteger();
+    private static final AtomicReference<Throwable> LAST_BEGIN_TRACE = new AtomicReference<>();
+
     private static final int INITIAL_CAPACITY = 4096;
     public static final int MAX_PREWARM_CAPACITY = 32768;
     public static final int PREWARM_WINDOW = 64;
@@ -74,6 +82,7 @@ public final class VertexStream {
     private byte[] buffer;
     private int pos;
     private boolean primitiveOpen;
+    private Throwable openBeginTrace;
     private int spriteCount;
     private int stateOpSeq;
     private int matrixOpSeq;
@@ -123,6 +132,68 @@ public final class VertexStream {
         pendingUntrackedStateOps = true;
     }
 
+    /**
+     * 开启按需 {@code glBegin} 源头调用栈采样；正常闭合的 {@code glBegin/glEnd} 会在 {@code end()} 中清除自身记录，
+     * 使未闭合图元保留在最近一次采样槽中，直到被 {@link #consumeLastBeginTrace()} 消费或预算耗尽后自动关闭。
+     */
+    public static void armNextBeginTrace() {
+        armNextBeginTraceWithBudget(DEFAULT_BEGIN_TRACE_BUDGET);
+    }
+
+    static void armNextBeginTraceWithBudget(final int budget) {
+        LAST_BEGIN_TRACE.set(null);
+        if (budget <= 0) {
+            BEGIN_TRACE_BUDGET.set(0);
+            beginTraceArmed = false;
+            return;
+        }
+        BEGIN_TRACE_BUDGET.set(budget);
+        beginTraceArmed = true;
+    }
+
+    static boolean isBeginTraceArmed() {
+        return beginTraceArmed;
+    }
+
+    /** 优先取出并清空当前流持有的未闭合 {@code glBegin} 调用栈，若无再回退全局槽位，同时关闭后续采样。 */
+    public Throwable consumeOpenBeginTrace() {
+        beginTraceArmed = false;
+        BEGIN_TRACE_BUDGET.set(0);
+        final Throwable local = openBeginTrace;
+        if (local != null) {
+            openBeginTrace = null;
+            LAST_BEGIN_TRACE.compareAndSet(local, null);
+            return local;
+        }
+        return LAST_BEGIN_TRACE.getAndSet(null);
+    }
+
+    /** 原子取出并清空最近一次捕获的未闭合 {@code glBegin} 调用栈，同时关闭后续采样回归零分配稳态。 */
+    public static Throwable consumeLastBeginTrace() {
+        beginTraceArmed = false;
+        BEGIN_TRACE_BUDGET.set(0);
+        return LAST_BEGIN_TRACE.getAndSet(null);
+    }
+
+    private void captureBeginTrace(final int mode) {
+        if (BEGIN_TRACE_BUDGET.getAndDecrement() <= 0) {
+            beginTraceArmed = false;
+            return;
+        }
+        final Throwable trace = new Throwable(
+                "glBegin 源头诊断堆栈 (mode=0x" + Integer.toHexString(mode) + ")");
+        openBeginTrace = trace;
+        LAST_BEGIN_TRACE.set(trace);
+    }
+
+    private void clearOpenBeginTrace() {
+        final Throwable trace = openBeginTrace;
+        if (trace != null) {
+            openBeginTrace = null;
+            LAST_BEGIN_TRACE.compareAndSet(trace, null);
+        }
+    }
+
     public void begin(int mode) {
         if (primitiveOpen) {
             if (NESTED_BEGIN_WARN_COUNT.get() < MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
@@ -142,6 +213,9 @@ public final class VertexStream {
         INT_VH.set(buf, p + 1, mode);
         pos = p + 5;
         primitiveOpen = true;
+        if (beginTraceArmed) {
+            captureBeginTrace(mode);
+        }
     }
 
     public void end() {
@@ -159,6 +233,7 @@ public final class VertexStream {
         ensure(1);
         buffer[pos++] = OP_END;
         primitiveOpen = false;
+        clearOpenBeginTrace();
     }
 
     public void vertex2f(float x, float y) {
@@ -221,6 +296,27 @@ public final class VertexStream {
         DOUBLE_VH.set(buf, p + 1, s);
         DOUBLE_VH.set(buf, p + 9, t);
         pos = p + 17;
+    }
+
+    public void multiTexCoord1f(final int target, final float s) {
+        ensure(9);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_MULTI_TEXCOORD1F;
+        INT_VH.set(buf, p + 1, target);
+        FLOAT_VH.set(buf, p + 5, s);
+        pos = p + 9;
+    }
+
+    public void multiTexCoord2f(final int target, final float s, final float t) {
+        ensure(13);
+        final byte[] buf = buffer;
+        final int p = pos;
+        buf[p] = OP_MULTI_TEXCOORD2F;
+        INT_VH.set(buf, p + 1, target);
+        FLOAT_VH.set(buf, p + 5, s);
+        FLOAT_VH.set(buf, p + 9, t);
+        pos = p + 13;
     }
 
     public void color4ub(byte red, byte green, byte blue, byte alpha) {
@@ -708,6 +804,7 @@ public final class VertexStream {
     public void reset() {
         pos = 0;
         primitiveOpen = false;
+        clearOpenBeginTrace();
         spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
@@ -717,6 +814,7 @@ public final class VertexStream {
     public void discardPending() {
         pos = 0;
         primitiveOpen = false;
+        clearOpenBeginTrace();
         spriteCount = 0;
         pendingMatrixOps = false;
         pendingUntrackedStateOps = false;
@@ -837,6 +935,8 @@ public final class VertexStream {
                     p += 4;
                 }
                 case OP_HINT -> p += 8;
+                case OP_MULTI_TEXCOORD1F -> p += 8;
+                case OP_MULTI_TEXCOORD2F -> p += 12;
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
             }
         }
@@ -1039,6 +1139,17 @@ public final class VertexStream {
                     batch.hint((int) INT_VH.get(data, p), (int) INT_VH.get(data, p + 4));
                     p += 8;
                 }
+                case OP_MULTI_TEXCOORD1F -> {
+                    batch.multiTexCoord1f((int) INT_VH.get(data, p), (float) FLOAT_VH.get(data, p + 4));
+                    p += 8;
+                }
+                case OP_MULTI_TEXCOORD2F -> {
+                    batch.multiTexCoord2f(
+                            (int) INT_VH.get(data, p),
+                            (float) FLOAT_VH.get(data, p + 4),
+                            (float) FLOAT_VH.get(data, p + 8));
+                    p += 12;
+                }
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
             }
         }
@@ -1214,6 +1325,14 @@ public final class VertexStream {
                 case OP_HINT -> {
                     sink.hint(readInt(data, p), readInt(data, p + 4));
                     p += 8;
+                }
+                case OP_MULTI_TEXCOORD1F -> {
+                    sink.multiTexCoord1f(readInt(data, p), readFloat(data, p + 4));
+                    p += 8;
+                }
+                case OP_MULTI_TEXCOORD2F -> {
+                    sink.multiTexCoord2f(readInt(data, p), readFloat(data, p + 4), readFloat(data, p + 8));
+                    p += 12;
                 }
                 default -> throw new IllegalStateException("[SSOptimizer] 顶点流损坏：未知操作码");
             }

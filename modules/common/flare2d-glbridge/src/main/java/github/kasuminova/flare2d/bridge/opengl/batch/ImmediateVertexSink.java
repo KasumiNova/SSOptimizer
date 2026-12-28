@@ -50,6 +50,16 @@ public enum ImmediateVertexSink implements VertexSink {
     }
 
     @Override
+    public void multiTexCoord1f(int target, float s) {
+        org.lwjgl.opengl.GL13.glMultiTexCoord1f(target, s);
+    }
+
+    @Override
+    public void multiTexCoord2f(int target, float s, float t) {
+        org.lwjgl.opengl.GL13.glMultiTexCoord2f(target, s, t);
+    }
+
+    @Override
     public void color4ub(byte red, byte green, byte blue, byte alpha) {
         org.lwjgl.opengl.GL11.glColor4ub(red, green, blue, alpha);
     }

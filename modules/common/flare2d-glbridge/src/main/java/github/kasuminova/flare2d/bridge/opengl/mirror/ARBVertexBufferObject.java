@@ -16,9 +16,7 @@ public final class ARBVertexBufferObject extends ARBVertexBufferObjectGen {
         for (int i = buffers.position(), lim = buffers.limit(); i < lim; i++) {
             final int id = buffers.get(i);
             BridgeSupport.simulatedState().onDeleteBuffer(id);
-            if (BridgeSupport.pointerState().arrayBufferBinding() == id) {
-                BridgeSupport.pointerState().setArrayBufferBinding(0);
-            }
+            BridgeSupport.pointerState().onDeleteBuffer(id);
         }
         final String recordThread = Thread.currentThread().getName();
         BridgeSupport.enqueueSnapshot(buffers, snapshot -> {

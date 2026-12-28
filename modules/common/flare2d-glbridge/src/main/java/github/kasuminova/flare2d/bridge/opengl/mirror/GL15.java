@@ -83,9 +83,7 @@ public final class GL15 extends GL15Gen {
     public static void glDeleteBuffers(int buffer) {
         BufferMapEmulator.onDeleteBuffer(buffer);
         BridgeSupport.simulatedState().onDeleteBuffer(buffer);
-        if (BridgeSupport.pointerState().arrayBufferBinding() == buffer) {
-            BridgeSupport.pointerState().setArrayBufferBinding(0);
-        }
+        BridgeSupport.pointerState().onDeleteBuffer(buffer);
         final String recordThread = Thread.currentThread().getName();
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL15.glDeleteBuffers(buffer);
@@ -101,9 +99,7 @@ public final class GL15 extends GL15Gen {
             final int id = buffers.get(i);
             BufferMapEmulator.onDeleteBuffer(id);
             BridgeSupport.simulatedState().onDeleteBuffer(id);
-            if (BridgeSupport.pointerState().arrayBufferBinding() == id) {
-                BridgeSupport.pointerState().setArrayBufferBinding(0);
-            }
+            BridgeSupport.pointerState().onDeleteBuffer(id);
         }
         final String recordThread = Thread.currentThread().getName();
         BridgeSupport.enqueueSnapshot(buffers, snapshot -> {
