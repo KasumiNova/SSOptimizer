@@ -54,6 +54,7 @@ dependencies {
     add(gameLibraries.name, workspace.gameLibraryJars)
     add(gameLibraries.name, workspace.xstreamLibraryFiles)
     add(gameLibraries.name, workspace.lwjglLibraryFiles)
+    add(gameLibraries.name, project(":modules:common:sso-json"))
 
     compileOnly(libs.findLibrary("asm").get())
     compileOnly(libs.findLibrary("asm-commons").get())
@@ -65,6 +66,7 @@ dependencies {
 
     compileOnly(workspace.namedCoreJars)
     testCompileOnly(workspace.namedCoreJars)
+    testRuntimeOnly(project(":modules:common:sso-json"))
     testRuntimeOnly(workspace.lwjglyCompileJar)
     for (artifact in listOf("lwjgl", "lwjgl-opengl", "lwjgl-openal", "lwjgl-sdl")) {
         testRuntimeOnly("org.lwjgl:$artifact:$lwjgl3Version:$lwjglNativeClassifier")

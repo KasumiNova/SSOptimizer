@@ -172,6 +172,10 @@ val utilJar = provider {
     val archive = project(":modules:common:sso-util").tasks.getByName("jar") as AbstractArchiveTask
     archive.archiveFile.get().asFile
 }
+val ssoJsonJar = provider {
+    val archive = project(":modules:common:sso-json").tasks.getByName("jar") as AbstractArchiveTask
+    archive.archiveFile.get().asFile
+}
 val strideJar = provider {
     val archive = project(":modules:common:stride").tasks.getByName("jar") as AbstractArchiveTask
     archive.archiveFile.get().asFile
@@ -252,7 +256,7 @@ for (flavor in flavors) {
             names.distinct().sorted()
         }
         val runtimeGameLibNamesProvider = provider {
-            locked.getValue("game-lib").files.map { it.name }.distinct().sorted()
+            (locked.getValue("game-lib").files.map { it.name } + ssoJsonJar.get().name).distinct().sorted()
         }
         val runtimeLibsTextProvider = provider {
             buildString {
@@ -291,6 +295,7 @@ for (flavor in flavors) {
             dependsOn(
                 patchRfb,
                 ":modules:common:sso-util:jar",
+                ":modules:common:sso-json:jar",
                 ":modules:common:stride:jar",
                 ":modules:common:flare2d:jar",
                 ":modules:common:flare2d-glbridge:jar",
@@ -346,6 +351,7 @@ for (flavor in flavors) {
                 patchRfb,
                 packagedAgent,
                 ":modules:common:sso-util:jar",
+                ":modules:common:sso-json:jar",
                 ":modules:common:stride:jar",
                 ":modules:common:flare2d:jar",
                 ":modules:common:flare2d-glbridge:jar",
@@ -437,6 +443,7 @@ for (flavor in flavors) {
 
             from(packagedAgent) { into("ssoptimizer"); rename { "agent.jar" } }
             from(utilJar) { into("ssoptimizer/lib") }
+            from(ssoJsonJar) { into("ssoptimizer/game-lib") }
             from(strideJar) { into("ssoptimizer/lib") }
             from(flare2dJar) { into("ssoptimizer/lib") }
             from(flare2dGlBridgeJar) { into("ssoptimizer/lib") }

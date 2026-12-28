@@ -70,9 +70,9 @@ internal object GameWorkspaceLayout {
         if (name in CORE_JAR_SET) {
             return false
         }
-        // 排除旧版 xstream-1.4.10.jar（与 xstream 1.4.21 冲突）、旧版 log4j-1.2.9.jar（避免遮蔽 log4j-1.2-api）
-        // 以及原版 LWJGL 2 JAR（已替换为 LWJGL 3 + LWJGLY）。
-        if (lower == "xstream-1.4.10.jar") {
+        // 排除旧版 xstream-1.4.10.jar（与 xstream 1.4.21 冲突）、旧版 json.jar（已替换为 :modules:common:sso-json）、
+        // 旧版 log4j-1.2.9.jar（避免遮蔽 log4j-1.2-api）以及原版 LWJGL 2 JAR（已替换为 LWJGL 3 + LWJGLY）。
+        if (lower == "xstream-1.4.10.jar" || lower == "json.jar") {
             return false
         }
         if (lower == "lwjgl.jar" || lower == "lwjgl_util.jar") {
@@ -132,7 +132,7 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     lateinit var namedCoreJars: FileCollection
         internal set
 
-    /** 游戏目录中的第三方运行库 JAR（已排除 4 核心 JAR、旧版 xstream、旧版 log4j 与原版 LWJGL 2）。 */
+    /** 游戏目录中的第三方运行库 JAR（已排除 4 核心 JAR、旧版 xstream、旧版 json.jar、旧版 log4j 与原版 LWJGL 2）。 */
     lateinit var gameLibraryJars: FileCollection
         internal set
 

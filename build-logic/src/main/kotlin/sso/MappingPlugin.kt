@@ -150,6 +150,7 @@ class MappingPlugin : Plugin<Project> {
                 ":modules:platform:sso-app:standalonePayload",
                 ":modules:platform:sso-host-standalone:obfJar",
                 ":modules:common:sso-util:jar",
+                ":modules:common:sso-json:jar",
                 ":modules:common:stride:jar",
                 ":modules:common:flare2d:jar",
                 ":modules:common:flare2d-glbridge:jar",
@@ -179,6 +180,8 @@ class MappingPlugin : Plugin<Project> {
                 val subsetToolFiles = subsetToolClasspath.files
                 val utilJar = project.project(":modules:common:sso-util")
                     .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
+                val ssoJsonJar = project.project(":modules:common:sso-json")
+                    .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
                 val strideJar = project.project(":modules:common:stride")
                     .tasks.named("jar", Jar::class.java).get().archiveFile.get().asFile
                 val flare2dJar = project.project(":modules:common:flare2d")
@@ -202,6 +205,7 @@ class MappingPlugin : Plugin<Project> {
                     hostLibraries +
                     workspace.xstreamLibraryFiles.files +
                     utilJar +
+                    ssoJsonJar +
                     strideJar +
                     flare2dJar +
                     flare2dGlBridgeJar).distinct().sortedBy { it.name }

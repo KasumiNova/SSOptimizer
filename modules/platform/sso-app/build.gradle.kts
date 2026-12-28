@@ -141,6 +141,7 @@ tasks.register<Jar>("standalonePayload") {
     destinationDirectory.set(layout.buildDirectory.dir("standalone"))
     archiveFileName.set("SSOptimizer-payload.jar")
     val utilArchive = project(":modules:common:sso-util").tasks.named<Jar>("jar").flatMap { it.archiveFile }
+    val ssoJsonArchive = project(":modules:common:sso-json").tasks.named<Jar>("jar").flatMap { it.archiveFile }
     val strideArchive = project(":modules:common:stride").tasks.named<Jar>("jar").flatMap { it.archiveFile }
     val flare2dArchive = project(":modules:common:flare2d").tasks.named<Jar>("jar").flatMap { it.archiveFile }
     val flare2dGlBridgeArchive = project(":modules:common:flare2d-glbridge").tasks.named<Jar>("jar").flatMap { it.archiveFile }
@@ -153,6 +154,7 @@ tasks.register<Jar>("standalonePayload") {
     from(projectRuntimeFiles.map { files ->
         val excludedJars = setOf(
             utilArchive.get().asFile,
+            ssoJsonArchive.get().asFile,
             strideArchive.get().asFile,
             flare2dArchive.get().asFile,
             flare2dGlBridgeArchive.get().asFile
@@ -160,7 +162,7 @@ tasks.register<Jar>("standalonePayload") {
         files.filter { it.extension == "jar" && it !in excludedJars }
             .map { zipTree(it) }
     })
-    dependsOn(projectRuntimeFiles, utilArchive, strideArchive, flare2dArchive, flare2dGlBridgeArchive)
+    dependsOn(projectRuntimeFiles, utilArchive, ssoJsonArchive, strideArchive, flare2dArchive, flare2dGlBridgeArchive)
     exclude(
         "module-info.class", "META-INF/versions/**",
         "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF"

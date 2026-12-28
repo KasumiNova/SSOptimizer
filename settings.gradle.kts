@@ -19,6 +19,9 @@ plugins {
 rootProject.name = "SSOptimizer"
 
 include(":modules:common:sso-util")
+include(":modules:common:sso-json")
+include(":modules:common:sso-json:jmh")
+project(":modules:common:sso-json:jmh").name = "sso-json-jmh"
 include(":modules:common:stride")
 include(":modules:common:flare2d")
 include(":modules:common:flare2d-glbridge")

@@ -1,11 +1,14 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import github.kasuminova.ssoptimizer.util.collection.SchemaStringMap;
+import github.kasuminova.ssoptimizer.util.collection.StringKeySchema;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.SsoJsonAccess;
 
 /**
- * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，基于单遍字符数组扫描实现。
+ * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，基于单遍字符数组扫描与共享表头模式实现。
  */
 public final class FastCsvParser {
     private static final int INITIAL_CELL_CAPACITY = 128;
@@ -14,10 +17,9 @@ public final class FastCsvParser {
     }
 
     public static JSONArray parseCsv(final String raw) throws JSONException {
-        final JSONArray result = new JSONArray();
         final int rawLen = raw.length();
         if (rawLen == 0) {
-            return result;
+            return new JSONArray();
         }
 
         // 末尾预留两个哨兵位：chars[len] = '\n' 等价于原版在主体末尾补 "\n"，chars[len + 1] = ' ' 供超前读取。
@@ -33,7 +35,7 @@ public final class FastCsvParser {
             }
         }
         if (firstNewline == -1 || len <= firstNewline + 1) {
-            return result;
+            return new JSONArray();
         }
 
         chars[len] = '\n';
@@ -41,9 +43,11 @@ public final class FastCsvParser {
 
         final String[] headers = parseHeaders(chars, 0, firstNewline);
         final int headerCount = headers.length;
+        final StringKeySchema schema = StringKeySchema.of(headers);
+        final JSONArray result = SsoJsonAccess.newArrayWithCapacity(Math.max(16, len >>> 7));
         final StringBuilder cellBuf = new StringBuilder(INITIAL_CELL_CAPACITY);
 
-        JSONObject currRow = null;
+        SchemaStringMap<Object> currRowMap = null;
         JSONObject lastAddedRow = null;
         int colIndex = 0;
         boolean inQuotes = false;
@@ -68,10 +72,10 @@ public final class FastCsvParser {
                 atRowStart = false;
                 if (c == '#') {
                     isCommentRow = true;
-                    currRow = null;
+                    currRowMap = null;
                 } else {
                     isCommentRow = false;
-                    currRow = new JSONObject();
+                    currRowMap = new SchemaStringMap<>(schema);
                 }
                 colIndex = 0;
                 usingBuf = false;
@@ -139,7 +143,7 @@ public final class FastCsvParser {
                     } else {
                         value = runStart == i ? "" : new String(chars, runStart, i - runStart);
                     }
-                    currRow.put(headers[colIndex], value);
+                    currRowMap.setAtSlot(schema.slotForColumn(colIndex), value);
                 }
 
                 if (c == ',') {
@@ -149,8 +153,9 @@ public final class FastCsvParser {
                     runStart = i + 1;
                 } else {
                     if (!isCommentRow) {
-                        result.put(currRow);
-                        lastAddedRow = currRow;
+                        final JSONObject row = SsoJsonAccess.wrapSchemaMap(currRowMap);
+                        result.put(row);
+                        lastAddedRow = row;
                     }
                     atRowStart = true;
                 }
