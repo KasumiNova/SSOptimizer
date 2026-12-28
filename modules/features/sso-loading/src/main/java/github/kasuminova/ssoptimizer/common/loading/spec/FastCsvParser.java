@@ -8,7 +8,7 @@ import org.json.JSONObject;
 import org.json.SsoJsonAccess;
 
 /**
- * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，基于单遍字符数组扫描与共享表头模式实现。
+ * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，直接基于 {@link String} 切片与共享表头模式解析。
  */
 public final class FastCsvParser {
     private static final int INITIAL_CELL_CAPACITY = 128;
@@ -17,207 +17,329 @@ public final class FastCsvParser {
     }
 
     public static JSONArray parseCsv(final String raw) throws JSONException {
-        final int rawLen = raw.length();
-        if (rawLen == 0) {
+        return parseCsvWithReservedKey(raw, null);
+    }
+
+    /**
+     * 解析 CSV 文本，并为每行底层 {@link SchemaStringMap} 额外预留一个可选键槽位（例如 {@code fs_rowSource}），
+     * 使调用方后续补充该元信息字段时不再触发整行升格。
+     */
+    public static JSONArray parseCsvWithReservedKey(final String raw, final String reservedKey) throws JSONException {
+        if (raw.isEmpty()) {
+            return new JSONArray();
+        }
+        final String text = collapseCrlfIfPresent(raw);
+        final int len = text.length();
+        final int firstNewline = text.indexOf('\n');
+        if (firstNewline < 0 || firstNewline + 1 >= len) {
             return new JSONArray();
         }
 
-        // 末尾预留两个哨兵位：chars[len] = '\n' 等价于原版在主体末尾补 "\n"，chars[len + 1] = ' ' 供超前读取。
-        final char[] chars = new char[rawLen + 2];
-        raw.getChars(0, rawLen, chars, 0);
-        final int len = collapseCrlfInPlace(raw, chars, rawLen);
-
-        int firstNewline = -1;
-        for (int i = 0; i < len; i++) {
-            if (chars[i] == '\n') {
-                firstNewline = i;
-                break;
-            }
-        }
-        if (firstNewline == -1 || len <= firstNewline + 1) {
-            return new JSONArray();
-        }
-
-        chars[len] = '\n';
-        chars[len + 1] = ' ';
-
-        final String[] headers = parseHeaders(chars, 0, firstNewline);
-        final int headerCount = headers.length;
-        final StringKeySchema schema = StringKeySchema.of(headers);
+        final String[] headers = parseHeaders(text, firstNewline);
+        final StringKeySchema schema = StringKeySchema.ofWithOptionalKey(headers, reservedKey);
         final JSONArray result = SsoJsonAccess.newArrayWithCapacity(Math.max(16, len >>> 7));
+        parseBody(text, firstNewline + 1, len, schema, headers.length, result);
+        return result;
+    }
+
+    private static void parseBody(final String text,
+                                  final int bodyStart,
+                                  final int len,
+                                  final StringKeySchema schema,
+                                  final int headerCount,
+                                  final JSONArray result) throws JSONException {
         final StringBuilder cellBuf = new StringBuilder(INITIAL_CELL_CAPACITY);
-
-        SchemaStringMap<Object> currRowMap = null;
         JSONObject lastAddedRow = null;
-        int colIndex = 0;
-        boolean inQuotes = false;
-        boolean atRowStart = true;
-        boolean isCommentRow = false;
-        int lastQuoteOpenIndex = -1;
+        int i = bodyStart;
 
-        boolean usingBuf = false;
-        int runStart = firstNewline + 1;
-        int sliceStart = -1;
-        int sliceEnd = -1;
-
-        char next = chars[firstNewline + 1];
-        for (int i = firstNewline + 1; i <= len; i++) {
-            final char c = next;
-            next = chars[i + 1];
-
-            if (atRowStart) {
-                if (c == '\n') {
-                    continue;
-                }
-                atRowStart = false;
-                if (c == '#') {
-                    isCommentRow = true;
-                    currRowMap = null;
-                } else {
-                    isCommentRow = false;
-                    currRowMap = new SchemaStringMap<>(schema);
-                }
-                colIndex = 0;
-                usingBuf = false;
-                sliceStart = -1;
-                runStart = i;
+        while (i < len) {
+            final char first = text.charAt(i);
+            if (first == '\n') {
+                i++;
+                continue;
+            }
+            if (first == '#') {
+                i = skipCommentRow(text, i, len, lastAddedRow);
+                continue;
             }
 
-            if (c == '"') {
-                if (next == '"') {
-                    if (!isCommentRow && colIndex < headerCount) {
-                        if (!usingBuf) {
-                            cellBuf.setLength(0);
-                            if (sliceStart >= 0) {
-                                cellBuf.append(chars, sliceStart, sliceEnd - sliceStart);
-                                sliceStart = -1;
+            final SchemaStringMap<Object> rowMap = new SchemaStringMap<>(schema);
+            i = parseDataRow(text, i, len, schema, headerCount, rowMap, cellBuf, lastAddedRow);
+            final JSONObject row = SsoJsonAccess.wrapSchemaMap(rowMap);
+            result.put(row);
+            lastAddedRow = row;
+        }
+    }
+
+    private static int parseDataRow(final String text,
+                                    int i,
+                                    final int len,
+                                    final StringKeySchema schema,
+                                    final int headerCount,
+                                    final SchemaStringMap<Object> rowMap,
+                                    final StringBuilder cellBuf,
+                                    final JSONObject lastAddedRow) throws JSONException {
+        int colIndex = 0;
+        while (true) {
+            if (i >= len) {
+                if (colIndex < headerCount) {
+                    rowMap.setAtSlot(schema.slotForColumn(colIndex), "");
+                }
+                return len;
+            }
+
+            final char ch = text.charAt(i);
+            if (ch == ',') {
+                if (colIndex < headerCount) {
+                    rowMap.setAtSlot(schema.slotForColumn(colIndex), "");
+                }
+                colIndex++;
+                i++;
+                continue;
+            }
+            if (ch == '\n') {
+                if (colIndex < headerCount) {
+                    rowMap.setAtSlot(schema.slotForColumn(colIndex), "");
+                }
+                return i + 1;
+            }
+
+            if (ch == '"') {
+                // 仅在首字符开启普通引号且闭合引号紧跟分隔符或结尾时走单次 indexOf 快路径，避免误切 "" 或 "a"b。
+                if (i + 1 < len && text.charAt(i + 1) != '"') {
+                    final int close = text.indexOf('"', i + 1);
+                    if (close > i) {
+                        final int after = close + 1;
+                        if (after == len) {
+                            if (colIndex < headerCount) {
+                                rowMap.setAtSlot(schema.slotForColumn(colIndex), text.substring(i + 1, close));
                             }
-                            usingBuf = true;
+                            return len;
                         }
+                        final char next = text.charAt(after);
+                        if (next == ',') {
+                            if (colIndex < headerCount) {
+                                rowMap.setAtSlot(schema.slotForColumn(colIndex), text.substring(i + 1, close));
+                            }
+                            colIndex++;
+                            i = after + 1;
+                            continue;
+                        }
+                        if (next == '\n') {
+                            if (colIndex < headerCount) {
+                                rowMap.setAtSlot(schema.slotForColumn(colIndex), text.substring(i + 1, close));
+                            }
+                            return after + 1;
+                        }
+                    }
+                }
+                final int nextPos = parseComplexCell(
+                        text, i, len, colIndex < headerCount, cellBuf, rowMap, schema, colIndex, lastAddedRow);
+                if (nextPos < 0) {
+                    return ~nextPos;
+                }
+                colIndex++;
+                i = nextPos;
+                continue;
+            }
+
+            final int cellStart = i;
+            int p = i + 1;
+            boolean hasQuote = false;
+            while (p < len) {
+                final char c = text.charAt(p);
+                if (c == ',' || c == '\n') {
+                    break;
+                }
+                if (c == '"') {
+                    hasQuote = true;
+                    break;
+                }
+                p++;
+            }
+
+            if (hasQuote) {
+                final int nextPos = parseComplexCell(
+                        text, cellStart, len, colIndex < headerCount, cellBuf, rowMap, schema, colIndex, lastAddedRow);
+                if (nextPos < 0) {
+                    return ~nextPos;
+                }
+                colIndex++;
+                i = nextPos;
+                continue;
+            }
+
+            if (colIndex < headerCount) {
+                rowMap.setAtSlot(schema.slotForColumn(colIndex), text.substring(cellStart, p));
+            }
+            if (p >= len) {
+                return len;
+            }
+            if (text.charAt(p) == '\n') {
+                return p + 1;
+            }
+            colIndex++;
+            i = p + 1;
+        }
+    }
+
+    /**
+     * 解析含转义引号、内嵌引号或跨行引号的单元格。
+     * 返回非负值表示遇到逗号后的下一列起始下标；返回按位取反的负值（{@code ~nextRowStart}）表示本行结束。
+     */
+    private static int parseComplexCell(final String text,
+                                        final int cellStart,
+                                        final int len,
+                                        final boolean recordValue,
+                                        final StringBuilder cellBuf,
+                                        final SchemaStringMap<Object> rowMap,
+                                        final StringKeySchema schema,
+                                        final int colIndex,
+                                        final JSONObject lastAddedRow) throws JSONException {
+        cellBuf.setLength(0);
+        boolean inQuotes = false;
+        int lastQuoteOpenIndex = -1;
+        int runStart = cellStart;
+        int i = cellStart;
+
+        while (i < len) {
+            final char c = text.charAt(i);
+            if (c == '"') {
+                final char next = i + 1 < len ? text.charAt(i + 1) : '\n';
+                if (next == '"') {
+                    if (recordValue) {
                         if (runStart < i) {
-                            cellBuf.append(chars, runStart, i - runStart);
+                            cellBuf.append(text, runStart, i);
                         }
                         cellBuf.append('"');
                     }
-                    i++;
-                    runStart = i + 1;
-                    next = chars[runStart];
+                    i += 2;
+                    runStart = i;
                 } else {
-                    final boolean closing = inQuotes;
-                    inQuotes = !closing;
+                    inQuotes = !inQuotes;
                     if (inQuotes) {
                         lastQuoteOpenIndex = i;
                     }
-                    if (!isCommentRow && colIndex < headerCount) {
-                        if (!usingBuf) {
-                            if (runStart < i) {
-                                if (closing && sliceStart < 0 && (next == ',' || next == '\n')) {
-                                    sliceStart = runStart;
-                                    sliceEnd = i;
-                                } else {
-                                    cellBuf.setLength(0);
-                                    if (sliceStart >= 0) {
-                                        cellBuf.append(chars, sliceStart, sliceEnd - sliceStart);
-                                        sliceStart = -1;
-                                    }
-                                    cellBuf.append(chars, runStart, i - runStart);
-                                    usingBuf = true;
-                                }
-                            }
-                        } else if (runStart < i) {
-                            cellBuf.append(chars, runStart, i - runStart);
-                        }
-                        runStart = i + 1;
+                    if (recordValue && runStart < i) {
+                        cellBuf.append(text, runStart, i);
                     }
+                    i++;
+                    runStart = i;
                 }
             } else if ((c == ',' || c == '\n') && !inQuotes) {
-                if (!isCommentRow && colIndex < headerCount) {
-                    final String value;
-                    if (usingBuf) {
-                        if (runStart < i) {
-                            cellBuf.append(chars, runStart, i - runStart);
-                        }
-                        value = cellBuf.length() == 0 ? "" : cellBuf.toString();
-                    } else if (sliceStart >= 0) {
-                        value = new String(chars, sliceStart, sliceEnd - sliceStart);
-                    } else {
-                        value = runStart == i ? "" : new String(chars, runStart, i - runStart);
+                if (recordValue) {
+                    if (runStart < i) {
+                        cellBuf.append(text, runStart, i);
                     }
-                    currRowMap.setAtSlot(schema.slotForColumn(colIndex), value);
+                    final String value = cellBuf.length() == 0 ? "" : cellBuf.toString();
+                    rowMap.setAtSlot(schema.slotForColumn(colIndex), value);
                 }
-
-                if (c == ',') {
-                    colIndex++;
-                    usingBuf = false;
-                    sliceStart = -1;
-                    runStart = i + 1;
-                } else {
-                    if (!isCommentRow) {
-                        final JSONObject row = SsoJsonAccess.wrapSchemaMap(currRowMap);
-                        result.put(row);
-                        lastAddedRow = row;
-                    }
-                    atRowStart = true;
-                }
+                return c == ',' ? (i + 1) : ~(i + 1);
+            } else {
+                i++;
             }
         }
 
         if (inQuotes) {
-            final String lastQuote = rebuildLastQuote(chars, len, lastQuoteOpenIndex);
-            final String lastRowStr = lastAddedRow != null ? lastAddedRow.toString(2) : null;
-            throw new JSONException(
-                    "Mismatched quotes in the string; last quote: [" + lastQuote + "], last added row:\n" + lastRowStr
-            );
+            throw mismatchedQuoteException(text, len, lastQuoteOpenIndex, lastAddedRow);
         }
 
-        return result;
+        if (recordValue) {
+            if (runStart < len) {
+                cellBuf.append(text, runStart, len);
+            }
+            final String value = cellBuf.length() == 0 ? "" : cellBuf.toString();
+            rowMap.setAtSlot(schema.slotForColumn(colIndex), value);
+        }
+        return ~len;
+    }
+
+    private static int skipCommentRow(final String text,
+                                      final int rowStart,
+                                      final int len,
+                                      final JSONObject lastAddedRow) throws JSONException {
+        final int nl = text.indexOf('\n', rowStart);
+        final int lineEnd = nl >= 0 ? nl : len;
+        final int firstQuote = text.indexOf('"', rowStart);
+        if (firstQuote < 0 || firstQuote >= lineEnd) {
+            return nl >= 0 ? nl + 1 : len;
+        }
+
+        boolean inQuotes = false;
+        int lastQuoteOpenIndex = -1;
+        int i = firstQuote;
+        while (i < len) {
+            final char c = text.charAt(i);
+            if (c == '"') {
+                if (i + 1 < len && text.charAt(i + 1) == '"') {
+                    i += 2;
+                } else {
+                    inQuotes = !inQuotes;
+                    if (inQuotes) {
+                        lastQuoteOpenIndex = i;
+                    }
+                    i++;
+                }
+            } else if (c == '\n' && !inQuotes) {
+                return i + 1;
+            } else {
+                i++;
+            }
+        }
+
+        if (inQuotes) {
+            throw mismatchedQuoteException(text, len, lastQuoteOpenIndex, lastAddedRow);
+        }
+        return len;
     }
 
     /** 仅将 CRLF 折叠为 LF，保留孤立 CR，与原版 {@code replaceAll("\r\n", "\n")} 一致。 */
-    private static int collapseCrlfInPlace(final String raw, final char[] chars, final int rawLen) {
+    private static String collapseCrlfIfPresent(final String raw) {
         final int firstCrlf = raw.indexOf("\r\n");
         if (firstCrlf < 0) {
-            return rawLen;
+            return raw;
         }
-        int write = firstCrlf;
-        for (int read = firstCrlf; read < rawLen; read++) {
-            final char ch = chars[read];
-            if (ch == '\r' && read + 1 < rawLen && chars[read + 1] == '\n') {
-                chars[write++] = '\n';
-                read++;
-            } else {
-                chars[write++] = ch;
+        final int len = raw.length();
+        final StringBuilder sb = new StringBuilder(len);
+        sb.append(raw, 0, firstCrlf);
+        int i = firstCrlf;
+        while (i < len) {
+            final int nextCrlf = raw.indexOf("\r\n", i);
+            if (nextCrlf < 0) {
+                sb.append(raw, i, len);
+                break;
             }
+            if (nextCrlf > i) {
+                sb.append(raw, i, nextCrlf);
+            }
+            sb.append('\n');
+            i = nextCrlf + 2;
         }
-        return write;
+        return sb.toString();
     }
 
     /**
      * 按原版 {@code headerLine.split(",")}（limit=0）规则切分表头，再对各列执行 trim、剥除首尾单个引号及反转义 {@code ""}。
      */
-    private static String[] parseHeaders(final char[] chars, final int start, final int end) {
-        if (start == end) {
+    private static String[] parseHeaders(final String text, final int end) {
+        if (end == 0) {
             return new String[]{""};
         }
 
         int commaCount = 0;
-        for (int i = start; i < end; i++) {
-            if (chars[i] == ',') {
-                commaCount++;
-            }
+        for (int pos = text.indexOf(','); pos >= 0 && pos < end; pos = text.indexOf(',', pos + 1)) {
+            commaCount++;
         }
         final int totalParts = commaCount + 1;
         final int[] starts = new int[totalParts];
         final int[] ends = new int[totalParts];
         int idx = 0;
-        int colStart = start;
-        for (int i = start; i < end; i++) {
-            if (chars[i] == ',') {
-                starts[idx] = colStart;
-                ends[idx] = i;
-                idx++;
-                colStart = i + 1;
-            }
+        int colStart = 0;
+        for (int pos = text.indexOf(','); pos >= 0 && pos < end; pos = text.indexOf(',', pos + 1)) {
+            starts[idx] = colStart;
+            ends[idx] = pos;
+            idx++;
+            colStart = pos + 1;
         }
         starts[idx] = colStart;
         ends[idx] = end;
@@ -231,19 +353,19 @@ public final class FastCsvParser {
         for (int i = 0; i < count; i++) {
             int s = starts[i];
             int e = ends[i];
-            while (s < e && chars[s] <= ' ') {
+            while (s < e && text.charAt(s) <= ' ') {
                 s++;
             }
-            while (e > s && chars[e - 1] <= ' ') {
+            while (e > s && text.charAt(e - 1) <= ' ') {
                 e--;
             }
-            if (s < e && chars[s] == '"') {
+            if (s < e && text.charAt(s) == '"') {
                 s++;
             }
-            if (s < e && chars[e - 1] == '"') {
+            if (s < e && text.charAt(e - 1) == '"') {
                 e--;
             }
-            String header = s == e ? "" : new String(chars, s, e - s);
+            String header = s == e ? "" : text.substring(s, e);
             if (header.indexOf("\"\"") >= 0) {
                 header = header.replace("\"\"", "\"");
             }
@@ -252,20 +374,34 @@ public final class FastCsvParser {
         return headers;
     }
 
-    private static String rebuildLastQuote(final char[] chars, final int len, final int openQuoteIndex) {
-        final StringBuilder sb = new StringBuilder(Math.max(16, len - openQuoteIndex));
-        for (int i = openQuoteIndex + 1; i <= len; i++) {
-            final char c = chars[i];
-            final char next = chars[i + 1];
-            if (c == '"') {
-                if (next == '"') {
-                    sb.append('"');
-                    i++;
-                }
+    private static JSONException mismatchedQuoteException(final String text,
+                                                          final int len,
+                                                          final int lastQuoteOpenIndex,
+                                                          final JSONObject lastAddedRow) throws JSONException {
+        final String lastQuote = rebuildLastQuote(text, len, lastQuoteOpenIndex);
+        final String lastRowStr = lastAddedRow != null ? lastAddedRow.toString(2) : null;
+        return new JSONException(
+                "Mismatched quotes in the string; last quote: [" + lastQuote + "], last added row:\n" + lastRowStr
+        );
+    }
+
+    /** 仅在未闭合引号错误路径执行，按原版 {@code lastQuote} 累积规则重建报错片段。 */
+    private static String rebuildLastQuote(final String text, final int len, final int lastQuoteOpenIndex) {
+        if (lastQuoteOpenIndex < 0) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder(Math.max(16, len - lastQuoteOpenIndex + 1));
+        for (int i = lastQuoteOpenIndex + 1; i < len; i++) {
+            final char c = text.charAt(i);
+            if (c == '"' && i + 1 < len && text.charAt(i + 1) == '"') {
+                sb.append('"');
+                i++;
             } else {
                 sb.append(c);
             }
         }
+        // 原版在正文末尾补 "\n"，未闭合引号会将其一并收入 lastQuote。
+        sb.append('\n');
         return sb.toString();
     }
 }

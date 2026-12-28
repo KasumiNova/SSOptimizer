@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -32,7 +33,7 @@ import java.util.function.Consumer;
 public final class RulesParallelLoader {
     private static final Logger LOGGER = Logger.getLogger(RulesParallelLoader.class);
     private static final AtomicBoolean REPORTED = new AtomicBoolean();
-    private static final int CHUNK_SIZE = 256;
+    private static final int CHUNK_SIZE = 128;
     private static final int PARALLEL_THRESHOLD = CHUNK_SIZE * 2;
     private static final String MULTIPLE_USES = new String();
     private static final String TEXT_VARIANT_DELIMITER = "\nOR\n";
@@ -70,9 +71,10 @@ public final class RulesParallelLoader {
         }
 
         final List<ChunkResult> chunks;
+        final BooleanSupplier aborted = SpecLoadScheduler.currentAbortSignal();
         if (totalRows < PARALLEL_THRESHOLD || StartupWorkers.isStartupWorkerThread()) {
             final ChunkResult single = new ChunkResult(0, totalRows);
-            parseChunk(rows, single);
+            parseChunk(rows, single, aborted);
             chunks = List.of(single);
         } else {
             // 在 SpecDag 线程先行构建命令类快照，避免各工作槽位在 StartupWorkers 上并发等待或退回串行扫描。
@@ -85,15 +87,15 @@ public final class RulesParallelLoader {
             }
 
             final int defaultWorkers = StartupWorkers.defaultParallelism();
-            // 最多占用一半 StartupWorkers 槽位，给同期的 SpecJsonPreparser、SpecSpreadsheetPreloader 与 Janino 预热留足并行槽位。
-            final int maxWorkers = Math.max(2, defaultWorkers / 2);
+            // 占用 3/4 StartupWorkers 槽位加速关键路径 rules，同时保留余量给同期后台预热任务。
+            final int maxWorkers = Math.max(2, (defaultWorkers * 3) / 4);
             StartupWorkers.forEachBounded(
                     chunks,
                     maxWorkers,
-                    SpecLoadScheduler::isCurrentTaskAborted,
-                    chunk -> parseChunk(rows, chunk)
+                    aborted,
+                    chunk -> parseChunk(rows, chunk, aborted)
             );
-            if (SpecLoadScheduler.isCurrentTaskAborted()) {
+            if (aborted.getAsBoolean()) {
                 throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while loading rules");
             }
         }
@@ -156,11 +158,13 @@ public final class RulesParallelLoader {
         }
     }
 
-    private static void parseChunk(final JSONArray rows, final ChunkResult chunk) {
+    private static void parseChunk(final JSONArray rows,
+                                   final ChunkResult chunk,
+                                   final BooleanSupplier aborted) {
         final List<ParsedRule> rules = chunk.rules;
         final Map<String, String> varUsage = chunk.varUsage;
         for (int i = chunk.start; i < chunk.end; i++) {
-            if (SpecLoadScheduler.isCurrentTaskAborted() || Thread.currentThread().isInterrupted()) {
+            if (aborted.getAsBoolean() || Thread.currentThread().isInterrupted()) {
                 return;
             }
             try {

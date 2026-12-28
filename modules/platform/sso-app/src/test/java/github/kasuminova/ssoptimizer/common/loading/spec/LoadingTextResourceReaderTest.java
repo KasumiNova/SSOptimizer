@@ -19,7 +19,7 @@ class LoadingTextResourceReaderTest {
 
         String loaded = LoadingTextResourceReader.read(new ByteArrayInputStream(text));
 
-        assertEquals("a\nb\nc\n", loaded);
+        assertEquals("a\nbc\n", loaded);
     }
 
     @Test

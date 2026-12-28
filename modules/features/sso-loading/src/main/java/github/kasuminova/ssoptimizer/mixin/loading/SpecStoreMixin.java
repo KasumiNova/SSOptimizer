@@ -26,6 +26,7 @@ import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.spec.FactionTagIndexSession;
+import github.kasuminova.ssoptimizer.common.loading.spec.SmartQuotesReplacer;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecJsonPreparser;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecSpreadsheetPreloader;
@@ -483,6 +484,11 @@ public abstract class SpecStoreMixin {
         SpecStore.loadBarEvents(state);
         StarSystemLocations.load("data/campaign/starmap.json");
         Rules.loadRules(state);
+    }
+
+    @Overwrite(remap = false)
+    public static String replaceSmartQuotes(String text) {
+        return SmartQuotesReplacer.replace(text);
     }
 
     @Unique

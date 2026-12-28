@@ -1,11 +1,13 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import com.fs.starfarer.loading.CSVParser;
+import com.fs.util.ResourceLoader;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
@@ -13,7 +15,9 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 final class FastCsvParserTest {
@@ -29,17 +33,12 @@ final class FastCsvParserTest {
                 "id,name,value\n1,alpha,100\n2,beta,200\n",
                 "id,name,value\r\n1,alpha,100\r\n2,beta,200\r\n",
                 "id,name,value\r\n1,alpha\r1,100\r\r\n2,beta,200",
-                // UTF-8 BOM
                 "\uFEFFid,name,value\n1,bomRow,42\n",
-                // 引号、转义引号、字段内逗号与换行
                 "id,text,notes\n1,\"hello, world\",\"line1\nline2\"\n2,\"say \"\"hi\"\"\",\"a\"\"b\"\"c\"\n",
                 "id,text,notes\r\n1,\"line1\r\nline2\",\"\"\"quoted\"\"\"\r\n",
                 "id,a,b,c\n1,\"\",plain,\"\"\"\"\n2,\"\"\"x\",a\"b,c\"d,\"pre\"post\n",
-                // 注释行与空行（含注释行内跨行引号与非首列 #）
                 "id,val\n\n#comment,row\n1,#notComment\n\n \n# \"multiline\nstill comment\"\n2,ok\n",
-                // 缺列与多列
                 "a,b,c\n1\n1,2\n1,2,3,4,5\n,,\n",
-                // 表头空白、引号、尾随逗号、尾随空格列、空表头、重复列名
                 "  \"id\" , \"name\"\"x\" , val  \n1,two,3\n",
                 "a,b,,\n1,2,3,4\n",
                 "a, \n1,2\n",
@@ -47,9 +46,7 @@ final class FastCsvParserTest {
                 ",,,\n1,2\n",
                 "dup,dup\nfirst,second\n",
                 "\"\", \"\"\"\" , \" \n1,2,3\n",
-                // 数据单元格首尾空白不裁切
                 "id,val\n  spaced  , \" inside \" \n",
-                // 末尾带引号闭合且无尾随换行
                 "id,val\n1,\"last\""
         );
 
@@ -126,6 +123,61 @@ final class FastCsvParserTest {
             final String csv = sb.toString();
             assertEquivalentToVanilla(csv, "random doc #" + doc);
         }
+    }
+
+    @Test
+    void parseCsvWithReservedKeyAndLinearMergeMatchesVanillaOrderAndDedup() throws IOException, JSONException {
+        final String modACsv = "id,val\nmod_only,a1\nshared,from_mod_a\n,empty_id_ignored\n";
+        final String modBCsv = "id,val\nshared,from_mod_b\nmod_b_only,b1\n";
+        final String coreCsv = "id,val\ncore_1,c1\nshared,from_core\ncore_2,c2\n";
+
+        final FastCsvLoader.CsvStreamWork wA = new FastCsvLoader.CsvStreamWork(
+                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "mods/modA"), null);
+        wA.rows = FastCsvParser.parseCsvWithReservedKey(modACsv, "fs_rowSource");
+        assertFalse(wA.rows.getJSONObject(0).has("fs_rowSource"));
+
+        final FastCsvLoader.CsvStreamWork wB = new FastCsvLoader.CsvStreamWork(
+                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "mods/modB"), null);
+        wB.rows = FastCsvParser.parseCsvWithReservedKey(modBCsv, "fs_rowSource");
+
+        final FastCsvLoader.CsvStreamWork wCore = new FastCsvLoader.CsvStreamWork(
+                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "starsector-core"), null);
+        wCore.rows = FastCsvParser.parseCsvWithReservedKey(coreCsv, "fs_rowSource");
+
+        final JSONArray merged = FastCsvLoader.mergeParsedTables(
+                List.of(wA, wB, wCore),
+                List.of("id"),
+                "data/campaign/rules.csv",
+                true,
+                "fs_rowSource",
+                null
+        );
+
+        assertEquals(5, merged.length());
+        assertEquals("core_1", merged.getJSONObject(0).getString("id"));
+        assertEquals("starsector-core/data/campaign/rules.csv", merged.getJSONObject(0).getString("fs_rowSource"));
+        assertEquals("core_2", merged.getJSONObject(1).getString("id"));
+        assertEquals("mod_only", merged.getJSONObject(2).getString("id"));
+        assertEquals("shared", merged.getJSONObject(3).getString("id"));
+        assertEquals("from_mod_a", merged.getJSONObject(3).getString("val"));
+        assertEquals("mods/modA/data/campaign/rules.csv", merged.getJSONObject(3).getString("fs_rowSource"));
+        assertEquals("mod_b_only", merged.getJSONObject(4).getString("id"));
+
+        final FastCsvLoader.CsvStreamWork dupWork = new FastCsvLoader.CsvStreamWork(
+                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "mods/dup"), null);
+        dupWork.rows = FastCsvParser.parseCsvWithReservedKey("id,val\nrepeated,1\nrepeated,2\n", "fs_rowSource");
+        final RuntimeException dupEx = assertThrows(RuntimeException.class, () -> FastCsvLoader.mergeParsedTables(
+                List.of(dupWork), List.of("id"), "data/test.csv", true, "fs_rowSource", null));
+        assertTrue(dupEx.getMessage().contains("Duplicate key [repeated |] while loading [data/test.csv from [mods/dup]"));
+
+        final FastCsvLoader.CsvStreamWork multiKeyWork = new FastCsvLoader.CsvStreamWork(
+                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "mods/multi"), null);
+        multiKeyWork.rows = FastCsvParser.parseCsvWithReservedKey("id,type,text\n,,ignored\na,SHIP,t1\na,WEAPON,t2\n", "fs_rowSource");
+        final JSONArray multiMerged = FastCsvLoader.mergeParsedTables(
+                List.of(multiKeyWork), List.of("id", "type"), "data/strings/descriptions.csv", false, "fs_rowSource", null);
+        assertEquals(2, multiMerged.length());
+        assertEquals("t1", multiMerged.getJSONObject(0).getString("text"));
+        assertEquals("t2", multiMerged.getJSONObject(1).getString("text"));
     }
 
     private static void assertEquivalentToVanilla(final String csv, final String label) throws JSONException {

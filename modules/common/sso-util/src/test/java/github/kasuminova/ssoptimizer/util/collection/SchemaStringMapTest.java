@@ -37,7 +37,6 @@ final class SchemaStringMapTest {
 
         assertArrayEquals(new String[]{"id", "name", "tier"}, row.sortedNonNullKeysArray());
 
-        // 删除后再写入模式外新键触发自动升格，保持语义一致。
         assertEquals("Onslaught", row.remove("name"));
         assertFalse(row.containsKey("name"));
         assertEquals(2, row.size());
@@ -91,5 +90,28 @@ final class SchemaStringMapTest {
         map.put("outside_schema", 7);
         assertTrue(it.hasNext());
         org.junit.jupiter.api.Assertions.assertThrows(java.util.ConcurrentModificationException.class, it::next);
+    }
+
+    @Test
+    void optionalKeyReservesSlotWithoutChangingColumnCount() {
+        final StringKeySchema schema = StringKeySchema.ofWithOptionalKey(new String[]{"id", "name"}, "fs_rowSource");
+        assertEquals(2, schema.columnCount());
+        assertEquals(3, schema.slotCount());
+        assertTrue(schema.indexOf("fs_rowSource") >= 0);
+
+        final SchemaStringMap<String> row = new SchemaStringMap<>(schema);
+        row.setAtSlot(schema.slotForColumn(0), "rule_1");
+        row.setAtSlot(schema.slotForColumn(1), "trigger_1");
+        assertEquals(2, row.size());
+        assertFalse(row.containsKey("fs_rowSource"));
+
+        assertNull(row.put("fs_rowSource", "core/data/campaign/rules.csv"));
+        assertEquals(3, row.size());
+        assertEquals("core/data/campaign/rules.csv", row.get("fs_rowSource"));
+
+        final StringKeySchema dupSchema = StringKeySchema.ofWithOptionalKey(new String[]{"id", "fs_rowSource"}, "fs_rowSource");
+        assertEquals(2, dupSchema.columnCount());
+        assertEquals(2, dupSchema.slotCount());
+        assertEquals(dupSchema.slotForColumn(1), dupSchema.indexOf("fs_rowSource"));
     }
 }

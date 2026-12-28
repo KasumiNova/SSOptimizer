@@ -41,6 +41,11 @@ public final class SpecLoadScheduler {
         return flag != null && flag.get();
     }
 
+    static java.util.function.BooleanSupplier currentAbortSignal() {
+        final AtomicBoolean flag = CURRENT_ABORTED.get();
+        return flag != null ? flag::get : () -> false;
+    }
+
     static final class TaskAbortedException extends RuntimeException {
         TaskAbortedException(final String message) {
             super(message, null, false, false);

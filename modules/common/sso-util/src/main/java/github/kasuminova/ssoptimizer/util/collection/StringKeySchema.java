@@ -36,15 +36,28 @@ public final class StringKeySchema {
      * @param columnNames 列名数组，元素不得为 {@code null}
      */
     public static StringKeySchema of(final String[] columnNames) {
+        return ofWithOptionalKey(columnNames, null);
+    }
+
+    /**
+     * 按原始列名序列构造共享键模式，并可额外预留一个不计入 {@link #columnCount()} 的可选键槽位。
+     * 调用方后续对该键写入时可直接命中固定槽位，避免触发 {@link SchemaStringMap} 升格为 {@link StringMap}。
+     * 若 {@code optionalKey} 已出现在 {@code columnNames} 中，则复用已有槽位。
+     *
+     * @param columnNames 列名数组，元素不得为 {@code null}
+     * @param optionalKey 可选预留键，为 {@code null} 时与 {@link #of(String[])} 等价
+     */
+    public static StringKeySchema ofWithOptionalKey(final String[] columnNames, final String optionalKey) {
         Objects.requireNonNull(columnNames, "columnNames");
         final int colCount = columnNames.length;
-        if (colCount == 0) {
+        if (colCount == 0 && optionalKey == null) {
             return new StringKeySchema(EMPTY_KEYS, EMPTY_SLOTS, EMPTY_KEYS, EMPTY_SLOTS, -1);
         }
 
+        final int maxKeys = colCount + (optionalKey != null ? 1 : 0);
         // 共享表负载因子控制在 <= 0.5，以换取接近 O(1) 单步命中的只读查询速度。
         int capacity = MIN_TABLE_CAPACITY;
-        while (capacity < colCount * 2) {
+        while (capacity < maxKeys * 2) {
             capacity <<= 1;
         }
         final int mask = capacity - 1;
@@ -52,8 +65,8 @@ public final class StringKeySchema {
         final int[] hashSlots = new int[capacity];
         Arrays.fill(hashSlots, -1);
 
-        final String[] uniqueBuf = new String[colCount];
-        final int[] colToSlot = new int[colCount];
+        final String[] uniqueBuf = new String[maxKeys];
+        final int[] colToSlot = colCount == 0 ? EMPTY_SLOTS : new int[colCount];
         int uniqueCount = 0;
 
         for (int i = 0; i < colCount; i++) {
@@ -78,7 +91,26 @@ public final class StringKeySchema {
             }
         }
 
-        final String[] uniqueKeys = uniqueCount == colCount ? uniqueBuf : Arrays.copyOf(uniqueBuf, uniqueCount);
+        if (optionalKey != null) {
+            final int h = optionalKey.hashCode();
+            int pos = StringMap.mix(h) & mask;
+            while (true) {
+                final String existing = hashKeys[pos];
+                if (existing == null) {
+                    final int slot = uniqueCount++;
+                    uniqueBuf[slot] = optionalKey;
+                    hashKeys[pos] = optionalKey;
+                    hashSlots[pos] = slot;
+                    break;
+                }
+                if (existing == optionalKey || (existing.hashCode() == h && existing.equals(optionalKey))) {
+                    break;
+                }
+                pos = (pos + 1) & mask;
+            }
+        }
+
+        final String[] uniqueKeys = uniqueCount == maxKeys ? uniqueBuf : Arrays.copyOf(uniqueBuf, uniqueCount);
         return new StringKeySchema(uniqueKeys, colToSlot, hashKeys, hashSlots, mask);
     }
 
