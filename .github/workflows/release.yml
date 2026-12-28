@@ -162,14 +162,15 @@ jobs:
           vcpkg install libpng freetype --triplet x64-windows-static
 
       - name: Build Windows x64 obf and with-jdk zip packages
-        shell: cmd
+        shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          gradlew.bat packageStandaloneWindowsObf packageStandaloneWindowsObfWithJdk --no-daemon --console=plain ^
-            -Pstandalone.version=%RELEASE_VERSION% ^
-            -Pssoptimizer.native.windows.vcpkgRoot=%VCPKG_INSTALLATION_ROOT% ^
-            -Pssoptimizer.native.windows.triplet=x64-windows-static
+          & .\gradlew.bat packageStandaloneWindowsObf packageStandaloneWindowsObfWithJdk --no-daemon --console=plain `
+            "-Pstandalone.version=$($env:RELEASE_VERSION)" `
+            "-Pssoptimizer.native.windows.vcpkgRoot=$($env:VCPKG_INSTALLATION_ROOT)" `
+            "-Pssoptimizer.native.windows.triplet=x64-windows-static"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Windows native DLL static linkage
         shell: pwsh

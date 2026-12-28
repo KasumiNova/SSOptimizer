@@ -60,12 +60,12 @@ object WindowsCrossToolchain {
             if (isWindowsHost) {
                 resolveLibrary(
                     dependencyRoots,
-                    "zlib.lib", "libz.lib", "zs.lib", "zlibstatic.lib", "z.lib", "zlib1.lib"
+                    "libzs.lib", "zlib.lib", "libz.lib", "zs.lib", "zlibstatic.lib", "z.lib", "zlib1.lib"
                 )
             } else {
                 resolveLibrary(
                     dependencyRoots,
-                    "libzlib.a", "libz.a", "libzs.a", "zlib.lib", "libz.lib", "zlib1.lib"
+                    "libzlib.a", "libz.a", "libzs.a", "libzs.lib", "zlib.lib", "libz.lib", "zlib1.lib"
                 )
             }
         )
