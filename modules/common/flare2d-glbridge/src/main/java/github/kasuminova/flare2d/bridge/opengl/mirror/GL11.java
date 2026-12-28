@@ -630,11 +630,18 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glClear(int mask) {
-        if ((mask & org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT) != 0
-                && BridgeSupport.framebufferBinding() == 0) {
+        final boolean clearsDefaultColor = (mask & org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT) != 0
+                && BridgeSupport.framebufferBinding() == 0;
+        final boolean clearsStencil = (mask & org.lwjgl.opengl.GL11.GL_STENCIL_BUFFER_BIT) != 0;
+        if (clearsDefaultColor || clearsStencil) {
             BridgeSupport.enqueue(() -> {
                 org.lwjgl.opengl.GL11.glClear(mask);
-                Display.onDefaultColorBufferCleared();
+                if (clearsDefaultColor) {
+                    Display.onDefaultColorBufferCleared();
+                }
+                if (clearsStencil) {
+                    BridgeSupport.executionState().stateTracker().onLegacyClearStencilBuffer();
+                }
             });
             return;
         }

@@ -9,6 +9,7 @@ import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -327,5 +328,64 @@ class ArcStripRenderHelperTest {
                     empty, 0, 0f, 0f, 0f, 8.0F, badStep, 100.0F, 4.0F, solid, dash, 4, 255, 255, 1.0F),
                     "非法步长 " + badStep + " 不得发出任何虚线顶点");
         }
+    }
+
+    @Test
+    void texturedArcExpandsToTrianglesWithConsistentWindingAndSlotZero() {
+        final int stride = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+        final float count = 4.0F;
+        final float step = (float) (Math.PI / 2.0) / count;
+        final float[] dirs = ArcStripRenderHelper.directions(step, count);
+        final Color color = new Color(80, 160, 240, 255);
+        final float cx = 12.0F;
+        final float cy = -8.0F;
+        final float radius = 20.0F;
+        final float inner = 16.0F;
+
+        final ByteBuffer full = ByteBuffer.allocate(4 * 6 * stride).order(ByteOrder.LITTLE_ENDIAN);
+        final int vertices = ArcStripRenderHelper.writeTexturedArcTriangles(
+                full, 0, dirs, cx, cy, 1.0F, 0.0F, count, radius, inner,
+                color, 255, 100, 1.0F, 0, 4);
+        assertEquals(24, vertices);
+
+        for (int q = 0; q < 4; q++) {
+            final int base = q * 6 * stride;
+            for (int v = 0; v < 6; v++) {
+                final int off = base + v * stride;
+                assertEquals(0.0F, full.getFloat(off + 8));
+                assertEquals(0.0F, full.getFloat(off + 20));
+            }
+            // Tri 0: (O0, I0, O1) -> V 为 (0, 1, 0); Tri 1: (O1, I0, I1) -> V 为 (0, 1, 1)
+            assertEquals(0.0F, full.getFloat(base + 12));
+            assertEquals(1.0F, full.getFloat(base + stride + 12));
+            assertEquals(0.0F, full.getFloat(base + 2 * stride + 12));
+            assertEquals(0.0F, full.getFloat(base + 3 * stride + 12));
+            assertEquals(1.0F, full.getFloat(base + 4 * stride + 12));
+            assertEquals(1.0F, full.getFloat(base + 5 * stride + 12));
+
+            final float area0 = signedArea2(full, base, stride);
+            final float area1 = signedArea2(full, base + 3 * stride, stride);
+            assertTrue(area0 < 0.0F && area1 < 0.0F, "两条带三角形应保持与原 GL_TRIANGLE_STRIP 相同的缠绕方向");
+        }
+
+        // 分块写入与整块写入逐字节一致
+        final ByteBuffer chunked = ByteBuffer.allocate(4 * 6 * stride).order(ByteOrder.LITTLE_ENDIAN);
+        ArcStripRenderHelper.writeTexturedArcTriangles(
+                chunked, 0, dirs, cx, cy, 1.0F, 0.0F, count, radius, inner,
+                color, 255, 100, 1.0F, 0, 2);
+        ArcStripRenderHelper.writeTexturedArcTriangles(
+                chunked, 2 * 6 * stride, dirs, cx, cy, 1.0F, 0.0F, count, radius, inner,
+                color, 255, 100, 1.0F, 2, 2);
+        assertArrayEquals(full.array(), chunked.array());
+    }
+
+    private static float signedArea2(final ByteBuffer buf, final int triOffset, final int stride) {
+        final float x0 = buf.getFloat(triOffset);
+        final float y0 = buf.getFloat(triOffset + 4);
+        final float x1 = buf.getFloat(triOffset + stride);
+        final float y1 = buf.getFloat(triOffset + stride + 4);
+        final float x2 = buf.getFloat(triOffset + 2 * stride);
+        final float y2 = buf.getFloat(triOffset + 2 * stride + 4);
+        return (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     }
 }

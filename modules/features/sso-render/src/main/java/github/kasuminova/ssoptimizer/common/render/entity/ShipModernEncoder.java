@@ -36,6 +36,7 @@ import com.fs.util.VectorMathUtils;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.flare2d.state.CompareFunc;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalModernEncoder;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
@@ -219,7 +220,7 @@ public final class ShipModernEncoder {
                         encodeSlotCovers(ship, acc, hullSprite,
                                 ox + rotatedOffset[0], oy + rotatedOffset[1],
                                 Color.WHITE, false, 1.0f,
-                                Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                                Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
                                 readyTexGen, enc);
                 final ModernRenderOutcome decalOut = DecalModernEncoder.encodeWorldSpace(
                         encoder, (DecalRendererState) decalRenderer, ship, hullSprite,
@@ -380,32 +381,49 @@ public final class ShipModernEncoder {
             return ModernRenderOutcome.SKIPPED;
         }
         final boolean clipped = visualBounds != null;
-        final RenderPipeline drawPipeline = clipped
-                ? Standard2DPipelines.texturedWorldStencilEqualOne()
-                : Standard2DPipelines.texturedWorldTriangles();
+        final Sprite dHullOverlay = acc.ssoptimizer$getDHullOverlay();
+        final Sprite extraOverlay = acc.ssoptimizer$getExtraOverlay();
+        final boolean hasActiveOverlay = (dHullOverlay != null && dHullOverlay.getImageWidth() > 0)
+                || (extraOverlay != null && extraOverlay.getImageWidth() > 0);
+        final SpriteUvAccessor hullAcc = (SpriteUvAccessor) hullSprite;
+        final int hullAbgr = ModernSpriteGeometry.packColor(hullAcc.ssoptimizer$getColor(), combinedAlpha);
+        final boolean writeStencilWithHull = !clipped && hasActiveOverlay && ((hullAbgr >>> 24) & 0xFF) > 0;
+        final RenderPipeline drawPipeline;
+        if (clipped) {
+            drawPipeline = Standard2DPipelines.texturedWorldStencilEqualRef();
+        } else if (writeStencilWithHull) {
+            drawPipeline = Standard2DPipelines.texturedWorldStencilAlwaysWriteRefAlphaDiscard();
+        } else {
+            drawPipeline = Standard2DPipelines.texturedWorldTriangles();
+        }
 
         if (clipped) {
             final float[] triangles = ShipMaskMeshCache.resolveTriangles(visualBounds);
             if (triangles == null) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            final float clearRadius = Math.max(hullW, hullH);
-            DecalModernEncoder.encodeStencilClearSquare(encoder, shipX, shipY, clearRadius);
+            encoder.nextStencilRef();
             final ModernRenderOutcome coverStencil = encodeSlotCovers(
                     ship, acc, hullSprite, modOriginX, modOriginY,
                     Color.WHITE, false, 1.0f,
-                    Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                    Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
                     readyTexGen, encoder);
             if (coverStencil == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
             ShipMaskMeshCache.encodeTrianglesTransformed(
-                    encoder, Standard2DPipelines.solidWorldStencilWriteOne(), BlendMode.DISABLED,
+                    encoder, Standard2DPipelines.solidWorldStencilWriteRef(), BlendMode.DISABLED,
                     triangles, shipX, shipY, facing, 0xFFFFFFFF);
+        } else if (writeStencilWithHull) {
+            final int hullTexId = ModernSpriteGeometry.peekSpriteTextureId(hullSprite, readyTexGen);
+            if (hullTexId < 0) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            if (hullTexId > 0) {
+                encoder.nextStencilRef();
+            }
         }
 
-        final SpriteUvAccessor hullAcc = (SpriteUvAccessor) hullSprite;
-        final int hullAbgr = ModernSpriteGeometry.packColor(hullAcc.ssoptimizer$getColor(), combinedAlpha);
         final ModernRenderOutcome hullOut = ModernSpriteGeometry.emitSpriteAtCenter(
                 encoder, drawPipeline, hullSprite, readyTexGen,
                 shipX, shipY, hullW, hullH,
@@ -416,10 +434,29 @@ public final class ShipModernEncoder {
         }
         boolean encodedAny = hullOut == ModernRenderOutcome.ENCODED;
 
-        final Sprite dHullOverlay = acc.ssoptimizer$getDHullOverlay();
-        if (dHullOverlay != null) {
+        boolean overlayStencilPrepared = clipped || (writeStencilWithHull && hullOut == ModernRenderOutcome.ENCODED);
+        if (!overlayStencilPrepared && hasActiveOverlay) {
+            final int hullTexId = ModernSpriteGeometry.peekSpriteTextureId(hullSprite, readyTexGen);
+            if (hullTexId < 0) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            if (hullTexId > 0) {
+                encoder.nextStencilRef();
+                final ModernRenderOutcome stOut = ModernSpriteGeometry.emitSpriteAtCenter(
+                        encoder, Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
+                        hullSprite, readyTexGen, shipX, shipY, hullW, hullH,
+                        Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                        hullAngle, 0xFFFFFFFF, BlendMode.DISABLED);
+                if (stOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                overlayStencilPrepared = stOut == ModernRenderOutcome.ENCODED;
+            }
+        }
+
+        if (dHullOverlay != null && overlayStencilPrepared) {
             final ModernRenderOutcome dOut = encodeHullOverlay(
-                    ship, hullSprite, dHullOverlay, clipped,
+                    ship, hullSprite, dHullOverlay,
                     shipX, shipY, hullW, hullH, hullAngle, combinedAlpha,
                     acc.ssoptimizer$getDHullOverlaySize(),
                     acc.ssoptimizer$getDHullOverlayAngleOffset(),
@@ -432,10 +469,9 @@ public final class ShipModernEncoder {
             encodedAny |= dOut == ModernRenderOutcome.ENCODED;
         }
 
-        final Sprite extraOverlay = acc.ssoptimizer$getExtraOverlay();
-        if (extraOverlay != null) {
+        if (extraOverlay != null && overlayStencilPrepared) {
             final ModernRenderOutcome eOut = encodeHullOverlay(
-                    ship, hullSprite, extraOverlay, clipped,
+                    ship, hullSprite, extraOverlay,
                     shipX, shipY, hullW, hullH, hullAngle, combinedAlpha,
                     acc.ssoptimizer$getExtraOverlaySize(),
                     acc.ssoptimizer$getExtraOverlayAngleOffset(),
@@ -454,7 +490,6 @@ public final class ShipModernEncoder {
     private static ModernRenderOutcome encodeHullOverlay(final Ship ship,
                                                          final Sprite hullSprite,
                                                          final Sprite overlaySprite,
-                                                         final boolean alreadyClipped,
                                                          final float shipX,
                                                          final float shipY,
                                                          final float hullW,
@@ -475,28 +510,6 @@ public final class ShipModernEncoder {
             return ModernRenderOutcome.SKIPPED;
         }
         final float regionScale = overlaySize / (float) imageWidth;
-        final SpriteUvAccessor overlayAcc = (SpriteUvAccessor) overlaySprite;
-        final float stencilRadius = (overlayAcc.ssoptimizer$getWidth() + overlayAcc.ssoptimizer$getHeight()) * 0.5f * regionScale;
-
-        if (!alreadyClipped) {
-            final int hullTexId = ModernSpriteGeometry.peekSpriteTextureId(hullSprite, readyTexGen);
-            if (hullTexId < 0) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            if (hullTexId == 0) {
-                return ModernRenderOutcome.SKIPPED;
-            }
-            final float clearR = Math.max(stencilRadius, Math.max(hullW, hullH));
-            DecalModernEncoder.encodeStencilClearSquare(encoder, shipX, shipY, clearR);
-            final ModernRenderOutcome stOut = ModernSpriteGeometry.emitSpriteAtCenter(
-                    encoder, Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
-                    hullSprite, readyTexGen, shipX, shipY, hullW, hullH,
-                    Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
-                    hullAngle, 0xFFFFFFFF, BlendMode.DISABLED);
-            if (stOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-        }
 
         final SpriteUvAccessor hullAcc = (SpriteUvAccessor) hullSprite;
         final float rawCx = hullAcc.ssoptimizer$getCenterX();
@@ -521,13 +534,13 @@ public final class ShipModernEncoder {
         final float rx = -regionScale * 0.5f + 0.5f;
         final float ry = rx;
         final float overlayAngle = hullAngle + angleOffset;
-        final RenderPipeline eqOne = Standard2DPipelines.texturedWorldStencilEqualOne();
+        final RenderPipeline eqRef = Standard2DPipelines.texturedWorldStencilEqualRef();
         boolean encodedAny = false;
 
         if (shadowOpacity > 0.0f) {
             final Color shadowColor = RenderStateUtils.scaleAlpha(Color.BLACK, shadowOpacity);
             final ModernRenderOutcome sOut = ModernSpriteGeometry.emitSpriteRegionAtCenter(
-                    encoder, eqOne, overlaySprite, readyTexGen, ox + 1.0f, oy - 1.0f,
+                    encoder, eqRef, overlaySprite, readyTexGen, ox + 1.0f, oy - 1.0f,
                     Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
                     overlayAngle, rx, ry, regionScale, regionScale,
                     ModernSpriteGeometry.packColor(shadowColor, combinedAlpha), null);
@@ -547,7 +560,7 @@ public final class ShipModernEncoder {
             mainColor = Color.WHITE;
         }
         final ModernRenderOutcome mOut = ModernSpriteGeometry.emitSpriteRegionAtCenter(
-                encoder, eqOne, overlaySprite, readyTexGen, ox, oy,
+                encoder, eqRef, overlaySprite, readyTexGen, ox, oy,
                 Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
                 overlayAngle, rx, ry, regionScale, regionScale,
                 ModernSpriteGeometry.packColor(mainColor, combinedAlpha), null);
@@ -778,7 +791,9 @@ public final class ShipModernEncoder {
             }
         }
 
-        final BlendMode blendOverride = pipeline == Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard()
+        final boolean stencilWriteOnly = pipeline.descriptor().stencilState().overrideParameters()
+                && pipeline.descriptor().stencilState().func() == CompareFunc.NEVER;
+        final BlendMode blendOverride = stencilWriteOnly
                 ? BlendMode.DISABLED
                 : (additive ? BlendMode.ADDITIVE : BlendMode.ALPHA);
         final List<WeaponSlot> allSlots = hullSpec.getAllWeaponSlots();
@@ -801,7 +816,7 @@ public final class ShipModernEncoder {
                 continue;
             }
             final Color drawColor;
-            if (pipeline == Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard()) {
+            if (stencilWriteOnly) {
                 drawColor = Color.WHITE;
             } else {
                 drawColor = computeSlotCoverColor(ship, hullSpec, hullStyle, hullSprite, coverSprite, baseColor);
@@ -973,14 +988,17 @@ public final class ShipModernEncoder {
             return ModernRenderOutcome.SKIPPED;
         }
         final Vector2f carrierLoc = launchingShip.getLocation();
-        final SpriteUvAccessor carrierSpriteAcc = (SpriteUvAccessor) carrierSprite;
-        final float clearRadius = Math.max(
-                launchingShip.getCollisionRadius() * 1.5f,
-                Math.max(carrierSpriteAcc.ssoptimizer$getWidth(), carrierSpriteAcc.ssoptimizer$getHeight()));
-        DecalModernEncoder.encodeStencilClearSquare(encoder, carrierLoc.x, carrierLoc.y, clearRadius);
+        final int carrierTexId = ModernSpriteGeometry.peekSpriteTextureId(carrierSprite, readyTexGen);
+        if (carrierTexId < 0) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+        if (carrierTexId == 0) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        encoder.nextStencilRef();
         final ModernRenderOutcome maskOut = ModernSpriteGeometry.emitSpriteAtCenter(
                 encoder,
-                Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
                 carrierSprite,
                 readyTexGen,
                 carrierLoc.x,
@@ -1000,7 +1018,7 @@ public final class ShipModernEncoder {
                 ((SpriteUvAccessor) shadowSprite).ssoptimizer$getColor(), shadowAlpha);
         return ModernSpriteGeometry.emitSpriteAtCenter(
                 encoder,
-                Standard2DPipelines.texturedWorldStencilEqualOne(),
+                Standard2DPipelines.texturedWorldStencilEqualRef(),
                 shadowSprite,
                 readyTexGen,
                 shipX,

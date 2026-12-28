@@ -99,6 +99,7 @@ final class Tier2ReplayHelper {
 
     void drawArraysTier2A(final RenderPipeline pipeline,
                           final BlendMode effectiveBlend,
+                          final int stencilRefOverride,
                           final int[] textures,
                           final int textureCount,
                           final ByteBuffer dataPage,
@@ -107,12 +108,13 @@ final class Tier2ReplayHelper {
                           final int vertexCount) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        drawArraysSliceTier2A(pipeline, effectiveBlend, textures, textureCount,
+        drawArraysSliceTier2A(pipeline, effectiveBlend, stencilRefOverride, textures, textureCount,
                 slice, ringBuffer.lastUploadBoundArrayBuffer(), vertexCount);
     }
 
     void drawArraysSliceTier2A(final RenderPipeline pipeline,
                                final BlendMode effectiveBlend,
+                               final int stencilRefOverride,
                                final int[] textures,
                                final int textureCount,
                                final RingSlice slice,
@@ -130,6 +132,7 @@ final class Tier2ReplayHelper {
                 targetVao,
                 effectiveBlend,
                 desc.stencilState(),
+                stencilRefOverride,
                 desc.colorMask(),
                 effectiveAlpha,
                 textures,
@@ -173,6 +176,7 @@ final class Tier2ReplayHelper {
 
     void drawIndexedTier2A(final RenderPipeline pipeline,
                            final BlendMode effectiveBlend,
+                           final int stencilRefOverride,
                            final int[] textures,
                            final int textureCount,
                            final int elementBufferId,
@@ -184,13 +188,14 @@ final class Tier2ReplayHelper {
                            final int byteLength) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        drawIndexedSliceTier2A(pipeline, effectiveBlend, textures, textureCount,
+        drawIndexedSliceTier2A(pipeline, effectiveBlend, stencilRefOverride, textures, textureCount,
                 elementBufferId, indexCount, indexType, indicesOffset,
                 slice, ringBuffer.lastUploadBoundArrayBuffer());
     }
 
     void drawIndexedSliceTier2A(final RenderPipeline pipeline,
                                 final BlendMode effectiveBlend,
+                                final int stencilRefOverride,
                                 final int[] textures,
                                 final int textureCount,
                                 final int elementBufferId,
@@ -211,6 +216,7 @@ final class Tier2ReplayHelper {
                 targetVao,
                 effectiveBlend,
                 desc.stencilState(),
+                stencilRefOverride,
                 desc.colorMask(),
                 effectiveAlpha,
                 textures,
@@ -263,6 +269,7 @@ final class Tier2ReplayHelper {
     void drawArraysTier2B(final RenderPipeline pipeline,
                           final int contextEpoch,
                           final BlendMode effectiveBlend,
+                          final int stencilRefOverride,
                           final int[] textures,
                           final int textureCount,
                           final ByteBuffer dataPage,
@@ -272,13 +279,14 @@ final class Tier2ReplayHelper {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
         final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        drawArraysSliceTier2B(pipeline, contextEpoch, effectiveBlend, textures, textureCount,
+        drawArraysSliceTier2B(pipeline, contextEpoch, effectiveBlend, stencilRefOverride, textures, textureCount,
                 slice, ringBuffer.lastUploadBoundArrayBuffer(), vertexCount);
     }
 
     void drawArraysSliceTier2B(final RenderPipeline pipeline,
                                final int contextEpoch,
                                final BlendMode effectiveBlend,
+                               final int stencilRefOverride,
                                final int[] textures,
                                final int textureCount,
                                final RingSlice slice,
@@ -294,6 +302,7 @@ final class Tier2ReplayHelper {
                 targetVao,
                 effectiveBlend,
                 desc.stencilState(),
+                stencilRefOverride,
                 desc.colorMask(),
                 desc.alphaTestMode(),
                 textures,
@@ -324,6 +333,7 @@ final class Tier2ReplayHelper {
     void drawIndexedTier2B(final RenderPipeline pipeline,
                            final int contextEpoch,
                            final BlendMode effectiveBlend,
+                           final int stencilRefOverride,
                            final int[] textures,
                            final int textureCount,
                            final int elementBufferId,
@@ -336,7 +346,7 @@ final class Tier2ReplayHelper {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
         final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        drawIndexedSliceTier2B(pipeline, contextEpoch, effectiveBlend, textures, textureCount,
+        drawIndexedSliceTier2B(pipeline, contextEpoch, effectiveBlend, stencilRefOverride, textures, textureCount,
                 elementBufferId, indexCount, indexType, indicesOffset,
                 slice, ringBuffer.lastUploadBoundArrayBuffer());
     }
@@ -344,6 +354,7 @@ final class Tier2ReplayHelper {
     void drawIndexedSliceTier2B(final RenderPipeline pipeline,
                                 final int contextEpoch,
                                 final BlendMode effectiveBlend,
+                                final int stencilRefOverride,
                                 final int[] textures,
                                 final int textureCount,
                                 final int elementBufferId,
@@ -362,6 +373,7 @@ final class Tier2ReplayHelper {
                 targetVao,
                 effectiveBlend,
                 desc.stencilState(),
+                stencilRefOverride,
                 desc.colorMask(),
                 desc.alphaTestMode(),
                 textures,

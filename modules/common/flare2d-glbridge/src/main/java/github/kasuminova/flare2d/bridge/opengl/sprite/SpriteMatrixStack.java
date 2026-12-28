@@ -3,8 +3,8 @@ package github.kasuminova.flare2d.bridge.opengl.sprite;
 import java.nio.FloatBuffer;
 
 /** 32 层 2D 仿射矩阵栈，折叠列主序 2x3 变换并维护每层相对增量以便同步回 OpenGL 矩阵栈。 */
-final class SpriteMatrixStack {
-    static final int MAX_DEPTH = 32;
+public final class SpriteMatrixStack {
+    public static final int MAX_DEPTH = 32;
     private static final float DEG_TO_RAD = 0.017453292519943295769f;
     private static final int STRIDE = 6;
 
@@ -15,11 +15,11 @@ final class SpriteMatrixStack {
     private int depth;
     private boolean totalDirty;
 
-    SpriteMatrixStack() {
+    public SpriteMatrixStack() {
         reset();
     }
 
-    void reset() {
+    public void reset() {
         depth = 0;
         totalDirty = false;
         setIdentity(total, 0);
@@ -27,19 +27,23 @@ final class SpriteMatrixStack {
         deltaDirty[0] = false;
     }
 
-    int depth() {
+    public int depth() {
         return depth;
     }
 
-    boolean hasPendingState() {
+    public boolean isTotalDirty() {
+        return totalDirty;
+    }
+
+    public boolean hasPendingState() {
         return depth > 0 || deltaDirty[0];
     }
 
-    boolean isLayerDirty(final int layer) {
+    public boolean isLayerDirty(final int layer) {
         return deltaDirty[layer];
     }
 
-    boolean tryPush() {
+    public boolean tryPush() {
         if (depth + 1 >= MAX_DEPTH) {
             return false;
         }
@@ -52,7 +56,7 @@ final class SpriteMatrixStack {
         return true;
     }
 
-    boolean tryPop() {
+    public boolean tryPop() {
         if (depth == 0) {
             return false;
         }
@@ -61,7 +65,7 @@ final class SpriteMatrixStack {
         return true;
     }
 
-    boolean tryTranslate2d(final float x, final float y, final float z) {
+    public boolean tryTranslate2d(final float x, final float y, final float z) {
         if (z != 0.0f) {
             return false;
         }
@@ -76,7 +80,7 @@ final class SpriteMatrixStack {
         return true;
     }
 
-    boolean tryScale2d(final float sx, final float sy, final float sz) {
+    public boolean tryScale2d(final float sx, final float sy, final float sz) {
         if (sz != 1.0f) {
             return false;
         }
@@ -91,7 +95,7 @@ final class SpriteMatrixStack {
         return true;
     }
 
-    boolean tryRotateZ(final float angleDeg, final float x, final float y, final float z) {
+    public boolean tryRotateZ(final float angleDeg, final float x, final float y, final float z) {
         if (x != 0.0f || y != 0.0f || z == 0.0f) {
             return false;
         }
@@ -110,11 +114,33 @@ final class SpriteMatrixStack {
         return true;
     }
 
+    /** 将 xyz 交错顶点缓冲区中指定范围的 xy 坐标按当前栈顶 2D 仿射矩阵原地变换，z 分量保持不变。 */
+    public void transformXyInPlace(final FloatBuffer posBuf, final int firstVertex, final int vertexCount) {
+        if (!totalDirty || vertexCount <= 0) {
+            return;
+        }
+        final int base = depth * STRIDE;
+        final float m00 = total[base];
+        final float m10 = total[base + 1];
+        final float m01 = total[base + 2];
+        final float m11 = total[base + 3];
+        final float tx = total[base + 4];
+        final float ty = total[base + 5];
+        final int end = firstVertex + vertexCount;
+        for (int v = firstVertex; v < end; v++) {
+            final int p3 = v * 3;
+            final float x = posBuf.get(p3);
+            final float y = posBuf.get(p3 + 1);
+            posBuf.put(p3, m00 * x + m01 * y + tx);
+            posBuf.put(p3 + 1, m10 * x + m11 * y + ty);
+        }
+    }
+
     /**
      * 将 Sprite 局部参数（明确像素枢轴 centerX/centerY，不再使用哨兵值）与当前栈顶 2D 仿射矩阵复合为矩形基向量。
      * 四角坐标为 P(s, t) = (ox + s*ux + t*vx, oy + s*uy + t*vy)。
      */
-    void computeSpriteBasis(final float x, final float y, final float width, final float height,
+    public void computeSpriteBasis(final float x, final float y, final float width, final float height,
                             final float centerX, final float centerY, final float angleDeg,
                             final float[] out) {
         final float pivotX = x + width * 0.5f;
@@ -174,7 +200,7 @@ final class SpriteMatrixStack {
         out[5] = m10 * lvx + m11 * lvy;
     }
 
-    void writeLayerDelta4x4(final int layer, final FloatBuffer out) {
+    public void writeLayerDelta4x4(final int layer, final FloatBuffer out) {
         final int base = layer * STRIDE;
         out.clear();
         out.put(delta[base]).put(delta[base + 1]).put(0.0f).put(0.0f);

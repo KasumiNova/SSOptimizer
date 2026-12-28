@@ -23,7 +23,8 @@ public final class ArcStripRenderHelper {
     static final float FEATHER_WIDTH = 0.75F;
     static final int DASH_VERTICES_PER_SEGMENT = 18;
 
-    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 6;
     private static final int SOLID_VERTEX_BYTES = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
     private static final int DASH_BYTES_PER_SEGMENT = DASH_VERTICES_PER_SEGMENT * SOLID_VERTEX_BYTES;
     private static final double MAX_CHORD_ERROR_PX = 0.25;
@@ -129,30 +130,24 @@ public final class ArcStripRenderHelper {
                                           final BlendMode blend) {
         final int textureId = resolveTextureId(texture);
         final float[] dirs = directions(step, count);
-        final int totalSteps = (int) count + 1;
+        final int totalQuads = (int) count;
         final float inner = radius - width;
-        final int maxPairsPerChunk = Math.max(2, Standard2DPipelines.maxDrawBytes() / (TEX_VERTEX_BYTES * 2));
-        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
+        final int maxQuadsPerChunk = Math.max(1, Standard2DPipelines.maxDrawBytes() / TEX_QUAD_BYTES);
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
 
         final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
         final CommandEncoder encoder = pool.acquire();
         final CommandSegment segment;
         try {
-            int startStep = 0;
-            while (startStep < totalSteps) {
-                final int chunkSteps = Math.min(totalSteps - startStep, maxPairsPerChunk);
-                if (chunkSteps < 2) {
-                    break;
-                }
-                final int blockStart = startStep;
-                encoder.drawArrays(pipeline, blend, textureId, chunkSteps * 2,
-                        (dst, dstOffset) -> writeTexturedArcStrip(dst, dstOffset, dirs,
+            int startQuad = 0;
+            while (startQuad < totalQuads) {
+                final int chunkQuads = Math.min(totalQuads - startQuad, maxQuadsPerChunk);
+                final int blockStart = startQuad;
+                encoder.drawArrays(pipeline, blend, textureId, chunkQuads * 6,
+                        (dst, dstOffset) -> writeTexturedArcTriangles(dst, dstOffset, dirs,
                                 x, y, cosStart, sinStart, count, radius, inner,
-                                color, alphaStart, alphaEnd, alphaMult, blockStart, chunkSteps));
-                if (startStep + chunkSteps >= totalSteps) {
-                    break;
-                }
-                startStep += chunkSteps - 1;
+                                color, alphaStart, alphaEnd, alphaMult, blockStart, chunkQuads));
+                startQuad += chunkQuads;
             }
             if (encoder.isEmpty()) {
                 pool.releaseUnused(encoder);
@@ -168,41 +163,71 @@ public final class ArcStripRenderHelper {
         submitSegment(segment);
     }
 
-    private static void writeTexturedArcStrip(final ByteBuffer dst, final int dstOffset,
-                                              final float[] dirs,
-                                              final float x, final float y,
-                                              final float cosStart, final float sinStart,
-                                              final float count, final float radius, final float inner,
-                                              final Color color,
-                                              final int alphaStart, final int alphaEnd, final float alphaMult,
-                                              final int startStep, final int stepCount) {
+    static int writeTexturedArcTriangles(final ByteBuffer dst, final int dstOffset,
+                                         final float[] dirs,
+                                         final float x, final float y,
+                                         final float cosStart, final float sinStart,
+                                         final float count, final float radius, final float inner,
+                                         final Color color,
+                                         final int alphaStart, final int alphaEnd, final float alphaMult,
+                                         final int startQuad, final int quadCount) {
         final int red = color.getRed();
         final int green = color.getGreen();
         final int blue = color.getBlue();
+
+        int prevAbgr = Standard2DPipelines.packAbgr(red, green, blue,
+                arcAlpha(startQuad, count, alphaStart, alphaEnd, alphaMult));
+        float prevC = dirs[startQuad * 2];
+        float prevS = dirs[startQuad * 2 + 1];
+        float prevDx = prevC * cosStart - prevS * sinStart;
+        float prevDy = prevC * sinStart + prevS * cosStart;
+        float prevOx = x + prevDx * radius;
+        float prevOy = y + prevDy * radius;
+        float prevIx = x + prevDx * inner;
+        float prevIy = y + prevDy * inner;
+
         int p = dstOffset;
-        final int endStep = startStep + stepCount;
-        for (int i = startStep; i < endStep; i++) {
+        final int endStep = startQuad + quadCount;
+        for (int i = startQuad + 1; i <= endStep; i++) {
             final int abgr = Standard2DPipelines.packAbgr(red, green, blue,
                     arcAlpha(i, count, alphaStart, alphaEnd, alphaMult));
             final float c = dirs[i * 2];
             final float s = dirs[i * 2 + 1];
             final float dx = c * cosStart - s * sinStart;
             final float dy = c * sinStart + s * cosStart;
+            final float ox = x + dx * radius;
+            final float oy = y + dy * radius;
+            final float ix = x + dx * inner;
+            final float iy = y + dy * inner;
 
-            dst.putFloat(p, x + dx * radius);
-            dst.putFloat(p + 4, y + dy * radius);
-            dst.putFloat(p + 8, 0.0F);
-            dst.putFloat(p + 12, 0.0F);
-            dst.putInt(p + 16, abgr);
-            p += TEX_VERTEX_BYTES;
+            // 保持与原 TRIANGLE_STRIP (O0, I0, O1, I1) 相同的缠绕顺序：(O0, I0, O1) 与 (O1, I0, I1)。
+            p = putTexturedVertex(dst, p, prevOx, prevOy, 0.0F, 0.0F, prevAbgr);
+            p = putTexturedVertex(dst, p, prevIx, prevIy, 0.0F, 1.0F, prevAbgr);
+            p = putTexturedVertex(dst, p, ox, oy, 0.0F, 0.0F, abgr);
 
-            dst.putFloat(p, x + dx * inner);
-            dst.putFloat(p + 4, y + dy * inner);
-            dst.putFloat(p + 8, 0.0F);
-            dst.putFloat(p + 12, 1.0F);
-            dst.putInt(p + 16, abgr);
-            p += TEX_VERTEX_BYTES;
+            p = putTexturedVertex(dst, p, ox, oy, 0.0F, 0.0F, abgr);
+            p = putTexturedVertex(dst, p, prevIx, prevIy, 0.0F, 1.0F, prevAbgr);
+            p = putTexturedVertex(dst, p, ix, iy, 0.0F, 1.0F, abgr);
+
+            prevOx = ox;
+            prevOy = oy;
+            prevIx = ix;
+            prevIy = iy;
+            prevAbgr = abgr;
         }
+        return quadCount * 6;
+    }
+
+    private static int putTexturedVertex(final ByteBuffer dst, final int offset,
+                                         final float x, final float y, final float u, final float v,
+                                         final int abgr) {
+        dst.putFloat(offset, x);
+        dst.putFloat(offset + 4, y);
+        dst.putFloat(offset + 8, u);
+        dst.putFloat(offset + 12, v);
+        dst.putInt(offset + 16, abgr);
+        dst.putFloat(offset + 20, 0.0F);
+        return offset + TEX_VERTEX_BYTES;
     }
 
     private static void submitSolidArc(final float x, final float y,

@@ -10,6 +10,7 @@ import org.lwjgl.opengl.ARBBufferStorage;
 import org.lwjgl.opengl.ARBCopyBuffer;
 import org.lwjgl.opengl.ARBDrawElementsBaseVertex;
 import org.lwjgl.opengl.ARBFramebufferObject;
+import org.lwjgl.opengl.ARBTimerQuery;
 import org.lwjgl.opengl.ARBVertexArrayObject;
 import org.lwjgl.opengl.ARBVertexBufferObject;
 import org.lwjgl.opengl.EXTFramebufferObject;
@@ -324,6 +325,53 @@ final class Lwjgl3GlBackend implements GlBackend {
     @Override
     public void deleteSync(final long sync) {
         GL32.glDeleteSync(sync);
+    }
+
+    @Override
+    public boolean supportsTimerQuery() {
+        final GLCapabilities caps = GL.getCapabilities();
+        return caps.OpenGL33 || caps.GL_ARB_timer_query;
+    }
+
+    @Override
+    public int createQuery() {
+        return GL15.glGenQueries();
+    }
+
+    @Override
+    public void deleteQuery(final int queryId) {
+        if (queryId != 0) {
+            GL15.glDeleteQueries(queryId);
+        }
+    }
+
+    @Override
+    public void recordTimestampQuery(final int queryId) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL33) {
+            GL33.glQueryCounter(queryId, GL33.GL_TIMESTAMP);
+        } else if (caps.GL_ARB_timer_query) {
+            ARBTimerQuery.glQueryCounter(queryId, GL33.GL_TIMESTAMP);
+        } else {
+            throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 GL_TIMESTAMP 查询");
+        }
+    }
+
+    @Override
+    public boolean isQueryResultAvailable(final int queryId) {
+        return GL15.glGetQueryObjecti(queryId, GL15.GL_QUERY_RESULT_AVAILABLE) != 0;
+    }
+
+    @Override
+    public long getQueryResultUi64(final int queryId) {
+        final GLCapabilities caps = GL.getCapabilities();
+        if (caps.OpenGL33) {
+            return GL33.glGetQueryObjectui64(queryId, GL15.GL_QUERY_RESULT);
+        }
+        if (caps.GL_ARB_timer_query) {
+            return ARBTimerQuery.glGetQueryObjectui64(queryId, GL15.GL_QUERY_RESULT);
+        }
+        throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 64 位 GPU 查询结果读取");
     }
 
     @Override

@@ -39,6 +39,10 @@ public final class LittleEndianBytes {
         INT_LE.set(arr, offset, value);
     }
 
+    public static int getInt(final byte[] arr, final int offset) {
+        return (int) INT_LE.get(arr, offset);
+    }
+
     /** 按 20 字节布局（x, y, u, v, abgr）写入单个纹理顶点。 */
     public static void putPosUvColorVertex(final byte[] arr,
                                            final int offset,

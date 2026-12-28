@@ -206,6 +206,12 @@ public interface CommandEncoder {
     void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer dst);
 
     /**
+     * 推进回放期的动态模板参考值（{@code 1..maxRef}），供后续启用了 {@code dynamicStencilRef} 的管线共享同一裁剪区域。
+     * 录制期不依赖全局状态，支持多线程 worker 并发调用；回放期在参考值耗尽或跨过兼容域模板修改时自动执行全屏模板清零。
+     */
+    void nextStencilRef();
+
+    /**
      * 在当前逻辑位置插入一条兼容域动作；回放时先刷出挂起的现代合批并还原兼容域状态后再执行。
      * 禁止在开放的渲染通道内调用。
      */

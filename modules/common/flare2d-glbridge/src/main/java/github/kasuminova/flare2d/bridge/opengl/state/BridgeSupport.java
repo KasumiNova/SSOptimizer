@@ -189,6 +189,7 @@ public final class BridgeSupport {
             impl.setFrameFailureHook(BridgeSupport::reconcileArrayBufferBindingAfterFailure);
             impl.setExecutionLock(sharedContextLock);
             impl.setReplaySession(FLARE_HOST.replaySession());
+            impl.setFlareHost(FLARE_HOST);
         } else if (renderQueue != null) {
             LOGGER.warn("[SSOptimizer] 命令消费者不是 RenderQueueImpl（"
                     + renderQueue.getClass().getName() + "），帧失败簿记自愈钩子未注册");
@@ -201,6 +202,7 @@ public final class BridgeSupport {
             impl.setFrameFailureHook(null);
             impl.setExecutionLock(null);
             impl.setReplaySession(null);
+            impl.setFlareHost(null);
         }
         sharedContextLock = null;
         queue = null;

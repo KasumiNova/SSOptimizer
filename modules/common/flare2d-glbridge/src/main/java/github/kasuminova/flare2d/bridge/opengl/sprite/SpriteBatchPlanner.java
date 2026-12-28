@@ -1,11 +1,14 @@
 package github.kasuminova.flare2d.bridge.opengl.sprite;
 
+import org.lwjgl.opengl.GL11;
+
 /** Sprite 合批与多纹理槽位分配状态机。 */
 public final class SpriteBatchPlanner {
     public static final int MAX_TEXTURE_SLOTS = 16;
 
     public enum Mode {
         VBO,
+        QUAD_MULTI,
         INSTANCED
     }
 
@@ -39,6 +42,9 @@ public final class SpriteBatchPlanner {
     private boolean activeBindTexture;
     private int activeBlendSrc;
     private int activeBlendDest;
+    private int lastBlendSrc;
+    private int lastBlendDest;
+    private boolean activeMergedAlphaAdd;
     private int slotCount;
     private int spriteCount;
     private int lastBoundTexture;
@@ -80,7 +86,7 @@ public final class SpriteBatchPlanner {
             } else if (activeBindTexture != bindTexture) {
                 out.flushBefore = true;
                 out.flushReason = FlushReason.BIND_TEX_CHANGE;
-            } else if (activeBlendSrc != blendSrc || activeBlendDest != blendDest) {
+            } else if (!isBlendCompatible(activeMode, activeBlendSrc, activeBlendDest, blendSrc, blendDest)) {
                 out.flushBefore = true;
                 out.flushReason = FlushReason.BLEND_CHANGE;
             } else if (spriteCount >= maxSize) {
@@ -92,14 +98,30 @@ public final class SpriteBatchPlanner {
                     out.textureSlot = slot;
                     return;
                 }
-                final int instancedLimit = Math.max(1, Math.min(maxInstancedSlots, allowedInstancedSlots));
-                final int slotLimit = activeMode == Mode.INSTANCED ? instancedLimit : 1;
+                final int multiLimit = Math.max(1, Math.min(maxInstancedSlots, allowedInstancedSlots));
+                final int slotLimit = activeMode != Mode.VBO ? multiLimit : 1;
                 if (slotCount >= slotLimit) {
                     out.flushBefore = true;
                     out.flushReason = FlushReason.SLOT_FULL;
                 }
             }
         }
+    }
+
+    public static boolean isStandardAlphaOrAdditive(final int src, final int dst) {
+        return src == GL11.GL_SRC_ALPHA
+                && (dst == GL11.GL_ONE_MINUS_SRC_ALPHA || dst == GL11.GL_ONE);
+    }
+
+    private static boolean isBlendCompatible(final Mode mode,
+                                             final int activeSrc, final int activeDst,
+                                             final int nextSrc, final int nextDst) {
+        if (activeSrc == nextSrc && activeDst == nextDst) {
+            return true;
+        }
+        return mode == Mode.QUAD_MULTI
+                && isStandardAlphaOrAdditive(activeSrc, activeDst)
+                && isStandardAlphaOrAdditive(nextSrc, nextDst);
     }
 
     public int accept(final Mode mode, final boolean bindTexture, final int textureId,
@@ -109,8 +131,13 @@ public final class SpriteBatchPlanner {
             activeBindTexture = bindTexture;
             activeBlendSrc = blendSrc;
             activeBlendDest = blendDest;
+            activeMergedAlphaAdd = mode == Mode.QUAD_MULTI && isStandardAlphaOrAdditive(blendSrc, blendDest);
             slotCount = 0;
+        } else if (activeBlendSrc != blendSrc || activeBlendDest != blendDest) {
+            activeMergedAlphaAdd = true;
         }
+        lastBlendSrc = blendSrc;
+        lastBlendDest = blendDest;
         final int slot;
         if (bindTexture) {
             final int existing = findSlot(textureId);
@@ -133,6 +160,11 @@ public final class SpriteBatchPlanner {
         spriteCount = 0;
         slotCount = 0;
         hasLastBoundTexture = false;
+        activeMergedAlphaAdd = false;
+    }
+
+    public boolean activeMergedAlphaAdd() {
+        return activeMergedAlphaAdd;
     }
 
     public Mode activeMode() {
@@ -149,6 +181,14 @@ public final class SpriteBatchPlanner {
 
     public int activeBlendDest() {
         return activeBlendDest;
+    }
+
+    public int lastBlendSrc() {
+        return lastBlendSrc;
+    }
+
+    public int lastBlendDest() {
+        return lastBlendDest;
     }
 
     public int spriteCount() {

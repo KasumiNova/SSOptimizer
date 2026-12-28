@@ -36,6 +36,18 @@ final class FakeGlBackend implements GlBackend {
     ) {
     }
 
+    record DrawStateSnapshot(
+            boolean blendEnabled,
+            int blendSrcRgb,
+            int blendDstRgb,
+            boolean stencilEnabled,
+            int stencilFunc,
+            int stencilRef,
+            int stencilValueMask,
+            int stencilWriteMask
+    ) {
+    }
+
     private GlCapabilitiesProfile capabilities;
 
     private int nextVaoId = 10;
@@ -50,6 +62,7 @@ final class FakeGlBackend implements GlBackend {
 
     final List<String> calls = new ArrayList<>();
     final List<DrawCall> drawCalls = new ArrayList<>();
+    final List<DrawStateSnapshot> drawStates = new ArrayList<>();
     final Map<Integer, ByteBuffer> buffers = new HashMap<>();
     final Map<Integer, Map<String, Integer>> uniformBindings = new HashMap<>();
     final Map<Integer, List<String>> programFragOutputs = new HashMap<>();
@@ -110,6 +123,7 @@ final class FakeGlBackend implements GlBackend {
     int stencilBackDepthFail = GL11.GL_KEEP;
     int stencilBackPass = GL11.GL_KEEP;
     int clearStencilValue;
+    int stencilBits = 8;
     final int[] viewport = {0, 0, 1280, 720};
     final int[] scissorBox = {0, 0, 1280, 720};
     final float[] clearColor = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -922,6 +936,7 @@ final class FakeGlBackend implements GlBackend {
             case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL -> stencilBackDepthFail;
             case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS -> stencilBackPass;
             case GL11.GL_STENCIL_CLEAR_VALUE -> clearStencilValue;
+            case GL11.GL_STENCIL_BITS -> stencilBits;
             default -> 0;
         };
     }
@@ -979,15 +994,24 @@ final class FakeGlBackend implements GlBackend {
         }
     }
 
+    private void recordDrawState() {
+        drawStates.add(new DrawStateSnapshot(
+                blendEnabled, blendSrcRgb, blendDstRgb,
+                stencilEnabled, stencilFunc, stencilRef, stencilValueMask, stencilWriteMask
+        ));
+    }
+
     @Override
     public void drawArrays(final int mode, final int first, final int count) {
         drawCalls.add(new DrawCall("drawArrays", mode, first, count, 1, 0, currentProgram, currentVao, boundTex2d.clone()));
+        recordDrawState();
         calls.add("drawArrays:" + mode + ":" + first + ":" + count);
     }
 
     @Override
     public void drawElements(final int mode, final int count, final int type, final long indicesOffset) {
         drawCalls.add(new DrawCall("drawElements", mode, 0, count, 1, 0, currentProgram, currentVao, boundTex2d.clone()));
+        recordDrawState();
         calls.add("drawElements:" + mode + ":" + count);
     }
 
@@ -998,12 +1022,14 @@ final class FakeGlBackend implements GlBackend {
             throw new UnsupportedOperationException("drawElementsBaseVertex unsupported");
         }
         drawCalls.add(new DrawCall("drawElementsBaseVertex", mode, baseVertex, count, 1, 0, currentProgram, currentVao, boundTex2d.clone()));
+        recordDrawState();
         calls.add("drawElementsBaseVertex:" + mode + ":" + count + ":" + baseVertex);
     }
 
     @Override
     public void drawArraysInstanced(final int mode, final int first, final int count, final int instanceCount) {
         drawCalls.add(new DrawCall("drawArraysInstanced", mode, first, count, instanceCount, 0, currentProgram, currentVao, boundTex2d.clone()));
+        recordDrawState();
         calls.add("drawArraysInstanced:" + mode + ":" + first + ":" + count + ":" + instanceCount);
     }
 
@@ -1014,6 +1040,7 @@ final class FakeGlBackend implements GlBackend {
             throw new UnsupportedOperationException("baseInstance unsupported");
         }
         drawCalls.add(new DrawCall("drawArraysInstancedBaseInstance", mode, first, count, instanceCount, baseInstance, currentProgram, currentVao, boundTex2d.clone()));
+        recordDrawState();
         calls.add("drawArraysInstancedBaseInstance:" + mode + ":" + first + ":" + count + ":" + instanceCount + ":" + baseInstance);
     }
 }

@@ -7,6 +7,7 @@ import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.bridge.opengl.draw.ClientArrayScratch;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.sprite.ModernSpriteBackend;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteMatrixStack;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchPlanner;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
@@ -97,6 +98,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private int     spriteCount;
 
     private final ModernSpriteBackend spriteBackend = new ModernSpriteBackend();
+    private final SpriteMatrixStack drawFoldStack = new SpriteMatrixStack();
     private final StreamingRingBuffer drawRingBuffer;
     private final StreamingRingBuffer.BufferWriter drawVboWriter = this::writeDrawBatchToRing;
     private int pendingUploadPosBytes;
@@ -276,8 +278,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         return mode == GL11.GL_QUADS
                 && supportsBaseVertex
                 && count > 0
-                && (count & 3) == 0
-                && (count >>> 2) <= MAX_SHARED_QUAD_EBO_QUADS;
+                && (count & 3) == 0;
     }
 
     static boolean canUsePrivateVaoDraw(final int mode, final int count, final boolean supportsBaseVertex) {
@@ -1273,6 +1274,184 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         return false;
     }
 
+    /**
+     * 在批内检测所有闭合且纯净的 2D {@code PUSH..POP} 矩阵块，原地变换顶点 xy 坐标并将块内矩阵指令消除，
+     * 再合并因此变为相邻的同态离散 {@code OP_DRAW}，减少逐物体矩阵切换与碎批提交。
+     */
+    void foldPure2dPushPopDrawsAndMerge(final boolean initialCanFold, final boolean programFixed) {
+        if (vertexCount <= 0 || opCount < 3) {
+            return;
+        }
+        boolean canFold = initialCanFold;
+        boolean stateBlocked = false;
+        boolean foldedAny = false;
+        for (int i = 0; i < opCount; i++) {
+            final int kind = ops[i * OP_STRIDE];
+            if (kind == OP_MATRIX_MODE) {
+                canFold = programFixed && !stateBlocked && ops[i * OP_STRIDE + 1] == GL11.GL_MODELVIEW;
+                continue;
+            }
+            if (kind == OP_ENABLE) {
+                final int cap = ops[i * OP_STRIDE + 1];
+                if (isDrawMatrixFoldBlockingCap(cap)) {
+                    stateBlocked = true;
+                    canFold = false;
+                }
+                continue;
+            }
+            if (!canFold || kind != OP_PUSH_MATRIX) {
+                continue;
+            }
+            final int blockEnd = findFoldablePushPopBlockEnd(i);
+            if (blockEnd < 0) {
+                continue;
+            }
+            drawFoldStack.reset();
+            for (int k = i; k <= blockEnd; k++) {
+                final int kb = k * OP_STRIDE;
+                switch (ops[kb]) {
+                    case OP_PUSH_MATRIX -> {
+                        drawFoldStack.tryPush();
+                        ops[kb] = OP_NOOP;
+                    }
+                    case OP_POP_MATRIX -> {
+                        drawFoldStack.tryPop();
+                        ops[kb] = OP_NOOP;
+                    }
+                    case OP_TRANSLATE_F -> {
+                        drawFoldStack.tryTranslate2d(
+                                Float.intBitsToFloat(ops[kb + 1]),
+                                Float.intBitsToFloat(ops[kb + 2]),
+                                Float.intBitsToFloat(ops[kb + 3]));
+                        ops[kb] = OP_NOOP;
+                    }
+                    case OP_ROTATE_F -> {
+                        drawFoldStack.tryRotateZ(
+                                Float.intBitsToFloat(ops[kb + 1]),
+                                Float.intBitsToFloat(ops[kb + 2]),
+                                Float.intBitsToFloat(ops[kb + 3]),
+                                Float.intBitsToFloat(ops[kb + 4]));
+                        ops[kb] = OP_NOOP;
+                    }
+                    case OP_SCALE_F -> {
+                        drawFoldStack.tryScale2d(
+                                Float.intBitsToFloat(ops[kb + 1]),
+                                Float.intBitsToFloat(ops[kb + 2]),
+                                Float.intBitsToFloat(ops[kb + 3]));
+                        ops[kb] = OP_NOOP;
+                    }
+                    case OP_DRAW -> {
+                        if (drawFoldStack.isTotalDirty()) {
+                            drawFoldStack.transformXyInPlace(posBuf, ops[kb + 2], ops[kb + 3]);
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            foldedAny = true;
+            i = blockEnd;
+        }
+        if (foldedAny) {
+            mergeAdjacentDrawsAcrossNoops();
+        }
+    }
+
+    private int findFoldablePushPopBlockEnd(final int startIdx) {
+        int depth = 0;
+        boolean hasDraw = false;
+        for (int j = startIdx; j < opCount; j++) {
+            final int jb = j * OP_STRIDE;
+            switch (ops[jb]) {
+                case OP_PUSH_MATRIX -> {
+                    depth++;
+                    if (depth >= SpriteMatrixStack.MAX_DEPTH) {
+                        return -1;
+                    }
+                }
+                case OP_POP_MATRIX -> {
+                    depth--;
+                    if (depth == 0) {
+                        return hasDraw ? j : -1;
+                    }
+                }
+                case OP_TRANSLATE_F -> {
+                    if (Float.intBitsToFloat(ops[jb + 3]) != 0.0f) {
+                        return -1;
+                    }
+                }
+                case OP_ROTATE_F -> {
+                    if (Float.intBitsToFloat(ops[jb + 2]) != 0.0f
+                            || Float.intBitsToFloat(ops[jb + 3]) != 0.0f
+                            || Float.intBitsToFloat(ops[jb + 4]) == 0.0f) {
+                        return -1;
+                    }
+                }
+                case OP_SCALE_F -> {
+                    if (Float.intBitsToFloat(ops[jb + 3]) != 1.0f) {
+                        return -1;
+                    }
+                }
+                case OP_DRAW -> {
+                    if ((opFlags[j] & (FLAG_NORM | FLAG_MULTI_TEX)) != 0) {
+                        return -1;
+                    }
+                    hasDraw = true;
+                }
+                case OP_ENABLE, OP_DISABLE -> {
+                    if (isDrawMatrixFoldBlockingCap(ops[jb + 1])) {
+                        return -1;
+                    }
+                }
+                case OP_LOAD_IDENTITY, OP_MATRIX_MODE, OP_SPRITE,
+                     OP_UNIFORM_1I, OP_UNIFORM_1F, OP_UNIFORM_2F, OP_UNIFORM_3F, OP_UNIFORM_4F -> {
+                    return -1;
+                }
+                default -> {
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isDrawMatrixFoldBlockingCap(final int cap) {
+        return cap == GL11.GL_LIGHTING
+                || (cap >= GL11.GL_CLIP_PLANE0 && cap <= GL11.GL_CLIP_PLANE5)
+                || cap == GL11.GL_TEXTURE_GEN_S
+                || cap == GL11.GL_TEXTURE_GEN_T
+                || cap == GL11.GL_TEXTURE_GEN_R
+                || cap == GL11.GL_TEXTURE_GEN_Q;
+    }
+
+    private void mergeAdjacentDrawsAcrossNoops() {
+        int lastDrawIdx = -1;
+        for (int k = 0; k < opCount; k++) {
+            final int kb = k * OP_STRIDE;
+            final int kind = ops[kb];
+            if (kind == OP_NOOP) {
+                continue;
+            }
+            if (kind == OP_DRAW) {
+                final int flags = opFlags[k];
+                if ((flags & FLAG_MULTI_TEX) == 0 && lastDrawIdx >= 0) {
+                    final int lb = lastDrawIdx * OP_STRIDE;
+                    final int mode = ops[kb + 1];
+                    if (ops[lb + 1] == mode
+                            && opFlags[lastDrawIdx] == flags
+                            && ops[lb + 2] + ops[lb + 3] == ops[kb + 2]
+                            && canMergeDraw(mode, ops[lb + 3])) {
+                        ops[lb + 3] += ops[kb + 3];
+                        ops[kb] = OP_NOOP;
+                        continue;
+                    }
+                }
+                lastDrawIdx = (flags & FLAG_MULTI_TEX) == 0 ? k : -1;
+            } else {
+                lastDrawIdx = -1;
+            }
+        }
+    }
+
     /** 执行后恢复客户端数组状态，并同步流内最终 current 值。 */
     void executeGl() {
         if (opCount == 0) {
@@ -1281,13 +1460,18 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             vertexCount = 0;
             return;
         }
+        final RenderExecutionState execState = BridgeSupport.executionState();
         if (vertexCount > 0) {
+            foldPure2dPushPopDrawsAndMerge(
+                    execState.canFold2dDrawMatrix(),
+                    execState.isFixedFunctionProgramForMatrixFold()
+                            && execState.isLightingDisabled()
+                            && execState.areTexGenDisabled());
             sealBuffers();
         }
 
         final FlareGlHost host = BridgeSupport.flareHost();
         final GlBackend backend = host.backend();
-        final RenderExecutionState execState = BridgeSupport.executionState();
         final boolean avoidClientArrays = BridgeSupport.driverProfile().avoidClientVertexArrays();
         final boolean usePrivateVao = avoidClientArrays && host.capabilities().vertexArrayObject();
         final boolean supportsBaseVertex = host.capabilities().drawElementsBaseVertex();
@@ -1495,7 +1679,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                         drawVertexEnd = end;
                                     }
                                     if (avoidClientArrays && shouldUseSharedQuadEbo(opMode, opCountVerts, supportsBaseVertex)) {
-                                        final int quads = opCountVerts >>> 2;
+                                        final int quads = Math.min(opCountVerts >>> 2, MAX_SHARED_QUAD_EBO_QUADS);
                                         if (quads > maxSharedQuads) {
                                             maxSharedQuads = quads;
                                         }
@@ -1593,14 +1777,21 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                             privateDrawVaoNormOn = switchClientState(
                                     GL11.GL_NORMAL_ARRAY, (flags & FLAG_NORM) != 0, privateDrawVaoNormOn);
                             if (shouldUseSharedQuadEbo(mode, count, supportsBaseVertex)) {
-                                final int quads = count >>> 2;
+                                final int totalQuads = count >>> 2;
                                 final int eboId = preparedSharedQuadEboId;
                                 if (privateDrawVaoEboId != eboId) {
                                     backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, eboId);
                                     privateDrawVaoEboId = eboId;
                                 }
-                                backend.drawElementsBaseVertex(
-                                        GL11.GL_TRIANGLES, quads * 6, GL11.GL_UNSIGNED_SHORT, 0L, first);
+                                int remaining = totalQuads;
+                                int baseVert = first;
+                                while (remaining > 0) {
+                                    final int chunk = Math.min(remaining, MAX_SHARED_QUAD_EBO_QUADS);
+                                    backend.drawElementsBaseVertex(
+                                            GL11.GL_TRIANGLES, chunk * 6, GL11.GL_UNSIGNED_SHORT, 0L, baseVert);
+                                    remaining -= chunk;
+                                    baseVert += chunk << 2;
+                                }
                             } else {
                                 backend.drawArrays(mode, first, count);
                             }

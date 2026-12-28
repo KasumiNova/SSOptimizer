@@ -156,6 +156,11 @@ public interface CommandSink {
     /** 消费一条像素读回条目。 */
     void onReadPixels(int x, int y, int width, int height, int format, int type, ByteBuffer dst);
 
+    /** 消费一条推进动态模板参考值的条目。 */
+    default void onNextStencilRef() {
+        throw new UnsupportedOperationException("当前 CommandSink 不支持动态模板参考值推进");
+    }
+
     /** 消费一条兼容域执行条目。 */
     void onLegacy(Runnable legacyAction);
 

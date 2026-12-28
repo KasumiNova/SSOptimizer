@@ -17,6 +17,8 @@ import java.nio.ByteBuffer;
 public abstract class ContrailDraw {
     private static final Logger LOGGER = Logger.getLogger(ContrailDraw.class);
     protected static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int TRI_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TRI_BYTES = TRI_VERTEX_BYTES * 3;
     protected static final int STRIP_LIMIT = 262_144;
 
     private int lastExpandedRgba;
@@ -129,22 +131,24 @@ public abstract class ContrailDraw {
         releaseParameters();
     }
 
-    private void writeVerticesIntoPage(final ByteBuffer dst, final int byteOffset) {
-        lastExpandedRgba = expandInto(dst, byteOffset);
-    }
-
     private CommandSegment encodeToSegment(final BlendMode blend, final int textureId) {
-        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
         final CommandEncoderPool pool = Standard2DPipelines.largeEncoderPool();
         final int count = vertexCount();
-        final int maxDrawBytes = Math.max(VERTEX_BYTES * 4, Standard2DPipelines.maxDrawBytes() - VERTEX_BYTES);
-        final int maxChunkVertices = Math.max(4, (maxDrawBytes / VERTEX_BYTES) & ~1);
+        final int maxDrawBytes = Math.max(TRI_BYTES, Standard2DPipelines.maxDrawBytes() - TRI_VERTEX_BYTES);
+        final int maxTrisPerChunk = Math.max(1, maxDrawBytes / TRI_BYTES);
         final CommandEncoder encoder = pool.acquire();
         try {
-            if (count <= maxChunkVertices) {
-                encoder.drawArrays(pipeline, blend, textureId, count, this::writeVerticesIntoPage);
-            } else {
-                encodeChunkedStrip(encoder, pipeline, blend, textureId, count, maxChunkVertices);
+            if (count >= 3) {
+                final ByteBuffer strip = expand();
+                if (strip.limit() >= 4) {
+                    final int tailColorOffset = strip.limit() - 4;
+                    lastExpandedRgba = ((strip.get(tailColorOffset) & 0xFF) << 24)
+                            | ((strip.get(tailColorOffset + 1) & 0xFF) << 16)
+                            | ((strip.get(tailColorOffset + 2) & 0xFF) << 8)
+                            | (strip.get(tailColorOffset + 3) & 0xFF);
+                }
+                encodeStripAsTriangles(encoder, pipeline, blend, textureId, strip, count, maxTrisPerChunk);
             }
             return pool.sealToPool(encoder);
         } catch (RuntimeException | Error failure) {
@@ -155,35 +159,95 @@ public abstract class ContrailDraw {
         }
     }
 
-    private void encodeChunkedStrip(final CommandEncoder encoder,
-                                    final RenderPipeline pipeline,
-                                    final BlendMode blend,
-                                    final int textureId,
-                                    final int count,
-                                    final int maxChunkVertices) {
-        final ByteBuffer full = expand();
-        if (full.limit() >= 4) {
-            final int tailColorOffset = full.limit() - 4;
-            lastExpandedRgba = ((full.get(tailColorOffset) & 0xFF) << 24)
-                    | ((full.get(tailColorOffset + 1) & 0xFF) << 16)
-                    | ((full.get(tailColorOffset + 2) & 0xFF) << 8)
-                    | (full.get(tailColorOffset + 3) & 0xFF);
-        }
-        int start = 0;
-        while (start < count) {
-            final int chunk = Math.min(count - start, maxChunkVertices);
-            if (chunk < 3) {
+    private static void encodeStripAsTriangles(final CommandEncoder encoder,
+                                               final RenderPipeline pipeline,
+                                               final BlendMode blend,
+                                               final int textureId,
+                                               final ByteBuffer strip,
+                                               final int stripVertexCount,
+                                               final int maxTrisPerChunk) {
+        final int totalStripTris = stripVertexCount - 2;
+        int i = 0;
+        while (i < totalStripTris) {
+            final int segStart = i;
+            int validTris = 0;
+            while (i < totalStripTris && validTris < maxTrisPerChunk) {
+                if (!isDegenerateStripTriangle(strip, i)) {
+                    validTris++;
+                }
+                i++;
+            }
+            if (validTris == 0) {
                 break;
             }
-            final int srcByteOffset = start * VERTEX_BYTES;
-            final int chunkBytes = chunk * VERTEX_BYTES;
-            encoder.drawArrays(pipeline, blend, textureId, chunk,
-                    (dst, dstOffset) -> dst.put(dstOffset, full, srcByteOffset, chunkBytes));
-            if (start + chunk >= count) {
-                break;
-            }
-            // 相邻条带分块重叠最后一对顶点，保证跨块处连续。
-            start += chunk - 2;
+            final int segEnd = i;
+            encoder.drawArrays(pipeline, blend, textureId, validTris * 3,
+                    (dst, dstOffset) -> writeStripTriangles(strip, segStart, segEnd, dst, dstOffset));
         }
+    }
+
+    static boolean isDegenerateStripTriangle(final ByteBuffer strip, final int stripTriIndex) {
+        final int o0 = stripTriIndex * VERTEX_BYTES;
+        final int o1 = o0 + VERTEX_BYTES;
+        final int o2 = o1 + VERTEX_BYTES;
+        final float x0 = strip.getFloat(o0);
+        final float y0 = strip.getFloat(o0 + 4);
+        final float x1 = strip.getFloat(o1);
+        final float y1 = strip.getFloat(o1 + 4);
+        final float x2 = strip.getFloat(o2);
+        final float y2 = strip.getFloat(o2 + 4);
+        return (x0 == x1 && y0 == y1)
+                || (x1 == x2 && y1 == y2)
+                || (x0 == x2 && y0 == y2);
+    }
+
+    static int writeStripTriangles(final ByteBuffer strip,
+                                   final int startStripTri,
+                                   final int endStripTri,
+                                   final ByteBuffer dst,
+                                   final int dstOffset) {
+        int p = dstOffset;
+        int writtenTris = 0;
+        for (int i = startStripTri; i < endStripTri; i++) {
+            final int o0 = i * VERTEX_BYTES;
+            final int o1 = o0 + VERTEX_BYTES;
+            final int o2 = o1 + VERTEX_BYTES;
+            final float x0 = strip.getFloat(o0);
+            final float y0 = strip.getFloat(o0 + 4);
+            final float x1 = strip.getFloat(o1);
+            final float y1 = strip.getFloat(o1 + 4);
+            final float x2 = strip.getFloat(o2);
+            final float y2 = strip.getFloat(o2 + 4);
+            if ((x0 == x1 && y0 == y1)
+                    || (x1 == x2 && y1 == y2)
+                    || (x0 == x2 && y0 == y2)) {
+                continue;
+            }
+            if ((i & 1) == 0) {
+                putExpandedVertex(dst, p, x0, y0, strip, o0);
+                putExpandedVertex(dst, p + TRI_VERTEX_BYTES, x1, y1, strip, o1);
+            } else {
+                putExpandedVertex(dst, p, x1, y1, strip, o1);
+                putExpandedVertex(dst, p + TRI_VERTEX_BYTES, x0, y0, strip, o0);
+            }
+            putExpandedVertex(dst, p + TRI_VERTEX_BYTES * 2, x2, y2, strip, o2);
+            p += TRI_BYTES;
+            writtenTris++;
+        }
+        return writtenTris;
+    }
+
+    private static void putExpandedVertex(final ByteBuffer dst,
+                                          final int dstOffset,
+                                          final float x,
+                                          final float y,
+                                          final ByteBuffer src,
+                                          final int srcOffset) {
+        dst.putFloat(dstOffset, x);
+        dst.putFloat(dstOffset + 4, y);
+        dst.putFloat(dstOffset + 8, src.getFloat(srcOffset + 8));
+        dst.putFloat(dstOffset + 12, src.getFloat(srcOffset + 12));
+        dst.putInt(dstOffset + 16, src.getInt(srcOffset + 16));
+        dst.putFloat(dstOffset + 20, 0.0F);
     }
 }

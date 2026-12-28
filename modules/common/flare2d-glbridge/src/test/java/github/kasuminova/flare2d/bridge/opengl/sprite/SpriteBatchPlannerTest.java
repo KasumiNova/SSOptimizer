@@ -501,4 +501,40 @@ class SpriteBatchPlannerTest {
         state.onDeleteBuffer(44);
         assertEquals(0, tracker.legacyVao0ElementArrayBuffer());
     }
+
+    @Test
+    void quadMultiPlannerMergesFourTexturesAndAlphaAdditiveBlends() {
+        SpriteBatchPlanner planner = new SpriteBatchPlanner(4, 1000, 1000);
+        SpriteBatchPlanner.PlanResult res = new SpriteBatchPlanner.PlanResult();
+
+        // ALPHA 与 ADD 在 4 个不同纹理下无缝合入同一批
+        int[] texIds = {10, 20, 30, 40};
+        for (int i = 0; i < 4; i++) {
+            int dst = (i & 1) == 0 ? GL11.GL_ONE_MINUS_SRC_ALPHA : GL11.GL_ONE;
+            planner.plan(SpriteBatchPlanner.Mode.QUAD_MULTI, true, false, texIds[i], GL11.GL_SRC_ALPHA, dst, res);
+            assertFalse(res.flushBefore);
+            int slot = planner.accept(SpriteBatchPlanner.Mode.QUAD_MULTI, true, texIds[i], GL11.GL_SRC_ALPHA, dst);
+            assertEquals(i, slot);
+        }
+        assertEquals(4, planner.slotCount());
+        assertTrue(planner.activeMergedAlphaAdd());
+        assertEquals(GL11.GL_SRC_ALPHA, planner.lastBlendSrc());
+        assertEquals(GL11.GL_ONE, planner.lastBlendDest());
+
+        // 第 5 张纹理触发 SLOT_FULL 拆批
+        planner.plan(SpriteBatchPlanner.Mode.QUAD_MULTI, true, false, 50,
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, res);
+        assertTrue(res.flushBefore);
+        assertEquals(SpriteBatchPlanner.FlushReason.SLOT_FULL, res.flushReason);
+
+        // 非 ALPHA/ADD 的自定义混合仍触发 BLEND_CHANGE 拆批
+        planner.plan(SpriteBatchPlanner.Mode.QUAD_MULTI, true, false, 10,
+                GL11.GL_ONE, GL11.GL_ONE, res);
+        assertTrue(res.flushBefore);
+        assertEquals(SpriteBatchPlanner.FlushReason.BLEND_CHANGE, res.flushReason);
+
+        assertEquals(2, ModernSpriteBackend.encodeQuadMultiSlot(2, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA));
+        assertEquals(18, ModernSpriteBackend.encodeQuadMultiSlot(2, GL11.GL_SRC_ALPHA, GL11.GL_ONE));
+        assertEquals(34, ModernSpriteBackend.encodeQuadMultiSlot(2, GL11.GL_ONE, GL11.GL_ONE));
+    }
 }

@@ -75,6 +75,34 @@ public interface GlBackend {
 
     void deleteSync(long sync);
 
+    /** 返回当前上下文是否支持异步 GPU 时间戳查询（OpenGL 3.3 或 {@code GL_ARB_timer_query}）。 */
+    default boolean supportsTimerQuery() {
+        return false;
+    }
+
+    /** 创建一个 GPU 查询对象 ID；不支持时返回 0。 */
+    default int createQuery() {
+        return 0;
+    }
+
+    /** 删除一个 GPU 查询对象。 */
+    default void deleteQuery(int queryId) {
+    }
+
+    /** 向 GPU 命令流尾部写入一条异步 {@code GL_TIMESTAMP} 查询点。 */
+    default void recordTimestampQuery(int queryId) {
+    }
+
+    /** 非阻塞检查指定查询对象结果是否已就绪。 */
+    default boolean isQueryResultAvailable(int queryId) {
+        return false;
+    }
+
+    /** 读取已就绪的 64 位无符号 GPU 纳秒计时结果。 */
+    default long getQueryResultUi64(int queryId) {
+        return 0L;
+    }
+
     /**
      * 创建并编译单个着色器对象。
      *

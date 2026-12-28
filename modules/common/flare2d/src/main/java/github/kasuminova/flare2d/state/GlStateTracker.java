@@ -65,11 +65,61 @@ public interface GlStateTracker {
                 program,
                 vao,
                 blend,
+                stencil,
+                -1,
+                colorMask,
+                alphaTest,
+                textures,
+                textureCount
+        );
+    }
+
+    /**
+     * 进入或保持在现代域，支持完整声明式 {@link StencilState}、可选动态模板参考值覆盖与 {@link ColorMask}。
+     *
+     * @param stencil            模板测试完整状态，为 {@code null} 时按 {@link StencilState#INHERIT} 处理
+     * @param stencilRefOverride 非负值时在 {@code stencil} 开启且覆盖参数时替代 {@link StencilState#ref()}；负值表示沿用声明值
+     * @param colorMask          颜色通道写入掩码，为 {@code null} 时沿用兼容域当前掩码
+     */
+    default void enterModern(
+            final int program,
+            final int vao,
+            final BlendMode blend,
+            final StencilState stencil,
+            final int stencilRefOverride,
+            final ColorMask colorMask,
+            final AlphaTestMode alphaTest,
+            final int[] textures,
+            final int textureCount
+    ) {
+        enterModern(
+                program,
+                vao,
+                blend,
                 stencil == null ? StencilMode.INHERIT : stencil.mode(),
                 alphaTest,
                 textures,
                 textureCount
         );
+    }
+
+    /**
+     * 在现代域执行全屏模板清零前调用，确保模板写入掩码为 {@code 0xFF} 并记录脏位，
+     * 使退出到兼容域时能够精确还原兼容域的模板掩码。
+     */
+    default void prepareModernStencilClear() {
+    }
+
+    /**
+     * 返回兼容域可能修改模板缓冲或切换绘制帧缓冲的递增纪元号。
+     * 回放器据此判断动态模板参考值是否需要重新清零模板缓冲。
+     */
+    default long legacyStencilTouchedEpoch() {
+        return 0L;
+    }
+
+    /** 记录兼容域执行了包含 {@code GL_STENCIL_BUFFER_BIT} 的 {@code glClear}，推进模板污染纪元。 */
+    default void onLegacyClearStencilBuffer() {
     }
 
     /**

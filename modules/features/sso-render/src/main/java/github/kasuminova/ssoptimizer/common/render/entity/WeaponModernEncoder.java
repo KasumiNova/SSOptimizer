@@ -36,7 +36,6 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
-import github.kasuminova.ssoptimizer.common.render.decal.DecalModernEncoder;
 import github.kasuminova.ssoptimizer.common.runtime.WeaponDamageEffectGlowState;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.BeamWeaponAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.BurstFireTrackerAccessor;
@@ -478,15 +477,12 @@ public final class WeaponModernEncoder {
             }
             return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
         }
-        boolean encodedAny = false;
-        for (int i = 0; i < n; i++) {
-            final ModernRenderOutcome out = encodeMainInternal(
-                    encoder, modules.get(i), originX, originY, alphaMult, null, false, readyTexGen, WeaponPass.BODY_ONLY);
-            if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= out == ModernRenderOutcome.ENCODED;
+        final ModernRenderOutcome bodyOut = encodeShipBodiesBatched(
+                encoder, modules, originX, originY, alphaMult, readyTexGen);
+        if (bodyOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
         }
+        boolean encodedAny = bodyOut == ModernRenderOutcome.ENCODED;
         for (int i = 0; i < n; i++) {
             final ModernRenderOutcome out = encodeMainInternal(
                     encoder, modules.get(i), originX, originY, alphaMult, null, false, readyTexGen, WeaponPass.GLOW_ONLY);
@@ -496,6 +492,375 @@ public final class WeaponModernEncoder {
             encodedAny |= out == ModernRenderOutcome.ENCODED;
         }
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+    }
+
+    private static ModernRenderOutcome encodeShipBodiesBatched(final CommandEncoder encoder,
+                                                               final List<ShipSlotEntity> modules,
+                                                               final float originX,
+                                                               final float originY,
+                                                               final float alphaMult,
+                                                               final long readyTexGen) {
+        final int n = modules.size();
+        boolean hasAnyDamagedBody = false;
+        for (int i = 0; i < n; i++) {
+            if (hasVisibleDamagedWeaponBody(modules.get(i))) {
+                hasAnyDamagedBody = true;
+                break;
+            }
+        }
+        if (!hasAnyDamagedBody) {
+            boolean encodedAny = false;
+            for (int i = 0; i < n; i++) {
+                final ModernRenderOutcome out = encodeMainInternal(
+                        encoder, modules.get(i), originX, originY, alphaMult, null, false, readyTexGen, WeaponPass.BODY_ONLY);
+                if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= out == ModernRenderOutcome.ENCODED;
+            }
+            return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+        }
+
+        final ShipSlotEntity[] entries = new ShipSlotEntity[n];
+        final float[] wx = new float[n];
+        final float[] wy = new float[n];
+        final float[] facing = new float[n];
+        final float[] weaponAlphas = new float[n];
+        final float[] bodyR = new float[n];
+        final float[] effectR = new float[n];
+        final boolean[] damaged = new boolean[n];
+        final WeaponDamageEffect[] wdes = new WeaponDamageEffect[n];
+        int count = 0;
+        final float[] rotScratch = new float[2];
+
+        for (int i = 0; i < n; i++) {
+            final ShipSlotEntity entity = modules.get(i);
+            if (entity == null) {
+                continue;
+            }
+            final Class<?> cls = entity.getClass();
+            if (cls == BeamWeapon.class) {
+                final BeamWeaponAccessor acc = (BeamWeaponAccessor) entity;
+                if (acc.ssoptimizer$isHidden()) {
+                    continue;
+                }
+                final Ship ship = acc.ssoptimizer$getShip();
+                final Vector2f rel = acc.ssoptimizer$getSlot().computeRelativePosition(ship);
+                float x = originX + rel.x;
+                float y = originY + rel.y;
+                final Vector2f decoOff = acc.ssoptimizer$getRenderOffsetForDecorativeBeamWeaponsOnly();
+                if (decoOff != null) {
+                    ModernSpriteGeometry.rotateVec(decoOff, ship.getFacing(), rotScratch);
+                    x += rotScratch[0];
+                    y += rotScratch[1];
+                }
+                float alpha = alphaMult;
+                final Sprite mainSprite;
+                if (acc.ssoptimizer$isAnimated()) {
+                    final Animation anim = acc.ssoptimizer$getAnimation();
+                    alpha *= anim.getAlphaMult();
+                    mainSprite = acc.ssoptimizer$getAnimationFrames()[anim.getCurrFrame()];
+                } else {
+                    mainSprite = acc.ssoptimizer$getBarrelSprite();
+                }
+                final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
+                final boolean isDamaged = needsDamageDecalRender(wde);
+                final float bR = computeSpriteBoundRadius(mainSprite);
+                entries[count] = entity;
+                wx[count] = x;
+                wy[count] = y;
+                facing[count] = acc.ssoptimizer$getAimTracker().getFacing();
+                weaponAlphas[count] = alpha;
+                bodyR[count] = bR;
+                effectR[count] = isDamaged ? Math.max(bR, computeDamageDecalBoundRadius(wde)) : bR;
+                damaged[count] = isDamaged;
+                wdes[count] = wde;
+                count++;
+            } else if (cls == MissileWeapon.class) {
+                final MissileWeaponAccessor acc = (MissileWeaponAccessor) entity;
+                if (acc.ssoptimizer$isHidden()) {
+                    continue;
+                }
+                final Ship ship = acc.ssoptimizer$getShip();
+                final Vector2f rel = acc.ssoptimizer$getSlot().computeRelativePosition(ship);
+                float alpha = alphaMult;
+                final Sprite mainSprite;
+                if (acc.ssoptimizer$isAnimated()) {
+                    final Animation anim = acc.ssoptimizer$getAnimation();
+                    alpha *= anim.getAlphaMult();
+                    mainSprite = acc.ssoptimizer$getAnimationFrames()[anim.getCurrFrame()];
+                } else {
+                    mainSprite = acc.ssoptimizer$getBarrelSprite();
+                }
+                final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
+                final boolean isDamaged = needsDamageDecalRender(wde);
+                float bR = computeSpriteBoundRadius(mainSprite);
+                if (acc.ssoptimizer$hasRecoilAnimation()) {
+                    bR = Math.max(bR, computeRecoilBoundRadius(acc.ssoptimizer$getMultiBarrelRecoilTracker()));
+                }
+                entries[count] = entity;
+                wx[count] = originX + rel.x;
+                wy[count] = originY + rel.y;
+                facing[count] = acc.ssoptimizer$getAimTracker().getFacing();
+                weaponAlphas[count] = alpha;
+                bodyR[count] = bR;
+                effectR[count] = isDamaged ? Math.max(bR, computeDamageDecalBoundRadius(wde)) : bR;
+                damaged[count] = isDamaged;
+                wdes[count] = wde;
+                count++;
+            } else if (cls == PlasmaWeapon.class) {
+                final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) entity;
+                if (acc.ssoptimizer$isHidden()) {
+                    continue;
+                }
+                final Ship ship = acc.ssoptimizer$getShip();
+                final Vector2f rel = acc.ssoptimizer$getSlot().computeRelativePosition(ship);
+                final WeaponDamageEffect wde = acc.ssoptimizer$getDamageEffect();
+                final boolean isDamaged = needsDamageDecalRender(wde);
+                final float bR = computeSpriteBoundRadius(acc.ssoptimizer$getBarrelSprite());
+                entries[count] = entity;
+                wx[count] = originX + rel.x;
+                wy[count] = originY + rel.y;
+                facing[count] = acc.ssoptimizer$getAimTracker().getFacing();
+                weaponAlphas[count] = alphaMult;
+                bodyR[count] = bR;
+                effectR[count] = isDamaged ? Math.max(bR, computeDamageDecalBoundRadius(wde)) : bR;
+                damaged[count] = isDamaged;
+                wdes[count] = wde;
+                count++;
+            }
+        }
+        if (count == 0) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+
+        final int[] waveBounds = WeaponStencilWavePlanner.planWaves(count, wx, wy, bodyR, effectR, damaged);
+        final RenderPipeline normalPipeline = Standard2DPipelines.texturedWorldTriangles();
+        final RenderPipeline stencilWritePipeline = Standard2DPipelines.texturedWorldStencilAlwaysWriteRefAlphaDiscard();
+        boolean encodedAny = false;
+
+        for (int w = 0; w < waveBounds.length - 1; w++) {
+            final int start = waveBounds[w];
+            final int end = waveBounds[w + 1];
+            boolean waveHasDamaged = false;
+
+            for (int k = start; k < end; k++) {
+                if (damaged[k]) {
+                    waveHasDamaged = true;
+                    continue;
+                }
+                final ModernRenderOutcome out = encodeWeaponBodySpriteOnly(
+                        encoder, entries[k], normalPipeline, wx[k], wy[k], facing[k], weaponAlphas[k], readyTexGen);
+                if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= out == ModernRenderOutcome.ENCODED;
+            }
+
+            if (!waveHasDamaged) {
+                continue;
+            }
+            encoder.nextStencilRef();
+            for (int k = start; k < end; k++) {
+                if (!damaged[k]) {
+                    continue;
+                }
+                final ModernRenderOutcome out = encodeWeaponBodySpriteOnly(
+                        encoder, entries[k], stencilWritePipeline, wx[k], wy[k], facing[k], weaponAlphas[k], readyTexGen);
+                if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= out == ModernRenderOutcome.ENCODED;
+            }
+            for (int k = start; k < end; k++) {
+                if (!damaged[k]) {
+                    continue;
+                }
+                if (encodeWeaponDamageDarkening(encoder, wdes[k], wx[k], wy[k], weaponAlphas[k])) {
+                    encodedAny = true;
+                }
+            }
+            for (int k = start; k < end; k++) {
+                if (!damaged[k]) {
+                    continue;
+                }
+                final ModernRenderOutcome out = encodeWeaponDamageDecalQuads(
+                        encoder, wdes[k], facing[k], wx[k], wy[k], weaponAlphas[k], readyTexGen);
+                if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= out == ModernRenderOutcome.ENCODED;
+            }
+        }
+        return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+    }
+
+    private static boolean hasVisibleDamagedWeaponBody(final ShipSlotEntity entity) {
+        if (entity == null) {
+            return false;
+        }
+        final Class<?> cls = entity.getClass();
+        if (cls == BeamWeapon.class) {
+            final BeamWeaponAccessor acc = (BeamWeaponAccessor) entity;
+            return !acc.ssoptimizer$isHidden() && needsDamageDecalRender(acc.ssoptimizer$getWeaponDamageEffect());
+        }
+        if (cls == MissileWeapon.class) {
+            final MissileWeaponAccessor acc = (MissileWeaponAccessor) entity;
+            return !acc.ssoptimizer$isHidden() && needsDamageDecalRender(acc.ssoptimizer$getWeaponDamageEffect());
+        }
+        if (cls == PlasmaWeapon.class) {
+            final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) entity;
+            return !acc.ssoptimizer$isHidden() && needsDamageDecalRender(acc.ssoptimizer$getDamageEffect());
+        }
+        return false;
+    }
+
+    private static ModernRenderOutcome encodeWeaponBodySpriteOnly(final CommandEncoder encoder,
+                                                                  final ShipSlotEntity entity,
+                                                                  final RenderPipeline bodyPipeline,
+                                                                  final float wx,
+                                                                  final float wy,
+                                                                  final float facing,
+                                                                  final float alpha,
+                                                                  final long readyTexGen) {
+        final Class<?> cls = entity.getClass();
+        if (cls == BeamWeapon.class) {
+            final BeamWeaponAccessor acc = (BeamWeaponAccessor) entity;
+            final Sprite mainSprite = acc.ssoptimizer$isAnimated()
+                    ? acc.ssoptimizer$getAnimationFrames()[acc.ssoptimizer$getAnimation().getCurrFrame()]
+                    : acc.ssoptimizer$getBarrelSprite();
+            return emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
+                    facing - 90.0f, alpha, null, acc.ssoptimizer$isAdditiveBlend(), readyTexGen);
+        }
+        if (cls == MissileWeapon.class) {
+            final MissileWeaponAccessor acc = (MissileWeaponAccessor) entity;
+            final Sprite mainSprite = acc.ssoptimizer$isAnimated()
+                    ? acc.ssoptimizer$getAnimationFrames()[acc.ssoptimizer$getAnimation().getCurrFrame()]
+                    : acc.ssoptimizer$getBarrelSprite();
+            final boolean additive = acc.ssoptimizer$isAdditiveBlend();
+            final boolean hasRecoil = acc.ssoptimizer$hasRecoilAnimation();
+            final boolean barrelBelow = acc.ssoptimizer$isRenderBarrelBelow();
+            boolean encodedAny = false;
+            if (hasRecoil && barrelBelow) {
+                final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
+                        acc.ssoptimizer$getMultiBarrelRecoilTracker(), facing, wx, wy,
+                        alpha, null, false, readyTexGen);
+                if (rOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= rOut == ModernRenderOutcome.ENCODED;
+            }
+            final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
+                    facing - 90.0f, alpha, null, additive, readyTexGen);
+            if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
+            if (hasRecoil && !barrelBelow) {
+                final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
+                        acc.ssoptimizer$getMultiBarrelRecoilTracker(), facing, wx, wy,
+                        alpha, null, false, readyTexGen);
+                if (rOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= rOut == ModernRenderOutcome.ENCODED;
+            }
+            return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+        }
+        if (cls == PlasmaWeapon.class) {
+            final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) entity;
+            return emitWeaponSprite(encoder, bodyPipeline, acc.ssoptimizer$getBarrelSprite(), wx, wy,
+                    facing - 90.0f, alpha, null, false, readyTexGen);
+        }
+        return ModernRenderOutcome.SKIPPED;
+    }
+
+    private static float computeSpriteBoundRadius(final Sprite sprite) {
+        if (sprite == null) {
+            return 0.0f;
+        }
+        final SpriteUvAccessor acc = (SpriteUvAccessor) sprite;
+        final float w = Math.max(0.0f, acc.ssoptimizer$getWidth());
+        final float h = Math.max(0.0f, acc.ssoptimizer$getHeight());
+        final float rawCx = acc.ssoptimizer$getCenterX();
+        final float rawCy = acc.ssoptimizer$getCenterY();
+        final float cx = rawCx != -1.0f ? rawCx : w * 0.5f;
+        final float cy = rawCy != -1.0f ? rawCy : h * 0.5f;
+        final float maxDx = Math.max(Math.abs(cx), Math.abs(w - cx));
+        final float maxDy = Math.max(Math.abs(cy), Math.abs(h - cy));
+        return maxDx + maxDy + 2.0f;
+    }
+
+    private static float computeRecoilBoundRadius(final MultiBarrelRecoilTracker tracker) {
+        if (tracker == null) {
+            return 0.0f;
+        }
+        final MultiBarrelRecoilTrackerAccessor acc = (MultiBarrelRecoilTrackerAccessor) tracker;
+        final Sprite sprite = acc.ssoptimizer$getRecoilSprite();
+        final int barrelCount = acc.ssoptimizer$getBarrelCount();
+        if (sprite == null || barrelCount <= 0) {
+            return 0.0f;
+        }
+        final SpriteUvAccessor spAcc = (SpriteUvAccessor) sprite;
+        final float w = Math.max(0.0f, spAcc.ssoptimizer$getWidth());
+        final float h = Math.max(0.0f, spAcc.ssoptimizer$getHeight());
+        final float rawCx = spAcc.ssoptimizer$getCenterX();
+        final float cx = rawCx != -1.0f ? rawCx : w * 0.5f;
+        final float maxDx = Math.max(Math.abs(cx), Math.abs(w - cx));
+        final ProjectileWeaponSpec spec = acc.ssoptimizer$getWeaponSpec();
+        final boolean suspendRecoil = spec != null && spec.hasHint(BaseWeaponSpec.WeaponRenderHint.SUSPEND_RECOIL);
+        if (suspendRecoil) {
+            final float rawCy = spAcc.ssoptimizer$getCenterY();
+            final float cy = rawCy != -1.0f ? rawCy : h * 0.5f;
+            return maxDx + Math.max(Math.abs(cy), Math.abs(h - cy)) + 2.0f;
+        }
+        final float baseCenterY = acc.ssoptimizer$getBaseCenterY();
+        float maxDy = 0.0f;
+        for (int i = 0; i < barrelCount; i++) {
+            final float cy = baseCenterY + acc.ssoptimizer$getBarrelRecoil(i);
+            final float dy = Math.max(Math.abs(cy), Math.abs(h - cy));
+            if (dy > maxDy) {
+                maxDy = dy;
+            }
+        }
+        return maxDx + maxDy + 2.0f;
+    }
+
+    private static float computeDamageDecalBoundRadius(final WeaponDamageEffect wde) {
+        if (wde == null) {
+            return 0.0f;
+        }
+        final WeaponDamageEffectAccessor acc = (WeaponDamageEffectAccessor) wde;
+        final float decalSize = acc.ssoptimizer$getDecalSize();
+        float maxRadius = decalSize * 7.1f + 2.0f;
+        final DamageDecal[] decals = acc.ssoptimizer$getDecals();
+        if (decals == null || decals.length == 0) {
+            return maxRadius;
+        }
+        final float stepX = decalSize / 3.0f;
+        final float stepY = decalSize * 1.75f;
+        float xOff = -stepX;
+        float yOff = 0.0f;
+        for (int i = 0; i < decals.length; i++) {
+            final DamageDecal decal = decals[i];
+            if (decal != null) {
+                final DamageDecalState state = (DamageDecalState) decal;
+                final float spriteR = Math.max(
+                        computeSpriteBoundRadius(state.ssoptimizer$getBaseSprite()),
+                        computeSpriteBoundRadius(state.ssoptimizer$getGlowSprite()));
+                final float reach = Math.abs(xOff) + Math.abs(yOff) + spriteR;
+                if (reach > maxRadius) {
+                    maxRadius = reach;
+                }
+            }
+            if ((i & 1) == 0) {
+                xOff += stepX;
+                yOff = 0.0f;
+            } else {
+                yOff += stepY;
+            }
+        }
+        return maxRadius;
     }
 
     private static boolean canBatchShipModules(final List<ShipSlotEntity> modules) {
@@ -692,12 +1057,11 @@ public final class WeaponModernEncoder {
             final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
             final boolean hasDamageDecals = needsDamageDecalRender(wde);
             final RenderPipeline bodyPipeline = hasDamageDecals
-                    ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
+                    ? Standard2DPipelines.texturedWorldStencilAlwaysWriteRefAlphaDiscard()
                     : Standard2DPipelines.texturedWorldTriangles();
 
             if (hasDamageDecals) {
-                DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
-                        ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
+                encoder.nextStencilRef();
             }
 
             final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
@@ -807,11 +1171,10 @@ public final class WeaponModernEncoder {
                 final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
                 final boolean hasDamageDecals = needsDamageDecalRender(wde);
                 final RenderPipeline bodyPipeline = hasDamageDecals
-                        ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
+                        ? Standard2DPipelines.texturedWorldStencilAlwaysWriteRefAlphaDiscard()
                         : Standard2DPipelines.texturedWorldTriangles();
                 if (hasDamageDecals) {
-                    DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
-                            ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
+                    encoder.nextStencilRef();
                 }
                 if (hasRecoil && barrelBelow) {
                     final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
@@ -992,12 +1355,11 @@ public final class WeaponModernEncoder {
                 final WeaponDamageEffect wde = acc.ssoptimizer$getDamageEffect();
                 final boolean hasDamageDecals = needsDamageDecalRender(wde);
                 final RenderPipeline bodyPipeline = hasDamageDecals
-                        ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
+                        ? Standard2DPipelines.texturedWorldStencilAlwaysWriteRefAlphaDiscard()
                         : Standard2DPipelines.texturedWorldTriangles();
 
                 if (hasDamageDecals) {
-                    DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
-                            ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
+                    encoder.nextStencilRef();
                 }
 
                 final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, barrel, wx, wy,
@@ -1381,6 +1743,54 @@ public final class WeaponModernEncoder {
                                                                 final float worldY,
                                                                 final float alphaMult,
                                                                 final long readyTexGen) {
+        boolean encodedAny = encodeWeaponDamageDarkening(encoder, wde, worldX, worldY, alphaMult);
+        final ModernRenderOutcome decalOut = encodeWeaponDamageDecalQuads(
+                encoder, wde, facing, worldX, worldY, alphaMult, readyTexGen);
+        if (decalOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+        }
+        encodedAny |= decalOut == ModernRenderOutcome.ENCODED;
+        return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+    }
+
+    private static boolean encodeWeaponDamageDarkening(final CommandEncoder encoder,
+                                                       final WeaponDamageEffect wde,
+                                                       final float worldX,
+                                                       final float worldY,
+                                                       final float alphaMult) {
+        final WeaponDamageEffectAccessor acc = (WeaponDamageEffectAccessor) wde;
+        final DamageDecal[] decals = acc.ssoptimizer$getDecals();
+        if (decals == null || decals.length == 0) {
+            return false;
+        }
+        final ComponentHealthTracker health = acc.ssoptimizer$getHealthTracker();
+        final Fader fader = acc.ssoptimizer$getFader();
+        if (health == null || fader == null) {
+            return false;
+        }
+        final float brightness = fader.getBrightness();
+        if (brightness <= 0.0f) {
+            return false;
+        }
+        final float halfSize = acc.ssoptimizer$getDecalSize() * 5.0f;
+        final int darkAbgr = ModernSpriteGeometry.packColor(Color.BLACK, alphaMult * 0.5f * brightness);
+        encoder.drawQuads(Standard2DPipelines.solidWorldStencilEqualRef(), BlendMode.ALPHA, 0, 1,
+                (dst, off) -> ModernSpriteGeometry.writeSolidQuad(dst, off,
+                        worldX - halfSize, worldY - halfSize,
+                        worldX - halfSize, worldY + halfSize,
+                        worldX + halfSize, worldY + halfSize,
+                        worldX + halfSize, worldY - halfSize,
+                        darkAbgr));
+        return true;
+    }
+
+    private static ModernRenderOutcome encodeWeaponDamageDecalQuads(final CommandEncoder encoder,
+                                                                    final WeaponDamageEffect wde,
+                                                                    final float facing,
+                                                                    final float worldX,
+                                                                    final float worldY,
+                                                                    final float alphaMult,
+                                                                    final long readyTexGen) {
         final WeaponDamageEffectAccessor acc = (WeaponDamageEffectAccessor) wde;
         final DamageDecal[] decals = acc.ssoptimizer$getDecals();
         if (decals == null || decals.length == 0) {
@@ -1389,31 +1799,13 @@ public final class WeaponModernEncoder {
         final float decalSize = acc.ssoptimizer$getDecalSize();
         boolean encodedAny = false;
 
-        final ComponentHealthTracker health = acc.ssoptimizer$getHealthTracker();
-        final Fader fader = acc.ssoptimizer$getFader();
-        if (health != null && fader != null) {
-            final float brightness = fader.getBrightness();
-            if (brightness > 0.0f) {
-                final float halfSize = decalSize * 5.0f;
-                final int darkAbgr = ModernSpriteGeometry.packColor(Color.BLACK, alphaMult * 0.5f * brightness);
-                encoder.drawQuads(Standard2DPipelines.solidWorldStencilEqualOne(), BlendMode.ALPHA, 0, 1,
-                        (dst, off) -> ModernSpriteGeometry.writeSolidQuad(dst, off,
-                                worldX - halfSize, worldY - halfSize,
-                                worldX - halfSize, worldY + halfSize,
-                                worldX + halfSize, worldY + halfSize,
-                                worldX + halfSize, worldY - halfSize,
-                                darkAbgr));
-                encodedAny = true;
-            }
-        }
-
         final float rotDeg = facing - 90.0f;
         final double rad = Math.toRadians(rotDeg);
         final float cos = (float) Math.cos(rad);
         final float sin = (float) Math.sin(rad);
         final float stepX = decalSize / 3.0f;
         final float stepY = decalSize * 1.75f;
-        final RenderPipeline decalPipeline = Standard2DPipelines.texturedWorldStencilEqualOne();
+        final RenderPipeline decalPipeline = Standard2DPipelines.texturedWorldStencilEqualRef();
 
         float xOff = -stepX;
         float yOff = 0.0f;

@@ -629,6 +629,8 @@ public final class ProfilerRecorder {
             recording.enable("flare2d.Replay").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("flare2d.Present").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("flare2d.Stats").withoutStackTrace();
+            recording.enable("flare2d.GpuTiming").withoutStackTrace();
+            recording.enable("flare2d.Diagnostics").withoutStackTrace();
             recording.enable("stride.BatchSummary").withoutStackTrace();
             recording.enable("stride.Batch")
                     .withThreshold(Duration.ofNanos(STRIDE_BATCH_FRAME_THRESHOLD_MICROS * 1_000L))

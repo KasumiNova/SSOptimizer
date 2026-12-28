@@ -69,6 +69,8 @@ public final class RenderExecutionState {
     private int polygonModeFront = GL11.GL_FILL;
     private int polygonModeBack = GL11.GL_FILL;
     private boolean polygonModeKnown = true;
+    private boolean lightingEnabled;
+    private boolean lightingKnown = true;
     private final BitSet knownTex2dIds = new BitSet();
     private final BitSet knownNon2dTexIds = new BitSet();
 
@@ -114,6 +116,8 @@ public final class RenderExecutionState {
     private final int[] attribPolygonModeFront = new int[MAX_ATTRIB_STACK];
     private final int[] attribPolygonModeBack = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribPolygonModeKnown = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribLightingEnabled = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribLightingKnown = new boolean[MAX_ATTRIB_STACK];
     private int attribDepth;
     private int maxAttribStackDepth = DEFAULT_MAX_ATTRIB_STACK;
 
@@ -153,6 +157,17 @@ public final class RenderExecutionState {
         return isFixedFunctionProgramForMatrixFold()
                 && tracker.isLegacyMatrixModeKnown()
                 && tracker.legacyMatrixMode() == GL11.GL_MODELVIEW;
+    }
+
+    /** 固定管线 OP_DRAW 顶点 2D 矩阵折叠门禁：除 MODELVIEW 外还要求确认关闭光照与自动纹理坐标生成。 */
+    public boolean canFold2dDrawMatrix() {
+        return canFold2dMatrix()
+                && isLightingDisabled()
+                && areTexGenDisabled();
+    }
+
+    public boolean isLightingDisabled() {
+        return lightingKnown && !lightingEnabled;
     }
 
     public boolean canUseInstancedShader() {
@@ -859,6 +874,10 @@ public final class RenderExecutionState {
             setActiveTexGenEnabled(texGenIdx, true);
             return;
         }
+        if (cap == GL11.GL_LIGHTING) {
+            lightingEnabled = true;
+            lightingKnown = true;
+        }
         tracker.onLegacyEnable(cap);
     }
 
@@ -896,6 +915,10 @@ public final class RenderExecutionState {
             setActiveTexGenEnabled(texGenIdx, false);
             return;
         }
+        if (cap == GL11.GL_LIGHTING) {
+            lightingEnabled = false;
+            lightingKnown = true;
+        }
         tracker.onLegacyDisable(cap);
     }
 
@@ -927,6 +950,9 @@ public final class RenderExecutionState {
         if (texGenIdx >= 0) {
             texGenKnownMask[texGenIdx] = 0;
             return;
+        }
+        if (cap == GL11.GL_LIGHTING) {
+            lightingKnown = false;
         }
         tracker.invalidateLegacyCapability(cap);
     }
@@ -1246,6 +1272,8 @@ public final class RenderExecutionState {
         attribPolygonModeFront[attribDepth] = polygonModeFront;
         attribPolygonModeBack[attribDepth] = polygonModeBack;
         attribPolygonModeKnown[attribDepth] = polygonModeKnown;
+        attribLightingEnabled[attribDepth] = lightingEnabled;
+        attribLightingKnown[attribDepth] = lightingKnown;
 
         int boundKnownMask = 0;
         int tex2dEnabledMask = 0;
@@ -1350,6 +1378,10 @@ public final class RenderExecutionState {
         if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
             tracker.invalidateLegacyStencilParams();
         }
+        if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_LIGHTING_BIT)) != 0) {
+            lightingEnabled = attribLightingEnabled[idx];
+            lightingKnown = attribLightingKnown[idx];
+        }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_FOG_BIT)) != 0) {
             if (attribFog[idx]) {
                 tracker.onLegacyEnable(GL11.GL_FOG);
@@ -1414,6 +1446,7 @@ public final class RenderExecutionState {
         clipPlaneKnownMask = 0;
         Arrays.fill(texGenKnownMask, 0);
         polygonModeKnown = false;
+        lightingKnown = false;
         tracker.invalidateLegacyUnknown();
     }
 
@@ -1430,6 +1463,8 @@ public final class RenderExecutionState {
         polygonModeFront = GL11.GL_FILL;
         polygonModeBack = GL11.GL_FILL;
         polygonModeKnown = true;
+        lightingEnabled = false;
+        lightingKnown = true;
         knownTex2dIds.clear();
         knownNon2dTexIds.clear();
         attribDepth = 0;

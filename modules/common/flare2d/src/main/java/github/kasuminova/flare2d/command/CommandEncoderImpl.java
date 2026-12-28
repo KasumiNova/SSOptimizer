@@ -35,6 +35,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private static final byte KIND_UNIFORM_1F = 17;
     private static final byte KIND_UNIFORM_2F = 18;
     private static final byte KIND_UNIFORM_MAT4F = 19;
+    private static final byte KIND_NEXT_STENCIL_REF = 20;
 
     private static final int INITIAL_ENTRY_CAPACITY = 64;
     private static final int INITIAL_DATA_CAPACITY = 4096;
@@ -759,6 +760,14 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     }
 
     @Override
+    public void nextStencilRef() {
+        ensureWritable();
+        ensureEntryCapacity(entryCount + 1);
+        entryKinds[entryCount++] = KIND_NEXT_STENCIL_REF;
+        lastCoalesceKind = 0;
+    }
+
+    @Override
     public void recordLegacy(final Runnable legacyAction) {
         ensureWritable();
         Objects.requireNonNull(legacyAction, "legacyAction");
@@ -1394,6 +1403,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             intArg5[i],
                             (ByteBuffer) objArgs[i]
                     );
+                    case KIND_NEXT_STENCIL_REF -> sink.onNextStencilRef();
                     case KIND_EXTERNAL -> sink.onExternal(objArgs[i]);
                     case KIND_CHILD_SEGMENT -> sink.onChildSegment((CommandSegment) objArgs[i]);
                     default -> throw new IllegalStateException("未知的命令条目类型: " + entryKinds[i]);

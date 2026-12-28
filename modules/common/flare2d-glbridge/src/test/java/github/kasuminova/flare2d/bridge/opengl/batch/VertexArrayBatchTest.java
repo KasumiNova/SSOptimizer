@@ -777,7 +777,7 @@ class VertexArrayBatchTest {
     void privateVaoDrawEligibilityMatchesPrimitiveAndDriverRules() {
         assertTrue(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 4, true));
         assertTrue(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 16_383 * 4, true));
-        assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 16_384 * 4, true));
+        assertTrue(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 16_384 * 4, true));
         assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 3, true));
         assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 4, false));
         assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_TRIANGLES, 6, true));
@@ -790,5 +790,139 @@ class VertexArrayBatchTest {
         assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_QUAD_STRIP, 8, true));
         assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_POLYGON, 5, true));
         assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_TRIANGLES, 0, true));
+    }
+
+    @Test
+    void foldsNestedPure2dPushPopBlocksAndMergesAdjacentQuads() {
+        VertexStream stream = new VertexStream();
+        stream.pushMatrix();
+        stream.translatef(100.0f, 200.0f, 0.0f);
+
+        // 第一颗粒子：平移 (10, 20) + 逆时针旋转 90 度
+        stream.pushMatrix();
+        stream.translatef(10.0f, 20.0f, 0.0f);
+        stream.rotatef(90.0f, 0.0f, 0.0f, 1.0f);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(1.0f, 0.0f);
+        stream.vertex2f(2.0f, 0.0f);
+        stream.vertex2f(2.0f, 1.0f);
+        stream.vertex2f(1.0f, 1.0f);
+        stream.end();
+        stream.popMatrix();
+
+        // 第二颗粒子：平移 (-5, 3) + 缩放 (2, 3, 1)
+        stream.pushMatrix();
+        stream.translatef(-5.0f, 3.0f, 0.0f);
+        stream.scalef(2.0f, 3.0f, 1.0f);
+        stream.begin(GL11.GL_QUADS);
+        stream.vertex2f(1.0f, 2.0f);
+        stream.vertex2f(2.0f, 2.0f);
+        stream.vertex2f(2.0f, 4.0f);
+        stream.vertex2f(1.0f, 4.0f);
+        stream.end();
+        stream.popMatrix();
+
+        stream.popMatrix();
+
+        VertexArrayBatch batch = replay(stream);
+        batch.foldPure2dPushPopDrawsAndMerge(true, true);
+
+        int drawOps = 0;
+        int matrixOps = 0;
+        int mergedFirst = -1;
+        int mergedCount = -1;
+        for (int i = 0; i < batch.opCount(); i++) {
+            int kind = batch.opKind(i);
+            if (kind == VertexArrayBatch.OP_DRAW) {
+                drawOps++;
+                mergedFirst = batch.opArg(i, 1);
+                mergedCount = batch.opArg(i, 2);
+            } else if (kind != VertexArrayBatch.OP_NOOP) {
+                matrixOps++;
+            }
+        }
+        assertEquals(1, drawOps);
+        assertEquals(0, matrixOps);
+        assertEquals(0, mergedFirst);
+        assertEquals(8, mergedCount);
+
+        // 顶点 0：(1, 0) 旋转 90° -> (0, 1)，再加 (110, 220) -> (110, 221)
+        assertEquals(110.0f, batch.posAt(0, 0), 1e-4f);
+        assertEquals(221.0f, batch.posAt(0, 1), 1e-4f);
+        // 顶点 4：(1, 2) 缩放 (2, 3) -> (2, 6)，再加 (95, 203) -> (97, 209)
+        assertEquals(97.0f, batch.posAt(4, 0), 1e-4f);
+        assertEquals(209.0f, batch.posAt(4, 1), 1e-4f);
+    }
+
+    @Test
+    void skipsMatrixFoldingWhen3dTransformNormalsOrUnclosedBlockPresent() {
+        // 含 Z 轴平移的矩阵块不得折叠
+        VertexStream stream3d = new VertexStream();
+        stream3d.pushMatrix();
+        stream3d.translatef(10.0f, 20.0f, 5.0f);
+        stream3d.begin(GL11.GL_QUADS);
+        stream3d.vertex2f(1.0f, 2.0f);
+        stream3d.vertex2f(2.0f, 2.0f);
+        stream3d.vertex2f(2.0f, 3.0f);
+        stream3d.vertex2f(1.0f, 3.0f);
+        stream3d.end();
+        stream3d.popMatrix();
+
+        VertexArrayBatch batch3d = replay(stream3d);
+        batch3d.foldPure2dPushPopDrawsAndMerge(true, true);
+        assertEquals(VertexArrayBatch.OP_PUSH_MATRIX, batch3d.opKind(0));
+        assertEquals(1.0f, batch3d.posAt(0, 0), 1e-4f);
+
+        // 含法线的矩阵块不得折叠
+        VertexStream streamNorm = new VertexStream();
+        streamNorm.pushMatrix();
+        streamNorm.translatef(10.0f, 20.0f, 0.0f);
+        streamNorm.begin(GL11.GL_QUADS);
+        streamNorm.normal3f(0.0f, 0.0f, 1.0f);
+        streamNorm.vertex2f(1.0f, 2.0f);
+        streamNorm.vertex2f(2.0f, 2.0f);
+        streamNorm.vertex2f(2.0f, 3.0f);
+        streamNorm.vertex2f(1.0f, 3.0f);
+        streamNorm.end();
+        streamNorm.popMatrix();
+
+        VertexArrayBatch batchNorm = replay(streamNorm);
+        batchNorm.foldPure2dPushPopDrawsAndMerge(true, true);
+        assertEquals(VertexArrayBatch.OP_PUSH_MATRIX, batchNorm.opKind(0));
+        assertEquals(1.0f, batchNorm.posAt(0, 0), 1e-4f);
+
+        // 未闭合 pushMatrix 不得折叠
+        VertexStream streamUnclosed = new VertexStream();
+        streamUnclosed.pushMatrix();
+        streamUnclosed.translatef(10.0f, 20.0f, 0.0f);
+        streamUnclosed.begin(GL11.GL_QUADS);
+        streamUnclosed.vertex2f(1.0f, 2.0f);
+        streamUnclosed.vertex2f(2.0f, 2.0f);
+        streamUnclosed.vertex2f(2.0f, 3.0f);
+        streamUnclosed.vertex2f(1.0f, 3.0f);
+        streamUnclosed.end();
+
+        VertexArrayBatch batchUnclosed = replay(streamUnclosed);
+        batchUnclosed.foldPure2dPushPopDrawsAndMerge(true, true);
+        assertEquals(VertexArrayBatch.OP_PUSH_MATRIX, batchUnclosed.opKind(0));
+        assertEquals(1.0f, batchUnclosed.posAt(0, 0), 1e-4f);
+
+        // 块外开启光照或自动纹理坐标生成后，后续矩阵块不得折叠
+        VertexStream streamLit = new VertexStream();
+        streamLit.enable(GL11.GL_LIGHTING);
+        streamLit.pushMatrix();
+        streamLit.translatef(10.0f, 20.0f, 0.0f);
+        streamLit.begin(GL11.GL_QUADS);
+        streamLit.vertex2f(1.0f, 2.0f);
+        streamLit.vertex2f(2.0f, 2.0f);
+        streamLit.vertex2f(2.0f, 3.0f);
+        streamLit.vertex2f(1.0f, 3.0f);
+        streamLit.end();
+        streamLit.popMatrix();
+
+        VertexArrayBatch batchLit = replay(streamLit);
+        batchLit.foldPure2dPushPopDrawsAndMerge(true, true);
+        assertEquals(VertexArrayBatch.OP_PUSH_MATRIX, batchLit.opKind(1));
+        assertEquals(1.0f, batchLit.posAt(0, 0), 1e-4f);
     }
 }

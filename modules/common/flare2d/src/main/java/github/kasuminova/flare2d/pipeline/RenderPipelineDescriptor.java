@@ -33,6 +33,8 @@ public final class RenderPipelineDescriptor {
     private final Standard2DProfile standard2dProfile;
     private final int textureSlotCount;
     private final int texSlotAttributeByteOffset;
+    private final boolean premultipliedAlphaAddBatching;
+    private final boolean dynamicStencilRef;
 
     private RenderPipelineDescriptor(final Builder builder) {
         this.name = Objects.requireNonNull(builder.name, "name");
@@ -76,6 +78,27 @@ public final class RenderPipelineDescriptor {
             );
         }
         this.texSlotAttributeByteOffset = builder.texSlotAttributeByteOffset;
+        if (builder.premultipliedAlphaAddBatching) {
+            if (this.textureSlotCount <= 1 || this.texSlotAttributeByteOffset < 0) {
+                throw new IllegalArgumentException(
+                        "启用 premultipliedAlphaAddBatching 的管线必须先启用多纹理槽位合批: " + this.name
+                );
+            }
+            if (this.textureSlotCount > GlStateTracker.MAX_TRACKED_TEX_UNITS) {
+                throw new IllegalArgumentException(
+                        "premultipliedAlphaAddBatching 仅支持不超过 " + GlStateTracker.MAX_TRACKED_TEX_UNITS
+                                + " 个纹理槽位: " + this.textureSlotCount
+                );
+            }
+        }
+        this.premultipliedAlphaAddBatching = builder.premultipliedAlphaAddBatching;
+        if (builder.dynamicStencilRef
+                && (this.stencilState.mode() != StencilMode.ENABLED || !this.stencilState.overrideParameters())) {
+            throw new IllegalArgumentException(
+                    "启用 dynamicStencilRef 的管线必须声明显式开启且覆盖参数的 StencilState: " + this.name
+            );
+        }
+        this.dynamicStencilRef = builder.dynamicStencilRef;
     }
 
     public String name() {
@@ -145,6 +168,22 @@ public final class RenderPipelineDescriptor {
         return textureSlotCount > 1 && texSlotAttributeByteOffset >= 0;
     }
 
+    /**
+     * 返回该管线是否在 Tier 1 回放期将 {@link BlendMode#ALPHA} 与 {@link BlendMode#ADDITIVE}
+     * 归并为 {@link BlendMode#PREMULTIPLIED_ALPHA} 并通过顶点 {@code texSlot} 高位编码片元混合模式。
+     * Tier 2 兼容路径始终保持原版动态 {@link BlendMode}，不受该开关影响。
+     */
+    public boolean supportsPremultipliedAlphaAddBatching() {
+        return premultipliedAlphaAddBatching;
+    }
+
+    /**
+     * 返回该管线在回放期是否使用会话当前分配的动态模板参考值替代 {@link StencilState#ref()}。
+     */
+    public boolean usesDynamicStencilRef() {
+        return dynamicStencilRef;
+    }
+
     public static Builder builder(final String name) {
         return new Builder(name);
     }
@@ -165,6 +204,8 @@ public final class RenderPipelineDescriptor {
         private Standard2DProfile standard2dProfile = Standard2DProfile.NONE;
         private int textureSlotCount = 1;
         private int texSlotAttributeByteOffset = -1;
+        private boolean premultipliedAlphaAddBatching;
+        private boolean dynamicStencilRef;
 
         private Builder(final String name) {
             this.name = Objects.requireNonNull(name, "name");
@@ -237,6 +278,16 @@ public final class RenderPipelineDescriptor {
 
         public Builder texSlotAttributeByteOffset(final int texSlotAttributeByteOffset) {
             this.texSlotAttributeByteOffset = texSlotAttributeByteOffset;
+            return this;
+        }
+
+        public Builder premultipliedAlphaAddBatching(final boolean premultipliedAlphaAddBatching) {
+            this.premultipliedAlphaAddBatching = premultipliedAlphaAddBatching;
+            return this;
+        }
+
+        public Builder dynamicStencilRef(final boolean dynamicStencilRef) {
+            this.dynamicStencilRef = dynamicStencilRef;
             return this;
         }
 

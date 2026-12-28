@@ -800,13 +800,7 @@ public final class ModernSpriteGeometry {
             if (triangles == null) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            final float baseMax = baseSprite != null
-                    ? Math.max(((SpriteUvAccessor) baseSprite).ssoptimizer$getWidth(),
-                    ((SpriteUvAccessor) baseSprite).ssoptimizer$getHeight())
-                    : 0.0f;
-            final float radius = (arcAcc.ssoptimizer$getWidth() + arcAcc.ssoptimizer$getHeight()) * 0.5f + 16.0f;
-            final float clearR = Math.max(radius, baseMax);
-            DecalModernEncoder.encodeStencilClearSquare(encoder, worldX, worldY, clearR);
+            encoder.nextStencilRef();
             if (slotCoverStencilEmitter != null) {
                 final ModernRenderOutcome coverOutcome = slotCoverStencilEmitter.emitToStencil(encoder, worldX, worldY);
                 if (coverOutcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
@@ -814,7 +808,7 @@ public final class ModernSpriteGeometry {
                 }
             }
             ShipMaskMeshCache.encodeTrianglesTransformed(
-                    encoder, Standard2DPipelines.solidWorldStencilWriteOne(), BlendMode.DISABLED,
+                    encoder, Standard2DPipelines.solidWorldStencilWriteRef(), BlendMode.DISABLED,
                     triangles, worldX, worldY, facingDeg, 0xFFFFFFFF);
         } else {
             if (baseSprite == null) {
@@ -831,11 +825,9 @@ public final class ModernSpriteGeometry {
             if (baseAcc.ssoptimizer$isTexClamp()) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            final float radius = (arcAcc.ssoptimizer$getWidth() + arcAcc.ssoptimizer$getHeight()) * 0.5f + 16.0f;
-            final float clearR = Math.max(radius, Math.max(baseAcc.ssoptimizer$getWidth(), baseAcc.ssoptimizer$getHeight()));
-            DecalModernEncoder.encodeStencilClearSquare(encoder, worldX, worldY, clearR);
+            encoder.nextStencilRef();
             final ModernRenderOutcome maskOut = emitSpriteAtCenter(
-                    encoder, Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                    encoder, Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
                     baseSprite, readyTexGen, worldX, worldY, -1.0f, -1.0f,
                     Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
                     rotDeg + baseAcc.ssoptimizer$getAngle(), 0xFFFFFFFF, BlendMode.DISABLED);
@@ -846,22 +838,22 @@ public final class ModernSpriteGeometry {
 
         final int arcAbgr = packColor(arcAcc.ssoptimizer$getColor(), flicker.getAlpha() * alphaMult);
         final BlendMode arcBlend = resolveBlendMode(arcAcc.ssoptimizer$getBlendSrc(), arcAcc.ssoptimizer$getBlendDest());
-        final RenderPipeline eqOne = Standard2DPipelines.texturedWorldStencilEqualOne();
+        final RenderPipeline eqRef = Standard2DPipelines.texturedWorldStencilEqualRef();
         final float baseAngle = rotDeg + flicker.getAngle();
         if (acc.ssoptimizer$isLarge()) {
             final double rad = Math.toRadians(rotDeg);
             final float cos = (float) Math.cos(rad);
             final float sin = (float) Math.sin(rad);
             final float d = 96.0f;
-            if (emitEmpTile(encoder, eqOne, arcSprite, readyTexGen, worldX, worldY, -d, -d, cos, sin, baseAngle, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
-                    || emitEmpTile(encoder, eqOne, arcSprite, readyTexGen, worldX, worldY, -d, d, cos, sin, baseAngle + 90.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
-                    || emitEmpTile(encoder, eqOne, arcSprite, readyTexGen, worldX, worldY, d, d, cos, sin, baseAngle + 180.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
-                    || emitEmpTile(encoder, eqOne, arcSprite, readyTexGen, worldX, worldY, d, -d, cos, sin, baseAngle + 270.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            if (emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, -d, -d, cos, sin, baseAngle, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
+                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, -d, d, cos, sin, baseAngle + 90.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
+                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, d, d, cos, sin, baseAngle + 180.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
+                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, d, -d, cos, sin, baseAngle + 270.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
             return ModernRenderOutcome.ENCODED;
         }
-        return emitSpriteAtCenter(encoder, eqOne, arcSprite, readyTexGen, worldX, worldY,
+        return emitSpriteAtCenter(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY,
                 -1.0f, -1.0f, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
                 baseAngle, arcAbgr, arcBlend);
     }

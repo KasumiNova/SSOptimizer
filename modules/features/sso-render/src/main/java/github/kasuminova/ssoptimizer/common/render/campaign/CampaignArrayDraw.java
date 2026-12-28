@@ -15,14 +15,16 @@ import java.nio.ByteOrder;
 
 public final class CampaignArrayDraw {
     private static final Logger LOGGER = Logger.getLogger(CampaignArrayDraw.class);
-    private static final int QUAD_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int STRIP_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     private static final int MAX_SHARED_SHORT_QUADS = 16_383;
-    private static final int QUAD_BYTES = QUAD_VERTEX_BYTES * 4;
+    private static final int QUAD_BYTES = VERTEX_BYTES * 4;
+    private static final int TRI_BYTES = VERTEX_BYTES * 3;
     private static final int MAX_POOLED_SCRATCH_BYTES = 2 * 1024 * 1024;
 
     private static final ThreadLocal<InterleavedVertexWriter> VERTEX_WRITER =
             ThreadLocal.withInitial(InterleavedVertexWriter::new);
+    private static final ThreadLocal<StripToTrianglesWriter> STRIP_WRITER =
+            ThreadLocal.withInitial(StripToTrianglesWriter::new);
     private static final ThreadLocal<ByteBuffer> CHUNK_SCRATCH = new ThreadLocal<>();
 
     private CampaignArrayDraw() {
@@ -72,7 +74,8 @@ public final class CampaignArrayDraw {
                                                 final int textureId) {
         final CampaignArrayMesh.MeshKind kind = mesh.kind();
         final int vertexCount = mesh.vertexCount();
-        final int maxBytes = Math.max(QUAD_VERTEX_BYTES * 4, Standard2DPipelines.maxDrawBytes() - QUAD_VERTEX_BYTES);
+        final int maxBytes = Math.max(VERTEX_BYTES * 4, Standard2DPipelines.maxDrawBytes() - VERTEX_BYTES);
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
         final CommandEncoderPool pool = Standard2DPipelines.largeEncoderPool();
         final CommandEncoder encoder = pool.acquire();
         try {
@@ -85,11 +88,10 @@ public final class CampaignArrayDraw {
                     pool.releaseUnused(encoder);
                     return null;
                 }
-                final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
                 final int maxQuadsPerChunk = Math.max(1, Math.min(MAX_SHARED_SHORT_QUADS, maxBytes / QUAD_BYTES));
                 if (quads <= maxQuadsPerChunk) {
                     encoder.drawQuads(pipeline, blend, textureId, quads,
-                            (dst, byteOffset) -> expandInto(mesh, dst, byteOffset, QUAD_VERTEX_BYTES));
+                            (dst, byteOffset) -> expandQuadsInto(mesh, dst, byteOffset));
                 } else {
                     encodeChunkedQuads(encoder, pipeline, blend, textureId, mesh, quads, maxQuadsPerChunk);
                 }
@@ -98,14 +100,15 @@ public final class CampaignArrayDraw {
                     pool.releaseUnused(encoder);
                     return null;
                 }
-                final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
-                final int maxVertsPerChunk = Math.max(4, (maxBytes / STRIP_VERTEX_BYTES) & ~1);
-                if (vertexCount <= maxVertsPerChunk) {
-                    encoder.drawArrays(pipeline, blend, textureId, vertexCount,
-                            (dst, byteOffset) -> expandInto(mesh, dst, byteOffset, STRIP_VERTEX_BYTES));
-                } else {
-                    encodeChunkedStrip(encoder, pipeline, blend, textureId, mesh, vertexCount, maxVertsPerChunk);
+                final int maxTris = vertexCount - 2;
+                final ByteBuffer scratch = acquireScratch(Math.multiplyExact(maxTris, TRI_BYTES));
+                final int triCount = expandStripToTriangles(mesh, scratch);
+                if (triCount <= 0) {
+                    pool.releaseUnused(encoder);
+                    return null;
                 }
+                final int maxTrisPerChunk = Math.max(1, maxBytes / TRI_BYTES);
+                encodeExpandedTriangles(encoder, pipeline, blend, textureId, scratch, triCount, maxTrisPerChunk);
             }
             return pool.sealToPool(encoder);
         } catch (RuntimeException | Error failure) {
@@ -125,7 +128,7 @@ public final class CampaignArrayDraw {
                                            final int maxQuadsPerChunk) {
         final int totalBytes = Math.multiplyExact(totalQuads, QUAD_BYTES);
         final ByteBuffer scratch = acquireScratch(totalBytes);
-        expandInto(mesh, scratch, 0, QUAD_VERTEX_BYTES);
+        expandQuadsInto(mesh, scratch, 0);
         int startQuad = 0;
         while (startQuad < totalQuads) {
             final int chunkQuads = Math.min(totalQuads - startQuad, maxQuadsPerChunk);
@@ -137,31 +140,21 @@ public final class CampaignArrayDraw {
         }
     }
 
-    private static void encodeChunkedStrip(final CommandEncoder encoder,
-                                           final RenderPipeline pipeline,
-                                           final BlendMode blend,
-                                           final int textureId,
-                                           final CampaignArrayMesh mesh,
-                                           final int vertexCount,
-                                           final int maxVertsPerChunk) {
-        final int totalBytes = Math.multiplyExact(vertexCount, STRIP_VERTEX_BYTES);
-        final ByteBuffer scratch = acquireScratch(totalBytes);
-        expandInto(mesh, scratch, 0, STRIP_VERTEX_BYTES);
-        int start = 0;
-        while (start < vertexCount) {
-            final int chunk = Math.min(vertexCount - start, maxVertsPerChunk);
-            if (chunk < 3) {
-                break;
-            }
-            final int srcOffset = start * STRIP_VERTEX_BYTES;
-            final int chunkBytes = chunk * STRIP_VERTEX_BYTES;
-            encoder.drawArrays(pipeline, blend, textureId, chunk,
+    private static void encodeExpandedTriangles(final CommandEncoder encoder,
+                                                final RenderPipeline pipeline,
+                                                final BlendMode blend,
+                                                final int textureId,
+                                                final ByteBuffer scratch,
+                                                final int totalTris,
+                                                final int maxTrisPerChunk) {
+        int startTri = 0;
+        while (startTri < totalTris) {
+            final int chunkTris = Math.min(totalTris - startTri, maxTrisPerChunk);
+            final int srcOffset = startTri * TRI_BYTES;
+            final int chunkBytes = chunkTris * TRI_BYTES;
+            encoder.drawArrays(pipeline, blend, textureId, chunkTris * 3,
                     (dst, dstOffset) -> dst.put(dstOffset, scratch, srcOffset, chunkBytes));
-            if (start + chunk >= vertexCount) {
-                break;
-            }
-            // 相邻条带分块重叠最后一对顶点，保证跨块处连续。
-            start += chunk - 2;
+            startTri += chunkTris;
         }
     }
 
@@ -182,14 +175,24 @@ public final class CampaignArrayDraw {
         return buf;
     }
 
-    private static void expandInto(final CampaignArrayMesh mesh,
-                                   final ByteBuffer dst,
-                                   final int byteOffset,
-                                   final int vertexStride) {
+    private static void expandQuadsInto(final CampaignArrayMesh mesh,
+                                        final ByteBuffer dst,
+                                        final int byteOffset) {
         final InterleavedVertexWriter sink = VERTEX_WRITER.get();
-        sink.reset(dst, byteOffset, vertexStride);
+        sink.reset(dst, byteOffset);
         try {
             mesh.expand(sink);
+        } finally {
+            sink.clear();
+        }
+    }
+
+    static int expandStripToTriangles(final CampaignArrayMesh mesh, final ByteBuffer dst) {
+        final StripToTrianglesWriter sink = STRIP_WRITER.get();
+        sink.reset(dst, 0);
+        try {
+            mesh.expand(sink);
+            return sink.triangleCount;
         } finally {
             sink.clear();
         }
@@ -198,13 +201,11 @@ public final class CampaignArrayDraw {
     private static final class InterleavedVertexWriter implements CampaignArrayMesh.Vertex {
         private ByteBuffer dst;
         private int cursor;
-        private int vertexStride;
         private boolean littleEndian;
 
-        void reset(final ByteBuffer dst, final int byteOffset, final int vertexStride) {
+        void reset(final ByteBuffer dst, final int byteOffset) {
             this.dst = dst;
             this.cursor = byteOffset;
-            this.vertexStride = vertexStride;
             this.littleEndian = dst.order() == ByteOrder.LITTLE_ENDIAN;
         }
 
@@ -220,10 +221,90 @@ public final class CampaignArrayDraw {
             dst.putFloat(p + 8, u);
             dst.putFloat(p + 12, v);
             dst.putInt(p + 16, littleEndian ? Integer.reverseBytes(rgba) : rgba);
-            if (vertexStride == QUAD_VERTEX_BYTES) {
-                dst.putFloat(p + 20, 0.0f);
+            dst.putFloat(p + 20, 0.0f);
+            cursor = p + VERTEX_BYTES;
+        }
+    }
+
+    private static final class StripToTrianglesWriter implements CampaignArrayMesh.Vertex {
+        private ByteBuffer dst;
+        private int cursor;
+        private boolean littleEndian;
+        private int stripIndex;
+        private int triangleCount;
+
+        private float x0, y0, u0, v0;
+        private int c0;
+        private float x1, y1, u1, v1;
+        private int c1;
+
+        void reset(final ByteBuffer dst, final int byteOffset) {
+            this.dst = dst;
+            this.cursor = byteOffset;
+            this.littleEndian = dst.order() == ByteOrder.LITTLE_ENDIAN;
+            this.stripIndex = 0;
+            this.triangleCount = 0;
+        }
+
+        void clear() {
+            this.dst = null;
+        }
+
+        @Override
+        public void put(final float x, final float y, final float u, final float v, final int rgba) {
+            final int packed = littleEndian ? Integer.reverseBytes(rgba) : rgba;
+            final int idx = stripIndex++;
+            if (idx == 0) {
+                x0 = x;
+                y0 = y;
+                u0 = u;
+                v0 = v;
+                c0 = packed;
+                return;
             }
-            cursor = p + vertexStride;
+            if (idx == 1) {
+                x1 = x;
+                y1 = y;
+                u1 = u;
+                v1 = v;
+                c1 = packed;
+                return;
+            }
+            if (!((x0 == x1 && y0 == y1)
+                    || (x1 == x && y1 == y)
+                    || (x0 == x && y0 == y))) {
+                int p = cursor;
+                if ((idx & 1) == 0) {
+                    putVertex(p, x0, y0, u0, v0, c0);
+                    putVertex(p + VERTEX_BYTES, x1, y1, u1, v1, c1);
+                } else {
+                    putVertex(p, x1, y1, u1, v1, c1);
+                    putVertex(p + VERTEX_BYTES, x0, y0, u0, v0, c0);
+                }
+                putVertex(p + VERTEX_BYTES * 2, x, y, u, v, packed);
+                cursor = p + TRI_BYTES;
+                triangleCount++;
+            }
+            x0 = x1;
+            y0 = y1;
+            u0 = u1;
+            v0 = v1;
+            c0 = c1;
+            x1 = x;
+            y1 = y;
+            u1 = u;
+            v1 = v;
+            c1 = packed;
+        }
+
+        private void putVertex(final int offset, final float x, final float y,
+                               final float u, final float v, final int packedColor) {
+            dst.putFloat(offset, x);
+            dst.putFloat(offset + 4, y);
+            dst.putFloat(offset + 8, u);
+            dst.putFloat(offset + 12, v);
+            dst.putInt(offset + 16, packedColor);
+            dst.putFloat(offset + 20, 0.0f);
         }
     }
 }

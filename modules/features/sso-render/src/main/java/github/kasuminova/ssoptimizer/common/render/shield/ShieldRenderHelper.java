@@ -17,7 +17,9 @@ import java.nio.ByteBuffer;
 
 public final class ShieldRenderHelper {
     private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class);
-    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TRI_BYTES = VERTEX_BYTES * 3;
+    private static final int QUAD_BYTES = VERTEX_BYTES * 6;
 
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT);
 
@@ -171,24 +173,19 @@ public final class ShieldRenderHelper {
                                   final float cosStart,
                                   final float sinStart,
                                   final int maxDrawBytes) {
-        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleFan();
-        final int maxPerimeterPerChunk = Math.max(2, maxDrawBytes / VERTEX_BYTES - 1);
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
+        final int totalTris = count - 1;
+        final int maxTrisPerChunk = Math.max(1, maxDrawBytes / TRI_BYTES);
         for (int pass = 0; pass < 2; pass++) {
             final int currentPass = pass;
-            int start = 0;
-            while (start < count) {
-                final int chunkPerimeter = Math.min(count - start, maxPerimeterPerChunk);
-                if (chunkPerimeter < 2) {
-                    break;
-                }
-                final int blockStart = start;
-                encoder.drawArrays(pipeline, BlendMode.ADDITIVE, textureId, chunkPerimeter + 1,
-                        (dst, byteOffset) -> fan.writePass(dst, byteOffset, alpha, blockStart, chunkPerimeter, count,
-                                currentPass, offsetX, offsetY, cosStart, sinStart));
-                if (start + chunkPerimeter >= count) {
-                    break;
-                }
-                start += chunkPerimeter - 1;
+            int startTri = 0;
+            while (startTri < totalTris) {
+                final int chunkTris = Math.min(totalTris - startTri, maxTrisPerChunk);
+                final int blockStart = startTri;
+                encoder.drawArrays(pipeline, BlendMode.ADDITIVE, textureId, chunkTris * 3,
+                        (dst, byteOffset) -> fan.writePassTriangles(dst, byteOffset, alpha, blockStart, chunkTris,
+                                count, currentPass, offsetX, offsetY, cosStart, sinStart));
+                startTri += chunkTris;
             }
         }
     }
@@ -204,33 +201,29 @@ public final class ShieldRenderHelper {
                                    final float cosStart,
                                    final float sinStart,
                                    final int maxDrawBytes) {
-        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangleStrip();
-        final int maxPairsPerChunk = Math.max(2, maxDrawBytes / (VERTEX_BYTES * 2));
-        int start = 0;
-        while (start < count) {
-            final int chunkPairs = Math.min(count - start, maxPairsPerChunk);
-            if (chunkPairs < 2) {
-                break;
-            }
-            final int blockStart = start;
-            encoder.drawArrays(pipeline, blend, textureId, chunkPairs * 2,
-                    (dst, byteOffset) -> band.writeStrip(dst, byteOffset, alpha, blockStart, chunkPairs, count,
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
+        final int totalQuads = count - 1;
+        final int maxQuadsPerChunk = Math.max(1, maxDrawBytes / QUAD_BYTES);
+        int startQuad = 0;
+        while (startQuad < totalQuads) {
+            final int chunkQuads = Math.min(totalQuads - startQuad, maxQuadsPerChunk);
+            final int blockStart = startQuad;
+            encoder.drawArrays(pipeline, blend, textureId, chunkQuads * 6,
+                    (dst, byteOffset) -> band.writeTriangles(dst, byteOffset, alpha, blockStart, chunkQuads, count,
                             offsetX, offsetY, cosStart, sinStart));
-            if (start + chunkPairs >= count) {
-                break;
-            }
-            start += chunkPairs - 1;
+            startQuad += chunkQuads;
         }
     }
 
     record Fan(float arc, float radius, float angle, float damage, float alphaMax, Color color) {
-        void writePass(final ByteBuffer dst, final int byteOffset, final float[] alpha, final int count, final int pass) {
-            writePass(dst, byteOffset, alpha, 0, count, count, pass, 0.0F, 0.0F, 1.0F, 0.0F);
+        void writePassTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha,
+                                final int count, final int pass) {
+            writePassTriangles(dst, byteOffset, alpha, 0, count - 1, count, pass, 0.0F, 0.0F, 1.0F, 0.0F);
         }
 
-        void writePass(final ByteBuffer dst, final int byteOffset, final float[] alpha,
-                       final int startIndex, final int perimeterCount, final int totalCount, final int pass,
-                       final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
+        void writePassTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha,
+                                final int startTri, final int triCount, final int totalCount, final int pass,
+                                final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
             final float delta = (float) Math.toRadians(arc) / (totalCount - 1);
             final float r = radius * 1.07F;
             final float phase = (pass == 0 ? angle : -angle) - (float) Math.toRadians(arc / 2.0F);
@@ -238,15 +231,22 @@ public final class ShieldRenderHelper {
             final int green = color.getGreen();
             final int blue = color.getBlue();
             final int colorAlpha = color.getAlpha();
+            final int centerAbgr = Standard2DPipelines.packAbgr(red, green, blue, 0);
+
+            float prevAngle = startTri * delta;
+            float prevLx = r * (float) Math.cos(prevAngle);
+            float prevLy = r * (float) Math.sin(prevAngle);
+            float prevWx = offsetX + prevLx * cosStart - prevLy * sinStart;
+            float prevWy = offsetY + prevLx * sinStart + prevLy * cosStart;
+            float prevU = 0.5F + (float) Math.cos(prevAngle + phase) / 2.0F;
+            float prevV = 0.5F + (float) Math.sin(prevAngle + phase) / 2.0F;
+            int prevAbgr = Standard2DPipelines.packAbgr(red, green, blue,
+                    ShieldArcGeometry.fanVertexAlpha(startTri, totalCount, arc,
+                            damage, alpha[startTri], alphaMax, colorAlpha));
 
             int p = byteOffset;
-            putVertex(dst, p, offsetX, offsetY, 0.5F, 0.5F, Standard2DPipelines.packAbgr(red, green, blue, 0));
-            p += VERTEX_BYTES;
-
-            final int endIndex = startIndex + perimeterCount;
-            for (int k = startIndex; k < endIndex; k++) {
-                final int vertexAlpha = ShieldArcGeometry.fanVertexAlpha(k, totalCount, arc,
-                        damage, alpha[k], alphaMax, colorAlpha);
+            final int endIndex = startTri + triCount;
+            for (int k = startTri + 1; k <= endIndex; k++) {
                 final float a = k * delta;
                 final float lx = r * (float) Math.cos(a);
                 final float ly = r * (float) Math.sin(a);
@@ -254,29 +254,56 @@ public final class ShieldRenderHelper {
                 final float wy = offsetY + lx * sinStart + ly * cosStart;
                 final float u = 0.5F + (float) Math.cos(a + phase) / 2.0F;
                 final float v = 0.5F + (float) Math.sin(a + phase) / 2.0F;
-                putVertex(dst, p, wx, wy, u, v, Standard2DPipelines.packAbgr(red, green, blue, vertexAlpha));
+                final int abgr = Standard2DPipelines.packAbgr(red, green, blue,
+                        ShieldArcGeometry.fanVertexAlpha(k, totalCount, arc,
+                                damage, alpha[k], alphaMax, colorAlpha));
+
+                putVertex(dst, p, offsetX, offsetY, 0.5F, 0.5F, centerAbgr);
                 p += VERTEX_BYTES;
+                putVertex(dst, p, prevWx, prevWy, prevU, prevV, prevAbgr);
+                p += VERTEX_BYTES;
+                putVertex(dst, p, wx, wy, u, v, abgr);
+                p += VERTEX_BYTES;
+
+                prevWx = wx;
+                prevWy = wy;
+                prevU = u;
+                prevV = v;
+                prevAbgr = abgr;
             }
         }
     }
 
     record Band(float arc, float radius, float width, float scale, float angle,
                 float damage, float alphaMax, Color color) {
-        void writeStrip(final ByteBuffer dst, final int byteOffset, final float[] alpha, final int count) {
-            writeStrip(dst, byteOffset, alpha, 0, count, count, 0.0F, 0.0F, 1.0F, 0.0F);
+        void writeTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha, final int count) {
+            writeTriangles(dst, byteOffset, alpha, 0, count - 1, count, 0.0F, 0.0F, 1.0F, 0.0F);
         }
 
-        void writeStrip(final ByteBuffer dst, final int byteOffset, final float[] alpha,
-                        final int startIndex, final int pairCount, final int totalCount,
-                        final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
+        void writeTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha,
+                            final int startQuad, final int quadCount, final int totalCount,
+                            final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
             final float delta = arc / (totalCount - 1);
             final int red = color.getRed();
             final int green = color.getGreen();
             final int blue = color.getBlue();
 
+            float prevR = radius + scale * (float) Math.sin(angle * 10.0F + startQuad * delta * 10.0F);
+            int prevAbgr = Standard2DPipelines.packAbgr(red, green, blue,
+                    ShieldArcGeometry.bandAlpha(startQuad, totalCount, arc, damage, alpha[startQuad], alphaMax));
+            float prevC = (float) Math.cos(delta * startQuad);
+            float prevS = (float) Math.sin(delta * startQuad);
+            float prevDx = prevC * cosStart - prevS * sinStart;
+            float prevDy = prevC * sinStart + prevS * cosStart;
+            float prevRInner = prevR - width;
+            float prevOx = offsetX + prevDx * prevR;
+            float prevOy = offsetY + prevDy * prevR;
+            float prevIx = offsetX + prevDx * prevRInner;
+            float prevIy = offsetY + prevDy * prevRInner;
+
             int p = byteOffset;
-            final int endIndex = startIndex + pairCount;
-            for (int k = startIndex; k < endIndex; k++) {
+            final int endIndex = startQuad + quadCount;
+            for (int k = startQuad + 1; k <= endIndex; k++) {
                 final float r = radius + scale * (float) Math.sin(angle * 10.0F + k * delta * 10.0F);
                 final int abgr = Standard2DPipelines.packAbgr(red, green, blue,
                         ShieldArcGeometry.bandAlpha(k, totalCount, arc, damage, alpha[k], alphaMax));
@@ -285,11 +312,31 @@ public final class ShieldRenderHelper {
                 final float dx = c * cosStart - s * sinStart;
                 final float dy = c * sinStart + s * cosStart;
                 final float rInner = r - width;
+                final float ox = offsetX + dx * r;
+                final float oy = offsetY + dy * r;
+                final float ix = offsetX + dx * rInner;
+                final float iy = offsetY + dy * rInner;
 
-                putVertex(dst, p, offsetX + dx * r, offsetY + dy * r, 0.0F, 0.0F, abgr);
+                // 保持与原 TRIANGLE_STRIP (O0, I0, O1, I1) 相同的缠绕顺序：(O0, I0, O1) 与 (O1, I0, I1)。
+                putVertex(dst, p, prevOx, prevOy, 0.0F, 0.0F, prevAbgr);
                 p += VERTEX_BYTES;
-                putVertex(dst, p, offsetX + dx * rInner, offsetY + dy * rInner, 0.0F, 1.0F, abgr);
+                putVertex(dst, p, prevIx, prevIy, 0.0F, 1.0F, prevAbgr);
                 p += VERTEX_BYTES;
+                putVertex(dst, p, ox, oy, 0.0F, 0.0F, abgr);
+                p += VERTEX_BYTES;
+
+                putVertex(dst, p, ox, oy, 0.0F, 0.0F, abgr);
+                p += VERTEX_BYTES;
+                putVertex(dst, p, prevIx, prevIy, 0.0F, 1.0F, prevAbgr);
+                p += VERTEX_BYTES;
+                putVertex(dst, p, ix, iy, 0.0F, 1.0F, abgr);
+                p += VERTEX_BYTES;
+
+                prevOx = ox;
+                prevOy = oy;
+                prevIx = ix;
+                prevIy = iy;
+                prevAbgr = abgr;
             }
         }
     }
@@ -301,5 +348,6 @@ public final class ShieldRenderHelper {
         dst.putFloat(offset + 8, u);
         dst.putFloat(offset + 12, v);
         dst.putInt(offset + 16, abgr);
+        dst.putFloat(offset + 20, 0.0F);
     }
 }

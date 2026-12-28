@@ -88,4 +88,40 @@ public final class FlareJfrEvents {
         public String topBlockingSite;
         public String topBlockingPname;
     }
+
+    @Name("flare2d.GpuTiming")
+    @Label("Flare2D GPU Timing")
+    @Category({"SSOptimizer", "Flare2D"})
+    @Description("Per-submission non-blocking GPU timestamp duration and stage breakdown.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class FlareGpuTimingEvent extends Event {
+        public long submissionId;
+        public long frameId;
+        public long cpuTotalNs;
+        public long cpuModernNs;
+        public long cpuBatchNs;
+        public long cpuOtherGlNs;
+        public long gpuTotalNs;
+        public boolean stageSampled;
+        public long gpuModernNs;
+        public long gpuBatchNs;
+        public long gpuOtherGlNs;
+    }
+
+    @Name("flare2d.Diagnostics")
+    @Label("Flare2D Batch & GPU Diagnostics")
+    @Category({"SSOptimizer", "Flare2D"})
+    @Description("Periodic top break transitions, per-pipeline workload, and GPU timing summary.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class FlareDiagnosticsEvent extends Event {
+        public int submissions;
+        public String gpuSummary;
+        public String topPipelineBreaks;
+        public String topStateBreaks;
+        public String topTextureBreaks;
+        public String topLegacyBreaks;
+        public String topPipelineWork;
+    }
 }

@@ -156,6 +156,28 @@ public final class Standard2DPipelines {
             }
             """;
 
+    private static final String TEXTURED_WORLD_MULTI_PREMULT_VS = """
+            #version 330 compatibility
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            layout(location = 2) in vec4 aColor;
+            layout(location = 3) in float aTexSlot;
+
+            out vec2 vUv;
+            out vec4 vColor;
+            flat out int vTexSlot;
+            flat out int vBlendMode;
+
+            void main() {
+                gl_Position = gl_ModelViewProjectionMatrix * vec4(aPos, 0.0, 1.0);
+                vUv = aUv;
+                vColor = aColor;
+                int raw = int(aTexSlot + 0.5);
+                vTexSlot = raw & 15;
+                vBlendMode = raw >> 4;
+            }
+            """;
+
     private static final String TEXTURED_MULTI_SAMPLE_FN = """
             vec4 sampleTex(int slot, vec2 uv) {
                 if (slot < 2) {
@@ -178,6 +200,30 @@ public final class Standard2DPipelines {
             """ + TEXTURED_MULTI_SAMPLE_FN + """
             void main() {
                 fragColor = sampleTex(vTexSlot, vUv) * vColor;
+            }
+            """;
+
+    private static final String TEXTURED_MULTI_PREMULT_FS = """
+            #version 330 compatibility
+            uniform sampler2D uTextures[4];
+
+            in vec2 vUv;
+            in vec4 vColor;
+            flat in int vTexSlot;
+            flat in int vBlendMode;
+
+            out vec4 fragColor;
+
+            """ + TEXTURED_MULTI_SAMPLE_FN + """
+            void main() {
+                vec4 c = sampleTex(vTexSlot, vUv) * vColor;
+                if (vBlendMode == 0) {
+                    fragColor = vec4(c.rgb * c.a, c.a);
+                } else if (vBlendMode == 1) {
+                    fragColor = vec4(c.rgb * c.a, 0.0);
+                } else {
+                    fragColor = c;
+                }
             }
             """;
 
@@ -207,6 +253,8 @@ public final class Standard2DPipelines {
             ShaderSource.of("sso-std2d-textured-world-alpha-discard", TEXTURED_WORLD_VS, TEXTURED_ALPHA_DISCARD_FS);
     private static final ShaderSource TEXTURED_WORLD_MULTI_SHADER =
             ShaderSource.of("sso-std2d-textured-world-multi", TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_FS);
+    private static final ShaderSource TEXTURED_WORLD_MULTI_PREMULT_SHADER =
+            ShaderSource.of("sso-std2d-textured-world-multi-premult", TEXTURED_WORLD_MULTI_PREMULT_VS, TEXTURED_MULTI_PREMULT_FS);
     private static final ShaderSource TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER =
             ShaderSource.of("sso-std2d-textured-world-multi-alpha-discard", TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_ALPHA_DISCARD_FS);
     private static final ShaderSource TEXTURED_MVP_SHADER =
@@ -220,8 +268,6 @@ public final class Standard2DPipelines {
             new CommandEncoderPool(256, 16, 32_768, 2 * 1024 * 1024, 128L * 1024L * 1024L);
 
     private static volatile RenderPipeline texturedWorldTriangles;
-    private static volatile RenderPipeline texturedWorldTriangleStrip;
-    private static volatile RenderPipeline texturedWorldTriangleFan;
     private static volatile RenderPipeline solidWorldTriangles;
     private static volatile RenderPipeline solidWorldTriangleStrip;
     private static volatile RenderPipeline solidWorldTriangleFan;
@@ -229,11 +275,13 @@ public final class Standard2DPipelines {
     private static volatile RenderPipeline texturedOrthoAlphaOnly;
     private static volatile RenderPipeline texturedWorldRgbOnly;
     private static volatile RenderPipeline solidWorldStencilClearZero;
-    private static volatile RenderPipeline solidWorldStencilWriteOne;
-    private static volatile RenderPipeline solidWorldStencilEqualOne;
     private static volatile RenderPipeline texturedWorldStencilWriteOneAlphaDiscard;
-    private static volatile RenderPipeline texturedWorldStencilAlwaysWriteOneAlphaDiscard;
     private static volatile RenderPipeline texturedWorldStencilEqualOne;
+    private static volatile RenderPipeline solidWorldStencilWriteRef;
+    private static volatile RenderPipeline solidWorldStencilEqualRef;
+    private static volatile RenderPipeline texturedWorldStencilWriteRefAlphaDiscard;
+    private static volatile RenderPipeline texturedWorldStencilAlwaysWriteRefAlphaDiscard;
+    private static volatile RenderPipeline texturedWorldStencilEqualRef;
 
     private Standard2DPipelines() {
     }
@@ -297,38 +345,8 @@ public final class Standard2DPipelines {
                 p = texturedWorldTriangles;
                 if (p == null) {
                     p = registerTexturedWorld("sso-std2d-tex-tri", PrimitiveTopology.TRIANGLES,
-                            StencilState.INHERIT, null, false);
+                            StencilState.INHERIT, null, false, true, false);
                     texturedWorldTriangles = p;
-                }
-            }
-        }
-        return p;
-    }
-
-    public static RenderPipeline texturedWorldTriangleStrip() {
-        RenderPipeline p = texturedWorldTriangleStrip;
-        if (p == null) {
-            synchronized (Standard2DPipelines.class) {
-                p = texturedWorldTriangleStrip;
-                if (p == null) {
-                    p = registerTexturedWorld("sso-std2d-tex-strip", PrimitiveTopology.TRIANGLE_STRIP,
-                            StencilState.INHERIT, null, false);
-                    texturedWorldTriangleStrip = p;
-                }
-            }
-        }
-        return p;
-    }
-
-    public static RenderPipeline texturedWorldTriangleFan() {
-        RenderPipeline p = texturedWorldTriangleFan;
-        if (p == null) {
-            synchronized (Standard2DPipelines.class) {
-                p = texturedWorldTriangleFan;
-                if (p == null) {
-                    p = registerTexturedWorld("sso-std2d-tex-fan", PrimitiveTopology.TRIANGLE_FAN,
-                            StencilState.INHERIT, null, false);
-                    texturedWorldTriangleFan = p;
                 }
             }
         }
@@ -432,42 +450,8 @@ public final class Standard2DPipelines {
                     p = registerSolidWorld("sso-std2d-stencil-clear0", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.NEVER, 0, 1, 0xFF,
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            null);
+                            null, false);
                     solidWorldStencilClearZero = p;
-                }
-            }
-        }
-        return p;
-    }
-
-    public static RenderPipeline solidWorldStencilWriteOne() {
-        RenderPipeline p = solidWorldStencilWriteOne;
-        if (p == null) {
-            synchronized (Standard2DPipelines.class) {
-                p = solidWorldStencilWriteOne;
-                if (p == null) {
-                    p = registerSolidWorld("sso-std2d-solid-stencil-write1", PrimitiveTopology.TRIANGLES,
-                            StencilState.enabled(CompareFunc.NEVER, 1, 1, 0xFF,
-                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            null);
-                    solidWorldStencilWriteOne = p;
-                }
-            }
-        }
-        return p;
-    }
-
-    public static RenderPipeline solidWorldStencilEqualOne() {
-        RenderPipeline p = solidWorldStencilEqualOne;
-        if (p == null) {
-            synchronized (Standard2DPipelines.class) {
-                p = solidWorldStencilEqualOne;
-                if (p == null) {
-                    p = registerSolidWorld("sso-std2d-solid-stencil-eq1", PrimitiveTopology.TRIANGLES,
-                            StencilState.enabled(CompareFunc.EQUAL, 1, 1, 0xFF,
-                                    StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
-                            null);
-                    solidWorldStencilEqualOne = p;
                 }
             }
         }
@@ -483,26 +467,8 @@ public final class Standard2DPipelines {
                     p = registerTexturedWorld("sso-std2d-stencil-write1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.NEVER, 1, 1, 0xFF,
                                     StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            null, true);
+                            null, true, false, false);
                     texturedWorldStencilWriteOneAlphaDiscard = p;
-                }
-            }
-        }
-        return p;
-    }
-
-    /** 正常输出颜色的同时，将非零 Alpha 像素写入模板值 1（用于武器受损贴花轮廓裁剪）。 */
-    public static RenderPipeline texturedWorldStencilAlwaysWriteOneAlphaDiscard() {
-        RenderPipeline p = texturedWorldStencilAlwaysWriteOneAlphaDiscard;
-        if (p == null) {
-            synchronized (Standard2DPipelines.class) {
-                p = texturedWorldStencilAlwaysWriteOneAlphaDiscard;
-                if (p == null) {
-                    p = registerTexturedWorld("sso-std2d-stencil-always-write1", PrimitiveTopology.TRIANGLES,
-                            StencilState.enabled(CompareFunc.ALWAYS, 1, 1, 0xFF,
-                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
-                            null, true);
-                    texturedWorldStencilAlwaysWriteOneAlphaDiscard = p;
                 }
             }
         }
@@ -518,8 +484,94 @@ public final class Standard2DPipelines {
                     p = registerTexturedWorld("sso-std2d-stencil-eq1", PrimitiveTopology.TRIANGLES,
                             StencilState.enabled(CompareFunc.EQUAL, 1, 1, 0xFF,
                                     StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
-                            null, false);
+                            null, false, true, false);
                     texturedWorldStencilEqualOne = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    public static RenderPipeline solidWorldStencilWriteRef() {
+        RenderPipeline p = solidWorldStencilWriteRef;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = solidWorldStencilWriteRef;
+                if (p == null) {
+                    p = registerSolidWorld("sso-std2d-solid-stencil-write", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.NEVER, 1, 0xFF, 0xFF,
+                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
+                            null, true);
+                    solidWorldStencilWriteRef = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    public static RenderPipeline solidWorldStencilEqualRef() {
+        RenderPipeline p = solidWorldStencilEqualRef;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = solidWorldStencilEqualRef;
+                if (p == null) {
+                    p = registerSolidWorld("sso-std2d-solid-stencil-eq", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.EQUAL, 1, 0xFF, 0xFF,
+                                    StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
+                            null, true);
+                    solidWorldStencilEqualRef = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    public static RenderPipeline texturedWorldStencilWriteRefAlphaDiscard() {
+        RenderPipeline p = texturedWorldStencilWriteRefAlphaDiscard;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = texturedWorldStencilWriteRefAlphaDiscard;
+                if (p == null) {
+                    p = registerTexturedWorld("sso-std2d-stencil-write", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.NEVER, 1, 0xFF, 0xFF,
+                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
+                            null, true, false, true);
+                    texturedWorldStencilWriteRefAlphaDiscard = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    /** 正常输出颜色的同时，将非零 Alpha 像素写入当前动态模板参考值（用于船体覆层与武器受损贴花裁剪）。 */
+    public static RenderPipeline texturedWorldStencilAlwaysWriteRefAlphaDiscard() {
+        RenderPipeline p = texturedWorldStencilAlwaysWriteRefAlphaDiscard;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = texturedWorldStencilAlwaysWriteRefAlphaDiscard;
+                if (p == null) {
+                    p = registerTexturedWorld("sso-std2d-stencil-always-write", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.ALWAYS, 1, 0xFF, 0xFF,
+                                    StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE),
+                            null, true, false, true);
+                    texturedWorldStencilAlwaysWriteRefAlphaDiscard = p;
+                }
+            }
+        }
+        return p;
+    }
+
+    public static RenderPipeline texturedWorldStencilEqualRef() {
+        RenderPipeline p = texturedWorldStencilEqualRef;
+        if (p == null) {
+            synchronized (Standard2DPipelines.class) {
+                p = texturedWorldStencilEqualRef;
+                if (p == null) {
+                    p = registerTexturedWorld("sso-std2d-stencil-eq", PrimitiveTopology.TRIANGLES,
+                            StencilState.enabled(CompareFunc.EQUAL, 1, 0xFF, 0xFF,
+                                    StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP),
+                            null, false, true, true);
+                    texturedWorldStencilEqualRef = p;
                 }
             }
         }
@@ -531,26 +583,56 @@ public final class Standard2DPipelines {
                                                        final StencilState stencilState,
                                                        final ColorMask colorMask,
                                                        final boolean alphaDiscard) {
+        return registerTexturedWorld(name, topology, stencilState, colorMask, alphaDiscard, false, false);
+    }
+
+    private static RenderPipeline registerTexturedWorld(final String name,
+                                                        final PrimitiveTopology topology,
+                                                        final StencilState stencilState,
+                                                        final ColorMask colorMask,
+                                                        final boolean alphaDiscard,
+                                                        final boolean premultipliedAlphaAddBatching,
+                                                        final boolean dynamicStencilRef) {
         final FlareDevice device = BridgeSupport.flareDevice();
         final boolean multiTex = topology == PrimitiveTopology.TRIANGLES;
+        final ShaderSource shader;
+        if (multiTex) {
+            if (alphaDiscard) {
+                shader = TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER;
+            } else if (premultipliedAlphaAddBatching) {
+                shader = TEXTURED_WORLD_MULTI_PREMULT_SHADER;
+            } else {
+                shader = TEXTURED_WORLD_MULTI_SHADER;
+            }
+        } else {
+            shader = alphaDiscard ? TEXTURED_WORLD_ALPHA_DISCARD_SHADER : TEXTURED_WORLD_SHADER;
+        }
+        final AlphaTestMode alphaTestMode;
+        if (alphaDiscard) {
+            alphaTestMode = AlphaTestMode.NOT_EQUAL_ZERO;
+        } else if (multiTex && premultipliedAlphaAddBatching) {
+            alphaTestMode = AlphaTestMode.DISABLED;
+        } else {
+            alphaTestMode = AlphaTestMode.INHERIT;
+        }
         final RenderPipelineDescriptor.Builder builder = RenderPipelineDescriptor.builder(name)
-                .shader(multiTex
-                        ? (alphaDiscard ? TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER : TEXTURED_WORLD_MULTI_SHADER)
-                        : (alphaDiscard ? TEXTURED_WORLD_ALPHA_DISCARD_SHADER : TEXTURED_WORLD_SHADER))
+                .shader(shader)
                 .vertexLayout(multiTex ? POS_UV_COLOR_SLOT_LAYOUT : POS_UV_COLOR_LAYOUT)
                 .primitiveTopology(topology)
                 .blendMode(BlendMode.ALPHA)
                 .dynamicBlend(true)
                 .stencilMode(StencilMode.INHERIT)
                 .stencilState(stencilState)
+                .dynamicStencilRef(dynamicStencilRef)
                 .colorMask(colorMask)
-                .alphaTestMode(alphaDiscard ? AlphaTestMode.NOT_EQUAL_ZERO : AlphaTestMode.INHERIT)
+                .alphaTestMode(alphaTestMode)
                 .standard2dProfile(alphaDiscard
                         ? Standard2DProfile.TEXTURED_COLOR_ALPHA_DISCARD
                         : Standard2DProfile.TEXTURED_COLOR);
         if (multiTex) {
             builder.textureSlotCount(MULTI_TEX_SLOTS)
-                    .texSlotAttributeByteOffset(POS_UV_COLOR_VERTEX_BYTES);
+                    .texSlotAttributeByteOffset(POS_UV_COLOR_VERTEX_BYTES)
+                    .premultipliedAlphaAddBatching(premultipliedAlphaAddBatching);
         } else {
             builder.textureSlotCount(1);
         }
@@ -561,6 +643,14 @@ public final class Standard2DPipelines {
                                                     final PrimitiveTopology topology,
                                                     final StencilState stencilState,
                                                     final ColorMask colorMask) {
+        return registerSolidWorld(name, topology, stencilState, colorMask, false);
+    }
+
+    private static RenderPipeline registerSolidWorld(final String name,
+                                                     final PrimitiveTopology topology,
+                                                     final StencilState stencilState,
+                                                     final ColorMask colorMask,
+                                                     final boolean dynamicStencilRef) {
         final FlareDevice device = BridgeSupport.flareDevice();
         return device.registerPipeline(RenderPipelineDescriptor.builder(name)
                 .shader(SOLID_WORLD_SHADER)
@@ -570,6 +660,7 @@ public final class Standard2DPipelines {
                 .dynamicBlend(true)
                 .stencilMode(StencilMode.INHERIT)
                 .stencilState(stencilState)
+                .dynamicStencilRef(dynamicStencilRef)
                 .colorMask(colorMask)
                 .alphaTestMode(AlphaTestMode.INHERIT)
                 .standard2dProfile(Standard2DProfile.SOLID_COLOR)

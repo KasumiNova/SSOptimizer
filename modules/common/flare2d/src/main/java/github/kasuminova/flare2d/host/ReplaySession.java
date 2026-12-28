@@ -114,4 +114,21 @@ public interface ReplaySession {
      */
     default void resetSubmissionStats() {
     }
+
+    /**
+     * 开关详细断批转移对与按管线流量统计（仅在观测开启时激活，常态关闭时零分配）。
+     */
+    default void setDetailedDiagnosticsEnabled(boolean enabled) {
+    }
+
+    /**
+     * 消费并归零当前观测周期内累计的断批转移对与管线工作量 Top 榜单。
+     */
+    default FlareReplayDiagnosticsSnapshot drainDiagnostics(int topLimit) {
+        return FlareReplayDiagnosticsSnapshot.EMPTY;
+    }
+
+    /** 清零详细诊断累加器。 */
+    default void resetDiagnostics() {
+    }
 }

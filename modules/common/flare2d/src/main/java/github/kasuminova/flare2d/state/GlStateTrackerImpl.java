@@ -172,6 +172,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private int dirtyMask;
     private int dirtyTexUnitMask;
     private int dirtyTex2dEnableMask;
+    private long legacyStencilTouchedEpoch = 1L;
 
     GlStateTrackerImpl(final GlBackend backend) {
         this.backend = Objects.requireNonNull(backend, "backend");
@@ -222,6 +223,19 @@ final class GlStateTrackerImpl implements GlStateTracker {
                             final AlphaTestMode alphaTest,
                             final int[] textures,
                             final int textureCount) {
+        enterModern(program, vao, blend, stencil, -1, colorMask, alphaTest, textures, textureCount);
+    }
+
+    @Override
+    public void enterModern(final int program,
+                            final int vao,
+                            final BlendMode blend,
+                            final StencilState stencil,
+                            final int stencilRefOverride,
+                            final ColorMask colorMask,
+                            final AlphaTestMode alphaTest,
+                            final int[] textures,
+                            final int textureCount) {
         if (textureCount < 0 || textureCount > MAX_TRACKED_TEX_UNITS) {
             throw new IllegalArgumentException("textureCount 超出范围 [0, " + MAX_TRACKED_TEX_UNITS + "]: " + textureCount);
         }
@@ -254,7 +268,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             applyModernBlend(blend);
         }
 
-        applyModernStencil(stencil == null ? StencilState.INHERIT : stencil);
+        applyModernStencil(stencil == null ? StencilState.INHERIT : stencil, stencilRefOverride);
         applyModernColorMask(colorMask);
         applyModernAlphaTest(alphaTest == null ? AlphaTestMode.INHERIT : alphaTest);
 
@@ -339,7 +353,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         }
     }
 
-    private void applyModernStencil(final StencilState stencil) {
+    private void applyModernStencil(final StencilState stencil, final int stencilRefOverride) {
         final StencilMode mode = stencil.mode();
         if (mode == StencilMode.DISABLED) {
             captureLegacyStencilEnableIfUnknown();
@@ -362,7 +376,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             if (stencil.overrideParameters()) {
                 captureLegacyStencilParamsIfUnknown();
                 final int func = stencil.func().glFunc();
-                final int ref = stencil.ref();
+                final int ref = stencilRefOverride >= 0 ? stencilRefOverride : stencil.ref();
                 final int readMask = stencil.readMask();
                 final int writeMask = stencil.writeMask();
                 final int sfail = stencil.stencilFail().glOp();
@@ -971,10 +985,37 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
         // 兼容域侧不逐条拦截 glStencilFunc/Op/Mask，退出现代域后无条件重置基线，覆盖“先覆盖后 INHERIT”路径。
         legacyStencilParamsUnknown = true;
+        if (legacyStencilEnabled || legacyStencilEnableUnknown) {
+            legacyStencilTouchedEpoch++;
+        }
         dirtyMask = 0;
         dirtyTexUnitMask = 0;
         dirtyTex2dEnableMask = 0;
         domain = GlExecutionDomain.LEGACY;
+    }
+
+    @Override
+    public void prepareModernStencilClear() {
+        transitionToModernIfNeeded();
+        captureLegacyStencilParamsIfUnknown();
+        if (!modernStencilParamsKnown
+                || modernStencilWriteMask != 0xFF
+                || modernStencilBackWriteMask != 0xFF) {
+            backend.stencilMask(0xFF);
+            modernStencilWriteMask = 0xFF;
+            modernStencilBackWriteMask = 0xFF;
+            dirtyMask |= DIRTY_STENCIL_PARAMS;
+        }
+    }
+
+    @Override
+    public long legacyStencilTouchedEpoch() {
+        return legacyStencilTouchedEpoch;
+    }
+
+    @Override
+    public void onLegacyClearStencilBuffer() {
+        legacyStencilTouchedEpoch++;
     }
 
     private void transitionToModernIfNeeded() {
@@ -1516,9 +1557,11 @@ final class GlStateTrackerImpl implements GlStateTracker {
             legacyDrawFramebufferUnknown = false;
             legacyReadFramebuffer = framebuffer;
             legacyReadFramebufferUnknown = false;
+            legacyStencilTouchedEpoch++;
         } else if (target == GL30.GL_DRAW_FRAMEBUFFER) {
             legacyDrawFramebuffer = framebuffer;
             legacyDrawFramebufferUnknown = false;
+            legacyStencilTouchedEpoch++;
         } else if (target == GL30.GL_READ_FRAMEBUFFER) {
             legacyReadFramebuffer = framebuffer;
             legacyReadFramebufferUnknown = false;
@@ -1654,6 +1697,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         } else if (capability == GL11.GL_STENCIL_TEST) {
             legacyStencilEnabled = true;
             legacyStencilEnableUnknown = false;
+            legacyStencilTouchedEpoch++;
             if (domain == GlExecutionDomain.MODERN && (!modernStencilEnableKnown || !modernStencilEnabled)) {
                 dirtyMask |= DIRTY_STENCIL_ENABLE;
             }
@@ -1850,6 +1894,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             legacyAlphaTestEnableUnknown = true;
         } else if (capability == GL11.GL_STENCIL_TEST) {
             legacyStencilEnableUnknown = true;
+            legacyStencilTouchedEpoch++;
         } else if (capability == GL11.GL_TEXTURE_2D) {
             if (legacyActiveTextureUnitUnknown) {
                 legacyTex2dEnableKnownMask = 0;
@@ -1873,6 +1918,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void invalidateLegacyStencilParams() {
         legacyStencilParamsUnknown = true;
+        legacyStencilTouchedEpoch++;
         if (domain == GlExecutionDomain.MODERN) {
             modernStencilParamsKnown = false;
         }
@@ -1925,6 +1971,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyAlphaFuncUnknown = true;
         legacyStencilEnableUnknown = true;
         legacyStencilParamsUnknown = true;
+        legacyStencilTouchedEpoch++;
         legacyColorMaskUnknown = true;
         legacyFogEnabled = false;
         legacyTexEnvNonDefaultMask = 0;
@@ -2068,6 +2115,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         dirtyMask = 0;
         dirtyTexUnitMask = 0;
         dirtyTex2dEnableMask = 0;
+        legacyStencilTouchedEpoch++;
     }
 
     @Override

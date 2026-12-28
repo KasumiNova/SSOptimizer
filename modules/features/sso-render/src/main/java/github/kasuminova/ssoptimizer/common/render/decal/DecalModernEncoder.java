@@ -113,8 +113,7 @@ public final class DecalModernEncoder {
             if (triangles == null) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            final float clearRadius = Math.max(hullWidth, hullHeight);
-            encodeStencilClearSquare(encoder, worldX, worldY, clearRadius);
+            encoder.nextStencilRef();
             if (slotCoverStencilEmitter != null) {
                 final ModernRenderOutcome coverOutcome = slotCoverStencilEmitter.emitToStencil(encoder, worldX, worldY);
                 if (coverOutcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
@@ -122,17 +121,16 @@ public final class DecalModernEncoder {
                 }
             }
             ShipMaskMeshCache.encodeTrianglesTransformed(
-                    encoder, Standard2DPipelines.solidWorldStencilWriteOne(), BlendMode.DISABLED,
+                    encoder, Standard2DPipelines.solidWorldStencilWriteRef(), BlendMode.DISABLED,
                     triangles, worldX, worldY, facingDeg, 0xFFFFFFFF);
         } else {
             final int hullTexId = ModernSpriteGeometry.peekSpriteTextureId(hullSprite, readyTexGen);
             if (hullTexId < 0) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            final float clearRadius = ship.getCollisionRadius() + 25.0f;
-            encodeStencilClearSquare(encoder, worldX, worldY, clearRadius);
-            encodeHullSpriteStencilWriteOne(encoder, hullSprite, hullTexId,
-                    worldX, worldY, hullWidth, hullHeight, shipAngleDeg);
+            encoder.nextStencilRef();
+            encodeHullSpriteStencilWrite(encoder, Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
+                    hullSprite, hullTexId, worldX, worldY, hullWidth, hullHeight, shipAngleDeg);
             if (slotCoverStencilEmitter != null) {
                 final ModernRenderOutcome coverOutcome = slotCoverStencilEmitter.emitToStencil(encoder, worldX, worldY);
                 if (coverOutcome == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
@@ -152,7 +150,7 @@ public final class DecalModernEncoder {
             outerSin = (float) Math.sin(rad);
         }
 
-        final RenderPipeline decalPipeline = Standard2DPipelines.texturedWorldStencilEqualOne();
+        final RenderPipeline decalPipeline = Standard2DPipelines.texturedWorldStencilEqualRef();
         if (drawBase) {
             encodeBaseQuads(encoder, decalPipeline, state.ssoptimizer$getBaseBlendMode(), baseTexId,
                     decals, count, alphaMult, worldX, worldY, shipAngleDeg, outerCos, outerSin, baseVisible);
@@ -185,6 +183,19 @@ public final class DecalModernEncoder {
                                                        final float hullWidth,
                                                        final float hullHeight,
                                                        final float angleDeg) {
+        encodeHullSpriteStencilWrite(encoder, Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+                hullSprite, hullTexId, centerX, centerY, hullWidth, hullHeight, angleDeg);
+    }
+
+    private static void encodeHullSpriteStencilWrite(final CommandEncoder encoder,
+                                                     final RenderPipeline stencilWritePipeline,
+                                                     final Sprite hullSprite,
+                                                     final int hullTexId,
+                                                     final float centerX,
+                                                     final float centerY,
+                                                     final float hullWidth,
+                                                     final float hullHeight,
+                                                     final float angleDeg) {
         final float w = Math.max(0.0f, hullWidth - 2.0f);
         final float h = Math.max(0.0f, hullHeight - 2.0f);
         if (hullTexId <= 0 || w <= 0.0f || h <= 0.0f) {
@@ -211,7 +222,7 @@ public final class DecalModernEncoder {
         final float vy = h * cos;
         final float ox = centerX - (ux * 0.5f + vx * 0.5f);
         final float oy = centerY - (uy * 0.5f + vy * 0.5f);
-        encoder.drawQuads(Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
+        encoder.drawQuads(stencilWritePipeline,
                 BlendMode.DISABLED, hullTexId, 1, (dst, off) -> {
                     ModernSpriteGeometry.writeTexVertex(dst, off, ox, oy, u0, v0, 0xFFFFFFFF);
                     ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES, ox + vx, oy + vy, u0, v1, 0xFFFFFFFF);

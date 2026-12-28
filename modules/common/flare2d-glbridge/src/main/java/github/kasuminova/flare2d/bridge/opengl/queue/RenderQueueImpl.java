@@ -2,11 +2,14 @@ package github.kasuminova.flare2d.bridge.opengl.queue;
 
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
+import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.host.FlareReplayDiagnosticsSnapshot;
 import github.kasuminova.flare2d.host.FlareReplayStatsSnapshot;
 import github.kasuminova.flare2d.host.ReplaySession;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.RenderGpuTimer;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
@@ -41,6 +44,16 @@ public final class RenderQueueImpl implements RenderQueue {
     /** aux 提交递增该纪元，使主线程仿真 GL 状态失效并重新同步。 */
     private static final java.util.concurrent.atomic.AtomicLong AUX_SUBMISSION_EPOCH =
             new java.util.concurrent.atomic.AtomicLong();
+    private static final boolean LOG_RENDER_DIAGNOSTICS =
+            Boolean.getBoolean("ssoptimizer.render.diagnosticsLog")
+                    || Boolean.getBoolean("ssoptimizer.render.gpuTimingLog");
+    private static final long DIAGNOSTICS_FLUSH_INTERVAL_NS = 5_000_000_000L;
+    private static final int DIAGNOSTICS_TOP_LIMIT = 10;
+    private static final FlareJfrEvents.FlareGpuTimingEvent GPU_TIMING_PROBE =
+            new FlareJfrEvents.FlareGpuTimingEvent();
+    private static final FlareJfrEvents.FlareDiagnosticsEvent DIAGNOSTICS_PROBE =
+            new FlareJfrEvents.FlareDiagnosticsEvent();
+    private static final RenderGpuTimer.SampleConsumer GPU_SAMPLE_EMITTER = RenderQueueImpl::emitGpuTimingEvent;
 
     private final int queueId = FlareTelemetryContext.nextQueueId();
     private final FramePool framePool;
@@ -81,6 +94,13 @@ public final class RenderQueueImpl implements RenderQueue {
     private ReentrantLock heldExecutionLock;
     /** 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。 */
     private volatile ReplaySession replaySession;
+    /** 关联的 Flare2D 宿主实例，供观测开启时执行异步硬件 GPU 时间戳查询。 */
+    private volatile FlareGlHost flareHost;
+    private final RenderGpuTimer gpuTimer = new RenderGpuTimer();
+    private boolean gpuTimingPreviouslyActive;
+    private boolean diagnosticsPreviouslyActive;
+    private int diagnosticsWindowSubmissions;
+    private long lastDiagnosticsFlushNanos;
 
     public void setFrameFailureHook(final Runnable hook) {
         this.frameFailureHook = hook;
@@ -92,6 +112,10 @@ public final class RenderQueueImpl implements RenderQueue {
 
     public void setReplaySession(final ReplaySession session) {
         this.replaySession = session;
+    }
+
+    public void setFlareHost(final FlareGlHost host) {
+        this.flareHost = host;
     }
 
     public RenderQueueImpl() {
@@ -640,6 +664,13 @@ public final class RenderQueueImpl implements RenderQueue {
             termination = failure;
             LOGGER.error("[SSOptimizer] 渲染线程异常退出", failure);
         } finally {
+            try {
+                final FlareGlHost cleanupHost = (org.lwjgl.opengl.Display.isCreated()
+                        && org.lwjgl.opengl.Display.isCurrent()) ? flareHost : null;
+                gpuTimer.close(cleanupHost);
+            } catch (Throwable cleanupError) {
+                LOGGER.warn("[SSOptimizer] 渲染线程退出清理 GPU 计时查询失败", cleanupError);
+            }
             discardPending(termination);
         }
     }
@@ -789,18 +820,50 @@ public final class RenderQueueImpl implements RenderQueue {
         }
         String outcome = "COMPLETED";
         FlareTelemetryContext.setActiveReplaySubmissionId(submissionId);
+        final ReplaySession session = replaySession;
+        final FlareGlHost host = flareHost;
+        final boolean diagActive = isDiagnosticsActive();
+        if (session != null) {
+            session.setDetailedDiagnosticsEnabled(diagActive);
+        }
+        final boolean gpuTimingActive = isGpuTimingActive();
+        if (!gpuTimingActive) {
+            if (gpuTimingPreviouslyActive) {
+                gpuTimingPreviouslyActive = false;
+                gpuTimer.discardInFlightAndResetCounters();
+            }
+        } else {
+            gpuTimingPreviouslyActive = true;
+        }
+        final boolean gpuTimingStarted = sliceIndex == 0
+                && gpuTimingActive
+                && host != null
+                && org.lwjgl.opengl.Display.isCreated();
+        if (gpuTimingStarted) {
+            gpuTimer.beginSubmission(host, submissionId, frameId, GPU_SAMPLE_EMITTER);
+        }
         try {
             requeued = runOrRequeue(
-                    frameSequence, submissionId, frameId, tracked, sliceIndex, entries, fences, completion, cursor, owningFrame, activeContinuation);
+                    frameSequence, submissionId, frameId, tracked, sliceIndex, entries, fences, completion,
+                    cursor, owningFrame, activeContinuation, gpuTimingStarted ? host : null);
             if (requeued != null) {
                 outcome = "SUSPENDED";
+                if (gpuTimingStarted) {
+                    gpuTimer.abortSubmission();
+                }
             } else {
+                if (gpuTimingStarted) {
+                    gpuTimer.endSubmission(host, submissionId, frameId, GPU_SAMPLE_EMITTER);
+                }
                 probing = true;
                 probeFrameErrors();
                 completion.complete(null);
             }
         } catch (Throwable failure) {
             outcome = "FAILED";
+            if (gpuTimingStarted) {
+                gpuTimer.abortSubmission();
+            }
             try {
                 if (requeued == null) {
                     signalFences(fences, failure);
@@ -860,12 +923,14 @@ public final class RenderQueueImpl implements RenderQueue {
             if (session != null) {
                 session.resetSubmissionStats();
             }
+            maybeFlushPeriodicDiagnostics(session, flareHost);
             return;
         }
         final FlareReplayStatsSnapshot stats = session != null
                 ? session.drainSubmissionStats()
                 : FlareReplayStatsSnapshot.EMPTY;
         if (stats.isEmpty() && blockingDelta == 0) {
+            maybeFlushPeriodicDiagnostics(session, flareHost);
             return;
         }
         event.submissionId = submissionId;
@@ -881,6 +946,104 @@ public final class RenderQueueImpl implements RenderQueue {
         event.topBlockingSite = siteSnapshot;
         event.topBlockingPname = pnameSnapshot;
         event.commit();
+        maybeFlushPeriodicDiagnostics(session, flareHost);
+    }
+
+    private static boolean isGpuTimingActive() {
+        return LOG_RENDER_DIAGNOSTICS || GPU_TIMING_PROBE.isEnabled() || DIAGNOSTICS_PROBE.isEnabled();
+    }
+
+    private static boolean isDiagnosticsActive() {
+        return LOG_RENDER_DIAGNOSTICS || DIAGNOSTICS_PROBE.isEnabled();
+    }
+
+    private static void emitGpuTimingEvent(final long submissionId,
+                                           final long frameId,
+                                           final long cpuTotalNs,
+                                           final long cpuModernNs,
+                                           final long cpuBatchNs,
+                                           final long cpuOtherGlNs,
+                                           final long gpuTotalNs,
+                                           final boolean stageSampled,
+                                           final long gpuModernNs,
+                                           final long gpuBatchNs,
+                                           final long gpuOtherGlNs) {
+        if (!GPU_TIMING_PROBE.isEnabled()) {
+            return;
+        }
+        final FlareJfrEvents.FlareGpuTimingEvent ev = new FlareJfrEvents.FlareGpuTimingEvent();
+        ev.submissionId = submissionId;
+        ev.frameId = frameId;
+        ev.cpuTotalNs = cpuTotalNs;
+        ev.cpuModernNs = cpuModernNs;
+        ev.cpuBatchNs = cpuBatchNs;
+        ev.cpuOtherGlNs = cpuOtherGlNs;
+        ev.gpuTotalNs = gpuTotalNs;
+        ev.stageSampled = stageSampled;
+        ev.gpuModernNs = gpuModernNs;
+        ev.gpuBatchNs = gpuBatchNs;
+        ev.gpuOtherGlNs = gpuOtherGlNs;
+        ev.commit();
+    }
+
+    private void maybeFlushPeriodicDiagnostics(final ReplaySession session, final FlareGlHost host) {
+        final boolean active = isDiagnosticsActive();
+        if (!active) {
+            if (diagnosticsPreviouslyActive) {
+                diagnosticsPreviouslyActive = false;
+                diagnosticsWindowSubmissions = 0;
+                lastDiagnosticsFlushNanos = 0L;
+                gpuTimer.resetWindowCounters();
+                if (session != null) {
+                    session.resetDiagnostics();
+                }
+            }
+            return;
+        }
+        diagnosticsPreviouslyActive = true;
+        diagnosticsWindowSubmissions++;
+        final long now = System.nanoTime();
+        if (lastDiagnosticsFlushNanos == 0L) {
+            lastDiagnosticsFlushNanos = now;
+            return;
+        }
+        if (now - lastDiagnosticsFlushNanos < DIAGNOSTICS_FLUSH_INTERVAL_NS) {
+            return;
+        }
+        if (host != null && org.lwjgl.opengl.Display.isCreated()) {
+            gpuTimer.pollCompleted(host, GPU_SAMPLE_EMITTER);
+        }
+        final String gpuSummary = gpuTimer.drainWindowSummary();
+        final FlareReplayDiagnosticsSnapshot diag = session != null
+                ? session.drainDiagnostics(DIAGNOSTICS_TOP_LIMIT)
+                : FlareReplayDiagnosticsSnapshot.EMPTY;
+        final int submissions = diagnosticsWindowSubmissions;
+        diagnosticsWindowSubmissions = 0;
+        lastDiagnosticsFlushNanos = now;
+
+        if (gpuSummary.isEmpty() && diag.isEmpty()) {
+            return;
+        }
+        if (DIAGNOSTICS_PROBE.isEnabled()) {
+            final FlareJfrEvents.FlareDiagnosticsEvent ev = new FlareJfrEvents.FlareDiagnosticsEvent();
+            ev.submissions = submissions;
+            ev.gpuSummary = gpuSummary;
+            ev.topPipelineBreaks = diag.topPipelineBreaks();
+            ev.topStateBreaks = diag.topStateBreaks();
+            ev.topTextureBreaks = diag.topTextureBreaks();
+            ev.topLegacyBreaks = diag.topLegacyBreaks();
+            ev.topPipelineWork = diag.topPipelineWork();
+            ev.commit();
+        }
+        if (LOG_RENDER_DIAGNOSTICS) {
+            LOGGER.info("[SSOptimizer][RenderDiag] subs=" + submissions
+                    + (gpuSummary.isEmpty() ? "" : " | " + gpuSummary)
+                    + (diag.topPipelineBreaks().isEmpty() ? "" : "\n  pipeBreaks: " + diag.topPipelineBreaks())
+                    + (diag.topStateBreaks().isEmpty() ? "" : "\n  stateBreaks: " + diag.topStateBreaks())
+                    + (diag.topTextureBreaks().isEmpty() ? "" : "\n  texBreaks: " + diag.topTextureBreaks())
+                    + (diag.topLegacyBreaks().isEmpty() ? "" : "\n  legacyBreaks: " + diag.topLegacyBreaks())
+                    + (diag.topPipelineWork().isEmpty() ? "" : "\n  pipelineWork: " + diag.topPipelineWork()));
+        }
     }
 
     private static final class Cursor {
@@ -915,7 +1078,8 @@ public final class RenderQueueImpl implements RenderQueue {
                                           final CompletableFuture<Void> completion,
                                           final Cursor cursor,
                                           final RenderFrame owningFrame,
-                                          final ContinuationTask activeContinuation) {
+                                          final ContinuationTask activeContinuation,
+                                          final FlareGlHost timingHost) {
         int nextEntry = cursor.entryIndex;
         int nextInner = cursor.innerIndex;
         boolean inMergedRun = false;
@@ -963,6 +1127,9 @@ public final class RenderQueueImpl implements RenderQueue {
                         if (session == null) {
                             throw new IllegalStateException("[SSOptimizer] 队列未绑定 ReplaySession，无法回放 CommandSegment");
                         }
+                        if (timingHost != null) {
+                            gpuTimer.switchStage(timingHost, RenderGpuTimer.STAGE_MODERN);
+                        }
                         nextEntry = (compositeSeg != null) ? entryIdx : (entryIdx + 1);
                         nextInner = (compositeSeg != null) ? (innerIdx + 1) : 0;
                         hasOpenModernSession = true;
@@ -976,6 +1143,9 @@ public final class RenderQueueImpl implements RenderQueue {
                     }
                     try {
                         if (command instanceof MergedBatchCommand merged) {
+                            if (timingHost != null) {
+                                gpuTimer.switchStage(timingHost, RenderGpuTimer.STAGE_BATCH);
+                            }
                             final Object nextLogical = peekNextLogicalEntry(
                                     entries, compositeSeg, entryIdx, innerIdx, totalEntries);
                             final boolean runTail = nextLogical == null
@@ -993,6 +1163,9 @@ public final class RenderQueueImpl implements RenderQueue {
                                                     peekNextLogicalEntry(
                                                             entries, compositeSeg, entryIdx, innerIdx, totalEntries));
                             if (!skipRedundantFlush) {
+                                if (timingHost != null) {
+                                    gpuTimer.switchStage(timingHost, RenderGpuTimer.STAGE_OTHER_GL);
+                                }
                                 command.execute();
                             }
                             inMergedRun = false;
