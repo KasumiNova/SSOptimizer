@@ -150,7 +150,13 @@ function Viewer({
     setActive(next?.recordingId ?? '');
     if (next) enterAnalysis();
     else if (location.hash === '#analysis') window.history.back();
-    set({ ...initial, eventType: next?.summary.sampleSources[0]?.eventType ?? initial.eventType });
+    const sources = next?.summary.sampleSources ?? [];
+    const firstSource = sources[0]?.eventType;
+    const preferredEvent =
+      !next?.example && firstSource === 'execution' && sources.some((s) => s.eventType === 'activity')
+        ? 'activity'
+        : (firstSource ?? initial.eventType);
+    set({ ...initial, eventType: preferredEvent });
     remember([]);
     pin([]);
     const eventsOnly = next && !next.summary.sampleSources.length;

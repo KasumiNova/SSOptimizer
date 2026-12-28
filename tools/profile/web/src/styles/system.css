@@ -1,0 +1,237 @@
+.sys-res {
+  margin: 0 0 var(--gutter);
+  padding: 3px 12px 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.sys-res-head {
+  justify-content: start;
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-height: 28px;
+  overflow: hidden;
+}
+.sys-res .heading {
+  font-size: 13px;
+  min-height: 26px;
+  gap: 6px;
+  flex: none;
+}
+.sys-res button.heading > svg:first-child {
+  width: 16px;
+  height: 16px;
+}
+.sys-res-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sys-res-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+.sys-res-grid.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sys-card {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--layer) 45%, var(--panel));
+  padding: 6px 10px 4px;
+  min-width: 0;
+}
+.sys-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 4px;
+}
+.sys-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.sys-card-title svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+.sys-legends {
+  gap: 4px;
+}
+.sys-legend {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 400;
+  padding: 0 5px;
+  gap: 5px;
+  min-height: 22px;
+  background: transparent;
+  border-color: transparent;
+  transition:
+    opacity var(--fast),
+    background-color var(--fast);
+}
+.sys-legend:hover {
+  background: var(--raised);
+  color: var(--fg);
+  border-color: var(--line);
+}
+.sys-legend b {
+  font-weight: 500;
+  color: var(--tone);
+}
+.sys-legend[aria-pressed='false'] {
+  opacity: 0.48;
+  text-decoration: line-through;
+}
+.sys-legend i {
+  content: '';
+  display: block;
+  border-radius: 2px;
+  width: 11px;
+  height: 3px;
+  background: var(--tone);
+}
+.sys-graph {
+  padding: 6px 14px 20px 40px;
+}
+.sys-plot {
+  position: relative;
+  height: clamp(64px, 8.2vh, 92px);
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+}
+.sys-plot > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  animation: reveal 420ms var(--ease);
+}
+.sys-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--line);
+  pointer-events: none;
+}
+.sys-gridline:nth-child(3) {
+  border-top-style: solid;
+}
+.sys-gridline span,
+.sys-tick {
+  position: absolute;
+  font-size: 10px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.sys-gridline .axis-left {
+  right: calc(100% + 9px);
+  transform: translateY(-52%);
+}
+.sys-tick {
+  top: calc(100% + 3px);
+  transform: translateX(-50%);
+}
+.sys-tick:last-of-type {
+  transform: translateX(-85%);
+}
+.sys-cursor,
+.sys-brush {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--wash);
+  border-inline: 1px solid var(--accent);
+  pointer-events: none;
+}
+.sys-cursor {
+  border-right: 0;
+}
+.sys-readout {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(12px);
+  font-size: 11px;
+  pointer-events: none;
+  min-width: 196px;
+  padding: 7px 10px;
+  z-index: 2;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 32px #03051245;
+  border-radius: 9px;
+}
+.sys-readout.flip {
+  transform: translateX(calc(-100% - 12px));
+}
+.sys-readout b {
+  font-weight: 500;
+  display: block;
+  white-space: nowrap;
+}
+.sys-readout div {
+  margin-top: 4px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--tone);
+}
+.sys-readout strong {
+  font-weight: 450;
+  color: var(--fg);
+}
+.sys-note {
+  font-size: 11px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+@media (max-width: 960px) {
+  .sys-res-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 665px) {
+  .sys-res {
+    padding-inline: 8px;
+  }
+  .sys-graph {
+    padding: 6px 10px 20px 34px;
+  }
+  .sys-gridline span,
+  .sys-tick {
+    font-size: 9px;
+  }
+  .sys-gridline .axis-left {
+    right: calc(100% + 5px);
+  }
+  .sys-readout,
+  .sys-readout.flip {
+    min-width: auto;
+    font-size: 10px;
+    padding: 5px;
+    left: 50% !important;
+    transform: translateX(-50%);
+    bottom: calc(100% - 16px);
+  }
+}

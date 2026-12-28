@@ -111,6 +111,18 @@ function Method({
                   ...(hasAmount(path.unit)
                     ? [[d.calltree.colShare, formatPct(path.node.share)] as [string, string]]
                     : []),
+                  ...(path.node.exec_weight != null && path.node.wait_weight != null
+                    ? ([
+                        [
+                          t('执行 (估算)', 'Execution (est.)'),
+                          cost(path.node.exec_weight, path.denominator, path.unit),
+                        ],
+                        [
+                          t('等待 (实测)', 'Wait (measured)'),
+                          cost(path.node.wait_weight, path.denominator, path.unit),
+                        ],
+                      ] as [string, string][])
+                    : []),
                 ]}
               />
             </>
@@ -335,6 +347,14 @@ function Flame({
               cost(n.self_weight, data.denominator, data.unit) +
               (hasAmount(data.unit)
                 ? ' · ' + cost(n.inclusive_weight, data.denominator, data.unit)
+                : '') +
+              (n.exec_weight != null && n.wait_weight != null
+                ? ' · ' +
+                  t('执行 ', 'Exec ') +
+                  absoluteWeight(data.unit, n.exec_weight) +
+                  ' / ' +
+                  t('等待 ', 'Wait ') +
+                  absoluteWeight(data.unit, n.wait_weight)
                 : '');
             return (
               <button

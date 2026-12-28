@@ -23,6 +23,7 @@ import type { FrameChart } from '../types/frameChart';
 import { frameTrends } from '../utils/frameTrends';
 import { hasAmount, sourceHint, sourceLabel } from '../utils/sampleSources';
 import { TimelineView } from './TimelineView';
+import { SystemResourcesView, formatCpuModel } from './SystemResourcesView';
 
 function Metric({
   icon: Icon,
@@ -264,6 +265,7 @@ export function OverviewView() {
         )}
       </div>
       <TimelineView chart={chart} history={hasFrames ? undefined : history} />
+      <SystemResourcesView />
     </>
   );
 }
@@ -280,9 +282,23 @@ export function Metadata({
   const { t, d, locale } = useText();
   const s = rec.summary,
     e = s.environment,
+    cpu = s.cpuInfo,
     v = s.session,
     c = s.capabilities,
     o = d.overview;
+  const cpuText = (() => {
+    const model = formatCpuModel(cpu, e?.cpu_model);
+    const topology =
+      cpu && cpu.cores > 0
+        ? cpu.hwThreads > cpu.cores
+          ? cpu.cores + t(' 核 / ', ' cores / ') + cpu.hwThreads + t(' 线程', ' threads')
+          : cpu.cores + t(' 核', ' cores')
+        : e?.cpu_cores
+          ? e.cpu_cores + t(' 核', ' cores')
+          : '';
+    if (model && topology) return model + ' · ' + topology;
+    return model || topology || null;
+  })();
   const selected = useQuery<SummaryResponse>('get_summary', sel.window ? range : null);
   const stats = sel.window ? selected : rec.summary;
   const f = stats?.frameMetrics;
@@ -334,7 +350,7 @@ export function Metadata({
           />
         </>
       )}
-      {e && (
+      {(e || cpuText) && (
         <>
           <h3>
             <Monitor />
@@ -342,28 +358,34 @@ export function Metadata({
           </h3>
           <Facts
             items={[
-              [t('系统', 'OS'), e.os_name + ' · ' + e.os_arch],
-              ['CPU', e.cpu_cores + t(' 核', ' cores')],
-              ['Java', e.java_version],
-              ['GPU', e.gl_renderer],
-              ['OpenGL', e.gl_version],
-              ['Flare2D', e.flare_tier],
-              [
-                t('显示', 'Display'),
-                e.width_px +
-                  ' × ' +
-                  e.height_px +
-                  ' · ' +
-                  e.max_fps +
-                  ' FPS · VSync ' +
-                  (e.vsync ? 'On' : 'Off'),
-              ],
+              ...(e ? [[t('系统', 'OS'), e.os_name + ' · ' + e.os_arch] as [string, string]] : []),
+              ...(cpuText ? [['CPU', cpuText] as [string, string]] : []),
+              ...(e
+                ? ([
+                    ['Java', e.java_version],
+                    ['GPU', e.gl_renderer],
+                    ['OpenGL', e.gl_version],
+                    ['Flare2D', e.flare_tier],
+                    [
+                      t('显示', 'Display'),
+                      e.width_px +
+                        ' × ' +
+                        e.height_px +
+                        ' · ' +
+                        e.max_fps +
+                        ' FPS · VSync ' +
+                        (e.vsync ? 'On' : 'Off'),
+                    ],
+                  ] as [string, string][])
+                : []),
             ]}
           />
-          <details>
-            <summary>Mods · {e.mod_count}</summary>
-            <p>{e.mods_summary.split(',').join(', ')}</p>
-          </details>
+          {e && (
+            <details>
+              <summary>Mods · {e.mod_count}</summary>
+              <p>{e.mods_summary.split(',').join(', ')}</p>
+            </details>
+          )}
         </>
       )}
       <h3>
@@ -404,6 +426,7 @@ export function Metadata({
           [o.capRender, d.coverage[c.render_stats]],
           [o.capWorker, d.coverage[c.worker_stats]],
           [o.capGc, d.coverage[c.gc]],
+          ...(c.system_stats ? [[o.capSystem, d.coverage[c.system_stats]] as [string, string]] : []),
         ]}
       />
       <h3>

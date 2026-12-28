@@ -2,6 +2,7 @@ export type Coverage = 'complete' | 'partial' | 'unavailable';
 export type EvidenceKind = 'measured' | 'sampled' | 'derived' | 'inferred';
 export type ThreadRole = 'main' | 'render' | 'shared_worker' | 'jvm' | 'other';
 export type SampleEventType =
+  | 'activity'
   | 'cpu'
   | 'execution'
   | 'profiler.WallClockSample'
@@ -54,6 +55,7 @@ export interface CapabilitiesDto {
   render_stats: Coverage;
   worker_stats: Coverage;
   gc: Coverage;
+  system_stats?: Coverage;
 }
 
 export interface ErrorEnvelope {
@@ -77,11 +79,21 @@ export interface SessionMetadata {
   thresholds: string;
 }
 
+export interface CpuInfoMetadata {
+  cpu: string;
+  description: string;
+  model?: string | null;
+  sockets: number;
+  cores: number;
+  hwThreads: number;
+}
+
 export interface EnvironmentMetadata {
   session_id: number;
   os_name: string;
   os_arch: string;
   cpu_cores: number;
+  cpu_model?: string | null;
   java_version: string;
   gl_vendor: string;
   gl_renderer: string;
@@ -122,6 +134,8 @@ export interface ThreadSummaryDto extends ThreadActivity {
   role: ThreadRole;
   roleBasis: string;
   samples: string;
+  avgCpuPct?: number | null;
+  idleNative?: boolean | null;
 }
 
 export interface SummaryResponse {
@@ -138,6 +152,7 @@ export interface SummaryResponse {
   eventTypeCounts: Record<string, string>;
   session: SessionMetadata | null;
   environment: EnvironmentMetadata | null;
+  cpuInfo?: CpuInfoMetadata | null;
   frameMetrics: FrameMetrics | null;
   gcPauseUnionNs: string;
   threads: ThreadSummaryDto[];
@@ -168,6 +183,8 @@ export interface HotspotRowDto {
   methodId: string;
   symbol: string;
   weight: string;
+  execWeight?: string | null;
+  waitWeight?: string | null;
   share: number;
   subsystem: string;
   modId: string | null;
@@ -199,6 +216,8 @@ export interface CallTreeNode {
   symbol: string;
   self_weight: number;
   inclusive_weight: number;
+  exec_weight?: number | null;
+  wait_weight?: number | null;
   share: number;
   children: CallTreeNode[];
 }
@@ -210,6 +229,8 @@ export interface ThreadBranch {
 
 export interface ThreadRoot extends ThreadBranch {
   inclusive_weight: number;
+  exec_weight?: number | null;
+  wait_weight?: number | null;
   share: number;
   has_more: boolean;
   children: CallTreeNode[];
@@ -449,6 +470,54 @@ export interface MemoryStatsResponse {
   maxRingPeakBytes: string;
   maxTexResidentBytes: string;
   points: MemoryPointDto[];
+  limitations: string[];
+}
+
+export interface SystemCpuPointDto {
+  timeNs: string;
+  machinePct: number;
+  processPct: number;
+  jvmUserPct: number;
+  jvmSystemPct: number;
+}
+
+export interface SystemMemoryPointDto {
+  timeNs: string;
+  systemUsedBytes: string | null;
+  systemTotalBytes: string | null;
+  systemPct: number | null;
+  processRssBytes: string | null;
+  processPct: number | null;
+  heapUsedBytes: string | null;
+  heapCommittedBytes: string | null;
+  heapMaxBytes: string | null;
+  heapPct: number | null;
+}
+
+export interface SystemStatsSummaryDto {
+  avgMachineCpuPct: number | null;
+  maxMachineCpuPct: number | null;
+  avgProcessCpuPct: number | null;
+  maxProcessCpuPct: number | null;
+  avgSystemRamPct: number | null;
+  maxSystemRamPct: number | null;
+  maxProcessRssBytes: string | null;
+  maxProcessRamPct: number | null;
+  maxHeapUsedBytes: string | null;
+  maxHeapPct: number | null;
+}
+
+export interface SystemStatsResponse {
+  schemaVersion: number;
+  evidenceKind: EvidenceKind;
+  coverage: Coverage;
+  window: WindowDto;
+  cpuInfo: CpuInfoMetadata | null;
+  physicalTotalBytes: string | null;
+  heapMaxBytes: string | null;
+  cpuPoints: SystemCpuPointDto[];
+  memoryPoints: SystemMemoryPointDto[];
+  summary: SystemStatsSummaryDto;
   limitations: string[];
 }
 

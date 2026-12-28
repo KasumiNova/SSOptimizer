@@ -62,7 +62,14 @@ export function ThreadChoice({ items }: { items: ThreadSummaryDto[] }) {
             change({ threadId: th.threadId, threadRole: '', root: null, attribution: null })
           }
         >
-          {threadLabel(th, unnamed).label}
+          <span>
+            {threadLabel(th, unnamed).label}
+            {th.idleNative
+              ? ' · ' + t('空闲原生阻塞', 'Idle native')
+              : th.avgCpuPct != null
+                ? ' · CPU ' + (th.avgCpuPct * 100).toFixed(1) + '%'
+                : ''}
+          </span>
           {selected === th && <Check />}
         </Item>
       ))}

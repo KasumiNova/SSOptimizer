@@ -179,9 +179,31 @@ export function Sheet({
     </Dialog.Root>
   );
 }
-export function Bar({ share, colour = 'violet' }: { share: number; colour?: string }) {
+export function Bar({
+  share,
+  colour = 'violet',
+  execShare,
+  waitShare,
+  title,
+}: {
+  share: number;
+  colour?: string;
+  execShare?: number;
+  waitShare?: number;
+  title?: string;
+}) {
+  if (execShare != null && waitShare != null) {
+    const execPct = Math.min(100, Math.max(execShare, 0) * 100);
+    const waitPct = Math.min(100 - execPct, Math.max(waitShare, 0) * 100);
+    return (
+      <span className="bar split" title={title}>
+        {execPct > 0 && <i className="seg-exec" style={{ width: execPct + '%' }} />}
+        {waitPct > 0 && <i className="seg-wait" style={{ width: waitPct + '%' }} />}
+      </span>
+    );
+  }
   return (
-    <span className={'bar ' + colour}>
+    <span className={'bar ' + colour} title={title}>
       <i style={{ transform: 'scaleX(' + Math.min(1, Math.max(share, 0)) + ')' }} />
     </span>
   );

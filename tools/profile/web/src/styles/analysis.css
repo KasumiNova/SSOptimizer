@@ -144,6 +144,53 @@ th {
 .bar.violet i {
   background: linear-gradient(90deg, #8060f7, #b19aff);
 }
+.bar.split {
+  display: flex;
+  align-items: stretch;
+}
+.bar.split i {
+  animation: none;
+  border-radius: 0;
+  transition: width 0.25s var(--ease);
+}
+.bar.split i:first-child {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+.bar.split i:last-child {
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+.bar.split .seg-exec {
+  background: linear-gradient(90deg, #8060f7, #b19aff);
+}
+.bar.split .seg-wait {
+  background: var(--amber);
+}
+.activity-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.activity-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.activity-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 4px;
+  border-radius: 2px;
+}
+.activity-legend .dot-exec {
+  background: var(--violet);
+}
+.activity-legend .dot-wait {
+  background: var(--amber);
+}
 mark {
   background: #f9c567;
   color: #222027;

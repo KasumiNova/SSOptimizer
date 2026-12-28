@@ -252,17 +252,31 @@ function CostHeading({ unit, hot, groupedThreads }: ListOptions) {
         <Hint label={sourceHint(source, t)}>
           <span className="estimate" tabIndex={0}>
             <span className="truncate">
-              {source.eventType === 'execution'
-                ? t('执行分布 · 估算', 'Execution distribution')
-                : sourceLabel(source, t) +
-                  t('占比', ' share') +
-                  (source.eventType === 'cpu' || source.eventType === 'profiler.WallClockSample'
-                    ? t(' · 估算', ' · est.')
-                    : '')}
+              {source.eventType === 'activity'
+                ? t('执行(估算) + 等待(实测)', 'Exec (est.) + Wait (measured)')
+                : source.eventType === 'execution'
+                  ? t('执行分布 · 估算', 'Execution distribution')
+                  : sourceLabel(source, t) +
+                    t('占比', ' share') +
+                    (source.eventType === 'cpu' || source.eventType === 'profiler.WallClockSample'
+                      ? t(' · 估算', ' · est.')
+                      : '')}
             </span>
             <Info />
           </span>
         </Hint>
+      )}
+      {source?.eventType === 'activity' && (
+        <span className="activity-legend">
+          <span>
+            <i className="dot-exec" />
+            {t('执行', 'Exec')}
+          </span>
+          <span>
+            <i className="dot-wait" />
+            {t('等待', 'Wait')}
+          </span>
+        </span>
       )}
       {!hot && (
         <span className="row-help">
@@ -664,12 +678,28 @@ export function Tree({
         <span className="leaf" />
       );
       const share = <Share share={node.share} cutoff={row.cutoff} />;
+      const denomNum = Number(data.denominator);
+      const hasSplit = node.exec_weight != null && node.wait_weight != null && denomNum > 0;
+      const splitTitle = hasSplit
+        ? t('执行(估算) ', 'Exec (est.) ') +
+          absoluteWeight(data.unit, node.exec_weight!) +
+          ' · ' +
+          t('等待(实测) ', 'Wait (measured) ') +
+          absoluteWeight(data.unit, node.wait_weight!)
+        : undefined;
       const totals = (
         <>
           {showAmount && (
-            <span className="total">{absoluteWeight(data.unit, node.inclusive_weight)}</span>
+            <span className="total" title={splitTitle}>
+              {absoluteWeight(data.unit, node.inclusive_weight)}
+            </span>
           )}
-          <Bar share={node.share} />
+          <Bar
+            share={node.share}
+            execShare={hasSplit ? node.exec_weight! / denomNum : undefined}
+            waitShare={hasSplit ? node.wait_weight! / denomNum : undefined}
+            title={splitTitle}
+          />
         </>
       );
       let line: ReactNode;
@@ -889,9 +919,43 @@ export function Hotspots({ q, menu, full }: { q: string; menu: OpenMenu; full: b
               </span>
             )}
             {hasAmount(first.unit) && (
-              <span className="total">{absoluteWeight(first.unit, r.weight)}</span>
+              <span
+                className="total"
+                title={
+                  r.execWeight != null && r.waitWeight != null
+                    ? t('执行(估算) ', 'Exec (est.) ') +
+                      absoluteWeight(first.unit, r.execWeight) +
+                      ' · ' +
+                      t('等待(实测) ', 'Wait (measured) ') +
+                      absoluteWeight(first.unit, r.waitWeight)
+                    : undefined
+                }
+              >
+                {absoluteWeight(first.unit, r.weight)}
+              </span>
             )}
-            <Bar share={r.share} />
+            <Bar
+              share={r.share}
+              execShare={
+                r.execWeight != null && r.waitWeight != null && Number(first.denominator) > 0
+                  ? Number(r.execWeight) / Number(first.denominator)
+                  : undefined
+              }
+              waitShare={
+                r.execWeight != null && r.waitWeight != null && Number(first.denominator) > 0
+                  ? Number(r.waitWeight) / Number(first.denominator)
+                  : undefined
+              }
+              title={
+                r.execWeight != null && r.waitWeight != null
+                  ? t('执行(估算) ', 'Exec (est.) ') +
+                    absoluteWeight(first.unit, r.execWeight) +
+                    ' · ' +
+                    t('等待(实测) ', 'Wait (measured) ') +
+                    absoluteWeight(first.unit, r.waitWeight)
+                  : undefined
+              }
+            />
           </Row>
           {expanded[r.methodId] && <Callers row={r} menu={menu} full={full} />}
         </div>

@@ -12,6 +12,8 @@ export const frameLabels: Record<NonNullable<FrameType>, string> = {
 
 export function sourceLabel(source: SampleSource, t: Translate) {
   switch (source.eventType) {
+    case 'activity':
+      return t('执行与等待', 'Execution + waits');
     case 'cpu':
       return source.unit === 'ns' ? t('CPU 耗时', 'CPU time') : t('CPU 分布', 'CPU distribution');
     case 'execution':
@@ -56,6 +58,11 @@ export function sourceHint(source: SampleSource, t: Translate) {
       'The sampling period could not be verified. Only relative shares are available.',
     );
   switch (source.eventType) {
+    case 'activity':
+      return t(
+        '合并执行采样（按采样周期换算估算时长）与 JVM 线程等待（实测时长），并自动过滤零 CPU 的空闲原生阻塞循环。紫色为执行，琥珀色为等待。',
+        'Combines execution samples (estimated from sampling period) with measured JVM thread waits, filtering idle zero-CPU native blocking loops. Violet shows execution and amber shows waits.',
+      );
     case 'cpu':
       return t(
         '估算各线程占用处理器的时间，含 Java 与原生栈。各线程可同时运行，累计 CPU 时间可能超过选区时长。',
