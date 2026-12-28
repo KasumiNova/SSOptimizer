@@ -31,6 +31,7 @@ import com.fs.starfarer.renderers.damage.DamageDecal;
 import com.fs.starfarer.renderers.fx.HitGlowEmitter;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
@@ -41,6 +42,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.BeamWeaponAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.BurstFireTrackerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.FighterBayAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.FighterLaunchBayAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.HitGlowEmitterAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.MissileRenderSpriteAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.MissileWeaponAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.MultiBarrelRecoilTrackerAccessor;
@@ -440,6 +442,141 @@ public final class WeaponModernEncoder {
                 additive ? BlendMode.ADDITIVE : null);
     }
 
+    private static final int GL_SRC_ALPHA_FACTOR = BlendFactor.SRC_ALPHA.glFactor();
+    private static final int GL_ONE_FACTOR = BlendFactor.ONE.glFactor();
+
+    private enum WeaponPass {
+        ALL,
+        BODY_ONLY,
+        GLOW_ONLY
+    }
+
+    /**
+     * 对单艘舰船的全部武器与机库按「主体与贴花 -> 全部加法发光与辉光」分两轮编码，
+     * 将单船内逐把武器引发的 {@code ALPHA <-> ADDITIVE} 乒乓切换压减为单次切换。
+     * 若舰船包含外露导弹挂架、活跃炮口蓄能弹体或非加法混合发光贴图，则保持逐把原顺序编码以保证遮挡与混合一致。
+     */
+    public static ModernRenderOutcome encodeShipModulesBatched(final CommandEncoder encoder,
+                                                               final List<ShipSlotEntity> modules,
+                                                               final float originX,
+                                                               final float originY,
+                                                               final float alphaMult,
+                                                               final long readyTexGen) {
+        if (modules == null || modules.isEmpty() || alphaMult <= 0.0f) {
+            return ModernRenderOutcome.SKIPPED;
+        }
+        final int n = modules.size();
+        if (n == 1 || !canBatchShipModules(modules)) {
+            boolean encodedAny = false;
+            for (int i = 0; i < n; i++) {
+                final ModernRenderOutcome out = encodeMain(
+                        encoder, modules.get(i), originX, originY, alphaMult, null, false, readyTexGen);
+                if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= out == ModernRenderOutcome.ENCODED;
+            }
+            return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+        }
+        boolean encodedAny = false;
+        for (int i = 0; i < n; i++) {
+            final ModernRenderOutcome out = encodeMainInternal(
+                    encoder, modules.get(i), originX, originY, alphaMult, null, false, readyTexGen, WeaponPass.BODY_ONLY);
+            if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            encodedAny |= out == ModernRenderOutcome.ENCODED;
+        }
+        for (int i = 0; i < n; i++) {
+            final ModernRenderOutcome out = encodeMainInternal(
+                    encoder, modules.get(i), originX, originY, alphaMult, null, false, readyTexGen, WeaponPass.GLOW_ONLY);
+            if (out == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            }
+            encodedAny |= out == ModernRenderOutcome.ENCODED;
+        }
+        return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
+    }
+
+    private static boolean canBatchShipModules(final List<ShipSlotEntity> modules) {
+        for (int i = 0, n = modules.size(); i < n; i++) {
+            final ShipSlotEntity entity = modules.get(i);
+            if (entity == null) {
+                continue;
+            }
+            final Class<?> cls = entity.getClass();
+            if (cls == BeamWeapon.class) {
+                final BeamWeaponAccessor acc = (BeamWeaponAccessor) entity;
+                if (!isNullOrAdditiveSprite(acc.ssoptimizer$getGlowSprite())
+                        || !isNullOrAdditiveSprite(acc.ssoptimizer$getGlowSpriteCopy())
+                        || !isNullOrAdditiveHitGlow(acc.ssoptimizer$getWeaponDamageEffect())) {
+                    return false;
+                }
+            } else if (cls == MissileWeapon.class) {
+                final MissileWeaponAccessor acc = (MissileWeaponAccessor) entity;
+                if (acc.ssoptimizer$isPerBarrelFlash()
+                        && acc.ssoptimizer$getAmmoTracker().getAmmo() > 0
+                        && !acc.ssoptimizer$getShip().isHulk()
+                        && !acc.ssoptimizer$getComponentHealthTracker().isPermanentlyDisabled()) {
+                    return false;
+                }
+                if (!isNullOrAdditiveSprite(acc.ssoptimizer$getGlowSprite())
+                        || !isNullOrAdditiveSprite(acc.ssoptimizer$getGlowSpriteAPI())
+                        || !isNullOrAdditiveHitGlow(acc.ssoptimizer$getWeaponDamageEffect())) {
+                    return false;
+                }
+            } else if (cls == PlasmaWeapon.class) {
+                final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) entity;
+                if (acc.ssoptimizer$isPlasma() && acc.ssoptimizer$getPlasmaShotCount() > 0) {
+                    return false;
+                }
+                if (!isNullOrAdditiveSprite(acc.ssoptimizer$getGlowSprite())
+                        || !isNullOrAdditiveSprite(acc.ssoptimizer$getChargeSprite())
+                        || !isNullOrAdditiveHitGlow(acc.ssoptimizer$getDamageEffect())) {
+                    return false;
+                }
+            } else if (cls == FighterBay.class) {
+                final FighterBayAccessor acc = (FighterBayAccessor) entity;
+                if (!isNullOrAdditiveEmitter(acc.ssoptimizer$getHitGlowEmitter())) {
+                    return false;
+                }
+            } else if (cls == FighterLaunchBay.class) {
+                final FighterLaunchBayAccessor acc = (FighterLaunchBayAccessor) entity;
+                if (!isNullOrAdditiveEmitter(acc.ssoptimizer$getLaunchGlowEmitter())) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isNullOrAdditiveSprite(final Sprite sprite) {
+        if (sprite == null) {
+            return true;
+        }
+        final SpriteUvAccessor acc = (SpriteUvAccessor) sprite;
+        return acc.ssoptimizer$getBlendSrc() == GL_SRC_ALPHA_FACTOR
+                && acc.ssoptimizer$getBlendDest() == GL_ONE_FACTOR;
+    }
+
+    private static boolean isNullOrAdditiveHitGlow(final WeaponDamageEffect wde) {
+        if (wde == null) {
+            return true;
+        }
+        return isNullOrAdditiveEmitter(((WeaponDamageEffectAccessor) wde).ssoptimizer$getHitGlowEmitter());
+    }
+
+    private static boolean isNullOrAdditiveEmitter(final HitGlowEmitter emitter) {
+        if (emitter == null) {
+            return true;
+        }
+        final HitGlowEmitterAccessor acc = (HitGlowEmitterAccessor) emitter;
+        return isNullOrAdditiveSprite(acc.ssoptimizer$getGlowSprite())
+                && isNullOrAdditiveSprite(acc.ssoptimizer$getSmallGlowSprite());
+    }
+
     /** 编码武器主体、炮管后坐力、特光与受击辉光（对应 {@code ShipSlotEntity.render}）。 */
     public static ModernRenderOutcome encodeMain(final CommandEncoder encoder,
                                                  final ShipSlotEntity entity,
@@ -449,26 +586,45 @@ public final class WeaponModernEncoder {
                                                  final Color colorOverride,
                                                  final boolean forceAdditive,
                                                  final long readyTexGen) {
+        return encodeMainInternal(encoder, entity, originX, originY, alphaMult,
+                colorOverride, forceAdditive, readyTexGen, WeaponPass.ALL);
+    }
+
+    private static ModernRenderOutcome encodeMainInternal(final CommandEncoder encoder,
+                                                          final ShipSlotEntity entity,
+                                                          final float originX,
+                                                          final float originY,
+                                                          final float alphaMult,
+                                                          final Color colorOverride,
+                                                          final boolean forceAdditive,
+                                                          final long readyTexGen,
+                                                          final WeaponPass pass) {
         if (entity == null || alphaMult <= 0.0f) {
             return ModernRenderOutcome.SKIPPED;
         }
         final Class<?> cls = entity.getClass();
         if (cls == BeamWeapon.class) {
             return encodeBeamWeapon(encoder, (BeamWeapon) entity, originX, originY,
-                    alphaMult, colorOverride, forceAdditive, readyTexGen);
+                    alphaMult, colorOverride, forceAdditive, readyTexGen, pass);
         }
         if (cls == MissileWeapon.class) {
             return encodeMissileWeapon(encoder, (MissileWeapon) entity, originX, originY,
-                    alphaMult, colorOverride, forceAdditive, readyTexGen);
+                    alphaMult, colorOverride, forceAdditive, readyTexGen, pass);
         }
         if (cls == PlasmaWeapon.class) {
             return encodePlasmaWeapon(encoder, (PlasmaWeapon) entity, originX, originY,
-                    alphaMult, colorOverride, forceAdditive, readyTexGen);
+                    alphaMult, colorOverride, forceAdditive, readyTexGen, pass);
         }
         if (cls == FighterBay.class) {
+            if (pass == WeaponPass.BODY_ONLY) {
+                return ModernRenderOutcome.SKIPPED;
+            }
             return encodeFighterBay(encoder, (FighterBayAccessor) entity, originX, originY, alphaMult, readyTexGen);
         }
         if (cls == FighterLaunchBay.class) {
+            if (pass == WeaponPass.BODY_ONLY) {
+                return ModernRenderOutcome.SKIPPED;
+            }
             return encodeFighterLaunchBay(encoder, (FighterLaunchBayAccessor) entity, originX, originY, alphaMult, readyTexGen);
         }
         return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
@@ -481,7 +637,8 @@ public final class WeaponModernEncoder {
                                                         final float alphaArg,
                                                         final Color colorOverride,
                                                         final boolean forceAdditive,
-                                                        final long readyTexGen) {
+                                                        final long readyTexGen,
+                                                        final WeaponPass pass) {
         final BeamWeaponAccessor acc = (BeamWeaponAccessor) weapon;
         final Ship ship = acc.ssoptimizer$getShip();
         final WeaponSlot slot = acc.ssoptimizer$getSlot();
@@ -492,7 +649,7 @@ public final class WeaponModernEncoder {
         final boolean hasSpecialGlow = glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY;
 
         if (acc.ssoptimizer$isHidden()) {
-            if (ship.isFighter() && hasSpecialGlow) {
+            if (pass != WeaponPass.BODY_ONLY && ship.isFighter() && hasSpecialGlow) {
                 final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
                 final float refH = glowSprite != null
                         ? ((SpriteUvAccessor) glowSprite).ssoptimizer$getHeight()
@@ -529,80 +686,85 @@ public final class WeaponModernEncoder {
             mainSprite = acc.ssoptimizer$getBarrelSprite();
         }
         final boolean additive = forceAdditive || acc.ssoptimizer$isAdditiveBlend();
-        final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
-        final boolean hasDamageDecals = needsDamageDecalRender(wde);
-        final RenderPipeline bodyPipeline = hasDamageDecals
-                ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
-                : Standard2DPipelines.texturedWorldTriangles();
         boolean encodedAny = false;
 
-        if (hasDamageDecals) {
-            DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
-                    ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
-        }
+        if (pass != WeaponPass.GLOW_ONLY) {
+            final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
+            final boolean hasDamageDecals = needsDamageDecalRender(wde);
+            final RenderPipeline bodyPipeline = hasDamageDecals
+                    ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
+                    : Standard2DPipelines.texturedWorldTriangles();
 
-        final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
-                facing - 90.0f, alpha, colorOverride, additive, readyTexGen);
-        if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-        }
-        encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
+            if (hasDamageDecals) {
+                DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
+                        ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
+            }
 
-        if (hasDamageDecals) {
-            final ModernRenderOutcome dmgOut = encodeWeaponDamageDecals(encoder, wde, facing, wx, wy, alpha, readyTexGen);
-            if (dmgOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
+                    facing - 90.0f, alpha, colorOverride, additive, readyTexGen);
+            if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            encodedAny |= dmgOut == ModernRenderOutcome.ENCODED;
+            encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
+
+            if (hasDamageDecals) {
+                final ModernRenderOutcome dmgOut = encodeWeaponDamageDecals(encoder, wde, facing, wx, wy, alpha, readyTexGen);
+                if (dmgOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= dmgOut == ModernRenderOutcome.ENCODED;
+            }
         }
 
-        final ModernRenderOutcome faderOut = emitWithFader(encoder, mainSprite, wx, wy,
-                facing - 90.0f, alpha, colorOverride, acc.ssoptimizer$getGlowFader(), readyTexGen);
-        if (faderOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-        }
-        encodedAny |= faderOut == ModernRenderOutcome.ENCODED;
-
-        if (hasSpecialGlow) {
-            final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
-            final float refH = glowSprite != null
-                    ? ((SpriteUvAccessor) glowSprite).ssoptimizer$getHeight()
-                    * (acc.ssoptimizer$isConvergeOnPoint() ? 0.5f : 1.0f)
-                    : 0.0f;
-            final ModernRenderOutcome spOut = emitSpecialGlow(encoder, acc.ssoptimizer$getNumBarrels(), aim, slot, spec,
-                    acc.ssoptimizer$getGlowSpriteCopy(), acc.ssoptimizer$getGlowColor(), glowAmount,
-                    refH,
-                    spec.getSpecialWeaponGlowWidth() * acc.ssoptimizer$getWeaponGlowWidthMult(),
-                    spec.getSpecialWeaponGlowHeight() * acc.ssoptimizer$getWeaponGlowHeightMult(),
-                    fluxBonus, alpha, originX, originY, readyTexGen);
-            if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+        if (pass != WeaponPass.BODY_ONLY) {
+            final ModernRenderOutcome faderOut = emitWithFader(encoder, mainSprite, wx, wy,
+                    facing - 90.0f, alpha, colorOverride, acc.ssoptimizer$getGlowFader(), readyTexGen);
+            if (faderOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            encodedAny |= spOut == ModernRenderOutcome.ENCODED;
-        }
+            encodedAny |= faderOut == ModernRenderOutcome.ENCODED;
 
-        final float beamGlow = acc.ssoptimizer$getRecoilAnimator().getRecoil()
-                * acc.ssoptimizer$getBeamFireTracker().getFireTimeElapsed();
-        if (beamGlow > 0.0f && glowSprite != null) {
-            final Color glowTint = colorOverride != null
-                    ? colorOverride
-                    : ((SpriteUvAccessor) glowSprite).ssoptimizer$getColor();
-            final ModernRenderOutcome gOut = ModernSpriteGeometry.emitJitteredSpriteStateless(
-                    encoder, glowSprite, readyTexGen, wx, wy, -1.0f, -1.0f,
-                    facing - 90.0f, ModernSpriteGeometry.packColor(glowTint, beamGlow * alpha),
-                    forceAdditive ? BlendMode.ADDITIVE : null, 2.0f, 2);
-            if (gOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            if (hasSpecialGlow) {
+                final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
+                final float refH = glowSprite != null
+                        ? ((SpriteUvAccessor) glowSprite).ssoptimizer$getHeight()
+                        * (acc.ssoptimizer$isConvergeOnPoint() ? 0.5f : 1.0f)
+                        : 0.0f;
+                final ModernRenderOutcome spOut = emitSpecialGlow(encoder, acc.ssoptimizer$getNumBarrels(), aim, slot, spec,
+                        acc.ssoptimizer$getGlowSpriteCopy(), acc.ssoptimizer$getGlowColor(), glowAmount,
+                        refH,
+                        spec.getSpecialWeaponGlowWidth() * acc.ssoptimizer$getWeaponGlowWidthMult(),
+                        spec.getSpecialWeaponGlowHeight() * acc.ssoptimizer$getWeaponGlowHeightMult(),
+                        fluxBonus, alpha, originX, originY, readyTexGen);
+                if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= spOut == ModernRenderOutcome.ENCODED;
+            }
+
+            final float beamGlow = acc.ssoptimizer$getRecoilAnimator().getRecoil()
+                    * acc.ssoptimizer$getBeamFireTracker().getFireTimeElapsed();
+            if (beamGlow > 0.0f && glowSprite != null) {
+                final Color glowTint = colorOverride != null
+                        ? colorOverride
+                        : ((SpriteUvAccessor) glowSprite).ssoptimizer$getColor();
+                final ModernRenderOutcome gOut = ModernSpriteGeometry.emitJitteredSpriteStateless(
+                        encoder, glowSprite, readyTexGen, wx, wy, -1.0f, -1.0f,
+                        facing - 90.0f, ModernSpriteGeometry.packColor(glowTint, beamGlow * alpha),
+                        forceAdditive ? BlendMode.ADDITIVE : null, 2.0f, 2);
+                if (gOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= gOut == ModernRenderOutcome.ENCODED;
+            }
+
+            final ModernRenderOutcome hitOut = emitWeaponHitGlow(encoder, acc.ssoptimizer$getWeaponDamageEffect(),
+                    wx, wy, facing, alpha, readyTexGen);
+            if (hitOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
-            encodedAny |= gOut == ModernRenderOutcome.ENCODED;
+            encodedAny |= hitOut == ModernRenderOutcome.ENCODED;
         }
-
-        final ModernRenderOutcome hitOut = emitWeaponHitGlow(encoder, acc.ssoptimizer$getWeaponDamageEffect(),
-                wx, wy, facing, alpha, readyTexGen);
-        if (hitOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-        }
-        encodedAny |= hitOut == ModernRenderOutcome.ENCODED;
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
 
@@ -613,7 +775,8 @@ public final class WeaponModernEncoder {
                                                            final float alphaArg,
                                                            final Color colorOverride,
                                                            final boolean forceAdditive,
-                                                           final long readyTexGen) {
+                                                           final long readyTexGen,
+                                                           final WeaponPass pass) {
         final MissileWeaponAccessor acc = (MissileWeaponAccessor) weapon;
         final Ship ship = acc.ssoptimizer$getShip();
         final WeaponSlot slot = acc.ssoptimizer$getSlot();
@@ -628,8 +791,8 @@ public final class WeaponModernEncoder {
         boolean encodedAny = false;
 
         final boolean hidden = acc.ssoptimizer$isHidden();
+        Sprite mainSprite = null;
         if (!hidden) {
-            final Sprite mainSprite;
             if (acc.ssoptimizer$isAnimated()) {
                 final Animation anim = acc.ssoptimizer$getAnimation();
                 alpha *= anim.getAlphaMult();
@@ -638,156 +801,164 @@ public final class WeaponModernEncoder {
                 mainSprite = acc.ssoptimizer$getBarrelSprite();
             }
 
-            final boolean hasRecoil = acc.ssoptimizer$hasRecoilAnimation();
-            final boolean barrelBelow = acc.ssoptimizer$isRenderBarrelBelow();
-            final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
-            final boolean hasDamageDecals = needsDamageDecalRender(wde);
-            final RenderPipeline bodyPipeline = hasDamageDecals
-                    ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
-                    : Standard2DPipelines.texturedWorldTriangles();
-            if (hasDamageDecals) {
-                DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
-                        ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
-            }
-            if (hasRecoil && barrelBelow) {
-                final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
-                        acc.ssoptimizer$getMultiBarrelRecoilTracker(), facing, wx, wy,
-                        alpha, colorOverride, forceAdditive, readyTexGen);
-                if (rOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+            if (pass != WeaponPass.GLOW_ONLY) {
+                final boolean hasRecoil = acc.ssoptimizer$hasRecoilAnimation();
+                final boolean barrelBelow = acc.ssoptimizer$isRenderBarrelBelow();
+                final WeaponDamageEffect wde = acc.ssoptimizer$getWeaponDamageEffect();
+                final boolean hasDamageDecals = needsDamageDecalRender(wde);
+                final RenderPipeline bodyPipeline = hasDamageDecals
+                        ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
+                        : Standard2DPipelines.texturedWorldTriangles();
+                if (hasDamageDecals) {
+                    DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
+                            ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
                 }
-                encodedAny |= rOut == ModernRenderOutcome.ENCODED;
-            }
-
-            final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
-                    facing - 90.0f, alpha, colorOverride, additive, readyTexGen);
-            if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
-
-            if (hasRecoil && !barrelBelow) {
-                final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
-                        acc.ssoptimizer$getMultiBarrelRecoilTracker(), facing, wx, wy,
-                        alpha, colorOverride, forceAdditive, readyTexGen);
-                if (rOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-                }
-                encodedAny |= rOut == ModernRenderOutcome.ENCODED;
-            }
-
-            if (hasDamageDecals) {
-                final ModernRenderOutcome dmgOut = encodeWeaponDamageDecals(encoder, wde, facing, wx, wy, alpha, readyTexGen);
-                if (dmgOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-                }
-                encodedAny |= dmgOut == ModernRenderOutcome.ENCODED;
-            }
-
-            final ModernRenderOutcome faderOut = emitWithFader(encoder, mainSprite, wx, wy,
-                    facing - 90.0f, alpha, colorOverride, acc.ssoptimizer$getSelectionFlashFader(), readyTexGen);
-            if (faderOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= faderOut == ModernRenderOutcome.ENCODED;
-
-            final float glowAmount = acc.ssoptimizer$getGlowAmount();
-            if (glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY) {
-                final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
-                final int fireCount = WeaponSpriteRenderer.getFireOffsetCount(slot, spec);
-                final Sprite refSprite = acc.ssoptimizer$getGlowSpriteAPI() != null
-                        ? acc.ssoptimizer$getGlowSpriteAPI()
-                        : acc.ssoptimizer$getBarrelSprite();
-                final float refH = refSprite != null ? ((SpriteUvAccessor) refSprite).ssoptimizer$getHeight() : 0.0f;
-                final ModernRenderOutcome spOut = emitSpecialGlow(encoder, fireCount, aim, slot, spec,
-                        acc.ssoptimizer$getGlowSprite(), acc.ssoptimizer$getGlowColor(), glowAmount,
-                        refH,
-                        spec.getSpecialWeaponGlowWidth() * acc.ssoptimizer$getWeaponGlowWidthMult(),
-                        spec.getSpecialWeaponGlowHeight() * acc.ssoptimizer$getOutOfAmmoDelay(),
-                        fluxBonus, alpha, originX, originY, readyTexGen);
-                if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-                }
-                encodedAny |= spOut == ModernRenderOutcome.ENCODED;
-            }
-
-            if (acc.ssoptimizer$isLoopAnimation()) {
-                final float charge = acc.ssoptimizer$getBurstFireTracker().getChargeProgress();
-                final Sprite glowApi = acc.ssoptimizer$getGlowSpriteAPI();
-                if (charge != 0.0f && glowApi != null) {
-                    final float gAlpha = acc.ssoptimizer$getRecoilAnimator().getRecoil() * charge;
-                    if (gAlpha > 0.0f) {
-                        final Color glowTint = colorOverride != null
-                                ? colorOverride
-                                : ((SpriteUvAccessor) glowApi).ssoptimizer$getColor();
-                        final float jitterRange = charge >= 0.7f ? 2.0f : 0.0f;
-                        final ModernRenderOutcome gOut = ModernSpriteGeometry.emitJitteredSpriteStateless(
-                                encoder, glowApi, readyTexGen, wx, wy, -1.0f, -1.0f,
-                                facing - 90.0f, ModernSpriteGeometry.packColor(glowTint, gAlpha * alpha),
-                                forceAdditive ? BlendMode.ADDITIVE : null, jitterRange, 2);
-                        if (gOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-                        }
-                        encodedAny |= gOut == ModernRenderOutcome.ENCODED;
-                    }
-                }
-            }
-        }
-
-        final int ammo = acc.ssoptimizer$getAmmoTracker().getAmmo();
-        if (acc.ssoptimizer$isPerBarrelFlash() && ammo > 0 && !ship.isHulk()
-                && !acc.ssoptimizer$getComponentHealthTracker().isPermanentlyDisabled()) {
-            final int fireCount = WeaponSpriteRenderer.getFireOffsetCount(slot, spec);
-            final List<?> renderSprites = acc.ssoptimizer$getMissileRenderSprites();
-            final Vector2f shipLoc = ship.getLocation();
-            if (renderSprites != null) {
-                final int count = Math.min(fireCount, renderSprites.size());
-                for (int i = 0; i < count; i++) {
-                    final MissileRenderSpriteAccessor mrs = (MissileRenderSpriteAccessor) renderSprites.get(i);
-                    final float mAlpha = mrs.ssoptimizer$getBrightness() * alpha;
-                    if (mAlpha <= 0.0f) {
-                        continue;
-                    }
-                    final Vector2f absLoc = aim.getAbsoluteLocation(WeaponSpriteRenderer.getFireOffset(slot, spec, i));
-                    final float mx = originX + (absLoc.x - shipLoc.x);
-                    final float my = originY + (absLoc.y - shipLoc.y);
-                    final float mAngle = facing + WeaponSpriteRenderer.getAngleOffset(slot, spec, i) - 90.0f;
-                    final ModernRenderOutcome mOut = emitWeaponSprite(encoder, mrs.ssoptimizer$getSprite(),
-                            mx, my, mAngle, mAlpha, colorOverride, additive, readyTexGen);
-                    if (mOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                if (hasRecoil && barrelBelow) {
+                    final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
+                            acc.ssoptimizer$getMultiBarrelRecoilTracker(), facing, wx, wy,
+                            alpha, colorOverride, forceAdditive, readyTexGen);
+                    if (rOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                         return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
                     }
-                    encodedAny |= mOut == ModernRenderOutcome.ENCODED;
+                    encodedAny |= rOut == ModernRenderOutcome.ENCODED;
+                }
+
+                final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, mainSprite, wx, wy,
+                        facing - 90.0f, alpha, colorOverride, additive, readyTexGen);
+                if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
+
+                if (hasRecoil && !barrelBelow) {
+                    final ModernRenderOutcome rOut = emitMultiBarrelRecoil(encoder, bodyPipeline,
+                            acc.ssoptimizer$getMultiBarrelRecoilTracker(), facing, wx, wy,
+                            alpha, colorOverride, forceAdditive, readyTexGen);
+                    if (rOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= rOut == ModernRenderOutcome.ENCODED;
+                }
+
+                if (hasDamageDecals) {
+                    final ModernRenderOutcome dmgOut = encodeWeaponDamageDecals(encoder, wde, facing, wx, wy, alpha, readyTexGen);
+                    if (dmgOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= dmgOut == ModernRenderOutcome.ENCODED;
+                }
+            }
+
+            if (pass != WeaponPass.BODY_ONLY) {
+                final ModernRenderOutcome faderOut = emitWithFader(encoder, mainSprite, wx, wy,
+                        facing - 90.0f, alpha, colorOverride, acc.ssoptimizer$getSelectionFlashFader(), readyTexGen);
+                if (faderOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                }
+                encodedAny |= faderOut == ModernRenderOutcome.ENCODED;
+
+                final float glowAmount = acc.ssoptimizer$getGlowAmount();
+                if (glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY) {
+                    final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
+                    final int fireCount = WeaponSpriteRenderer.getFireOffsetCount(slot, spec);
+                    final Sprite refSprite = acc.ssoptimizer$getGlowSpriteAPI() != null
+                            ? acc.ssoptimizer$getGlowSpriteAPI()
+                            : acc.ssoptimizer$getBarrelSprite();
+                    final float refH = refSprite != null ? ((SpriteUvAccessor) refSprite).ssoptimizer$getHeight() : 0.0f;
+                    final ModernRenderOutcome spOut = emitSpecialGlow(encoder, fireCount, aim, slot, spec,
+                            acc.ssoptimizer$getGlowSprite(), acc.ssoptimizer$getGlowColor(), glowAmount,
+                            refH,
+                            spec.getSpecialWeaponGlowWidth() * acc.ssoptimizer$getWeaponGlowWidthMult(),
+                            spec.getSpecialWeaponGlowHeight() * acc.ssoptimizer$getOutOfAmmoDelay(),
+                            fluxBonus, alpha, originX, originY, readyTexGen);
+                    if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= spOut == ModernRenderOutcome.ENCODED;
+                }
+
+                if (acc.ssoptimizer$isLoopAnimation()) {
+                    final float charge = acc.ssoptimizer$getBurstFireTracker().getChargeProgress();
+                    final Sprite glowApi = acc.ssoptimizer$getGlowSpriteAPI();
+                    if (charge != 0.0f && glowApi != null) {
+                        final float gAlpha = acc.ssoptimizer$getRecoilAnimator().getRecoil() * charge;
+                        if (gAlpha > 0.0f) {
+                            final Color glowTint = colorOverride != null
+                                    ? colorOverride
+                                    : ((SpriteUvAccessor) glowApi).ssoptimizer$getColor();
+                            final float jitterRange = charge >= 0.7f ? 2.0f : 0.0f;
+                            final ModernRenderOutcome gOut = ModernSpriteGeometry.emitJitteredSpriteStateless(
+                                    encoder, glowApi, readyTexGen, wx, wy, -1.0f, -1.0f,
+                                    facing - 90.0f, ModernSpriteGeometry.packColor(glowTint, gAlpha * alpha),
+                                    forceAdditive ? BlendMode.ADDITIVE : null, jitterRange, 2);
+                            if (gOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                            }
+                            encodedAny |= gOut == ModernRenderOutcome.ENCODED;
+                        }
+                    }
                 }
             }
         }
 
-        if (!hidden) {
-            final ModernRenderOutcome hitOut = emitWeaponHitGlow(encoder, acc.ssoptimizer$getWeaponDamageEffect(),
-                    wx, wy, facing, alpha, readyTexGen);
-            if (hitOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= hitOut == ModernRenderOutcome.ENCODED;
-        } else if (ship.isFighter()) {
-            final float glowAmount = acc.ssoptimizer$getGlowAmount();
-            if (glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY) {
-                final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
+        if (pass != WeaponPass.GLOW_ONLY) {
+            final int ammo = acc.ssoptimizer$getAmmoTracker().getAmmo();
+            if (acc.ssoptimizer$isPerBarrelFlash() && ammo > 0 && !ship.isHulk()
+                    && !acc.ssoptimizer$getComponentHealthTracker().isPermanentlyDisabled()) {
                 final int fireCount = WeaponSpriteRenderer.getFireOffsetCount(slot, spec);
-                final Sprite refSprite = acc.ssoptimizer$getGlowSpriteAPI() != null
-                        ? acc.ssoptimizer$getGlowSpriteAPI()
-                        : acc.ssoptimizer$getBarrelSprite();
-                final float refH = refSprite != null ? ((SpriteUvAccessor) refSprite).ssoptimizer$getHeight() : 0.0f;
-                final ModernRenderOutcome spOut = emitSpecialGlow(encoder, fireCount, aim, slot, spec,
-                        acc.ssoptimizer$getGlowSprite(), acc.ssoptimizer$getGlowColor(), glowAmount,
-                        refH,
-                        spec.getSpecialWeaponGlowWidth() * acc.ssoptimizer$getWeaponGlowWidthMult(),
-                        spec.getSpecialWeaponGlowHeight() * acc.ssoptimizer$getOutOfAmmoDelay(),
-                        fluxBonus, alpha, originX, originY, readyTexGen);
-                if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                final List<?> renderSprites = acc.ssoptimizer$getMissileRenderSprites();
+                final Vector2f shipLoc = ship.getLocation();
+                if (renderSprites != null) {
+                    final int count = Math.min(fireCount, renderSprites.size());
+                    for (int i = 0; i < count; i++) {
+                        final MissileRenderSpriteAccessor mrs = (MissileRenderSpriteAccessor) renderSprites.get(i);
+                        final float mAlpha = mrs.ssoptimizer$getBrightness() * alpha;
+                        if (mAlpha <= 0.0f) {
+                            continue;
+                        }
+                        final Vector2f absLoc = aim.getAbsoluteLocation(WeaponSpriteRenderer.getFireOffset(slot, spec, i));
+                        final float mx = originX + (absLoc.x - shipLoc.x);
+                        final float my = originY + (absLoc.y - shipLoc.y);
+                        final float mAngle = facing + WeaponSpriteRenderer.getAngleOffset(slot, spec, i) - 90.0f;
+                        final ModernRenderOutcome mOut = emitWeaponSprite(encoder, mrs.ssoptimizer$getSprite(),
+                                mx, my, mAngle, mAlpha, colorOverride, additive, readyTexGen);
+                        if (mOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                            return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                        }
+                        encodedAny |= mOut == ModernRenderOutcome.ENCODED;
+                    }
+                }
+            }
+        }
+
+        if (pass != WeaponPass.BODY_ONLY) {
+            if (!hidden) {
+                final ModernRenderOutcome hitOut = emitWeaponHitGlow(encoder, acc.ssoptimizer$getWeaponDamageEffect(),
+                        wx, wy, facing, alpha, readyTexGen);
+                if (hitOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                     return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
                 }
-                encodedAny |= spOut == ModernRenderOutcome.ENCODED;
+                encodedAny |= hitOut == ModernRenderOutcome.ENCODED;
+            } else if (ship.isFighter()) {
+                final float glowAmount = acc.ssoptimizer$getGlowAmount();
+                if (glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY) {
+                    final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
+                    final int fireCount = WeaponSpriteRenderer.getFireOffsetCount(slot, spec);
+                    final Sprite refSprite = acc.ssoptimizer$getGlowSpriteAPI() != null
+                            ? acc.ssoptimizer$getGlowSpriteAPI()
+                            : acc.ssoptimizer$getBarrelSprite();
+                    final float refH = refSprite != null ? ((SpriteUvAccessor) refSprite).ssoptimizer$getHeight() : 0.0f;
+                    final ModernRenderOutcome spOut = emitSpecialGlow(encoder, fireCount, aim, slot, spec,
+                            acc.ssoptimizer$getGlowSprite(), acc.ssoptimizer$getGlowColor(), glowAmount,
+                            refH,
+                            spec.getSpecialWeaponGlowWidth() * acc.ssoptimizer$getWeaponGlowWidthMult(),
+                            spec.getSpecialWeaponGlowHeight() * acc.ssoptimizer$getOutOfAmmoDelay(),
+                            fluxBonus, alpha, originX, originY, readyTexGen);
+                    if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= spOut == ModernRenderOutcome.ENCODED;
+                }
             }
         }
 
@@ -801,7 +972,8 @@ public final class WeaponModernEncoder {
                                                           final float alpha,
                                                           final Color colorOverride,
                                                           final boolean forceAdditive,
-                                                          final long readyTexGen) {
+                                                          final long readyTexGen,
+                                                          final WeaponPass pass) {
         final PlasmaWeaponAccessor acc = (PlasmaWeaponAccessor) weapon;
         final Ship ship = acc.ssoptimizer$getShip();
         final WeaponSlot slot = acc.ssoptimizer$getSlot();
@@ -815,85 +987,90 @@ public final class WeaponModernEncoder {
             final float wy = originY + rel.y;
             final float facing = aim.getFacing();
             final Sprite barrel = acc.ssoptimizer$getBarrelSprite();
-            final WeaponDamageEffect wde = acc.ssoptimizer$getDamageEffect();
-            final boolean hasDamageDecals = needsDamageDecalRender(wde);
-            final RenderPipeline bodyPipeline = hasDamageDecals
-                    ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
-                    : Standard2DPipelines.texturedWorldTriangles();
 
-            if (hasDamageDecals) {
-                DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
-                        ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
-            }
+            if (pass != WeaponPass.GLOW_ONLY) {
+                final WeaponDamageEffect wde = acc.ssoptimizer$getDamageEffect();
+                final boolean hasDamageDecals = needsDamageDecalRender(wde);
+                final RenderPipeline bodyPipeline = hasDamageDecals
+                        ? Standard2DPipelines.texturedWorldStencilAlwaysWriteOneAlphaDiscard()
+                        : Standard2DPipelines.texturedWorldTriangles();
 
-            final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, barrel, wx, wy,
-                    facing - 90.0f, alpha, colorOverride, forceAdditive, readyTexGen);
-            if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
+                if (hasDamageDecals) {
+                    DecalModernEncoder.encodeStencilClearSquare(encoder, wx, wy,
+                            ((WeaponDamageEffectAccessor) wde).ssoptimizer$getDecalSize() * 5.0f);
+                }
 
-            if (hasDamageDecals) {
-                final ModernRenderOutcome dmgOut = encodeWeaponDamageDecals(encoder, wde, facing, wx, wy, alpha, readyTexGen);
-                if (dmgOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                final ModernRenderOutcome mainOut = emitWeaponSprite(encoder, bodyPipeline, barrel, wx, wy,
+                        facing - 90.0f, alpha, colorOverride, forceAdditive, readyTexGen);
+                if (mainOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                     return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
                 }
-                encodedAny |= dmgOut == ModernRenderOutcome.ENCODED;
+                encodedAny |= mainOut == ModernRenderOutcome.ENCODED;
+
+                if (hasDamageDecals) {
+                    final ModernRenderOutcome dmgOut = encodeWeaponDamageDecals(encoder, wde, facing, wx, wy, alpha, readyTexGen);
+                    if (dmgOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= dmgOut == ModernRenderOutcome.ENCODED;
+                }
             }
 
-            final ModernRenderOutcome faderOut = emitWithFader(encoder, barrel, wx, wy,
-                    facing - 90.0f, alpha, colorOverride, acc.ssoptimizer$getSelectionFlashFader(), readyTexGen);
-            if (faderOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= faderOut == ModernRenderOutcome.ENCODED;
-
-            final Sprite chargeSprite = acc.ssoptimizer$getChargeSprite();
-            final float glowAmount = acc.ssoptimizer$getGlowAmount();
-            if (glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY) {
-                final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
-                final float refH = chargeSprite != null
-                        ? ((SpriteUvAccessor) chargeSprite).ssoptimizer$getHeight()
-                        : 0.0f;
-                final ModernRenderOutcome spOut = emitSpecialGlow(encoder, acc.ssoptimizer$getPlasmaShotCount(),
-                        aim, slot, spec,
-                        acc.ssoptimizer$getGlowSprite(), acc.ssoptimizer$getGlowColor(), glowAmount,
-                        refH,
-                        spec.getSpecialWeaponGlowWidth(),
-                        spec.getSpecialWeaponGlowHeight(),
-                        fluxBonus, alpha, originX, originY, readyTexGen);
-                if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            if (pass != WeaponPass.BODY_ONLY) {
+                final ModernRenderOutcome faderOut = emitWithFader(encoder, barrel, wx, wy,
+                        facing - 90.0f, alpha, colorOverride, acc.ssoptimizer$getSelectionFlashFader(), readyTexGen);
+                if (faderOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                     return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
                 }
-                encodedAny |= spOut == ModernRenderOutcome.ENCODED;
-            }
+                encodedAny |= faderOut == ModernRenderOutcome.ENCODED;
 
-            final float charge = acc.ssoptimizer$getChargeFireTracker().getChargeProgress();
-            final float gAlpha = acc.ssoptimizer$getRecoilAnimator().getRecoil() * charge;
-            if (chargeSprite != null && gAlpha > 0.0f) {
-                final Color glowTint = colorOverride != null
-                        ? colorOverride
-                        : ((SpriteUvAccessor) chargeSprite).ssoptimizer$getColor();
-                final float jitterRange = charge == 1.0f ? 2.0f : 0.0f;
-                final ModernRenderOutcome gOut = ModernSpriteGeometry.emitJitteredSpriteStateless(
-                        encoder, chargeSprite, readyTexGen, wx, wy, -1.0f, -1.0f,
-                        facing - 90.0f, ModernSpriteGeometry.packColor(glowTint, gAlpha * alpha),
-                        forceAdditive ? BlendMode.ADDITIVE : null, jitterRange, 2);
-                if (gOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                final Sprite chargeSprite = acc.ssoptimizer$getChargeSprite();
+                final float glowAmount = acc.ssoptimizer$getGlowAmount();
+                if (glowAmount > 0.0f || weapon.getType() == WeaponAPI.WeaponType.ENERGY) {
+                    final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
+                    final float refH = chargeSprite != null
+                            ? ((SpriteUvAccessor) chargeSprite).ssoptimizer$getHeight()
+                            : 0.0f;
+                    final ModernRenderOutcome spOut = emitSpecialGlow(encoder, acc.ssoptimizer$getPlasmaShotCount(),
+                            aim, slot, spec,
+                            acc.ssoptimizer$getGlowSprite(), acc.ssoptimizer$getGlowColor(), glowAmount,
+                            refH,
+                            spec.getSpecialWeaponGlowWidth(),
+                            spec.getSpecialWeaponGlowHeight(),
+                            fluxBonus, alpha, originX, originY, readyTexGen);
+                    if (spOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= spOut == ModernRenderOutcome.ENCODED;
+                }
+
+                final float charge = acc.ssoptimizer$getChargeFireTracker().getChargeProgress();
+                final float gAlpha = acc.ssoptimizer$getRecoilAnimator().getRecoil() * charge;
+                if (chargeSprite != null && gAlpha > 0.0f) {
+                    final Color glowTint = colorOverride != null
+                            ? colorOverride
+                            : ((SpriteUvAccessor) chargeSprite).ssoptimizer$getColor();
+                    final float jitterRange = charge == 1.0f ? 2.0f : 0.0f;
+                    final ModernRenderOutcome gOut = ModernSpriteGeometry.emitJitteredSpriteStateless(
+                            encoder, chargeSprite, readyTexGen, wx, wy, -1.0f, -1.0f,
+                            facing - 90.0f, ModernSpriteGeometry.packColor(glowTint, gAlpha * alpha),
+                            forceAdditive ? BlendMode.ADDITIVE : null, jitterRange, 2);
+                    if (gOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
+                    }
+                    encodedAny |= gOut == ModernRenderOutcome.ENCODED;
+                }
+
+                final ModernRenderOutcome hitOut = emitWeaponHitGlow(encoder, acc.ssoptimizer$getDamageEffect(),
+                        wx, wy, facing, alpha, readyTexGen);
+                if (hitOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                     return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
                 }
-                encodedAny |= gOut == ModernRenderOutcome.ENCODED;
+                encodedAny |= hitOut == ModernRenderOutcome.ENCODED;
             }
-
-            final ModernRenderOutcome hitOut = emitWeaponHitGlow(encoder, acc.ssoptimizer$getDamageEffect(),
-                    wx, wy, facing, alpha, readyTexGen);
-            if (hitOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-            }
-            encodedAny |= hitOut == ModernRenderOutcome.ENCODED;
         }
 
-        if (acc.ssoptimizer$isPlasma()) {
+        if (pass != WeaponPass.BODY_ONLY && acc.ssoptimizer$isPlasma()) {
             final PlasmaShot[] shots = acc.ssoptimizer$getPlasmaShots();
             final int count = acc.ssoptimizer$getPlasmaShotCount();
             final Vector2f shipLoc = ship.getLocation();

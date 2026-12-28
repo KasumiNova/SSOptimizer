@@ -132,7 +132,9 @@ public final class RenderPipelineDescriptor {
     }
 
     /**
-     * 返回每实例字节流中写入 {@code float texSlot} 的字节偏移；返回 {@code -1} 表示不自动写入纹理槽位（单纹理模式）。
+     * 返回每实例或每顶点字节流中 {@code float texSlot} 属性的字节偏移；返回 {@code -1} 表示不自动写入纹理槽位（单纹理模式）。
+     * 启用自动多纹理合批（返回值 {@code >= 0}）时，调用方写入顶点数据必须将该偏移初始化为 {@code 0.0f}，
+     * Flare2D 仅在合批分配到非零槽位（{@code slot > 0}）时原地回写槽位号。
      */
     public int texSlotAttributeByteOffset() {
         return texSlotAttributeByteOffset;

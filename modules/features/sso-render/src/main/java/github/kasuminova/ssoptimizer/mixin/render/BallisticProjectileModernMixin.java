@@ -10,6 +10,7 @@ import com.fs.starfarer.renderers.ProjectileRenderer;
 import com.fs.starfarer.renderers.ShineRenderer;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.BallisticProjectileEncoder;
+import github.kasuminova.ssoptimizer.common.render.entity.BallisticProjectileModernEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernEntityKind;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
@@ -22,7 +23,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
 @Mixin(targets = GameClassNames.BALLISTIC_PROJECTILE_DOTTED, remap = false)
-public abstract class BallisticProjectileModernMixin implements ModernParallelEntity {
+public abstract class BallisticProjectileModernMixin implements BallisticProjectileModernEntity {
     @Shadow
     private ProjectileSpec spec;
 
@@ -34,6 +35,36 @@ public abstract class BallisticProjectileModernMixin implements ModernParallelEn
 
     @Shadow
     private ShineRenderer shine;
+
+    @Override
+    public ProjectileSpec ssoptimizer$ballisticSpec() {
+        return this.spec;
+    }
+
+    @Override
+    public ProjectileRenderer.ProjectileAnimator ssoptimizer$ballisticAnimator() {
+        return this.projAnimator;
+    }
+
+    @Override
+    public TrailExtender ssoptimizer$ballisticTrailExtender() {
+        return this.trailExtender;
+    }
+
+    @Override
+    public ShineRenderer ssoptimizer$ballisticShine() {
+        return this.shine;
+    }
+
+    @Override
+    public Vector2f ssoptimizer$ballisticLocation() {
+        return ((BallisticProjectile) (Object) this).getLocation();
+    }
+
+    @Override
+    public Vector2f ssoptimizer$ballisticVelocity() {
+        return ((BallisticProjectile) (Object) this).getVelocity();
+    }
 
     @Override
     public ModernEntityKind ssoptimizer$modernEntityKind() {

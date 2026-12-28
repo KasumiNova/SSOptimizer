@@ -55,8 +55,10 @@ public final class ParticleBatchGl {
             return false;
         }
         final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
+        final int boundTex = BridgeSupport.currentRecordingTexture2d();
+        final int textureId = boundTex > 0 ? boundTex : CommandEncoder.TEXTURE_INHERIT_LEGACY;
         try {
-            final CommandSegment segment = encodeSegment(pipeline, blend, params);
+            final CommandSegment segment = encodeSegment(pipeline, blend, textureId, params);
             boolean submitted = false;
             try {
                 BridgeSupport.submitCommandSegment(segment);
@@ -151,6 +153,7 @@ public final class ParticleBatchGl {
 
     private static CommandSegment encodeSegment(final RenderPipeline pipeline,
                                                 final BlendMode blend,
+                                                final int textureId,
                                                 final ParticleParameters params) {
         final int quadCount = params.quadCount();
         final int lastRgba = params.lastColorRgba();
@@ -163,7 +166,7 @@ public final class ParticleBatchGl {
         final CommandEncoderPool encoderPool = Standard2DPipelines.largeEncoderPool();
         final CommandEncoder encoder = encoderPool.acquire();
         try {
-            encoder.drawQuads(pipeline, blend, CommandEncoder.TEXTURE_INHERIT_LEGACY, quadCount, params::expandInterleaved);
+            encoder.drawQuads(pipeline, blend, textureId, quadCount, params::expandInterleaved);
             encoder.recordLegacy(() -> BridgeSupport.syncLegacyTrailingVertexState(lr, lg, lb, la, smooth, 1.0f, 0.0f));
             return encoderPool.sealToPool(encoder);
         } catch (RuntimeException | Error failure) {

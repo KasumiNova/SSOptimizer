@@ -772,4 +772,23 @@ class VertexArrayBatchTest {
         }
         batch.end();
     }
+
+    @Test
+    void privateVaoDrawEligibilityMatchesPrimitiveAndDriverRules() {
+        assertTrue(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 4, true));
+        assertTrue(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 16_383 * 4, true));
+        assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 16_384 * 4, true));
+        assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 3, true));
+        assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_QUADS, 4, false));
+        assertFalse(VertexArrayBatch.shouldUseSharedQuadEbo(GL11.GL_TRIANGLES, 6, true));
+
+        assertTrue(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_TRIANGLES, 3, false));
+        assertTrue(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_TRIANGLE_STRIP, 4, false));
+        assertTrue(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_LINES, 2, false));
+        assertTrue(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_QUADS, 8, true));
+        assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_QUADS, 8, false));
+        assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_QUAD_STRIP, 8, true));
+        assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_POLYGON, 5, true));
+        assertFalse(VertexArrayBatch.canUsePrivateVaoDraw(GL11.GL_TRIANGLES, 0, true));
+    }
 }

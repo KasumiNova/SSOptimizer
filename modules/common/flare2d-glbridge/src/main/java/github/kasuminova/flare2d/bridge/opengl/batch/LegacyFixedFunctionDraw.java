@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.EXTDirectStateAccess;
 import org.lwjgl.opengl.GL11;
@@ -241,6 +242,7 @@ public final class LegacyFixedFunctionDraw {
 
     public static void clientActiveTexture(final int textureUnit) {
         GL13.glClientActiveTexture(textureUnit);
+        BridgeSupport.onExecutedClientActiveTexture(textureUnit);
     }
 
     public static int getClientActiveTexture() {
@@ -288,6 +290,7 @@ public final class LegacyFixedFunctionDraw {
     public static void resetClientVertexArraysExt() {
         EXTDirectStateAccess.glClientAttribDefaultEXT(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         GL13.glClientActiveTexture(GL13.GL_TEXTURE0);
+        BridgeSupport.onExecutedClientActiveTexture(GL13.GL_TEXTURE0);
     }
 
     public static void setSeparate2dVboPointers(final long posOffset, final long uvOffset, final long colorOffset) {

@@ -341,7 +341,7 @@ final class FlareDeviceBatchingTest {
             host.stateTracker().onLegacyBindVao(0);
             backend.currentVao = 0;
 
-            final RenderPipeline secondPipeline = host.registerPipeline(multiTexPipelineDescriptor(2));
+            final RenderPipeline secondPipeline = host.registerPipeline(multiTexPipelineDescriptor(3));
             final CommandEncoder mixedEnc = host.createEncoder();
             mixedEnc.drawInstanced(okPipeline, BlendMode.ALPHA, 300, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
             mixedEnc.drawInstanced(secondPipeline, BlendMode.ALPHA, 302, encodeInstance(2f, 3f, 1f), 0, INSTANCE_STRIDE, 1);

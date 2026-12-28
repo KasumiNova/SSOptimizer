@@ -15,6 +15,7 @@ import github.kasuminova.flare2d.pass.RenderTarget;
 import github.kasuminova.flare2d.pass.RenderTargetDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.pipeline.ShaderProgramCache;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.ColorMask;
@@ -28,6 +29,7 @@ import github.kasuminova.flare2d.texture.TextureUploads;
 import github.kasuminova.flare2d.texture.TextureWrap;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -47,13 +49,19 @@ import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 final class FlareGlHostImpl implements FlareGlHost {
-    static final int DEFAULT_RING_BUFFER_BYTES = 8 * 1024 * 1024;
+    static final int DEFAULT_RING_BUFFER_BYTES = 24 * 1024 * 1024;
     static final int DEFAULT_RING_SEGMENTS = 4;
     static final int DEFAULT_MAX_BATCH_INSTANCES = 16384;
     static final int MAX_SHARED_SHORT_QUADS = 16383;
 
     private static final System.Logger LOGGER = System.getLogger(FlareGlHostImpl.class.getName());
+    private static final boolean IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
     private static final int INITIAL_SLICE_CAPACITY = 64;
+    private static final int INITIAL_DEFERRED_DRAWS = 32;
+    private static final int INITIAL_DEFERRED_TEX = 64;
+    private static final int MAX_DEFERRED_DRAWS = 256;
+    private static final int MAX_DEFERRED_CHUNK_BYTES = 512 * 1024;
+    private static final int MAX_DEFERRED_ALIGNMENT = 4096;
 
     private final GlBackend backend;
     private final GlStateTracker stateTracker;
@@ -61,6 +69,7 @@ final class FlareGlHostImpl implements FlareGlHost {
     private final List<RenderPipeline> registeredPipelines = new CopyOnWriteArrayList<>();
     private final List<RenderTarget> registeredTargets = new CopyOnWriteArrayList<>();
     private final IdentityHashMap<RenderPipeline, Integer> pipelineBoundEbos = new IdentityHashMap<>();
+    private final ShaderProgramCache programCache = new ShaderProgramCache();
     private final int maxBatchInstances;
     private final FlareDevice publicView;
     private final ReplaySessionImpl replaySession;
@@ -156,6 +165,11 @@ final class FlareGlHostImpl implements FlareGlHost {
         return persistentBufferMappingDisabled ? caps.withoutBufferStorage() : caps;
     }
 
+    private boolean isNonPersistentStreaming() {
+        return !ringCapabilities().bufferStorage()
+                || (ringBuffer.bufferId() != 0 && !ringBuffer.isPersistent());
+    }
+
     @Override
     public int sharedQuadEbo(final int minQuads) {
         final int clamped = Math.min(MAX_SHARED_SHORT_QUADS, Math.max(1, minQuads));
@@ -203,7 +217,7 @@ final class FlareGlHostImpl implements FlareGlHost {
     @Override
     public RenderPipeline registerPipeline(final RenderPipelineDescriptor descriptor) {
         Objects.requireNonNull(descriptor, "descriptor");
-        final RenderPipeline pipeline = RenderPipeline.create(backend, descriptor);
+        final RenderPipeline pipeline = RenderPipeline.create(backend, descriptor, programCache);
         registeredPipelines.add(pipeline);
         return pipeline;
     }
@@ -216,7 +230,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         registeredPipelines.remove(pipeline);
         pipelineBoundEbos.remove(pipeline);
         tier2Helper.unregisterPipeline(pipeline);
-        if (replaySession.activePipeline == pipeline) {
+        if (replaySession.referencesPipeline(pipeline)) {
             replaySession.clearActiveBatch();
         }
         pipeline.close();
@@ -399,6 +413,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         for (int i = 0; i < registeredPipelines.size(); i++) {
             registeredPipelines.get(i).onContextRecreated();
         }
+        programCache.onContextRecreated();
         for (int i = 0; i < registeredTargets.size(); i++) {
             registeredTargets.get(i).onContextRecreated();
         }
@@ -437,6 +452,47 @@ final class FlareGlHostImpl implements FlareGlHost {
             b = t;
         }
         return a;
+    }
+
+    static int alignUp(final int cursor, final int alignment) {
+        if (cursor <= 0 || alignment <= 1) {
+            return Math.max(0, cursor);
+        }
+        final int remainder = cursor % alignment;
+        if (remainder == 0) {
+            return cursor;
+        }
+        final long aligned = (long) cursor + (alignment - remainder);
+        return aligned > Integer.MAX_VALUE ? -1 : (int) aligned;
+    }
+
+    static int lcmBounded(final int a, final int b, final int limit) {
+        if (a <= 0 || b <= 0) {
+            return Math.max(1, Math.max(a, b));
+        }
+        if (a % b == 0) {
+            return a <= limit ? a : -1;
+        }
+        if (b % a == 0) {
+            return b <= limit ? b : -1;
+        }
+        final int g = gcd(a, b);
+        final long lcm = (long) (a / g) * b;
+        return lcm > limit ? -1 : (int) lcm;
+    }
+
+    static boolean isBatchableArraysPrimitiveMode(final int glMode) {
+        return glMode == GL11.GL_TRIANGLES
+                || glMode == GL11.GL_LINES
+                || glMode == GL11.GL_POINTS;
+    }
+
+    static int primitiveModeVertexGroupSize(final int glMode) {
+        return switch (glMode) {
+            case GL11.GL_TRIANGLES -> 3;
+            case GL11.GL_LINES -> 2;
+            default -> 1;
+        };
     }
 
     private final class PublicFlareDeviceView implements FlareDevice {
@@ -517,9 +573,24 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
     }
 
+    private enum BatchKind {
+        NONE,
+        INSTANCED,
+        QUADS,
+        ARRAYS
+    }
+
+    private enum DeferredKind {
+        QUADS_SHARED_EBO,
+        INDEXED,
+        ARRAYS
+    }
+
     private final class ReplaySessionImpl implements ReplaySession {
+        private BatchKind activeBatchKind = BatchKind.NONE;
         private RenderPipeline activePipeline;
         private BlendMode activeBlend;
+        private boolean activeBatchAutoMultiTex;
         private final int[] activeTextures = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
         private int activeTextureCount;
 
@@ -531,9 +602,43 @@ final class FlareGlHostImpl implements FlareGlHost {
         private int pendingSliceCount;
         private int pendingTotalBytes;
         private int batchedInstances;
+
+        private DeferredKind[] deferredKinds = new DeferredKind[INITIAL_DEFERRED_DRAWS];
+        private RenderPipeline[] deferredPipelines = new RenderPipeline[INITIAL_DEFERRED_DRAWS];
+        private BlendMode[] deferredBlends = new BlendMode[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredTexStart = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredTexCount = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredEbos = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredCounts = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredIndexTypes = new int[INITIAL_DEFERRED_DRAWS];
+        private long[] deferredIndexOffsets = new long[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredSliceStart = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredSliceCount = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredDstOffset = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredByteLengths = new int[INITIAL_DEFERRED_DRAWS];
+        private int[] deferredStrides = new int[INITIAL_DEFERRED_DRAWS];
+        private int deferredDrawCount;
+
+        private ByteBuffer[] deferredSlicePages = new ByteBuffer[INITIAL_SLICE_CAPACITY];
+        private int[] deferredSliceOffsets = new int[INITIAL_SLICE_CAPACITY];
+        private int[] deferredSliceLengths = new int[INITIAL_SLICE_CAPACITY];
+        private int[] deferredSliceSlots = new int[INITIAL_SLICE_CAPACITY];
+        private int deferredTotalSliceCount;
+
+        private int[] deferredTexIds = new int[INITIAL_DEFERRED_TEX];
+        private int deferredTexLength;
+        private int deferredTotalBytes;
+        private int deferredAlignment = 1;
+        private final int[] deferredTexScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
+        private byte[] uploadStagingBytes = new byte[64 * 1024];
+        private int cachedAlignSegBytes;
+        private int cachedAlignStride;
+        private int cachedAlignWaste;
+        private boolean flushingDeferred;
+
         private final List<CommandSegment> retainedSegments = new ArrayList<>();
-        private CommandSegment currentReplayingSegment;
-        private boolean currentSegmentRetained;
+        private final ArrayList<CommandSegment> activeSegmentStack = new ArrayList<>();
+        private boolean[] activeSegmentRetained = new boolean[8];
         private RenderPassScopeImpl activeRenderPass;
         private final int[] singleTextureScratch = new int[1];
         private final long[] ringStatsScratch = new long[4];
@@ -545,6 +650,22 @@ final class FlareGlHostImpl implements FlareGlHost {
         private int statBreakCapacity;
         private int statBreakLegacy;
         private int statStateChanges;
+
+        private boolean hasPendingDraws() {
+            return activeBatchKind != BatchKind.NONE || deferredDrawCount > 0;
+        }
+
+        private boolean referencesPipeline(final RenderPipeline pipeline) {
+            if (activePipeline == pipeline) {
+                return true;
+            }
+            for (int i = 0; i < deferredDrawCount; i++) {
+                if (deferredPipelines[i] == pipeline) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private final CommandSink sink = new CommandSink() {
             @Override
@@ -618,59 +739,13 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (vertexCount <= 0 || byteLength <= 0) {
                     return;
                 }
-                flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
-                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
                 final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
                 if (texCount > 0) {
                     singleTextureScratch[0] = resolveSingleTexture(textureId);
                 }
-                final int[] boundTextures = texCount > 0 ? singleTextureScratch : null;
-                if (shouldUseTier2(desc)) {
-                    statDraws++;
-                    statBatches++;
-                    statStateChanges++;
-                    if (tier2Helper.isTier2A(desc)) {
-                        tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, texCount,
-                                dataPage, offset, byteLength, vertexCount);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = 0;
-                        }
-                    } else {
-                        tier2Helper.drawArraysTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, texCount,
-                                dataPage, offset, byteLength, vertexCount);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
-                        }
-                    }
-                    return;
-                }
-                final int stride = desc.vertexLayout().strideBytes();
-
-                stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
-                if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
-                }
-
-                preparePipeline(pipeline, slice.bufferId(), slice.byteOffset());
-                stateTracker.enterModern(
-                        pipeline.programId(),
-                        pipeline.vaoId(),
-                        effectiveBlend,
-                        desc.stencilState(),
-                        desc.colorMask(),
-                        desc.alphaTestMode(),
-                        boundTextures,
-                        texCount
-                );
-                if (activeRenderPass != null) {
-                    activeRenderPass.currentProgramId = pipeline.programId();
-                }
-                statDraws++;
-                statBatches++;
-                statStateChanges++;
-                backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
+                acceptDrawArrays(pipeline, blendOverride, texCount > 0 ? singleTextureScratch : null, texCount,
+                        dataPage, offset, byteLength, vertexCount, texCount == 1);
             }
 
             @Override
@@ -685,54 +760,8 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (vertexCount <= 0 || byteLength <= 0) {
                     return;
                 }
-                flushOpenBatch();
-                final RenderPipelineDescriptor desc = pipeline.descriptor();
-                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
-                final int[] boundTextures = textureCount > 0 ? textures : null;
-                if (shouldUseTier2(desc)) {
-                    statDraws++;
-                    statBatches++;
-                    statStateChanges++;
-                    if (tier2Helper.isTier2A(desc)) {
-                        tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, textureCount,
-                                dataPage, offset, byteLength, vertexCount);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = 0;
-                        }
-                    } else {
-                        tier2Helper.drawArraysTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, textureCount,
-                                dataPage, offset, byteLength, vertexCount);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
-                        }
-                    }
-                    return;
-                }
-                final int stride = desc.vertexLayout().strideBytes();
-
-                stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
-                if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
-                }
-                preparePipeline(pipeline, slice.bufferId(), slice.byteOffset());
-                stateTracker.enterModern(
-                        pipeline.programId(),
-                        pipeline.vaoId(),
-                        effectiveBlend,
-                        desc.stencilState(),
-                        desc.colorMask(),
-                        desc.alphaTestMode(),
-                        boundTextures,
-                        textureCount
-                );
-                if (activeRenderPass != null) {
-                    activeRenderPass.currentProgramId = pipeline.programId();
-                }
-                statDraws++;
-                statBatches++;
-                statStateChanges++;
-                backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
+                acceptDrawArrays(pipeline, blendOverride, textureCount > 0 ? textures : null, textureCount,
+                        dataPage, offset, byteLength, vertexCount, false);
             }
 
             @Override
@@ -748,80 +777,26 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (quadCount <= 0 || byteLength <= 0) {
                     return;
                 }
-                flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
-                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
-                final int stride = desc.vertexLayout().strideBytes();
-                final int quadBytes = stride * 4;
                 final int[] boundTextures;
                 final int boundTexCount;
+                final boolean autoMultiTexture;
                 if (textureCount >= 0) {
                     boundTextures = textureCount > 0 ? textures : null;
                     boundTexCount = textureCount;
+                    autoMultiTexture = false;
                 } else if (desc.textureSlotCount() > 0) {
                     singleTextureScratch[0] = resolveSingleTexture(textureId);
                     boundTextures = singleTextureScratch;
                     boundTexCount = 1;
+                    autoMultiTexture = true;
                 } else {
                     boundTextures = null;
                     boundTexCount = 0;
+                    autoMultiTexture = false;
                 }
-
-                final int eboId = sharedQuadEbo(Math.min(quadCount, MAX_SHARED_SHORT_QUADS));
-                final boolean useTier2 = shouldUseTier2(desc);
-                final boolean useBaseVertex = !useTier2 && capabilities().drawElementsBaseVertex();
-                int remainingQuads = quadCount;
-                int srcOffset = offset;
-                while (remainingQuads > 0) {
-                    final int chunkQuads = Math.min(remainingQuads, MAX_SHARED_SHORT_QUADS);
-                    final int chunkBytes = chunkQuads * quadBytes;
-                    final int copyOffset = srcOffset;
-                    if (useTier2) {
-                        statDraws++;
-                        statBatches++;
-                        statStateChanges++;
-                        if (tier2Helper.isTier2A(desc)) {
-                            tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
-                                    eboId, chunkQuads * 6, GL11.GL_UNSIGNED_SHORT, 0L,
-                                    dataPage, copyOffset, chunkBytes);
-                            if (activeRenderPass != null) {
-                                activeRenderPass.currentProgramId = 0;
-                            }
-                        } else {
-                            tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, boundTexCount,
-                                    eboId, chunkQuads * 6, GL11.GL_UNSIGNED_SHORT, 0L,
-                                    dataPage, copyOffset, chunkBytes);
-                            if (activeRenderPass != null) {
-                                activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
-                            }
-                        }
-                    } else {
-                        stateTracker.captureLegacyArrayBufferIfUnknown();
-                        final RingSlice slice = ringBuffer.write(chunkBytes, stride,
-                                (dst, baseOff) -> dst.put(baseOff, dataPage, copyOffset, chunkBytes));
-                        if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                            stateTracker.onModernArrayBufferBound(slice.bufferId());
-                        }
-                        submitIndexedInternal(
-                                pipeline,
-                                slice,
-                                eboId,
-                                chunkQuads * 6,
-                                GL11.GL_UNSIGNED_SHORT,
-                                0L,
-                                0,
-                                useBaseVertex,
-                                effectiveBlend,
-                                desc.stencilState(),
-                                desc.colorMask(),
-                                desc.alphaTestMode(),
-                                boundTextures,
-                                boundTexCount
-                        );
-                    }
-                    remainingQuads -= chunkQuads;
-                    srcOffset += chunkBytes;
-                }
+                acceptQuadDraw(pipeline, blendOverride, boundTextures, boundTexCount,
+                        dataPage, offset, byteLength, quadCount, autoMultiTexture);
             }
 
             @Override
@@ -839,59 +814,13 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (indexCount <= 0 || vertexCount <= 0 || byteLength <= 0) {
                     return;
                 }
-                flushOpenBatch();
                 final RenderPipelineDescriptor desc = pipeline.descriptor();
-                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
                 final int texCount = desc.textureSlotCount() > 0 ? 1 : 0;
                 if (texCount > 0) {
                     singleTextureScratch[0] = resolveSingleTexture(textureId);
                 }
-                final int[] boundTextures = texCount > 0 ? singleTextureScratch : null;
-                if (shouldUseTier2(desc)) {
-                    statDraws++;
-                    statBatches++;
-                    statStateChanges++;
-                    if (tier2Helper.isTier2A(desc)) {
-                        tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, texCount,
-                                elementBufferId, indexCount, indexType, indicesOffset,
-                                dataPage, offset, byteLength);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = 0;
-                        }
-                    } else {
-                        tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, texCount,
-                                elementBufferId, indexCount, indexType, indicesOffset,
-                                dataPage, offset, byteLength);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
-                        }
-                    }
-                    return;
-                }
-                final int stride = desc.vertexLayout().strideBytes();
-
-                stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
-                if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
-                }
-
-                submitIndexedInternal(
-                        pipeline,
-                        slice,
-                        elementBufferId,
-                        indexCount,
-                        indexType,
-                        indicesOffset,
-                        0,
-                        true,
-                        effectiveBlend,
-                        desc.stencilState(),
-                        desc.colorMask(),
-                        desc.alphaTestMode(),
-                        boundTextures,
-                        texCount
-                );
+                acceptDrawIndexed(pipeline, blendOverride, texCount > 0 ? singleTextureScratch : null, texCount,
+                        elementBufferId, indexCount, indexType, indicesOffset, dataPage, offset, byteLength);
             }
 
             @Override
@@ -910,54 +839,8 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (indexCount <= 0 || vertexCount <= 0 || byteLength <= 0) {
                     return;
                 }
-                flushOpenBatch();
-                final RenderPipelineDescriptor desc = pipeline.descriptor();
-                final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
-                final int[] boundTextures = textureCount > 0 ? textures : null;
-                if (shouldUseTier2(desc)) {
-                    statDraws++;
-                    statBatches++;
-                    statStateChanges++;
-                    if (tier2Helper.isTier2A(desc)) {
-                        tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, textureCount,
-                                elementBufferId, indexCount, indexType, indicesOffset,
-                                dataPage, offset, byteLength);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = 0;
-                        }
-                    } else {
-                        tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, textureCount,
-                                elementBufferId, indexCount, indexType, indicesOffset,
-                                dataPage, offset, byteLength);
-                        if (activeRenderPass != null) {
-                            activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
-                        }
-                    }
-                    return;
-                }
-                final int stride = desc.vertexLayout().strideBytes();
-
-                stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
-                if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
-                }
-                submitIndexedInternal(
-                        pipeline,
-                        slice,
-                        elementBufferId,
-                        indexCount,
-                        indexType,
-                        indicesOffset,
-                        0,
-                        capabilities().drawElementsBaseVertex(),
-                        effectiveBlend,
-                        desc.stencilState(),
-                        desc.colorMask(),
-                        desc.alphaTestMode(),
-                        boundTextures,
-                        textureCount
-                );
+                acceptDrawIndexed(pipeline, blendOverride, textureCount > 0 ? textures : null, textureCount,
+                        elementBufferId, indexCount, indexType, indicesOffset, dataPage, offset, byteLength);
             }
 
             @Override
@@ -1184,7 +1067,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 if (activeRenderPass != null) {
                     throw new IllegalStateException("禁止在开放的 RenderPass 内回放兼容域动作");
                 }
-                if (batchedInstances > 0) {
+                if (hasPendingDraws()) {
                     statBreakLegacy++;
                 }
                 flushOpenBatch();
@@ -1207,6 +1090,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private final StreamingRingBuffer.BufferWriter pendingBatchWriter = this::writePendingSlicesToGpu;
+        private final StreamingRingBuffer.BufferWriter pendingQuadWriter = this::writePendingRawSlicesToGpu;
+        private final StreamingRingBuffer.BufferWriter deferredBatchWriter = this::writeDeferredSlicesToGpu;
 
         @Override
         public void executeSegment(final CommandSegment segment) {
@@ -1217,10 +1102,12 @@ final class FlareGlHostImpl implements FlareGlHost {
                 segment.release();
                 return;
             }
-            final CommandSegment previousReplaying = currentReplayingSegment;
-            final boolean previousRetained = currentSegmentRetained;
-            currentReplayingSegment = segment;
-            currentSegmentRetained = false;
+            final int depth = activeSegmentStack.size();
+            if (depth >= activeSegmentRetained.length) {
+                activeSegmentRetained = Arrays.copyOf(activeSegmentRetained, activeSegmentRetained.length << 1);
+            }
+            activeSegmentStack.add(segment);
+            activeSegmentRetained[depth] = false;
             Throwable primaryFailure = null;
             try {
                 segment.replay(sink);
@@ -1228,9 +1115,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 primaryFailure = failure;
                 throw failure;
             } finally {
-                final boolean retainedForBatch = currentSegmentRetained;
-                currentReplayingSegment = previousReplaying;
-                currentSegmentRetained = previousRetained;
+                final boolean retainedForBatch = activeSegmentRetained[depth];
+                activeSegmentRetained[depth] = false;
+                activeSegmentStack.remove(depth);
                 if (!retainedForBatch) {
                     if (primaryFailure != null) {
                         releaseSegmentSafely(segment, primaryFailure);
@@ -1265,9 +1152,26 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         @Override
         public void flushOpenBatch() {
-            if (batchedInstances <= 0 || activePipeline == null) {
+            flushActiveBatchOnly();
+            flushDeferredDraws();
+        }
+
+        private void flushActiveBatchOnly() {
+            if (activeBatchKind == BatchKind.NONE || batchedInstances <= 0 || activePipeline == null) {
                 return;
             }
+            if (activeBatchKind == BatchKind.QUADS) {
+                flushOpenQuadBatch();
+                return;
+            }
+            if (activeBatchKind == BatchKind.ARRAYS) {
+                flushOpenArraysBatch();
+                return;
+            }
+            flushOpenInstancedBatch();
+        }
+
+        private void flushOpenInstancedBatch() {
             final RenderPipeline pipeline = activePipeline;
             final BlendMode blend = activeBlend;
             final int instanceCount = batchedInstances;
@@ -1301,11 +1205,303 @@ final class FlareGlHostImpl implements FlareGlHost {
                 primaryFailure = failure;
                 throw failure;
             } finally {
-                final Throwable releaseFailure = clearActiveBatch(primaryFailure);
+                final Throwable releaseFailure = resetActiveBatch(primaryFailure, deferredDrawCount == 0);
                 if (primaryFailure == null && releaseFailure != null) {
                     throwRuntimeOrError(releaseFailure);
                 }
             }
+        }
+
+        private void flushOpenQuadBatch() {
+            final RenderPipeline pipeline = activePipeline;
+            final BlendMode blend = activeBlend;
+            final int quadCount = batchedInstances;
+            final int bytesToUpload = pendingTotalBytes;
+            final int texCount = activeTextureCount;
+            final RenderPipelineDescriptor desc = pipeline.descriptor();
+            final int stride = desc.vertexLayout().strideBytes();
+
+            if (isNonPersistentStreaming()) {
+                enqueueDeferredFromActiveBatch(
+                        DeferredKind.QUADS_SHARED_EBO, pipeline, blend, activeTextures, texCount, quadCount, bytesToUpload, stride);
+                return;
+            }
+
+            Throwable primaryFailure = null;
+            try {
+                final int eboId = sharedQuadEbo(quadCount);
+                final boolean useTier2 = shouldUseTier2(desc);
+                stateTracker.captureLegacyArrayBufferIfUnknown();
+                final RingSlice slice = ringBuffer.write(bytesToUpload, stride, pendingQuadWriter);
+                final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
+                if (vboBound) {
+                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                }
+                final int[] boundTextures = texCount > 0 ? activeTextures : null;
+                if (useTier2) {
+                    executeTier2IndexedSlice(pipeline, desc, blend, boundTextures, texCount,
+                            eboId, quadCount * 6, GL11.GL_UNSIGNED_SHORT, 0L, slice, vboBound);
+                } else {
+                    executeIndexedDraw(
+                            pipeline,
+                            slice,
+                            eboId,
+                            quadCount * 6,
+                            GL11.GL_UNSIGNED_SHORT,
+                            0L,
+                            0,
+                            capabilities().drawElementsBaseVertex(),
+                            blend,
+                            desc.stencilState(),
+                            desc.colorMask(),
+                            desc.alphaTestMode(),
+                            boundTextures,
+                            texCount
+                    );
+                }
+            } catch (Throwable failure) {
+                primaryFailure = failure;
+                throw failure;
+            } finally {
+                final Throwable releaseFailure = resetActiveBatch(primaryFailure, deferredDrawCount == 0);
+                if (primaryFailure == null && releaseFailure != null) {
+                    throwRuntimeOrError(releaseFailure);
+                }
+            }
+        }
+
+        private void flushOpenArraysBatch() {
+            final RenderPipeline pipeline = activePipeline;
+            final BlendMode blend = activeBlend;
+            final int vertexCount = batchedInstances;
+            final int bytesToUpload = pendingTotalBytes;
+            final int texCount = activeTextureCount;
+            final RenderPipelineDescriptor desc = pipeline.descriptor();
+            final int stride = desc.vertexLayout().strideBytes();
+
+            if (isNonPersistentStreaming()) {
+                enqueueDeferredFromActiveBatch(
+                        DeferredKind.ARRAYS, pipeline, blend, activeTextures, texCount, vertexCount, bytesToUpload, stride);
+                return;
+            }
+
+            Throwable primaryFailure = null;
+            try {
+                final boolean useTier2 = shouldUseTier2(desc);
+                stateTracker.captureLegacyArrayBufferIfUnknown();
+                final RingSlice slice = ringBuffer.write(bytesToUpload, stride, pendingQuadWriter);
+                final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
+                if (vboBound) {
+                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                }
+                final int[] boundTextures = texCount > 0 ? activeTextures : null;
+                if (useTier2) {
+                    executeTier2ArraysSlice(pipeline, desc, blend, boundTextures, texCount, slice, vboBound, vertexCount);
+                } else {
+                    executeArraysDraw(pipeline, desc, slice, blend, boundTextures, texCount, vertexCount);
+                }
+            } catch (Throwable failure) {
+                primaryFailure = failure;
+                throw failure;
+            } finally {
+                final Throwable releaseFailure = resetActiveBatch(primaryFailure, deferredDrawCount == 0);
+                if (primaryFailure == null && releaseFailure != null) {
+                    throwRuntimeOrError(releaseFailure);
+                }
+            }
+        }
+
+        private void flushDeferredDraws() {
+            if (deferredDrawCount == 0 || flushingDeferred) {
+                return;
+            }
+            flushingDeferred = true;
+            Throwable primaryFailure = null;
+            try {
+                int maxQuads = 0;
+                for (int i = 0; i < deferredDrawCount; i++) {
+                    if (deferredKinds[i] == DeferredKind.QUADS_SHARED_EBO && deferredCounts[i] > maxQuads) {
+                        maxQuads = deferredCounts[i];
+                    }
+                }
+                final int sharedEbo = maxQuads > 0 ? sharedQuadEbo(maxQuads) : 0;
+
+                stateTracker.captureLegacyArrayBufferIfUnknown();
+                final RingSlice chunkSlice = ringBuffer.write(deferredTotalBytes, deferredAlignment, deferredBatchWriter);
+                boolean vboStillBound = ringBuffer.lastUploadBoundArrayBuffer();
+                if (vboStillBound) {
+                    stateTracker.onModernArrayBufferBound(chunkSlice.bufferId());
+                }
+
+                final boolean hasPrivateVao = capabilities().vertexArrayObject();
+                tier2Helper.beginMvpScope();
+                try {
+                    for (int i = 0; i < deferredDrawCount; i++) {
+                        final RenderPipeline pipeline = deferredPipelines[i];
+                        final RenderPipelineDescriptor desc = pipeline.descriptor();
+                        final BlendMode blend = deferredBlends[i];
+                        final int texCount = deferredTexCount[i];
+                        final int[] boundTextures;
+                        if (texCount > 0) {
+                            System.arraycopy(deferredTexIds, deferredTexStart[i], deferredTexScratch, 0, texCount);
+                            boundTextures = deferredTexScratch;
+                        } else {
+                            boundTextures = null;
+                        }
+                        final int entryOffset = chunkSlice.byteOffset() + deferredDstOffset[i];
+                        final int entryStride = deferredStrides[i];
+                        final RingSlice entrySlice = new RingSlice(
+                                chunkSlice.bufferId(),
+                                entryOffset,
+                                deferredByteLengths[i],
+                                entryOffset / entryStride,
+                                chunkSlice.persistent()
+                        );
+                        final DeferredKind kind = deferredKinds[i];
+                        final boolean useTier2 = shouldUseTier2(desc);
+                        if (kind == DeferredKind.ARRAYS) {
+                            if (useTier2) {
+                                executeTier2ArraysSlice(pipeline, desc, blend, boundTextures, texCount,
+                                        entrySlice, vboStillBound, deferredCounts[i]);
+                                if (!hasPrivateVao) {
+                                    vboStillBound = false;
+                                }
+                            } else {
+                                tier2Helper.restoreMvpIfOverridden();
+                                executeArraysDraw(pipeline, desc, entrySlice, blend, boundTextures, texCount, deferredCounts[i]);
+                                vboStillBound = false;
+                            }
+                        } else {
+                            final int eboId = kind == DeferredKind.QUADS_SHARED_EBO ? sharedEbo : deferredEbos[i];
+                            final int indexCount = kind == DeferredKind.QUADS_SHARED_EBO
+                                    ? deferredCounts[i] * 6
+                                    : deferredCounts[i];
+                            final int indexType = kind == DeferredKind.QUADS_SHARED_EBO
+                                    ? GL11.GL_UNSIGNED_SHORT
+                                    : deferredIndexTypes[i];
+                            final long indicesOffset = kind == DeferredKind.QUADS_SHARED_EBO
+                                    ? 0L
+                                    : deferredIndexOffsets[i];
+                            if (useTier2) {
+                                executeTier2IndexedSlice(pipeline, desc, blend, boundTextures, texCount,
+                                        eboId, indexCount, indexType, indicesOffset, entrySlice, vboStillBound);
+                                if (!hasPrivateVao) {
+                                    vboStillBound = false;
+                                }
+                            } else {
+                                tier2Helper.restoreMvpIfOverridden();
+                                executeIndexedDraw(
+                                        pipeline,
+                                        entrySlice,
+                                        eboId,
+                                        indexCount,
+                                        indexType,
+                                        indicesOffset,
+                                        0,
+                                        capabilities().drawElementsBaseVertex(),
+                                        blend,
+                                        desc.stencilState(),
+                                        desc.colorMask(),
+                                        desc.alphaTestMode(),
+                                        boundTextures,
+                                        texCount
+                                );
+                                vboStillBound = false;
+                            }
+                        }
+                    }
+                } finally {
+                    tier2Helper.endMvpScope();
+                }
+            } catch (Throwable failure) {
+                primaryFailure = failure;
+                throw failure;
+            } finally {
+                flushingDeferred = false;
+                final Throwable releaseFailure = resetDeferredDraws(primaryFailure, activeBatchKind == BatchKind.NONE);
+                if (primaryFailure == null && releaseFailure != null) {
+                    throwRuntimeOrError(releaseFailure);
+                }
+            }
+        }
+
+        private void executeTier2IndexedSlice(final RenderPipeline pipeline,
+                                              final RenderPipelineDescriptor desc,
+                                              final BlendMode effectiveBlend,
+                                              final int[] boundTextures,
+                                              final int boundTexCount,
+                                              final int elementBufferId,
+                                              final int indexCount,
+                                              final int indexType,
+                                              final long indicesOffset,
+                                              final RingSlice slice,
+                                              final boolean vboBound) {
+            statBatches++;
+            statStateChanges++;
+            if (tier2Helper.isTier2A(desc)) {
+                tier2Helper.drawIndexedSliceTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
+                        elementBufferId, indexCount, indexType, indicesOffset, slice, vboBound);
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = 0;
+                }
+            } else {
+                tier2Helper.drawIndexedSliceTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, boundTexCount,
+                        elementBufferId, indexCount, indexType, indicesOffset, slice, vboBound);
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                }
+            }
+        }
+
+        private void executeTier2ArraysSlice(final RenderPipeline pipeline,
+                                             final RenderPipelineDescriptor desc,
+                                             final BlendMode effectiveBlend,
+                                             final int[] boundTextures,
+                                             final int boundTexCount,
+                                             final RingSlice slice,
+                                             final boolean vboBound,
+                                             final int vertexCount) {
+            statBatches++;
+            statStateChanges++;
+            if (tier2Helper.isTier2A(desc)) {
+                tier2Helper.drawArraysSliceTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
+                        slice, vboBound, vertexCount);
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = 0;
+                }
+            } else {
+                tier2Helper.drawArraysSliceTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, boundTexCount,
+                        slice, vboBound, vertexCount);
+                if (activeRenderPass != null) {
+                    activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                }
+            }
+        }
+
+        private void executeArraysDraw(final RenderPipeline pipeline,
+                                       final RenderPipelineDescriptor desc,
+                                       final RingSlice slice,
+                                       final BlendMode effectiveBlend,
+                                       final int[] boundTextures,
+                                       final int texCount,
+                                       final int vertexCount) {
+            preparePipeline(pipeline, slice.bufferId(), slice.byteOffset());
+            stateTracker.enterModern(
+                    pipeline.programId(),
+                    pipeline.vaoId(),
+                    effectiveBlend,
+                    desc.stencilState(),
+                    desc.colorMask(),
+                    desc.alphaTestMode(),
+                    boundTextures,
+                    texCount
+            );
+            if (activeRenderPass != null) {
+                activeRenderPass.currentProgramId = pipeline.programId();
+            }
+            statBatches++;
+            statStateChanges++;
+            backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
         }
 
         @Override
@@ -1362,9 +1558,11 @@ final class FlareGlHostImpl implements FlareGlHost {
                 throw e;
             }
             if (willCompile) {
-                stateTracker.onModernProgramBound(pipeline.programId());
-                if (activeRenderPass != null) {
-                    activeRenderPass.currentProgramId = pipeline.programId();
+                if (pipeline.lastPrepareBoundProgram()) {
+                    stateTracker.onModernProgramBound(pipeline.programId());
+                    if (activeRenderPass != null) {
+                        activeRenderPass.currentProgramId = pipeline.programId();
+                    }
                 }
                 pipelineBoundEbos.remove(pipeline);
             }
@@ -1392,6 +1590,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 return;
             }
             flushOpenBatch();
+            statDraws++;
             submitPreparedInstancedInternal(
                     pipeline,
                     slice,
@@ -1463,6 +1662,39 @@ final class FlareGlHostImpl implements FlareGlHost {
                 return;
             }
             flushOpenBatch();
+            statDraws++;
+            executeIndexedDraw(
+                    pipeline,
+                    slice,
+                    elementBufferId,
+                    indexCount,
+                    indexType,
+                    indicesOffset,
+                    vertexOffsetInSlice,
+                    useBaseVertex,
+                    blend,
+                    stencil,
+                    colorMask,
+                    alphaTest,
+                    textures,
+                    textureCount
+            );
+        }
+
+        private void executeIndexedDraw(final RenderPipeline pipeline,
+                                        final RingSlice slice,
+                                        final int elementBufferId,
+                                        final int indexCount,
+                                        final int indexType,
+                                        final long indicesOffset,
+                                        final int vertexOffsetInSlice,
+                                        final boolean useBaseVertex,
+                                        final BlendMode blend,
+                                        final StencilState stencil,
+                                        final ColorMask colorMask,
+                                        final AlphaTestMode alphaTest,
+                                        final int[] textures,
+                                        final int textureCount) {
             final RenderPipelineDescriptor desc = pipeline.descriptor();
             final int stride = desc.vertexLayout().strideBytes();
             final boolean effectiveBaseVertex = useBaseVertex
@@ -1498,7 +1730,6 @@ final class FlareGlHostImpl implements FlareGlHost {
             } else {
                 backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
             }
-            statDraws++;
             statBatches++;
             statStateChanges++;
             if (activeRenderPass != null) {
@@ -1516,7 +1747,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     primaryFailure = closeFailure;
                     throw closeFailure;
                 } finally {
-                    if (batchedInstances > 0) {
+                    if (hasPendingDraws()) {
                         statBreakLegacy++;
                     }
                     if (primaryFailure != null) {
@@ -1575,7 +1806,6 @@ final class FlareGlHostImpl implements FlareGlHost {
                     textures,
                     textureCount
             );
-            statDraws++;
             statBatches++;
             statStateChanges++;
             if (drawWithBaseInstance) {
@@ -1609,11 +1839,18 @@ final class FlareGlHostImpl implements FlareGlHost {
             if (instanceCount <= 0 || byteLength <= 0) {
                 return;
             }
+            statDraws++;
+            if (activeBatchKind != BatchKind.NONE && activeBatchKind != BatchKind.INSTANCED) {
+                flushActiveBatchOnly();
+            }
+            if (deferredDrawCount > 0) {
+                flushDeferredDraws();
+            }
             final RenderPipelineDescriptor desc = pipeline.descriptor();
             final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
             final int stride = desc.vertexLayout().strideBytes();
             final int segmentSizeBytes = ringBuffer.segmentSizeBytes();
-            final int alignWaste = (segmentSizeBytes % stride == 0) ? 0 : (stride - gcd(segmentSizeBytes, stride));
+            final int alignWaste = computeAlignWaste(segmentSizeBytes, stride);
             final int usableBytes = segmentSizeBytes - alignWaste;
             if (usableBytes < stride) {
                 throw new IllegalArgumentException(
@@ -1644,7 +1881,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
                 int resolvedSlot = resolveOrMergeBatch(pipeline, effectiveBlend, textureId, chunkInstances, effectiveMaxInstances, maxSlots, multiTexture);
                 if (resolvedSlot == -2) {
-                    flushOpenBatch();
+                    flushActiveBatchOnly();
                     resolvedSlot = startNewBatch(pipeline, effectiveBlend, textureId, maxSlots);
                 }
 
@@ -1657,14 +1894,407 @@ final class FlareGlHostImpl implements FlareGlHost {
                 pendingSlots[sliceIdx] = resolvedSlot;
                 pendingTotalBytes += chunkBytes;
                 batchedInstances += chunkInstances;
-                if (currentReplayingSegment != null && !currentSegmentRetained) {
-                    retainedSegments.add(currentReplayingSegment);
-                    currentSegmentRetained = true;
-                }
+                retainCurrentSegmentIfNeeded();
 
                 currentOffset += chunkBytes;
                 remainingInstances -= chunkInstances;
             }
+        }
+
+        private void acceptQuadDraw(final RenderPipeline pipeline,
+                                    final BlendMode blendOverride,
+                                    final int[] boundTextures,
+                                    final int boundTexCount,
+                                    final ByteBuffer dataPage,
+                                    final int offset,
+                                    final int byteLength,
+                                    final int quadCount,
+                                    final boolean autoMultiTexture) {
+            statDraws++;
+            if (activeBatchKind != BatchKind.NONE && activeBatchKind != BatchKind.QUADS) {
+                flushActiveBatchOnly();
+            }
+            final RenderPipelineDescriptor desc = pipeline.descriptor();
+            final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+            final int stride = desc.vertexLayout().strideBytes();
+            final int quadBytes = stride * 4;
+            final int segmentSizeBytes = ringBuffer.segmentSizeBytes();
+            final int alignWaste = computeAlignWaste(segmentSizeBytes, stride);
+            final int usableBytes = segmentSizeBytes - alignWaste;
+            final int segmentQuadCap = Math.max(1, usableBytes / quadBytes);
+            final int effectiveMaxQuads = Math.min(MAX_SHARED_SHORT_QUADS, segmentQuadCap);
+
+            final boolean needsTexSlotPatch = autoMultiTexture
+                    && desc.supportsMultiTextureBatching()
+                    && !shouldUseTier2(desc)
+                    && boundTexCount == 1;
+            final int maxSlots;
+            if (needsTexSlotPatch) {
+                final int hardwareLimit = Math.min(desc.textureSlotCount(), capabilities().maxTextureImageUnits());
+                maxSlots = stateTracker.availableTextureSlots(hardwareLimit);
+            } else {
+                maxSlots = boundTexCount;
+            }
+            final boolean useMultiTexSlots = needsTexSlotPatch && maxSlots > 1;
+
+            int remainingQuads = quadCount;
+            int srcOffset = offset;
+            while (remainingQuads > 0) {
+                final int chunkQuads = Math.min(remainingQuads, effectiveMaxQuads);
+                final int chunkBytes = chunkQuads * quadBytes;
+
+                int resolvedSlot = resolveOrMergeRawBatch(
+                        BatchKind.QUADS, pipeline, effectiveBlend, boundTextures, boundTexCount,
+                        chunkQuads, effectiveMaxQuads, useMultiTexSlots, maxSlots);
+                if (resolvedSlot == -2) {
+                    flushActiveBatchOnly();
+                    startNewRawBatch(BatchKind.QUADS, pipeline, effectiveBlend, boundTextures, boundTexCount, useMultiTexSlots);
+                    resolvedSlot = needsTexSlotPatch ? 0 : -1;
+                } else if (!needsTexSlotPatch) {
+                    resolvedSlot = -1;
+                }
+
+                ensureSliceCapacity(pendingSliceCount + 1);
+                final int sliceIdx = pendingSliceCount++;
+                pendingPages[sliceIdx] = dataPage;
+                pendingOffsets[sliceIdx] = srcOffset;
+                pendingByteLengths[sliceIdx] = chunkBytes;
+                pendingSlots[sliceIdx] = resolvedSlot;
+                pendingTotalBytes += chunkBytes;
+                batchedInstances += chunkQuads;
+                retainCurrentSegmentIfNeeded();
+
+                remainingQuads -= chunkQuads;
+                srcOffset += chunkBytes;
+            }
+        }
+
+        private void acceptDrawArrays(final RenderPipeline pipeline,
+                                      final BlendMode blendOverride,
+                                      final int[] boundTextures,
+                                      final int boundTexCount,
+                                      final ByteBuffer dataPage,
+                                      final int offset,
+                                      final int byteLength,
+                                      final int vertexCount,
+                                      final boolean autoMultiTexture) {
+            statDraws++;
+            final RenderPipelineDescriptor desc = pipeline.descriptor();
+            final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+            final int stride = desc.vertexLayout().strideBytes();
+            final int primitiveMode = desc.primitiveMode();
+            final boolean needsTexSlotPatch = autoMultiTexture
+                    && desc.supportsMultiTextureBatching()
+                    && !shouldUseTier2(desc)
+                    && boundTexCount == 1;
+
+            if (isBatchableArraysPrimitiveMode(primitiveMode)) {
+                if (activeBatchKind != BatchKind.NONE && activeBatchKind != BatchKind.ARRAYS) {
+                    flushActiveBatchOnly();
+                }
+                final int groupSize = primitiveModeVertexGroupSize(primitiveMode);
+                final int segmentSizeBytes = ringBuffer.segmentSizeBytes();
+                final int alignWaste = computeAlignWaste(segmentSizeBytes, stride);
+                final int usableBytes = segmentSizeBytes - alignWaste;
+                final int rawMaxVerts = Math.max(groupSize, usableBytes / stride);
+                final int effectiveMaxVerts = Math.max(groupSize, (rawMaxVerts / groupSize) * groupSize);
+
+                if (vertexCount <= effectiveMaxVerts && (vertexCount % groupSize == 0)) {
+                    final int maxSlots;
+                    if (needsTexSlotPatch) {
+                        final int hardwareLimit = Math.min(desc.textureSlotCount(), capabilities().maxTextureImageUnits());
+                        maxSlots = stateTracker.availableTextureSlots(hardwareLimit);
+                    } else {
+                        maxSlots = boundTexCount;
+                    }
+                    final boolean useMultiTexSlots = needsTexSlotPatch && maxSlots > 1;
+                    int resolvedSlot = resolveOrMergeRawBatch(
+                            BatchKind.ARRAYS, pipeline, effectiveBlend, boundTextures, boundTexCount,
+                            vertexCount, effectiveMaxVerts, useMultiTexSlots, maxSlots);
+                    if (resolvedSlot == -2) {
+                        flushActiveBatchOnly();
+                        startNewRawBatch(BatchKind.ARRAYS, pipeline, effectiveBlend, boundTextures, boundTexCount, useMultiTexSlots);
+                        resolvedSlot = needsTexSlotPatch ? 0 : -1;
+                    } else if (!needsTexSlotPatch) {
+                        resolvedSlot = -1;
+                    }
+                    ensureSliceCapacity(pendingSliceCount + 1);
+                    final int sliceIdx = pendingSliceCount++;
+                    pendingPages[sliceIdx] = dataPage;
+                    pendingOffsets[sliceIdx] = offset;
+                    pendingByteLengths[sliceIdx] = byteLength;
+                    pendingSlots[sliceIdx] = resolvedSlot;
+                    pendingTotalBytes += byteLength;
+                    batchedInstances += vertexCount;
+                    retainCurrentSegmentIfNeeded();
+                    return;
+                }
+            }
+
+            flushActiveBatchOnly();
+            final int singleSliceSlot = needsTexSlotPatch ? 0 : -1;
+
+            if (isNonPersistentStreaming()) {
+                enqueueDeferredSingleSlice(
+                        DeferredKind.ARRAYS, pipeline, effectiveBlend, boundTextures, boundTexCount,
+                        0, vertexCount, 0, 0L, dataPage, offset, byteLength, stride, singleSliceSlot
+                );
+                return;
+            }
+
+            if (shouldUseTier2(desc)) {
+                statBatches++;
+                statStateChanges++;
+                if (tier2Helper.isTier2A(desc)) {
+                    tier2Helper.drawArraysTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
+                            dataPage, offset, byteLength, vertexCount);
+                    if (activeRenderPass != null) {
+                        activeRenderPass.currentProgramId = 0;
+                    }
+                } else {
+                    tier2Helper.drawArraysTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, boundTexCount,
+                            dataPage, offset, byteLength, vertexCount);
+                    if (activeRenderPass != null) {
+                        activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                    }
+                }
+                return;
+            }
+
+            stateTracker.captureLegacyArrayBufferIfUnknown();
+            final int texSlotOffset = desc.texSlotAttributeByteOffset();
+            final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> {
+                if (singleSliceSlot >= 0) {
+                    writeSingleSliceWithTexSlot(dst, baseOff, dataPage, offset, byteLength, stride, texSlotOffset, singleSliceSlot);
+                } else {
+                    dst.put(baseOff, dataPage, offset, byteLength);
+                }
+            });
+            if (ringBuffer.lastUploadBoundArrayBuffer()) {
+                stateTracker.onModernArrayBufferBound(slice.bufferId());
+            }
+            executeArraysDraw(pipeline, desc, slice, effectiveBlend, boundTextures, boundTexCount, vertexCount);
+        }
+
+        private void acceptDrawIndexed(final RenderPipeline pipeline,
+                                       final BlendMode blendOverride,
+                                       final int[] boundTextures,
+                                       final int boundTexCount,
+                                       final int elementBufferId,
+                                       final int indexCount,
+                                       final int indexType,
+                                       final long indicesOffset,
+                                       final ByteBuffer dataPage,
+                                       final int offset,
+                                       final int byteLength) {
+            statDraws++;
+            flushActiveBatchOnly();
+            final RenderPipelineDescriptor desc = pipeline.descriptor();
+            final BlendMode effectiveBlend = (desc.dynamicBlend() && blendOverride != null) ? blendOverride : desc.blendMode();
+            final int stride = desc.vertexLayout().strideBytes();
+
+            if (isNonPersistentStreaming()) {
+                enqueueDeferredSingleSlice(
+                        DeferredKind.INDEXED, pipeline, effectiveBlend, boundTextures, boundTexCount,
+                        elementBufferId, indexCount, indexType, indicesOffset, dataPage, offset, byteLength, stride, -1
+                );
+                return;
+            }
+
+            if (shouldUseTier2(desc)) {
+                statBatches++;
+                statStateChanges++;
+                if (tier2Helper.isTier2A(desc)) {
+                    tier2Helper.drawIndexedTier2A(pipeline, effectiveBlend, boundTextures, boundTexCount,
+                            elementBufferId, indexCount, indexType, indicesOffset, dataPage, offset, byteLength);
+                    if (activeRenderPass != null) {
+                        activeRenderPass.currentProgramId = 0;
+                    }
+                } else {
+                    tier2Helper.drawIndexedTier2B(pipeline, contextEpoch, effectiveBlend, boundTextures, boundTexCount,
+                            elementBufferId, indexCount, indexType, indicesOffset, dataPage, offset, byteLength);
+                    if (activeRenderPass != null) {
+                        activeRenderPass.currentProgramId = pipeline.fallbackProgramId();
+                    }
+                }
+                return;
+            }
+
+            stateTracker.captureLegacyArrayBufferIfUnknown();
+            final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
+            if (ringBuffer.lastUploadBoundArrayBuffer()) {
+                stateTracker.onModernArrayBufferBound(slice.bufferId());
+            }
+            executeIndexedDraw(
+                    pipeline,
+                    slice,
+                    elementBufferId,
+                    indexCount,
+                    indexType,
+                    indicesOffset,
+                    0,
+                    capabilities().drawElementsBaseVertex(),
+                    effectiveBlend,
+                    desc.stencilState(),
+                    desc.colorMask(),
+                    desc.alphaTestMode(),
+                    boundTextures,
+                    boundTexCount
+            );
+        }
+
+        private void retainCurrentSegmentIfNeeded() {
+            final int depth = activeSegmentStack.size() - 1;
+            if (depth >= 0 && !activeSegmentRetained[depth]) {
+                retainedSegments.add(activeSegmentStack.get(depth));
+                activeSegmentRetained[depth] = true;
+            }
+        }
+
+        private int findActiveSegmentIndex(final CommandSegment segment) {
+            for (int i = activeSegmentStack.size() - 1; i >= 0; i--) {
+                if (activeSegmentStack.get(i) == segment) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private int deferredUploadLimitBytes() {
+            final int halfSegment = Math.max(65536, ringBuffer.segmentSizeBytes() / 2);
+            return Math.min(MAX_DEFERRED_CHUNK_BYTES, halfSegment);
+        }
+
+        private void prepareDeferredSlot(final int byteLength, final int stride) {
+            if (deferredDrawCount == 0) {
+                return;
+            }
+            final int nextAlignment = lcmBounded(deferredAlignment, stride, MAX_DEFERRED_ALIGNMENT);
+            final int alignedOffset = alignUp(deferredTotalBytes, stride);
+            final int limit = deferredUploadLimitBytes();
+            if (deferredDrawCount >= MAX_DEFERRED_DRAWS
+                    || nextAlignment < 0
+                    || alignedOffset < 0
+                    || alignedOffset > limit - byteLength) {
+                flushDeferredDraws();
+            }
+        }
+
+        private void enqueueDeferredFromActiveBatch(final DeferredKind kind,
+                                                    final RenderPipeline pipeline,
+                                                    final BlendMode blend,
+                                                    final int[] textures,
+                                                    final int texCount,
+                                                    final int count,
+                                                    final int byteLength,
+                                                    final int stride) {
+            prepareDeferredSlot(byteLength, stride);
+            final int alignedOffset = deferredDrawCount == 0 ? 0 : alignUp(deferredTotalBytes, stride);
+            final int nextAlignment = deferredDrawCount == 0
+                    ? Math.max(1, stride)
+                    : lcmBounded(deferredAlignment, stride, MAX_DEFERRED_ALIGNMENT);
+            final int drawIdx = deferredDrawCount++;
+            ensureDeferredDrawCapacity(deferredDrawCount);
+            final int texStart = appendDeferredTextures(textures, texCount);
+            final int sliceStart = deferredTotalSliceCount;
+            final int sliceCount = pendingSliceCount;
+            ensureDeferredSliceCapacity(sliceStart + sliceCount);
+            System.arraycopy(pendingPages, 0, deferredSlicePages, sliceStart, sliceCount);
+            System.arraycopy(pendingOffsets, 0, deferredSliceOffsets, sliceStart, sliceCount);
+            System.arraycopy(pendingByteLengths, 0, deferredSliceLengths, sliceStart, sliceCount);
+            System.arraycopy(pendingSlots, 0, deferredSliceSlots, sliceStart, sliceCount);
+            deferredTotalSliceCount = sliceStart + sliceCount;
+
+            deferredKinds[drawIdx] = kind;
+            deferredPipelines[drawIdx] = pipeline;
+            deferredBlends[drawIdx] = blend;
+            deferredTexStart[drawIdx] = texStart;
+            deferredTexCount[drawIdx] = texCount;
+            deferredEbos[drawIdx] = 0;
+            deferredCounts[drawIdx] = count;
+            deferredIndexTypes[drawIdx] = kind == DeferredKind.QUADS_SHARED_EBO ? GL11.GL_UNSIGNED_SHORT : 0;
+            deferredIndexOffsets[drawIdx] = 0L;
+            deferredSliceStart[drawIdx] = sliceStart;
+            deferredSliceCount[drawIdx] = sliceCount;
+            deferredDstOffset[drawIdx] = alignedOffset;
+            deferredByteLengths[drawIdx] = byteLength;
+            deferredStrides[drawIdx] = stride;
+
+            deferredTotalBytes = alignedOffset + byteLength;
+            deferredAlignment = nextAlignment > 0 ? nextAlignment : Math.max(1, stride);
+
+            // 切片引用已转移至延迟队列，暂不释放 retainedSegments，等待延迟队列冲刷完毕再释放。
+            resetActiveBatch(null, false);
+            if (deferredTotalBytes >= deferredUploadLimitBytes()) {
+                flushDeferredDraws();
+            }
+        }
+
+        private void enqueueDeferredSingleSlice(final DeferredKind kind,
+                                                final RenderPipeline pipeline,
+                                                final BlendMode blend,
+                                                final int[] textures,
+                                                final int texCount,
+                                                final int elementBufferId,
+                                                final int count,
+                                                final int indexType,
+                                                final long indicesOffset,
+                                                final ByteBuffer dataPage,
+                                                final int offset,
+                                                final int byteLength,
+                                                final int stride,
+                                                final int sliceSlot) {
+            prepareDeferredSlot(byteLength, stride);
+            final int alignedOffset = deferredDrawCount == 0 ? 0 : alignUp(deferredTotalBytes, stride);
+            final int nextAlignment = deferredDrawCount == 0
+                    ? Math.max(1, stride)
+                    : lcmBounded(deferredAlignment, stride, MAX_DEFERRED_ALIGNMENT);
+            final int drawIdx = deferredDrawCount++;
+            ensureDeferredDrawCapacity(deferredDrawCount);
+            final int texStart = appendDeferredTextures(textures, texCount);
+            final int sliceStart = deferredTotalSliceCount++;
+            ensureDeferredSliceCapacity(deferredTotalSliceCount);
+            deferredSlicePages[sliceStart] = dataPage;
+            deferredSliceOffsets[sliceStart] = offset;
+            deferredSliceLengths[sliceStart] = byteLength;
+            deferredSliceSlots[sliceStart] = sliceSlot;
+
+            deferredKinds[drawIdx] = kind;
+            deferredPipelines[drawIdx] = pipeline;
+            deferredBlends[drawIdx] = blend;
+            deferredTexStart[drawIdx] = texStart;
+            deferredTexCount[drawIdx] = texCount;
+            deferredEbos[drawIdx] = elementBufferId;
+            deferredCounts[drawIdx] = count;
+            deferredIndexTypes[drawIdx] = indexType;
+            deferredIndexOffsets[drawIdx] = indicesOffset;
+            deferredSliceStart[drawIdx] = sliceStart;
+            deferredSliceCount[drawIdx] = 1;
+            deferredDstOffset[drawIdx] = alignedOffset;
+            deferredByteLengths[drawIdx] = byteLength;
+            deferredStrides[drawIdx] = stride;
+
+            deferredTotalBytes = alignedOffset + byteLength;
+            deferredAlignment = nextAlignment > 0 ? nextAlignment : Math.max(1, stride);
+            retainCurrentSegmentIfNeeded();
+
+            if (deferredTotalBytes >= deferredUploadLimitBytes()) {
+                flushDeferredDraws();
+            }
+        }
+
+        private int appendDeferredTextures(final int[] textures, final int texCount) {
+            if (texCount <= 0 || textures == null) {
+                return deferredTexLength;
+            }
+            final int start = deferredTexLength;
+            final int nextLen = start + texCount;
+            if (nextLen > deferredTexIds.length) {
+                deferredTexIds = Arrays.copyOf(deferredTexIds, Math.max(nextLen, deferredTexIds.length << 1));
+            }
+            System.arraycopy(textures, 0, deferredTexIds, start, texCount);
+            deferredTexLength = nextLen;
+            return start;
         }
 
         private void writePendingSlicesToGpu(final ByteBuffer dst, final int baseOffset) {
@@ -1688,6 +2318,207 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
         }
 
+        private int computeAlignWaste(final int segmentSizeBytes, final int stride) {
+            if (segmentSizeBytes == cachedAlignSegBytes && stride == cachedAlignStride) {
+                return cachedAlignWaste;
+            }
+            final int waste = (segmentSizeBytes % stride == 0) ? 0 : (stride - gcd(segmentSizeBytes, stride));
+            cachedAlignSegBytes = segmentSizeBytes;
+            cachedAlignStride = stride;
+            cachedAlignWaste = waste;
+            return waste;
+        }
+
+        private byte[] ensureUploadStagingCapacity(final int requiredBytes) {
+            if (uploadStagingBytes.length < requiredBytes) {
+                int next = Math.max(64 * 1024, uploadStagingBytes.length);
+                while (next < requiredBytes) {
+                    final int doubled = next << 1;
+                    next = doubled > next ? doubled : requiredBytes;
+                }
+                uploadStagingBytes = new byte[next];
+            }
+            return uploadStagingBytes;
+        }
+
+        private static void copyBufferSliceToBytes(final ByteBuffer src,
+                                                   final int srcOffset,
+                                                   final byte[] dst,
+                                                   final int dstOffset,
+                                                   final int length) {
+            if (src.hasArray()) {
+                System.arraycopy(src.array(), src.arrayOffset() + srcOffset, dst, dstOffset, length);
+            } else {
+                src.get(srcOffset, dst, dstOffset, length);
+            }
+        }
+
+        private static void patchVertexTexSlot(final byte[] staging,
+                                               final int sliceOffset,
+                                               final int byteLength,
+                                               final int stride,
+                                               final int texSlotOffset,
+                                               final int slot) {
+            final float slotFloat = (float) slot;
+            final int end = sliceOffset + byteLength;
+            if (IS_LITTLE_ENDIAN) {
+                for (int pos = sliceOffset + texSlotOffset; pos < end; pos += stride) {
+                    LittleEndianBytes.putFloat(staging, pos, slotFloat);
+                }
+                return;
+            }
+            final int bits = Float.floatToRawIntBits(slotFloat);
+            for (int pos = sliceOffset + texSlotOffset; pos < end; pos += stride) {
+                staging[pos] = (byte) (bits >>> 24);
+                staging[pos + 1] = (byte) (bits >>> 16);
+                staging[pos + 2] = (byte) (bits >>> 8);
+                staging[pos + 3] = (byte) bits;
+            }
+        }
+
+        private void writeSingleSliceWithTexSlot(final ByteBuffer dst,
+                                                 final int baseOffset,
+                                                 final ByteBuffer src,
+                                                 final int srcOffset,
+                                                 final int byteLength,
+                                                 final int stride,
+                                                 final int texSlotOffset,
+                                                 final int slot) {
+            if (slot <= 0) {
+                dst.put(baseOffset, src, srcOffset, byteLength);
+                return;
+            }
+            final byte[] staging = ensureUploadStagingCapacity(byteLength);
+            copyBufferSliceToBytes(src, srcOffset, staging, 0, byteLength);
+            patchVertexTexSlot(staging, 0, byteLength, stride, texSlotOffset, slot);
+            dst.put(baseOffset, staging, 0, byteLength);
+        }
+
+        private void writePendingRawSlicesToGpu(final ByteBuffer dst, final int baseOffset) {
+            if (pendingSliceCount == 1 && pendingSlots[0] <= 0) {
+                dst.put(baseOffset, pendingPages[0], pendingOffsets[0], pendingByteLengths[0]);
+                return;
+            }
+            final RenderPipelineDescriptor desc = activePipeline.descriptor();
+            final int stride = desc.vertexLayout().strideBytes();
+            final int texSlotOffset = desc.texSlotAttributeByteOffset();
+            final byte[] staging = ensureUploadStagingCapacity(pendingTotalBytes);
+            int writePos = 0;
+            for (int i = 0; i < pendingSliceCount; i++) {
+                final int chunkBytes = pendingByteLengths[i];
+                copyBufferSliceToBytes(pendingPages[i], pendingOffsets[i], staging, writePos, chunkBytes);
+                final int slot = pendingSlots[i];
+                if (slot > 0) {
+                    patchVertexTexSlot(staging, writePos, chunkBytes, stride, texSlotOffset, slot);
+                }
+                writePos += chunkBytes;
+            }
+            dst.put(baseOffset, staging, 0, pendingTotalBytes);
+        }
+
+        private void writeDeferredSlicesToGpu(final ByteBuffer dst, final int baseOffset) {
+            if (deferredDrawCount == 1
+                    && deferredSliceCount[0] == 1
+                    && deferredSliceSlots[deferredSliceStart[0]] <= 0) {
+                final int s = deferredSliceStart[0];
+                dst.put(baseOffset + deferredDstOffset[0], deferredSlicePages[s], deferredSliceOffsets[s], deferredSliceLengths[s]);
+                return;
+            }
+            final byte[] staging = ensureUploadStagingCapacity(deferredTotalBytes);
+            for (int i = 0; i < deferredDrawCount; i++) {
+                int writePos = deferredDstOffset[i];
+                final int stride = deferredStrides[i];
+                final int texSlotOffset = deferredPipelines[i].descriptor().texSlotAttributeByteOffset();
+                final int sliceStart = deferredSliceStart[i];
+                final int sliceEnd = sliceStart + deferredSliceCount[i];
+                for (int s = sliceStart; s < sliceEnd; s++) {
+                    final int len = deferredSliceLengths[s];
+                    copyBufferSliceToBytes(deferredSlicePages[s], deferredSliceOffsets[s], staging, writePos, len);
+                    final int slot = deferredSliceSlots[s];
+                    if (slot > 0) {
+                        patchVertexTexSlot(staging, writePos, len, stride, texSlotOffset, slot);
+                    }
+                    writePos += len;
+                }
+            }
+            dst.put(baseOffset, staging, 0, deferredTotalBytes);
+        }
+
+        private int resolveOrMergeRawBatch(final BatchKind kind,
+                                           final RenderPipeline pipeline,
+                                           final BlendMode effectiveBlend,
+                                           final int[] boundTextures,
+                                           final int boundTexCount,
+                                           final int incomingCount,
+                                           final int effectiveMaxCount,
+                                           final boolean useMultiTexSlots,
+                                           final int maxSlots) {
+            if (activeBatchKind != kind || activePipeline == null) {
+                return -2;
+            }
+            if (activePipeline != pipeline) {
+                statBreakPipeline++;
+                return -2;
+            }
+            if (activeBlend == null || !activeBlend.equals(effectiveBlend)) {
+                statBreakState++;
+                return -2;
+            }
+            if (activeBatchAutoMultiTex != useMultiTexSlots) {
+                statBreakState++;
+                return -2;
+            }
+            if (batchedInstances + incomingCount > effectiveMaxCount) {
+                statBreakCapacity++;
+                return -2;
+            }
+            if (useMultiTexSlots) {
+                final int textureId = boundTextures[0];
+                for (int i = 0; i < activeTextureCount; i++) {
+                    if (activeTextures[i] == textureId) {
+                        return i;
+                    }
+                }
+                if (activeTextureCount < maxSlots) {
+                    final int newSlot = activeTextureCount++;
+                    activeTextures[newSlot] = textureId;
+                    return newSlot;
+                }
+                statBreakTexture++;
+                return -2;
+            }
+            if (activeTextureCount != boundTexCount) {
+                statBreakTexture++;
+                return -2;
+            }
+            for (int i = 0; i < boundTexCount; i++) {
+                if (activeTextures[i] != boundTextures[i]) {
+                    statBreakTexture++;
+                    return -2;
+                }
+            }
+            return 0;
+        }
+
+        private void startNewRawBatch(final BatchKind kind,
+                                      final RenderPipeline pipeline,
+                                      final BlendMode effectiveBlend,
+                                      final int[] boundTextures,
+                                      final int boundTexCount,
+                                      final boolean autoMultiTex) {
+            activeBatchKind = kind;
+            activePipeline = pipeline;
+            activeBlend = effectiveBlend;
+            activeBatchAutoMultiTex = autoMultiTex;
+            pendingSliceCount = 0;
+            pendingTotalBytes = 0;
+            batchedInstances = 0;
+            activeTextureCount = boundTexCount;
+            if (boundTexCount > 0 && boundTextures != null) {
+                System.arraycopy(boundTextures, 0, activeTextures, 0, boundTexCount);
+            }
+        }
+
         private int resolveOrMergeBatch(final RenderPipeline pipeline,
                                         final BlendMode effectiveBlend,
                                         final int textureId,
@@ -1695,7 +2526,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                         final int effectiveMaxInstances,
                                         final int maxSlots,
                                         final boolean multiTexture) {
-            if (activePipeline == null) {
+            if (activeBatchKind != BatchKind.INSTANCED || activePipeline == null) {
                 return -2;
             }
             if (activePipeline != pipeline) {
@@ -1738,6 +2569,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                   final BlendMode effectiveBlend,
                                   final int textureId,
                                   final int maxSlots) {
+            activeBatchKind = BatchKind.INSTANCED;
             activePipeline = pipeline;
             activeBlend = effectiveBlend;
             pendingSliceCount = 0;
@@ -1809,15 +2641,43 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private Throwable clearActiveBatch(final Throwable primaryFailure) {
+            resetActiveBatch(primaryFailure, false);
+            return resetDeferredDraws(primaryFailure, true);
+        }
+
+        private Throwable resetActiveBatch(final Throwable primaryFailure, final boolean releaseSegments) {
             if (pendingSliceCount > 0) {
                 Arrays.fill(pendingPages, 0, pendingSliceCount, null);
                 pendingSliceCount = 0;
             }
+            activeBatchKind = BatchKind.NONE;
             activePipeline = null;
             activeBlend = null;
+            activeBatchAutoMultiTex = false;
             activeTextureCount = 0;
             pendingTotalBytes = 0;
             batchedInstances = 0;
+            return releaseSegments ? releaseRetainedSegments(primaryFailure) : null;
+        }
+
+        private Throwable resetDeferredDraws(final Throwable primaryFailure, final boolean releaseSegments) {
+            if (deferredDrawCount > 0) {
+                Arrays.fill(deferredKinds, 0, deferredDrawCount, null);
+                Arrays.fill(deferredPipelines, 0, deferredDrawCount, null);
+                Arrays.fill(deferredBlends, 0, deferredDrawCount, null);
+                deferredDrawCount = 0;
+            }
+            if (deferredTotalSliceCount > 0) {
+                Arrays.fill(deferredSlicePages, 0, deferredTotalSliceCount, null);
+                deferredTotalSliceCount = 0;
+            }
+            deferredTexLength = 0;
+            deferredTotalBytes = 0;
+            deferredAlignment = 1;
+            return releaseSegments ? releaseRetainedSegments(primaryFailure) : null;
+        }
+
+        private Throwable releaseRetainedSegments(final Throwable primaryFailure) {
             if (retainedSegments.isEmpty()) {
                 return null;
             }
@@ -1825,9 +2685,10 @@ final class FlareGlHostImpl implements FlareGlHost {
             final int count = retainedSegments.size();
             for (int i = 0; i < count; i++) {
                 final CommandSegment segment = retainedSegments.get(i);
-                if (segment == currentReplayingSegment) {
-                    // 当前段仍在 replay 循环内，后续条目可能继续读取其 dataPage，延迟至 executeSegment 退出时决定是否释放。
-                    currentSegmentRetained = false;
+                final int activeIdx = findActiveSegmentIndex(segment);
+                if (activeIdx >= 0) {
+                    // 该段或其父段仍在 executeSegment 调用栈中，后续条目可能继续读取其 dataPage，延迟至对应栈帧退出时释放。
+                    activeSegmentRetained[activeIdx] = false;
                     continue;
                 }
                 try {
@@ -1857,6 +2718,38 @@ final class FlareGlHostImpl implements FlareGlHost {
             pendingByteLengths = Arrays.copyOf(pendingByteLengths, newCap);
             pendingInstanceCounts = Arrays.copyOf(pendingInstanceCounts, newCap);
             pendingSlots = Arrays.copyOf(pendingSlots, newCap);
+        }
+
+        private void ensureDeferredDrawCapacity(final int required) {
+            if (required <= deferredKinds.length) {
+                return;
+            }
+            final int newCap = Math.max(required, deferredKinds.length << 1);
+            deferredKinds = Arrays.copyOf(deferredKinds, newCap);
+            deferredPipelines = Arrays.copyOf(deferredPipelines, newCap);
+            deferredBlends = Arrays.copyOf(deferredBlends, newCap);
+            deferredTexStart = Arrays.copyOf(deferredTexStart, newCap);
+            deferredTexCount = Arrays.copyOf(deferredTexCount, newCap);
+            deferredEbos = Arrays.copyOf(deferredEbos, newCap);
+            deferredCounts = Arrays.copyOf(deferredCounts, newCap);
+            deferredIndexTypes = Arrays.copyOf(deferredIndexTypes, newCap);
+            deferredIndexOffsets = Arrays.copyOf(deferredIndexOffsets, newCap);
+            deferredSliceStart = Arrays.copyOf(deferredSliceStart, newCap);
+            deferredSliceCount = Arrays.copyOf(deferredSliceCount, newCap);
+            deferredDstOffset = Arrays.copyOf(deferredDstOffset, newCap);
+            deferredByteLengths = Arrays.copyOf(deferredByteLengths, newCap);
+            deferredStrides = Arrays.copyOf(deferredStrides, newCap);
+        }
+
+        private void ensureDeferredSliceCapacity(final int required) {
+            if (required <= deferredSlicePages.length) {
+                return;
+            }
+            final int newCap = Math.max(required, deferredSlicePages.length << 1);
+            deferredSlicePages = Arrays.copyOf(deferredSlicePages, newCap);
+            deferredSliceOffsets = Arrays.copyOf(deferredSliceOffsets, newCap);
+            deferredSliceLengths = Arrays.copyOf(deferredSliceLengths, newCap);
+            deferredSliceSlots = Arrays.copyOf(deferredSliceSlots, newCap);
         }
 
         private final class RenderPassScopeImpl implements RenderPassScope {

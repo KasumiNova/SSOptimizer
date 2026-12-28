@@ -15,7 +15,7 @@ import java.nio.ByteBuffer;
 
 public final class TexturedStripRenderHelper {
     static final int VERTICES_PER_STRIP = 12;
-    static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     static final int BYTES_PER_STRIP = VERTICES_PER_STRIP * VERTEX_BYTES;
 
     private TexturedStripRenderHelper() {
@@ -191,6 +191,7 @@ public final class TexturedStripRenderHelper {
         dst.putFloat(offset + 8, u);
         dst.putFloat(offset + 12, v);
         dst.putInt(offset + 16, abgr);
+        dst.putFloat(offset + 20, 0.0f);
         return offset + VERTEX_BYTES;
     }
 

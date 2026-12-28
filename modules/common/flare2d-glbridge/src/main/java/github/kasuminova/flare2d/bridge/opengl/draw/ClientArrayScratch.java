@@ -110,10 +110,10 @@ public final class ClientArrayScratch {
         BridgeSupport.flareHost().stateTracker().ensureLegacy();
     }
 
-    /** 结合当前驱动档案计算环形流缓冲可用的能力快照，在需规避持久映射的驱动上自动关闭 bufferStorage。 */
+    /** 结合当前驱动档案与覆写开关计算环形流缓冲可用的能力快照，在需规避持久映射的驱动上自动关闭 bufferStorage。 */
     public static GlCapabilitiesProfile effectiveRingCapabilities(final FlareGlHost host) {
         final GlCapabilitiesProfile caps = host.capabilities();
-        return BridgeSupport.driverProfile().avoidPersistentBufferMapping() ? caps.withoutBufferStorage() : caps;
+        return BridgeSupport.isPersistentBufferMappingDisabled() ? caps.withoutBufferStorage() : caps;
     }
 
     /**

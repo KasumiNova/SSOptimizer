@@ -14,6 +14,13 @@ public final class GL13 extends GL13Gen {
         });
     }
 
+    public static void glClientActiveTexture(int texture) {
+        BridgeSupport.enqueue(() -> {
+            org.lwjgl.opengl.GL13.glClientActiveTexture(texture);
+            BridgeSupport.onExecutedClientActiveTexture(texture);
+        });
+    }
+
     public static void glMultiTexCoord1f(int target, float s) {
         BridgeSupport.enqueueMultiTexCoord1f(target, s);
     }

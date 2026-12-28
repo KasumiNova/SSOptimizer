@@ -111,8 +111,9 @@ public final class GlDriverProfile {
     }
 
     /**
-     * Windows Intel OpenGL ICD 对 GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT 持久映射缓冲
-     * 存在一致性与显存损坏风险；返回 true 时关闭持久映射，改用非持久动态 VBO 上传路径。
+     * Windows Intel OpenGL ICD 对 GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT 持久映射缓冲存在
+     * 老代次一致性风险，且在 Gen12+ 驱动上配套的 glFenceSync 会触发昂贵的命令缓冲强制刷出；
+     * 返回 true 时关闭持久映射，改用非持久动态 VBO 上传路径。
      */
     public boolean avoidPersistentBufferMapping() {
         return windowsIntel;

@@ -11,10 +11,13 @@ import java.util.Objects;
 final class RenderPipelineImpl implements RenderPipeline {
     private final GlBackend backend;
     private final RenderPipelineDescriptor descriptor;
+    private final ShaderProgramCache programCache;
     private final Map<String, Integer> uniformLocations = new HashMap<>();
 
     private boolean ready;
     private int programId;
+    private ShaderProgramCache.ProgramKey sharedProgramKey;
+    private boolean lastPrepareBoundProgram;
     private int vaoId;
     private int preparedContextEpoch;
     private int boundVertexBufferId;
@@ -25,9 +28,12 @@ final class RenderPipelineImpl implements RenderPipeline {
     private int fallbackProgramId;
     private int fallbackPreparedContextEpoch;
 
-    RenderPipelineImpl(final GlBackend backend, final RenderPipelineDescriptor descriptor) {
+    RenderPipelineImpl(final GlBackend backend,
+                       final RenderPipelineDescriptor descriptor,
+                       final ShaderProgramCache programCache) {
         this.backend = Objects.requireNonNull(backend, "backend");
         this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
+        this.programCache = programCache;
     }
 
     @Override
@@ -56,6 +62,11 @@ final class RenderPipelineImpl implements RenderPipeline {
     }
 
     @Override
+    public boolean lastPrepareBoundProgram() {
+        return lastPrepareBoundProgram;
+    }
+
+    @Override
     public int uniformLocation(final String name) {
         Objects.requireNonNull(name, "name");
         if (!ready || programId == 0) {
@@ -76,12 +87,14 @@ final class RenderPipelineImpl implements RenderPipeline {
                 && preparedContextEpoch == contextEpoch
                 && boundVertexBufferId == vertexBufferId
                 && boundBaseByteOffset == baseByteOffset) {
+            lastPrepareBoundProgram = false;
             return false;
         }
         if (!ready || preparedContextEpoch != contextEpoch) {
             compileAndInitialize(vertexBufferId, baseByteOffset, contextEpoch);
             return true;
         }
+        lastPrepareBoundProgram = false;
         descriptor.vertexLayout().applyToVao(backend, vaoId, vertexBufferId, baseByteOffset);
         boundVertexBufferId = vertexBufferId;
         boundBaseByteOffset = baseByteOffset;
@@ -89,22 +102,41 @@ final class RenderPipelineImpl implements RenderPipeline {
     }
 
     private void compileAndInitialize(final int vertexBufferId, final long baseByteOffset, final int contextEpoch) {
+        if (ready && preparedContextEpoch != contextEpoch) {
+            if (vaoId != 0) {
+                backend.deleteVertexArray(vaoId);
+                vaoId = 0;
+            }
+            if (sharedProgramKey != null && programCache != null) {
+                programCache.release(backend, sharedProgramKey);
+                sharedProgramKey = null;
+                programId = 0;
+            } else if (programId != 0) {
+                backend.deleteProgram(programId);
+                programId = 0;
+            }
+            ready = false;
+        }
         final ShaderSource shader = descriptor.shader();
-        int vertexShader = 0;
-        int fragmentShader = 0;
+        final ShaderProgramCache.ProgramKey cacheKey = programCache != null
+                ? programCache.buildKeyIfShareable(contextEpoch, shader, descriptor.textureSlotCount())
+                : null;
         int createdProgram = 0;
         int createdVao = 0;
+        boolean acquiredFromCache = false;
         boolean boundProgram = false;
         boolean boundVao = false;
         boolean succeeded = false;
         try {
-            vertexShader = backend.compileShader(GL20.GL_VERTEX_SHADER, shader.vertexSource());
-            fragmentShader = backend.compileShader(GL20.GL_FRAGMENT_SHADER, shader.fragmentSource());
-            createdProgram = backend.linkProgram(vertexShader, fragmentShader, shader.fragDataOutputs());
-
-            backend.useProgram(createdProgram);
-            boundProgram = true;
-            bindTextureSamplerUniforms(createdProgram, shader.textureSamplerUniforms(), descriptor.textureSlotCount());
+            if (cacheKey != null) {
+                final boolean[] compiledOut = new boolean[1];
+                createdProgram = programCache.acquire(cacheKey, () -> compileAndBindNewProgram(shader), compiledOut);
+                acquiredFromCache = true;
+                boundProgram = compiledOut[0];
+            } else {
+                createdProgram = compileAndBindNewProgram(shader);
+                boundProgram = true;
+            }
 
             createdVao = backend.createVertexArray();
             boundVao = true;
@@ -112,12 +144,49 @@ final class RenderPipelineImpl implements RenderPipeline {
 
             uniformLocations.clear();
             programId = createdProgram;
+            sharedProgramKey = cacheKey;
+            lastPrepareBoundProgram = boundProgram;
             vaoId = createdVao;
             preparedContextEpoch = contextEpoch;
             boundVertexBufferId = vertexBufferId;
             boundBaseByteOffset = baseByteOffset;
             ready = true;
             succeeded = true;
+        } finally {
+            if (!succeeded) {
+                if (boundVao) {
+                    backend.bindVertexArray(0);
+                }
+                if (createdVao != 0) {
+                    backend.deleteVertexArray(createdVao);
+                }
+                if (boundProgram) {
+                    backend.useProgram(0);
+                }
+                if (acquiredFromCache) {
+                    programCache.release(backend, cacheKey);
+                } else if (createdProgram != 0) {
+                    backend.deleteProgram(createdProgram);
+                }
+            }
+        }
+    }
+
+    private int compileAndBindNewProgram(final ShaderSource shader) {
+        int vertexShader = 0;
+        int fragmentShader = 0;
+        int createdProgram = 0;
+        boolean boundProgram = false;
+        boolean succeeded = false;
+        try {
+            vertexShader = backend.compileShader(GL20.GL_VERTEX_SHADER, shader.vertexSource());
+            fragmentShader = backend.compileShader(GL20.GL_FRAGMENT_SHADER, shader.fragmentSource());
+            createdProgram = backend.linkProgram(vertexShader, fragmentShader, shader.fragDataOutputs());
+            backend.useProgram(createdProgram);
+            boundProgram = true;
+            bindTextureSamplerUniforms(createdProgram, shader.textureSamplerUniforms(), descriptor.textureSlotCount());
+            succeeded = true;
+            return createdProgram;
         } finally {
             if (vertexShader != 0) {
                 backend.deleteShader(vertexShader);
@@ -126,12 +195,6 @@ final class RenderPipelineImpl implements RenderPipeline {
                 backend.deleteShader(fragmentShader);
             }
             if (!succeeded) {
-                if (boundVao) {
-                    backend.bindVertexArray(0);
-                }
-                if (createdVao != 0) {
-                    backend.deleteVertexArray(createdVao);
-                }
                 if (boundProgram) {
                     backend.useProgram(0);
                 }
@@ -237,6 +300,8 @@ final class RenderPipelineImpl implements RenderPipeline {
     public void onContextRecreated() {
         ready = false;
         programId = 0;
+        sharedProgramKey = null;
+        lastPrepareBoundProgram = false;
         vaoId = 0;
         preparedContextEpoch = 0;
         boundVertexBufferId = 0;
@@ -254,7 +319,11 @@ final class RenderPipelineImpl implements RenderPipeline {
             backend.deleteVertexArray(vaoId);
             vaoId = 0;
         }
-        if (programId != 0) {
+        if (sharedProgramKey != null && programCache != null) {
+            programCache.release(backend, sharedProgramKey);
+            sharedProgramKey = null;
+            programId = 0;
+        } else if (programId != 0) {
             backend.deleteProgram(programId);
             programId = 0;
         }
@@ -263,6 +332,7 @@ final class RenderPipelineImpl implements RenderPipeline {
             fallbackProgramId = 0;
         }
         ready = false;
+        lastPrepareBoundProgram = false;
         preparedContextEpoch = 0;
         boundVertexBufferId = 0;
         boundBaseByteOffset = -1L;

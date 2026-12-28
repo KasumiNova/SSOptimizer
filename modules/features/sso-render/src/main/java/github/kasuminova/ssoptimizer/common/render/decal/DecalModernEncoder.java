@@ -26,6 +26,8 @@ import java.util.List;
  */
 public final class DecalModernEncoder {
     private static final int MAX_QUADS_PER_DRAW = 4096;
+    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 4;
 
     @FunctionalInterface
     public interface SlotCoverStencilEmitter {
@@ -212,9 +214,9 @@ public final class DecalModernEncoder {
         encoder.drawQuads(Standard2DPipelines.texturedWorldStencilWriteOneAlphaDiscard(),
                 BlendMode.DISABLED, hullTexId, 1, (dst, off) -> {
                     ModernSpriteGeometry.writeTexVertex(dst, off, ox, oy, u0, v0, 0xFFFFFFFF);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + 20, ox + vx, oy + vy, u0, v1, 0xFFFFFFFF);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + 40, ox + ux + vx, oy + uy + vy, u1, v1, 0xFFFFFFFF);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + 60, ox + ux, oy + uy, u1, v0, 0xFFFFFFFF);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES, ox + vx, oy + vy, u0, v1, 0xFFFFFFFF);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES * 2, ox + ux + vx, oy + uy + vy, u1, v1, 0xFFFFFFFF);
+                    ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES * 3, ox + ux, oy + uy, u1, v0, 0xFFFFFFFF);
                 });
     }
 
@@ -250,7 +252,7 @@ public final class DecalModernEncoder {
                     final float baseAlpha = ds.ssoptimizer$getAlpha() * DecalMath.INV_255 * alphaMult;
                     final int abgr = Standard2DPipelines.rgbaToAbgr(
                             DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha));
-                    writeRotatedQuad(dst, off + written * 80, qa,
+                    writeRotatedQuad(dst, off + written * TEX_QUAD_BYTES, qa,
                             originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
                     written++;
                 }
@@ -296,7 +298,7 @@ public final class DecalModernEncoder {
                     final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad2();
                     final int abgr = Standard2DPipelines.rgbaToAbgr(
                             DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha()));
-                    writeRotatedQuad(dst, off + written * 80, qa,
+                    writeRotatedQuad(dst, off + written * TEX_QUAD_BYTES, qa,
                             originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
                     written++;
                 }
@@ -473,8 +475,8 @@ public final class DecalModernEncoder {
         final float v1 = v0 + qa.ssoptimizer$getVHeight();
 
         ModernSpriteGeometry.writeTexVertex(dst, offset, ox, oy, u0, v0, abgr);
-        ModernSpriteGeometry.writeTexVertex(dst, offset + 20, ox + vx, oy + vy, u0, v1, abgr);
-        ModernSpriteGeometry.writeTexVertex(dst, offset + 40, ox + ux + vx, oy + uy + vy, u1, v1, abgr);
-        ModernSpriteGeometry.writeTexVertex(dst, offset + 60, ox + ux, oy + uy, u1, v0, abgr);
+        ModernSpriteGeometry.writeTexVertex(dst, offset + TEX_VERTEX_BYTES, ox + vx, oy + vy, u0, v1, abgr);
+        ModernSpriteGeometry.writeTexVertex(dst, offset + TEX_VERTEX_BYTES * 2, ox + ux + vx, oy + uy + vy, u1, v1, abgr);
+        ModernSpriteGeometry.writeTexVertex(dst, offset + TEX_VERTEX_BYTES * 3, ox + ux, oy + uy, u1, v0, abgr);
     }
 }

@@ -158,7 +158,10 @@ public final class BridgeSupport {
     }
     private static volatile int displayListCompileDepth;
     private static volatile Object mainGlContextToken = new Object();
+    private static final boolean FORCE_DISABLE_PERSISTENT_BUFFER =
+            Boolean.getBoolean("ssoptimizer.render.disablePersistentBuffer");
     private static volatile GlDriverProfile driverProfile = GlDriverProfile.UNKNOWN;
+    private static volatile boolean persistentBufferMappingDisabled = FORCE_DISABLE_PERSISTENT_BUFFER;
     /** Windows Intel 驱动专用：在渲染线程任务与 aux 原生线程 GL 调用之间建立互斥。 */
     private static volatile ReentrantLock sharedContextLock;
 
@@ -1236,6 +1239,10 @@ public final class BridgeSupport {
         return driverProfile;
     }
 
+    public static boolean isPersistentBufferMappingDisabled() {
+        return persistentBufferMappingDisabled;
+    }
+
     public static void runWithSharedContextLock(final Runnable action) {
         final ReentrantLock lock = sharedContextLock;
         if (lock == null) {
@@ -1290,6 +1297,9 @@ public final class BridgeSupport {
         displayListCompileDepth = 0;
         mainGlContextToken = new Object();
         driverProfile = GlDriverProfile.UNKNOWN;
+        persistentBufferMappingDisabled = FORCE_DISABLE_PERSISTENT_BUFFER;
+        FLARE_HOST.setPersistentBufferMappingDisabled(FORCE_DISABLE_PERSISTENT_BUFFER);
+        FLARE_HOST.setLegacyFallbackEnabled(false);
         applySharedContextLock(null);
     }
 
@@ -1302,23 +1312,26 @@ public final class BridgeSupport {
         final GlDriverProfile detected = GlDriverProfile.detect(osName, vendor, renderer, version);
         driverProfile = detected;
         final boolean forceModernOnIntel = GlBridgeRuntime.isForceModernPipelineOnIntel();
-        FLARE_HOST.setPersistentBufferMappingDisabled(detected.avoidPersistentBufferMapping());
+        final boolean disablePersistent = detected.avoidPersistentBufferMapping() || FORCE_DISABLE_PERSISTENT_BUFFER;
+        persistentBufferMappingDisabled = disablePersistent;
+        FLARE_HOST.setPersistentBufferMappingDisabled(disablePersistent);
         FLARE_HOST.setLegacyFallbackEnabled(detected.isWindowsIntel() && !forceModernOnIntel);
         github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.notifyDriverProbed(
                 vendor, renderer, version, FLARE_HOST.activeTierLabel());
         applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock(true) : null);
+        final String persistLabel = disablePersistent ? "非持久缓冲" : "持久映射缓冲";
         if (detected.isWindowsIntel()) {
             if (forceModernOnIntel) {
                 LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
                         + ")：已启用 render.forceModernPipelineOnIntel 验证开关，Flare2D 管线强制走 Tier 1 现代着色器"
-                        + "（仍保留共享上下文互斥 + 非持久缓冲 + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
+                        + "（共享上下文互斥 + " + persistLabel + " + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
             } else {
                 LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary()
                         + ")：已启用 Windows Intel 核显/独显兼容保护（共享上下文互斥 + Flare2D Tier 2A/2B 兼容加速"
-                        + " + Sprite VBO/非持久缓冲 + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
+                        + " + Sprite VBO/" + persistLabel + " + " + detected.maxSafeAtlasTextureSize() + " 图集上限）");
             }
         } else {
-            LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary() + ")");
+            LOGGER.info("[SSOptimizer] 渲染线程 OpenGL 驱动 (" + detected.summary() + "，" + persistLabel + ")");
         }
     }
 
@@ -2077,6 +2090,13 @@ public final class BridgeSupport {
         if ((mask & org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT) != 0) {
             executedArrayBufferBinding(clientAttribArrayBuffer[clientAttribDepth],
                     "GL11.glPopClientAttrib", recordThread);
+            FLARE_HOST.stateTracker().invalidateLegacyClientActiveTextureUnit();
+        }
+    }
+
+    public static void onExecutedClientActiveTexture(final int textureUnit) {
+        if (isBookkeepingThread()) {
+            FLARE_HOST.stateTracker().onLegacyClientActiveTexture(textureUnit);
         }
     }
 

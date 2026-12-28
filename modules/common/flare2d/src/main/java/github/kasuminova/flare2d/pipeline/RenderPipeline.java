@@ -63,8 +63,23 @@ public interface RenderPipeline extends AutoCloseable {
     @Override
     void close();
 
+    /**
+     * 返回最近一次 {@link #prepare} 调用是否实际切换了当前 OpenGL 着色器程序。
+     * 命中共享程序缓存时不会调用 {@code glUseProgram}，调用方据此决定是否同步程序绑定状态。
+     */
+    default boolean lastPrepareBoundProgram() {
+        return true;
+    }
+
     /** 基于指定 {@link GlBackend} 与描述创建管线实例。 */
     static RenderPipeline create(final GlBackend backend, final RenderPipelineDescriptor descriptor) {
-        return new RenderPipelineImpl(backend, descriptor);
+        return new RenderPipelineImpl(backend, descriptor, null);
+    }
+
+    /** 基于指定 {@link GlBackend}、描述与可选共享程序缓存创建管线实例。 */
+    static RenderPipeline create(final GlBackend backend,
+                                 final RenderPipelineDescriptor descriptor,
+                                 final ShaderProgramCache programCache) {
+        return new RenderPipelineImpl(backend, descriptor, programCache);
     }
 }

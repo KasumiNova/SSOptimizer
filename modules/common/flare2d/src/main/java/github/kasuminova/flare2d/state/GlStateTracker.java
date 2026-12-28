@@ -102,6 +102,12 @@ public interface GlStateTracker {
     void setModernActiveTextureUnit(int textureUnit);
 
     /**
+     * 进入或保持在现代域，按最小差异切换客户端纹理坐标阵列单元（{@code glClientActiveTexture}）并标记脏位。
+     */
+    default void setModernClientActiveTextureUnit(int textureUnit) {
+    }
+
+    /**
      * 进入或保持在现代域，按最小差异设置指定纹理单元的 {@code GL_TEXTURE_2D} 启用态并标记脏位。
      *
      * @param unit    纹理单元下标，范围 {@code [0, MAX_TRACKED_TEX_UNITS)}
@@ -193,6 +199,10 @@ public interface GlStateTracker {
 
     void onLegacyActiveTexture(int textureUnit);
 
+    /** 记录兼容域通过 {@code glClientActiveTexture} 切换后的客户端纹理坐标阵列单元。 */
+    default void onLegacyClientActiveTexture(int textureUnit) {
+    }
+
     void onLegacyBindTexture2d(int textureId);
 
     void onLegacyBindTexture2dUnit(int unit, int textureId);
@@ -236,6 +246,10 @@ public interface GlStateTracker {
 
     /** 将兼容域活跃纹理单元标记为未知。 */
     void invalidateLegacyActiveTextureUnit();
+
+    /** 将兼容域客户端纹理坐标阵列单元标记为未知。 */
+    default void invalidateLegacyClientActiveTextureUnit() {
+    }
 
     /** 将兼容域混合因子标记为未知。 */
     void invalidateLegacyBlendFunc();
@@ -331,6 +345,16 @@ public interface GlStateTracker {
 
     /** 返回兼容域活跃纹理单元当前是否已知；未知时外部代码若需精确保存活跃单元应向 GL 查询。 */
     default boolean isLegacyActiveTextureUnitKnown() {
+        return false;
+    }
+
+    /** 返回兼容域客户端纹理坐标阵列单元（{@code GL_CLIENT_ACTIVE_TEXTURE}）。 */
+    default int legacyClientActiveTextureUnit() {
+        return org.lwjgl.opengl.GL13.GL_TEXTURE0;
+    }
+
+    /** 返回兼容域客户端纹理坐标阵列单元当前是否已知。 */
+    default boolean isLegacyClientActiveTextureUnitKnown() {
         return false;
     }
 

@@ -54,6 +54,7 @@ class GlDriverProfileTest {
         assertTrue(uhdFallbackVendor.isWindowsIntel());
         assertTrue(uhdFallbackVendor.requireSharedContextLock());
         assertTrue(uhdFallbackVendor.avoidClientVertexArrays());
+        assertTrue(uhdFallbackVendor.avoidPersistentBufferMapping());
     }
 
     @Test

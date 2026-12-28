@@ -143,10 +143,14 @@ public final class RenderExecutionState {
         return tracker;
     }
 
-    public boolean canFold2dMatrix() {
+    public boolean isFixedFunctionProgramForMatrixFold() {
         return tracker.isLegacyProgramKnown()
                 && tracker.legacyProgram() == 0
-                && programPipeline == 0
+                && programPipeline == 0;
+    }
+
+    public boolean canFold2dMatrix() {
+        return isFixedFunctionProgramForMatrixFold()
                 && tracker.isLegacyMatrixModeKnown()
                 && tracker.legacyMatrixMode() == GL11.GL_MODELVIEW;
     }

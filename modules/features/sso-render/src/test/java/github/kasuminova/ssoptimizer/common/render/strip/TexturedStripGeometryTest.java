@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TexturedStripGeometryTest {
-    private static final int STRIDE = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int STRIDE = TexturedStripRenderHelper.VERTEX_BYTES;
 
     private record Vertex(float x, float y, float u, float v, int abgr) {
     }

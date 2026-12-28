@@ -27,6 +27,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private static final int INITIAL_VERTEX_CAPACITY = 4096;
     private static final int DRAW_RING_SEGMENTS = 3;
     private static final int DRAW_RING_SEGMENT_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_SHARED_QUAD_EBO_QUADS = 16_383;
     static final int MAX_RETAINED_VERTICES = 1 << 20;
     static final int INTERMEDIATE_FLUSH_VERTICES = 65536;
     static final int INTERMEDIATE_FLUSH_OPS = 16384;
@@ -103,6 +104,12 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private int pendingUploadColorBytes;
     private int pendingUploadNormBytes;
     private boolean oversizedDrawBatchLogged;
+    private int privateDrawVaoId;
+    private int privateDrawVaoContextEpoch;
+    private int privateDrawVaoEboId;
+    private boolean privateDrawVaoTexOn;
+    private boolean privateDrawVaoColorOn;
+    private boolean privateDrawVaoNormOn;
 
     private int vertexCount;
     private int lastBatchVertices;
@@ -245,8 +252,44 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         colorBuf = null;
         normBuf = null;
         vertexCapacity = 0;
+        if (privateDrawVaoId != 0) {
+            final FlareGlHost host = BridgeSupport.flareHost();
+            if (privateDrawVaoContextEpoch == host.contextEpoch()) {
+                host.backend().deleteVertexArray(privateDrawVaoId);
+            }
+            resetPrivateDrawVaoState();
+        }
         spriteBackend.close();
         drawRingBuffer.close();
+    }
+
+    private void resetPrivateDrawVaoState() {
+        privateDrawVaoId = 0;
+        privateDrawVaoContextEpoch = 0;
+        privateDrawVaoEboId = 0;
+        privateDrawVaoTexOn = false;
+        privateDrawVaoColorOn = false;
+        privateDrawVaoNormOn = false;
+    }
+
+    static boolean shouldUseSharedQuadEbo(final int mode, final int count, final boolean supportsBaseVertex) {
+        return mode == GL11.GL_QUADS
+                && supportsBaseVertex
+                && count > 0
+                && (count & 3) == 0
+                && (count >>> 2) <= MAX_SHARED_QUAD_EBO_QUADS;
+    }
+
+    static boolean canUsePrivateVaoDraw(final int mode, final int count, final boolean supportsBaseVertex) {
+        if (count <= 0) {
+            return false;
+        }
+        return switch (mode) {
+            case GL11.GL_TRIANGLES, GL11.GL_TRIANGLE_STRIP, GL11.GL_TRIANGLE_FAN,
+                 GL11.GL_LINES, GL11.GL_LINE_STRIP, GL11.GL_LINE_LOOP, GL11.GL_POINTS -> true;
+            case GL11.GL_QUADS -> shouldUseSharedQuadEbo(mode, count, supportsBaseVertex);
+            default -> false;
+        };
     }
 
     @Override
@@ -1246,9 +1289,17 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         final GlBackend backend = host.backend();
         final RenderExecutionState execState = BridgeSupport.executionState();
         final boolean avoidClientArrays = BridgeSupport.driverProfile().avoidClientVertexArrays();
+        final boolean usePrivateVao = avoidClientArrays && host.capabilities().vertexArrayObject();
+        final boolean supportsBaseVertex = host.capabilities().drawElementsBaseVertex();
         final int streamBinding = BridgeSupport.executedArrayBufferBinding();
         int currentArrayBuffer = streamBinding;
         int savedVaoForClient = 0;
+        int savedVaoForPrivate = 0;
+        int savedClientActiveTex = 0;
+        boolean clientTexUnitPrepared = false;
+        boolean privateVaoBound = false;
+        boolean privateVaoPointersSet = false;
+        int preparedSharedQuadEboId = 0;
         boolean pointersSet = false;
         boolean vertexArrayOn = false;
         boolean texOn = false;
@@ -1266,10 +1317,86 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         boolean completed = false;
 
         try {
+            if (spriteCount >= 2 && spriteBackend.beginPreUploadStaging(spriteCount)) {
+                final boolean simProgramFixed = execState.isFixedFunctionProgramForMatrixFold();
+                boolean simCanFold = execState.canFold2dMatrix();
+                for (int i = 0; i < opCount; i++) {
+                    final int base = i * OP_STRIDE;
+                    switch (ops[base]) {
+                        case OP_SPRITE -> {
+                            final int idx = ops[base + 1];
+                            final int iBase = idx * SPRITE_INT_STRIDE;
+                            final int fBase = idx * SPRITE_FLOAT_STRIDE;
+                            spriteBackend.stagePreUploadSprite(
+                                    spriteInts[iBase + 2],
+                                    spriteFloats[fBase],
+                                    spriteFloats[fBase + 1],
+                                    spriteFloats[fBase + 2],
+                                    spriteFloats[fBase + 3],
+                                    spriteFloats[fBase + 4],
+                                    spriteFloats[fBase + 5],
+                                    spriteFloats[fBase + 6],
+                                    spriteFloats[fBase + 7],
+                                    spriteFloats[fBase + 8],
+                                    spriteFloats[fBase + 9],
+                                    spriteFloats[fBase + 10]);
+                        }
+                        case OP_DRAW, OP_LOAD_IDENTITY -> spriteBackend.simResetMatrix();
+                        case OP_PUSH_MATRIX -> {
+                            if (!spriteBackend.simTryFoldPushMatrix(simCanFold)) {
+                                spriteBackend.simResetMatrix();
+                            }
+                        }
+                        case OP_POP_MATRIX -> {
+                            if (!spriteBackend.simTryFoldPopMatrix(simCanFold)) {
+                                spriteBackend.simResetMatrix();
+                            }
+                        }
+                        case OP_TRANSLATE_F -> {
+                            if (!spriteBackend.simTryFoldTranslate(simCanFold,
+                                    Float.intBitsToFloat(ops[base + 1]),
+                                    Float.intBitsToFloat(ops[base + 2]),
+                                    Float.intBitsToFloat(ops[base + 3]))) {
+                                spriteBackend.simResetMatrix();
+                            }
+                        }
+                        case OP_ROTATE_F -> {
+                            if (!spriteBackend.simTryFoldRotate(simCanFold,
+                                    Float.intBitsToFloat(ops[base + 1]),
+                                    Float.intBitsToFloat(ops[base + 2]),
+                                    Float.intBitsToFloat(ops[base + 3]),
+                                    Float.intBitsToFloat(ops[base + 4]))) {
+                                spriteBackend.simResetMatrix();
+                            }
+                        }
+                        case OP_SCALE_F -> {
+                            if (!spriteBackend.simTryFoldScale(simCanFold,
+                                    Float.intBitsToFloat(ops[base + 1]),
+                                    Float.intBitsToFloat(ops[base + 2]),
+                                    Float.intBitsToFloat(ops[base + 3]))) {
+                                spriteBackend.simResetMatrix();
+                            }
+                        }
+                        case OP_MATRIX_MODE -> {
+                            spriteBackend.simResetMatrix();
+                            simCanFold = simProgramFixed && ops[base + 1] == GL11.GL_MODELVIEW;
+                        }
+                        default -> {
+                        }
+                    }
+                }
+                spriteBackend.commitPreUploadToGpu();
+            }
+
             for (int i = 0; i < opCount; i++) {
                 final int base = i * OP_STRIDE;
                 switch (ops[base]) {
                     case OP_SPRITE -> {
+                        if (privateVaoBound) {
+                            backend.bindVertexArray(savedVaoForPrivate);
+                            privateVaoBound = false;
+                            savedVaoForPrivate = 0;
+                        }
                         if (pointersSet) {
                             disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
                             pointersSet = false;
@@ -1277,14 +1404,19 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                             texOn = false;
                             colorOn = false;
                             normOn = false;
-                            if (currentArrayBuffer != streamBinding) {
-                                backend.bindBuffer(GL15.GL_ARRAY_BUFFER, streamBinding);
-                                currentArrayBuffer = streamBinding;
-                            }
                             if (savedVaoForClient != 0) {
                                 backend.bindVertexArray(savedVaoForClient);
                                 savedVaoForClient = 0;
                             }
+                        }
+                        if (savedClientActiveTex != 0) {
+                            LegacyFixedFunctionDraw.clientActiveTexture(savedClientActiveTex);
+                            savedClientActiveTex = 0;
+                        }
+                        clientTexUnitPrepared = false;
+                        if (currentArrayBuffer != streamBinding) {
+                            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, streamBinding);
+                            currentArrayBuffer = streamBinding;
                         }
                         final int idx = ops[base + 1];
                         final int iBase = idx * SPRITE_INT_STRIDE;
@@ -1311,63 +1443,174 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                 spriteFloats[fBase + 10]);
                     }
                     case OP_DRAW -> {
-                        spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.OP_DRAW);
-                        if ((opFlags[i] & FLAG_MULTI_TEX) != 0) {
+                        if (spriteBackend.hasPendingSprites() || spriteBackend.isInSpriteSession()
+                                || spriteBackend.hasPendingMatrixState()) {
+                            spriteBackend.flushAndSyncMatrix(execState, SpriteBatchPlanner.FlushReason.OP_DRAW);
+                            currentArrayBuffer = -1;
+                        }
+                        final int mode = ops[base + 1];
+                        final int first = ops[base + 2];
+                        final int count = ops[base + 3];
+                        final int flags = opFlags[i];
+                        if ((flags & FLAG_MULTI_TEX) != 0) {
+                            if (privateVaoBound) {
+                                backend.bindVertexArray(savedVaoForPrivate);
+                                privateVaoBound = false;
+                                savedVaoForPrivate = 0;
+                            }
                             host.replaySession().ensureLegacy();
                             emitImmediateDrawWithMultiTex(
-                                    ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i],
+                                    mode, first, count, flags,
                                     ops[base + 4], ops[base + 5]);
                             break;
                         }
+                        if (avoidClientArrays && (!usePrivateVao || !canUsePrivateVaoDraw(mode, count, supportsBaseVertex))) {
+                            if (privateVaoBound) {
+                                backend.bindVertexArray(savedVaoForPrivate);
+                                privateVaoBound = false;
+                                savedVaoForPrivate = 0;
+                            }
+                            host.replaySession().ensureLegacy();
+                            emitImmediateDraw(mode, first, count, flags);
+                            break;
+                        }
+                        if (!vboPrepared) {
+                            host.replaySession().ensureLegacy();
+                            vboPrepared = true;
+                            int drawFlagsMask = 0;
+                            int drawVertexEnd = 0;
+                            int maxSharedQuads = 0;
+                            for (int j = i; j < opCount; j++) {
+                                final int opBase = j * OP_STRIDE;
+                                if (ops[opBase] == OP_DRAW && (opFlags[j] & FLAG_MULTI_TEX) == 0) {
+                                    final int opMode = ops[opBase + 1];
+                                    final int opCountVerts = ops[opBase + 3];
+                                    if (avoidClientArrays
+                                            && !canUsePrivateVaoDraw(opMode, opCountVerts, supportsBaseVertex)) {
+                                        continue;
+                                    }
+                                    drawFlagsMask |= opFlags[j];
+                                    final int end = ops[opBase + 2] + opCountVerts;
+                                    if (end > drawVertexEnd) {
+                                        drawVertexEnd = end;
+                                    }
+                                    if (avoidClientArrays && shouldUseSharedQuadEbo(opMode, opCountVerts, supportsBaseVertex)) {
+                                        final int quads = opCountVerts >>> 2;
+                                        if (quads > maxSharedQuads) {
+                                            maxSharedQuads = quads;
+                                        }
+                                    }
+                                }
+                            }
+                            if (avoidClientArrays && maxSharedQuads > 0) {
+                                // 提前完成共享 Quad EBO 创建/扩容并还原兼容域，避免绑定私有 VAO 后触发 setModernVao(0) 失同步。
+                                preparedSharedQuadEboId = host.sharedQuadEbo(maxSharedQuads);
+                                host.replaySession().ensureLegacy();
+                            }
+                            uploadedHasTex = (drawFlagsMask & FLAG_TEX) != 0;
+                            uploadedHasColor = (drawFlagsMask & FLAG_COLOR) != 0;
+                            uploadedHasNorm = (drawFlagsMask & FLAG_NORM) != 0;
+                            final long posLenL = (long) drawVertexEnd * 12L;
+                            final long texLenL = uploadedHasTex ? (long) drawVertexEnd * 8L : 0L;
+                            final long colorLenL = uploadedHasColor ? (long) drawVertexEnd * 4L : 0L;
+                            final long normLenL = uploadedHasNorm ? (long) drawVertexEnd * 12L : 0L;
+                            final long totalBytesL = posLenL + texLenL + colorLenL + normLenL;
+                            if (totalBytesL > 0L && totalBytesL <= drawRingBuffer.segmentSizeBytes()) {
+                                pendingUploadPosBytes = (int) posLenL;
+                                pendingUploadTexBytes = (int) texLenL;
+                                pendingUploadColorBytes = (int) colorLenL;
+                                pendingUploadNormBytes = (int) normLenL;
+                                final int bindingBeforeUpload = currentArrayBuffer;
+                                currentArrayBuffer = -1;
+                                uploadedSlice = drawRingBuffer.write((int) totalBytesL, 4, drawVboWriter);
+                                currentArrayBuffer = drawRingBuffer.lastUploadBoundArrayBuffer()
+                                        ? uploadedSlice.bufferId() : bindingBeforeUpload;
+                                uploadedPosOff = uploadedSlice.byteOffset();
+                                uploadedTexOff = uploadedPosOff + pendingUploadPosBytes;
+                                uploadedColorOff = uploadedTexOff + pendingUploadTexBytes;
+                                uploadedNormOff = uploadedColorOff + pendingUploadColorBytes;
+                            } else if (totalBytesL > drawRingBuffer.segmentSizeBytes()
+                                    && !oversizedDrawBatchLogged) {
+                                oversizedDrawBatchLogged = true;
+                                LOGGER.warn("[SSOptimizer] VertexArrayBatch 单批字节数 (" + totalBytesL
+                                        + ") 超过流式 VBO 单段容量 (" + drawRingBuffer.segmentSizeBytes()
+                                        + ")，回退兼容绘制路径");
+                            }
+                        }
                         if (avoidClientArrays) {
-                            emitImmediateDraw(ops[base + 1], ops[base + 2], ops[base + 3], opFlags[i]);
+                            if (uploadedSlice == null) {
+                                if (privateVaoBound) {
+                                    backend.bindVertexArray(savedVaoForPrivate);
+                                    privateVaoBound = false;
+                                    savedVaoForPrivate = 0;
+                                }
+                                host.replaySession().ensureLegacy();
+                                emitImmediateDraw(mode, first, count, flags);
+                                break;
+                            }
+                            if (!privateVaoBound) {
+                                host.replaySession().ensureLegacy();
+                                execState.stateTracker().captureLegacyVaoIfUnknown();
+                                savedVaoForPrivate = execState.boundVao();
+                                final int epoch = host.contextEpoch();
+                                if (privateDrawVaoId == 0 || privateDrawVaoContextEpoch != epoch) {
+                                    resetPrivateDrawVaoState();
+                                    privateDrawVaoId = backend.createVertexArray();
+                                    privateDrawVaoContextEpoch = epoch;
+                                    backend.bindVertexArray(privateDrawVaoId);
+                                    LegacyFixedFunctionDraw.enableClientState(GL11.GL_VERTEX_ARRAY);
+                                } else {
+                                    backend.bindVertexArray(privateDrawVaoId);
+                                }
+                                privateVaoBound = true;
+                            }
+                            if (!privateVaoPointersSet) {
+                                if (uploadedHasTex && !clientTexUnitPrepared) {
+                                    savedClientActiveTex = ensureClientActiveTextureUnitZero(execState, savedClientActiveTex);
+                                    clientTexUnitPrepared = true;
+                                }
+                                final int vboId = uploadedSlice.bufferId();
+                                if (currentArrayBuffer != vboId) {
+                                    backend.bindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
+                                    currentArrayBuffer = vboId;
+                                }
+                                LegacyFixedFunctionDraw.setSeparateVboClientPointers(
+                                        uploadedPosOff,
+                                        uploadedHasTex, uploadedTexOff,
+                                        uploadedHasColor, uploadedColorOff,
+                                        uploadedHasNorm, uploadedNormOff);
+                                privateVaoPointersSet = true;
+                            }
+                            final boolean wantTex = (flags & FLAG_TEX) != 0;
+                            if (wantTex != privateDrawVaoTexOn && !clientTexUnitPrepared) {
+                                savedClientActiveTex = ensureClientActiveTextureUnitZero(execState, savedClientActiveTex);
+                                clientTexUnitPrepared = true;
+                            }
+                            privateDrawVaoTexOn = switchClientState(
+                                    GL11.GL_TEXTURE_COORD_ARRAY, wantTex, privateDrawVaoTexOn);
+                            privateDrawVaoColorOn = switchClientState(
+                                    GL11.GL_COLOR_ARRAY, (flags & FLAG_COLOR) != 0, privateDrawVaoColorOn);
+                            privateDrawVaoNormOn = switchClientState(
+                                    GL11.GL_NORMAL_ARRAY, (flags & FLAG_NORM) != 0, privateDrawVaoNormOn);
+                            if (shouldUseSharedQuadEbo(mode, count, supportsBaseVertex)) {
+                                final int quads = count >>> 2;
+                                final int eboId = preparedSharedQuadEboId;
+                                if (privateDrawVaoEboId != eboId) {
+                                    backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, eboId);
+                                    privateDrawVaoEboId = eboId;
+                                }
+                                backend.drawElementsBaseVertex(
+                                        GL11.GL_TRIANGLES, quads * 6, GL11.GL_UNSIGNED_SHORT, 0L, first);
+                            } else {
+                                backend.drawArrays(mode, first, count);
+                            }
                             break;
                         }
                         if (!pointersSet) {
                             host.replaySession().ensureLegacy();
-                            if (!vboPrepared) {
-                                vboPrepared = true;
-                                int drawFlagsMask = 0;
-                                int drawVertexEnd = 0;
-                                for (int j = i; j < opCount; j++) {
-                                    final int opBase = j * OP_STRIDE;
-                                    if (ops[opBase] == OP_DRAW && (opFlags[j] & FLAG_MULTI_TEX) == 0) {
-                                        drawFlagsMask |= opFlags[j];
-                                        final int end = ops[opBase + 2] + ops[opBase + 3];
-                                        if (end > drawVertexEnd) {
-                                            drawVertexEnd = end;
-                                        }
-                                    }
-                                }
-                                uploadedHasTex = (drawFlagsMask & FLAG_TEX) != 0;
-                                uploadedHasColor = (drawFlagsMask & FLAG_COLOR) != 0;
-                                uploadedHasNorm = (drawFlagsMask & FLAG_NORM) != 0;
-                                final long posLenL = (long) drawVertexEnd * 12L;
-                                final long texLenL = uploadedHasTex ? (long) drawVertexEnd * 8L : 0L;
-                                final long colorLenL = uploadedHasColor ? (long) drawVertexEnd * 4L : 0L;
-                                final long normLenL = uploadedHasNorm ? (long) drawVertexEnd * 12L : 0L;
-                                final long totalBytesL = posLenL + texLenL + colorLenL + normLenL;
-                                if (totalBytesL > 0L && totalBytesL <= drawRingBuffer.segmentSizeBytes()) {
-                                    pendingUploadPosBytes = (int) posLenL;
-                                    pendingUploadTexBytes = (int) texLenL;
-                                    pendingUploadColorBytes = (int) colorLenL;
-                                    pendingUploadNormBytes = (int) normLenL;
-                                    final int bindingBeforeUpload = currentArrayBuffer;
-                                    currentArrayBuffer = -1;
-                                    uploadedSlice = drawRingBuffer.write((int) totalBytesL, 4, drawVboWriter);
-                                    currentArrayBuffer = drawRingBuffer.lastUploadBoundArrayBuffer()
-                                            ? uploadedSlice.bufferId() : bindingBeforeUpload;
-                                    uploadedPosOff = uploadedSlice.byteOffset();
-                                    uploadedTexOff = uploadedPosOff + pendingUploadPosBytes;
-                                    uploadedColorOff = uploadedTexOff + pendingUploadTexBytes;
-                                    uploadedNormOff = uploadedColorOff + pendingUploadColorBytes;
-                                } else if (totalBytesL > drawRingBuffer.segmentSizeBytes()
-                                        && !oversizedDrawBatchLogged) {
-                                    oversizedDrawBatchLogged = true;
-                                    LOGGER.warn("[SSOptimizer] VertexArrayBatch 单批字节数 (" + totalBytesL
-                                            + ") 超过流式 VBO 单段容量 (" + drawRingBuffer.segmentSizeBytes()
-                                            + ")，回退客户端内存指针路径");
-                                }
+                            if (uploadedHasTex && !clientTexUnitPrepared) {
+                                savedClientActiveTex = ensureClientActiveTextureUnitZero(execState, savedClientActiveTex);
+                                clientTexUnitPrepared = true;
                             }
                             execState.stateTracker().captureLegacyVaoIfUnknown();
                             final int boundVao = execState.boundVao();
@@ -1398,11 +1641,15 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                             }
                             pointersSet = true;
                         }
-                        final int flags = opFlags[i];
-                        texOn = switchClientState(GL11.GL_TEXTURE_COORD_ARRAY, (flags & FLAG_TEX) != 0, texOn);
+                        final boolean wantClientTex = (flags & FLAG_TEX) != 0;
+                        if (wantClientTex != texOn && !clientTexUnitPrepared) {
+                            savedClientActiveTex = ensureClientActiveTextureUnitZero(execState, savedClientActiveTex);
+                            clientTexUnitPrepared = true;
+                        }
+                        texOn = switchClientState(GL11.GL_TEXTURE_COORD_ARRAY, wantClientTex, texOn);
                         colorOn = switchClientState(GL11.GL_COLOR_ARRAY, (flags & FLAG_COLOR) != 0, colorOn);
                         normOn = switchClientState(GL11.GL_NORMAL_ARRAY, (flags & FLAG_NORM) != 0, normOn);
-                        backend.drawArrays(ops[base + 1], ops[base + 2], ops[base + 3]);
+                        backend.drawArrays(mode, first, count);
                     }
                     case OP_ENABLE -> {
                         if (canSkipSpriteRedundantStateOp(i, !execState.isActiveTextureUnitBlocking())) {
@@ -1583,12 +1830,23 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         } finally {
             try {
                 spriteBackend.endSpriteSession(execState);
+                spriteBackend.endPreUploadBatch();
+                if (privateVaoBound) {
+                    backend.bindVertexArray(savedVaoForPrivate);
+                    privateVaoBound = false;
+                    savedVaoForPrivate = 0;
+                }
                 disableClientArrays(texOn, colorOn, normOn, vertexArrayOn);
+                if (savedClientActiveTex != 0) {
+                    LegacyFixedFunctionDraw.clientActiveTexture(savedClientActiveTex);
+                    savedClientActiveTex = 0;
+                }
                 if (currentArrayBuffer != streamBinding) {
                     backend.bindBuffer(GL15.GL_ARRAY_BUFFER, streamBinding);
                 }
                 if (savedVaoForClient != 0) {
                     backend.bindVertexArray(savedVaoForClient);
+                    savedVaoForClient = 0;
                 }
                 if (spriteBackend.hasPendingMatrixState()) {
                     spriteBackend.syncMatrixStackToGl();
@@ -1659,6 +1917,23 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 texBuf,
                 colorBuf,
                 normBuf);
+    }
+
+    private static int ensureClientActiveTextureUnitZero(final RenderExecutionState execState,
+                                                         final int currentSaved) {
+        final github.kasuminova.flare2d.state.GlStateTracker tracker = execState.stateTracker();
+        final int active;
+        if (tracker.isLegacyClientActiveTextureUnitKnown()) {
+            active = tracker.legacyClientActiveTextureUnit();
+        } else {
+            active = LegacyFixedFunctionDraw.getClientActiveTexture();
+            tracker.onLegacyClientActiveTexture(active);
+        }
+        if (active != GL13.GL_TEXTURE0) {
+            LegacyFixedFunctionDraw.clientActiveTexture(GL13.GL_TEXTURE0);
+            return currentSaved == 0 ? active : currentSaved;
+        }
+        return currentSaved;
     }
 
     private static void disableClientArrays(final boolean texOn, final boolean colorOn,

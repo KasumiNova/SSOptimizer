@@ -27,6 +27,9 @@ import java.util.function.Supplier;
 
 final class Tier2ReplayHelper {
     private static final String MVP_UNIFORM_NAME = "uMvp";
+    private static final int CLIENT_BIT_VERTEX = 1;
+    private static final int CLIENT_BIT_TEXCOORD = 1 << 1;
+    private static final int CLIENT_BIT_COLOR = 1 << 2;
 
     private final GlBackend backend;
     private final GlStateTracker stateTracker;
@@ -41,8 +44,18 @@ final class Tier2ReplayHelper {
     private final float[] savedProjectionMatrix = new float[16];
     private final float[] savedModelViewMatrix = new float[16];
     private int savedMatrixMode = GL11.GL_MODELVIEW;
+    private boolean mvpScopeActive;
+    private boolean mvpOverridden;
+    private float[] activeMvp;
 
     private int tier2VaoId;
+    private int tier2VaoBoundEbo;
+    private int tier2VaoClientStateMask;
+    private int tier2VaoGenericAttribMask;
+    private int tier2VaoPointerVbo;
+    private long tier2VaoPointerBaseOffset = -1L;
+    private VertexLayout tier2VaoPointerLayout;
+    private Standard2DProfile tier2VaoPointerProfile;
 
     Tier2ReplayHelper(final GlBackend backend,
                       final GlStateTracker stateTracker,
@@ -75,6 +88,15 @@ final class Tier2ReplayHelper {
         tier2aMvpMatrices.remove(pipeline);
     }
 
+    void beginMvpScope() {
+        mvpScopeActive = true;
+    }
+
+    void endMvpScope() {
+        mvpScopeActive = false;
+        restoreMvpIfOverridden();
+    }
+
     void drawArraysTier2A(final RenderPipeline pipeline,
                           final BlendMode effectiveBlend,
                           final int[] textures,
@@ -84,12 +106,23 @@ final class Tier2ReplayHelper {
                           final int byteLength,
                           final int vertexCount) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
+        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
+        drawArraysSliceTier2A(pipeline, effectiveBlend, textures, textureCount,
+                slice, ringBuffer.lastUploadBoundArrayBuffer(), vertexCount);
+    }
+
+    void drawArraysSliceTier2A(final RenderPipeline pipeline,
+                               final BlendMode effectiveBlend,
+                               final int[] textures,
+                               final int textureCount,
+                               final RingSlice slice,
+                               final boolean vboBound,
+                               final int vertexCount) {
+        final RenderPipelineDescriptor desc = pipeline.descriptor();
         final Standard2DProfile profile = desc.standard2dProfile();
         final AlphaTestMode effectiveAlpha = profile == Standard2DProfile.TEXTURED_COLOR_ALPHA_DISCARD
                 ? AlphaTestMode.NOT_EQUAL_ZERO
                 : desc.alphaTestMode();
-        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
         final boolean usePrivateVao = supportsVao();
         final int targetVao = usePrivateVao ? acquireTier2Vao() : 0;
         stateTracker.enterModern(
@@ -103,37 +136,37 @@ final class Tier2ReplayHelper {
                 textureCount
         );
         stateTracker.setModernTexture2dEnabled(0, profile != Standard2DProfile.SOLID_COLOR);
-        ensureVboBound(slice.bufferId(), vboBound);
+        final VertexLayout layout = desc.vertexLayout();
+        final int stride = layout.strideBytes();
+        final boolean aligned = isElementAlignedSlice(slice, stride);
         final float[] mvp = tier2aMvpMatrices.get(pipeline);
-        final boolean overriddenMvp = mvp != null;
-        if (overriddenMvp) {
-            saveAndLoadProjectionWithIdentityModelView(mvp);
+        final boolean standaloneMvp = !mvpScopeActive;
+        if (standaloneMvp) {
+            beginMvpScope();
         }
         try {
-            final int prevClientActiveTex = prepareClientActiveTexture0IfNeeded(profile);
-            try {
-                if (usePrivateVao) {
-                    enableAndBindTier2APointers(desc.vertexLayout(), profile, slice.byteOffset());
-                    try {
-                        backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
-                    } finally {
-                        disableTier2APointers(desc.vertexLayout(), profile);
-                    }
-                } else {
-                    captureTier2AClientArrays(desc.vertexLayout(), profile);
-                    try {
-                        enableAndBindTier2APointers(desc.vertexLayout(), profile, slice.byteOffset());
-                        backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
-                    } finally {
-                        restoreTier2AClientArrays();
-                    }
+            applyMvpForTier2A(mvp);
+            if (profile != Standard2DProfile.SOLID_COLOR) {
+                stateTracker.setModernClientActiveTextureUnit(GL13.GL_TEXTURE0);
+            }
+            if (usePrivateVao) {
+                final long pointerBaseOffset = aligned ? 0L : slice.byteOffset();
+                final int firstVertex = aligned ? slice.baseElement() : 0;
+                preparePrivateVaoTier2A(layout, profile, slice.bufferId(), vboBound, pointerBaseOffset);
+                backend.drawArrays(desc.primitiveMode(), firstVertex, vertexCount);
+            } else {
+                ensureVboBound(slice.bufferId(), vboBound);
+                captureTier2AClientArrays(layout, profile);
+                try {
+                    enableAndBindTier2APointers(layout, profile, slice.byteOffset());
+                    backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
+                } finally {
+                    restoreTier2AClientArrays();
                 }
-            } finally {
-                restoreClientActiveTextureIfNeeded(prevClientActiveTex);
             }
         } finally {
-            if (overriddenMvp) {
-                restoreProjectionAndModelView();
+            if (standaloneMvp) {
+                endMvpScope();
             }
         }
     }
@@ -150,12 +183,27 @@ final class Tier2ReplayHelper {
                            final int offset,
                            final int byteLength) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
+        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
+        drawIndexedSliceTier2A(pipeline, effectiveBlend, textures, textureCount,
+                elementBufferId, indexCount, indexType, indicesOffset,
+                slice, ringBuffer.lastUploadBoundArrayBuffer());
+    }
+
+    void drawIndexedSliceTier2A(final RenderPipeline pipeline,
+                                final BlendMode effectiveBlend,
+                                final int[] textures,
+                                final int textureCount,
+                                final int elementBufferId,
+                                final int indexCount,
+                                final int indexType,
+                                final long indicesOffset,
+                                final RingSlice slice,
+                                final boolean vboBound) {
+        final RenderPipelineDescriptor desc = pipeline.descriptor();
         final Standard2DProfile profile = desc.standard2dProfile();
         final AlphaTestMode effectiveAlpha = profile == Standard2DProfile.TEXTURED_COLOR_ALPHA_DISCARD
                 ? AlphaTestMode.NOT_EQUAL_ZERO
                 : desc.alphaTestMode();
-        final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
         final boolean usePrivateVao = supportsVao();
         final int targetVao = usePrivateVao ? acquireTier2Vao() : 0;
         stateTracker.enterModern(
@@ -169,39 +217,45 @@ final class Tier2ReplayHelper {
                 textureCount
         );
         stateTracker.setModernTexture2dEnabled(0, profile != Standard2DProfile.SOLID_COLOR);
-        ensureVboBound(slice.bufferId(), vboBound);
         bindElementBuffer(usePrivateVao, elementBufferId);
 
+        final VertexLayout layout = desc.vertexLayout();
+        final int stride = layout.strideBytes();
+        final boolean useBaseVertex = usePrivateVao
+                && supportsDrawElementsBaseVertex()
+                && isElementAlignedSlice(slice, stride);
         final float[] mvp = tier2aMvpMatrices.get(pipeline);
-        final boolean overriddenMvp = mvp != null;
-        if (overriddenMvp) {
-            saveAndLoadProjectionWithIdentityModelView(mvp);
+        final boolean standaloneMvp = !mvpScopeActive;
+        if (standaloneMvp) {
+            beginMvpScope();
         }
         try {
-            final int prevClientActiveTex = prepareClientActiveTexture0IfNeeded(profile);
-            try {
-                if (usePrivateVao) {
-                    enableAndBindTier2APointers(desc.vertexLayout(), profile, slice.byteOffset());
-                    try {
-                        backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
-                    } finally {
-                        disableTier2APointers(desc.vertexLayout(), profile);
-                    }
+            applyMvpForTier2A(mvp);
+            if (profile != Standard2DProfile.SOLID_COLOR) {
+                stateTracker.setModernClientActiveTextureUnit(GL13.GL_TEXTURE0);
+            }
+            if (usePrivateVao) {
+                final long pointerBaseOffset = useBaseVertex ? 0L : slice.byteOffset();
+                preparePrivateVaoTier2A(layout, profile, slice.bufferId(), vboBound, pointerBaseOffset);
+                if (useBaseVertex) {
+                    backend.drawElementsBaseVertex(
+                            desc.primitiveMode(), indexCount, indexType, indicesOffset, slice.baseElement());
                 } else {
-                    captureTier2AClientArrays(desc.vertexLayout(), profile);
-                    try {
-                        enableAndBindTier2APointers(desc.vertexLayout(), profile, slice.byteOffset());
-                        backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
-                    } finally {
-                        restoreTier2AClientArrays();
-                    }
+                    backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
                 }
-            } finally {
-                restoreClientActiveTextureIfNeeded(prevClientActiveTex);
+            } else {
+                ensureVboBound(slice.bufferId(), vboBound);
+                captureTier2AClientArrays(layout, profile);
+                try {
+                    enableAndBindTier2APointers(layout, profile, slice.byteOffset());
+                    backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
+                } finally {
+                    restoreTier2AClientArrays();
+                }
             }
         } finally {
-            if (overriddenMvp) {
-                restoreProjectionAndModelView();
+            if (standaloneMvp) {
+                endMvpScope();
             }
         }
     }
@@ -218,7 +272,21 @@ final class Tier2ReplayHelper {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
         final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
+        drawArraysSliceTier2B(pipeline, contextEpoch, effectiveBlend, textures, textureCount,
+                slice, ringBuffer.lastUploadBoundArrayBuffer(), vertexCount);
+    }
+
+    void drawArraysSliceTier2B(final RenderPipeline pipeline,
+                               final int contextEpoch,
+                               final BlendMode effectiveBlend,
+                               final int[] textures,
+                               final int textureCount,
+                               final RingSlice slice,
+                               final boolean vboBound,
+                               final int vertexCount) {
+        final RenderPipelineDescriptor desc = pipeline.descriptor();
+        prepareTier2BProgram(pipeline, contextEpoch);
+        restoreMvpIfOverridden();
         final boolean usePrivateVao = supportsVao();
         final int targetVao = usePrivateVao ? acquireTier2Vao() : 0;
         stateTracker.enterModern(
@@ -234,11 +302,13 @@ final class Tier2ReplayHelper {
         ensureVboBound(slice.bufferId(), vboBound);
         final List<VertexAttribute> attrs = desc.vertexLayout().attributes();
         if (usePrivateVao) {
-            enableAndBindTier2BAttributes(desc.vertexLayout(), attrs, slice.byteOffset());
+            final int highLocCount = preparePrivateVaoTier2B(desc.vertexLayout(), attrs, slice.byteOffset());
             try {
                 backend.drawArrays(desc.primitiveMode(), 0, vertexCount);
             } finally {
-                disableTier2BAttributes(attrs);
+                if (highLocCount > 0) {
+                    disableHighTier2BAttributes(attrs);
+                }
             }
         } else {
             final int savedCount = captureTier2BAttributes(attrs);
@@ -266,7 +336,25 @@ final class Tier2ReplayHelper {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
         final RingSlice slice = uploadVertices(dataPage, offset, byteLength, desc.vertexLayout().strideBytes());
-        final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
+        drawIndexedSliceTier2B(pipeline, contextEpoch, effectiveBlend, textures, textureCount,
+                elementBufferId, indexCount, indexType, indicesOffset,
+                slice, ringBuffer.lastUploadBoundArrayBuffer());
+    }
+
+    void drawIndexedSliceTier2B(final RenderPipeline pipeline,
+                                final int contextEpoch,
+                                final BlendMode effectiveBlend,
+                                final int[] textures,
+                                final int textureCount,
+                                final int elementBufferId,
+                                final int indexCount,
+                                final int indexType,
+                                final long indicesOffset,
+                                final RingSlice slice,
+                                final boolean vboBound) {
+        final RenderPipelineDescriptor desc = pipeline.descriptor();
+        prepareTier2BProgram(pipeline, contextEpoch);
+        restoreMvpIfOverridden();
         final boolean usePrivateVao = supportsVao();
         final int targetVao = usePrivateVao ? acquireTier2Vao() : 0;
         stateTracker.enterModern(
@@ -283,11 +371,13 @@ final class Tier2ReplayHelper {
         bindElementBuffer(usePrivateVao, elementBufferId);
         final List<VertexAttribute> attrs = desc.vertexLayout().attributes();
         if (usePrivateVao) {
-            enableAndBindTier2BAttributes(desc.vertexLayout(), attrs, slice.byteOffset());
+            final int highLocCount = preparePrivateVaoTier2B(desc.vertexLayout(), attrs, slice.byteOffset());
             try {
                 backend.drawElements(desc.primitiveMode(), indexCount, indexType, indicesOffset);
             } finally {
-                disableTier2BAttributes(attrs);
+                if (highLocCount > 0) {
+                    disableHighTier2BAttributes(attrs);
+                }
             }
         } else {
             final int savedCount = captureTier2BAttributes(attrs);
@@ -342,6 +432,15 @@ final class Tier2ReplayHelper {
         return caps != null && caps.gl30();
     }
 
+    private boolean supportsDrawElementsBaseVertex() {
+        final GlCapabilitiesProfile caps = capabilitiesSupplier.get();
+        return caps != null && caps.drawElementsBaseVertex();
+    }
+
+    private static boolean isElementAlignedSlice(final RingSlice slice, final int stride) {
+        return stride > 0 && slice.byteOffset() == (long) slice.baseElement() * stride;
+    }
+
     private int acquireTier2Vao() {
         if (tier2VaoId == 0) {
             stateTracker.captureLegacyVaoIfUnknown();
@@ -352,7 +451,10 @@ final class Tier2ReplayHelper {
 
     private void bindElementBuffer(final boolean usePrivateVao, final int elementBufferId) {
         if (usePrivateVao) {
-            backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBufferId);
+            if (tier2VaoBoundEbo != elementBufferId) {
+                backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBufferId);
+                tier2VaoBoundEbo = elementBufferId;
+            }
             return;
         }
         stateTracker.captureLegacyVao0ElementArrayBufferIfUnknown();
@@ -360,21 +462,158 @@ final class Tier2ReplayHelper {
         stateTracker.onModernVao0ElementArrayBufferBound(elementBufferId);
     }
 
-    private int prepareClientActiveTexture0IfNeeded(final Standard2DProfile profile) {
-        if (profile == Standard2DProfile.SOLID_COLOR) {
-            return 0;
+    private void preparePrivateVaoTier2A(final VertexLayout layout,
+                                         final Standard2DProfile profile,
+                                         final int vboId,
+                                         final boolean vboBound,
+                                         final long baseOffset) {
+        if (tier2VaoGenericAttribMask != 0) {
+            int remaining = tier2VaoGenericAttribMask;
+            while (remaining != 0) {
+                final int loc = Integer.numberOfTrailingZeros(remaining);
+                remaining &= (remaining - 1);
+                backend.disableVertexAttribArray(loc);
+            }
+            tier2VaoGenericAttribMask = 0;
         }
-        final int prev = backend.getInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE);
-        if (prev == 0 || prev == GL13.GL_TEXTURE0) {
-            return 0;
+        final int targetMask = computeTier2AClientStateMask(layout, profile);
+        final int diffMask = targetMask ^ tier2VaoClientStateMask;
+        if (diffMask != 0) {
+            if ((diffMask & CLIENT_BIT_VERTEX) != 0) {
+                if ((targetMask & CLIENT_BIT_VERTEX) != 0) {
+                    backend.enableClientState(GL11.GL_VERTEX_ARRAY);
+                } else {
+                    backend.disableClientState(GL11.GL_VERTEX_ARRAY);
+                }
+            }
+            if ((diffMask & CLIENT_BIT_TEXCOORD) != 0) {
+                stateTracker.setModernClientActiveTextureUnit(GL13.GL_TEXTURE0);
+                if ((targetMask & CLIENT_BIT_TEXCOORD) != 0) {
+                    backend.enableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+                } else {
+                    backend.disableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+                }
+            }
+            if ((diffMask & CLIENT_BIT_COLOR) != 0) {
+                if ((targetMask & CLIENT_BIT_COLOR) != 0) {
+                    backend.enableClientState(GL11.GL_COLOR_ARRAY);
+                } else {
+                    backend.disableClientState(GL11.GL_COLOR_ARRAY);
+                }
+            }
+            tier2VaoClientStateMask = targetMask;
         }
-        backend.clientActiveTexture(GL13.GL_TEXTURE0);
-        return prev;
+        if (tier2VaoPointerVbo == vboId
+                && tier2VaoPointerBaseOffset == baseOffset
+                && tier2VaoPointerLayout == layout
+                && tier2VaoPointerProfile == profile) {
+            return;
+        }
+        ensureVboBound(vboId, vboBound);
+        bindTier2APointersOnly(layout, profile, baseOffset);
+        tier2VaoPointerVbo = vboId;
+        tier2VaoPointerBaseOffset = baseOffset;
+        tier2VaoPointerLayout = layout;
+        tier2VaoPointerProfile = profile;
     }
 
-    private void restoreClientActiveTextureIfNeeded(final int prevClientActiveTex) {
-        if (prevClientActiveTex != 0) {
-            backend.clientActiveTexture(prevClientActiveTex);
+    private int preparePrivateVaoTier2B(final VertexLayout layout,
+                                        final List<VertexAttribute> attrs,
+                                        final long baseOffset) {
+        if (tier2VaoClientStateMask != 0) {
+            if ((tier2VaoClientStateMask & CLIENT_BIT_COLOR) != 0) {
+                backend.disableClientState(GL11.GL_COLOR_ARRAY);
+            }
+            if ((tier2VaoClientStateMask & CLIENT_BIT_TEXCOORD) != 0) {
+                stateTracker.setModernClientActiveTextureUnit(GL13.GL_TEXTURE0);
+                backend.disableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            }
+            if ((tier2VaoClientStateMask & CLIENT_BIT_VERTEX) != 0) {
+                backend.disableClientState(GL11.GL_VERTEX_ARRAY);
+            }
+            tier2VaoClientStateMask = 0;
+            tier2VaoPointerVbo = 0;
+            tier2VaoPointerBaseOffset = -1L;
+            tier2VaoPointerLayout = null;
+            tier2VaoPointerProfile = null;
+        }
+        int targetMask = 0;
+        int highLocCount = 0;
+        final int stride = layout.strideBytes();
+        for (int i = 0; i < attrs.size(); i++) {
+            final VertexAttribute attr = attrs.get(i);
+            final int loc = attr.location();
+            if (loc >= 0 && loc < 32) {
+                final int bit = 1 << loc;
+                targetMask |= bit;
+                if ((tier2VaoGenericAttribMask & bit) == 0) {
+                    backend.enableVertexAttribArray(loc);
+                    tier2VaoGenericAttribMask |= bit;
+                }
+            } else {
+                backend.enableVertexAttribArray(loc);
+                highLocCount++;
+            }
+            final long attrOffset = baseOffset + attr.byteOffset();
+            if (attr.integerAttribute()) {
+                backend.vertexAttribIPointer(loc, attr.components(), attr.glType(), stride, attrOffset);
+            } else {
+                backend.vertexAttribPointer(loc, attr.components(), attr.glType(), attr.normalized(), stride, attrOffset);
+            }
+        }
+        int toDisable = tier2VaoGenericAttribMask & ~targetMask;
+        while (toDisable != 0) {
+            final int loc = Integer.numberOfTrailingZeros(toDisable);
+            toDisable &= (toDisable - 1);
+            backend.disableVertexAttribArray(loc);
+        }
+        tier2VaoGenericAttribMask = targetMask;
+        return highLocCount;
+    }
+
+    private void disableHighTier2BAttributes(final List<VertexAttribute> attrs) {
+        for (int i = attrs.size() - 1; i >= 0; i--) {
+            final int loc = attrs.get(i).location();
+            if (loc < 0 || loc >= 32) {
+                backend.disableVertexAttribArray(loc);
+            }
+        }
+    }
+
+    private static int computeTier2AClientStateMask(final VertexLayout layout, final Standard2DProfile profile) {
+        int mask = 0;
+        final List<VertexAttribute> attrs = layout.attributes();
+        final boolean textured = profile != Standard2DProfile.SOLID_COLOR;
+        for (int i = 0; i < attrs.size(); i++) {
+            final int loc = attrs.get(i).location();
+            if (loc == 0) {
+                mask |= CLIENT_BIT_VERTEX;
+            } else if (textured && loc == 1) {
+                mask |= CLIENT_BIT_TEXCOORD;
+            } else if ((textured && loc == 2) || (!textured && loc == 1)) {
+                mask |= CLIENT_BIT_COLOR;
+            }
+        }
+        return mask;
+    }
+
+    private void bindTier2APointersOnly(final VertexLayout layout,
+                                        final Standard2DProfile profile,
+                                        final long baseOffset) {
+        final int stride = layout.strideBytes();
+        final List<VertexAttribute> attrs = layout.attributes();
+        final boolean textured = profile != Standard2DProfile.SOLID_COLOR;
+        for (int i = 0; i < attrs.size(); i++) {
+            final VertexAttribute attr = attrs.get(i);
+            final int loc = attr.location();
+            final long attrOffset = baseOffset + attr.byteOffset();
+            if (loc == 0) {
+                backend.vertexPointer(attr.components(), attr.glType(), stride, attrOffset);
+            } else if (textured && loc == 1) {
+                backend.texCoordPointer(attr.components(), attr.glType(), stride, attrOffset);
+            } else if ((textured && loc == 2) || (!textured && loc == 1)) {
+                backend.colorPointer(attr.components(), attr.glType(), stride, attrOffset);
+            }
         }
     }
 
@@ -574,21 +813,6 @@ final class Tier2ReplayHelper {
         }
     }
 
-    private void disableTier2APointers(final VertexLayout layout, final Standard2DProfile profile) {
-        final List<VertexAttribute> attrs = layout.attributes();
-        final boolean textured = profile != Standard2DProfile.SOLID_COLOR;
-        for (int i = attrs.size() - 1; i >= 0; i--) {
-            final int loc = attrs.get(i).location();
-            if (loc == 0) {
-                backend.disableClientState(GL11.GL_VERTEX_ARRAY);
-            } else if (textured && loc == 1) {
-                backend.disableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
-            } else if ((textured && loc == 2) || (!textured && loc == 1)) {
-                backend.disableClientState(GL11.GL_COLOR_ARRAY);
-            }
-        }
-    }
-
     private void enableAndBindTier2BAttributes(final VertexLayout layout,
                                                final List<VertexAttribute> attrs,
                                                final long baseOffset) {
@@ -618,18 +842,43 @@ final class Tier2ReplayHelper {
         }
     }
 
-    private void disableTier2BAttributes(final List<VertexAttribute> attrs) {
-        for (int i = attrs.size() - 1; i >= 0; i--) {
-            backend.disableVertexAttribArray(attrs.get(i).location());
+    private void applyMvpForTier2A(final float[] mvp) {
+        if (mvp == null) {
+            restoreMvpIfOverridden();
+            return;
         }
+        if (mvpOverridden) {
+            if (activeMvp == mvp || Arrays.equals(activeMvp, mvp)) {
+                return;
+            }
+            loadProjectionWithIdentityModelView(mvp);
+            activeMvp = mvp;
+            return;
+        }
+        saveProjectionAndModelView();
+        mvpOverridden = true;
+        loadProjectionWithIdentityModelView(mvp);
+        activeMvp = mvp;
+    }
+
+    void restoreMvpIfOverridden() {
+        if (!mvpOverridden) {
+            return;
+        }
+        mvpOverridden = false;
+        activeMvp = null;
+        restoreProjectionAndModelView();
     }
 
     // GL_PROJECTION 栈最小深度仅为 2，用 getFloatv/loadMatrixf 直接保存与恢复以避免 GL_STACK_OVERFLOW。
-    private void saveAndLoadProjectionWithIdentityModelView(final float[] mvp) {
+    private void saveProjectionAndModelView() {
         final int queriedMode = backend.getInteger(GL11.GL_MATRIX_MODE);
         savedMatrixMode = queriedMode != 0 ? queriedMode : GL11.GL_MODELVIEW;
         backend.getFloatv(GL11.GL_PROJECTION_MATRIX, savedProjectionMatrix);
         backend.getFloatv(GL11.GL_MODELVIEW_MATRIX, savedModelViewMatrix);
+    }
+
+    private void loadProjectionWithIdentityModelView(final float[] mvp) {
         backend.matrixMode(GL11.GL_PROJECTION);
         backend.loadMatrixf(mvp);
         backend.matrixMode(GL11.GL_MODELVIEW);
@@ -645,16 +894,34 @@ final class Tier2ReplayHelper {
     }
 
     void onContextRecreated() {
+        resetPrivateVaoCache();
         tier2VaoId = 0;
         tier2aMvpMatrices.clear();
+        mvpScopeActive = false;
+        mvpOverridden = false;
+        activeMvp = null;
     }
 
     void close() {
+        resetPrivateVaoCache();
         if (tier2VaoId != 0) {
             backend.deleteVertexArray(tier2VaoId);
             tier2VaoId = 0;
         }
         tier2aMvpMatrices.clear();
+        mvpScopeActive = false;
+        mvpOverridden = false;
+        activeMvp = null;
+    }
+
+    private void resetPrivateVaoCache() {
+        tier2VaoBoundEbo = 0;
+        tier2VaoClientStateMask = 0;
+        tier2VaoGenericAttribMask = 0;
+        tier2VaoPointerVbo = 0;
+        tier2VaoPointerBaseOffset = -1L;
+        tier2VaoPointerLayout = null;
+        tier2VaoPointerProfile = null;
     }
 
     private static final class SavedClientArray {

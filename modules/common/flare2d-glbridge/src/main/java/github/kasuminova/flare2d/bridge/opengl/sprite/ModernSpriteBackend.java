@@ -51,6 +51,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private static final int VERTEX_STRIDE = 20;
     private static final int QUAD_STRIDE = VERTEX_STRIDE * 4;
     private static final int MAX_VBO_QUADS = 16383;
+    private static final int MAX_DEFERRED_VBO_QUADS = 4096;
+    private static final int MAX_DEFERRED_VBO_BATCHES = 256;
     private static final int MAX_INSTANCED_BATCH = 43690;
     private static final int INITIAL_STAGING_SPRITES = 4096;
     private static final long STATS_INTERVAL_NANOS = 10_000_000_000L;
@@ -115,6 +117,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private int registeredSlotCount;
 
     private boolean useBaseInstance;
+    private boolean useDrawElementsBaseVertex;
     private boolean instancedAvailable;
     private boolean alphaTestInstancedAvailable;
     private int maxTextureSlots = 1;
@@ -132,7 +135,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
 
     private SessionMode sessionMode = SessionMode.NONE;
     private int sessionVboBoundBuffer;
-    private int sessionVboPrevClientActiveTex;
+    private int sessionVboPointersVbo;
     private boolean sessionBlendKnown;
     private int sessionBlendSrc;
     private int sessionBlendDest;
@@ -141,6 +144,28 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private boolean sessionHasLastBoundTex;
     private int sessionLastBoundTex;
     private boolean sessionHasColor;
+
+    // 非持久流缓冲下的堆内 VBO 子批次暂存，将同会话内多个不同纹理/混合的 Sprite 合并为单次 glMapBufferRange 上传。
+    private ByteBuffer deferredVboQuadBuf;
+    private final boolean[] deferredVboBindTex = new boolean[MAX_DEFERRED_VBO_BATCHES];
+    private final int[] deferredVboTexId = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[] deferredVboBlendSrc = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[] deferredVboBlendDest = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[] deferredVboQuadCounts = new int[MAX_DEFERRED_VBO_BATCHES];
+    private int deferredVboBatchCount;
+    private int deferredVboTotalQuads;
+    private final StreamingRingBuffer.BufferWriter deferredVboWriter = this::copyDeferredVboQuadsToGpu;
+
+    // 批级预展开预上传：在非持久 VBO 模式下将单个 VertexArrayBatch 内全部 OP_SPRITE 合并为单次 glMapBufferRange 上传。
+    private static final int MAX_PRE_UPLOAD_BYTES = 1024 * 1024;
+    private final SpriteMatrixStack simMatrixStack = new SpriteMatrixStack();
+    private ByteBuffer preUploadQuadBuf;
+    private int preUploadWrittenCount;
+    private RingSlice preUploadedSlice;
+    private boolean preUploadActive;
+    private int preUploadCursor;
+    private int preUploadBatchStart;
+    private final StreamingRingBuffer.BufferWriter preUploadWriter = this::copyPreUploadedQuadsToGpu;
 
     private int cachedBlendSrc = -1;
     private int cachedBlendDest = -1;
@@ -187,11 +212,12 @@ public final class ModernSpriteBackend implements AutoCloseable {
     }
 
     public void signalContextRecreated() {
+        endPreUploadBatch();
         contextEpoch.incrementAndGet();
     }
 
     public boolean hasPendingSprites() {
-        return batchCount > 0;
+        return batchCount > 0 || deferredVboBatchCount > 0;
     }
 
     public boolean isInSpriteSession() {
@@ -200,6 +226,147 @@ public final class ModernSpriteBackend implements AutoCloseable {
 
     public boolean hasPendingMatrixState() {
         return matrixStack.hasPendingState();
+    }
+
+    /**
+     * 尝试启动当前批次的 Sprite 整批预展开（仅在非持久 VBO-only 模式下启用）。
+     * 返回 {@code true} 时，调用方按顺序模拟矩阵并调用 {@link #stagePreUploadSprite}，
+     * 完成后调用 {@link #commitPreUploadToGpu()} 一次性上传至环形 VBO。
+     */
+    public boolean beginPreUploadStaging(final int spriteCount) {
+        if (spriteCount < 2) {
+            return false;
+        }
+        ensureInitialized();
+        if (instancedAvailable
+                || host.streamingBuffer().isPersistent()
+                || matrixStack.hasPendingState()
+                || batchCount > 0
+                || deferredVboBatchCount > 0) {
+            return false;
+        }
+        final int maxBytes = Math.min(MAX_PRE_UPLOAD_BYTES,
+                Math.max(65536, host.streamingBuffer().segmentSizeBytes() / 2));
+        final long requiredBytes = (long) spriteCount * QUAD_STRIDE;
+        if (requiredBytes <= 0L || requiredBytes > maxBytes) {
+            return false;
+        }
+        ensurePreUploadQuadCapacity((int) requiredBytes);
+        simMatrixStack.reset();
+        preUploadWrittenCount = 0;
+        preUploadedSlice = null;
+        preUploadActive = false;
+        preUploadCursor = 0;
+        preUploadBatchStart = 0;
+        return true;
+    }
+
+    public boolean simTryFoldPushMatrix(final boolean canFold) {
+        return canFold && simMatrixStack.tryPush();
+    }
+
+    public boolean simTryFoldPopMatrix(final boolean canFold) {
+        return canFold && simMatrixStack.tryPop();
+    }
+
+    public boolean simTryFoldTranslate(final boolean canFold, final float x, final float y, final float z) {
+        return canFold && simMatrixStack.tryTranslate2d(x, y, z);
+    }
+
+    public boolean simTryFoldRotate(final boolean canFold, final float angleDeg,
+                                    final float x, final float y, final float z) {
+        return canFold && simMatrixStack.tryRotateZ(angleDeg, x, y, z);
+    }
+
+    public boolean simTryFoldScale(final boolean canFold, final float sx, final float sy, final float sz) {
+        return canFold && simMatrixStack.tryScale2d(sx, sy, sz);
+    }
+
+    public void simResetMatrix() {
+        simMatrixStack.reset();
+    }
+
+    public void stagePreUploadSprite(final int rgba,
+                                     final float x, final float y, final float width, final float height,
+                                     final float centerX, final float centerY, final float angleDeg,
+                                     final float u, final float v, final float texWidth, final float texHeight) {
+        simMatrixStack.computeSpriteBasis(x, y, width, height, centerX, centerY, angleDeg, basisScratch);
+        final float ox = basisScratch[0];
+        final float oy = basisScratch[1];
+        final float ux = basisScratch[2];
+        final float uy = basisScratch[3];
+        final float vx = basisScratch[4];
+        final float vy = basisScratch[5];
+        final float u1 = u + texWidth;
+        final float v1 = v + texHeight;
+        final byte r = (byte) (rgba >>> 24);
+        final byte g = (byte) (rgba >>> 16);
+        final byte b = (byte) (rgba >>> 8);
+        final byte a = (byte) rgba;
+        final int db = preUploadWrittenCount * QUAD_STRIDE;
+        writeVertex(preUploadQuadBuf, db, ox, oy, u, v, r, g, b, a);
+        writeVertex(preUploadQuadBuf, db + VERTEX_STRIDE, ox + vx, oy + vy, u, v1, r, g, b, a);
+        writeVertex(preUploadQuadBuf, db + VERTEX_STRIDE * 2, ox + ux + vx, oy + uy + vy, u1, v1, r, g, b, a);
+        writeVertex(preUploadQuadBuf, db + VERTEX_STRIDE * 3, ox + ux, oy + uy, u1, v, r, g, b, a);
+        preUploadWrittenCount++;
+    }
+
+    /**
+     * 将已预展开的全部 Sprite 顶点一次性上传至共享流式 VBO，并在上传后立即还原兼容域缓冲绑定。
+     */
+    public void commitPreUploadToGpu() {
+        if (preUploadWrittenCount <= 0) {
+            endPreUploadBatch();
+            return;
+        }
+        final GlStateTracker tracker = host.stateTracker();
+        try {
+            host.replaySession().ensureLegacy();
+            tracker.captureLegacyArrayBufferIfUnknown();
+            final StreamingRingBuffer sharedRing = host.streamingBuffer();
+            final int totalBytes = preUploadWrittenCount * QUAD_STRIDE;
+            final RingSlice slice = sharedRing.write(totalBytes, VERTEX_STRIDE, preUploadWriter);
+            if (sharedRing.lastUploadBoundArrayBuffer()) {
+                tracker.onModernArrayBufferBound(slice.bufferId());
+                tracker.ensureLegacy();
+            }
+            preUploadedSlice = slice;
+            preUploadCursor = 0;
+            preUploadBatchStart = 0;
+            preUploadActive = true;
+        } catch (RuntimeException | Error failure) {
+            endPreUploadBatch();
+            throw failure;
+        }
+    }
+
+    public void endPreUploadBatch() {
+        preUploadActive = false;
+        preUploadedSlice = null;
+        preUploadCursor = 0;
+        preUploadBatchStart = 0;
+        preUploadWrittenCount = 0;
+    }
+
+    private void ensurePreUploadQuadCapacity(final int requiredBytes) {
+        if (preUploadQuadBuf != null && preUploadQuadBuf.capacity() >= requiredBytes) {
+            return;
+        }
+        int next = preUploadQuadBuf == null ? 64 * 1024 : preUploadQuadBuf.capacity();
+        while (next < requiredBytes) {
+            final int doubled = next << 1;
+            next = doubled > next ? doubled : requiredBytes;
+        }
+        preUploadQuadBuf = ByteBuffer.allocate(next).order(ByteOrder.nativeOrder());
+    }
+
+    private void copyPreUploadedQuadsToGpu(final ByteBuffer dst, final int dstBase) {
+        final int bytes = preUploadWrittenCount * QUAD_STRIDE;
+        if (preUploadQuadBuf.hasArray()) {
+            dst.put(dstBase, preUploadQuadBuf.array(), preUploadQuadBuf.arrayOffset(), bytes);
+        } else {
+            dst.put(dstBase, preUploadQuadBuf, 0, bytes);
+        }
     }
 
     public boolean tryFoldPushMatrix(final RenderExecutionState state) {
@@ -280,7 +447,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
 
         planner.plan(requestedMode, allowedSlots, bindTexture, clamp, textureId, blendSrc, blendDest, planResult);
         if (planResult.flushBefore) {
-            flushSprites(state, planResult.flushReason);
+            flushSpritesInternal(state, planResult.flushReason, !planResult.isolatedClamp);
         }
 
         if (planResult.isolatedClamp) {
@@ -341,14 +508,6 @@ public final class ModernSpriteBackend implements AutoCloseable {
                                       final float x, final float y, final float width, final float height,
                                       final float centerX, final float centerY, final float angleDeg,
                                       final float u, final float v, final float texWidth, final float texHeight) {
-        matrixStack.computeSpriteBasis(x, y, width, height, centerX, centerY, angleDeg, basisScratch);
-        final float ox = basisScratch[0];
-        final float oy = basisScratch[1];
-        final float ux = basisScratch[2];
-        final float uy = basisScratch[3];
-        final float vx = basisScratch[4];
-        final float vy = basisScratch[5];
-
         final byte r = (byte) (rgba >>> 24);
         final byte g = (byte) (rgba >>> 16);
         final byte b = (byte) (rgba >>> 8);
@@ -357,6 +516,23 @@ public final class ModernSpriteBackend implements AutoCloseable {
         lastG = g;
         lastB = b;
         lastA = a;
+
+        if (preUploadActive) {
+            if (batchCount == 0) {
+                preUploadBatchStart = preUploadCursor;
+            }
+            preUploadCursor++;
+            batchCount++;
+            return;
+        }
+
+        matrixStack.computeSpriteBasis(x, y, width, height, centerX, centerY, angleDeg, basisScratch);
+        final float ox = basisScratch[0];
+        final float oy = basisScratch[1];
+        final float ux = basisScratch[2];
+        final float uy = basisScratch[3];
+        final float vx = basisScratch[4];
+        final float vy = basisScratch[5];
 
         ensureStagingCapacity(batchCount + 1);
         final ByteBuffer dst = stagingBuffer;
@@ -420,7 +596,16 @@ public final class ModernSpriteBackend implements AutoCloseable {
     }
 
     public void flushSprites(final RenderExecutionState state, final SpriteBatchPlanner.FlushReason reason) {
+        flushSpritesInternal(state, reason, false);
+    }
+
+    private void flushSpritesInternal(final RenderExecutionState state,
+                                      final SpriteBatchPlanner.FlushReason reason,
+                                      final boolean allowDeferVbo) {
         if (batchCount == 0) {
+            if (!allowDeferVbo && deferredVboBatchCount > 0) {
+                commitDeferredVboBatches(state);
+            }
             return;
         }
         final int count = batchCount;
@@ -428,13 +613,16 @@ public final class ModernSpriteBackend implements AutoCloseable {
         final int slotCount = planner.slotCount();
         final boolean downgradeSmallVbo = shouldDowngradeToSmallBatchVbo(
                 plannedMode,
-                sessionMode == SessionMode.INSTANCED,
+                sessionMode == SessionMode.INSTANCED && deferredVboBatchCount == 0,
                 slotCount,
                 count,
                 INSTANCED_MIN_BATCH,
                 true);
         try {
             if (plannedMode == SpriteBatchPlanner.Mode.INSTANCED && !downgradeSmallVbo) {
+                if (deferredVboBatchCount > 0) {
+                    commitDeferredVboBatches(state);
+                }
                 final int usedSlots = Math.max(1, slotCount);
                 flushInstanced(state, count);
                 statInstancedDraws++;
@@ -448,7 +636,22 @@ public final class ModernSpriteBackend implements AutoCloseable {
                     }
                     statVboDraws++;
                 }
-                flushVboFromInstances(state, count);
+                if (preUploadActive) {
+                    drawPreUploadedVboRange(state, preUploadBatchStart, count);
+                } else if (allowDeferVbo && shouldDeferVboBatch(count)) {
+                    enqueueDeferredVboBatch(state, count);
+                } else if (deferredVboBatchCount > 0) {
+                    if (deferredVboBatchCount < MAX_DEFERRED_VBO_BATCHES
+                            && deferredVboTotalQuads + count <= MAX_DEFERRED_VBO_QUADS) {
+                        enqueueDeferredVboBatch(state, count);
+                        commitDeferredVboBatches(state);
+                    } else {
+                        commitDeferredVboBatches(state);
+                        flushVboFromInstances(state, count);
+                    }
+                } else {
+                    flushVboFromInstances(state, count);
+                }
             }
             statSprites += count;
             statDrawCalls++;
@@ -456,6 +659,152 @@ public final class ModernSpriteBackend implements AutoCloseable {
         } finally {
             batchCount = 0;
             planner.resetBatch();
+        }
+    }
+
+    private boolean shouldDeferVboBatch(final int count) {
+        return count <= MAX_DEFERRED_VBO_QUADS && !host.streamingBuffer().isPersistent();
+    }
+
+    private void enqueueDeferredVboBatch(final RenderExecutionState state, final int count) {
+        if (deferredVboBatchCount >= MAX_DEFERRED_VBO_BATCHES
+                || deferredVboTotalQuads + count > MAX_DEFERRED_VBO_QUADS) {
+            commitDeferredVboBatches(state);
+        }
+        final int neededBytes = Math.multiplyExact(deferredVboTotalQuads + count, QUAD_STRIDE);
+        ensureDeferredVboQuadCapacity(neededBytes);
+        final int dstBase = deferredVboTotalQuads * QUAD_STRIDE;
+        pendingVboExpandCount = count;
+        expandPendingInstancesToQuads(deferredVboQuadBuf, dstBase);
+
+        final int idx = deferredVboBatchCount++;
+        final boolean bindTexture = planner.activeBindTexture();
+        deferredVboBindTex[idx] = bindTexture && planner.slotCount() > 0;
+        deferredVboTexId[idx] = deferredVboBindTex[idx] ? planner.slotTexture(0) : 0;
+        deferredVboBlendSrc[idx] = planner.activeBlendSrc();
+        deferredVboBlendDest[idx] = planner.activeBlendDest();
+        deferredVboQuadCounts[idx] = count;
+        deferredVboTotalQuads += count;
+
+        if (deferredVboBatchCount >= MAX_DEFERRED_VBO_BATCHES
+                || deferredVboTotalQuads >= MAX_DEFERRED_VBO_QUADS) {
+            commitDeferredVboBatches(state);
+        }
+    }
+
+    private void ensureDeferredVboQuadCapacity(final int requiredBytes) {
+        if (deferredVboQuadBuf != null && deferredVboQuadBuf.capacity() >= requiredBytes) {
+            return;
+        }
+        int next = deferredVboQuadBuf == null ? 64 * 1024 : deferredVboQuadBuf.capacity();
+        while (next < requiredBytes) {
+            final int doubled = next << 1;
+            next = doubled > next ? doubled : requiredBytes;
+        }
+        final ByteBuffer grown = ByteBuffer.allocate(next).order(ByteOrder.nativeOrder());
+        final int usedBytes = deferredVboTotalQuads * QUAD_STRIDE;
+        if (deferredVboQuadBuf != null && usedBytes > 0) {
+            grown.put(0, deferredVboQuadBuf, 0, usedBytes);
+        }
+        deferredVboQuadBuf = grown;
+    }
+
+    private void drawPreUploadedVboRange(final RenderExecutionState state,
+                                         final int startSprite,
+                                         final int count) {
+        beginVboSession(state);
+
+        final GlBackend backend = host.backend();
+        final GlStateTracker tracker = host.stateTracker();
+        final boolean bindTexture = planner.activeBindTexture();
+        if (bindTexture && planner.slotCount() > 0) {
+            applyVboSessionTexture(backend, tracker, planner.slotTexture(0));
+        }
+        applyVboSessionBlend(tracker, planner.activeBlendSrc(), planner.activeBlendDest());
+
+        final RingSlice slice = preUploadedSlice;
+        final int bufferId = slice.bufferId();
+        if (sessionVboBoundBuffer != bufferId) {
+            tracker.captureLegacyArrayBufferIfUnknown();
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+            tracker.onModernArrayBufferBound(bufferId);
+            sessionVboBoundBuffer = bufferId;
+        }
+        if (useDrawElementsBaseVertex && slice.byteOffset() == (long) slice.baseElement() * VERTEX_STRIDE) {
+            if (sessionVboPointersVbo != bufferId) {
+                LegacyFixedFunctionDraw.setInterleavedPos2Uv2Color4Pointers(VERTEX_STRIDE, 0L);
+                sessionVboPointersVbo = bufferId;
+            }
+            backend.drawElementsBaseVertex(
+                    GL11.GL_TRIANGLES,
+                    count * 6,
+                    GL11.GL_UNSIGNED_SHORT,
+                    0L,
+                    slice.baseElement() + startSprite * 4
+            );
+        } else {
+            drawVboQuadsPointersOnly(count, slice.byteOffset() + (long) startSprite * QUAD_STRIDE);
+        }
+        sessionHasColor = true;
+    }
+
+    private void copyDeferredVboQuadsToGpu(final ByteBuffer dst, final int dstBase) {
+        final int bytes = deferredVboTotalQuads * QUAD_STRIDE;
+        if (deferredVboQuadBuf.hasArray()) {
+            dst.put(dstBase, deferredVboQuadBuf.array(), deferredVboQuadBuf.arrayOffset(), bytes);
+        } else {
+            dst.put(dstBase, deferredVboQuadBuf, 0, bytes);
+        }
+    }
+
+    private void commitDeferredVboBatches(final RenderExecutionState state) {
+        if (deferredVboBatchCount == 0) {
+            return;
+        }
+        final int subCount = deferredVboBatchCount;
+        final int totalQuads = deferredVboTotalQuads;
+        try {
+            beginVboSession(state);
+
+            final GlBackend backend = host.backend();
+            final GlStateTracker tracker = host.stateTracker();
+            final StreamingRingBuffer sharedRing = host.streamingBuffer();
+            final int totalBytes = totalQuads * QUAD_STRIDE;
+            tracker.captureLegacyArrayBufferIfUnknown();
+            final RingSlice chunkSlice = sharedRing.write(totalBytes, VERTEX_STRIDE, deferredVboWriter);
+            ensureVboBufferBoundForSession(backend, tracker, sharedRing, chunkSlice.bufferId());
+
+            final boolean baseVertexReady = useDrawElementsBaseVertex
+                    && chunkSlice.byteOffset() == (long) chunkSlice.baseElement() * VERTEX_STRIDE;
+            if (baseVertexReady && sessionVboPointersVbo != chunkSlice.bufferId()) {
+                LegacyFixedFunctionDraw.setInterleavedPos2Uv2Color4Pointers(VERTEX_STRIDE, 0L);
+                sessionVboPointersVbo = chunkSlice.bufferId();
+            }
+
+            int quadOffset = 0;
+            for (int i = 0; i < subCount; i++) {
+                if (deferredVboBindTex[i]) {
+                    applyVboSessionTexture(backend, tracker, deferredVboTexId[i]);
+                }
+                applyVboSessionBlend(tracker, deferredVboBlendSrc[i], deferredVboBlendDest[i]);
+                final int subQuads = deferredVboQuadCounts[i];
+                if (baseVertexReady) {
+                    backend.drawElementsBaseVertex(
+                            GL11.GL_TRIANGLES,
+                            subQuads * 6,
+                            GL11.GL_UNSIGNED_SHORT,
+                            0L,
+                            chunkSlice.baseElement() + quadOffset * 4
+                    );
+                } else {
+                    drawVboQuadsPointersOnly(subQuads, chunkSlice.byteOffset() + (long) quadOffset * QUAD_STRIDE);
+                }
+                sessionHasColor = true;
+                quadOffset += subQuads;
+            }
+        } finally {
+            deferredVboBatchCount = 0;
+            deferredVboTotalQuads = 0;
         }
     }
 
@@ -485,6 +834,9 @@ public final class ModernSpriteBackend implements AutoCloseable {
     }
 
     public void endSpriteSession(final RenderExecutionState state) {
+        if (deferredVboBatchCount > 0) {
+            commitDeferredVboBatches(state);
+        }
         if (sessionMode == SessionMode.NONE) {
             return;
         }
@@ -503,9 +855,6 @@ public final class ModernSpriteBackend implements AutoCloseable {
                 tracker.ensureLegacy();
             } else {
                 LegacyFixedFunctionDraw.disableTexturedColorVertexArrays();
-                if (sessionVboPrevClientActiveTex != 0) {
-                    host.backend().clientActiveTexture(sessionVboPrevClientActiveTex);
-                }
                 state.onTexture2dEnabledUnit(0, true);
                 if (sessionHasLastBoundTex) {
                     state.onTexture2dBoundUnit(0, sessionLastBoundTex);
@@ -521,7 +870,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
             }
         } finally {
             sessionVboBoundBuffer = 0;
-            sessionVboPrevClientActiveTex = 0;
+            sessionVboPointersVbo = 0;
             sessionBlendKnown = false;
             sessionVboTex0Known = false;
             sessionHasLastBoundTex = false;
@@ -555,7 +904,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
         final GlBackend backend = host.backend();
         final GlStateTracker tracker = host.stateTracker();
         sessionVboBoundBuffer = 0;
-        sessionVboPrevClientActiveTex = 0;
+        sessionVboPointersVbo = 0;
         sessionBlendKnown = false;
         sessionVboTex0Known = false;
         sessionHasLastBoundTex = false;
@@ -564,11 +913,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
         tracker.setModernVao(0);
         tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
         tracker.setModernTexture2dEnabled(0, true);
-        final int prevClientActive = backend.getInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE);
-        if (prevClientActive != 0 && prevClientActive != GL13.GL_TEXTURE0) {
-            backend.clientActiveTexture(GL13.GL_TEXTURE0);
-            sessionVboPrevClientActiveTex = prevClientActive;
-        }
+        tracker.setModernClientActiveTextureUnit(GL13.GL_TEXTURE0);
         tracker.captureLegacyVao0ElementArrayBufferIfUnknown();
         backend.bindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, quadEbo);
         tracker.onModernVao0ElementArrayBufferBound(quadEbo);
@@ -665,46 +1010,67 @@ public final class ModernSpriteBackend implements AutoCloseable {
         final GlStateTracker tracker = host.stateTracker();
 
         if (bindTexture && planner.slotCount() > 0) {
-            final int tex = planner.slotTexture(0);
-            if (!sessionVboTex0Known || sessionVboTex0 != tex) {
-                tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
-                tracker.captureLegacyTexture2dIfUnknown(0);
-                backend.bindTexture2d(tex);
-                tracker.onModernTexture2dBound(0, tex);
-                sessionVboTex0 = tex;
-                sessionVboTex0Known = true;
-            }
-            sessionLastBoundTex = tex;
-            sessionHasLastBoundTex = true;
+            applyVboSessionTexture(backend, tracker, planner.slotTexture(0));
         }
 
-        final int blendSrc = planner.activeBlendSrc();
-        final int blendDest = planner.activeBlendDest();
+        applyVboSessionBlend(tracker, planner.activeBlendSrc(), planner.activeBlendDest());
+
+        pendingVboExpandCount = count;
+        final StreamingRingBuffer sharedRing = host.streamingBuffer();
+        tracker.captureLegacyArrayBufferIfUnknown();
+        final RingSlice slice = sharedRing.write(bytes, VERTEX_STRIDE, vboQuadWriter);
+        ensureVboBufferBoundForSession(backend, tracker, sharedRing, slice.bufferId());
+
+        if (useDrawElementsBaseVertex && slice.byteOffset() == (long) slice.baseElement() * VERTEX_STRIDE) {
+            if (sessionVboPointersVbo != slice.bufferId()) {
+                LegacyFixedFunctionDraw.setInterleavedPos2Uv2Color4Pointers(VERTEX_STRIDE, 0L);
+                sessionVboPointersVbo = slice.bufferId();
+            }
+            backend.drawElementsBaseVertex(GL11.GL_TRIANGLES, count * 6, GL11.GL_UNSIGNED_SHORT, 0L, slice.baseElement());
+        } else {
+            drawVboQuadsPointersOnly(count, slice.byteOffset());
+        }
+        sessionHasColor = true;
+    }
+
+    private void applyVboSessionTexture(final GlBackend backend, final GlStateTracker tracker, final int tex) {
+        if (!sessionVboTex0Known || sessionVboTex0 != tex) {
+            tracker.setModernActiveTextureUnit(GL13.GL_TEXTURE0);
+            tracker.captureLegacyTexture2dIfUnknown(0);
+            backend.bindTexture2d(tex);
+            tracker.onModernTexture2dBound(0, tex);
+            sessionVboTex0 = tex;
+            sessionVboTex0Known = true;
+        }
+        sessionLastBoundTex = tex;
+        sessionHasLastBoundTex = true;
+    }
+
+    private void applyVboSessionBlend(final GlStateTracker tracker, final int blendSrc, final int blendDest) {
         if (!sessionBlendKnown || sessionBlendSrc != blendSrc || sessionBlendDest != blendDest) {
             tracker.setModernBlend(blendModeFor(blendSrc, blendDest));
             sessionBlendSrc = blendSrc;
             sessionBlendDest = blendDest;
             sessionBlendKnown = true;
         }
+    }
 
-        pendingVboExpandCount = count;
-        final StreamingRingBuffer sharedRing = host.streamingBuffer();
-        tracker.captureLegacyArrayBufferIfUnknown();
-        final RingSlice slice = sharedRing.write(bytes, QUAD_STRIDE, vboQuadWriter);
+    private void ensureVboBufferBoundForSession(final GlBackend backend,
+                                                final GlStateTracker tracker,
+                                                final StreamingRingBuffer sharedRing,
+                                                final int bufferId) {
         if (sharedRing.lastUploadBoundArrayBuffer()) {
-            sessionVboBoundBuffer = slice.bufferId();
-            tracker.onModernArrayBufferBound(slice.bufferId());
-        } else if (sessionVboBoundBuffer != slice.bufferId()) {
-            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, slice.bufferId());
-            sessionVboBoundBuffer = slice.bufferId();
-            tracker.onModernArrayBufferBound(slice.bufferId());
+            sessionVboBoundBuffer = bufferId;
+            tracker.onModernArrayBufferBound(bufferId);
+        } else if (sessionVboBoundBuffer != bufferId) {
+            backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
+            sessionVboBoundBuffer = bufferId;
+            tracker.onModernArrayBufferBound(bufferId);
         }
-
-        drawVboQuadsPointersOnly(count, slice.byteOffset());
-        sessionHasColor = true;
     }
 
     private void drawVboQuadsPointersOnly(final int quadCount, final long baseOffset) {
+        sessionVboPointersVbo = 0;
         LegacyFixedFunctionDraw.setInterleavedPos2Uv2Color4Pointers(VERTEX_STRIDE, baseOffset);
         host.backend().drawElements(GL11.GL_TRIANGLES, quadCount * 6, GL11.GL_UNSIGNED_SHORT, 0L);
     }
@@ -741,9 +1107,11 @@ public final class ModernSpriteBackend implements AutoCloseable {
         matrixStack.reset();
         planner.resetBatch();
         batchCount = 0;
+        deferredVboBatchCount = 0;
+        deferredVboTotalQuads = 0;
         sessionMode = SessionMode.NONE;
         sessionVboBoundBuffer = 0;
-        sessionVboPrevClientActiveTex = 0;
+        sessionVboPointersVbo = 0;
         sessionBlendKnown = false;
         sessionVboTex0Known = false;
         sessionHasLastBoundTex = false;
@@ -757,6 +1125,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
                 caps.maxTextureStackDepth(),
                 caps.maxAttribStackDepth());
         useBaseInstance = caps.baseInstance();
+        useDrawElementsBaseVertex = caps.drawElementsBaseVertex();
         maxTextureSlots = Math.min(SpriteBatchPlanner.MAX_TEXTURE_SLOTS, Math.max(1, caps.maxTextureImageUnits()));
 
         final GlDriverProfile driverProfile = BridgeSupport.driverProfile();
@@ -893,6 +1262,9 @@ public final class ModernSpriteBackend implements AutoCloseable {
         stagingBuffer = null;
         stagingCapacitySprites = 0;
         batchCount = 0;
+        deferredVboQuadBuf = null;
+        deferredVboBatchCount = 0;
+        deferredVboTotalQuads = 0;
     }
 
     private void ensureStagingCapacity(final int requiredSprites) {

@@ -114,7 +114,7 @@ public interface FlareGlHost extends AutoCloseable {
         return create(GlBackend.lwjgl3());
     }
 
-    /** 使用指定 {@link GlBackend} 与默认环形缓冲配置（4 MiB / 4 段）创建宿主实例。 */
+    /** 使用指定 {@link GlBackend} 与默认环形缓冲配置（24 MiB / 4 段）创建宿主实例。 */
     static FlareGlHost create(final GlBackend backend) {
         return new FlareGlHostImpl(
                 backend,

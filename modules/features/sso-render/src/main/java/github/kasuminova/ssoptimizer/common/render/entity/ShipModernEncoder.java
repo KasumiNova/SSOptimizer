@@ -261,16 +261,14 @@ public final class ShipModernEncoder {
             }
         }
 
-        // 8. 武器主体
+        // 8. 武器主体与发光分轮编码，减少单船内 ALPHA/ADDITIVE 交替断批
         if (renderWeapons && combinedAlpha > 0.0f && !acc.ssoptimizer$isDoNotRenderWeapons() && modules != null) {
-            for (int i = 0, n = modules.size(); i < n; i++) {
-                final ModernRenderOutcome wOut = WeaponModernEncoder.encodeMain(
-                        encoder, modules.get(i), modOriginX, modOriginY, combinedAlpha, null, false, readyTexGen);
-                if (wOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
-                    return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
-                }
-                encodedAny |= wOut == ModernRenderOutcome.ENCODED;
+            final ModernRenderOutcome wOut = WeaponModernEncoder.encodeShipModulesBatched(
+                    encoder, modules, modOriginX, modOriginY, combinedAlpha, readyTexGen);
+            if (wOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
+            encodedAny |= wOut == ModernRenderOutcome.ENCODED;
         }
 
         // 9. 顶层残影

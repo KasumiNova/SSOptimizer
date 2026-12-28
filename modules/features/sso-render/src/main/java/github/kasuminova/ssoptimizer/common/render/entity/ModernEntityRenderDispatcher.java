@@ -561,6 +561,25 @@ public final class ModernEntityRenderDispatcher {
                     continue;
                 }
             }
+            if (item instanceof BallisticProjectileModernEntity) {
+                int runEnd = i + 1;
+                while (runEnd < end && PLAN.itemAt(runEnd) instanceof BallisticProjectileModernEntity) {
+                    runEnd++;
+                }
+                if (runEnd - i >= 2) {
+                    final ModernRenderOutcome batchOut =
+                            BallisticProjectileEncoder.encodeBatch(PLAN, i, runEnd, readyTexGen, encoder);
+                    if (batchOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+                        if (statsEnabled) {
+                            final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
+                            return prefix + "BallisticBatch";
+                        }
+                        return "";
+                    }
+                    i = runEnd;
+                    continue;
+                }
+            }
             final ModernParallelEntity entity = (ModernParallelEntity) item;
             final CombatEngineLayers layer = ALL_LAYERS[PLAN.itemLayerOrdinalAt(i)];
             final ModernRenderOutcome outcome = entity.ssoptimizer$encodeModern(layer, viewport, readyTexGen, encoder);

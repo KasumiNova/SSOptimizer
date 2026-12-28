@@ -17,6 +17,7 @@ import github.kasuminova.flare2d.state.CompareFunc;
 import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.flare2d.state.StencilOp;
 import github.kasuminova.flare2d.state.StencilState;
+import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
 
 /**
  * {@code sso-render} 共享的标准 2D Flare2D 管线注册表与编码器池。
@@ -24,13 +25,22 @@ import github.kasuminova.flare2d.state.StencilState;
  * 在 Windows Intel 核显兼容保护或 OpenGL 1.5~3.2 环境下由 Flare2D 自动切入 Tier 2A VBO/EBO 兼容加速。
  */
 public final class Standard2DPipelines {
+    public static final int MULTI_TEX_SLOTS = 4;
     public static final int POS_UV_COLOR_VERTEX_BYTES = 20;
+    public static final int POS_UV_COLOR_SLOT_VERTEX_BYTES = 24;
     public static final int POS_COLOR_VERTEX_BYTES = 12;
 
     public static final VertexLayout POS_UV_COLOR_LAYOUT = VertexLayout.builder(POS_UV_COLOR_VERTEX_BYTES)
             .floatAttribute(0, 2, 0, 0)
             .floatAttribute(1, 2, 8, 0)
             .ubyteNormalizedAttribute(2, 4, 16, 0)
+            .build();
+
+    public static final VertexLayout POS_UV_COLOR_SLOT_LAYOUT = VertexLayout.builder(POS_UV_COLOR_SLOT_VERTEX_BYTES)
+            .floatAttribute(0, 2, 0, 0)
+            .floatAttribute(1, 2, 8, 0)
+            .ubyteNormalizedAttribute(2, 4, 16, 0)
+            .floatAttribute(3, 1, 20, 0)
             .build();
 
     public static final VertexLayout POS_COLOR_LAYOUT = VertexLayout.builder(POS_COLOR_VERTEX_BYTES)
@@ -127,10 +137,78 @@ public final class Standard2DPipelines {
             }
             """;
 
+    private static final String TEXTURED_WORLD_MULTI_VS = """
+            #version 330 compatibility
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            layout(location = 2) in vec4 aColor;
+            layout(location = 3) in float aTexSlot;
+
+            out vec2 vUv;
+            out vec4 vColor;
+            flat out int vTexSlot;
+
+            void main() {
+                gl_Position = gl_ModelViewProjectionMatrix * vec4(aPos, 0.0, 1.0);
+                vUv = aUv;
+                vColor = aColor;
+                vTexSlot = int(aTexSlot + 0.5);
+            }
+            """;
+
+    private static final String TEXTURED_MULTI_SAMPLE_FN = """
+            vec4 sampleTex(int slot, vec2 uv) {
+                if (slot < 2) {
+                    return slot == 0 ? texture(uTextures[0], uv) : texture(uTextures[1], uv);
+                }
+                return slot == 2 ? texture(uTextures[2], uv) : texture(uTextures[3], uv);
+            }
+            """;
+
+    private static final String TEXTURED_MULTI_FS = """
+            #version 330 compatibility
+            uniform sampler2D uTextures[4];
+
+            in vec2 vUv;
+            in vec4 vColor;
+            flat in int vTexSlot;
+
+            out vec4 fragColor;
+
+            """ + TEXTURED_MULTI_SAMPLE_FN + """
+            void main() {
+                fragColor = sampleTex(vTexSlot, vUv) * vColor;
+            }
+            """;
+
+    private static final String TEXTURED_MULTI_ALPHA_DISCARD_FS = """
+            #version 330 compatibility
+            uniform sampler2D uTextures[4];
+
+            in vec2 vUv;
+            in vec4 vColor;
+            flat in int vTexSlot;
+
+            out vec4 fragColor;
+
+            """ + TEXTURED_MULTI_SAMPLE_FN + """
+            void main() {
+                vec4 c = sampleTex(vTexSlot, vUv) * vColor;
+                if (c.a == 0.0) {
+                    discard;
+                }
+                fragColor = c;
+            }
+            """;
+
     private static final ShaderSource TEXTURED_WORLD_SHADER =
             ShaderSource.of("sso-std2d-textured-world", TEXTURED_WORLD_VS, TEXTURED_FS);
     private static final ShaderSource TEXTURED_WORLD_ALPHA_DISCARD_SHADER =
             ShaderSource.of("sso-std2d-textured-world-alpha-discard", TEXTURED_WORLD_VS, TEXTURED_ALPHA_DISCARD_FS);
+    private static final ShaderSource TEXTURED_WORLD_MULTI_SHADER =
+            ShaderSource.of("sso-std2d-textured-world-multi", TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_FS);
+    private static final ShaderSource TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER =
+            ShaderSource.of("sso-std2d-textured-world-multi-alpha-discard", TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_ALPHA_DISCARD_FS);
     private static final ShaderSource TEXTURED_MVP_SHADER =
             ShaderSource.of("sso-std2d-textured-mvp", TEXTURED_MVP_VS, TEXTURED_FS);
     private static final ShaderSource SOLID_WORLD_SHADER =
@@ -163,6 +241,18 @@ public final class Standard2DPipelines {
     /** 将 0..255 的 RGBA 分量打包为小端序内存中按 R, G, B, A 字节排列的 int（供 {@code ByteBuffer.putInt} 写入顶点色）。 */
     public static int packAbgr(final int r, final int g, final int b, final int a) {
         return (r & 0xFF) | ((g & 0xFF) << 8) | ((b & 0xFF) << 16) | ((a & 0xFF) << 24);
+    }
+
+    /** 向小端序堆数组写入 24 字节多纹理顶点，并将默认纹理槽位初始化为 {@code 0.0f}。 */
+    public static void putPosUvColorSlot0(final byte[] dst,
+                                          final int offset,
+                                          final float x,
+                                          final float y,
+                                          final float u,
+                                          final float v,
+                                          final int abgr) {
+        LittleEndianBytes.putPosUvColorVertex(dst, offset, x, y, u, v, abgr);
+        LittleEndianBytes.putInt(dst, offset + 20, 0);
     }
 
     /** 将 {@code 0xRRGGBBAA} 整数重排为小端序顶点色 int（内存中按 R, G, B, A 字节顺序存放）。 */
@@ -442,9 +532,12 @@ public final class Standard2DPipelines {
                                                        final ColorMask colorMask,
                                                        final boolean alphaDiscard) {
         final FlareDevice device = BridgeSupport.flareDevice();
-        return device.registerPipeline(RenderPipelineDescriptor.builder(name)
-                .shader(alphaDiscard ? TEXTURED_WORLD_ALPHA_DISCARD_SHADER : TEXTURED_WORLD_SHADER)
-                .vertexLayout(POS_UV_COLOR_LAYOUT)
+        final boolean multiTex = topology == PrimitiveTopology.TRIANGLES;
+        final RenderPipelineDescriptor.Builder builder = RenderPipelineDescriptor.builder(name)
+                .shader(multiTex
+                        ? (alphaDiscard ? TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER : TEXTURED_WORLD_MULTI_SHADER)
+                        : (alphaDiscard ? TEXTURED_WORLD_ALPHA_DISCARD_SHADER : TEXTURED_WORLD_SHADER))
+                .vertexLayout(multiTex ? POS_UV_COLOR_SLOT_LAYOUT : POS_UV_COLOR_LAYOUT)
                 .primitiveTopology(topology)
                 .blendMode(BlendMode.ALPHA)
                 .dynamicBlend(true)
@@ -454,9 +547,14 @@ public final class Standard2DPipelines {
                 .alphaTestMode(alphaDiscard ? AlphaTestMode.NOT_EQUAL_ZERO : AlphaTestMode.INHERIT)
                 .standard2dProfile(alphaDiscard
                         ? Standard2DProfile.TEXTURED_COLOR_ALPHA_DISCARD
-                        : Standard2DProfile.TEXTURED_COLOR)
-                .textureSlotCount(1)
-                .build());
+                        : Standard2DProfile.TEXTURED_COLOR);
+        if (multiTex) {
+            builder.textureSlotCount(MULTI_TEX_SLOTS)
+                    .texSlotAttributeByteOffset(POS_UV_COLOR_VERTEX_BYTES);
+        } else {
+            builder.textureSlotCount(1);
+        }
+        return device.registerPipeline(builder.build());
     }
 
     public static RenderPipeline registerSolidWorld(final String name,

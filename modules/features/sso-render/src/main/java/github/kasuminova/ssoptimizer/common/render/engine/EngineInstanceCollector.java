@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.engine;
 
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
 
 import java.awt.*;
@@ -13,7 +14,7 @@ public final class EngineInstanceCollector {
     public static final float TEX_MIN = 0.01f;
     public static final float TEX_MAX = 0.99f;
 
-    public static final int VERTEX_BYTES = 20;
+    public static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     public static final int STRIP_VERTICES = 6;
     public static final int CORE_VERTICES = 4;
     public static final int GLOW_VERTICES = 4;
@@ -808,9 +809,9 @@ public final class EngineInstanceCollector {
                                   float x, float y, float u, float v,
                                   int r, int g, int b, int a) {
         if (LittleEndianBytes.isLittleEndianHeap(out)) {
-            final int base = LittleEndianBytes.checkHeapSliceBounds(out, offset, 20);
+            final int base = LittleEndianBytes.checkHeapSliceBounds(out, offset, VERTEX_BYTES);
             final int abgr = (r & 0xFF) | ((g & 0xFF) << 8) | ((b & 0xFF) << 16) | ((a & 0xFF) << 24);
-            LittleEndianBytes.putPosUvColorVertex(out.array(), base, x, y, u, v, abgr);
+            Standard2DPipelines.putPosUvColorSlot0(out.array(), base, x, y, u, v, abgr);
             return;
         }
         out.putFloat(offset, x);
@@ -821,5 +822,6 @@ public final class EngineInstanceCollector {
         out.put(offset + 17, (byte) g);
         out.put(offset + 18, (byte) b);
         out.put(offset + 19, (byte) a);
+        out.putFloat(offset + 20, 0.0f);
     }
 }

@@ -30,6 +30,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private static final int DIRTY_COLOR_MASK = 1 << 10;
     private static final int DIRTY_VAO0_ELEMENT_ARRAY_BUFFER = 1 << 11;
     private static final int DIRTY_STENCIL_PARAMS = 1 << 12;
+    private static final int DIRTY_CLIENT_ACTIVE_TEX_UNIT = 1 << 13;
 
     private final GlBackend backend;
 
@@ -53,6 +54,9 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean legacyShaderStorageBufferUnknown;
     private int legacyActiveTextureUnit = GL13.GL_TEXTURE0;
     private boolean legacyActiveTextureUnitUnknown;
+    // 初始标记为未知，首次进入现代域前最多回读一次驱动真实值建立基线，兼顾外部在初始化前修改客户端纹理单元的场景。
+    private int legacyClientActiveTextureUnit = GL13.GL_TEXTURE0;
+    private boolean legacyClientActiveTextureUnitUnknown = true;
     private final int[] legacyBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private int legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
     private int legacyTex2dEnabledMask;
@@ -115,6 +119,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean modernVao0ElementArrayBufferKnown;
     private int modernActiveTextureUnit = GL13.GL_TEXTURE0;
     private boolean modernActiveTextureUnitKnown;
+    private int modernClientActiveTextureUnit = GL13.GL_TEXTURE0;
+    private boolean modernClientActiveTextureUnitKnown;
     private final int[] modernBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
     private int modernBoundTex2dKnownMask;
     private int modernTex2dEnabledMask;
@@ -731,6 +737,19 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
         }
 
+        if ((dirtyMask & DIRTY_CLIENT_ACTIVE_TEX_UNIT) != 0) {
+            final int restoreClientUnit = legacyClientActiveTextureUnitUnknown ? GL13.GL_TEXTURE0 : legacyClientActiveTextureUnit;
+            if (!modernClientActiveTextureUnitKnown || modernClientActiveTextureUnit != restoreClientUnit) {
+                backend.clientActiveTexture(restoreClientUnit);
+                modernClientActiveTextureUnit = restoreClientUnit;
+                modernClientActiveTextureUnitKnown = true;
+            }
+            if (legacyClientActiveTextureUnitUnknown) {
+                legacyClientActiveTextureUnit = restoreClientUnit;
+                legacyClientActiveTextureUnitUnknown = false;
+            }
+        }
+
         if ((dirtyMask & DIRTY_VAO0_ELEMENT_ARRAY_BUFFER) != 0) {
             final int restoreElementBuffer = legacyVao0ElementArrayBufferUnknown ? 0 : legacyVao0ElementArrayBuffer;
             if (!modernVao0ElementArrayBufferKnown || modernVao0ElementArrayBuffer != restoreElementBuffer) {
@@ -972,6 +991,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernVao0ElementArrayBufferKnown = !legacyVao0ElementArrayBufferUnknown;
         modernActiveTextureUnit = legacyActiveTextureUnit;
         modernActiveTextureUnitKnown = !legacyActiveTextureUnitUnknown;
+        modernClientActiveTextureUnit = legacyClientActiveTextureUnit;
+        modernClientActiveTextureUnitKnown = !legacyClientActiveTextureUnitUnknown;
         System.arraycopy(legacyBoundTex2d, 0, modernBoundTex2d, 0, MAX_TRACKED_TEX_UNITS);
         modernBoundTex2dKnownMask = legacyBoundTex2dKnownMask;
         modernTex2dEnabledMask = legacyTex2dEnabledMask;
@@ -1072,6 +1093,18 @@ final class GlStateTrackerImpl implements GlStateTracker {
     public void setModernActiveTextureUnit(final int textureUnit) {
         transitionToModernIfNeeded();
         switchModernActiveTextureUnit(textureUnit);
+    }
+
+    @Override
+    public void setModernClientActiveTextureUnit(final int textureUnit) {
+        transitionToModernIfNeeded();
+        captureLegacyClientActiveTextureUnitIfUnknown();
+        if (!modernClientActiveTextureUnitKnown || modernClientActiveTextureUnit != textureUnit) {
+            backend.clientActiveTexture(textureUnit);
+            modernClientActiveTextureUnit = textureUnit;
+            modernClientActiveTextureUnitKnown = true;
+            dirtyMask |= DIRTY_CLIENT_ACTIVE_TEX_UNIT;
+        }
     }
 
     @Override
@@ -1294,6 +1327,20 @@ final class GlStateTrackerImpl implements GlStateTracker {
         }
     }
 
+    private void captureLegacyClientActiveTextureUnitIfUnknown() {
+        if (!legacyClientActiveTextureUnitUnknown) {
+            return;
+        }
+        final int queried = backend.getInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE);
+        final int actual = queried != 0 ? queried : GL13.GL_TEXTURE0;
+        legacyClientActiveTextureUnit = actual;
+        legacyClientActiveTextureUnitUnknown = false;
+        if (domain == GlExecutionDomain.MODERN && (dirtyMask & DIRTY_CLIENT_ACTIVE_TEX_UNIT) == 0) {
+            modernClientActiveTextureUnit = actual;
+            modernClientActiveTextureUnitKnown = true;
+        }
+    }
+
     private void captureLegacyTexture2dEnableIfUnknown(final int unit) {
         final int bit = 1 << unit;
         if ((legacyTex2dEnableKnownMask & bit) != 0) {
@@ -1495,6 +1542,16 @@ final class GlStateTrackerImpl implements GlStateTracker {
     public void onLegacyActiveTexture(final int textureUnit) {
         legacyActiveTextureUnit = textureUnit;
         legacyActiveTextureUnitUnknown = false;
+    }
+
+    @Override
+    public void onLegacyClientActiveTexture(final int textureUnit) {
+        legacyClientActiveTextureUnit = textureUnit;
+        legacyClientActiveTextureUnitUnknown = false;
+        if (domain == GlExecutionDomain.MODERN
+                && (!modernClientActiveTextureUnitKnown || modernClientActiveTextureUnit != textureUnit)) {
+            dirtyMask |= DIRTY_CLIENT_ACTIVE_TEX_UNIT;
+        }
     }
 
     @Override
@@ -1762,6 +1819,11 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void invalidateLegacyClientActiveTextureUnit() {
+        legacyClientActiveTextureUnitUnknown = true;
+    }
+
+    @Override
     public void invalidateLegacyBlendFunc() {
         legacyBlendFuncUnknown = true;
     }
@@ -1853,6 +1915,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyUniformBufferUnknown = true;
         legacyShaderStorageBufferUnknown = true;
         legacyActiveTextureUnitUnknown = true;
+        legacyClientActiveTextureUnitUnknown = true;
         legacyBoundTex2dKnownMask = 0;
         legacyTex2dEnableKnownMask = 0;
         legacyBlendEnableUnknown = true;
@@ -1874,6 +1937,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
             modernArrayBufferKnown = false;
             modernVao0ElementArrayBufferKnown = false;
             modernActiveTextureUnitKnown = false;
+            modernClientActiveTextureUnitKnown = false;
             modernBoundTex2dKnownMask = 0;
             modernTex2dEnableKnownMask = 0;
             modernBlendEnableKnown = false;
@@ -1908,6 +1972,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyShaderStorageBufferUnknown = false;
         legacyActiveTextureUnit = GL13.GL_TEXTURE0;
         legacyActiveTextureUnitUnknown = false;
+        legacyClientActiveTextureUnit = GL13.GL_TEXTURE0;
+        legacyClientActiveTextureUnitUnknown = false;
         Arrays.fill(legacyBoundTex2d, 0);
         legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
         legacyTex2dEnabledMask = 0;
@@ -1970,6 +2036,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         modernVao0ElementArrayBufferKnown = false;
         modernActiveTextureUnit = GL13.GL_TEXTURE0;
         modernActiveTextureUnitKnown = false;
+        modernClientActiveTextureUnit = GL13.GL_TEXTURE0;
+        modernClientActiveTextureUnitKnown = false;
         Arrays.fill(modernBoundTex2d, 0);
         modernBoundTex2dKnownMask = 0;
         modernTex2dEnabledMask = 0;
@@ -2075,6 +2143,16 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public boolean isLegacyActiveTextureUnitKnown() {
         return !legacyActiveTextureUnitUnknown;
+    }
+
+    @Override
+    public int legacyClientActiveTextureUnit() {
+        return legacyClientActiveTextureUnit;
+    }
+
+    @Override
+    public boolean isLegacyClientActiveTextureUnitKnown() {
+        return !legacyClientActiveTextureUnitUnknown;
     }
 
     @Override

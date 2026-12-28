@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -182,5 +183,14 @@ class ModernEntityPlanAndPrngTest {
             }
         }
         assertEquals(List.of("ray-1", "ray-2", "beam-1", "ship-1", "ray-3", "arc-1"), restored);
+    }
+
+    @Test
+    void ballisticSortByTextureIdIsStableAndAscending() {
+        final int[] indices = {10, 11, 12, 13, 14, 15};
+        final int[] texIds = {30, 10, 30, 20, 10, 20};
+        BallisticProjectileEncoder.sortByTextureId(indices, texIds, indices.length);
+        assertArrayEquals(new int[]{10, 10, 20, 20, 30, 30}, texIds);
+        assertArrayEquals(new int[]{11, 14, 13, 15, 10, 12}, indices);
     }
 }

@@ -633,6 +633,15 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
+            m == "glClientActiveTextureARB" && params == listOf("int") -> """
+                |    $sig {
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0);
+                |            BridgeSupport.onExecutedClientActiveTexture(p0);
+                |        });
+                |    }
+            """.trimMargin()
+
             m == "glBindProgramPipeline" && params == listOf("int") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onBindProgramPipeline(p0);

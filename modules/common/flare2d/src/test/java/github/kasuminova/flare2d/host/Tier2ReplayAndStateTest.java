@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.pipeline.PrimitiveTopology;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
+import github.kasuminova.flare2d.pipeline.ShaderProgramCache;
 import github.kasuminova.flare2d.pipeline.ShaderSource;
 import github.kasuminova.flare2d.pipeline.Standard2DProfile;
 import github.kasuminova.flare2d.pipeline.VertexLayout;
@@ -30,6 +31,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class Tier2ReplayAndStateTest {
@@ -119,6 +121,19 @@ class Tier2ReplayAndStateTest {
     }
 
     @Test
+    void alignUpAndLcmBoundedHandleBoundariesAndLimits() {
+        assertEquals(0, FlareGlHostImpl.alignUp(0, 20));
+        assertEquals(20, FlareGlHostImpl.alignUp(20, 20));
+        assertEquals(40, FlareGlHostImpl.alignUp(21, 20));
+        assertEquals(17, FlareGlHostImpl.alignUp(17, 1));
+        assertEquals(-1, FlareGlHostImpl.alignUp(Integer.MAX_VALUE - 3, 16));
+
+        assertEquals(60, FlareGlHostImpl.lcmBounded(12, 20, 4096));
+        assertEquals(240, FlareGlHostImpl.lcmBounded(48, 20, 4096));
+        assertEquals(-1, FlareGlHostImpl.lcmBounded(97, 89, 4096));
+    }
+
+    @Test
     void tier2aReusesSharedRingBufferWithLinearOffsetsOnGl31Fallback() {
         final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
         try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
@@ -141,12 +156,213 @@ class Tier2ReplayAndStateTest {
 
             assertEquals(2, backend.createdBufferCount);
             assertEquals(List.of(4096L), backend.arrayBufferDataSizes);
-            assertEquals(List.of(0L, 80L), backend.vertexPointerOffsets);
-            assertEquals(List.of(8L, 88L), backend.texCoordPointerOffsets);
-            assertEquals(List.of(16L, 96L), backend.colorPointerOffsets);
+            assertEquals(1, backend.mapCount, "非持久连续绘制应合并为单次 glMapBufferRange 上传");
+            assertEquals(1, backend.unmapCount);
+            assertEquals(1, backend.eboBindCount, "私有 VAO 复用共享 EBO 时不应重复绑定");
+            assertEquals(1, backend.clientActiveTexQueryCount, "GL_CLIENT_ACTIVE_TEXTURE 首次建立基线后不应逐 draw 回读");
+            assertEquals(List.of(0L), backend.vertexPointerOffsets);
+            assertEquals(List.of(8L), backend.texCoordPointerOffsets);
+            assertEquals(List.of(16L), backend.colorPointerOffsets);
+            assertEquals(List.of(0, 4), backend.drawBaseVertices);
             final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
             assertEquals(1.0f, ringMem.getFloat(0));
             assertEquals(2.0f, ringMem.getFloat(80));
+        }
+    }
+
+    @Test
+    void tier2aWithoutBaseVertexAdvancesPointerOffsetsWithinSingleDeferredUpload() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelWithoutBaseVertexCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 4096, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline pipeline = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-no-bv")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .dynamicBlend(true)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.drawQuads(pipeline, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, 11, 1, (dst, off) -> dst.putFloat(off, 2.0f));
+            host.execute(encoder.seal());
+
+            assertEquals(1, backend.mapCount);
+            assertEquals(1, backend.unmapCount);
+            assertEquals(List.of(0L, 80L), backend.vertexPointerOffsets);
+            assertEquals(List.of(8L, 88L), backend.texCoordPointerOffsets);
+            assertEquals(List.of(16L, 96L), backend.colorPointerOffsets);
+            assertTrue(backend.drawBaseVertices.isEmpty());
+            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            assertEquals(1.0f, ringMem.getFloat(0));
+            assertEquals(2.0f, ringMem.getFloat(80));
+        }
+    }
+
+    @Test
+    void crossSegmentQuadBatchingCoalescesMatchingStateAndDefersMultiStateUploads() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 8192, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline pipeline = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-cross-seg")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .dynamicBlend(true)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+
+            final CommandEncoder e1 = host.createEncoder();
+            e1.drawQuads(pipeline, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            final CommandEncoder e2 = host.createEncoder();
+            e2.drawQuads(pipeline, BlendMode.ALPHA, 10, 2, (dst, off) -> {
+                dst.putFloat(off, 2.0f);
+                dst.putFloat(off + 80, 3.0f);
+            });
+            final CommandEncoder e3 = host.createEncoder();
+            e3.drawQuads(pipeline, BlendMode.ALPHA, 11, 1, (dst, off) -> dst.putFloat(off, 4.0f));
+
+            host.executeAll(List.of(e1.seal(), e2.seal(), e3.seal()));
+
+            assertEquals(1, backend.mapCount, "跨段合批后两笔不同纹理绘制仍应在单次 mapBufferRange 内上传");
+            assertEquals(List.of(0, 12), backend.drawBaseVertices, "前两段同态 1+2 quad 合并为 1 次绘制（12 顶点），第三段从 baseVertex=12 开始");
+            assertTrue(backend.events.contains("drawElementsBaseVertex(" + GL11.GL_TRIANGLES + ",18,0)"));
+            assertTrue(backend.events.contains("drawElementsBaseVertex(" + GL11.GL_TRIANGLES + ",6,12)"));
+            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            assertEquals(1.0f, ringMem.getFloat(0));
+            assertEquals(2.0f, ringMem.getFloat(80));
+            assertEquals(3.0f, ringMem.getFloat(160));
+            assertEquals(4.0f, ringMem.getFloat(240));
+        }
+    }
+
+    @Test
+    void tier2aBatchReusesMvpOverrideWithoutRepeatedMatrixQueries() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 8192, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline pipeline = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-mvp-scope")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+
+            final float[] ortho = new float[16];
+            ortho[0] = 0.01f;
+            ortho[5] = 0.01f;
+            ortho[10] = -1.0f;
+            ortho[15] = 1.0f;
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.uniformMatrix4f(pipeline, "uMvp", ortho);
+            encoder.drawQuads(pipeline, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            encoder.drawQuads(pipeline, BlendMode.ALPHA, 11, 1, (dst, off) -> dst.putFloat(off, 2.0f));
+            encoder.drawQuads(pipeline, BlendMode.ALPHA, 12, 1, (dst, off) -> dst.putFloat(off, 3.0f));
+            host.execute(encoder.seal());
+
+            assertEquals(1, backend.matrixModeQueryCount, "共享同一 uMvp 的多笔延迟绘制应仅保存/恢复一次矩阵");
+            final long loadCount = backend.events.stream().filter("loadMatrixf"::equals).count();
+            assertEquals(3L, loadCount, "应仅包含 1 次加载覆盖矩阵 + 2 次恢复 ModelView/Projection");
+        }
+    }
+
+    @Test
+    void nestedChildSegmentFlushDoesNotPrematurelyReleaseParentSegment() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 8192, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline pipeline = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-nested-seg")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+
+            final int[] parentReleased = {0};
+            final int[] tailLegacyExecuted = {0};
+            final CommandEncoder childA = host.createEncoder();
+            childA.drawQuads(pipeline, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+
+            final CommandEncoder childB = host.createEncoder();
+            childB.drawQuads(pipeline, BlendMode.ALPHA, 11, 1, (dst, off) -> dst.putFloat(off, 2.0f));
+            childB.recordLegacy(() -> assertEquals(0, parentReleased[0], "子段冲刷批次时不应提前释放仍在执行中的父段"));
+
+            final CommandEncoder childC = host.createEncoder();
+            childC.drawQuads(pipeline, BlendMode.ALPHA, 12, 1, (dst, off) -> dst.putFloat(off, 3.0f));
+            childC.recordLegacy(() -> tailLegacyExecuted[0]++);
+
+            final CommandEncoder parent = host.createEncoder();
+            parent.appendSegment(childA.seal());
+            parent.appendSegment(childB.seal());
+            parent.appendSegment(childC.seal());
+            final CommandSegment parentSeg = parent.seal(() -> parentReleased[0]++);
+
+            host.execute(parentSeg);
+
+            assertEquals(1, parentReleased[0], "父段应在整段回放及延迟批次冲刷结束后精确释放一次");
+            assertEquals(1, tailLegacyExecuted[0], "父段尾部条目应完整执行而不被提前丢弃");
+            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            assertEquals(1.0f, ringMem.getFloat(0));
+            assertEquals(2.0f, ringMem.getFloat(80));
+            assertEquals(3.0f, ringMem.getFloat(160));
+        }
+    }
+
+    @Test
+    void deferredBatchRestoresMvpBeforeSwitchingFromTier2aToTier1Pipeline() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        final float[] initialProj = new float[16];
+        initialProj[0] = 7.0f;
+        initialProj[15] = 1.0f;
+        System.arraycopy(initialProj, 0, backend.projectionMatrix, 0, 16);
+
+        try (FlareGlHost host = FlareGlHost.create(backend, 8192, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline tier2aPipe = host.registerPipeline(RenderPipelineDescriptor.builder("std2d-with-mvp")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+            // 未声明 Standard2DProfile 且无 GL 2.1 fallback 的 GL 3.3 管线在 Tier 2 模式下走 Tier 1 分支
+            final RenderPipeline tier1Pipe = host.registerPipeline(RenderPipelineDescriptor.builder("custom-tier1-only")
+                    .shader(ShaderSource.of("custom330", "vs330", "fs330"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .build());
+
+            final float[] ortho = new float[16];
+            ortho[0] = 0.25f;
+            ortho[15] = 1.0f;
+            final float[] projSeenByTier1Draw = new float[1];
+
+            final CommandEncoder encoder = host.createEncoder();
+            encoder.uniformMatrix4f(tier2aPipe, "uMvp", ortho);
+            encoder.drawQuads(tier2aPipe, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            encoder.drawArrays(tier1Pipe, BlendMode.ALPHA, 0, 3, (dst, off) -> dst.putFloat(off, 2.0f));
+            backend.onDrawArraysHook = () -> projSeenByTier1Draw[0] = backend.projectionMatrix[0];
+
+            host.execute(encoder.seal());
+
+            assertEquals(7.0f, projSeenByTier1Draw[0], "同批延迟绘制从 Tier 2A 切到 Tier 1 时必须先恢复原投影矩阵");
         }
     }
 
@@ -359,6 +575,316 @@ class Tier2ReplayAndStateTest {
         }
     }
 
+    @Test
+    void shaderProgramCacheLexicalCheckDistinguishesStatelessSamplersFromMutableUniforms() {
+        final String worldVs = """
+                #version 330 compatibility
+                // uniform mat4 uFakeInComment;
+                /* uniform vec4 uFakeInBlockComment; */
+                #define FAKE uniform float uFakeInMacro;
+                layout(location = 0) in vec2 aPos;
+                void main() { gl_Position = gl_ModelViewProjectionMatrix * vec4(aPos, 0.0, 1.0); }
+                """;
+        final String texFs = """
+                #version 330 compatibility
+                layout(binding = 0) uniform highp sampler2D uTex;
+                out vec4 fragColor;
+                void main() { fragColor = texture(uTex, vec2(0.0)); }
+                """;
+        final String mvpVs = """
+                #version 330 compatibility
+                uniform mat4 uMvp;
+                void main() { gl_Position = uMvp * vec4(0.0, 0.0, 0.0, 1.0); }
+                """;
+        final String blockFs = """
+                #version 330 compatibility
+                uniform Params { vec4 tint; };
+                out vec4 fragColor;
+                void main() { fragColor = tint; }
+                """;
+
+        final String customStructFs = """
+                #version 330 compatibility
+                struct samplerParams { vec4 tint; };
+                uniform samplerParams uParams;
+                out vec4 fragColor;
+                void main() { fragColor = uParams.tint; }
+                """;
+
+        assertTrue(ShaderProgramCache.isStatelessSamplerOnly(worldVs, texFs));
+        assertFalse(ShaderProgramCache.isStatelessSamplerOnly(mvpVs, texFs));
+        assertFalse(ShaderProgramCache.isStatelessSamplerOnly(worldVs, blockFs));
+        assertFalse(ShaderProgramCache.isStatelessSamplerOnly(worldVs, customStructFs));
+    }
+
+    @Test
+    void tier1SharesStatelessProgramsAcrossPipelinesAndIsolatesMutableUniformPrograms() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl33Tier1Caps());
+        final ShaderSource sharedShader = ShaderSource.of("shared-world",
+                "#version 330 compatibility\nvoid main(){gl_Position=vec4(0.0);}",
+                "#version 330 compatibility\nuniform sampler2D uTex;\nout vec4 o;\nvoid main(){o=texture(uTex,vec2(0.0));}");
+        final ShaderSource mutableShader = ShaderSource.of("mvp-shader",
+                "#version 330 compatibility\nuniform mat4 uMvp;\nvoid main(){gl_Position=uMvp*vec4(0.0);}",
+                "#version 330 compatibility\nout vec4 o;\nvoid main(){o=vec4(1.0);}");
+
+        try (FlareGlHost host = FlareGlHost.create(backend, 8192, 4)) {
+            final RenderPipeline p1 = host.registerPipeline(RenderPipelineDescriptor.builder("p1")
+                    .shader(sharedShader)
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .textureSlotCount(1)
+                    .build());
+            final RenderPipeline p2 = host.registerPipeline(RenderPipelineDescriptor.builder("p2")
+                    .shader(sharedShader)
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .stencilState(StencilState.enabled(CompareFunc.EQUAL, 1, 1, 0xFF,
+                            StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP))
+                    .textureSlotCount(1)
+                    .build());
+            final RenderPipeline m1 = host.registerPipeline(RenderPipelineDescriptor.builder("m1")
+                    .shader(mutableShader)
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .build());
+            final RenderPipeline m2 = host.registerPipeline(RenderPipelineDescriptor.builder("m2")
+                    .shader(mutableShader)
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ADDITIVE)
+                    .build());
+
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawQuads(p1, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            enc.drawQuads(p2, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 2.0f));
+            enc.drawQuads(m1, BlendMode.ALPHA, 0, 1, (dst, off) -> dst.putFloat(off, 3.0f));
+            enc.drawQuads(m2, BlendMode.ADDITIVE, 0, 1, (dst, off) -> dst.putFloat(off, 4.0f));
+            host.execute(enc.seal());
+
+            assertEquals(p1.programId(), p2.programId());
+            assertNotEquals(m1.programId(), m2.programId());
+
+            final int sharedProg = p1.programId();
+            backend.events.clear();
+            final CommandEncoder enc2 = host.createEncoder();
+            enc2.drawQuads(p1, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 5.0f));
+            enc2.drawQuads(p2, BlendMode.ALPHA, 10, 1, (dst, off) -> dst.putFloat(off, 6.0f));
+            host.execute(enc2.seal());
+
+            final long sharedUseCount = backend.events.stream()
+                    .filter(e -> e.equals("useProgram(" + sharedProg + ")"))
+                    .count();
+            assertEquals(1L, sharedUseCount);
+
+            // 卸载 p1 不应删除 p2 仍在使用的共享程序，卸载 p2 后才删除。
+            host.unregisterPipeline(p1);
+            assertFalse(backend.deletedPrograms.contains(sharedProg));
+            host.unregisterPipeline(p2);
+            assertTrue(backend.deletedPrograms.contains(sharedProg));
+        }
+    }
+
+    @Test
+    void drawArraysTrianglesBatchesAcrossSegmentsWhileTriangleStripStaysSeparate() {
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 16384, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline triPipe = host.registerPipeline(RenderPipelineDescriptor.builder("tri-batch")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ADDITIVE)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+            final RenderPipeline stripPipe = host.registerPipeline(RenderPipelineDescriptor.builder("strip-nobatch")
+                    .shader(ShaderSource.of("std2d", "vs", "fs"))
+                    .vertexLayout(POS_UV_COLOR)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLE_STRIP)
+                    .blendMode(BlendMode.ADDITIVE)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(1)
+                    .build());
+
+            final CommandEncoder s1 = host.createEncoder();
+            s1.drawArrays(triPipe, BlendMode.ADDITIVE, 21, 3, (dst, off) -> dst.putFloat(off, 11.0f));
+            final CommandEncoder s2 = host.createEncoder();
+            s2.drawArrays(triPipe, BlendMode.ADDITIVE, 21, 3, (dst, off) -> dst.putFloat(off, 22.0f));
+            final CommandEncoder s3 = host.createEncoder();
+            s3.drawArrays(stripPipe, BlendMode.ADDITIVE, 21, 4, (dst, off) -> dst.putFloat(off, 33.0f));
+            s3.drawArrays(stripPipe, BlendMode.ADDITIVE, 21, 4, (dst, off) -> dst.putFloat(off, 44.0f));
+
+            host.executeAll(List.of(s1.seal(), s2.seal(), s3.seal()));
+
+            assertEquals(1, backend.mapCount);
+            // 两次同态 TRIANGLES 合并成 1 次 6 顶点绘制，两次 TRIANGLE_STRIP 各自保持 4 顶点独立绘制。
+            assertEquals(List.of(6, 4, 4), backend.drawArraysCounts);
+        }
+    }
+
+    @Test
+    void drawQuadsMultiTextureBatchesAcrossTexturesAndPatchesVertexSlots() {
+        final VertexLayout layout24 = VertexLayout.builder(24)
+                .floatAttribute(0, 2, 0, 0)
+                .floatAttribute(1, 2, 8, 0)
+                .ubyteNormalizedAttribute(2, 4, 16, 0)
+                .floatAttribute(3, 1, 20, 0)
+                .build();
+        for (final boolean nonPersistent : new boolean[]{false, true}) {
+            final RecordingGlBackend backend = new RecordingGlBackend(gl33Tier1Caps());
+            try (FlareGlHost host = FlareGlHost.create(backend, 16384, 4)) {
+                host.setPersistentBufferMappingDisabled(nonPersistent);
+                final RenderPipeline multiPipe = host.registerPipeline(RenderPipelineDescriptor.builder("quad-multi")
+                        .shader(ShaderSource.of("multi", "vs", "uniform sampler2D uTextures[2];"))
+                        .vertexLayout(layout24)
+                        .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                        .blendMode(BlendMode.ALPHA)
+                        .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                        .textureSlotCount(2)
+                        .texSlotAttributeByteOffset(20)
+                        .build());
+
+                // 3 次不同纹理（11, 22, 11）在 2 槽位管线下合为 1 批；上游按约定初始化默认槽位 0.0f，非零槽位由回放层回写为 1.0f。
+                final CommandEncoder enc = host.createEncoder();
+                enc.drawQuads(multiPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> {
+                    for (int v = 0; v < 4; v++) {
+                        dst.putFloat(off + v * 24, 1.0f);
+                        dst.putFloat(off + v * 24 + 20, 0.0f);
+                    }
+                });
+                enc.drawQuads(multiPipe, BlendMode.ALPHA, 22, 1, (dst, off) -> {
+                    for (int v = 0; v < 4; v++) {
+                        dst.putFloat(off + v * 24, 2.0f);
+                        dst.putFloat(off + v * 24 + 20, 0.0f);
+                    }
+                });
+                enc.drawQuads(multiPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> {
+                    for (int v = 0; v < 4; v++) {
+                        dst.putFloat(off + v * 24, 3.0f);
+                        dst.putFloat(off + v * 24 + 20, 0.0f);
+                    }
+                });
+                host.execute(enc.seal());
+
+                final FlareReplayStatsSnapshot s1 = host.replaySession().drainSubmissionStats();
+                assertEquals(3, s1.draws());
+                assertEquals(1, s1.batches());
+                assertEquals(0, s1.breakTexture());
+
+                final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+                for (int v = 0; v < 4; v++) {
+                    assertEquals(0.0f, ringMem.getFloat(v * 24 + 20));
+                    assertEquals(1.0f, ringMem.getFloat((4 + v) * 24 + 20));
+                    assertEquals(0.0f, ringMem.getFloat((8 + v) * 24 + 20));
+                }
+
+                // 连续 3 张互异纹理超出 2 槽位上限时，第 3 张纹理触发断批并另起 1 批。
+                final CommandEncoder enc2 = host.createEncoder();
+                enc2.drawQuads(multiPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> dst.putFloat(off, 4.0f));
+                enc2.drawQuads(multiPipe, BlendMode.ALPHA, 22, 1, (dst, off) -> dst.putFloat(off, 5.0f));
+                enc2.drawQuads(multiPipe, BlendMode.ALPHA, 33, 1, (dst, off) -> dst.putFloat(off, 6.0f));
+                host.execute(enc2.seal());
+
+                final FlareReplayStatsSnapshot s2 = host.replaySession().drainSubmissionStats();
+                assertEquals(3, s2.draws());
+                assertEquals(2, s2.batches());
+                assertEquals(1, s2.breakTexture());
+            }
+        }
+    }
+
+    @Test
+    void drawQuadsMultiTextureFallsBackToSingleTextureInTier2a() {
+        final VertexLayout layout24 = VertexLayout.builder(24)
+                .floatAttribute(0, 2, 0, 0)
+                .floatAttribute(1, 2, 8, 0)
+                .ubyteNormalizedAttribute(2, 4, 16, 0)
+                .floatAttribute(3, 1, 20, 0)
+                .build();
+        final RecordingGlBackend backend = new RecordingGlBackend(gl31IntelCaps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 16384, 4)) {
+            host.setPersistentBufferMappingDisabled(true);
+            host.setLegacyFallbackEnabled(true);
+            final RenderPipeline multiPipe = host.registerPipeline(RenderPipelineDescriptor.builder("quad-multi-t2")
+                    .shader(ShaderSource.of("multi", "vs", "uniform sampler2D uTextures[4];"))
+                    .vertexLayout(layout24)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ALPHA)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(4)
+                    .texSlotAttributeByteOffset(20)
+                    .build());
+
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawQuads(multiPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> dst.putFloat(off, 1.0f));
+            enc.drawQuads(multiPipe, BlendMode.ALPHA, 22, 1, (dst, off) -> dst.putFloat(off, 2.0f));
+            host.execute(enc.seal());
+
+            final FlareReplayStatsSnapshot stats = host.replaySession().drainSubmissionStats();
+            assertEquals(2, stats.draws());
+            assertEquals(2, stats.batches());
+            assertEquals(1, stats.breakTexture());
+        }
+    }
+
+    @Test
+    void drawArraysTrianglesMultiTextureBatchesAndPatchesVertexSlots() {
+        final VertexLayout layout24 = VertexLayout.builder(24)
+                .floatAttribute(0, 2, 0, 0)
+                .floatAttribute(1, 2, 8, 0)
+                .ubyteNormalizedAttribute(2, 4, 16, 0)
+                .floatAttribute(3, 1, 20, 0)
+                .build();
+        final RecordingGlBackend backend = new RecordingGlBackend(gl33Tier1Caps());
+        try (FlareGlHost host = FlareGlHost.create(backend, 16384, 4)) {
+            final RenderPipeline multiPipe = host.registerPipeline(RenderPipelineDescriptor.builder("tri-multi")
+                    .shader(ShaderSource.of("multi", "vs", "uniform sampler2D uTextures[4];"))
+                    .vertexLayout(layout24)
+                    .primitiveTopology(PrimitiveTopology.TRIANGLES)
+                    .blendMode(BlendMode.ADDITIVE)
+                    .standard2dProfile(Standard2DProfile.TEXTURED_COLOR)
+                    .textureSlotCount(4)
+                    .texSlotAttributeByteOffset(20)
+                    .build());
+
+            final CommandEncoder enc = host.createEncoder();
+            enc.drawArrays(multiPipe, BlendMode.ADDITIVE, 11, 3, (dst, off) -> {
+                for (int v = 0; v < 3; v++) {
+                    dst.putFloat(off + v * 24, 1.0f);
+                    dst.putFloat(off + v * 24 + 20, 0.0f);
+                }
+            });
+            enc.drawArrays(multiPipe, BlendMode.ADDITIVE, 22, 3, (dst, off) -> {
+                for (int v = 0; v < 3; v++) {
+                    dst.putFloat(off + v * 24, 2.0f);
+                    dst.putFloat(off + v * 24 + 20, 0.0f);
+                }
+            });
+            host.execute(enc.seal());
+
+            final FlareReplayStatsSnapshot stats = host.replaySession().drainSubmissionStats();
+            assertEquals(2, stats.draws());
+            assertEquals(1, stats.batches());
+            assertEquals(0, stats.breakTexture());
+            assertEquals(List.of(6), backend.drawArraysCounts);
+
+            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            for (int v = 0; v < 3; v++) {
+                assertEquals(0.0f, ringMem.getFloat(v * 24 + 20));
+                assertEquals(1.0f, ringMem.getFloat((3 + v) * 24 + 20));
+            }
+        }
+    }
+
+    private static GlCapabilitiesProfile gl33Tier1Caps() {
+        return new GlCapabilitiesProfile(true, true, true, true, true, true,
+                16, 16, 16, 10, "Intel", "Intel Iris Xe");
+    }
+
     private static GlCapabilitiesProfile gl21Caps() {
         return new GlCapabilitiesProfile(false, false, false, false, false, false,
                 8, 16, 16, 10, "Intel", "Intel HD");
@@ -367,6 +893,11 @@ class Tier2ReplayAndStateTest {
     private static GlCapabilitiesProfile gl31IntelCaps() {
         return new GlCapabilitiesProfile(true, true, true, true, false, false,
                 8, 16, 16, 10, "Intel", "Intel UHD");
+    }
+
+    private static GlCapabilitiesProfile gl31IntelWithoutBaseVertexCaps() {
+        return new GlCapabilitiesProfile(true, false, false, false, false, false,
+                8, 16, 16, 10, "Intel", "Intel HD");
     }
 
     private static final class AttribState {
@@ -417,12 +948,21 @@ class Tier2ReplayAndStateTest {
         final List<Long> colorPointerOffsets = new ArrayList<>();
         final List<Long> vertexAttribPointerOffsets = new ArrayList<>();
         final List<Long> vertexAttribIPointerOffsets = new ArrayList<>();
+        final List<Integer> drawBaseVertices = new ArrayList<>();
+        final List<Integer> drawArraysCounts = new ArrayList<>();
+        final List<Integer> deletedPrograms = new ArrayList<>();
         List<String> lastAttribBindings = List.of();
         int createdVaoCount;
         int createdBufferCount;
+        int mapCount;
+        int unmapCount;
+        int eboBindCount;
+        int clientActiveTexQueryCount;
+        int matrixModeQueryCount;
         int currentVao;
         int currentArrayBuffer;
         int clientActiveTextureUnit = GL13.GL_TEXTURE0;
+        Runnable onDrawArraysHook;
 
         RecordingGlBackend(final GlCapabilitiesProfile caps) {
             super(caps);
@@ -463,6 +1003,8 @@ class Tier2ReplayAndStateTest {
         public void bindBuffer(final int target, final int buffer) {
             if (target == GL15.GL_ARRAY_BUFFER) {
                 currentArrayBuffer = buffer;
+            } else if (target == GL15.GL_ELEMENT_ARRAY_BUFFER && currentVao != 0) {
+                eboBindCount++;
             }
         }
 
@@ -476,6 +1018,7 @@ class Tier2ReplayAndStateTest {
 
         @Override
         public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
+            mapCount++;
             if (target == GL15.GL_ARRAY_BUFFER) {
                 final ByteBuffer buf = buffers.get(currentArrayBuffer);
                 if (buf != null) {
@@ -483,6 +1026,11 @@ class Tier2ReplayAndStateTest {
                 }
             }
             return null;
+        }
+
+        @Override
+        public void unmapBuffer(final int target) {
+            unmapCount++;
         }
 
         @Override
@@ -645,6 +1193,11 @@ class Tier2ReplayAndStateTest {
         public int getInteger(final int pname) {
             final VaoState state = vaoState(currentVao);
             final int unit = clientTexUnitIndex();
+            if (pname == GL13.GL_CLIENT_ACTIVE_TEXTURE) {
+                clientActiveTexQueryCount++;
+            } else if (pname == GL11.GL_MATRIX_MODE) {
+                matrixModeQueryCount++;
+            }
             return switch (pname) {
                 case GL15.GL_ARRAY_BUFFER_BINDING -> currentArrayBuffer;
                 case GL30.GL_VERTEX_ARRAY_BINDING -> currentVao;
@@ -749,13 +1302,30 @@ class Tier2ReplayAndStateTest {
         }
 
         @Override
+        public void deleteProgram(final int program) {
+            deletedPrograms.add(program);
+            super.deleteProgram(program);
+        }
+
+        @Override
         public void drawArrays(final int mode, final int first, final int count) {
+            drawArraysCounts.add(count);
+            if (onDrawArraysHook != null) {
+                onDrawArraysHook.run();
+            }
             events.add("drawArrays(" + mode + "," + first + "," + count + ")");
         }
 
         @Override
         public void drawElements(final int mode, final int count, final int type, final long indicesOffset) {
             events.add("drawElements(" + mode + "," + count + ")");
+        }
+
+        @Override
+        public void drawElementsBaseVertex(final int mode, final int count, final int type,
+                                           final long indicesOffset, final int baseVertex) {
+            drawBaseVertices.add(baseVertex);
+            events.add("drawElementsBaseVertex(" + mode + "," + count + "," + baseVertex + ")");
         }
     }
 

@@ -42,7 +42,7 @@ public final class ModernSpriteGeometry {
     private static final int GL_SRC_ALPHA = BlendFactor.SRC_ALPHA.glFactor();
     private static final int GL_ONE = BlendFactor.ONE.glFactor();
     private static final int GL_ONE_MINUS_SRC_ALPHA = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
-    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     private static final int SOLID_VERTEX_BYTES = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
 
     private ModernSpriteGeometry() {
@@ -563,10 +563,10 @@ public final class ModernSpriteGeometry {
             if (LittleEndianBytes.isLittleEndianHeap(dst)) {
                 final byte[] arr = dst.array();
                 final int base = LittleEndianBytes.checkHeapSliceBounds(dst, off, TEX_VERTEX_BYTES * 4);
-                LittleEndianBytes.putPosUvColorVertex(arr, base, x0, y0, u0, v0, abgrBL);
-                LittleEndianBytes.putPosUvColorVertex(arr, base + TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
-                LittleEndianBytes.putPosUvColorVertex(arr, base + TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
-                LittleEndianBytes.putPosUvColorVertex(arr, base + TEX_VERTEX_BYTES * 3, x3, y3, u1, v0, abgrBR);
+                Standard2DPipelines.putPosUvColorSlot0(arr, base, x0, y0, u0, v0, abgrBL);
+                Standard2DPipelines.putPosUvColorSlot0(arr, base + TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
+                Standard2DPipelines.putPosUvColorSlot0(arr, base + TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
+                Standard2DPipelines.putPosUvColorSlot0(arr, base + TEX_VERTEX_BYTES * 3, x3, y3, u1, v0, abgrBR);
                 return;
             }
             writeTexVertex(dst, off, x0, y0, u0, v0, abgrBL);
@@ -895,7 +895,7 @@ public final class ModernSpriteGeometry {
                                       final int abgr) {
         if (LittleEndianBytes.isLittleEndianHeap(dst)) {
             final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, TEX_VERTEX_BYTES);
-            LittleEndianBytes.putPosUvColorVertex(dst.array(), base, x, y, u, v, abgr);
+            Standard2DPipelines.putPosUvColorSlot0(dst.array(), base, x, y, u, v, abgr);
             return;
         }
         dst.putFloat(offset, x);
@@ -903,6 +903,7 @@ public final class ModernSpriteGeometry {
         dst.putFloat(offset + 8, u);
         dst.putFloat(offset + 12, v);
         dst.putInt(offset + 16, abgr);
+        dst.putFloat(offset + 20, 0.0f);
     }
 
     public static int writeSolidQuad(final ByteBuffer dst,

@@ -31,7 +31,7 @@ import java.util.List;
  * 支持单条编码以及同一槽位内连续多条电弧按 {@code fringe -> core -> glow} 三阶段合批编码。
  */
 public final class EmpArcModernEncoder {
-    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     private static final int QUAD_BYTES = VERTEX_BYTES * 4;
     private static final float DEFAULT_CORE_WIDTH = 15.0f;
     private static final float GLOW_BASE_SIZE = 100.0f;
@@ -473,10 +473,10 @@ public final class EmpArcModernEncoder {
             final float ty1 = cy1 + offY;
 
             if (fastHeap) {
-                LittleEndianBytes.putPosUvColorVertex(arr, cursor, bx0, by0, u0, 0.0f, abgr0);
-                LittleEndianBytes.putPosUvColorVertex(arr, cursor + VERTEX_BYTES, tx0, ty0, u0, 1.0f, abgr0);
-                LittleEndianBytes.putPosUvColorVertex(arr, cursor + VERTEX_BYTES * 2, tx1, ty1, u1, 1.0f, abgr1);
-                LittleEndianBytes.putPosUvColorVertex(arr, cursor + VERTEX_BYTES * 3, bx1, by1, u1, 0.0f, abgr1);
+                Standard2DPipelines.putPosUvColorSlot0(arr, cursor, bx0, by0, u0, 0.0f, abgr0);
+                Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES, tx0, ty0, u0, 1.0f, abgr0);
+                Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES * 2, tx1, ty1, u1, 1.0f, abgr1);
+                Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES * 3, bx1, by1, u1, 0.0f, abgr1);
             } else {
                 writeTexVertex(dst, cursor, bx0, by0, u0, 0.0f, abgr0);
                 writeTexVertex(dst, cursor + VERTEX_BYTES, tx0, ty0, u0, 1.0f, abgr0);
@@ -617,10 +617,10 @@ public final class EmpArcModernEncoder {
         final float x3 = cx + rx - ux;
         final float y3 = cy + ry - uy;
         if (fastHeap) {
-            LittleEndianBytes.putPosUvColorVertex(arr, cursor, x0, y0, u0, v0, abgr);
-            LittleEndianBytes.putPosUvColorVertex(arr, cursor + VERTEX_BYTES, x1, y1, u0, v1, abgr);
-            LittleEndianBytes.putPosUvColorVertex(arr, cursor + VERTEX_BYTES * 2, x2, y2, u1, v1, abgr);
-            LittleEndianBytes.putPosUvColorVertex(arr, cursor + VERTEX_BYTES * 3, x3, y3, u1, v0, abgr);
+            Standard2DPipelines.putPosUvColorSlot0(arr, cursor, x0, y0, u0, v0, abgr);
+            Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES, x1, y1, u0, v1, abgr);
+            Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES * 2, x2, y2, u1, v1, abgr);
+            Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES * 3, x3, y3, u1, v0, abgr);
         } else {
             writeTexVertex(dst, cursor, x0, y0, u0, v0, abgr);
             writeTexVertex(dst, cursor + VERTEX_BYTES, x1, y1, u0, v1, abgr);
@@ -758,5 +758,6 @@ public final class EmpArcModernEncoder {
         dst.putFloat(off + 8, u);
         dst.putFloat(off + 12, v);
         dst.putInt(off + 16, abgr);
+        dst.putFloat(off + 20, 0.0f);
     }
 }
