@@ -3,6 +3,8 @@ package github.kasuminova.ssoptimizer.mixin.core;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
+import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
+import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -52,6 +54,12 @@ public abstract class BaseGameStateFrameMixin {
             this.render(alpha);
         } finally {
             GameFrameTelemetry.endWork(work, GameFrameTelemetry.MISSING_ID);
+            if (GameLoadingState.isAwaitingFirstTitleFrame()) {
+                GameLoadingState.markTitleScreenReady();
+            }
+            if (SsoProfiler.isAwaitingTitleScreenReady()) {
+                SsoProfiler.onTitleScreenFirstFrameRendered();
+            }
         }
     }
 

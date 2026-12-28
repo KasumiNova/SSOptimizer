@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import com.fs.starfarer.loading.LoadingUtils;
-import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -39,7 +39,7 @@ public final class WeaponSpecParsing {
                 }
                 while (pending.size() < parallelism && files.hasNext()) {
                     final String path = files.next();
-                    pending.addLast(new Pending(path, VtWorkers.submit(() -> LoadingUtils.readJSON(path))));
+                    pending.addLast(new Pending(path, StartupWorkers.submit(() -> LoadingUtils.readJSON(path))));
                 }
 
                 final Pending request = pending.getFirst();

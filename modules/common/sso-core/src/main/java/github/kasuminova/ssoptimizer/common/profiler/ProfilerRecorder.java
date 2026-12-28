@@ -43,6 +43,9 @@ public final class ProfilerRecorder {
 
     private GameFlowPhase currentPhase = GameFlowPhase.STARTUP;
     private int saveLoadDepth;
+    private boolean startupCycleActive;
+    private volatile boolean awaitingTitleScreenReady;
+    private SsoJfrEvents.SsoLoadStageEvent titleScreenInitStage;
     private Recording activeRecording;
     private AsyncProfilerLoader.Capture activeCapture;
     private ActiveSession activeSession;
@@ -130,11 +133,32 @@ public final class ProfilerRecorder {
 
     public void onAppDriverBegin() {
         synchronized (stateLock) {
+            closeTitleScreenInitStageLocked(0);
+            startupCycleActive = true;
             currentPhase = GameFlowPhase.STARTUP;
             GameFrameTelemetry.onEnterRootPhase(GameFlowPhase.STARTUP);
             final ProfilerSettings settings = settingsSupplier.get();
             if (settings.autoStartup() && activeSession == null) {
                 startSessionLocked(SessionOrigin.AUTO_STARTUP, GameFlowPhase.STARTUP, settings);
+            }
+        }
+    }
+
+    public boolean isAwaitingTitleScreenReady() {
+        return awaitingTitleScreenReady;
+    }
+
+    public void onTitleScreenFirstFrameRendered() {
+        if (!awaitingTitleScreenReady) {
+            return;
+        }
+        synchronized (stateLock) {
+            if (!awaitingTitleScreenReady) {
+                return;
+            }
+            closeTitleScreenInitStageLocked(1);
+            if (activeSession != null && activeSession.origin() == SessionOrigin.AUTO_STARTUP) {
+                stopActiveSessionLocked("主菜单首帧就绪");
             }
         }
     }
@@ -149,21 +173,39 @@ public final class ProfilerRecorder {
             throw new IllegalArgumentException("存读档阶段应通过 onBeginSaveLoad / onEndSaveLoad 触发: " + nextPhase);
         }
         synchronized (stateLock) {
+            final GameFlowPhase previousPhase = currentPhase;
             saveLoadDepth = 0;
             currentPhase = nextPhase;
             GameFrameTelemetry.onEnterRootPhase(nextPhase);
             switch (nextPhase) {
                 case STARTUP -> {
+                    closeTitleScreenInitStageLocked(0);
+                    startupCycleActive = true;
                     if (activeSession != null && activeSession.origin() == SessionOrigin.AUTO_GAMEPLAY) {
                         stopActiveSessionLocked("切换回启动阶段");
                     }
                 }
                 case TITLE_SCREEN -> {
-                    if (activeSession != null && activeSession.origin().isAuto()) {
-                        stopActiveSessionLocked("进入主菜单");
+                    if (startupCycleActive && previousPhase == GameFlowPhase.STARTUP) {
+                        startupCycleActive = false;
+                        closeTitleScreenInitStageLocked(0);
+                        titleScreenInitStage = GameFrameTelemetry.beginLoadStage("TITLE_SCREEN_INIT", "interactive");
+                        awaitingTitleScreenReady = true;
+                        if (activeSession != null
+                                && activeSession.origin().isAuto()
+                                && activeSession.origin() != SessionOrigin.AUTO_STARTUP) {
+                            stopActiveSessionLocked("进入主菜单");
+                        }
+                    } else {
+                        closeTitleScreenInitStageLocked(0);
+                        if (activeSession != null && activeSession.origin().isAuto()) {
+                            stopActiveSessionLocked("进入主菜单");
+                        }
                     }
                 }
                 case CAMPAIGN, COMBAT -> {
+                    startupCycleActive = false;
+                    closeTitleScreenInitStageLocked(0);
                     if (activeSession != null && activeSession.origin().isAuto()) {
                         stopActiveSessionLocked("切换至" + nextPhase.displayName());
                     }
@@ -177,9 +219,19 @@ public final class ProfilerRecorder {
         }
     }
 
+    private void closeTitleScreenInitStageLocked(final int itemCount) {
+        awaitingTitleScreenReady = false;
+        final SsoJfrEvents.SsoLoadStageEvent stage = titleScreenInitStage;
+        if (stage != null) {
+            titleScreenInitStage = null;
+            GameFrameTelemetry.endLoadStage(stage, itemCount);
+        }
+    }
+
     public void onBeginSaveLoad(final GameFlowPhase phase) {
         requireSaveLoadPhase(phase);
         synchronized (stateLock) {
+            closeTitleScreenInitStageLocked(0);
             saveLoadDepth++;
             if (saveLoadDepth > 1) {
                 return;
@@ -226,6 +278,7 @@ public final class ProfilerRecorder {
     public void onExitGame() {
         synchronized (stateLock) {
             if (!archives.isShutdown()) {
+                closeTitleScreenInitStageLocked(0);
                 saveLoadDepth = 0;
                 currentPhase = GameFlowPhase.EXIT;
                 if (activeSession != null) {

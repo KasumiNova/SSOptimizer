@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
+import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import org.apache.log4j.Logger;
 
 import java.util.ArrayList;
@@ -170,6 +172,8 @@ public final class DeferredScriptLoadCoordinator {
                                           final ScriptStoreBridge bridge,
                                           final WarmupDispatcher warmupDispatcher) {
         final long startNanos = System.nanoTime();
+        final SsoJfrEvents.SsoLoadStageEvent loadStage = GameFrameTelemetry.beginLoadStage("SCRIPT_LOAD", "deferred");
+        int priorityCount = 0;
         String currentScript = null;
         try {
             final ClassLoader sourceLoader = bridge.initializeSourceClassLoader();
@@ -322,6 +326,7 @@ public final class DeferredScriptLoadCoordinator {
             }
 
             final List<String> warmupQueue = new ArrayList<>(deferredScripts);
+            priorityCount = loadedPriority.size();
             final long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
             LOGGER.debug("[SSOptimizer] 启动期必选脚本加载完成: priority=" + loadedPriority.size()
                     + " repository=" + registeredInRepository.size()
@@ -345,6 +350,8 @@ public final class DeferredScriptLoadCoordinator {
             LOGGER.error("[SSOptimizer] 启动期脚本加载失败 (stage=" + stage + ")", t);
             bridge.recordLoadException(wrapped);
             markSessionFailed(generation, wrapped);
+        } finally {
+            GameFrameTelemetry.endLoadStage(loadStage, priorityCount);
         }
     }
 

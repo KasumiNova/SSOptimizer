@@ -10,15 +10,27 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * {@link ResourceLoader} 的未索引位置回退实现，负责 ABSOLUTE_AND_CWD、CLASSPATH 与未成功建立快照的 DIRECTORY。
+ * 未索引位置的回退实现：绑定同代快照中的不可变条目副本，负责 ABSOLUTE_AND_CWD、CLASSPATH 与未建立索引的 DIRECTORY，
+ * 查询过程中不持有 {@link ResourceLoader} 实例锁。
  */
 public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFallback {
-    private final ResourceLoader loader;
+    record SpecEntry(ResourceLoader.ResourceType type, String path, boolean excluded) {
+    }
 
-    public ResourceLoaderRouteFallback(final ResourceLoader loader) {
-        this.loader = loader;
+    private final SpecEntry[] entries;
+
+    ResourceLoaderRouteFallback(final SpecEntry[] entries) {
+        this.entries = Objects.requireNonNull(entries, "entries");
+    }
+
+    private SpecEntry entryAt(final int specIndex) {
+        if (specIndex < 0 || specIndex >= entries.length) {
+            return null;
+        }
+        return entries[specIndex];
     }
 
     @Override
@@ -26,98 +38,129 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
                             final String path,
                             final boolean includeExcluded,
                             final String locationFilter) throws IOException {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        if (!includeExcluded && spec.excluded) {
+        final SpecEntry spec = entryAt(specIndex);
+        if (spec == null) {
+            return null;
+        }
+        if (!includeExcluded && spec.excluded()) {
             return null;
         }
         if (locationFilter != null
-                && (spec.type != ResourceLoader.ResourceType.DIRECTORY
-                || spec.path == null
-                || !spec.path.endsWith(locationFilter))) {
+                && (spec.type() != ResourceLoader.ResourceType.DIRECTORY
+                || spec.path() == null
+                || !spec.path().endsWith(locationFilter))) {
             return null;
         }
-        return openSpec(path, spec);
+        return openEntry(path, spec.type(), spec.path());
     }
 
     @Override
     public boolean isNonDirectory(final int specIndex) {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        return spec.type == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD
-                || spec.type == ResourceLoader.ResourceType.CLASSPATH;
+        final SpecEntry spec = entryAt(specIndex);
+        return spec != null && (spec.type() == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD
+                || spec.type() == ResourceLoader.ResourceType.CLASSPATH);
     }
 
     @Override
     public File findFile(final int specIndex,
                          final String path,
                          final boolean includeExcluded) {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        if (!includeExcluded && spec.excluded) {
+        final SpecEntry spec = entryAt(specIndex);
+        if (spec == null) {
             return null;
         }
-        if (spec.type == ResourceLoader.ResourceType.CLASSPATH) {
+        if (!includeExcluded && spec.excluded()) {
             return null;
         }
-        return findFileSpec(path, spec);
+        if (spec.type() == ResourceLoader.ResourceType.CLASSPATH) {
+            return null;
+        }
+        return findFileEntry(path, spec.type(), spec.path());
     }
 
     @Override
     public long findLastModified(final int specIndex,
                                  final String path,
                                  final boolean includeExcluded) {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        if (!includeExcluded && spec.excluded) {
+        final SpecEntry spec = entryAt(specIndex);
+        if (spec == null || (!includeExcluded && spec.excluded())) {
             return 0L;
         }
-        return findLastModifiedSpec(path, spec);
+        return findLastModifiedEntry(path, spec.type(), spec.path());
     }
 
     @Override
     public String findRootFolderName(final int specIndex, final String path) {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        if (spec.type != ResourceLoader.ResourceType.DIRECTORY || spec.path == null) {
+        final SpecEntry spec = entryAt(specIndex);
+        if (spec == null || spec.type() != ResourceLoader.ResourceType.DIRECTORY || spec.path() == null) {
             return null;
         }
-        if (spec.path.endsWith("/res")) {
+        if (spec.path().endsWith("/res")) {
             return null;
         }
-        if (existsSpec(path, spec)) {
-            return new File(spec.path).getName();
+        if (existsEntry(path, spec.type(), spec.path())) {
+            return new File(spec.path()).getName();
         }
         return null;
     }
 
     @Override
     public boolean isAbsoluteAndCwd(final int specIndex) {
-        return loader.getResourceSpecs().get(specIndex).type == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD;
+        final SpecEntry spec = entryAt(specIndex);
+        return spec != null && spec.type() == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD;
     }
 
     @Override
     public String directoryRootPath(final int specIndex) {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        return spec.type == ResourceLoader.ResourceType.DIRECTORY ? spec.path : null;
+        final SpecEntry spec = entryAt(specIndex);
+        return (spec != null && spec.type() == ResourceLoader.ResourceType.DIRECTORY) ? spec.path() : null;
     }
 
     @Override
     public List<ResourceIndex.Entry> listChildren(final int specIndex, final String dir) {
-        final ResourceLoader.ResourceSpec spec = loader.getResourceSpecs().get(specIndex);
-        if (spec.type == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD) {
+        final SpecEntry spec = entryAt(specIndex);
+        if (spec == null) {
+            return List.of();
+        }
+        if (spec.type() == ResourceLoader.ResourceType.ABSOLUTE_AND_CWD) {
             return directChildren(new File(dir), "");
         }
-        if (spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
-            return directChildren(new File(spec.path), dir);
+        if (spec.type() == ResourceLoader.ResourceType.DIRECTORY && spec.path() != null) {
+            return directChildren(new File(spec.path()), dir);
         }
         return List.of();
     }
 
     public static InputStream openSpec(final String path,
                                        final ResourceLoader.ResourceSpec spec) throws FileNotFoundException {
-        switch (spec.type) {
+        return openEntry(path, spec.type, spec.path);
+    }
+
+    public static long findLastModifiedSpec(final String path, final ResourceLoader.ResourceSpec spec) {
+        return findLastModifiedEntry(path, spec.type, spec.path);
+    }
+
+    public static boolean existsSpec(final String path, final ResourceLoader.ResourceSpec spec) {
+        return existsEntry(path, spec.type, spec.path);
+    }
+
+    public static File findFileSpec(final String path, final ResourceLoader.ResourceSpec spec) {
+        return findFileEntry(path, spec.type, spec.path);
+    }
+
+    private static InputStream openEntry(final String path,
+                                         final ResourceLoader.ResourceType type,
+                                         final String specPath) throws FileNotFoundException {
+        if (type == null) {
+            return null;
+        }
+        switch (type) {
             case DIRECTORY: {
-                if (spec.path == null) {
+                if (specPath == null) {
                     return null;
                 }
                 try {
-                    return ResourceIndex.openDirectory(spec.path, path);
+                    return ResourceIndex.openDirectory(specPath, path);
                 } catch (final FileNotFoundException e) {
                     throw e;
                 } catch (final IOException e) {
@@ -158,10 +201,15 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         }
     }
 
-    public static long findLastModifiedSpec(final String path, final ResourceLoader.ResourceSpec spec) {
-        switch (spec.type) {
+    private static long findLastModifiedEntry(final String path,
+                                              final ResourceLoader.ResourceType type,
+                                              final String specPath) {
+        if (type == null) {
+            return 0L;
+        }
+        switch (type) {
             case DIRECTORY:
-                return spec.path == null ? 0L : ResourceIndex.lastModifiedDirectory(spec.path, path);
+                return specPath == null ? 0L : ResourceIndex.lastModifiedDirectory(specPath, path);
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
                 if (indexedCwd != null) {
@@ -175,10 +223,15 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         }
     }
 
-    public static boolean existsSpec(final String path, final ResourceLoader.ResourceSpec spec) {
-        switch (spec.type) {
+    private static boolean existsEntry(final String path,
+                                       final ResourceLoader.ResourceType type,
+                                       final String specPath) {
+        if (type == null) {
+            return false;
+        }
+        switch (type) {
             case DIRECTORY:
-                return spec.path != null && ResourceIndex.existsDirectory(spec.path, path);
+                return specPath != null && ResourceIndex.existsDirectory(specPath, path);
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
                 if (indexedCwd != null) {
@@ -199,10 +252,15 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         }
     }
 
-    public static File findFileSpec(final String path, final ResourceLoader.ResourceSpec spec) {
-        switch (spec.type) {
+    private static File findFileEntry(final String path,
+                                      final ResourceLoader.ResourceType type,
+                                      final String specPath) {
+        if (type == null) {
+            return null;
+        }
+        switch (type) {
             case DIRECTORY:
-                return spec.path == null ? null : ResourceIndex.fileDirectory(spec.path, path);
+                return specPath == null ? null : ResourceIndex.fileDirectory(specPath, path);
             case ABSOLUTE_AND_CWD: {
                 final String indexedCwd = indexableCwdForRelative(path);
                 if (indexedCwd != null) {

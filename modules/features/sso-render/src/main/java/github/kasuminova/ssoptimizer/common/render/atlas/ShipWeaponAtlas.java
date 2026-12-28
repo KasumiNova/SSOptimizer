@@ -18,7 +18,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
-import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -43,8 +43,6 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ShipWeaponAtlas {
@@ -457,28 +455,18 @@ public final class ShipWeaponAtlas {
         final List<AtlasPacker.Placement> placements = page.placements();
         final Map<String, RawRgbaImage> images = new ConcurrentHashMap<>(placements.size() * 2);
         final int concurrency = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
-        final Semaphore gate = new Semaphore(concurrency);
         final DecodeCounters counters = new DecodeCounters();
-        final List<Future<?>> futures = new ArrayList<>(placements.size());
-        for (final AtlasPacker.Placement placement : placements) {
-            futures.add(VtWorkers.submit(() -> {
-                try {
-                    gate.acquire();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-                try {
+        StartupWorkers.forEachBounded(
+                placements,
+                concurrency,
+                () -> false,
+                placement -> {
                     final RawRgbaImage decoded = decodeFromResource(placement.path(), decoder, counters, null);
                     if (decoded != null) {
                         images.put(placement.path(), decoded);
                     }
-                } finally {
-                    gate.release();
                 }
-            }));
-        }
-        VtWorkers.awaitAll(futures.toArray(new Future[0]));
+        );
         if (images.size() != placements.size()) {
             LOGGER.warn("[SSOptimizer] 图集页后台重解码缺少精灵（expected=" + placements.size()
                     + ", actual=" + images.size() + "），放弃本页 BC7 压缩");

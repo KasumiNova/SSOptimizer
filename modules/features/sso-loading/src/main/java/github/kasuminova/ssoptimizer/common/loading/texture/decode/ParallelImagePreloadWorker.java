@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
@@ -7,7 +9,6 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSour
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 
@@ -15,6 +16,8 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 public final class ParallelImagePreloadWorker implements Runnable {
     private static final Logger LOGGER = Logger.getLogger(ParallelImagePreloadWorker.class);
@@ -22,13 +25,25 @@ public final class ParallelImagePreloadWorker implements Runnable {
     private static volatile LoaderAccess cachedAccess;
 
     private final LoaderAccess access;
+    private final BooleanSupplier cancelled;
+    private final long sessionGeneration;
 
     public ParallelImagePreloadWorker() {
+        this(() -> false, TexturePreparationRegistry.currentGeneration());
+    }
+
+    public ParallelImagePreloadWorker(final BooleanSupplier cancelled) {
+        this(cancelled, TexturePreparationRegistry.currentGeneration());
+    }
+
+    public ParallelImagePreloadWorker(final BooleanSupplier cancelled, final long sessionGeneration) {
         final LoaderAccess installed = cachedAccess;
         if (installed == null) {
             throw new IllegalStateException("Parallel image preload access is not installed");
         }
         this.access = installed;
+        this.cancelled = Objects.requireNonNull(cancelled, "cancelled");
+        this.sessionGeneration = sessionGeneration;
     }
 
     public static void installAccess(final List<String> imageQueue,
@@ -41,6 +56,46 @@ public final class ParallelImagePreloadWorker implements Runnable {
                                      final ByteLoader byteLoader) {
         cachedAccess = new LoaderAccess(imageQueue, imageResults, byteQueue, byteResults,
                 imageSentinel, byteSentinel, imageLoader, byteLoader);
+    }
+
+    /**
+     * 当请求的图片仍在同代预加载队列中尚未出队时，由当前调用线程直接摘除并立即完成解码准备，
+     * 避免前台排在后台队列末尾等待。若已被后台工作线程出队或不属于该会话代号则返回 false。
+     */
+    public static boolean tryClaimAndProcessNow(final String normalizedOrRawPath, final long expectedGeneration) {
+        final LoaderAccess installed = cachedAccess;
+        if (installed == null || normalizedOrRawPath == null) {
+            return false;
+        }
+        final ParallelImagePreloadQueueTracker.QueuedImage claimed =
+                ParallelImagePreloadQueueTracker.claimQueuedImage(
+                        installed.imageQueue(),
+                        installed.imageResults(),
+                        installed.imageSentinel(),
+                        normalizedOrRawPath,
+                        expectedGeneration);
+        if (claimed == null) {
+            return false;
+        }
+        try {
+            processImage(installed, claimed);
+            return true;
+        } catch (final Throwable throwable) {
+            removeSentinelIfCurrentGeneration(installed, claimed.normalizedKey(), claimed.generation());
+            TexturePreparationRegistry.complete(claimed.generation(), claimed.normalizedKey(), null);
+            if (throwable instanceof Error error) {
+                throw error;
+            }
+            if (isInterruptedFailure(throwable)) {
+                Thread.currentThread().interrupt();
+                LOGGER.warn("[SSOptimizer] Foreground claimed image decode interrupted for " + claimed.rawPath(), throwable);
+                return true;
+            }
+            LOGGER.error("[SSOptimizer] Foreground claimed image decode failed for " + claimed.rawPath(), throwable);
+            return true;
+        } finally {
+            ParallelImagePreloadQueueTracker.completeImage(claimed.normalizedKey(), claimed.generation());
+        }
     }
 
     private static boolean isInterruptedFailure(final Throwable throwable) {
@@ -56,16 +111,28 @@ public final class ParallelImagePreloadWorker implements Runnable {
 
     @Override
     public void run() {
-        processByteQueue();
-        if (Thread.currentThread().isInterrupted()) {
-            return;
+        try {
+            processByteQueue();
+            if (isStopped()) {
+                return;
+            }
+            processImageQueue();
+        } finally {
+            if (StartupWorkers.isStartupWorkerThread()) {
+                Thread.interrupted();
+            }
         }
-        processImageQueue();
+    }
+
+    private boolean isStopped() {
+        return cancelled.getAsBoolean()
+                || sessionGeneration != TexturePreparationRegistry.currentGeneration()
+                || Thread.currentThread().isInterrupted();
     }
 
     private void processByteQueue() {
-        while (true) {
-            String path = ParallelImagePreloadQueueTracker.dequeueBytes(
+        while (!isStopped()) {
+            final String path = ParallelImagePreloadQueueTracker.dequeueBytes(
                     access.byteQueue(),
                     access.byteResults(),
                     access.byteSentinel()
@@ -75,10 +142,18 @@ public final class ParallelImagePreloadWorker implements Runnable {
             }
 
             try {
-                access.byteResults().put(path, access.loadBytes(path));
-            } catch (Exception exception) {
+                final byte[] loaded = access.loadBytes(path);
+                if (loaded != null) {
+                    access.byteResults().put(path, loaded);
+                } else {
+                    access.byteResults().remove(path);
+                }
+            } catch (final Exception exception) {
                 access.byteResults().remove(path);
                 if (isInterruptedFailure(exception)) {
+                    if (!cancelled.getAsBoolean()) {
+                        LOGGER.warn("[SSOptimizer] Image preload byte load interrupted unexpectedly for " + path, exception);
+                    }
                     Thread.currentThread().interrupt();
                     return;
                 }
@@ -87,107 +162,150 @@ public final class ParallelImagePreloadWorker implements Runnable {
                 ParallelImagePreloadQueueTracker.completeBytes(path);
             }
 
-            if (Thread.interrupted()) {
+            if (isStopped()) {
                 return;
             }
         }
     }
 
     private void processImageQueue() {
-        while (true) {
-            String path = ParallelImagePreloadQueueTracker.dequeueImage(
-                    access.imageQueue(),
-                    access.imageResults(),
-                    access.imageSentinel()
-            );
-            if (path == null) {
+        while (!isStopped()) {
+            final ParallelImagePreloadQueueTracker.QueuedImage queued =
+                    ParallelImagePreloadQueueTracker.dequeueImage(
+                            access.imageQueue(),
+                            access.imageResults(),
+                            access.imageSentinel(),
+                            sessionGeneration
+                    );
+            if (queued == null) {
                 return;
             }
 
             try {
-                processImage(path);
-            } catch (Throwable throwable) {
-                access.imageResults().remove(path);
-                TexturePreparationRegistry.complete(path, null);
+                processImage(access, queued);
+            } catch (final Throwable throwable) {
+                removeSentinelIfCurrentGeneration(access, queued.normalizedKey(), queued.generation());
+                TexturePreparationRegistry.complete(queued.generation(), queued.normalizedKey(), null);
                 if (throwable instanceof Error error) {
                     throw error;
                 }
                 if (isInterruptedFailure(throwable)) {
+                    if (!cancelled.getAsBoolean()) {
+                        LOGGER.warn("[SSOptimizer] Image preload decode interrupted unexpectedly for " + queued.rawPath(), throwable);
+                    }
                     Thread.currentThread().interrupt();
                     return;
                 }
-                LOGGER.error("[SSOptimizer] Image preload decode failed for " + path, throwable);
+                LOGGER.error("[SSOptimizer] Image preload decode failed for " + queued.rawPath(), throwable);
             } finally {
-                ParallelImagePreloadQueueTracker.completeImage(path);
+                ParallelImagePreloadQueueTracker.completeImage(queued.normalizedKey(), queued.generation());
             }
 
-            if (Thread.interrupted()) {
+            if (isStopped()) {
                 return;
             }
         }
     }
 
-    private void processImage(final String path) throws IOException {
-        if (!TexturePreparationRegistry.isEnabled() || isFontOverridePath(path)) {
-            access.imageResults().put(path, access.loadImage(path));
-            TexturePreparationRegistry.complete(path, null);
+    private static void processImage(final LoaderAccess access,
+                                     final ParallelImagePreloadQueueTracker.QueuedImage queued) throws IOException {
+        final String rawPath = queued.rawPath();
+        final String effectivePath = queued.normalizedKey();
+        final long expectedGeneration = queued.generation();
+
+        if (!TexturePreparationRegistry.isEnabled() || isFontOverridePath(effectivePath)) {
+            final BufferedImage decoded = access.loadImage(rawPath);
+            if (decoded != null && expectedGeneration == TexturePreparationRegistry.currentGeneration()) {
+                access.imageResults().put(effectivePath, decoded);
+            } else {
+                removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
+            }
+            TexturePreparationRegistry.complete(expectedGeneration, effectivePath, null);
             return;
         }
 
-        final TextureSourceFingerprint probedFingerprint = TextureResourceLoader.probeManagedFingerprint(path, path);
-        final TextureResourceLoader.HeaderProbeResult headerResult =
-                TextureResourceLoader.probeHeaderMetadata(path, path, probedFingerprint);
-        if (headerResult != null && TextureResourceLoader.shouldDeferHeader(path, headerResult)) {
-            TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.headerOnly(
-                    headerResult.sourceByteLength(),
-                    headerResult.metadata(),
-                    probedFingerprint));
-            access.imageResults().remove(path);
+        final TextureSourceFingerprint probedFingerprint =
+                TextureResourceLoader.probeManagedFingerprint(rawPath, effectivePath);
+        final TextureResourceLoader.SingleReadImageSource single =
+                TextureResourceLoader.probeAndOptionallyReadSource(
+                        effectivePath,
+                        rawPath,
+                        probedFingerprint,
+                        header -> TextureResourceLoader.shouldDeferHeader(effectivePath, header));
+        if (single != null && single.skippedFullRead() && single.headerMetadata() != null) {
+            TexturePreparationRegistry.complete(
+                    expectedGeneration,
+                    effectivePath,
+                    TexturePreparationRegistry.Prepared.headerOnly(
+                            single.sourceByteLength(),
+                            single.headerMetadata(),
+                            probedFingerprint));
+            removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
             return;
         }
 
-        final BufferedImage image = access.loadImage(path);
+        final byte[] sourceBytes = single != null ? single.sourceBytes() : null;
+        final BufferedImage image = sourceBytes != null
+                ? FastResourceImageDecoder.decodeBytes(effectivePath, sourceBytes)
+                : access.loadImage(rawPath);
         if (image == null) {
-            TexturePreparationRegistry.complete(path, null);
+            removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
+            TexturePreparationRegistry.complete(expectedGeneration, effectivePath, null);
             return;
         }
 
-        final long byteLength = probedFingerprint != null ? probedFingerprint.byteLength() : 0L;
+        final long byteLength = sourceBytes != null
+                ? sourceBytes.length
+                : (probedFingerprint != null ? probedFingerprint.byteLength() : 0L);
         final TexturePixelConversionResult result = TexturePixelConverter.convert(image);
         final TextureResourceLoader.LazyTextureMetadata convertedMetadata = TextureResourceLoader.metadataFrom(
-                path,
+                effectivePath,
                 image.getWidth(),
                 image.getHeight(),
                 image.getColorModel().hasAlpha(),
                 result);
-        final String sourceHash = resolvePreloadSourceHash(path, probedFingerprint, convertedMetadata);
-        TexturePreparationRegistry.complete(path, TexturePreparationRegistry.Prepared.converted(
-                byteLength, convertedMetadata, probedFingerprint, sourceHash, result));
-        access.imageResults().remove(path);
+        final String sourceHash = resolvePreloadSourceHash(effectivePath, probedFingerprint, convertedMetadata, sourceBytes);
+        TexturePreparationRegistry.complete(
+                expectedGeneration,
+                effectivePath,
+                TexturePreparationRegistry.Prepared.converted(
+                        byteLength, convertedMetadata, probedFingerprint, sourceHash, result));
+        removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
     }
 
-    private static String resolvePreloadSourceHash(final String path,
+    private static void removeSentinelIfCurrentGeneration(final LoaderAccess access,
+                                                          final String effectivePath,
+                                                          final long expectedGeneration) {
+        if (expectedGeneration == TexturePreparationRegistry.currentGeneration()) {
+            access.imageResults().remove(effectivePath, access.imageSentinel());
+        }
+    }
+
+    private static String resolvePreloadSourceHash(final String effectivePath,
                                                    final TextureSourceFingerprint fingerprint,
-                                                   final TextureResourceLoader.LazyTextureMetadata metadata) {
+                                                   final TextureResourceLoader.LazyTextureMetadata metadata,
+                                                   final byte[] preReadSourceBytes) {
         if (!TextureCompressionSupport.isEnabled()
                 || !TextureCompressionEligibility.isPotentiallyEligible(
-                        path, metadata.textureWidth, metadata.textureHeight)) {
+                        effectivePath, metadata.textureWidth, metadata.textureHeight)) {
             return null;
         }
         final CompressedTextureCache.Key indexedKey =
-                CompressedTextureCache.probeKeyByResourcePath(path, fingerprint);
+                CompressedTextureCache.probeKeyByResourcePath(effectivePath, fingerprint);
         if (indexedKey != null) {
             return indexedKey.sourceHash();
         }
-        final byte[] sourceBytes = TextureResourceLoader.readRebuildSourceBytes(path);
+        final byte[] sourceBytes = preReadSourceBytes != null
+                ? preReadSourceBytes
+                : TextureResourceLoader.readRebuildSourceBytes(effectivePath);
         return sourceBytes != null ? Digests.sha256Hex(sourceBytes) : null;
     }
 
-    private static boolean isFontOverridePath(final String path) {
+    private static boolean isFontOverridePath(final String normalizedPath) {
         final FontResourceOverride fontOverrideService = fontResourceOverride();
         return fontOverrideService != null
                 && fontOverrideService.isEnabled()
-                && fontOverrideService.isOverriddenPath(fontOverrideService.normalize(path));
+                && fontOverrideService.isOverriddenPath(fontOverrideService.normalize(normalizedPath));
     }
 
     @FunctionalInterface

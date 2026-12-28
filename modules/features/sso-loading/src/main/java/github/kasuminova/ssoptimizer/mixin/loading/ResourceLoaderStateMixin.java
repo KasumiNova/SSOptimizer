@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadSchedu
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
+import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
@@ -79,7 +80,12 @@ public abstract class ResourceLoaderStateMixin {
             remap = false
     )
     private void ssoptimizer$awaitStartupSoundsBeforeImpactSets(final CallbackInfo ci) {
-        StartupSoundLoadScheduler.awaitStartupSession();
+        final SsoJfrEvents.SsoLoadStageEvent stage = GameFrameTelemetry.beginLoadStage("STARTUP_SOUND_AWAIT", "impact_sets");
+        try {
+            StartupSoundLoadScheduler.awaitStartupSession();
+        } finally {
+            GameFrameTelemetry.endLoadStage(stage, 0);
+        }
     }
 
     @Inject(method = "init", at = @At("RETURN"), remap = false)
@@ -89,6 +95,7 @@ public abstract class ResourceLoaderStateMixin {
         GameLoadingState.markLoadingFinished();
         SoundMonoNoticeAggregator.flushPending();
         ResourceIndex.releasePrefetchCache();
-        JaninoScriptCompilerCoordinator.releaseInMemoryCache();
+        // 延迟到图鉴加载完成且主菜单首帧就绪后再释放脚本内存缓存与 LWJGL2 元数据。
+        GameLoadingState.addTitleScreenReadyHook(JaninoScriptCompilerCoordinator::onTitleScreenReady);
     }
 }

@@ -21,8 +21,12 @@ public abstract class JaninoJavaSourceClassLoaderMixin {
     @Inject(method = "generateBytecodes(Ljava/lang/String;)Ljava/util/Map;", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$reuseScriptCache(final String className,
                                               final CallbackInfoReturnable<Map<String, byte[]>> cir) {
+        final JavaSourceClassLoader self = (JavaSourceClassLoader) (Object) this;
+        if (JaninoScriptCompilerCoordinator.isWarmupLoader(self)) {
+            return;
+        }
         final Map<String, byte[]> cached = JaninoScriptCompilerCoordinator.tryLoadCachedBytecodes(
-                (JavaSourceClassLoader) (Object) this,
+                self,
                 className
         );
         if (cached != null) {
@@ -33,13 +37,17 @@ public abstract class JaninoJavaSourceClassLoaderMixin {
     @Inject(method = "generateBytecodes(Ljava/lang/String;)Ljava/util/Map;", at = @At("RETURN"), cancellable = true, remap = false)
     private void ssoptimizer$persistGeneratedBytecodes(final String className,
                                                        final CallbackInfoReturnable<Map<String, byte[]>> cir) {
+        final JavaSourceClassLoader self = (JavaSourceClassLoader) (Object) this;
+        if (JaninoScriptCompilerCoordinator.isWarmupLoader(self)) {
+            return;
+        }
         // Janino 编译输出不经过 LaunchClassLoader，需在此执行 GL owner 重定向后再写入按渲染模式隔离的缓存。
         final Map<String, byte[]> bytecodes = RenderThreadRedirector.redirectAll(cir.getReturnValue());
         if (bytecodes != cir.getReturnValue()) {
             cir.setReturnValue(bytecodes);
         }
         JaninoScriptCompilerCoordinator.cacheGeneratedBytecodes(
-                (JavaSourceClassLoader) (Object) this,
+                self,
                 className,
                 bytecodes
         );

@@ -18,6 +18,8 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testRuntimeOnly(libs.log4j12)
     testRuntimeOnly(libs.log4j.core)
+    testRuntimeOnly(libs.asm)
+    testRuntimeOnly(libs.rfb) { isTransitive = false }
     testRuntimeOnly(gameWorkspace.namedCoreJars)
     testRuntimeOnly(gameWorkspace.gameLibraryJars)
 }

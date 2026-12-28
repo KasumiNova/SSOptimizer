@@ -22,9 +22,10 @@ import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.IndustrySpec;
 import com.fs.starfarer.loading.specs.SimulationFleetData;
 import com.fs.starfarer.settings.StarfarerSettings;
-import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.spec.FactionTagIndexSession;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
@@ -35,9 +36,14 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,9 +51,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 @Mixin(targets = GameClassNames.SPEC_STORE_DOTTED)
 public abstract class SpecStoreMixin {
@@ -189,7 +192,7 @@ public abstract class SpecStoreMixin {
                     .task("simulationVariants", SpecStoreMixin::ssoptimizer$createSimulationVariants, "shipSystems", "weaponData")
                     .task("variants", SpecStoreMixin::loadVariants, "simulationVariants")
                     .task("skills", () -> SpecStore.loadSkills(state), "aptitudes", "hullmods")
-                    .task("factions", () -> SpecStore.loadFactions(state),
+                    .task("factions", () -> ssoptimizer$loadFactionsIndexed(state),
                             "shipSystems", "weaponData", "hullmods", "variants", "commodities")
                     .task("campaignData", SpecStore::loadCampaignData, "variants")
                     .task("titleVariants", SpecStore::loadTitleScreenVariants, "variants")
@@ -208,6 +211,26 @@ public abstract class SpecStoreMixin {
         }
     }
 
+    @Unique
+    private static void ssoptimizer$loadFactionsIndexed(final ResourceLoaderState state) throws IOException, JSONException {
+        try (FactionTagIndexSession ignored = FactionTagIndexSession.open()) {
+            SpecStore.loadFactions(state);
+        }
+    }
+
+    @Inject(method = "loadFactionList", at = @At("HEAD"), cancellable = true, remap = false)
+    private static void ssoptimizer$accelerateFactionList(final JSONObject factionJson,
+                                                          final String sectionKey,
+                                                          final String listKey,
+                                                          final boolean addBaseBpIfNone,
+                                                          final SpecStore.StringListLoader loader,
+                                                          final CallbackInfo ci) throws JSONException {
+        final FactionTagIndexSession session = FactionTagIndexSession.current();
+        if (session != null && session.tryLoadFactionList(factionJson, sectionKey, listKey, addBaseBpIfNone, loader)) {
+            ci.cancel();
+        }
+    }
+
     @Overwrite(remap = false)
     public static void loadVariants() throws IOException, JSONException {
         if (!SpecLoadScheduler.isEnabled()) {
@@ -222,96 +245,38 @@ public abstract class SpecStoreMixin {
 
         ssoptimizer$logger.info("Loading ship & fighter variants");
 
-        final Semaphore gate = new Semaphore(SpecLoadScheduler.parallelism());
-        final AtomicBoolean aborted = new AtomicBoolean(false);
-        final AtomicBoolean failedByWorker = new AtomicBoolean(false);
-        final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
-        final Thread callerThread = Thread.currentThread();
-        final List<Future<HullVariantSpec>> futures = new ArrayList<>(files.size());
-        for (final String path : files) {
-            futures.add(VtWorkers.submit(() -> {
-                if (aborted.get() || SpecLoadScheduler.isCurrentTaskAborted()) {
-                    return null;
-                }
-                boolean acquired = false;
-                try {
-                    gate.acquire();
-                    acquired = true;
-                    if (aborted.get() || SpecLoadScheduler.isCurrentTaskAborted()) {
-                        return null;
-                    }
-                    return ssoptimizer$parseVariant(path);
-                } catch (final InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    if (!aborted.get() && !SpecLoadScheduler.isCurrentTaskAborted()) {
-                        firstFailure.compareAndSet(null, e);
-                        aborted.set(true);
-                        if (failedByWorker.compareAndSet(false, true)) {
-                            callerThread.interrupt();
-                        }
-                    }
-                    throw e;
-                } catch (final Throwable t) {
-                    if (!aborted.get() && !SpecLoadScheduler.isCurrentTaskAborted()) {
-                        firstFailure.compareAndSet(null, t);
-                        aborted.set(true);
-                        if (failedByWorker.compareAndSet(false, true)) {
-                            callerThread.interrupt();
-                        }
-                    }
-                    if (t instanceof Exception exception) {
-                        throw exception;
-                    }
-                    if (t instanceof Error error) {
-                        throw error;
-                    }
-                    throw new RuntimeException(t);
-                } finally {
-                    if (acquired) {
-                        gate.release();
-                    }
-                }
-            }));
-        }
-
+        final int windowSize = Math.max(2, SpecLoadScheduler.parallelism() * 2);
+        final Iterator<String> fileIterator = files.iterator();
+        final ArrayDeque<Future<HullVariantSpec>> pending = new ArrayDeque<>(windowSize);
         try {
-            for (final Future<HullVariantSpec> future : futures) {
+            while (fileIterator.hasNext() || !pending.isEmpty()) {
                 if (SpecLoadScheduler.isCurrentTaskAborted()) {
-                    aborted.set(true);
                     return;
                 }
-                final Throwable recorded = firstFailure.get();
-                if (recorded != null) {
-                    SpecLoadScheduler.rethrowSpecFailure(recorded);
+                while (pending.size() < windowSize && fileIterator.hasNext()) {
+                    final String path = fileIterator.next();
+                    pending.addLast(StartupWorkers.submit(() -> ssoptimizer$parseVariant(path)));
                 }
+                final Future<HullVariantSpec> future = pending.peekFirst();
                 final HullVariantSpec spec;
                 try {
                     spec = future.get();
                 } catch (final InterruptedException e) {
-                    aborted.set(true);
-                    if (failedByWorker.get()) {
-                        final Throwable failure = firstFailure.get();
-                        if (failure != null) {
-                            SpecLoadScheduler.rethrowSpecFailure(failure);
-                        }
-                    }
                     Thread.currentThread().interrupt();
                     if (SpecLoadScheduler.isCurrentTaskAborted()) {
                         return;
                     }
                     throw new IOException("Interrupted while loading ship & fighter variants", e);
                 } catch (final CancellationException e) {
-                    final Throwable failure = firstFailure.get();
-                    if (failure != null) {
-                        SpecLoadScheduler.rethrowSpecFailure(failure);
+                    if (SpecLoadScheduler.isCurrentTaskAborted()) {
+                        return;
                     }
                     throw e;
                 } catch (final ExecutionException e) {
-                    aborted.set(true);
-                    final Throwable failure = firstFailure.get();
-                    SpecLoadScheduler.rethrowSpecFailure(failure != null ? failure : e.getCause());
+                    SpecLoadScheduler.rethrowSpecFailure(e.getCause());
                     return;
                 }
+                pending.removeFirst();
                 if (spec != null) {
                     // containsVariant 必须在串行注册阶段判定，避免并行解析让同 id 覆盖文件绕过重复检查。
                     if (HullVariantSpecStore.containsVariant(spec.getHullVariantId())) {
@@ -321,14 +286,8 @@ public abstract class SpecStoreMixin {
                 }
             }
         } finally {
-            if (aborted.get() || SpecLoadScheduler.isCurrentTaskAborted()) {
-                aborted.set(true);
-                for (final Future<HullVariantSpec> future : futures) {
-                    future.cancel(true);
-                }
-            }
-            if (failedByWorker.get() && !SpecLoadScheduler.isCurrentTaskAborted()) {
-                Thread.interrupted();
+            for (final Future<HullVariantSpec> remaining : pending) {
+                remaining.cancel(true);
             }
         }
 

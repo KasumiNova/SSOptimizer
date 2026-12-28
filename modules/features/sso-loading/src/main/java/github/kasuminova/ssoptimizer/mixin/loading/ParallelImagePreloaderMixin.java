@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
@@ -48,8 +49,8 @@ public abstract class ParallelImagePreloaderMixin {
         throw new UnsupportedOperationException("shadow");
     }
 
-    @Overwrite(remap = false)
-    public static void start() {
+    @Unique
+    private static void ssoptimizer$ensureWorkerAccessInstalled() {
         ParallelImagePreloadWorker.installAccess(
                 ssoptimizer$imageQueue,
                 ssoptimizer$imageResults,
@@ -59,14 +60,20 @@ public abstract class ParallelImagePreloaderMixin {
                 ssoptimizer$byteSentinel,
                 ParallelImagePreloaderMixin::decodeImage,
                 ParallelImagePreloaderMixin::loadBytes);
+        TexturePreparationRegistry.setForegroundClaimer(ParallelImagePreloadWorker::tryClaimAndProcessNow);
+    }
+
+    @Overwrite(remap = false)
+    public static void start() {
+        ssoptimizer$ensureWorkerAccessInstalled();
         ParallelImagePreloadCoordinator.startWorkers();
     }
 
     @Overwrite(remap = false)
     public static void shutdown() {
+        final long clearedGeneration = TexturePreparationRegistry.clear();
         ParallelImagePreloadCoordinator.stopWorkers();
-        ParallelImagePreloadQueueTracker.clearPending();
-        TexturePreparationRegistry.clear();
+        ParallelImagePreloadQueueTracker.clearPendingUpTo(clearedGeneration);
         ssoptimizer$imageResults.clear();
         ssoptimizer$byteResults.clear();
         ssoptimizer$imageQueue.clear();
@@ -75,8 +82,13 @@ public abstract class ParallelImagePreloaderMixin {
 
     @Overwrite(remap = false)
     public static void enqueueImage(final String path) {
-        TexturePreparationRegistry.track(path);
-        ParallelImagePreloadQueueTracker.enqueueImage(ssoptimizer$imageQueue, path);
+        ssoptimizer$ensureWorkerAccessInstalled();
+        final long generation = TexturePreparationRegistry.currentGeneration();
+        // 在同一队列锁内先登记 PENDING 再入队，防止后台 worker 抢先完成或前台认领扑空。
+        final Runnable trackAction = TexturePreparationRegistry.isEnabled()
+                ? () -> TexturePreparationRegistry.trackForGeneration(generation, path)
+                : null;
+        ParallelImagePreloadQueueTracker.enqueueImage(ssoptimizer$imageQueue, path, generation, trackAction);
     }
 
     @Overwrite(remap = false)
@@ -91,6 +103,10 @@ public abstract class ParallelImagePreloaderMixin {
 
     @Overwrite(remap = false)
     public static BufferedImage awaitImage(final String path) {
+        // 仅在驻留准备通道关闭时由原版入口直接认领，避免拦截应由 TexturePreparationRegistry 消费的缓冲。
+        if (!TexturePreparationRegistry.isEnabled()) {
+            ParallelImagePreloadWorker.tryClaimAndProcessNow(path, TexturePreparationRegistry.currentGeneration());
+        }
         return ParallelImagePreloadQueueTracker.awaitImage(ssoptimizer$imageResults, path, ssoptimizer$imageSentinel);
     }
 

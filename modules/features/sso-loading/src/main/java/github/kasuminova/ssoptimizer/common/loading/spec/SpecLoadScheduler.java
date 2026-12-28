@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
+import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
@@ -12,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class SpecLoadScheduler {
     private static final Logger LOGGER = Logger.getLogger(SpecLoadScheduler.class);
+    private static final ExecutorService DAG_EXECUTOR = VtWorkers.newNamedExecutor("SSOptimizer-SpecDag-");
     private static final ThreadLocal<AtomicBoolean> CURRENT_ABORTED = new ThreadLocal<>();
 
     private SpecLoadScheduler() {
@@ -83,6 +87,7 @@ public final class SpecLoadScheduler {
             final CompletableFuture<Void> outcome = new CompletableFuture<>();
             final AtomicInteger remaining = new AtomicInteger(bodies.size());
             final Set<Thread> runningThreads = ConcurrentHashMap.newKeySet();
+            final SsoJfrEvents.SsoLoadStageEvent dagStage = GameFrameTelemetry.beginLoadStage("SPEC_DAG", "all");
 
             try {
                 for (final Map.Entry<String, SpecTask> entry : bodies.entrySet()) {
@@ -114,6 +119,8 @@ public final class SpecLoadScheduler {
             } catch (final RuntimeException | Error e) {
                 failFast(firstFailure, aborted, outcome, runningThreads, e);
                 throw e;
+            } finally {
+                GameFrameTelemetry.endLoadStage(dagStage, tasks.size());
             }
         }
 
@@ -154,9 +161,11 @@ public final class SpecLoadScheduler {
                     final AtomicBoolean previousAbortFlag = CURRENT_ABORTED.get();
                     CURRENT_ABORTED.set(aborted);
                     final long taskStartedAt = System.nanoTime();
+                    final SsoJfrEvents.SsoLoadStageEvent taskStage = GameFrameTelemetry.beginLoadStage("SPEC_TASK", name);
                     try {
                         body.run();
                     } finally {
+                        GameFrameTelemetry.endLoadStage(taskStage, 1);
                         if (previousAbortFlag == null) {
                             CURRENT_ABORTED.remove();
                         } else {
@@ -196,8 +205,8 @@ public final class SpecLoadScheduler {
             };
 
             final CompletableFuture<Void> taskFuture = depFutures.length == 0
-                    ? CompletableFuture.runAsync(taskRunner, VtWorkers::submit)
-                    : CompletableFuture.allOf(depFutures).thenRunAsync(taskRunner, VtWorkers::submit);
+                    ? CompletableFuture.runAsync(taskRunner, DAG_EXECUTOR)
+                    : CompletableFuture.allOf(depFutures).thenRunAsync(taskRunner, DAG_EXECUTOR);
 
             taskFuture.whenComplete((ignored, error) -> {
                 if (error != null) {

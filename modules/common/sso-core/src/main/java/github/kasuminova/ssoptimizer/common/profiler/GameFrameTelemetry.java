@@ -466,6 +466,32 @@ public final class GameFrameTelemetry {
         }
     }
 
+    /**
+     * 开启不覆盖根阶段的局部加载子阶段，支持多线程并发独立闭合。未启用 JFR 事件时返回 null。
+     */
+    public static SsoJfrEvents.SsoLoadStageEvent beginLoadStage(final String stageKind, final String detailTag) {
+        final SsoJfrEvents.SsoLoadStageEvent event = new SsoJfrEvents.SsoLoadStageEvent();
+        if (!event.isEnabled()) {
+            return null;
+        }
+        event.phaseId = currentActivePhaseId;
+        event.stageKind = safeString(stageKind);
+        event.detailTag = safeString(detailTag);
+        event.begin();
+        return event;
+    }
+
+    public static void endLoadStage(final SsoJfrEvents.SsoLoadStageEvent event, final int itemCount) {
+        if (event == null) {
+            return;
+        }
+        event.itemCount = itemCount;
+        event.end();
+        if (event.shouldCommit()) {
+            event.commit();
+        }
+    }
+
     public static SsoJfrEvents.SsoSaveStageEvent beginSaveStage(final String stageKind, final String detailTag) {
         final SsoJfrEvents.SsoSaveStageEvent event = new SsoJfrEvents.SsoSaveStageEvent();
         if (!event.isEnabled()) {

@@ -1,7 +1,10 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
+import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
@@ -19,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -26,15 +30,21 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.RandomAccess;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -44,6 +54,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class ResourceIndex {
     private static final Logger LOGGER = Logger.getLogger(ResourceIndex.class);
+    private static final ExecutorService INDEX_SCAN_EXECUTOR = VtWorkers.newNamedExecutor("SSOptimizer-ResIndex-");
 
     private static final long   PREFETCH_FILE_MAX_BYTES = 1L << 20;
     private static final String PREFETCH_PREFIX         = "data/";
@@ -60,15 +71,6 @@ public final class ResourceIndex {
         final ConcurrentMap<String, RootSnapshot> cwdRoots = new ConcurrentHashMap<>();
         final AtomicLong prefetchedBytes = new AtomicLong();
         volatile boolean prefetchReleased;
-        volatile RouteTable defaultRouteTable;
-    }
-
-    public static void publishDefaultRouteTable(final RouteTable table) {
-        state.defaultRouteTable = table;
-    }
-
-    public static RouteTable currentDefaultRouteTable() {
-        return state.defaultRouteTable;
     }
 
     private static final class LookupPath {
@@ -129,23 +131,437 @@ public final class ResourceIndex {
     }
 
     /**
-     * 可追踪结构修改与元素替换版本的 {@link ArrayList}，用于在 O(1) 时间内检测资源位置列表变更。
+     * 可追踪结构修改与元素替换版本的 {@link ArrayList}，用于在无锁读路径上检测资源位置列表变更。
+     * 通过独立的活动写者计数与单调变更序号组合生成版本（低位为 1 表示存在进行中的写入，0 表示稳定态），避免嵌套回调引起奇偶反转。
      */
     public static final class TrackedList<E> extends ArrayList<E> {
-        private int setCount;
+        private final AtomicInteger activeWriters = new AtomicInteger();
+        private final AtomicLong changeSeq = new AtomicLong();
 
         public TrackedList(final Collection<? extends E> initial) {
             super(initial);
         }
 
+        private void beginMutation() {
+            activeWriters.incrementAndGet();
+            changeSeq.incrementAndGet();
+        }
+
+        private void endMutation() {
+            changeSeq.incrementAndGet();
+            activeWriters.decrementAndGet();
+        }
+
         @Override
         public E set(final int index, final E element) {
-            this.setCount++;
-            return super.set(index, element);
+            beginMutation();
+            try {
+                return super.set(index, element);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean add(final E element) {
+            beginMutation();
+            try {
+                return super.add(element);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public void add(final int index, final E element) {
+            beginMutation();
+            try {
+                super.add(index, element);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean addAll(final Collection<? extends E> collection) {
+            beginMutation();
+            try {
+                return super.addAll(collection);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean addAll(final int index, final Collection<? extends E> collection) {
+            beginMutation();
+            try {
+                return super.addAll(index, collection);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public E remove(final int index) {
+            beginMutation();
+            try {
+                return super.remove(index);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean remove(final Object element) {
+            beginMutation();
+            try {
+                return super.remove(element);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        protected void removeRange(final int fromIndex, final int toIndex) {
+            beginMutation();
+            try {
+                super.removeRange(fromIndex, toIndex);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean removeAll(final Collection<?> collection) {
+            beginMutation();
+            try {
+                return super.removeAll(collection);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean retainAll(final Collection<?> collection) {
+            beginMutation();
+            try {
+                return super.retainAll(collection);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public boolean removeIf(final Predicate<? super E> filter) {
+            beginMutation();
+            try {
+                return super.removeIf(filter);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public E removeFirst() {
+            beginMutation();
+            try {
+                return super.removeFirst();
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public E removeLast() {
+            beginMutation();
+            try {
+                return super.removeLast();
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public void clear() {
+            beginMutation();
+            try {
+                super.clear();
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public void replaceAll(final UnaryOperator<E> operator) {
+            beginMutation();
+            try {
+                super.replaceAll(operator);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public void sort(final Comparator<? super E> comparator) {
+            beginMutation();
+            try {
+                super.sort(comparator);
+            } finally {
+                endMutation();
+            }
+        }
+
+        @Override
+        public Iterator<E> iterator() {
+            final Iterator<E> delegate = super.iterator();
+            return new Iterator<>() {
+                @Override
+                public boolean hasNext() {
+                    return delegate.hasNext();
+                }
+
+                @Override
+                public E next() {
+                    return delegate.next();
+                }
+
+                @Override
+                public void remove() {
+                    beginMutation();
+                    try {
+                        delegate.remove();
+                    } finally {
+                        endMutation();
+                    }
+                }
+            };
+        }
+
+        @Override
+        public ListIterator<E> listIterator() {
+            return wrapListIterator(super.listIterator());
+        }
+
+        @Override
+        public ListIterator<E> listIterator(final int index) {
+            return wrapListIterator(super.listIterator(index));
+        }
+
+        @Override
+        public List<E> subList(final int fromIndex, final int toIndex) {
+            return new TrackedSubList<>(super.subList(fromIndex, toIndex), this);
+        }
+
+        private ListIterator<E> wrapListIterator(final ListIterator<E> delegate) {
+            return new ListIterator<>() {
+                @Override
+                public boolean hasNext() {
+                    return delegate.hasNext();
+                }
+
+                @Override
+                public E next() {
+                    return delegate.next();
+                }
+
+                @Override
+                public boolean hasPrevious() {
+                    return delegate.hasPrevious();
+                }
+
+                @Override
+                public E previous() {
+                    return delegate.previous();
+                }
+
+                @Override
+                public int nextIndex() {
+                    return delegate.nextIndex();
+                }
+
+                @Override
+                public int previousIndex() {
+                    return delegate.previousIndex();
+                }
+
+                @Override
+                public void remove() {
+                    beginMutation();
+                    try {
+                        delegate.remove();
+                    } finally {
+                        endMutation();
+                    }
+                }
+
+                @Override
+                public void set(final E element) {
+                    beginMutation();
+                    try {
+                        delegate.set(element);
+                    } finally {
+                        endMutation();
+                    }
+                }
+
+                @Override
+                public void add(final E element) {
+                    beginMutation();
+                    try {
+                        delegate.add(element);
+                    } finally {
+                        endMutation();
+                    }
+                }
+            };
         }
 
         public long version() {
-            return (((long) this.modCount) << 32) | (this.setCount & 0xFFFFFFFFL);
+            final boolean writingBefore = activeWriters.get() > 0;
+            final long seq = changeSeq.get();
+            final boolean writingAfter = activeWriters.get() > 0;
+            final long encoded = seq << 1;
+            return (writingBefore || writingAfter) ? (encoded | 1L) : encoded;
+        }
+
+        public static boolean isStableVersion(final long version) {
+            return (version & 1L) == 0L;
+        }
+
+        private static final class TrackedSubList<E> extends AbstractList<E> implements RandomAccess {
+            private final List<E> delegate;
+            private final TrackedList<E> owner;
+
+            TrackedSubList(final List<E> delegate, final TrackedList<E> owner) {
+                this.delegate = delegate;
+                this.owner = owner;
+            }
+
+            @Override
+            public E get(final int index) {
+                return delegate.get(index);
+            }
+
+            @Override
+            public int size() {
+                return delegate.size();
+            }
+
+            @Override
+            public E set(final int index, final E element) {
+                owner.beginMutation();
+                try {
+                    return delegate.set(index, element);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public void add(final int index, final E element) {
+                owner.beginMutation();
+                try {
+                    delegate.add(index, element);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public E remove(final int index) {
+                owner.beginMutation();
+                try {
+                    return delegate.remove(index);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public boolean addAll(final int index, final Collection<? extends E> collection) {
+                owner.beginMutation();
+                try {
+                    return delegate.addAll(index, collection);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public void clear() {
+                owner.beginMutation();
+                try {
+                    delegate.clear();
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public boolean removeAll(final Collection<?> collection) {
+                owner.beginMutation();
+                try {
+                    return delegate.removeAll(collection);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public boolean retainAll(final Collection<?> collection) {
+                owner.beginMutation();
+                try {
+                    return delegate.retainAll(collection);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public boolean removeIf(final Predicate<? super E> filter) {
+                owner.beginMutation();
+                try {
+                    return delegate.removeIf(filter);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public void replaceAll(final UnaryOperator<E> operator) {
+                owner.beginMutation();
+                try {
+                    delegate.replaceAll(operator);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public void sort(final Comparator<? super E> comparator) {
+                owner.beginMutation();
+                try {
+                    delegate.sort(comparator);
+                } finally {
+                    owner.endMutation();
+                }
+            }
+
+            @Override
+            public List<E> subList(final int fromIndex, final int toIndex) {
+                return new TrackedSubList<>(delegate.subList(fromIndex, toIndex), owner);
+            }
+
+            @Override
+            public boolean equals(final Object o) {
+                return delegate.equals(o);
+            }
+
+            @Override
+            public int hashCode() {
+                return delegate.hashCode();
+            }
         }
     }
 
@@ -574,27 +990,19 @@ public final class ResourceIndex {
         if (missing == null || missing.size() < 2) {
             return;
         }
-        final int maxConcurrent = Math.min(16, Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
-        final Semaphore permits = new Semaphore(maxConcurrent);
-        final Future<?>[] futures = new Future<?>[missing.size()];
-        for (int i = 0; i < missing.size(); i++) {
-            final String rootPath = missing.get(i);
-            futures[i] = VtWorkers.submit(() -> {
-                boolean acquired = false;
-                try {
-                    permits.acquire();
-                    acquired = true;
-                    snapshot(current, rootPath);
-                } catch (final InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    if (acquired) {
-                        permits.release();
-                    }
-                }
-            });
+        final SsoJfrEvents.SsoLoadStageEvent stage = GameFrameTelemetry.beginLoadStage("RESOURCE_INDEX", "warmup");
+        try {
+            // 使用独立的命名虚拟线程执行器执行目录扫描，避免与 StartupWorkers 争用同一队列。
+            StartupWorkers.forEachBounded(
+                    INDEX_SCAN_EXECUTOR,
+                    missing,
+                    StartupWorkers.defaultParallelism(),
+                    () -> false,
+                    rootPath -> snapshot(current, rootPath)
+            );
+        } finally {
+            GameFrameTelemetry.endLoadStage(stage, missing.size());
         }
-        VtWorkers.awaitAll(futures);
     }
 
     private static void addRoute(final Map<String, Object> routes, final String key, final RootSlot slot) {
@@ -839,7 +1247,7 @@ public final class ResourceIndex {
     }
 
     private static void submitBackground(final String description, final Runnable task) {
-        VtWorkers.submit(() -> {
+        StartupWorkers.submit(() -> {
             try {
                 task.run();
             } catch (final RuntimeException | Error e) {

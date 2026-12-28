@@ -38,6 +38,14 @@ public final class SsoProfiler {
         RECORDER.onEnterState(phase);
     }
 
+    public static boolean isAwaitingTitleScreenReady() {
+        return RECORDER.isAwaitingTitleScreenReady();
+    }
+
+    public static void onTitleScreenFirstFrameRendered() {
+        RECORDER.onTitleScreenFirstFrameRendered();
+    }
+
     public static void onBeginSaveLoad(final GameFlowPhase phase) {
         RECORDER.onBeginSaveLoad(phase);
     }

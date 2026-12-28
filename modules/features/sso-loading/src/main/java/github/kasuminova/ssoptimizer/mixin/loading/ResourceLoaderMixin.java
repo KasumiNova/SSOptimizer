@@ -2,18 +2,19 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.util.ResourceLoader;
 import com.fs.util.container.Pair;
+import github.kasuminova.ssoptimizer.common.loading.resource.CaseInsensitiveResourceFallback;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderRouteFallback;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderSnapshot;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderThreadState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.objectweb.asm.Opcodes;
+import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.File;
@@ -22,37 +23,75 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 @Mixin(targets = GameClassNames.RESOURCE_LOADER_DOTTED)
-public abstract class ResourceLoaderMixin {
+public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Access {
+    @Shadow(remap = false)
+    private static ResourceLoader instance;
+
     @Shadow(remap = false)
     private List<ResourceLoader.ResourceSpec> resourceSpecs;
 
     @Unique
-    private ResourceIndex.RouteTable ssoptimizer$routeTable;
+    private static final Logger ssoptimizer$logger = Logger.getLogger(ResourceLoaderMixin.class);
 
     @Unique
-    private ResourceIndex.RouteFallback ssoptimizer$fallback;
+    private static volatile ResourceLoader ssoptimizer$instance;
+
+    @Unique
+    private volatile ResourceLoaderSnapshot ssoptimizer$snapshot;
 
     @Inject(method = "<init>()V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$wrapResourceSpecs(final CallbackInfo ci) {
         if (!(this.resourceSpecs instanceof ResourceIndex.TrackedList<?>)) {
             this.resourceSpecs = new ResourceIndex.TrackedList<>(this.resourceSpecs);
         }
-        this.ssoptimizer$fallback = new ResourceLoaderRouteFallback((ResourceLoader) (Object) this);
     }
 
-    @Redirect(method = "setResourcePath(Ljava/lang/String;)V", remap = false,
-            at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
-                    target = "Lcom/fs/util/ResourceLoader;resourcePath:Ljava/lang/String;"))
-    private void ssoptimizer$setSourceFilter(final ResourceLoader self, final String filter) {
+    @Overwrite(remap = false)
+    public static ResourceLoader getInstance() {
+        ResourceLoader current = ssoptimizer$instance;
+        if (current != null) {
+            return current;
+        }
+        synchronized (ResourceLoader.class) {
+            current = ssoptimizer$instance;
+            if (current == null) {
+                current = instance;
+                if (current == null) {
+                    current = new ResourceLoader();
+                    instance = current;
+                }
+                ssoptimizer$instance = current;
+            }
+            return current;
+        }
+    }
+
+    @Overwrite(remap = false)
+    public void setResourcePath(final String filter) {
         ResourceLoaderThreadState.setSourceFilter(filter);
     }
 
     @Overwrite(remap = false)
-    public synchronized InputStream openResource(final String path,
-                                                 final boolean allowCustom) throws IOException {
+    public InputStream openStream(final String path) throws IOException {
+        final String sourceFilter = ResourceLoaderThreadState.getSourceFilter();
+        final boolean suppressCustomResources = ResourceLoaderThreadState.isSuppressCustomResources();
+        try {
+            return this.openResource(path, true);
+        } catch (final RuntimeException exception) {
+            final InputStream resolved = CaseInsensitiveResourceFallback.tryResolve(
+                    path, exception, sourceFilter, suppressCustomResources);
+            if (resolved != null) {
+                return resolved;
+            }
+            throw exception;
+        }
+    }
+
+    @Overwrite(remap = false)
+    public InputStream openResource(final String path,
+                                    final boolean allowCustom) throws IOException {
         final String sourceFilter = ResourceLoaderThreadState.getSourceFilter();
         if (sourceFilter != null) {
             ResourceLoaderThreadState.setSourceFilter(null);
@@ -63,178 +102,194 @@ public abstract class ResourceLoaderMixin {
             ResourceLoaderThreadState.setSuppressCustomResources(false);
         }
 
-        final InputStream stream = ssoptimizer$routeTable().openFirst(
-                path, includeExcluded, sourceFilter, ssoptimizer$routeFallback());
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        final InputStream stream = snapshot.routeTable().openFirst(
+                path, includeExcluded, sourceFilter, snapshot.fallback());
         if (stream != null) {
             return stream;
         }
         throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
-                + ssoptimizer$formatNotFoundRoots(includeExcluded, true) + "]");
+                + snapshot.formatNotFoundRoots(includeExcluded, true) + "]");
     }
 
     @Overwrite(remap = false)
-    public synchronized List<Pair<ResourceLoader.ResourceSpec, InputStream>> openResourceStreams(
+    public List<Pair<ResourceLoader.ResourceSpec, InputStream>> openResourceStreams(
             final String path) throws IOException {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
         final List<Pair<ResourceLoader.ResourceSpec, InputStream>> result = new ArrayList<>();
-        final List<ResourceLoader.ResourceSpec> specs = this.resourceSpecs;
-        ssoptimizer$routeTable().openAll(
+        snapshot.routeTable().openAll(
                 path,
-                (specIndex, stream) -> result.add(new Pair<>(specs.get(specIndex), stream)),
-                ssoptimizer$routeFallback());
+                (specIndex, stream) -> result.add(new Pair<>(snapshot.specAt(specIndex), stream)),
+                snapshot.fallback());
         if (!result.isEmpty()) {
             return result;
         }
         throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
-                + ssoptimizer$formatNotFoundRoots(true, true) + "]");
+                + snapshot.formatNotFoundRoots(true, true) + "]");
     }
 
     @Overwrite(remap = false)
-    public synchronized File getResourceFile(final String path,
-                                             final boolean allowCustom) throws IOException {
-        final File file = ssoptimizer$routeTable().findFirstFile(
-                path, allowCustom, ssoptimizer$routeFallback());
+    public File getResourceFile(final String path,
+                                final boolean allowCustom) throws IOException {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        final File file = snapshot.routeTable().findFirstFile(
+                path, allowCustom, snapshot.fallback());
         if (file != null) {
             return file;
         }
         throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
-                + ssoptimizer$formatNotFoundRoots(allowCustom, false) + "]");
+                + snapshot.formatNotFoundRoots(allowCustom, false) + "]");
     }
 
     @Overwrite(remap = false)
-    public synchronized long getResourceLastModified(final String path,
-                                                     final boolean allowCustom) throws IOException {
-        return ssoptimizer$routeTable().findFirstLastModified(
-                path, allowCustom, ssoptimizer$routeFallback());
+    public long getResourceLastModified(final String path,
+                                        final boolean allowCustom) throws IOException {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        return snapshot.routeTable().findFirstLastModified(
+                path, allowCustom, snapshot.fallback());
     }
 
     @Overwrite(remap = false)
-    public synchronized String getResourceRootFolderName(final String path) throws IOException {
-        return ssoptimizer$routeTable().findFirstRootFolderName(path, ssoptimizer$routeFallback());
+    public String getResourceRootFolderName(final String path) throws IOException {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        return snapshot.routeTable().findFirstRootFolderName(path, snapshot.fallback());
     }
 
     @Overwrite(remap = false)
-    public synchronized InputStream openResource(final String path,
-                                                 final ResourceLoader.ResourceSpec spec) throws FileNotFoundException {
+    public InputStream openResource(final String path,
+                                    final ResourceLoader.ResourceSpec spec) throws FileNotFoundException {
         return ResourceLoaderRouteFallback.openSpec(path, spec);
     }
 
     @Overwrite(remap = false)
-    public synchronized long getResourceLastModified(final String path,
-                                                     final ResourceLoader.ResourceSpec spec) {
+    public long getResourceLastModified(final String path,
+                                        final ResourceLoader.ResourceSpec spec) {
         return ResourceLoaderRouteFallback.findLastModifiedSpec(path, spec);
     }
 
     @Overwrite(remap = false)
-    public synchronized boolean resourceExists(final String path,
-                                               final ResourceLoader.ResourceSpec spec) {
+    public boolean resourceExists(final String path,
+                                  final ResourceLoader.ResourceSpec spec) {
         return ResourceLoaderRouteFallback.existsSpec(path, spec);
     }
 
     @Overwrite(remap = false)
-    public synchronized File getResourceFile(final String path,
-                                             final ResourceLoader.ResourceSpec spec) {
+    public File getResourceFile(final String path,
+                                final ResourceLoader.ResourceSpec spec) {
         return ResourceLoaderRouteFallback.findFileSpec(path, spec);
     }
 
     @Overwrite(remap = false)
-    public synchronized List<String> getPathsInDir(final String dir, final String suffix) {
-        return ssoptimizer$routeTable().getPathsInDir(dir, suffix, true, ssoptimizer$routeFallback());
+    public List<String> getPathsInDir(final String dir, final String suffix) {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        return snapshot.routeTable().getPathsInDir(dir, suffix, true, snapshot.fallback());
     }
 
     @Overwrite(remap = false)
-    public synchronized List<String> getPathsInDir(final String dir, final String suffix, final boolean relative) {
-        return ssoptimizer$routeTable().getPathsInDir(dir, suffix, relative, ssoptimizer$routeFallback());
+    public List<String> getPathsInDir(final String dir, final String suffix, final boolean relative) {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        return snapshot.routeTable().getPathsInDir(dir, suffix, relative, snapshot.fallback());
     }
 
     @Overwrite(remap = false)
-    public synchronized List<String> getSubdirectories(final String dir) {
-        return ssoptimizer$routeTable().getSubdirectories(dir, ssoptimizer$routeFallback());
+    public List<String> getSubdirectories(final String dir) {
+        final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        return snapshot.routeTable().getSubdirectories(dir, snapshot.fallback());
+    }
+
+    @Override
+    public ResourceLoaderSnapshot ssoptimizer$currentSnapshot() {
+        final ResourceLoaderSnapshot current = this.ssoptimizer$snapshot;
+        final List<ResourceLoader.ResourceSpec> liveSpecs = this.resourceSpecs;
+        if (current != null
+                && liveSpecs == current.sourceList()
+                && liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
+                && current.isCurrentTracked(tracked.version())) {
+            return current;
+        }
+        return ssoptimizer$rebuildSnapshot();
     }
 
     @Unique
-    private ResourceIndex.RouteTable ssoptimizer$routeTable() {
-        final List<ResourceLoader.ResourceSpec> specs = this.resourceSpecs;
-        final ResourceIndex.RouteTable cached = this.ssoptimizer$routeTable;
-        final long version;
-        if (specs instanceof ResourceIndex.TrackedList<?> tracked) {
-            version = tracked.version();
-        } else {
-            // 外部直接替换列表引用时，按内容指纹校验是否需要重建。
-            version = ssoptimizer$computeFallbackVersion(specs);
-        }
-        if (cached != null && cached.isCurrent(version, specs.size())) {
-            return cached;
-        }
-        final ResourceIndex.RouteTable rebuilt = ssoptimizer$buildRouteTable(specs, version);
-        this.ssoptimizer$routeTable = rebuilt;
-        if ((Object) this == ResourceLoader.getInstance()) {
-            ResourceIndex.publishDefaultRouteTable(rebuilt);
-        }
-        return rebuilt;
-    }
+    private ResourceLoaderSnapshot ssoptimizer$rebuildSnapshot() {
+        // 仅在拷贝位置列表与复核版本发布时短持 this 锁，路由表构建完全在锁外执行；不引入额外重建锁，避免与外部 synchronized (loader) 产生锁序反转。
+        List<ResourceLoader.ResourceSpec> sourceList = null;
+        ResourceLoader.ResourceSpec[] copiedSpecs = null;
+        long capturedVersion = 0L;
+        boolean isTracked = false;
+        boolean stableCapture = false;
 
-    @Unique
-    private static ResourceIndex.RouteTable ssoptimizer$buildRouteTable(
-            final List<ResourceLoader.ResourceSpec> specs,
-            final long version) {
-        final int size = specs.size();
-        final List<ResourceIndex.RootDescriptor> directoryRoots = new ArrayList<>(size);
-        final int[] nonDirBuf = new int[size];
-        int nonDirCount = 0;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            synchronized (this) {
+                sourceList = this.resourceSpecs;
+                final ResourceLoaderSnapshot existing = this.ssoptimizer$snapshot;
+                if (sourceList instanceof ResourceIndex.TrackedList<?> tracked) {
+                    isTracked = true;
+                    final long beforeVersion = tracked.version();
+                    if (!ResourceIndex.TrackedList.isStableVersion(beforeVersion)) {
+                        stableCapture = false;
+                    } else {
+                        if (existing != null && existing.matches(sourceList, beforeVersion, sourceList.size())) {
+                            return existing;
+                        }
+                        copiedSpecs = sourceList.toArray(new ResourceLoader.ResourceSpec[0]);
+                        final long afterVersion = tracked.version();
+                        if (afterVersion == beforeVersion) {
+                            capturedVersion = beforeVersion;
+                            stableCapture = true;
+                            break;
+                        }
+                        stableCapture = false;
+                    }
+                } else {
+                    isTracked = false;
+                    capturedVersion = ResourceLoaderSnapshot.computeFallbackVersion(sourceList);
+                    if (existing != null && existing.matches(sourceList, capturedVersion, sourceList.size())) {
+                        return existing;
+                    }
+                    copiedSpecs = sourceList.toArray(new ResourceLoader.ResourceSpec[0]);
+                    stableCapture = true;
+                    break;
+                }
+            }
+            Thread.onSpinWait();
+        }
 
-        for (int i = 0; i < size; i++) {
-            final ResourceLoader.ResourceSpec spec = specs.get(i);
-            if (spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
-                directoryRoots.add(new ResourceIndex.RootDescriptor(i, spec.path, spec.excluded));
-            } else {
-                nonDirBuf[nonDirCount++] = i;
+        if (!stableCapture) {
+            ssoptimizer$logger.warn("[SSOptimizer] 检测到外部未同步修改 ResourceLoader.resourceSpecs，本次返回非缓存快照");
+            synchronized (this) {
+                sourceList = this.resourceSpecs;
+                copiedSpecs = sourceList.toArray(new ResourceLoader.ResourceSpec[0]);
+                capturedVersion = (sourceList instanceof ResourceIndex.TrackedList<?> tracked)
+                        ? tracked.version()
+                        : ResourceLoaderSnapshot.computeFallbackVersion(sourceList);
             }
         }
 
-        final int[] nonDirIndices = new int[nonDirCount];
-        System.arraycopy(nonDirBuf, 0, nonDirIndices, 0, nonDirCount);
-        return ResourceIndex.buildRouteTable(directoryRoots, nonDirIndices, size, version);
-    }
+        final ResourceLoaderSnapshot built = ResourceLoaderSnapshot.build(
+                sourceList, copiedSpecs, capturedVersion);
 
-    @Unique
-    private static long ssoptimizer$computeFallbackVersion(final List<ResourceLoader.ResourceSpec> specs) {
-        long hash = 1469598103934665603L;
-        for (int i = 0; i < specs.size(); i++) {
-            final ResourceLoader.ResourceSpec spec = specs.get(i);
-            hash = (hash ^ System.identityHashCode(spec)) * 1099511628211L;
-            hash = (hash ^ (spec.type == null ? 0 : spec.type.ordinal())) * 1099511628211L;
-            hash = (hash ^ Objects.hashCode(spec.path)) * 1099511628211L;
-            hash = (hash ^ (spec.excluded ? 1 : 0)) * 1099511628211L;
-        }
-        return hash;
-    }
-
-    @Unique
-    private String ssoptimizer$formatNotFoundRoots(final boolean includeExcluded, final boolean includeClasspath) {
-        final StringBuilder sb = new StringBuilder();
-        for (final ResourceLoader.ResourceSpec spec : this.resourceSpecs) {
-            if (!includeExcluded && spec.excluded) {
-                continue;
-            }
-            if (spec.type == ResourceLoader.ResourceType.DIRECTORY) {
-                sb.append(spec.path).append(',');
-            } else if (includeClasspath && spec.type == ResourceLoader.ResourceType.CLASSPATH) {
-                sb.append("CLASSPATH,");
+        if (stableCapture) {
+            synchronized (this) {
+                final List<ResourceLoader.ResourceSpec> latestList = this.resourceSpecs;
+                if (latestList == sourceList) {
+                    final long latestVersion;
+                    final boolean canPublish;
+                    if (latestList instanceof ResourceIndex.TrackedList<?> tracked) {
+                        latestVersion = tracked.version();
+                        canPublish = isTracked
+                                && ResourceIndex.TrackedList.isStableVersion(capturedVersion)
+                                && latestVersion == capturedVersion;
+                    } else {
+                        latestVersion = ResourceLoaderSnapshot.computeFallbackVersion(latestList);
+                        canPublish = !isTracked && latestVersion == capturedVersion;
+                    }
+                    if (canPublish) {
+                        this.ssoptimizer$snapshot = built;
+                    }
+                }
             }
         }
-        if (sb.length() > 0) {
-            sb.setLength(sb.length() - 1);
-        }
-        return sb.toString();
-    }
-
-    @Unique
-    private ResourceIndex.RouteFallback ssoptimizer$routeFallback() {
-        ResourceIndex.RouteFallback fallback = this.ssoptimizer$fallback;
-        if (fallback == null) {
-            fallback = new ResourceLoaderRouteFallback((ResourceLoader) (Object) this);
-            this.ssoptimizer$fallback = fallback;
-        }
-        return fallback;
+        return built;
     }
 }

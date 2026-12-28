@@ -8,13 +8,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * 虚拟线程任务门面，适用于 IO 阻塞与一次性批任务。
- * 不提供帧内屏障；调用方必须通过 {@link Future} 或 {@link #awaitAll(Future[])} 等待结果与异常。
+ * 命名虚拟线程任务入口，适用于少量轻量阻塞或协调型任务。
+ * 批处理叶子任务应提交到共享启动工作池，避免为每个文件单独创建虚拟线程。
  */
 public final class VtWorkers {
-    private static final ExecutorService EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    private static final ExecutorService EXECUTOR = newNamedExecutor("SSOptimizer-VT-");
 
     private VtWorkers() {
+    }
+
+    public static ExecutorService newNamedExecutor(final String namePrefix) {
+        if (namePrefix == null || namePrefix.isBlank()) {
+            throw new IllegalArgumentException("namePrefix must not be blank");
+        }
+        return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name(namePrefix, 1).factory());
     }
 
     public static Future<?> submit(final Runnable task) {
@@ -29,7 +36,12 @@ public final class VtWorkers {
 
     /** 等待全部任务结束后返回；失败时以 {@link RuntimeException} 重抛首个异常，其余异常挂为 suppressed。 */
     public static void awaitAll(final Future<?>... futures) {
+        awaitAll("VtWorkers", futures);
+    }
+
+    public static void awaitAll(final String poolName, final Future<?>... futures) {
         Objects.requireNonNull(futures, "futures");
+        final String label = (poolName == null || poolName.isBlank()) ? "VtWorkers" : poolName;
         Throwable firstFailure = null;
         RuntimeException propagated = null;
         for (final Future<?> future : futures) {
@@ -37,11 +49,11 @@ public final class VtWorkers {
                 future.get();
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("[SSOptimizer] VtWorkers awaitAll interrupted", e);
+                throw new IllegalStateException("[SSOptimizer] " + label + " awaitAll interrupted", e);
             } catch (final ExecutionException e) {
                 if (firstFailure == null) {
                     firstFailure = e.getCause();
-                    propagated = new RuntimeException("[SSOptimizer] VtWorkers task failed", firstFailure);
+                    propagated = new RuntimeException("[SSOptimizer] " + label + " task failed", firstFailure);
                 } else {
                     propagated.addSuppressed(e.getCause());
                 }

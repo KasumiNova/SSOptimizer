@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
+import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
@@ -19,13 +22,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
 final class AtlasPrepareSession {
+    private static final ExecutorService ATLAS_COORDINATOR = VtWorkers.newNamedExecutor("SSOptimizer-AtlasCoord-");
 
     enum State {
         IDLE,
@@ -193,7 +197,7 @@ final class AtlasPrepareSession {
             final AtlasPacker.Page page = packed.pages().get(index);
             final Map<String, RawRgbaImage> pageImages = pendingPageImages[index];
             pendingPageImages[index] = null;
-            pageFutures[index] = VtWorkers.submit(() -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
+            pageFutures[index] = StartupWorkers.submit(() -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
         }
 
         private static ByteBuffer awaitPage(final Future<ByteBuffer> future) {
@@ -291,7 +295,7 @@ final class AtlasPrepareSession {
             if (!state.compareAndSet(State.IDLE, State.PREPARING)) {
                 return false;
             }
-            runnerFuture = VtWorkers.submit(this::runPrepare);
+            runnerFuture = ATLAS_COORDINATOR.submit(this::runPrepare);
             return true;
         }
     }
@@ -358,13 +362,15 @@ final class AtlasPrepareSession {
     @SuppressWarnings("unchecked")
     private void runPrepare() {
         final long startNanos = System.nanoTime();
+        final SsoJfrEvents.SsoLoadStageEvent stage = GameFrameTelemetry.beginLoadStage("ATLAS_PREPARE", "session");
+        int decodedCount = 0;
         try {
             final Map<String, RawRgbaImage> images = decodeAll();
             if (state.get() == State.CANCELLED) {
                 images.clear();
                 return;
             }
-            final int decodedCount = images.size();
+            decodedCount = images.size();
             final AtlasPacker.Result packed;
             if (images.isEmpty()) {
                 packed = new AtlasPacker.Result(List.of(), List.of());
@@ -420,7 +426,7 @@ final class AtlasPrepareSession {
                     final AtlasPacker.Page page = pages.get(i);
                     final Map<String, RawRgbaImage> pageImages = perPageImages[i];
                     perPageImages[i] = null;
-                    pageFutures[i] = VtWorkers.submit(
+                    pageFutures[i] = StartupWorkers.submit(
                             () -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
                     scheduled++;
                 }
@@ -452,6 +458,8 @@ final class AtlasPrepareSession {
                 }
             }
             preparation.completeExceptionally(failure);
+        } finally {
+            GameFrameTelemetry.endLoadStage(stage, decodedCount);
         }
     }
 
@@ -461,41 +469,19 @@ final class AtlasPrepareSession {
             return new ConcurrentHashMap<>();
         }
         final Map<String, RawRgbaImage> images = new ConcurrentHashMap<>(paths.size());
-        final Semaphore gate = new Semaphore(decodeConcurrency);
-        final List<Future<?>> futures = new ArrayList<>(paths.size());
-        for (String path : paths) {
-            futures.add(VtWorkers.submit(() -> {
-                if (state.get() == State.CANCELLED) {
-                    return;
-                }
-                try {
-                    gate.acquire();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    if (state.get() == State.CANCELLED) {
-                        return;
-                    }
-                    throw new IllegalStateException("[SSOptimizer] Atlas decode interrupted", e);
-                }
-                try {
-                    if (state.get() == State.CANCELLED) {
-                        return;
-                    }
-                    final RawRgbaImage image = loader.load(path);
-                    if (image != null) {
-                        images.put(path, image);
-                    }
-                } finally {
-                    gate.release();
-                }
-            }));
-        }
         try {
-            VtWorkers.awaitAll(futures.toArray(new Future[0]));
-        } catch (RuntimeException failure) {
-            for (Future<?> future : futures) {
-                future.cancel(true);
-            }
+            StartupWorkers.forEachBounded(
+                    new ArrayList<>(paths),
+                    decodeConcurrency,
+                    () -> state.get() == State.CANCELLED,
+                    path -> {
+                        final RawRgbaImage image = loader.load(path);
+                        if (image != null) {
+                            images.put(path, image);
+                        }
+                    }
+            );
+        } catch (final RuntimeException failure) {
             if (state.get() == State.CANCELLED) {
                 return new ConcurrentHashMap<>();
             }

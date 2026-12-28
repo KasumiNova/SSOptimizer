@@ -36,6 +36,13 @@ public final class FastResourceImageDecoder {
         return decodeBytes(path, imageBytes, nativePngDecoder);
     }
 
+    public static BufferedImage decodeBytes(final String path, final byte[] imageBytes) throws IOException {
+        if (imageBytes == null || imageBytes.length == 0) {
+            return null;
+        }
+        return decodeBytes(path, imageBytes, NativePngDecoder::decode);
+    }
+
     public static BufferedImage decodeUntracked(final byte[] imageBytes) throws IOException {
         return decodeBytes(null, imageBytes, NativePngDecoder::decode);
     }

@@ -9,6 +9,7 @@ import com.fs.state.AppState;
 import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
+import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,6 +32,13 @@ public abstract class AppDriverMixin {
     private String ssoptimizer$onTraverseState(final AppState state) throws Exception {
         final GameFlowPhase phase = ssoptimizer$resolvePhase(state);
         if (phase != null) {
+            if (phase == GameFlowPhase.TITLE_SCREEN) {
+                GameLoadingState.onEnterTitleScreen();
+            } else if ((phase == GameFlowPhase.CAMPAIGN || phase == GameFlowPhase.COMBAT)
+                    && GameLoadingState.isLoadingFinished()
+                    && !GameLoadingState.isTitleScreenReady()) {
+                GameLoadingState.markTitleScreenReady();
+            }
             SsoProfiler.onEnterState(phase);
         }
         try {

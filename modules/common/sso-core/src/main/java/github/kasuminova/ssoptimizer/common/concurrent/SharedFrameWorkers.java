@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 全局共享的帧内 CPU 任务调度池，主线程必须在同帧等待批次完成。
- * 禁止提交阻塞或长耗时任务；IO 与一次性批任务使用 {@link github.kasuminova.ssoptimizer.util.concurrent.VtWorkers}。
+ * 禁止提交阻塞或长耗时任务；启动期叶子工作使用 {@link StartupWorkers}，少量协调或阻塞任务使用 {@link github.kasuminova.ssoptimizer.util.concurrent.VtWorkers}。
  */
 public final class SharedFrameWorkers {
     private static final Logger LOGGER = Logger.getLogger(SharedFrameWorkers.class);

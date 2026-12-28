@@ -5,6 +5,7 @@ import com.fs.graphics.TextureManager;
 import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderSnapshot;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionEligibility;
@@ -29,15 +30,15 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
+import java.util.function.Predicate;
 
 public final class TextureResourceLoader {
     private static final Logger LOGGER = Logger.getLogger(TextureResourceLoader.class);
     private static final int TARGET_2D = 3553;
     private static final int INTERNAL_FORMAT_RGBA = 6408;
-    private static volatile ResourceLoader.ResourceSpec[] cachedSpecs = new ResourceLoader.ResourceSpec[0];
+    private static final int HEADER_STREAM_BUFFER_BYTES = 8192;
+    private static final int HEADER_MARK_LIMIT_BYTES = 65536;
 
     private TextureResourceLoader() {
     }
@@ -79,9 +80,17 @@ public final class TextureResourceLoader {
         if (!TextureResidencyPolicy.isEnabled()) {
             if (TextureCompressionSupport.isEnabled() && !isFontOverridePath(effectivePath)) {
                 final TextureSourceFingerprint fingerprint = probeManagedFingerprint(resourcePath, effectivePath);
-                final HeaderProbeResult header = probeHeaderMetadata(effectivePath, resourcePath, fingerprint);
-                if (header == null || shouldUseCompressedUploadPath(effectivePath, header.metadata())) {
-                    return loadDecodedAndUpload(loader, textureCache, resourcePath, effectivePath, false, false);
+                final SingleReadImageSource single = probeAndOptionallyReadSource(
+                        effectivePath,
+                        resourcePath,
+                        fingerprint,
+                        header -> !shouldUseCompressedUploadPath(effectivePath, header.metadata()));
+                if (single != null && !single.skippedFullRead() && single.sourceBytes() != null) {
+                    return loadDecodedAndUpload(
+                            loader, textureCache, resourcePath, effectivePath, false, false, single.sourceBytes());
+                }
+                if (single == null) {
+                    return loadDecodedAndUpload(loader, textureCache, resourcePath, effectivePath, false, false, null);
                 }
             }
             return TextureContextTracker.markTextureLoadedInCurrentContext(
@@ -95,41 +104,36 @@ public final class TextureResourceLoader {
 
         if (!isFontOverridePath(effectivePath)) {
             final TextureSourceFingerprint sourceFingerprint = probeManagedFingerprint(resourcePath, effectivePath);
-            final HeaderProbeResult headerResult = probeHeaderMetadata(effectivePath, resourcePath, sourceFingerprint);
-            if (headerResult != null) {
-                final LazyTextureMetadata headerMetadata = headerResult.metadata();
-                final int sourceByteLength = headerResult.sourceByteLength();
-                final boolean trackResidency = TextureResidencyPolicy.shouldTrackResidency(
-                        effectivePath, sourceByteLength, headerMetadata.estimatedGpuBytes);
-                if (!trackResidency) {
-                    if (shouldUseCompressedUploadPath(effectivePath, headerMetadata)) {
-                        return loadDecodedAndUpload(loader, textureCache, resourcePath, effectivePath, false, false);
-                    }
-                    return TextureContextTracker.markTextureLoadedInCurrentContext(
-                            eagerLoad(loader, textureCache, effectivePath, resourcePath), effectivePath);
-                }
-                final boolean defer = TextureResidencyPolicy.shouldDefer(
-                        effectivePath, sourceByteLength, headerMetadata.estimatedGpuBytes);
-                final long now = System.nanoTime();
-                if (defer) {
-                    final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
+            final SingleReadImageSource single = probeAndOptionallyReadSource(
+                    effectivePath,
+                    resourcePath,
+                    sourceFingerprint,
+                    header -> shouldDeferHeader(effectivePath, header));
+            if (single != null) {
+                if (single.skippedFullRead() && single.headerMetadata() != null) {
+                    final LazyTextureMetadata headerMetadata = single.headerMetadata();
+                    final long now = System.nanoTime();
+                    final com.fs.graphics.TextureObject texture =
+                            new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
                     applyMetadata(texture, headerMetadata);
                     TextureResidency.trackPending(texture, effectivePath, null, headerMetadata, now, true);
                     cacheTexture(loader, textureCache, resourcePath, effectivePath, texture);
                     TextureUploader.maybeScheduleDeferredPrepass(effectivePath, sourceFingerprint, headerMetadata);
                     return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
                 }
-                if (shouldUseCompressedUploadPath(effectivePath, headerMetadata)) {
-                    return loadDecodedAndUpload(loader, textureCache, resourcePath, effectivePath, true, false);
+                if (single.sourceBytes() != null) {
+                    final LazyTextureMetadata headerMetadata = single.headerMetadata();
+                    final boolean trackResidency = headerMetadata == null
+                            || TextureResidencyPolicy.shouldTrackResidency(
+                                    effectivePath, single.sourceByteLength(), headerMetadata.estimatedGpuBytes);
+                    final boolean allowDefer = headerMetadata == null;
+                    return loadDecodedAndUpload(
+                            loader, textureCache, resourcePath, effectivePath, trackResidency, allowDefer, single.sourceBytes());
                 }
-                final com.fs.graphics.TextureObject texture = eagerLoad(loader, textureCache, effectivePath, resourcePath);
-                TextureResidency.trackResident(texture, effectivePath, null,
-                        withResolvedColors(headerMetadata, texture), now, true);
-                return TextureContextTracker.markTextureLoadedInCurrentContext(texture, effectivePath);
             }
         }
 
-        return loadDecodedAndUpload(loader, textureCache, resourcePath, effectivePath, true, true);
+        return loadDecodedAndUpload(loader, textureCache, resourcePath, effectivePath, true, true, null);
     }
 
     private static com.fs.graphics.TextureObject loadDecodedAndUpload(
@@ -138,9 +142,12 @@ public final class TextureResourceLoader {
             final String resourcePath,
             final String effectivePath,
             final boolean allowResidencyTracking,
-            final boolean allowDefer) throws IOException {
-        final byte[] sourceBytes = readSourceBytes(effectivePath, resourcePath);
-        final BufferedImage decoded = FastResourceImageDecoder.decodeUntracked(sourceBytes);
+            final boolean allowDefer,
+            final byte[] preReadBytes) throws IOException {
+        final byte[] sourceBytes = preReadBytes != null
+                ? preReadBytes
+                : readSourceBytes(effectivePath, resourcePath);
+        final BufferedImage decoded = FastResourceImageDecoder.decodeBytes(effectivePath, sourceBytes);
         if (decoded == null) {
             return TextureContextTracker.markTextureLoadedInCurrentContext(
                     eagerLoad(loader, textureCache, effectivePath, resourcePath), effectivePath);
@@ -197,87 +204,97 @@ public final class TextureResourceLoader {
                 TextureCompressionSupport.preferredFormat()) != TextureCompressionSupport.Format.NONE;
     }
 
-    private static LazyTextureMetadata withResolvedColors(final LazyTextureMetadata base,
-                                                          final com.fs.graphics.TextureObject texture) {
-        final Color avg = texture.getAverageColor();
-        final Color upper = texture.getUpperHalfColor();
-        final Color lower = texture.getLowerHalfColor();
-        if (avg == null && upper == null && lower == null) {
-            return base;
-        }
-        return new LazyTextureMetadata(
-                base.imageWidth,
-                base.imageHeight,
-                base.hasAlpha,
-                base.alphaKind,
-                base.textureWidth,
-                base.textureHeight,
-                avg,
-                upper,
-                lower,
-                base.estimatedGpuBytes,
-                true
-        );
-    }
-
-    public static HeaderProbeResult probeHeaderMetadata(
+    public static SingleReadImageSource probeAndOptionallyReadSource(
             final String normalizedPath,
             final String originalPath,
-            final TextureSourceFingerprint sourceFingerprint) {
+            final TextureSourceFingerprint sourceFingerprint,
+            final Predicate<HeaderProbeResult> skipFullReadPredicate) {
         if (normalizedPath == null || normalizedPath.isEmpty() || isFontOverridePath(normalizedPath)) {
             return null;
         }
         try {
-            ImageHeaderProbe.ImageHeader header = null;
-            int sourceByteLength = 0;
-
+            File directFile = null;
+            int knownByteLength = 0;
             if (sourceFingerprint != null && sourceFingerprint.resolvedSourcePath() != null) {
-                header = ImageHeaderProbe.probe(new File(sourceFingerprint.resolvedSourcePath()));
-                sourceByteLength = sourceFingerprint.byteLength();
+                directFile = new File(sourceFingerprint.resolvedSourcePath());
+                knownByteLength = sourceFingerprint.byteLength();
             } else {
-                File managedFile = resolveManagedFile(originalPath);
-                if (managedFile == null && !normalizedPath.equals(originalPath)) {
-                    managedFile = resolveManagedFile(normalizedPath);
+                directFile = resolveManagedFile(originalPath);
+                if (directFile == null && !normalizedPath.equals(originalPath)) {
+                    directFile = resolveManagedFile(normalizedPath);
                 }
-                if (managedFile != null) {
-                    header = ImageHeaderProbe.probe(managedFile);
-                    sourceByteLength = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, managedFile.length()));
-                } else {
-                    try (InputStream raw = openStream(originalPath, normalizedPath)) {
-                        if (raw != null) {
-                            final InputStream buffered = raw instanceof BufferedInputStream
-                                    ? raw
-                                    : new BufferedInputStream(raw, 4096);
-                            header = ImageHeaderProbe.probe(buffered);
-                        }
-                    }
+                if (directFile != null) {
+                    knownByteLength = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, directFile.length()));
                 }
             }
 
-            if (header == null) {
-                return null;
-            }
-            final int textureWidth = TextureDimensionSupport.textureDimension(header.width());
-            final int textureHeight = TextureDimensionSupport.textureDimension(header.height());
-            final LazyTextureMetadata metadata = LazyTextureMetadata.headerOnly(
-                    header.width(),
-                    header.height(),
-                    header.hasAlpha(),
-                    textureWidth,
-                    textureHeight,
-                    TextureUploader.estimateTextureGpuBytes(
-                            normalizedPath,
+            try (InputStream raw = openPrimaryStream(directFile, originalPath, normalizedPath)) {
+                if (raw == null) {
+                    return null;
+                }
+                if (knownByteLength == 0 && raw instanceof FileInputStream fileStream) {
+                    knownByteLength = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, fileStream.getChannel().size()));
+                }
+                final BufferedInputStream buffered = raw instanceof BufferedInputStream bis
+                        ? bis
+                        : new BufferedInputStream(raw, HEADER_STREAM_BUFFER_BYTES);
+                buffered.mark(HEADER_MARK_LIMIT_BYTES);
+
+                final ImageHeaderProbe.ImageHeader header = ImageHeaderProbe.probe(buffered);
+                LazyTextureMetadata headerMetadata = null;
+                if (header != null) {
+                    final int textureWidth = TextureDimensionSupport.textureDimension(header.width());
+                    final int textureHeight = TextureDimensionSupport.textureDimension(header.height());
+                    headerMetadata = LazyTextureMetadata.headerOnly(
                             header.width(),
                             header.height(),
+                            header.hasAlpha(),
                             textureWidth,
                             textureHeight,
-                            TextureCompressionSupport.Format.NONE)
-            );
-            return new HeaderProbeResult(sourceByteLength, metadata);
-        } catch (IOException | RuntimeException e) {
-            LOGGER.debug("[SSOptimizer] Header probe failed for " + normalizedPath + ": " + e.getMessage());
+                            TextureUploader.estimateTextureGpuBytes(
+                                    normalizedPath,
+                                    header.width(),
+                                    header.height(),
+                                    textureWidth,
+                                    textureHeight,
+                                    TextureCompressionSupport.Format.NONE)
+                    );
+                    if (skipFullReadPredicate != null
+                            && skipFullReadPredicate.test(new HeaderProbeResult(knownByteLength, headerMetadata))) {
+                        return new SingleReadImageSource(knownByteLength, headerMetadata, true, null);
+                    }
+                }
+
+                byte[] sourceBytes;
+                try {
+                    buffered.reset();
+                    sourceBytes = buffered.readAllBytes();
+                } catch (final IOException resetFailed) {
+                    LOGGER.debug("[SSOptimizer] 图片头长度超出 mark 缓冲，重新读取完整字节: "
+                            + normalizedPath + ": " + resetFailed.getMessage());
+                    try (InputStream reopened = openPrimaryStream(directFile, originalPath, normalizedPath)) {
+                        sourceBytes = reopened != null ? reopened.readAllBytes() : null;
+                    }
+                }
+
+                if (sourceBytes == null) {
+                    return null;
+                }
+                return new SingleReadImageSource(sourceBytes.length, headerMetadata, false, sourceBytes);
+            }
+        } catch (final IOException | RuntimeException e) {
+            LOGGER.debug("[SSOptimizer] Single-read image probe failed for " + normalizedPath + ": " + e.getMessage());
             return null;
         }
+    }
+
+    private static InputStream openPrimaryStream(final File directFile,
+                                                 final String originalPath,
+                                                 final String normalizedPath) throws IOException {
+        if (directFile != null && directFile.isFile()) {
+            return new FileInputStream(directFile);
+        }
+        return openStream(originalPath, normalizedPath);
     }
 
     private static boolean isFontOverridePath(final String normalizedPath) {
@@ -438,7 +455,7 @@ public final class TextureResourceLoader {
             final TexturePixelConversionResult readyPixels = prepared.consumeReadyPixels();
             if (readyPixels == null) {
                 if (eligibleForCompression) {
-                    return loadDecodedAndUpload(loader, textureCache, requestedPath, effectivePath, trackResidency, false);
+                    return loadDecodedAndUpload(loader, textureCache, requestedPath, effectivePath, trackResidency, false, null);
                 }
                 return TextureContextTracker.markTextureLoadedInCurrentContext(
                         eagerLoad(loader, textureCache, effectivePath, requestedPath), effectivePath);
@@ -589,34 +606,35 @@ public final class TextureResourceLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
-        final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
-        for (final ResourceLoader.ResourceSpec spec : specs) {
-            if (spec == null || spec.type == null) {
-                continue;
+        final ResourceLoaderSnapshot snapshot = currentResourceSnapshot();
+        if (snapshot != null) {
+            for (int i = 0; i < snapshot.specCount(); i++) {
+                final File resolved = resolveManagedFileFromSpec(snapshot.specAt(i), resourcePath);
+                if (resolved != null) {
+                    return resolved;
+                }
             }
-            switch (spec.type) {
-                case DIRECTORY: {
-                    if (spec.path == null) {
-                        break;
-                    }
-                    final File resolved = ResourceIndex.fileInDirectory(spec.path, resourcePath);
-                    if (resolved != null) {
-                        return resolved;
-                    }
-                    break;
-                }
-                case ABSOLUTE_AND_CWD: {
-                    final File direct = existingFile(new File(resourcePath));
-                    if (direct != null) {
-                        return direct;
-                    }
-                    break;
-                }
-                default:
-                    break;
+            return null;
+        }
+        for (final ResourceLoader.ResourceSpec spec : copySpecsFallback()) {
+            final File resolved = resolveManagedFileFromSpec(spec, resourcePath);
+            if (resolved != null) {
+                return resolved;
             }
         }
         return null;
+    }
+
+    private static File resolveManagedFileFromSpec(final ResourceLoader.ResourceSpec spec,
+                                                   final String resourcePath) {
+        if (spec == null || spec.type == null) {
+            return null;
+        }
+        return switch (spec.type) {
+            case DIRECTORY -> spec.path == null ? null : ResourceIndex.fileInDirectory(spec.path, resourcePath);
+            case ABSOLUTE_AND_CWD -> existingFile(new File(resourcePath));
+            default -> null;
+        };
     }
 
     public static TextureSourceFingerprint probeManagedFingerprint(
@@ -636,101 +654,73 @@ public final class TextureResourceLoader {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
-        final ResourceIndex.RouteTable routeTable = ResourceIndex.currentDefaultRouteTable();
-        if (routeTable != null) {
-            final ResourceLoader loader = ResourceLoader.getInstance();
-            final boolean routeCurrent;
-            synchronized (loader) {
-                final List<ResourceLoader.ResourceSpec> liveSpecs = loader.getResourceSpecs();
-                routeCurrent = liveSpecs instanceof ResourceIndex.TrackedList<?> tracked
-                        && routeTable.isCurrent(tracked.version(), tracked.size());
+        final ResourceLoaderSnapshot snapshot = currentResourceSnapshot();
+        if (snapshot != null) {
+            final ResourceIndex.FileMetadata meta = snapshot.routeTable().findFirstFileMetadata(resourcePath);
+            if (meta != null) {
+                return new TextureSourceFingerprint(
+                        meta.normalizedAbsolutePath(),
+                        meta.lastModifiedMillis(),
+                        meta.sizeBytes()
+                );
             }
-            if (routeCurrent) {
-                final ResourceIndex.FileMetadata meta = routeTable.findFirstFileMetadata(resourcePath);
-                if (meta != null) {
-                    return new TextureSourceFingerprint(
-                            meta.normalizedAbsolutePath(),
-                            meta.lastModifiedMillis(),
-                            meta.sizeBytes()
-                    );
+            for (int i = 0; i < snapshot.specCount(); i++) {
+                final TextureSourceFingerprint fingerprint =
+                        probeFingerprintFromSpec(snapshot.specAt(i), resourcePath);
+                if (fingerprint != null) {
+                    return fingerprint;
                 }
             }
+            return null;
         }
-        final ResourceLoader.ResourceSpec[] specs = snapshotResourceSpecs();
-        for (final ResourceLoader.ResourceSpec spec : specs) {
-            if (spec == null || spec.type == null) {
-                continue;
-            }
-            switch (spec.type) {
-                case DIRECTORY: {
-                    if (spec.path == null) {
-                        break;
-                    }
-                    final ResourceIndex.FileMetadata meta = ResourceIndex.statDirectory(spec.path, resourcePath);
-                    if (meta != null) {
-                        return new TextureSourceFingerprint(
-                                meta.normalizedAbsolutePath(),
-                                meta.lastModifiedMillis(),
-                                meta.sizeBytes()
-                        );
-                    }
-                    break;
-                }
-                case ABSOLUTE_AND_CWD: {
-                    final TextureSourceFingerprint fingerprint = TextureSourceFingerprint.probe(resourcePath);
-                    if (fingerprint != null) {
-                        return fingerprint;
-                    }
-                    break;
-                }
-                default:
-                    break;
+        for (final ResourceLoader.ResourceSpec spec : copySpecsFallback()) {
+            final TextureSourceFingerprint fingerprint = probeFingerprintFromSpec(spec, resourcePath);
+            if (fingerprint != null) {
+                return fingerprint;
             }
         }
         return null;
+    }
+
+    private static TextureSourceFingerprint probeFingerprintFromSpec(final ResourceLoader.ResourceSpec spec,
+                                                                     final String resourcePath) {
+        if (spec == null || spec.type == null) {
+            return null;
+        }
+        return switch (spec.type) {
+            case DIRECTORY -> {
+                if (spec.path == null) {
+                    yield null;
+                }
+                final ResourceIndex.FileMetadata meta = ResourceIndex.statDirectory(spec.path, resourcePath);
+                yield meta == null ? null : new TextureSourceFingerprint(
+                        meta.normalizedAbsolutePath(),
+                        meta.lastModifiedMillis(),
+                        meta.sizeBytes()
+                );
+            }
+            case ABSOLUTE_AND_CWD -> TextureSourceFingerprint.probe(resourcePath);
+            default -> null;
+        };
     }
 
     private static File existingFile(final File file) {
         return file.exists() ? file : null;
     }
 
-    private static ResourceLoader.ResourceSpec[] snapshotResourceSpecs() {
+    private static ResourceLoaderSnapshot currentResourceSnapshot() {
         final ResourceLoader loader = ResourceLoader.getInstance();
-        final ResourceLoader.ResourceSpec[] previous = cachedSpecs;
-        final ResourceLoader.ResourceSpec[] updated;
-        synchronized (loader) {
-            final List<ResourceLoader.ResourceSpec> specs = loader.getResourceSpecs();
-            if (matchesSnapshot(previous, specs)) {
-                return previous;
-            }
-            updated = specs.toArray(new ResourceLoader.ResourceSpec[0]);
-            cachedSpecs = updated;
+        if (loader instanceof ResourceLoaderSnapshot.Access access) {
+            return access.ssoptimizer$currentSnapshot();
         }
-        if (updated.length > 0) {
-            final List<File> roots = new ArrayList<>(updated.length);
-            for (final ResourceLoader.ResourceSpec spec : updated) {
-                if (spec != null && spec.type == ResourceLoader.ResourceType.DIRECTORY && spec.path != null) {
-                    roots.add(new File(spec.path));
-                }
-            }
-            if (!roots.isEmpty()) {
-                ResourceIndex.warmupAsync(roots);
-            }
-        }
-        return updated;
+        return null;
     }
 
-    private static boolean matchesSnapshot(final ResourceLoader.ResourceSpec[] snapshot,
-                                           final List<ResourceLoader.ResourceSpec> specs) {
-        if (snapshot.length != specs.size()) {
-            return false;
+    private static ResourceLoader.ResourceSpec[] copySpecsFallback() {
+        final ResourceLoader loader = ResourceLoader.getInstance();
+        synchronized (loader) {
+            return loader.getResourceSpecs().toArray(new ResourceLoader.ResourceSpec[0]);
         }
-        for (int i = 0; i < snapshot.length; i++) {
-            if (snapshot[i] != specs.get(i)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public static LazyTextureMetadata metadataFrom(final String resourcePath,
@@ -759,6 +749,12 @@ public final class TextureResourceLoader {
 
     public record HeaderProbeResult(int sourceByteLength,
                                     LazyTextureMetadata metadata) {
+    }
+
+    public record SingleReadImageSource(int sourceByteLength,
+                                        LazyTextureMetadata headerMetadata,
+                                        boolean skippedFullRead,
+                                        byte[] sourceBytes) {
     }
 
     record ResolvedDeferredTexture(DecodedTextureData data,

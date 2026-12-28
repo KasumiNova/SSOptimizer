@@ -18,8 +18,18 @@ public final class TexturePreparationRegistry {
     private static final Logger LOGGER = Logger.getLogger(TexturePreparationRegistry.class);
     private static final long READY_PIXELS_MAX_BYTES = 128L << 20;
 
-    private static final ConcurrentMap<String, CompletableFuture<Prepared>> PENDING = new ConcurrentHashMap<>();
+    private static final AtomicLong SESSION_GENERATION = new AtomicLong(1L);
+    private static final ConcurrentMap<String, TrackedEntry> PENDING = new ConcurrentHashMap<>();
     private static final AtomicLong READY_PIXEL_BYTES = new AtomicLong(0L);
+    private static volatile ForegroundClaimer foregroundClaimer;
+
+    @FunctionalInterface
+    public interface ForegroundClaimer {
+        boolean tryClaimAndPrepare(String normalizedKey, long expectedGeneration);
+    }
+
+    private record TrackedEntry(long generation, CompletableFuture<Prepared> future) {
+    }
 
     private TexturePreparationRegistry() {
     }
@@ -102,7 +112,7 @@ public final class TexturePreparationRegistry {
             return pixels;
         }
 
-        void releasePixelReservation() {
+        public void releasePixelReservation() {
             this.readyPixels = null;
             if (reservedPixelBytes > 0 && pixelBytesReleased.compareAndSet(false, true)) {
                 READY_PIXEL_BYTES.addAndGet(-reservedPixelBytes);
@@ -114,23 +124,48 @@ public final class TexturePreparationRegistry {
         return TextureResourceLoader.isResidencyAvailable();
     }
 
+    public static long currentGeneration() {
+        return SESSION_GENERATION.get();
+    }
+
+    public static void setForegroundClaimer(final ForegroundClaimer claimer) {
+        foregroundClaimer = claimer;
+    }
+
     public static void track(final String path) {
         if (path == null || !isEnabled()) {
             return;
         }
-        PENDING.putIfAbsent(normalizeKey(path), new CompletableFuture<>());
+        trackForGeneration(SESSION_GENERATION.get(), path);
+    }
+
+    public static void trackForGeneration(final long generation, final String path) {
+        if (path == null || generation != SESSION_GENERATION.get()) {
+            return;
+        }
+        PENDING.putIfAbsent(normalizeKey(path), new TrackedEntry(generation, new CompletableFuture<>()));
     }
 
     public static void complete(final String path, final Prepared prepared) {
+        complete(SESSION_GENERATION.get(), path, prepared);
+    }
+
+    public static void complete(final long expectedGeneration, final String path, final Prepared prepared) {
         if (path == null) {
             if (prepared != null) {
                 prepared.releasePixelReservation();
             }
             return;
         }
-        final CompletableFuture<Prepared> future = PENDING.get(normalizeKey(path));
-        if (future != null) {
-            if (!future.complete(prepared) && prepared != null) {
+        if (expectedGeneration != SESSION_GENERATION.get()) {
+            if (prepared != null) {
+                prepared.releasePixelReservation();
+            }
+            return;
+        }
+        final TrackedEntry entry = PENDING.get(normalizeKey(path));
+        if (entry != null && entry.generation() == expectedGeneration) {
+            if (!entry.future().complete(prepared) && prepared != null) {
                 prepared.releasePixelReservation();
             }
         } else if (prepared != null) {
@@ -142,11 +177,33 @@ public final class TexturePreparationRegistry {
         if (path == null || !isEnabled()) {
             return null;
         }
+        return awaitTracked(path);
+    }
 
-        final String key = normalizeKey(path);
-        final CompletableFuture<Prepared> future = PENDING.get(key);
-        if (future == null) {
+    static Prepared awaitTracked(final String path) {
+        if (path == null) {
             return null;
+        }
+        final String key = normalizeKey(path);
+        final TrackedEntry entry = PENDING.get(key);
+        if (entry == null) {
+            return null;
+        }
+        final CompletableFuture<Prepared> future = entry.future();
+
+        if (!future.isDone()) {
+            final ForegroundClaimer claimer = foregroundClaimer;
+            if (claimer != null) {
+                try {
+                    claimer.tryClaimAndPrepare(key, entry.generation());
+                } catch (final Error error) {
+                    PENDING.remove(key, entry);
+                    releaseCompletedFuture(future);
+                    throw error;
+                } catch (final RuntimeException e) {
+                    LOGGER.warn("[SSOptimizer] 前台认领纹理准备失败: " + path, e);
+                }
+            }
         }
 
         Prepared result = null;
@@ -155,31 +212,42 @@ public final class TexturePreparationRegistry {
             return result;
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
+            LOGGER.debug("[SSOptimizer] Interrupted while awaiting prepared texture: " + path, e);
             releaseCompletedFuture(future);
             return null;
         } catch (final CancellationException e) {
+            LOGGER.debug("[SSOptimizer] Prepared texture wait cancelled for " + path);
             return null;
         } catch (final ExecutionException e) {
             LOGGER.warn("[SSOptimizer] Texture preparation failed for " + path + ": " + e.getCause());
             return null;
         } finally {
-            PENDING.remove(key, future);
+            PENDING.remove(key, entry);
             if (result == null) {
                 releaseCompletedFuture(future);
             }
         }
     }
 
-    public static void clear() {
-        final Iterator<Map.Entry<String, CompletableFuture<Prepared>>> it = PENDING.entrySet().iterator();
+    public static long clear() {
+        final long previousGeneration = SESSION_GENERATION.getAndIncrement();
+        final Iterator<Map.Entry<String, TrackedEntry>> it = PENDING.entrySet().iterator();
         while (it.hasNext()) {
-            final Map.Entry<String, CompletableFuture<Prepared>> entry = it.next();
+            final Map.Entry<String, TrackedEntry> entry = it.next();
+            if (entry.getValue().generation() > previousGeneration) {
+                continue;
+            }
             it.remove();
-            final CompletableFuture<Prepared> future = entry.getValue();
+            final CompletableFuture<Prepared> future = entry.getValue().future();
             if (!future.cancel(false)) {
                 releaseCompletedFuture(future);
             }
         }
+        return previousGeneration;
+    }
+
+    static long readyPixelBytesForTests() {
+        return READY_PIXEL_BYTES.get();
     }
 
     private static void releaseCompletedFuture(final CompletableFuture<Prepared> future) {
