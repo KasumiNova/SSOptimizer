@@ -16,6 +16,7 @@ import com.fs.starfarer.api.util.Misc;
 import com.fs.starfarer.api.util.Misc.WeaponSkinType;
 import github.kasuminova.ssoglib.pipeline.NormalBakeExecutor;
 import github.kasuminova.ssoglib.pipeline.PngHeaderReader;
+import github.kasuminova.ssoglib.pipeline.SpecJsonMetadataReader;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
@@ -242,9 +243,15 @@ public abstract class TextureDataMixin {
             }
         }
 
+        List<String> enabledModPaths = ssoGlib$collectEnabledModPaths(enabledMods);
+        boolean willAutoGenNormals = GraphicsLibSettings.autoGenNormals() && isLoadNormal() && !everPerformedAutoGen;
+        if (willAutoGenNormals) {
+            NormalBakeExecutor.warmUpResolverAsync(enabledModPaths);
+        }
+
         if (!everTraversedSpecs) {
             long scanStartNanos = System.nanoTime();
-            List<NormalBakeExecutor.SpecCandidate> candidates = ssoGlib$collectSpecCandidates();
+            List<NormalBakeExecutor.SpecCandidate> candidates = ssoGlib$collectSpecCandidates(enabledModPaths);
             ssoGlib$cachedCandidates = candidates;
             ssoGlib$linkExistingMnsMaps(candidates);
             everTraversedSpecs = true;
@@ -253,13 +260,13 @@ public abstract class TextureDataMixin {
                     + candidates.size() + ", 耗时=" + scanMs + "ms");
         }
 
-        if (GraphicsLibSettings.autoGenNormals() && isLoadNormal() && !everPerformedAutoGen) {
+        if (willAutoGenNormals) {
             List<NormalBakeExecutor.SpecCandidate> candidates = ssoGlib$cachedCandidates;
             if (candidates == null) {
-                candidates = ssoGlib$collectSpecCandidates();
+                candidates = ssoGlib$collectSpecCandidates(enabledModPaths);
                 ssoGlib$cachedCandidates = candidates;
             }
-            ssoGlib$performParallelNormalBake(candidates, enabledMods);
+            ssoGlib$performParallelNormalBake(candidates, enabledModPaths);
             try {
                 Global.getSettings().writeTextFileToCommon(ssoGlib$CACHE_HASH_FILE, Integer.toString(modVersionHash));
             } catch (IOException e) {
@@ -725,9 +732,55 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static List<NormalBakeExecutor.SpecCandidate> ssoGlib$collectSpecCandidates() {
+    private static List<NormalBakeExecutor.SpecCandidate> ssoGlib$collectSpecCandidates(List<String> enabledModPaths) {
         List<NormalBakeExecutor.SpecCandidate> candidates = new ArrayList<>(12288);
         int progressCounter = 0;
+
+        List<ShipHullSpecAPI> allShipHullSpecs = Global.getSettings().getAllShipHullSpecs();
+        List<WeaponSpecAPI> allWeaponSpecs = Global.getSettings().getActuallyAllWeaponSpecs();
+
+        Set<String> pendingBaseHullIds = new LinkedHashSet<>(allShipHullSpecs.size());
+        for (ShipHullSpecAPI hullSpec : allShipHullSpecs) {
+            if (hullSpec.isDefaultDHull()) {
+                continue;
+            }
+            String baseHull = hullSpec.getBaseHullId();
+            if (baseHull != null && !baseHull.isEmpty()
+                    && !baseHullIdToHullStyle.containsKey(baseHull)
+                    && !ssoGlib$missingShipJsonHulls.contains(baseHull)) {
+                pendingBaseHullIds.add(baseHull);
+            }
+        }
+
+        Set<String> pendingWeaponIds = new LinkedHashSet<>(allWeaponSpecs.size());
+        Set<String> pendingMirvIds = new LinkedHashSet<>(64);
+        for (WeaponSpecAPI weaponSpec : allWeaponSpecs) {
+            String weaponId = weaponSpec.getWeaponId();
+            if (weaponId != null && !weaponId.isEmpty()) {
+                pendingWeaponIds.add(weaponId);
+            }
+            if (weaponSpec.getProjectileSpec() instanceof MissileSpecAPI missileSpec) {
+                if (!missileSpec.getTypeString().contentEquals("MOTE")
+                        && !missileSpec.getTypeString().startsWith("FLARE")
+                        && missileSpec.getHullSpec() != null
+                        && missileSpec.getTypeString().startsWith("MIRV")) {
+                    JSONObject behaviorSpec = missileSpec.getBehaviorJSON();
+                    if (behaviorSpec != null && behaviorSpec.has("projectileSpec")) {
+                        Object rawMirvId = behaviorSpec.opt("projectileSpec");
+                        if (rawMirvId instanceof String mirvId && !mirvId.isEmpty()) {
+                            pendingMirvIds.add(mirvId);
+                        }
+                    }
+                }
+            }
+        }
+
+        SpecJsonMetadataReader.BatchResult specBatch = SpecJsonMetadataReader.readBatchForModPaths(
+                enabledModPaths,
+                new ArrayList<>(pendingBaseHullIds),
+                new ArrayList<>(pendingWeaponIds),
+                new ArrayList<>(pendingMirvIds)
+        );
 
         JSONObject styleJson = ssoGlib$loadAllHullStyles();
         if (styleJson != null) {
@@ -771,7 +824,7 @@ public abstract class TextureDataMixin {
         Set<String> fighterSkinsPlayer = new HashSet<>(Global.getSettings().getSpriteKeys("fighterSkinsPlayerOnly"));
         Map<String, List<String>> fighterSkinsByHullId = ssoGlib$indexFighterSkins(fighterSkinsPlayerNpc, fighterSkinsPlayer);
 
-        for (ShipHullSpecAPI hullSpec : Global.getSettings().getAllShipHullSpecs()) {
+        for (ShipHullSpecAPI hullSpec : allShipHullSpecs) {
             if (hullSpec.isDefaultDHull()) {
                 continue;
             }
@@ -808,20 +861,29 @@ public abstract class TextureDataMixin {
 
             String baseHull = hullSpec.getBaseHullId();
             if (!baseHullIdToHullStyle.containsKey(baseHull) && !ssoGlib$missingShipJsonHulls.contains(baseHull)) {
-                JSONObject shipJson;
-                try {
-                    shipJson = Global.getSettings().loadJSON("data/hulls/" + baseHull + ".ship");
-                } catch (IOException | JSONException | RuntimeException ex) {
-                    shipJson = null;
-                }
-                if (shipJson != null && shipJson.has("style")) {
-                    try {
-                        baseHullIdToHullStyle.put(baseHull, shipJson.getString("style"));
-                    } catch (JSONException e) {
-                        Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for hull " + baseHull + ": " + e.getMessage());
+                SpecJsonMetadataReader.ShipStyleResult shipMeta = specBatch.shipStyles().get(baseHull);
+                if (shipMeta != null && shipMeta.foundOnDisk() && !shipMeta.parseError()) {
+                    if (shipMeta.style() != null) {
+                        baseHullIdToHullStyle.put(baseHull, shipMeta.style());
+                    } else {
+                        ssoGlib$missingShipJsonHulls.add(baseHull);
                     }
                 } else {
-                    ssoGlib$missingShipJsonHulls.add(baseHull);
+                    JSONObject shipJson;
+                    try {
+                        shipJson = Global.getSettings().loadJSON("data/hulls/" + baseHull + ".ship");
+                    } catch (IOException | JSONException | RuntimeException ex) {
+                        shipJson = null;
+                    }
+                    if (shipJson != null && shipJson.has("style")) {
+                        try {
+                            baseHullIdToHullStyle.put(baseHull, shipJson.getString("style"));
+                        } catch (JSONException e) {
+                            Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for hull " + baseHull + ": " + e.getMessage());
+                        }
+                    } else {
+                        ssoGlib$missingShipJsonHulls.add(baseHull);
+                    }
                 }
             }
 
@@ -835,7 +897,7 @@ public abstract class TextureDataMixin {
         Set<String> weaponSkinsPlayer = new HashSet<>(Global.getSettings().getSpriteKeys("weaponSkinsPlayerOnly"));
         Map<String, List<String>> weaponSkinsByWeaponId = ssoGlib$indexWeaponSkins(weaponSkinsPlayerNpc, weaponSkinsPlayer);
 
-        for (WeaponSpecAPI weaponSpec : Global.getSettings().getActuallyAllWeaponSpecs()) {
+        for (WeaponSpecAPI weaponSpec : allWeaponSpecs) {
             String key = weaponSpec.getWeaponId();
             boolean autoGenOverride = weaponSpec.hasTag(TextureData.AUTOGEN_OVERRIDE_TAG);
             boolean autoGenAllowed = !weaponSpec.hasTag(TextureData.NO_AUTOGEN_TAG);
@@ -850,43 +912,65 @@ public abstract class TextureDataMixin {
             ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, 0, autoGenAllowed, autoGenOverride);
             ssoGlib$addCandidate(candidates, key, hardpointUnderSpriteName, ObjectType.HARDPOINT_UNDER, 0, autoGenAllowed, autoGenOverride);
 
-            JSONObject weaponJson = ssoGlib$tryLoadJson("data/weapons/" + key + ".wpn");
-            if (weaponJson == null) {
-                weaponJson = ssoGlib$tryLoadJson("data/shipsystems/wpn/" + key + ".wpn");
-            }
-            if (weaponJson != null) {
-                if (weaponJson.has("turretGunSprite")) {
-                    try {
-                        ssoGlib$addCandidate(candidates, key, weaponJson.getString("turretGunSprite"),
-                                ObjectType.TURRET_BARREL, 0, autoGenAllowed, autoGenOverride);
-                    } catch (JSONException e) {
-                        Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for weapon " + key + ": " + e.getMessage());
-                    }
+            SpecJsonMetadataReader.WeaponMetaResult weaponMeta = specBatch.weaponMetas().get(key);
+            if (weaponMeta != null && weaponMeta.foundOnDisk() && !weaponMeta.parseError()) {
+                if (weaponMeta.turretGunSprite() != null) {
+                    ssoGlib$addCandidate(candidates, key, weaponMeta.turretGunSprite(),
+                            ObjectType.TURRET_BARREL, 0, autoGenAllowed, autoGenOverride);
                 }
-                if (weaponJson.has("hardpointGunSprite")) {
-                    try {
-                        ssoGlib$addCandidate(candidates, key, weaponJson.getString("hardpointGunSprite"),
-                                ObjectType.HARDPOINT_BARREL, 0, autoGenAllowed, autoGenOverride);
-                    } catch (JSONException e) {
-                        Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for weapon " + key + ": " + e.getMessage());
-                    }
+                if (weaponMeta.hardpointGunSprite() != null) {
+                    ssoGlib$addCandidate(candidates, key, weaponMeta.hardpointGunSprite(),
+                            ObjectType.HARDPOINT_BARREL, 0, autoGenAllowed, autoGenOverride);
                 }
-                if (weaponJson.has("numFrames")) {
-                    try {
-                        int numFrames = weaponJson.getInt("numFrames");
-                        for (int frame = 1; frame < numFrames; frame++) {
-                            ssoGlib$addCandidate(candidates, key, turretSpriteName, ObjectType.TURRET, frame, autoGenAllowed, autoGenOverride);
-                            ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, frame, autoGenAllowed, autoGenOverride);
-                        }
-                        weaponIdToAnimFrames.put(key, numFrames);
-                    } catch (JSONException e) {
-                        Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for weapon " + key + ": " + e.getMessage());
+                if (weaponMeta.numFrames() != null) {
+                    int numFrames = weaponMeta.numFrames();
+                    for (int frame = 1; frame < numFrames; frame++) {
+                        ssoGlib$addCandidate(candidates, key, turretSpriteName, ObjectType.TURRET, frame, autoGenAllowed, autoGenOverride);
+                        ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, frame, autoGenAllowed, autoGenOverride);
                     }
+                    weaponIdToAnimFrames.put(key, numFrames);
                 } else {
                     weaponIdToAnimFrames.put(key, 0);
                 }
             } else {
-                Global.getLogger(TextureData.class).log(Level.WARN, "Failed to find JSON for weapon " + key);
+                JSONObject weaponJson = ssoGlib$tryLoadJson("data/weapons/" + key + ".wpn");
+                if (weaponJson == null) {
+                    weaponJson = ssoGlib$tryLoadJson("data/shipsystems/wpn/" + key + ".wpn");
+                }
+                if (weaponJson != null) {
+                    if (weaponJson.has("turretGunSprite")) {
+                        try {
+                            ssoGlib$addCandidate(candidates, key, weaponJson.getString("turretGunSprite"),
+                                    ObjectType.TURRET_BARREL, 0, autoGenAllowed, autoGenOverride);
+                        } catch (JSONException e) {
+                            Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for weapon " + key + ": " + e.getMessage());
+                        }
+                    }
+                    if (weaponJson.has("hardpointGunSprite")) {
+                        try {
+                            ssoGlib$addCandidate(candidates, key, weaponJson.getString("hardpointGunSprite"),
+                                    ObjectType.HARDPOINT_BARREL, 0, autoGenAllowed, autoGenOverride);
+                        } catch (JSONException e) {
+                            Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for weapon " + key + ": " + e.getMessage());
+                        }
+                    }
+                    if (weaponJson.has("numFrames")) {
+                        try {
+                            int numFrames = weaponJson.getInt("numFrames");
+                            for (int frame = 1; frame < numFrames; frame++) {
+                                ssoGlib$addCandidate(candidates, key, turretSpriteName, ObjectType.TURRET, frame, autoGenAllowed, autoGenOverride);
+                                ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, frame, autoGenAllowed, autoGenOverride);
+                            }
+                            weaponIdToAnimFrames.put(key, numFrames);
+                        } catch (JSONException e) {
+                            Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for weapon " + key + ": " + e.getMessage());
+                        }
+                    } else {
+                        weaponIdToAnimFrames.put(key, 0);
+                    }
+                } else {
+                    Global.getLogger(TextureData.class).log(Level.WARN, "Failed to find JSON for weapon " + key);
+                }
             }
 
             List<String> skinKeys = weaponSkinsByWeaponId.get(key);
@@ -936,21 +1020,29 @@ public abstract class TextureDataMixin {
                                     Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for missile " + missileKey + ": " + e.getMessage());
                                 }
                                 if (mirvKey != null) {
-                                    JSONObject mirvJson = ssoGlib$tryLoadJson("data/weapons/proj/" + mirvKey + ".proj");
-                                    if (mirvJson == null) {
-                                        mirvJson = ssoGlib$tryLoadJson("data/shipsystems/proj/" + mirvKey + ".proj");
-                                    }
-                                    if (mirvJson != null) {
-                                        if (mirvJson.has("sprite")) {
-                                            try {
-                                                ssoGlib$addCandidate(candidates, mirvKey, mirvJson.getString("sprite"),
-                                                        ObjectType.MISSILE, 0, autoGenAllowed, autoGenOverride);
-                                            } catch (JSONException e) {
-                                                Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for MIRV " + mirvKey + ": " + e.getMessage());
-                                            }
+                                    SpecJsonMetadataReader.ProjSpriteResult mirvMeta = specBatch.projSprites().get(mirvKey);
+                                    if (mirvMeta != null && mirvMeta.foundOnDisk() && !mirvMeta.parseError()) {
+                                        if (mirvMeta.sprite() != null) {
+                                            ssoGlib$addCandidate(candidates, mirvKey, mirvMeta.sprite(),
+                                                    ObjectType.MISSILE, 0, autoGenAllowed, autoGenOverride);
                                         }
                                     } else {
-                                        Global.getLogger(TextureData.class).log(Level.WARN, "Failed to find JSON for MIRV " + mirvKey);
+                                        JSONObject mirvJson = ssoGlib$tryLoadJson("data/weapons/proj/" + mirvKey + ".proj");
+                                        if (mirvJson == null) {
+                                            mirvJson = ssoGlib$tryLoadJson("data/shipsystems/proj/" + mirvKey + ".proj");
+                                        }
+                                        if (mirvJson != null) {
+                                            if (mirvJson.has("sprite")) {
+                                                try {
+                                                    ssoGlib$addCandidate(candidates, mirvKey, mirvJson.getString("sprite"),
+                                                            ObjectType.MISSILE, 0, autoGenAllowed, autoGenOverride);
+                                                } catch (JSONException e) {
+                                                    Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for MIRV " + mirvKey + ": " + e.getMessage());
+                                                }
+                                            }
+                                        } else {
+                                            Global.getLogger(TextureData.class).log(Level.WARN, "Failed to find JSON for MIRV " + mirvKey);
+                                        }
                                     }
                                 }
                             }
@@ -1037,7 +1129,7 @@ public abstract class TextureDataMixin {
 
     @Unique
     private static void ssoGlib$performParallelNormalBake(List<NormalBakeExecutor.SpecCandidate> candidates,
-                                                         List<ModSpecAPI> enabledMods) {
+                                                         List<String> enabledModPaths) {
         ObjectType[] allTypes = ObjectType.values();
         // 按源贴图路径去重，同一源贴图的首个条目决定缓存文件名，其余条目共享同一个 TextureEntry。
         Map<String, List<NormalBakeExecutor.SpecCandidate>> missingBySprite = new LinkedHashMap<>(4096);
@@ -1095,7 +1187,6 @@ public abstract class TextureDataMixin {
         }
 
         String graphicsLibPath = ssoGlib$resolveGraphicsLibPath();
-        List<String> enabledModPaths = ssoGlib$collectEnabledModPaths(enabledMods);
 
         long bakeStartNanos = System.nanoTime();
         List<NormalBakeExecutor.BakeResult> results = NormalBakeExecutor.executeBatchForModPaths(

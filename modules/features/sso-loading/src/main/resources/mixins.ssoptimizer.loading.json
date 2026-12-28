@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "loading.BaseGameStateTexCompressOverlayMixin",
+    "loading.CodexDataV2Mixin",
     "loading.CombatStateTexCompressOverlayMixin",
     "loading.CsvParserMixin",
     "loading.FighterWingSpreadsheetLoaderMixin",
@@ -12,6 +13,7 @@
     "loading.JaninoJavaSourceClassLoaderMixin",
     "loading.LoadingUtilsMixin",
     "loading.MiscTokenizerMixin",
+    "loading.MultiBlueprintItemPluginMixin",
     "loading.MusicManagerShutdownMixin",
     "loading.MusicPollingRunnableMixin",
     "loading.OggDecoderMixin",

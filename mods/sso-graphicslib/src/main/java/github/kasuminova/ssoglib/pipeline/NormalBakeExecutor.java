@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -23,6 +25,7 @@ public final class NormalBakeExecutor {
     private static final String INDEX_FILE_NAME = "normal-cache-index.tsv";
 
     private static volatile ModResourceResolver cachedResolver;
+    private static volatile CompletableFuture<ModResourceResolver> resolverFuture;
     private static volatile NormalCacheIndex cachedIndex;
 
     public enum BakeStatus {
@@ -102,36 +105,123 @@ public final class NormalBakeExecutor {
         return result;
     }
 
+    public static void warmUpResolverAsync(List<String> enabledModPaths) {
+        if (cachedResolver != null || resolverFuture != null) {
+            return;
+        }
+        List<String> pathsCopy = enabledModPaths != null ? new ArrayList<>(enabledModPaths) : List.of();
+        CompletableFuture<ModResourceResolver> created;
+        synchronized (NormalBakeExecutor.class) {
+            if (cachedResolver != null || resolverFuture != null) {
+                return;
+            }
+            created = new CompletableFuture<>();
+            resolverFuture = created;
+        }
+        Thread warmupThread = new Thread(() -> {
+            try {
+                ModResourceResolver built = buildAndCacheResolver(pathsCopy);
+                created.complete(built);
+            } catch (Throwable t) {
+                LOGGER.warn("[SSO-GraphicsLib] 后台预热源贴图磁盘索引失败，后续将转为同步构建: " + t.getMessage());
+                synchronized (NormalBakeExecutor.class) {
+                    if (resolverFuture == created) {
+                        resolverFuture = null;
+                    }
+                }
+                created.completeExceptionally(t);
+            }
+        }, "SSO-Glib-ResolverWarmup");
+        warmupThread.setDaemon(true);
+        try {
+            warmupThread.start();
+        } catch (Throwable t) {
+            LOGGER.warn("[SSO-GraphicsLib] 启动源贴图磁盘索引预热线程失败，后续将转为同步构建: " + t.getMessage());
+            synchronized (NormalBakeExecutor.class) {
+                if (resolverFuture == created) {
+                    resolverFuture = null;
+                }
+            }
+            created.completeExceptionally(t);
+        }
+    }
+
+    static List<Path> buildRootsLowToHigh(List<String> enabledModPaths) {
+        List<Path> rootsLowToHigh = new ArrayList<>((enabledModPaths != null ? enabledModPaths.size() : 0) + 2);
+        Path gameRoot = GlibModInitializer.gameRootDir();
+        if (gameRoot != null) {
+            Path coreDir = gameRoot.resolve("starsector-core");
+            if (Files.isDirectory(coreDir)) {
+                rootsLowToHigh.add(coreDir);
+            }
+            rootsLowToHigh.add(gameRoot);
+        }
+        if (enabledModPaths != null) {
+            for (String pathStr : enabledModPaths) {
+                if (pathStr != null && !pathStr.isEmpty()) {
+                    rootsLowToHigh.add(Path.of(pathStr));
+                }
+            }
+        }
+        return rootsLowToHigh;
+    }
+
     private static ModResourceResolver getOrBuildResolver(List<String> enabledModPaths) {
         ModResourceResolver existing = cachedResolver;
         if (existing != null) {
             return existing;
         }
+        CompletableFuture<ModResourceResolver> pending = resolverFuture;
+        if (pending != null) {
+            ModResourceResolver awaited = awaitPendingResolver(pending, enabledModPaths);
+            if (awaited != null) {
+                return awaited;
+            }
+        }
         synchronized (NormalBakeExecutor.class) {
             if (cachedResolver != null) {
                 return cachedResolver;
             }
-            List<Path> rootsLowToHigh = new ArrayList<>((enabledModPaths != null ? enabledModPaths.size() : 0) + 2);
-            Path gameRoot = GlibModInitializer.gameRootDir();
-            if (gameRoot != null) {
-                Path coreDir = gameRoot.resolve("starsector-core");
-                if (Files.isDirectory(coreDir)) {
-                    rootsLowToHigh.add(coreDir);
-                }
-                rootsLowToHigh.add(gameRoot);
+            pending = resolverFuture;
+            if (pending == null) {
+                return buildAndCacheResolver(enabledModPaths);
             }
-            if (enabledModPaths != null) {
-                for (String pathStr : enabledModPaths) {
-                    if (pathStr != null && !pathStr.isEmpty()) {
-                        rootsLowToHigh.add(Path.of(pathStr));
-                    }
-                }
-            }
-            ModResourceResolver built = ModResourceResolver.index(rootsLowToHigh);
-            cachedResolver = built;
-            LOGGER.info("[SSO-GraphicsLib] 已建立源贴图磁盘索引: 文件数=" + built.indexedFileCount());
-            return built;
         }
+        ModResourceResolver awaited = awaitPendingResolver(pending, enabledModPaths);
+        if (awaited != null) {
+            return awaited;
+        }
+        synchronized (NormalBakeExecutor.class) {
+            if (cachedResolver != null) {
+                return cachedResolver;
+            }
+            if (resolverFuture != null) {
+                return ModResourceResolver.withoutGraphicsIndex(buildRootsLowToHigh(enabledModPaths));
+            }
+            return buildAndCacheResolver(enabledModPaths);
+        }
+    }
+
+    private static ModResourceResolver awaitPendingResolver(CompletableFuture<ModResourceResolver> pending,
+                                                            List<String> enabledModPaths) {
+        try {
+            return pending.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOGGER.warn("[SSO-GraphicsLib] 等待后台源贴图索引预热被中断，本次临时使用按路径直查解析器");
+            return ModResourceResolver.withoutGraphicsIndex(buildRootsLowToHigh(enabledModPaths));
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            LOGGER.warn("[SSO-GraphicsLib] 获取后台预热源贴图索引失败，将转为同步构建: " + cause.getMessage());
+            return null;
+        }
+    }
+
+    private static ModResourceResolver buildAndCacheResolver(List<String> enabledModPaths) {
+        ModResourceResolver built = ModResourceResolver.index(buildRootsLowToHigh(enabledModPaths));
+        cachedResolver = built;
+        LOGGER.info("[SSO-GraphicsLib] 已建立源贴图磁盘索引: 文件数=" + built.indexedFileCount());
+        return built;
     }
 
     private static NormalCacheIndex getOrLoadCacheIndex() {

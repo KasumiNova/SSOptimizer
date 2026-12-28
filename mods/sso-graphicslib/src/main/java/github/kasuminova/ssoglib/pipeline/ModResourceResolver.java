@@ -13,9 +13,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ModResourceResolver {
     private static final Logger LOGGER = Logger.getLogger(ModResourceResolver.class);
+    private static final int MAX_INDEX_WORKERS = 16;
+
+    private record GraphicsRoot(Path root, Path graphicsDir) {
+    }
+
+    private record IndexedFile(String relativePath, String lowerPath, Path file) {
+    }
+
     public record ResolvedResource(
             Path file,
             String sourcePathKey,
@@ -42,49 +55,140 @@ public final class ModResourceResolver {
      */
     public static ModResourceResolver index(List<Path> rootsLowToHigh) {
         List<Path> validRoots = new ArrayList<>();
-        for (Path root : rootsLowToHigh) {
-            if (root == null) {
-                continue;
-            }
-            Path normalized = root.toAbsolutePath().normalize();
-            if (Files.isDirectory(normalized) && !validRoots.contains(normalized)) {
-                validRoots.add(normalized);
+        if (rootsLowToHigh != null) {
+            for (Path root : rootsLowToHigh) {
+                if (root == null) {
+                    continue;
+                }
+                Path normalized = root.toAbsolutePath().normalize();
+                if (Files.isDirectory(normalized) && !validRoots.contains(normalized)) {
+                    validRoots.add(normalized);
+                }
             }
         }
 
-        Map<String, Path> exactIndex = new HashMap<>(16384);
-        Map<String, Path> lowerIndex = new HashMap<>(16384);
-
+        List<GraphicsRoot> graphicsRoots = new ArrayList<>(validRoots.size());
         for (Path root : validRoots) {
             Path graphicsDir = root.resolve("graphics");
-            if (!Files.isDirectory(graphicsDir)) {
-                continue;
+            if (Files.isDirectory(graphicsDir)) {
+                graphicsRoots.add(new GraphicsRoot(root, graphicsDir));
             }
-            try {
-                Files.walkFileTree(graphicsDir, new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                        if (attrs.isRegularFile()) {
-                            String rel = normalizeRelativePath(root.relativize(file).toString());
-                            if (rel != null) {
-                                exactIndex.put(rel, file);
-                                lowerIndex.put(rel.toLowerCase(Locale.ROOT), file);
-                            }
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
+        }
 
-                    @Override
-                    public FileVisitResult visitFileFailed(Path file, IOException exc) {
-                        LOGGER.warn("[SSO-GraphicsLib] 访问模组贴图文件失败，已跳过: " + file + " (" + exc.getMessage() + ")");
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
-            } catch (IOException e) {
-                LOGGER.warn("[SSO-GraphicsLib] 扫描模组贴图目录失败，已跳过: " + graphicsDir + " (" + e.getMessage() + ")");
+        if (graphicsRoots.isEmpty()) {
+            return new ModResourceResolver(validRoots, Map.of(), Map.of());
+        }
+
+        List<List<IndexedFile>> perRootResults = scanGraphicsRoots(graphicsRoots);
+
+        int totalEntries = 0;
+        for (List<IndexedFile> entries : perRootResults) {
+            totalEntries += entries.size();
+        }
+        int initialCapacity = Math.max(16, (int) (totalEntries / 0.75f) + 1);
+        Map<String, Path> exactIndex = new HashMap<>(initialCapacity);
+        Map<String, Path> lowerIndex = new HashMap<>(initialCapacity);
+
+        // 严格按低到高优先级顺序合并，保证高优先级根目录覆盖低优先级同名相对路径。
+        for (List<IndexedFile> entries : perRootResults) {
+            for (IndexedFile entry : entries) {
+                exactIndex.put(entry.relativePath(), entry.file());
+                lowerIndex.put(entry.lowerPath(), entry.file());
             }
         }
         return new ModResourceResolver(validRoots, exactIndex, lowerIndex);
+    }
+
+    static ModResourceResolver withoutGraphicsIndex(List<Path> rootsLowToHigh) {
+        List<Path> validRoots = new ArrayList<>();
+        if (rootsLowToHigh != null) {
+            for (Path root : rootsLowToHigh) {
+                if (root == null) {
+                    continue;
+                }
+                Path normalized = root.toAbsolutePath().normalize();
+                if (Files.isDirectory(normalized) && !validRoots.contains(normalized)) {
+                    validRoots.add(normalized);
+                }
+            }
+        }
+        return new ModResourceResolver(validRoots, Map.of(), Map.of());
+    }
+
+    private static List<List<IndexedFile>> scanGraphicsRoots(List<GraphicsRoot> graphicsRoots) {
+        int dirCount = graphicsRoots.size();
+        if (dirCount == 1) {
+            GraphicsRoot single = graphicsRoots.get(0);
+            return List.of(scanSingleGraphicsRoot(single.root(), single.graphicsDir()));
+        }
+
+        int workerCount = Math.max(1, Math.min(Math.min(MAX_INDEX_WORKERS, Runtime.getRuntime().availableProcessors()), dirCount));
+        AtomicInteger threadId = new AtomicInteger(1);
+        ExecutorService pool = Executors.newFixedThreadPool(workerCount, runnable -> {
+            Thread thread = new Thread(runnable, "SSO-Glib-Index-" + threadId.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        });
+
+        List<Future<List<IndexedFile>>> futures = new ArrayList<>(dirCount);
+        boolean interrupted = false;
+        try {
+            for (GraphicsRoot target : graphicsRoots) {
+                futures.add(pool.submit(() -> scanSingleGraphicsRoot(target.root(), target.graphicsDir())));
+            }
+
+            List<List<IndexedFile>> results = new ArrayList<>(dirCount);
+            for (int i = 0; i < dirCount; i++) {
+                GraphicsRoot target = graphicsRoots.get(i);
+                try {
+                    results.add(futures.get(i).get());
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    Thread.currentThread().interrupt();
+                    LOGGER.warn("[SSO-GraphicsLib] 并行扫描模组贴图目录被中断，已跳过剩余目录: " + target.graphicsDir());
+                    break;
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    LOGGER.warn("[SSO-GraphicsLib] 并行扫描模组贴图目录失败，已跳过: "
+                            + target.graphicsDir() + " (" + cause.getMessage() + ")");
+                    results.add(List.of());
+                }
+            }
+            return results;
+        } finally {
+            if (interrupted) {
+                pool.shutdownNow();
+            } else {
+                pool.shutdown();
+            }
+        }
+    }
+
+    private static List<IndexedFile> scanSingleGraphicsRoot(Path root, Path graphicsDir) {
+        List<IndexedFile> entries = new ArrayList<>(256);
+        try {
+            Files.walkFileTree(graphicsDir, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (attrs.isRegularFile()) {
+                        String rel = normalizeRelativePath(root.relativize(file).toString());
+                        if (rel != null) {
+                            entries.add(new IndexedFile(rel, rel.toLowerCase(Locale.ROOT), file));
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                    LOGGER.warn("[SSO-GraphicsLib] 访问模组贴图文件失败，已跳过: " + file + " (" + exc.getMessage() + ")");
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            LOGGER.warn("[SSO-GraphicsLib] 扫描模组贴图目录失败，已跳过: " + graphicsDir + " (" + e.getMessage() + ")");
+        }
+        return entries;
     }
 
     public ResolvedResource resolve(String relativePath) {
@@ -93,7 +197,7 @@ public final class ModResourceResolver {
             return null;
         }
         Path found = graphicsExactIndex.get(normalized);
-        if (found == null && normalized.startsWith("graphics/")) {
+        if (found == null && normalized.regionMatches(true, 0, "graphics/", 0, 9)) {
             found = graphicsLowerIndex.get(normalized.toLowerCase(Locale.ROOT));
         }
         if (found == null) {

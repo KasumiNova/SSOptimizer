@@ -1,7 +1,11 @@
 package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.starfarer.loading.ShipHullSpreadsheetLoader;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.loading.spec.FastRemovalIdList;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecSpreadsheetPreloader;
+import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.spongepowered.asm.mixin.Mixin;
@@ -9,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
 
 @Mixin(value = ShipHullSpreadsheetLoader.class, remap = false)
 public abstract class ShipHullSpreadsheetLoaderMixin {
@@ -20,5 +26,23 @@ public abstract class ShipHullSpreadsheetLoaderMixin {
     private static JSONArray ssoptimizer$readCsvMerged(final String keyColumn, final String path)
             throws IOException, JSONException {
         return SpecSpreadsheetPreloader.readCsvMerged(keyColumn, path);
+    }
+
+    @Redirect(method = "load()V",
+            at = @At(value = "NEW",
+                    target = "(Ljava/util/Collection;)Ljava/util/ArrayList;"),
+            require = 1, remap = false)
+    private static ArrayList<String> ssoptimizer$newFastRemovalIdList(final Collection<String> ids) {
+        return new FastRemovalIdList(ids);
+    }
+
+    @Redirect(method = "load()V",
+            at = @At(value = "INVOKE",
+                    target = "Lorg/apache/log4j/Logger;info(Ljava/lang/Object;)V"),
+            require = 1, remap = false)
+    private static void ssoptimizer$skipVerboseApplyLog(final Logger logger, final Object message) {
+        if (SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE)) {
+            logger.info(message);
+        }
     }
 }
