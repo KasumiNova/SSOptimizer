@@ -75,11 +75,41 @@ public final class ParticleBatchHelper {
         return Math.max(0, Math.min(255, Math.round(component * brightness)));
     }
 
-    public static void beginSmoothBatch() { currentBatches().smooth.begin(); }
-    public static void beginNegativeBatch() { currentBatches().negative.begin(); }
-    public static void beginSmokeBatch() { currentBatches().smoke.begin(); }
-    public static void beginGenericTextureBatch() { currentBatches().generic.begin(); }
-    public static void beginNebulaBatch() { currentBatches().nebula.begin(); }
+    public static void pushForceLegacyBatch() {
+        currentBatches().forceLegacyDepth++;
+    }
+
+    public static void popForceLegacyBatch() {
+        final BatchSet batches = currentBatches();
+        if (batches.forceLegacyDepth > 0) {
+            batches.forceLegacyDepth--;
+        }
+    }
+
+    public static boolean beginSmoothBatch(boolean allowModern) {
+        final BatchSet batches = currentBatches();
+        return batches.smooth.beginWithLegacyQuads(allowModern && batches.forceLegacyDepth == 0);
+    }
+
+    public static boolean beginNegativeBatch(boolean allowModern) {
+        final BatchSet batches = currentBatches();
+        return batches.negative.beginWithLegacyQuads(allowModern && batches.forceLegacyDepth == 0);
+    }
+
+    public static boolean beginSmokeBatch(boolean allowModern) {
+        final BatchSet batches = currentBatches();
+        return batches.smoke.begin(allowModern && batches.forceLegacyDepth == 0);
+    }
+
+    public static boolean beginGenericTextureBatch(boolean allowModern) {
+        final BatchSet batches = currentBatches();
+        return batches.generic.begin(allowModern && batches.forceLegacyDepth == 0);
+    }
+
+    public static boolean beginNebulaBatch(boolean allowModern) {
+        final BatchSet batches = currentBatches();
+        return batches.nebula.begin(allowModern && batches.forceLegacyDepth == 0);
+    }
 
     public static boolean isSmoothBatchActive() { return currentBatches().smooth.isActive(); }
     public static boolean isNegativeBatchActive() { return currentBatches().negative.isActive(); }
@@ -88,6 +118,7 @@ public final class ParticleBatchHelper {
     public static boolean isNebulaBatchActive() { return currentBatches().nebula.isActive(); }
 
     public static boolean hasPendingSmoothBatch() { return currentBatches().smooth.hasPending(); }
+    public static boolean hasPendingNegativeBatch() { return currentBatches().negative.hasPending(); }
 
     public static void addSmoothParticle(int r, int g, int b, int a, float x, float y,
                                          float offsetX, float offsetY, float size) {
@@ -154,8 +185,8 @@ public final class ParticleBatchHelper {
                 .nebula(color, x, y, angle, offsetX, offsetY, width, height, u0, v0, u1, v1);
     }
 
-    public static void flushSmoothBatch() { currentBatches().smooth.flush(); }
-    public static void flushNegativeBatch() { currentBatches().negative.flush(); }
+    public static boolean flushSmoothBatch() { return currentBatches().smooth.flushWithLegacyQuads(); }
+    public static boolean flushNegativeBatch() { return currentBatches().negative.flushWithLegacyQuads(); }
     public static void flushSmokeBatch() { currentBatches().smoke.flush(); }
     public static void flushGenericTextureBatch() { currentBatches().generic.flush(); }
     public static void flushNebulaBatch() { currentBatches().nebula.flush(); }
@@ -200,6 +231,7 @@ public final class ParticleBatchHelper {
     }
 
     private static final class BatchSet {
+        int forceLegacyDepth;
         final Batch smooth = new Batch(Kind.SMOOTH);
         final Batch negative = new Batch(Kind.NEGATIVE);
         final Batch smoke = new Batch(Kind.SMOKE);
@@ -211,6 +243,7 @@ public final class ParticleBatchHelper {
         private final Kind kind;
         private ParticleParameters pending;
         private boolean active;
+        private boolean legacyQuadsOpen;
         private int src = -1;
         private int dst = -1;
 
@@ -218,13 +251,21 @@ public final class ParticleBatchHelper {
             this.kind = kind;
         }
 
-        void begin() {
+        boolean begin(boolean allowModern) {
             if (pending != null) {
                 pending.release();
                 pending = null;
             }
             src = dst = -1;
-            active = ParticleBatchGl.canSubmitOnRecordingThread(kind == Kind.GENERIC || kind == Kind.NEBULA);
+            legacyQuadsOpen = false;
+            active = allowModern && ParticleBatchGl.canSubmitOnRecordingThread(kind == Kind.GENERIC || kind == Kind.NEBULA);
+            return active;
+        }
+
+        boolean beginWithLegacyQuads(boolean allowModern) {
+            boolean started = begin(allowModern);
+            legacyQuadsOpen = !started;
+            return started;
         }
 
         boolean isActive() {
@@ -262,6 +303,13 @@ public final class ParticleBatchHelper {
                 active = false;
                 src = dst = -1;
             }
+        }
+
+        boolean flushWithLegacyQuads() {
+            boolean needLegacyEnd = legacyQuadsOpen;
+            legacyQuadsOpen = false;
+            flush();
+            return needLegacyEnd;
         }
 
         private void flushPending() {

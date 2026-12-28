@@ -6,6 +6,7 @@ import com.fs.graphics.particle.NebulaParticle;
 import com.fs.graphics.particle.NegativeParticle;
 import com.fs.graphics.particle.SmokeParticle;
 import com.fs.graphics.particle.SmoothParticle;
+import com.fs.starfarer.combat.entities.ContrailParticle;
 import com.fs.starfarer.renderers.fx.DetailedSmokeParticle;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 
@@ -539,6 +540,7 @@ public final class ParticleRingBuffer {
         return cls == GenericTextureParticle.class
                 || cls == SmoothParticle.class
                 || cls == SmokeParticle.class
+                || cls == ContrailParticle.class
                 || cls == DetailedSmokeParticle.class
                 || cls == NegativeParticle.class
                 || cls == NebulaParticle.class;

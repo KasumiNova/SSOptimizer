@@ -3,6 +3,8 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.SmokeParticle;
+import com.fs.graphics.particle.SmoothParticle;
+import com.fs.starfarer.combat.entities.ContrailParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
@@ -51,7 +53,9 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
     @Overwrite(remap = false)
     public void preBatch() {
         ssoptimizer$configureBatch();
-        ParticleBatchHelper.beginSmoothBatch();
+        if (!ParticleBatchHelper.beginSmoothBatch(ssoptimizer$isKnownSmoothClass())) {
+            BridgeSupport.recordLegacyBeginQuads();
+        }
     }
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
@@ -70,10 +74,15 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void postBatch() {
+        boolean hadModernBatch = ParticleBatchHelper.isSmoothBatchActive()
+                || ParticleBatchHelper.hasPendingSmoothBatch();
         if (ParticleBatchHelper.hasPendingSmoothBatch()) {
             ssoptimizer$configureBatch();
         }
-        ParticleBatchHelper.flushSmoothBatch();
+        if (ParticleBatchHelper.flushSmoothBatch()
+                || (!hadModernBatch && BridgeSupport.hasOpenRecordingPrimitive())) {
+            BridgeSupport.recordLegacyEndQuads();
+        }
         BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
     }
 
@@ -110,8 +119,16 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
     }
 
     @Unique
+    private boolean ssoptimizer$isKnownSmoothClass() {
+        Class<?> cls = ((Object) this).getClass();
+        return cls == SmoothParticle.class
+                || cls == SmokeParticle.class
+                || cls == ContrailParticle.class;
+    }
+
+    @Unique
     private void ssoptimizer$configureBatch() {
-        BlendFactor destinationBlend = (Object) this instanceof SmokeParticle
+        BlendFactor destinationBlend = ssoptimizer$isSmoothAlphaBlend()
                 ? BlendFactor.ONE_MINUS_SRC_ALPHA
                 : BlendFactor.ONE;
         BridgeSupport.recordLegacyTextureBlend(

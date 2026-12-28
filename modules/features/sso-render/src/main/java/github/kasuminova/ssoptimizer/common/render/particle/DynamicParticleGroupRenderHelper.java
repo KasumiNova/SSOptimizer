@@ -65,7 +65,12 @@ public final class DynamicParticleGroupRenderHelper {
                 ring.endParallelRead();
             }
         }
-        renderRingArray(customSnapshot, 0, customSnapshot.length, dx, dy, viewport);
+        ParticleBatchHelper.pushForceLegacyBatch();
+        try {
+            renderRingArray(customSnapshot, 0, customSnapshot.length, dx, dy, viewport);
+        } finally {
+            ParticleBatchHelper.popForceLegacyBatch();
+        }
         return true;
     }
 
@@ -93,7 +98,12 @@ public final class DynamicParticleGroupRenderHelper {
         } finally {
             ring.endParallelRead();
         }
-        renderRingArray(customSnapshot, 0, customSnapshot.length, dx, dy, viewport);
+        ParticleBatchHelper.pushForceLegacyBatch();
+        try {
+            renderRingArray(customSnapshot, 0, customSnapshot.length, dx, dy, viewport);
+        } finally {
+            ParticleBatchHelper.popForceLegacyBatch();
+        }
         return true;
     }
 
@@ -106,17 +116,23 @@ public final class DynamicParticleGroupRenderHelper {
         if (viewport == null) {
             BaseParticle first = arr[head];
             BridgeSupport.recordPushMatrix();
-            BridgeSupport.recordTranslatef(dx, dy, 0.0f);
-            first.preBatch();
-            for (int i = head; i < firstEnd; i++) {
-                arr[i].render();
+            try {
+                BridgeSupport.recordTranslatef(dx, dy, 0.0f);
+                first.preBatch();
+                try {
+                    for (int i = head; i < firstEnd; i++) {
+                        arr[i].render();
+                    }
+                    for (int i = 0; i < secondEnd; i++) {
+                        arr[i].render();
+                    }
+                } finally {
+                    first.postBatch();
+                }
+            } finally {
+                BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+                BridgeSupport.recordPopMatrix();
             }
-            for (int i = 0; i < secondEnd; i++) {
-                arr[i].render();
-            }
-            first.postBatch();
-            BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
-            BridgeSupport.recordPopMatrix();
             return;
         }
 
@@ -127,40 +143,51 @@ public final class DynamicParticleGroupRenderHelper {
         float margin = CULL_MARGIN;
 
         BaseParticle batchAnchor = null;
-        for (int i = head; i < firstEnd; i++) {
-            BaseParticle particle = arr[i];
-            if (!ParticleRingBuffer.isParticleVisible(
-                    particle.getX(), particle.getY(), dx, dy,
-                    viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
-                continue;
+        boolean matrixPushed = false;
+        try {
+            for (int i = head; i < firstEnd; i++) {
+                BaseParticle particle = arr[i];
+                if (!ParticleRingBuffer.isParticleVisible(
+                        particle.getX(), particle.getY(), dx, dy,
+                        viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
+                    continue;
+                }
+                if (batchAnchor == null) {
+                    BridgeSupport.recordPushMatrix();
+                    matrixPushed = true;
+                    BridgeSupport.recordTranslatef(dx, dy, 0.0f);
+                    arr[head].preBatch();
+                    batchAnchor = arr[head];
+                }
+                particle.render();
             }
-            if (batchAnchor == null) {
-                batchAnchor = arr[head];
-                BridgeSupport.recordPushMatrix();
-                BridgeSupport.recordTranslatef(dx, dy, 0.0f);
-                batchAnchor.preBatch();
+            for (int i = 0; i < secondEnd; i++) {
+                BaseParticle particle = arr[i];
+                if (!ParticleRingBuffer.isParticleVisible(
+                        particle.getX(), particle.getY(), dx, dy,
+                        viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
+                    continue;
+                }
+                if (batchAnchor == null) {
+                    BridgeSupport.recordPushMatrix();
+                    matrixPushed = true;
+                    BridgeSupport.recordTranslatef(dx, dy, 0.0f);
+                    arr[head].preBatch();
+                    batchAnchor = arr[head];
+                }
+                particle.render();
             }
-            particle.render();
-        }
-        for (int i = 0; i < secondEnd; i++) {
-            BaseParticle particle = arr[i];
-            if (!ParticleRingBuffer.isParticleVisible(
-                    particle.getX(), particle.getY(), dx, dy,
-                    viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
-                continue;
+        } finally {
+            try {
+                if (batchAnchor != null) {
+                    batchAnchor.postBatch();
+                }
+            } finally {
+                if (matrixPushed) {
+                    BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+                    BridgeSupport.recordPopMatrix();
+                }
             }
-            if (batchAnchor == null) {
-                batchAnchor = arr[head];
-                BridgeSupport.recordPushMatrix();
-                BridgeSupport.recordTranslatef(dx, dy, 0.0f);
-                batchAnchor.preBatch();
-            }
-            particle.render();
-        }
-        if (batchAnchor != null) {
-            batchAnchor.postBatch();
-            BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
-            BridgeSupport.recordPopMatrix();
         }
     }
 
@@ -169,30 +196,50 @@ public final class DynamicParticleGroupRenderHelper {
             return;
         }
         BaseParticle first = null;
+        boolean allKnownPure = true;
         for (BaseParticle particle : particles) {
             if (particle != null) {
-                first = particle;
-                break;
+                if (first == null) {
+                    first = particle;
+                }
+                if (!ParticleRingBuffer.isKnownPureParticle(particle)) {
+                    allKnownPure = false;
+                }
             }
         }
         if (first == null) {
             logNullParticleIgnored("renderList", particles.size());
             return;
         }
-        BridgeSupport.recordPushMatrix();
-        BridgeSupport.recordTranslatef(dx, dy, 0.0f);
-        first.preBatch();
         int nullCount = 0;
-        for (BaseParticle particle : particles) {
-            if (particle == null) {
-                nullCount++;
-                continue;
-            }
-            particle.render();
+        if (!allKnownPure) {
+            ParticleBatchHelper.pushForceLegacyBatch();
         }
-        first.postBatch();
-        BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
-        BridgeSupport.recordPopMatrix();
+        try {
+            BridgeSupport.recordPushMatrix();
+            try {
+                BridgeSupport.recordTranslatef(dx, dy, 0.0f);
+                first.preBatch();
+                try {
+                    for (BaseParticle particle : particles) {
+                        if (particle == null) {
+                            nullCount++;
+                            continue;
+                        }
+                        particle.render();
+                    }
+                } finally {
+                    first.postBatch();
+                }
+            } finally {
+                BridgeSupport.recordTranslatef(-dx, -dy, 0.0f);
+                BridgeSupport.recordPopMatrix();
+            }
+        } finally {
+            if (!allKnownPure) {
+                ParticleBatchHelper.popForceLegacyBatch();
+            }
+        }
         if (nullCount > 0) {
             logNullParticleIgnored("renderList", nullCount);
         }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
+import com.fs.starfarer.renderers.fx.DetailedSmokeParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
@@ -52,7 +53,7 @@ public abstract class DetailedSmokeParticleMixin implements ParticlePackable {
         BridgeSupport.recordLegacyTextureBlend(
                 true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendEquation.INHERIT);
         ssoptimizer$texture.bind();
-        ParticleBatchHelper.beginSmokeBatch();
+        ParticleBatchHelper.beginSmokeBatch(((Object) this).getClass() == DetailedSmokeParticle.class);
     }
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)

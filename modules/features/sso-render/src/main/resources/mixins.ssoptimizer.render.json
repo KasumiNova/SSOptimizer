@@ -65,6 +65,7 @@
     "render.RadarIconSpriteMixin",
     "render.NegativeParticleMixin",
     "render.ShipHullSpecWeaponSlotMixin",
+    "render.ContrailParticleMixin",
     "render.SmokeParticleMixin",
     "render.SmoothParticleMixin",
     "render.SpriteAtlasMixin",

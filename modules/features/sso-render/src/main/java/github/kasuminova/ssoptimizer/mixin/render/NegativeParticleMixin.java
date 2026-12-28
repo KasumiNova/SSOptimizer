@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
+import com.fs.graphics.particle.NegativeParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
@@ -59,7 +60,9 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
         } else {
             ssoptimizer$texture.bind();
         }
-        ParticleBatchHelper.beginNegativeBatch();
+        if (!ParticleBatchHelper.beginNegativeBatch(((Object) this).getClass() == NegativeParticle.class)) {
+            BridgeSupport.recordLegacyBeginQuads();
+        }
     }
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
@@ -76,7 +79,12 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void postBatch() {
-        ParticleBatchHelper.flushNegativeBatch();
+        boolean hadModernBatch = ParticleBatchHelper.isNegativeBatchActive()
+                || ParticleBatchHelper.hasPendingNegativeBatch();
+        if (ParticleBatchHelper.flushNegativeBatch()
+                || (!hadModernBatch && BridgeSupport.hasOpenRecordingPrimitive())) {
+            BridgeSupport.recordLegacyEndQuads();
+        }
         BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.ADD);
     }
 

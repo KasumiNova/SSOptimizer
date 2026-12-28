@@ -1801,6 +1801,21 @@ public final class BridgeSupport {
         GL11.glBlendFunc(srcFactor, dstFactor);
     }
 
+    /** 在录制线程按固定管线兼容路径打开 {@code GL_QUADS} 图元。 */
+    public static void recordLegacyBeginQuads() {
+        GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
+    }
+
+    /** 在录制线程按固定管线兼容路径闭合当前打开的图元。 */
+    public static void recordLegacyEndQuads() {
+        GL11.glEnd();
+    }
+
+    /** 返回当前录制线程的兼容顶点流是否处于未闭合的 {@code glBegin} 图元中。 */
+    public static boolean hasOpenRecordingPrimitive() {
+        return recordingContext().vertexStream.hasOpenSegment();
+    }
+
     /** 在录制线程压栈当前矩阵。 */
     public static void recordPushMatrix() {
         GL11.glPushMatrix();

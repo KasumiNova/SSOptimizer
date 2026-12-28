@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import com.fs.graphics.particle.BaseParticle;
-import com.fs.graphics.particle.SmokeParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.command.CommandEncoder;
@@ -87,7 +86,9 @@ public final class ParticleBatchGl {
     static BlendMode resolveFixedBlendMode(final ParticleParameters.Kind kind, final BaseParticle first) {
         return switch (kind) {
             case SMOKE -> BLEND_ALPHA_INHERIT_EQ;
-            case SMOOTH -> (first instanceof SmokeParticle) ? BLEND_ALPHA_INHERIT_EQ : BLEND_ADDITIVE_INHERIT_EQ;
+            case SMOOTH -> (first instanceof ParticlePackable packable && packable.ssoptimizer$isSmoothAlphaBlend())
+                    ? BLEND_ALPHA_INHERIT_EQ
+                    : BLEND_ADDITIVE_INHERIT_EQ;
             case NEGATIVE -> BLEND_ADDITIVE_INHERIT_EQ;
             case GENERIC, NEBULA -> null;
         };

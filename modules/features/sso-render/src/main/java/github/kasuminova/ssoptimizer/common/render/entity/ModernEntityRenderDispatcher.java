@@ -605,7 +605,11 @@ public final class ModernEntityRenderDispatcher {
     private static void invokeVanillaRender(final Object item,
                                             final CombatEngineLayers layer,
                                             final CombatViewport viewport) {
-        ((LayeredRenderable<CombatEngineLayers, CombatViewport>) item).render(layer, viewport);
+        try {
+            ((LayeredRenderable<CombatEngineLayers, CombatViewport>) item).render(layer, viewport);
+        } finally {
+            BridgeSupport.closeLeakedOpenPrimitive("LayeredRenderable.render");
+        }
     }
 
     private static void ensureSlotResultCapacity(final int required) {

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
+import com.fs.graphics.particle.NebulaParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
@@ -79,7 +80,7 @@ public abstract class NebulaParticleMixin implements ParticlePackable {
                 true, true, null, null,
                 ssoptimizer$negative ? BlendEquation.REVERSE_SUBTRACT : BlendEquation.INHERIT);
         ssoptimizer$texture.bind();
-        ParticleBatchHelper.beginNebulaBatch();
+        ParticleBatchHelper.beginNebulaBatch(((Object) this).getClass() == NebulaParticle.class);
     }
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
