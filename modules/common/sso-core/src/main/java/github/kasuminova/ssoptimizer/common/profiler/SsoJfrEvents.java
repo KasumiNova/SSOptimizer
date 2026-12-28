@@ -255,4 +255,51 @@ public final class SsoJfrEvents {
         public String topFallbackReasons;
         public String topBarrierTypes;
     }
+
+    @Name("sso.ThreadPool")
+    @Label("SSOptimizer Thread Pool Membership")
+    @Category({"SSOptimizer", "Metadata"})
+    @Description("Explicit pool attribution emitted for SSOptimizer-managed worker threads.")
+    @Period("beginChunk")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class SsoThreadPoolEvent extends Event {
+        public long sessionId;
+        public long javaThreadId;
+        public String threadName;
+        public String poolName;
+        public String role;
+    }
+
+    @Name("sso.TexturePrepStats")
+    @Label("SSOptimizer Texture Preparation Stats")
+    @Category({"SSOptimizer", "Loading"})
+    @Description("Startup texture preload budget, ready-pixel retention, budget drops, and main-thread consumption breakdown.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class SsoTexturePrepStatsEvent extends Event {
+        public long phaseId;
+        public String trigger;
+        @DataAmount public long budgetBytes;
+        @DataAmount public long peakReadyBytes;
+        @DataAmount public long currentReadyBytes;
+        public int preparedDeferred;
+        public int preparedReady;
+        @DataAmount public long preparedReadyBytes;
+        public int droppedBeforeDecode;
+        @DataAmount public long droppedBeforeDecodeBytes;
+        public int droppedAfterDecode;
+        @DataAmount public long droppedAfterDecodeBytes;
+        public int consumedReadyHit;
+        @DataAmount public long consumedReadyBytes;
+        public int consumedDeferred;
+        public int consumedReDecodeEager;
+        public int consumedReDecodeCompressed;
+        public int foregroundClaimed;
+        public int unconsumedCleared;
+        @DataAmount public long unconsumedClearedBytes;
+        public String topDroppedPrefixes;
+        public String topReDecodedPrefixes;
+        public String topUnconsumedPrefixes;
+    }
 }

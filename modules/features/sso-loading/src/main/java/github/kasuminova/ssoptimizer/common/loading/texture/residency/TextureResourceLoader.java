@@ -443,6 +443,7 @@ public final class TextureResourceLoader {
 
             if (trackResidency && defer) {
                 prepared.consumeReadyPixels();
+                TexturePreparationTelemetry.recordConsumedDeferred();
                 final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
                 applyMetadata(texture, metadata);
                 TextureResidency.trackPending(texture, effectivePath, null, metadata, now, true);
@@ -455,11 +456,15 @@ public final class TextureResourceLoader {
             final TexturePixelConversionResult readyPixels = prepared.consumeReadyPixels();
             if (readyPixels == null) {
                 if (eligibleForCompression) {
+                    TexturePreparationTelemetry.recordConsumedReDecodeCompressed(effectivePath, metadata.estimatedGpuBytes);
                     return loadDecodedAndUpload(loader, textureCache, requestedPath, effectivePath, trackResidency, false, null);
                 }
+                TexturePreparationTelemetry.recordConsumedReDecodeEager(effectivePath, metadata.estimatedGpuBytes);
                 return TextureContextTracker.markTextureLoadedInCurrentContext(
                         eagerLoad(loader, textureCache, effectivePath, requestedPath), effectivePath);
             }
+            final long readyBytes = readyPixels.buffer() != null ? readyPixels.buffer().capacity() : 0L;
+            TexturePreparationTelemetry.recordConsumedReadyHit(readyBytes);
 
             final String sourceHash = resolvePreparedSourceHash(
                     effectivePath, requestedPath, prepared, eligibleForCompression);

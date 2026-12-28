@@ -11,6 +11,7 @@ import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
+import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import org.apache.log4j.Logger;
 
 import java.awt.image.BufferedImage;
@@ -605,6 +606,7 @@ public final class TextureCompressionScheduler {
             final Thread worker = new Thread(TextureCompressionScheduler::runWorker, THREAD_NAME_PREFIX + (i + 1));
             worker.setDaemon(true);
             worker.setPriority(Thread.MIN_PRIORITY);
+            ThreadPoolRegistry.register(worker, "SSOptimizer-TexCompress", ThreadPoolRegistry.ROLE_WORKER);
             threads[i] = worker;
         }
         workerThreads = threads;

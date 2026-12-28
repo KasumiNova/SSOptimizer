@@ -66,6 +66,8 @@ pub struct ThreadRecord {
     pub name_history: Vec<String>,
     pub role: ThreadRole,
     pub role_basis: &'static str,
+    pub pool_name: Option<String>,
+    pub pool_basis: &'static str,
     pub start_ns: Option<i64>,
     pub end_ns: Option<i64>,
     pub first_seen_ns: Option<i64>,
@@ -405,6 +407,34 @@ pub struct MemoryStatsRecord {
 }
 
 #[derive(Debug, Clone)]
+pub struct TexturePrepStatsRecord {
+    pub time_ns: i64,
+    pub phase_id: i64,
+    pub trigger: String,
+    pub budget_bytes: i64,
+    pub peak_ready_bytes: i64,
+    pub current_ready_bytes: i64,
+    pub prepared_deferred: i32,
+    pub prepared_ready: i32,
+    pub prepared_ready_bytes: i64,
+    pub dropped_before_decode: i32,
+    pub dropped_before_decode_bytes: i64,
+    pub dropped_after_decode: i32,
+    pub dropped_after_decode_bytes: i64,
+    pub consumed_ready_hit: i32,
+    pub consumed_ready_bytes: i64,
+    pub consumed_deferred: i32,
+    pub consumed_redecode_eager: i32,
+    pub consumed_redecode_compressed: i32,
+    pub foreground_claimed: i32,
+    pub unconsumed_cleared: i32,
+    pub unconsumed_cleared_bytes: i64,
+    pub top_dropped_prefixes: String,
+    pub top_redecoded_prefixes: String,
+    pub top_unconsumed_prefixes: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct StrideBatchSummaryRecord {
     pub time_ns: i64,
     pub thread_id: ThreadId,
@@ -530,6 +560,7 @@ pub struct Recording {
     pub stride_summaries: Vec<StrideBatchSummaryRecord>,
     pub scene_stats: Vec<SceneStatsRecord>,
     pub memory_stats: Vec<MemoryStatsRecord>,
+    pub texture_prep_stats: Vec<TexturePrepStatsRecord>,
     pub cpu_loads: Vec<CpuLoadRecord>,
     pub thread_cpu_loads: Vec<ThreadCpuLoadRecord>,
     pub physical_memories: Vec<PhysicalMemoryRecord>,
@@ -625,6 +656,7 @@ pub struct RecordingBuilder {
     pub threads: Vec<ThreadRecord>,
     thread_by_java_id: HashMap<i64, ThreadId>,
     thread_by_os_id: HashMap<i64, ThreadId>,
+    thread_pool_claims: HashMap<i64, (String, String)>,
     pub methods: Vec<MethodRecord>,
     method_index: HashMap<MethodKey, MethodId>,
     pub stacks: StackTree,
@@ -639,6 +671,7 @@ pub struct RecordingBuilder {
     pub stride_summaries: Vec<StrideBatchSummaryRecord>,
     pub scene_stats: Vec<SceneStatsRecord>,
     pub memory_stats: Vec<MemoryStatsRecord>,
+    pub texture_prep_stats: Vec<TexturePrepStatsRecord>,
     pub cpu_loads: Vec<CpuLoadRecord>,
     pub thread_cpu_loads: Vec<ThreadCpuLoadRecord>,
     pub physical_memories: Vec<PhysicalMemoryRecord>,
@@ -681,6 +714,8 @@ impl RecordingBuilder {
             name_history: Vec::new(),
             role: ThreadRole::Other,
             role_basis: "default",
+            pool_name: None,
+            pool_basis: "none",
             start_ns: None,
             end_ns: None,
             first_seen_ns: None,
@@ -705,6 +740,7 @@ impl RecordingBuilder {
             threads,
             thread_by_java_id: HashMap::new(),
             thread_by_os_id: HashMap::new(),
+            thread_pool_claims: HashMap::new(),
             methods,
             method_index,
             stacks: StackTree::new(),
@@ -719,6 +755,7 @@ impl RecordingBuilder {
             stride_summaries: Vec::new(),
             scene_stats: Vec::new(),
             memory_stats: Vec::new(),
+            texture_prep_stats: Vec::new(),
             cpu_loads: Vec::new(),
             thread_cpu_loads: Vec::new(),
             physical_memories: Vec::new(),
@@ -768,6 +805,8 @@ impl RecordingBuilder {
             },
             role,
             role_basis,
+            pool_name: None,
+            pool_basis: "none",
             start_ns: None,
             end_ns: None,
             first_seen_ns: None,
@@ -796,6 +835,15 @@ impl RecordingBuilder {
                 t.name_history.push(name.to_owned());
             }
         }
+    }
+
+    pub fn record_thread_pool(&mut self, java_tid: i64, thread_name: &str, pool_name: &str, role: &str) {
+        if java_tid <= 0 || pool_name.is_empty() {
+            return;
+        }
+        self.intern_thread(java_tid, -1, thread_name);
+        self.thread_pool_claims
+            .insert(java_tid, (pool_name.to_owned(), role.to_owned()));
     }
 
     pub fn observe_thread_time(&mut self, id: ThreadId, time_ns: i64) {
@@ -903,6 +951,7 @@ impl RecordingBuilder {
         self.phases.sort_by_key(|p| (p.time_ns, p.phase_id));
         self.scene_stats.sort_by_key(|s| (s.time_ns, s.frame_id));
         self.memory_stats.sort_by_key(|m| (m.time_ns, m.frame_id));
+        self.texture_prep_stats.sort_by_key(|t| t.time_ns);
         self.cpu_loads.sort_by_key(|c| c.time_ns);
         self.thread_cpu_loads.sort_by_key(|c| (c.time_ns, c.thread_id));
         self.physical_memories.sort_by_key(|m| m.time_ns);
@@ -929,6 +978,16 @@ impl RecordingBuilder {
                 t.role_basis = "sso.Frame";
             }
         }
+
+        resolve_thread_pools(
+            &mut self.threads,
+            &self.thread_pool_claims,
+            &self.samples,
+            &self.spans,
+            &self.stacks,
+            &self.methods,
+            &self.strings,
+        );
 
         let hw_threads = self
             .cpu_info
@@ -984,6 +1043,7 @@ impl RecordingBuilder {
             stride_summaries: self.stride_summaries,
             scene_stats: self.scene_stats,
             memory_stats: self.memory_stats,
+            texture_prep_stats: self.texture_prep_stats,
             cpu_loads: self.cpu_loads,
             thread_cpu_loads: self.thread_cpu_loads,
             physical_memories: self.physical_memories,
@@ -1132,6 +1192,7 @@ fn classify_thread_role(name: &str, java_tid: i64) -> (ThreadRole, &'static str)
     if name.starts_with("GC ")
         || name.starts_with("G1 ")
         || name.starts_with("ZGC")
+        || name.starts_with("ZWorker")
         || name.starts_with("C1 CompilerThread")
         || name.starts_with("C2 CompilerThread")
         || name.starts_with("JFR ")
@@ -1142,4 +1203,182 @@ fn classify_thread_role(name: &str, java_tid: i64) -> (ThreadRole, &'static str)
         return (ThreadRole::Jvm, "thread_name");
     }
     (ThreadRole::Other, "default")
+}
+
+fn resolve_thread_pools(
+    threads: &mut [ThreadRecord],
+    claims: &HashMap<i64, (String, String)>,
+    samples: &[SampleRecord],
+    spans: &[SpanRecord],
+    stacks: &StackTree,
+    methods: &[MethodRecord],
+    strings: &StringPool,
+) {
+    // 第一优先级：JFR 中的 sso.ThreadPool 显式声明。
+    for thread in threads.iter_mut() {
+        if thread.id == 0 || matches!(thread.role, ThreadRole::Main | ThreadRole::Render) {
+            continue;
+        }
+        if let Some((pool, role)) = claims.get(&thread.java_thread_id) {
+            thread.pool_name = Some(pool.clone());
+            thread.pool_basis = "sso.ThreadPool";
+            if role == "shared_worker" && thread.role == ThreadRole::Other {
+                thread.role = ThreadRole::SharedWorker;
+                thread.role_basis = "sso.ThreadPool";
+            }
+        }
+    }
+
+    // 扫描调用栈根部帧，识别通过 ThreadPoolExecutor / ForkJoinPool / Stride 运行的工作线程。
+    let worker_stacks = compute_worker_entry_stacks(stacks, methods, strings);
+    let mut worker_entry_threads: HashSet<ThreadId> = HashSet::new();
+    for s in samples {
+        if s.thread_id != 0
+            && worker_stacks.get(s.stack_id as usize).copied().unwrap_or(false)
+        {
+            worker_entry_threads.insert(s.thread_id);
+        }
+    }
+    for sp in spans {
+        if sp.thread_id != 0
+            && worker_stacks.get(sp.stack_id as usize).copied().unwrap_or(false)
+        {
+            worker_entry_threads.insert(sp.thread_id);
+        }
+    }
+
+    // 第二优先级：JVM 内部池、标准池命名，以及带 worker 入口栈帧的任意编号池。
+    let mut generic_groups: HashMap<(ThreadRole, String), (Vec<usize>, bool)> = HashMap::new();
+    for (idx, thread) in threads.iter_mut().enumerate() {
+        if thread.id == 0
+            || thread.pool_name.is_some()
+            || matches!(thread.role, ThreadRole::Main | ThreadRole::Render)
+        {
+            continue;
+        }
+        if let Some(stem) = jvm_internal_pool_stem(&thread.name) {
+            thread.pool_name = Some(stem.to_owned());
+            thread.pool_basis = "jvm_internal";
+            continue;
+        }
+        if let Some(stem) = standard_pool_stem(&thread.name) {
+            thread.pool_name = Some(stem.to_owned());
+            thread.pool_basis = "thread_name_pattern";
+            continue;
+        }
+        if let Some(stem) = generic_numbered_pool_stem(&thread.name) {
+            let entry = generic_groups
+                .entry((thread.role, stem.to_owned()))
+                .or_insert_with(|| (Vec::new(), false));
+            entry.0.push(idx);
+            if worker_entry_threads.contains(&thread.id) {
+                entry.1 = true;
+            }
+        }
+    }
+
+    for ((_, stem), (indices, has_worker_entry)) in generic_groups {
+        if !has_worker_entry {
+            continue;
+        }
+        for idx in indices {
+            threads[idx].pool_name = Some(stem.clone());
+            threads[idx].pool_basis = "stack_worker_entry";
+        }
+    }
+}
+
+fn compute_worker_entry_stacks(
+    stacks: &StackTree,
+    methods: &[MethodRecord],
+    strings: &StringPool,
+) -> Vec<bool> {
+    let n = stacks.len() + 1;
+    let mut depth = vec![0u16; n];
+    let mut has_worker = vec![false; n];
+    for id in 1..n {
+        let Some(node) = stacks.node(id as StackId) else {
+            continue;
+        };
+        let parent = node.parent as usize;
+        let (parent_depth, parent_worker) = if parent > 0 && parent < id {
+            (depth[parent], has_worker[parent])
+        } else {
+            (0, false)
+        };
+        let d = parent_depth.saturating_add(1);
+        depth[id] = d;
+        has_worker[id] = parent_worker
+            || (d <= 12
+                && methods.get(node.method as usize).is_some_and(|m| {
+                    is_pool_worker_entry_frame(strings.get(m.owner), strings.get(m.name))
+                }));
+    }
+    has_worker
+}
+
+fn is_pool_worker_entry_frame(owner: &str, name: &str) -> bool {
+    matches!(
+        (owner, name),
+        ("java/util/concurrent/ThreadPoolExecutor$Worker", "run")
+            | ("java/util/concurrent/ThreadPoolExecutor", "runWorker")
+            | ("java/util/concurrent/ForkJoinWorkerThread", "run")
+            | ("java/util/concurrent/ForkJoinPool", "runWorker")
+    ) || owner.starts_with("github/kasuminova/stride/StrideSchedulerImpl")
+}
+
+fn is_ascii_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn jvm_internal_pool_stem(name: &str) -> Option<&str> {
+    for prefix in ["C1 CompilerThread", "C2 CompilerThread"] {
+        if let Some(rest) = name.strip_prefix(prefix) {
+            if is_ascii_digits(rest) {
+                return Some(prefix);
+            }
+        }
+    }
+    let (stem, index) = name.rsplit_once('#')?;
+    if !is_ascii_digits(index) {
+        return None;
+    }
+    match stem {
+        "ZWorkerYoung" | "ZWorkerOld" | "GC Thread" | "G1 Conc" | "G1 Refine" => Some(stem),
+        _ => None,
+    }
+}
+
+fn standard_pool_stem(name: &str) -> Option<&str> {
+    let (stem, index) = name.rsplit_once('-')?;
+    if !is_ascii_digits(index) {
+        return None;
+    }
+    match stem {
+        _ if stem.ends_with("-Worker") => Some(stem),
+        "Stride"
+        | "SSOptimizer-ImagePreload"
+        | "SSOptimizer-SoundLoad"
+        | "SSOptimizer-TexCompress" => Some(stem),
+        _ => {
+            if let Some(pool) = stem.strip_suffix("-thread") {
+                return pool
+                    .strip_prefix("pool-")
+                    .is_some_and(is_ascii_digits)
+                    .then_some(pool);
+            }
+            let pool = stem.strip_suffix("-worker")?;
+            (pool == "ForkJoinPool.commonPool"
+                || pool.strip_prefix("ForkJoinPool-").is_some_and(is_ascii_digits))
+            .then_some(pool)
+        }
+    }
+}
+
+fn generic_numbered_pool_stem(name: &str) -> Option<&str> {
+    let (stem, index) = name.rsplit_once('-').or_else(|| name.rsplit_once('#'))?;
+    if !is_ascii_digits(index) || stem.is_empty() || stem == "Thread" {
+        return None;
+    }
+    Some(stem)
 }

@@ -187,6 +187,7 @@ public final class GameFrameTelemetry {
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModCodeSourceEvent.class, GameFrameTelemetry::emitModCodeSourceEvents);
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoModClassEvent.class, GameFrameTelemetry::emitModClasses);
             FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoMemoryPoolEvent.class, GameFrameTelemetry::emitMemoryPools);
+            FlightRecorder.addPeriodicEvent(SsoJfrEvents.SsoThreadPoolEvent.class, GameFrameTelemetry::emitThreadPoolEvents);
         } catch (final LinkageError | RuntimeException e) {
             LOGGER.warn("[SSO-Profiler] 注册 JFR 周期回调失败", e);
         }
@@ -218,6 +219,70 @@ public final class GameFrameTelemetry {
                 safeString(thresholds)
         );
         return sessionId;
+    }
+
+    static long activeSessionId() {
+        return activeSessionId;
+    }
+
+    public static void recordTexturePrepStats(final String trigger,
+                                              final long budgetBytes,
+                                              final long peakReadyBytes,
+                                              final long currentReadyBytes,
+                                              final int preparedDeferred,
+                                              final int preparedReady,
+                                              final long preparedReadyBytes,
+                                              final int droppedBeforeDecode,
+                                              final long droppedBeforeDecodeBytes,
+                                              final int droppedAfterDecode,
+                                              final long droppedAfterDecodeBytes,
+                                              final int consumedReadyHit,
+                                              final long consumedReadyBytes,
+                                              final int consumedDeferred,
+                                              final int consumedReDecodeEager,
+                                              final int consumedReDecodeCompressed,
+                                              final int foregroundClaimed,
+                                              final int unconsumedCleared,
+                                              final long unconsumedClearedBytes,
+                                              final String topDroppedPrefixes,
+                                              final String topReDecodedPrefixes,
+                                              final String topUnconsumedPrefixes) {
+        final SsoJfrEvents.SsoTexturePrepStatsEvent event = new SsoJfrEvents.SsoTexturePrepStatsEvent();
+        if (!event.isEnabled()) {
+            return;
+        }
+        event.phaseId = currentActivePhaseId;
+        event.trigger = safeString(trigger);
+        event.budgetBytes = budgetBytes;
+        event.peakReadyBytes = peakReadyBytes;
+        event.currentReadyBytes = currentReadyBytes;
+        event.preparedDeferred = preparedDeferred;
+        event.preparedReady = preparedReady;
+        event.preparedReadyBytes = preparedReadyBytes;
+        event.droppedBeforeDecode = droppedBeforeDecode;
+        event.droppedBeforeDecodeBytes = droppedBeforeDecodeBytes;
+        event.droppedAfterDecode = droppedAfterDecode;
+        event.droppedAfterDecodeBytes = droppedAfterDecodeBytes;
+        event.consumedReadyHit = consumedReadyHit;
+        event.consumedReadyBytes = consumedReadyBytes;
+        event.consumedDeferred = consumedDeferred;
+        event.consumedReDecodeEager = consumedReDecodeEager;
+        event.consumedReDecodeCompressed = consumedReDecodeCompressed;
+        event.foregroundClaimed = foregroundClaimed;
+        event.unconsumedCleared = unconsumedCleared;
+        event.unconsumedClearedBytes = unconsumedClearedBytes;
+        event.topDroppedPrefixes = safeString(topDroppedPrefixes);
+        event.topReDecodedPrefixes = safeString(topReDecodedPrefixes);
+        event.topUnconsumedPrefixes = safeString(topUnconsumedPrefixes);
+        event.commit();
+    }
+
+    private static void emitThreadPoolEvents() {
+        final long sessionId = activeSessionId;
+        if (sessionId == MISSING_ID) {
+            return;
+        }
+        ThreadPoolRegistry.emitPeriodicEvents(sessionId);
     }
 
     public static void endSession() {

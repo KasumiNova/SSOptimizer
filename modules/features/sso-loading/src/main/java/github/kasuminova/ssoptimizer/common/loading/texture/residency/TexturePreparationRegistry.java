@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class TexturePreparationRegistry {
     private static final Logger LOGGER = Logger.getLogger(TexturePreparationRegistry.class);
@@ -41,7 +42,7 @@ public final class TexturePreparationRegistry {
         private final String sourceHash;
         private final int reservedPixelBytes;
         private final AtomicBoolean pixelBytesReleased = new AtomicBoolean(false);
-        private volatile TexturePixelConversionResult readyPixels;
+        private final AtomicReference<TexturePixelConversionResult> readyPixels;
 
         private Prepared(final long sourceByteLength,
                          final TextureResourceLoader.LazyTextureMetadata metadata,
@@ -53,7 +54,7 @@ public final class TexturePreparationRegistry {
             this.metadata = metadata;
             this.sourceFingerprint = sourceFingerprint;
             this.sourceHash = sourceHash;
-            this.readyPixels = readyPixels;
+            this.readyPixels = new AtomicReference<>(readyPixels);
             this.reservedPixelBytes = reservedPixelBytes;
         }
 
@@ -79,12 +80,29 @@ public final class TexturePreparationRegistry {
                                          final TextureSourceFingerprint sourceFingerprint,
                                          final String sourceHash,
                                          final TexturePixelConversionResult pixels) {
+            return converted(null, sourceByteLength, metadata, sourceFingerprint, sourceHash, pixels, false);
+        }
+
+        public static Prepared converted(final String path,
+                                         final long sourceByteLength,
+                                         final TextureResourceLoader.LazyTextureMetadata metadata,
+                                         final TextureSourceFingerprint sourceFingerprint,
+                                         final String sourceHash,
+                                         final TexturePixelConversionResult pixels,
+                                         final boolean allowOverBudget) {
             if (pixels == null || pixels.buffer() == null) {
                 return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, 0);
             }
             final int bytes = pixels.buffer().capacity();
-            if (bytes > 0 && reserveReadyPixelBytes(bytes)) {
-                return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, pixels, bytes);
+            if (bytes > 0) {
+                final long updated = allowOverBudget
+                        ? READY_PIXEL_BYTES.addAndGet(bytes)
+                        : tryReserveReadyPixelBytes(bytes);
+                if (updated >= 0L) {
+                    TexturePreparationTelemetry.recordPreparedReady(bytes, updated);
+                    return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, pixels, bytes);
+                }
+                TexturePreparationTelemetry.recordDroppedAfterDecode(path, bytes);
             }
             return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, 0);
         }
@@ -106,22 +124,35 @@ public final class TexturePreparationRegistry {
         }
 
         public TexturePixelConversionResult consumeReadyPixels() {
-            final TexturePixelConversionResult pixels = this.readyPixels;
-            this.readyPixels = null;
+            final TexturePixelConversionResult pixels = this.readyPixels.getAndSet(null);
             releasePixelReservation();
             return pixels;
         }
 
         public void releasePixelReservation() {
-            this.readyPixels = null;
+            this.readyPixels.set(null);
             if (reservedPixelBytes > 0 && pixelBytesReleased.compareAndSet(false, true)) {
                 READY_PIXEL_BYTES.addAndGet(-reservedPixelBytes);
             }
+        }
+
+        int releaseUnconsumedPixelBytes() {
+            final TexturePixelConversionResult pixels = this.readyPixels.getAndSet(null);
+            releasePixelReservation();
+            return pixels != null ? reservedPixelBytes : 0;
         }
     }
 
     public static boolean isEnabled() {
         return TextureResourceLoader.isResidencyAvailable();
+    }
+
+    public static long readyPixelBudgetBytes() {
+        return READY_PIXELS_MAX_BYTES;
+    }
+
+    public static boolean wouldExceedReadyPixelBudget(final long estimatedBytes) {
+        return estimatedBytes > 0L && READY_PIXEL_BYTES.get() + estimatedBytes > READY_PIXELS_MAX_BYTES;
     }
 
     public static long currentGeneration() {
@@ -195,7 +226,9 @@ public final class TexturePreparationRegistry {
             final ForegroundClaimer claimer = foregroundClaimer;
             if (claimer != null) {
                 try {
-                    claimer.tryClaimAndPrepare(key, entry.generation());
+                    if (claimer.tryClaimAndPrepare(key, entry.generation())) {
+                        TexturePreparationTelemetry.recordForegroundClaimed();
+                    }
                 } catch (final Error error) {
                     PENDING.remove(key, entry);
                     releaseCompletedFuture(future);
@@ -229,20 +262,31 @@ public final class TexturePreparationRegistry {
         }
     }
 
-    public static long clear() {
-        final long previousGeneration = SESSION_GENERATION.getAndIncrement();
+    public static long advanceGeneration() {
+        return SESSION_GENERATION.getAndIncrement();
+    }
+
+    public static void clearUpTo(final long clearedGeneration) {
         final Iterator<Map.Entry<String, TrackedEntry>> it = PENDING.entrySet().iterator();
         while (it.hasNext()) {
             final Map.Entry<String, TrackedEntry> entry = it.next();
-            if (entry.getValue().generation() > previousGeneration) {
+            if (entry.getValue().generation() > clearedGeneration) {
                 continue;
             }
             it.remove();
             final CompletableFuture<Prepared> future = entry.getValue().future();
             if (!future.cancel(false)) {
-                releaseCompletedFuture(future);
+                releaseCompletedFutureAsUnconsumed(entry.getKey(), future);
             }
         }
+        TexturePreparationTelemetry.emitSnapshot(
+                "preload_shutdown", READY_PIXELS_MAX_BYTES, READY_PIXEL_BYTES.get(), true);
+        TexturePreparationTelemetry.reset();
+    }
+
+    public static long clear() {
+        final long previousGeneration = advanceGeneration();
+        clearUpTo(previousGeneration);
         return previousGeneration;
     }
 
@@ -259,17 +303,30 @@ public final class TexturePreparationRegistry {
         }
     }
 
+    private static void releaseCompletedFutureAsUnconsumed(final String key,
+                                                           final CompletableFuture<Prepared> future) {
+        if (future.isDone() && !future.isCompletedExceptionally() && !future.isCancelled()) {
+            final Prepared prepared = future.getNow(null);
+            if (prepared != null) {
+                final int unconsumedBytes = prepared.releaseUnconsumedPixelBytes();
+                if (unconsumedBytes > 0) {
+                    TexturePreparationTelemetry.recordUnconsumedCleared(key, unconsumedBytes);
+                }
+            }
+        }
+    }
+
     private static String normalizeKey(final String path) {
         final String normalized = TextureResourceLoader.normalizeResourcePath(path);
         return normalized.isEmpty() ? path : normalized;
     }
 
-    private static boolean reserveReadyPixelBytes(final int bytes) {
+    private static long tryReserveReadyPixelBytes(final int bytes) {
         final long updated = READY_PIXEL_BYTES.addAndGet(bytes);
         if (updated <= READY_PIXELS_MAX_BYTES) {
-            return true;
+            return updated;
         }
         READY_PIXEL_BYTES.addAndGet(-bytes);
-        return false;
+        return -1L;
     }
 }

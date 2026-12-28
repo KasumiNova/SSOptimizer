@@ -1461,6 +1461,35 @@ pub struct PhaseMarkerDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TexturePrepStatsDto {
+    pub time_ns: String,
+    pub phase_id: String,
+    pub trigger: String,
+    pub budget_bytes: String,
+    pub peak_ready_bytes: String,
+    pub current_ready_bytes: String,
+    pub prepared_deferred: i32,
+    pub prepared_ready: i32,
+    pub prepared_ready_bytes: String,
+    pub dropped_before_decode: i32,
+    pub dropped_before_decode_bytes: String,
+    pub dropped_after_decode: i32,
+    pub dropped_after_decode_bytes: String,
+    pub consumed_ready_hit: i32,
+    pub consumed_ready_bytes: String,
+    pub consumed_deferred: i32,
+    pub consumed_redecode_eager: i32,
+    pub consumed_redecode_compressed: i32,
+    pub foreground_claimed: i32,
+    pub unconsumed_cleared: i32,
+    pub unconsumed_cleared_bytes: String,
+    pub top_dropped_prefixes: String,
+    pub top_redecoded_prefixes: String,
+    pub top_unconsumed_prefixes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StagesResponse {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
@@ -1469,6 +1498,8 @@ pub struct StagesResponse {
     pub coverage: Coverage,
     pub stages: Vec<StageSpanDto>,
     pub phases: Vec<PhaseMarkerDto>,
+    #[serde(rename = "texturePrepStats", default, skip_serializing_if = "Vec::is_empty")]
+    pub texture_prep_stats: Vec<TexturePrepStatsDto>,
     pub limitations: Vec<String>,
 }
 
@@ -1527,7 +1558,39 @@ pub fn execute_stages(rec: &Recording, window: Option<TimeWindow>) -> StagesResp
         ta.cmp(&tb).then_with(|| pa.cmp(&pb))
     });
 
-    let coverage = if !stages.is_empty() || !phases.is_empty() {
+    let texture_prep_stats: Vec<TexturePrepStatsDto> = rec
+        .texture_prep_stats
+        .iter()
+        .filter(|t| win.contains_point(t.time_ns))
+        .map(|t| TexturePrepStatsDto {
+            time_ns: t.time_ns.to_string(),
+            phase_id: t.phase_id.to_string(),
+            trigger: t.trigger.clone(),
+            budget_bytes: t.budget_bytes.to_string(),
+            peak_ready_bytes: t.peak_ready_bytes.to_string(),
+            current_ready_bytes: t.current_ready_bytes.to_string(),
+            prepared_deferred: t.prepared_deferred,
+            prepared_ready: t.prepared_ready,
+            prepared_ready_bytes: t.prepared_ready_bytes.to_string(),
+            dropped_before_decode: t.dropped_before_decode,
+            dropped_before_decode_bytes: t.dropped_before_decode_bytes.to_string(),
+            dropped_after_decode: t.dropped_after_decode,
+            dropped_after_decode_bytes: t.dropped_after_decode_bytes.to_string(),
+            consumed_ready_hit: t.consumed_ready_hit,
+            consumed_ready_bytes: t.consumed_ready_bytes.to_string(),
+            consumed_deferred: t.consumed_deferred,
+            consumed_redecode_eager: t.consumed_redecode_eager,
+            consumed_redecode_compressed: t.consumed_redecode_compressed,
+            foreground_claimed: t.foreground_claimed,
+            unconsumed_cleared: t.unconsumed_cleared,
+            unconsumed_cleared_bytes: t.unconsumed_cleared_bytes.to_string(),
+            top_dropped_prefixes: t.top_dropped_prefixes.clone(),
+            top_redecoded_prefixes: t.top_redecoded_prefixes.clone(),
+            top_unconsumed_prefixes: t.top_unconsumed_prefixes.clone(),
+        })
+        .collect();
+
+    let coverage = if !stages.is_empty() || !phases.is_empty() || !texture_prep_stats.is_empty() {
         Coverage::Complete
     } else {
         Coverage::Unavailable
@@ -1544,6 +1607,7 @@ pub fn execute_stages(rec: &Recording, window: Option<TimeWindow>) -> StagesResp
         coverage,
         stages,
         phases,
+        texture_prep_stats,
         limitations,
     }
 }

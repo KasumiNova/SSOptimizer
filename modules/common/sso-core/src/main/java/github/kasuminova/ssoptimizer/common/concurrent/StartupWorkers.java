@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.concurrent;
 
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
+import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import org.apache.log4j.Logger;
 
 import java.util.List;
@@ -290,8 +291,12 @@ public final class StartupWorkers {
                 if (local == null) {
                     final int threads = defaultParallelism();
                     final AtomicInteger seq = new AtomicInteger(1);
-                    final ThreadFactory factory = runnable ->
-                            new StartupWorkerThread(runnable, "SSOptimizer-Startup-" + seq.getAndIncrement());
+                    final ThreadFactory factory = runnable -> {
+                        final Thread thread = new StartupWorkerThread(
+                                runnable, "SSOptimizer-Startup-" + seq.getAndIncrement());
+                        ThreadPoolRegistry.register(thread, "SSOptimizer-Startup", ThreadPoolRegistry.ROLE_WORKER);
+                        return thread;
+                    };
                     final ThreadPoolExecutor created = new ThreadPoolExecutor(
                             threads,
                             threads,

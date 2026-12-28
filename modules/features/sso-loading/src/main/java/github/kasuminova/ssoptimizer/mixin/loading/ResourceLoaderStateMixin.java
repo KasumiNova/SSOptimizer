@@ -4,6 +4,7 @@ import com.fs.starfarer.loading.ResourceLoaderState;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.StartupFontTexturePreloader;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
@@ -34,6 +35,7 @@ public abstract class ResourceLoaderStateMixin {
     private void ssoptimizer$beginAsyncStartupSounds(final Map<?, ?> session, final CallbackInfo ci) {
         ssoptimizer$lastProgressRenderNanos = 0L;
         GameFrameTelemetry.beginRootLoadStage("RESOURCE_LOADER_INIT", "startup");
+        StartupFontTexturePreloader.beginSession();
         StartupSoundLoadScheduler.beginStartupSession();
     }
 
@@ -59,6 +61,9 @@ public abstract class ResourceLoaderStateMixin {
                 && StartupSoundLoadScheduler.trySubmitStartup(path)) {
             ci.cancel();
             return;
+        }
+        if (type == ResourceLoaderState.ResourceType.FONT) {
+            StartupFontTexturePreloader.registerQueuedFont(path);
         }
         ssoptimizer$queueLock.lock();
     }

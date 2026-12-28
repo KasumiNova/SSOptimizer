@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceI
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadQueueTracker;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImagePreloadWorker;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.StartupFontTexturePreloader;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
@@ -66,13 +67,15 @@ public abstract class ParallelImagePreloaderMixin {
     @Overwrite(remap = false)
     public static void start() {
         ssoptimizer$ensureWorkerAccessInstalled();
+        StartupFontTexturePreloader.enqueuePendingFontTextures(ParallelImagePreloaderMixin::ssoptimizer$enqueueImageInternal);
         ParallelImagePreloadCoordinator.startWorkers();
     }
 
     @Overwrite(remap = false)
     public static void shutdown() {
-        final long clearedGeneration = TexturePreparationRegistry.clear();
+        final long clearedGeneration = TexturePreparationRegistry.advanceGeneration();
         ParallelImagePreloadCoordinator.stopWorkers();
+        TexturePreparationRegistry.clearUpTo(clearedGeneration);
         ParallelImagePreloadQueueTracker.clearPendingUpTo(clearedGeneration);
         ssoptimizer$imageResults.clear();
         ssoptimizer$byteResults.clear();
@@ -83,6 +86,11 @@ public abstract class ParallelImagePreloaderMixin {
     @Overwrite(remap = false)
     public static void enqueueImage(final String path) {
         ssoptimizer$ensureWorkerAccessInstalled();
+        ssoptimizer$enqueueImageInternal(path);
+    }
+
+    @Unique
+    private static void ssoptimizer$enqueueImageInternal(final String path) {
         final long generation = TexturePreparationRegistry.currentGeneration();
         // 在同一队列锁内先登记 PENDING 再入队，防止后台 worker 抢先完成或前台认领扑空。
         final Runnable trackAction = TexturePreparationRegistry.isEnabled()

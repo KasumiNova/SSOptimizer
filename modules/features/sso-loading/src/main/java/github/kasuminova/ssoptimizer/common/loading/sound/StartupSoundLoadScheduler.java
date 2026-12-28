@@ -4,6 +4,7 @@ import com.fs.starfarer.settings.StarfarerSettings;
 import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import org.apache.log4j.Logger;
 import sound.Sound;
 import sound.SoundManager;
@@ -89,6 +90,7 @@ public final class StartupSoundLoadScheduler {
                 final Thread thread = new Thread(
                         runnable, "SSOptimizer-SoundLoad-" + WORKER_ID.getAndIncrement());
                 thread.setDaemon(true);
+                ThreadPoolRegistry.register(thread, "SSOptimizer-SoundLoad", ThreadPoolRegistry.ROLE_WORKER);
                 return thread;
             });
             currentSession = new Session(pool, loader, System.nanoTime());

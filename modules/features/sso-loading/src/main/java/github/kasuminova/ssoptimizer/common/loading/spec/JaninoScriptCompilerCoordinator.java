@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirector;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoDirectoryResourceFinderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceClassLoaderAccessor;
 import github.kasuminova.ssoptimizer.mixin.loading.JaninoJavaSourceIClassLoaderAccessor;
@@ -101,6 +102,7 @@ public final class JaninoScriptCompilerCoordinator {
                 runnable -> {
                     final Thread thread = new Thread(runnable, "SSOptimizer-ScriptCacheIO");
                     thread.setDaemon(true);
+                    ThreadPoolRegistry.register(thread, "SSOptimizer-ScriptCacheIO", ThreadPoolRegistry.ROLE_WORKER);
                     return thread;
                 }
         );

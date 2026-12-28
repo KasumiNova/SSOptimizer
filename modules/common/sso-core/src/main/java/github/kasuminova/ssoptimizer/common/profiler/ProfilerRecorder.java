@@ -609,6 +609,7 @@ public final class ProfilerRecorder {
         recording.enable("sso.Environment").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.ModCodeSource").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.ModClass").with("period", "endChunk").withoutStackTrace();
+        recording.enable("sso.ThreadPool").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.Phase").withoutStackTrace();
 
         final StringBuilder groups = new StringBuilder("basic,jvm_pause,thread_lifecycle");
@@ -616,6 +617,7 @@ public final class ProfilerRecorder {
         if (preset.includesFrameEvents()) {
             recording.enable("sso.LoadStage").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("sso.SaveStage").withThreshold(Duration.ZERO).withoutStackTrace();
+            recording.enable("sso.TexturePrepStats").withoutStackTrace();
             recording.enable("sso.Frame").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("sso.Work").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("sso.SceneStats").withoutStackTrace();

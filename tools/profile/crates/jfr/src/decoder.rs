@@ -8,8 +8,8 @@ use sso_profile_core::model::{
     FlareStatsRecord, FrameRecord, HeapUsageRecord, MemoryPoolRecord, MemoryStatsRecord, MethodId,
     ModCodeSourceRecord, NO_STACK, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord, Recording,
     RecordingBuilder, SampleKind, SampleRecord, SamplingConfig, SceneStatsRecord, SessionMetadata,
-    SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord, ThreadCpuLoadRecord,
-    ThreadId, WaitTotalRecord,
+    SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord,
+    TexturePrepStatsRecord, ThreadCpuLoadRecord, ThreadId, WaitTotalRecord,
 };
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -800,6 +800,43 @@ impl StreamingJfrDecoder {
                         mod_version: get_str(&obj, "modVersion"),
                         jar_name: get_str(&obj, "jarName"),
                         package_prefixes: prefixes,
+                    });
+                }
+                "sso.ThreadPool" => {
+                    let java_tid = get_i64(&obj, "javaThreadId", -1);
+                    let thread_name = get_str(&obj, "threadName");
+                    let pool_name = get_str(&obj, "poolName");
+                    let role = get_str(&obj, "role");
+                    self.builder
+                        .record_thread_pool(java_tid, &thread_name, &pool_name, &role);
+                }
+                "sso.TexturePrepStats" => {
+                    self.builder.observe_time(start_ns);
+                    self.builder.texture_prep_stats.push(TexturePrepStatsRecord {
+                        time_ns: start_ns,
+                        phase_id: get_i64(&obj, "phaseId", -1),
+                        trigger: get_str(&obj, "trigger"),
+                        budget_bytes: get_i64(&obj, "budgetBytes", 0),
+                        peak_ready_bytes: get_i64(&obj, "peakReadyBytes", 0),
+                        current_ready_bytes: get_i64(&obj, "currentReadyBytes", 0),
+                        prepared_deferred: get_i64(&obj, "preparedDeferred", 0) as i32,
+                        prepared_ready: get_i64(&obj, "preparedReady", 0) as i32,
+                        prepared_ready_bytes: get_i64(&obj, "preparedReadyBytes", 0),
+                        dropped_before_decode: get_i64(&obj, "droppedBeforeDecode", 0) as i32,
+                        dropped_before_decode_bytes: get_i64(&obj, "droppedBeforeDecodeBytes", 0),
+                        dropped_after_decode: get_i64(&obj, "droppedAfterDecode", 0) as i32,
+                        dropped_after_decode_bytes: get_i64(&obj, "droppedAfterDecodeBytes", 0),
+                        consumed_ready_hit: get_i64(&obj, "consumedReadyHit", 0) as i32,
+                        consumed_ready_bytes: get_i64(&obj, "consumedReadyBytes", 0),
+                        consumed_deferred: get_i64(&obj, "consumedDeferred", 0) as i32,
+                        consumed_redecode_eager: get_i64(&obj, "consumedReDecodeEager", 0) as i32,
+                        consumed_redecode_compressed: get_i64(&obj, "consumedReDecodeCompressed", 0) as i32,
+                        foreground_claimed: get_i64(&obj, "foregroundClaimed", 0) as i32,
+                        unconsumed_cleared: get_i64(&obj, "unconsumedCleared", 0) as i32,
+                        unconsumed_cleared_bytes: get_i64(&obj, "unconsumedClearedBytes", 0),
+                        top_dropped_prefixes: get_str(&obj, "topDroppedPrefixes"),
+                        top_redecoded_prefixes: get_str(&obj, "topReDecodedPrefixes"),
+                        top_unconsumed_prefixes: get_str(&obj, "topUnconsumedPrefixes"),
                     });
                 }
                 "sso.Phase" => {

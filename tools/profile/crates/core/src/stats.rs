@@ -320,36 +320,11 @@ pub enum ThreadGrouping {
     Thread,
 }
 
-/// 只移除已知工作线程的序号。Thread-N、脚本预热和字体扫描的编号不表示池成员。
 pub(crate) fn pool_name(thread: &ThreadRecord) -> Option<&str> {
     if matches!(thread.role, ThreadRole::Main | ThreadRole::Render) {
         return None;
     }
-    let numbered = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    let (stem, index) = thread.name.rsplit_once('-')?;
-    if !numbered(index) {
-        return None;
-    }
-    match stem {
-        // StrideSchedulerImpl 允许调用者指定调度器名称，保留完整前缀以区分各池。
-        _ if stem.ends_with("-Worker") => Some(stem),
-        "Stride"
-        | "SSOptimizer-ImagePreload"
-        | "SSOptimizer-SoundLoad"
-        | "SSOptimizer-TexCompress" => Some(stem),
-        _ => {
-            if let Some(pool) = stem.strip_suffix("-thread") {
-                return pool
-                    .strip_prefix("pool-")
-                    .is_some_and(numbered)
-                    .then_some(pool);
-            }
-            let pool = stem.strip_suffix("-worker")?;
-            (pool == "ForkJoinPool.commonPool"
-                || pool.strip_prefix("ForkJoinPool-").is_some_and(numbered))
-            .then_some(pool)
-        }
-    }
+    thread.pool_name.as_deref()
 }
 
 pub const MAX_TREE_DEPTH: usize = 64;
@@ -1696,6 +1671,87 @@ mod tree_tests {
                 .iter()
                 .all(|r| r.thread_ids.len() == 1)
         );
+    }
+
+    #[test]
+    fn thread_pool_event_and_worker_entry_stack_group_arbitrary_pools() {
+        let mut b = RecordingBuilder::new("dynamic_pools", 0);
+        let thread_run = b.intern_method("", "java/lang/Thread", "run", "()V");
+        let thread_run_with = b.intern_method(
+            "",
+            "java/lang/Thread",
+            "runWith",
+            "(Ljava/lang/Object;Ljava/lang/Runnable;)V",
+        );
+        let tpe_run = b.intern_method(
+            "",
+            "java/util/concurrent/ThreadPoolExecutor$Worker",
+            "run",
+            "()V",
+        );
+        let task = b.intern_method("", "pkg/Work", "doJob", "()V");
+        let shared_root = b.stacks.intern_node(0, thread_run, 1, 0, 2, false);
+        let shared_run_with = b.stacks.intern_node(shared_root, thread_run_with, 2, 0, 2, false);
+        let plain_leaf = b.stacks.intern_node(shared_run_with, task, 3, 0, 2, false);
+        let root_tpe = b.stacks.intern_node(shared_run_with, tpe_run, 3, 0, 2, false);
+        let leaf_tpe = b.stacks.intern_node(root_tpe, task, 4, 0, 2, false);
+
+        // 1. JFR sso.ThreadPool 显式声明（即使名称无固定后缀也能合并）
+        let c1 = b.intern_thread(101, 101, "CustomIO-Alpha");
+        let c2 = b.intern_thread(102, 102, "CustomIO-Beta");
+        b.record_thread_pool(101, "CustomIO-Alpha", "CustomIO", "worker");
+        b.record_thread_pool(102, "CustomIO-Beta", "CustomIO", "worker");
+
+        // 2. 任意命名 ThreadPoolExecutor 线程靠栈底入口帧自动合并（无需白名单）
+        let s1 = b.intern_thread(201, 201, "SSOptimizer-Startup-1");
+        let s2 = b.intern_thread(202, 202, "SSOptimizer-Startup-2");
+        let m1 = b.intern_thread(203, 203, "ThirdPartyMod-Async-1");
+        let m2 = b.intern_thread(204, 204, "ThirdPartyMod-Async-2");
+
+        // 3. JVM 内部池（C2 / ZWorkerYoung）自动合并
+        let z0 = b.intern_thread(301, 301, "ZWorkerYoung#0");
+        let z1 = b.intern_thread(302, 302, "ZWorkerYoung#1");
+        let j0 = b.intern_thread(303, 303, "C2 CompilerThread0");
+        let j1 = b.intern_thread(304, 304, "C2 CompilerThread1");
+
+        // 4. 泛用 Thread-N 即使运行在 ThreadPoolExecutor 上也不跨池合并
+        let g1 = b.intern_thread(401, 401, "Thread-10");
+        let g2 = b.intern_thread(402, 402, "Thread-11");
+
+        for (tid, stack) in [
+            (c1, plain_leaf),
+            (c2, plain_leaf),
+            (s1, leaf_tpe),
+            (s2, plain_leaf),
+            (m1, leaf_tpe),
+            (m2, leaf_tpe),
+            (z0, plain_leaf),
+            (z1, plain_leaf),
+            (j0, plain_leaf),
+            (j1, plain_leaf),
+            (g1, leaf_tpe),
+            (g2, leaf_tpe),
+        ] {
+            b.samples.push(SampleRecord {
+                thread_id: tid,
+                ..sample(stack, ExecutionSample, 1)
+            });
+        }
+
+        let rec = b.finish();
+        assert_eq!(rec.thread(c1).unwrap().pool_name.as_deref(), Some("CustomIO"));
+        assert_eq!(rec.thread(c2).unwrap().pool_basis, "sso.ThreadPool");
+        assert_eq!(rec.thread(s1).unwrap().pool_name.as_deref(), Some("SSOptimizer-Startup"));
+        assert_eq!(rec.thread(s2).unwrap().pool_name.as_deref(), Some("SSOptimizer-Startup"));
+        assert_eq!(rec.thread(s1).unwrap().pool_basis, "stack_worker_entry");
+        assert_eq!(rec.thread(m1).unwrap().pool_name.as_deref(), Some("ThirdPartyMod-Async"));
+        assert_eq!(rec.thread(m2).unwrap().pool_name.as_deref(), Some("ThirdPartyMod-Async"));
+        assert_eq!(rec.thread(z0).unwrap().pool_name.as_deref(), Some("ZWorkerYoung"));
+        assert_eq!(rec.thread(z1).unwrap().pool_name.as_deref(), Some("ZWorkerYoung"));
+        assert_eq!(rec.thread(j0).unwrap().pool_name.as_deref(), Some("C2 CompilerThread"));
+        assert_eq!(rec.thread(j1).unwrap().pool_name.as_deref(), Some("C2 CompilerThread"));
+        assert_eq!(rec.thread(g1).unwrap().pool_name, None);
+        assert_eq!(rec.thread(g2).unwrap().pool_name, None);
     }
 
     #[test]

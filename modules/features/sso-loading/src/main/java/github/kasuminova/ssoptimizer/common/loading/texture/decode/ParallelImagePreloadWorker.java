@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureComp
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationTelemetry;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
@@ -17,6 +18,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 public final class ParallelImagePreloadWorker implements Runnable {
@@ -78,7 +80,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
             return false;
         }
         try {
-            processImage(installed, claimed);
+            processImage(installed, claimed, true);
             return true;
         } catch (final Throwable throwable) {
             removeSentinelIfCurrentGeneration(installed, claimed.normalizedKey(), claimed.generation());
@@ -182,7 +184,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
             }
 
             try {
-                processImage(access, queued);
+                processImage(access, queued, false);
             } catch (final Throwable throwable) {
                 removeSentinelIfCurrentGeneration(access, queued.normalizedKey(), queued.generation());
                 TexturePreparationRegistry.complete(queued.generation(), queued.normalizedKey(), null);
@@ -208,7 +210,8 @@ public final class ParallelImagePreloadWorker implements Runnable {
     }
 
     private static void processImage(final LoaderAccess access,
-                                     final ParallelImagePreloadQueueTracker.QueuedImage queued) throws IOException {
+                                     final ParallelImagePreloadQueueTracker.QueuedImage queued,
+                                     final boolean foregroundClaim) throws IOException {
         final String rawPath = queued.rawPath();
         final String effectivePath = queued.normalizedKey();
         final long expectedGeneration = queued.generation();
@@ -226,13 +229,34 @@ public final class ParallelImagePreloadWorker implements Runnable {
 
         final TextureSourceFingerprint probedFingerprint =
                 TextureResourceLoader.probeManagedFingerprint(rawPath, effectivePath);
+        final AtomicBoolean skippedForBudget = new AtomicBoolean(false);
         final TextureResourceLoader.SingleReadImageSource single =
                 TextureResourceLoader.probeAndOptionallyReadSource(
                         effectivePath,
                         rawPath,
                         probedFingerprint,
-                        header -> TextureResourceLoader.shouldDeferHeader(effectivePath, header));
+                        header -> {
+                            if (TextureResourceLoader.shouldDeferHeader(effectivePath, header)) {
+                                return true;
+                            }
+                            if (!foregroundClaim
+                                    && TexturePreparationRegistry.wouldExceedReadyPixelBudget(
+                                            header.metadata().estimatedGpuBytes)) {
+                                skippedForBudget.set(true);
+                                return true;
+                            }
+                            return false;
+                        });
         if (single != null && single.skippedFullRead() && single.headerMetadata() != null) {
+            if (expectedGeneration != TexturePreparationRegistry.currentGeneration()) {
+                return;
+            }
+            if (skippedForBudget.get()) {
+                TexturePreparationTelemetry.recordDroppedBeforeDecode(
+                        effectivePath, single.headerMetadata().estimatedGpuBytes);
+            } else {
+                TexturePreparationTelemetry.recordPreparedDeferred();
+            }
             TexturePreparationRegistry.complete(
                     expectedGeneration,
                     effectivePath,
@@ -264,12 +288,18 @@ public final class ParallelImagePreloadWorker implements Runnable {
                 image.getHeight(),
                 image.getColorModel().hasAlpha(),
                 result);
+        if (expectedGeneration != TexturePreparationRegistry.currentGeneration()) {
+            return;
+        }
         final String sourceHash = resolvePreloadSourceHash(effectivePath, probedFingerprint, convertedMetadata, sourceBytes);
+        if (expectedGeneration != TexturePreparationRegistry.currentGeneration()) {
+            return;
+        }
         TexturePreparationRegistry.complete(
                 expectedGeneration,
                 effectivePath,
                 TexturePreparationRegistry.Prepared.converted(
-                        byteLength, convertedMetadata, probedFingerprint, sourceHash, result));
+                        effectivePath, byteLength, convertedMetadata, probedFingerprint, sourceHash, result, foregroundClaim));
         removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
     }
 
