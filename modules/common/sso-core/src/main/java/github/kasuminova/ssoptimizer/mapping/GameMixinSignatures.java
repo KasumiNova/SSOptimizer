@@ -286,4 +286,8 @@ public final class GameMixinSignatures {
         public static final String IS_DONE = "isDone()Z";
         public static final String STREAM_IS_FINISHED_TARGET = "Lsound/StreamingAudioSource;isFinished()Z";
     }
+
+    public static final class FPSDisplay {
+        public static final String UPDATE_TARGET = "Lcom/fs/graphics/util/FPSDisplay;update(F)V";
+    }
 }

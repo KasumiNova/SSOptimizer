@@ -21,6 +21,7 @@ import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.sdl.SDLPixels;
 import org.lwjgl.sdl.SDLStdinc;
 import org.lwjgl.sdl.SDLSurface;
+import org.lwjgl.sdl.SDLTimer;
 import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.sdl.SDL_DisplayMode;
 import org.lwjgl.sdl.SDL_Event;
@@ -238,6 +239,14 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     @Override
     public int displayPresentationEpoch() {
         return presentationEpoch.get();
+    }
+
+    @Override
+    public boolean sleepNanos(long nanos) {
+        if (nanos > 0L) {
+            SDLTimer.SDL_DelayNS(nanos);
+        }
+        return true;
     }
 
     @Override

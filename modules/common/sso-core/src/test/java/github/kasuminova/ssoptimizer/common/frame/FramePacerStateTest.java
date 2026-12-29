@@ -166,4 +166,45 @@ class FramePacerStateTest {
         assertEquals(t0 + PERIOD_60_NS, second.waitUntilNs());
         assertTrue(second.waitUntilNs() - t1 > 0L);
     }
+
+    @Test
+    void baseGameStateIdleSecondsUsesSoftwareWaitWhenVanillaVsyncDisabled() {
+        assertEquals(0.00425f,
+                FramePacer.resolveBaseGameStateIdleSeconds(true, false, 4_250_000L, 0.0002f),
+                1.0e-6f);
+        assertEquals(0.0f,
+                FramePacer.resolveBaseGameStateIdleSeconds(true, false, 0L, 0.0002f),
+                1.0e-6f);
+        // 原版开启 VSync 时已将 Display.update 前后的耗时计入空闲时间，避免重复叠加。
+        assertEquals(0.005f,
+                FramePacer.resolveBaseGameStateIdleSeconds(true, true, 4_250_000L, 0.005f),
+                1.0e-6f);
+        assertEquals(0.006f,
+                FramePacer.resolveBaseGameStateIdleSeconds(false, false, 0L, 0.006f),
+                1.0e-6f);
+    }
+
+    @Test
+    void sleepPacerAdaptsMarginWithinBoundsAndStopsBeforeSpinWindow() {
+        FrameSleepPacer pacer = new FrameSleepPacer(200_000L, 100_000L, 500_000L, 60_000L, 80_000L);
+
+        assertEquals(0L, pacer.nextSleepNanos(250_000L));
+        assertEquals(80_000L, pacer.nextSleepNanos(280_000L));
+        assertEquals(1_800_000L, pacer.nextSleepNanos(2_000_000L));
+
+        // 连续遇到小过冲（50 us）时余量逐步回落至 50 us + 60 us 安全垫（110 us），且不低于下界 100 us。
+        for (int i = 0; i < 64; i++) {
+            pacer.recordSleepSample(1_000_000L, 1_050_000L);
+        }
+        assertTrue(pacer.currentMarginNs() >= 100_000L && pacer.currentMarginNs() <= 130_000L);
+
+        // 极端过冲（含接近 Long.MAX_VALUE 的合成输入）应快速抬升余量且不会溢出，被上界 500 us 截断。
+        for (int i = 0; i < 24; i++) {
+            pacer.recordSleepSample(1_000_000L, Long.MAX_VALUE);
+        }
+        assertEquals(500_000L, pacer.currentMarginNs());
+
+        pacer.reset();
+        assertEquals(200_000L, pacer.currentMarginNs());
+    }
 }

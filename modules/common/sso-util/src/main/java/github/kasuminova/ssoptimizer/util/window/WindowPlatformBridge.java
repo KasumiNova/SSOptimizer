@@ -103,4 +103,16 @@ public interface WindowPlatformBridge {
     default int displayPresentationEpoch() {
         return 0;
     }
+
+    /**
+     * 使用平台高精度内核定时器阻塞当前线程指定纳秒数。
+     *
+     * <p>允许在任意线程调用，不依赖图形上下文或视频线程归属。传入非正时长时应立即返回；
+     * 单次平台阻塞不保证因 JVM {@link Thread#interrupt()} 提前唤醒，调用方应在调用前后检查中断状态。
+     * 返回 {@code true} 表示当前桥接已执行平台休眠；返回 {@code false} 表示未提供平台实现，
+     * 调用方应改用 JVM 休眠原语。</p>
+     */
+    default boolean sleepNanos(long nanos) {
+        return false;
+    }
 }

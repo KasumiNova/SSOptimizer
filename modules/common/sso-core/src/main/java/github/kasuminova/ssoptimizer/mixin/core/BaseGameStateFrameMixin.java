@@ -7,11 +7,13 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -125,6 +127,16 @@ public abstract class BaseGameStateFrameMixin {
     )
     private void ssoptimizer$afterPresentBridged(final CallbackInfoReturnable<String> cir) {
         FramePacer.afterPresent();
+    }
+
+    @ModifyArg(
+            method = "traverse()Ljava/lang/String;",
+            at = @At(value = "INVOKE", target = GameMixinSignatures.FPSDisplay.UPDATE_TARGET),
+            index = 0,
+            remap = false
+    )
+    private float ssoptimizer$adjustIdleSeconds(final float idleSeconds) {
+        return FramePacer.adjustBaseGameStateIdleSeconds(idleSeconds);
     }
 
     @Redirect(
