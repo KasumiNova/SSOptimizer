@@ -6,6 +6,7 @@ import com.fs.starfarer.loading.ResourceLoaderState;
 import com.fs.starfarer.title.TitleScreenState;
 import com.fs.state.AppDriver;
 import com.fs.state.AppState;
+import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
@@ -45,6 +46,7 @@ public abstract class AppDriverMixin {
             return state.traverse();
         } finally {
             // 正常 RETURN 时活动帧与加载阶段已闭合；此处确保异常退出（如 GameExitException）也不会遗留未闭合事件。
+            FramePacer.reset();
             GameFrameTelemetry.endFrame("INTERRUPTED");
             GameFrameTelemetry.endActiveLoadStageIfAny();
         }

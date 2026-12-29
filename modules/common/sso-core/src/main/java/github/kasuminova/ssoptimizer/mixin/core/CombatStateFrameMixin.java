@@ -2,19 +2,19 @@ package github.kasuminova.ssoptimizer.mixin.core;
 
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.util.InputEventList;
+import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * 采集 {@code CombatState} 主循环的逻辑帧边界、战斗渲染/推进粗粒度工作区段与主动限帧休眠。
- */
-@Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED, remap = false)
+// priority=900 确保在 Display.update(Z)V 前先于默认优先级的 CombatStateBenchmarkMixin 完成限帧等待。
+@Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED, remap = false, priority = 900)
 public abstract class CombatStateFrameMixin {
 
     @Inject(
@@ -23,6 +23,7 @@ public abstract class CombatStateFrameMixin {
             remap = false
     )
     private void ssoptimizer$closeFrameBeforeInactiveSleep(final CallbackInfoReturnable<String> cir) {
+        FramePacer.reset();
         GameFrameTelemetry.endFrame("COMPLETE");
     }
 
@@ -33,6 +34,7 @@ public abstract class CombatStateFrameMixin {
     )
     private void ssoptimizer$beginLogicFrame(final CallbackInfoReturnable<String> cir) {
         GameFrameTelemetry.beginFrame();
+        FramePacer.beginFrame();
     }
 
     @Redirect(
@@ -65,12 +67,59 @@ public abstract class CombatStateFrameMixin {
         }
     }
 
+    @Group(name = "combatPresentBefore", min = 1)
+    @Inject(
+            method = "traverse()Ljava/lang/String;",
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V", shift = At.Shift.BEFORE),
+            require = 0, expect = 0, remap = false
+    )
+    private void ssoptimizer$beforePresentVanilla(final CallbackInfoReturnable<String> cir) {
+        FramePacer.beforePresent(false);
+    }
+
+    @Group(name = "combatPresentBefore", min = 1)
+    @Inject(
+            method = "traverse()Ljava/lang/String;",
+            at = @At(value = "INVOKE",
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V",
+                    shift = At.Shift.BEFORE),
+            require = 0, expect = 0, remap = false
+    )
+    private void ssoptimizer$beforePresentBridged(final CallbackInfoReturnable<String> cir) {
+        FramePacer.beforePresent(false);
+    }
+
+    @Group(name = "combatPresentAfter", min = 1)
+    @Inject(
+            method = "traverse()Ljava/lang/String;",
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V", shift = At.Shift.AFTER),
+            require = 0, expect = 0, remap = false
+    )
+    private void ssoptimizer$afterPresentVanilla(final CallbackInfoReturnable<String> cir) {
+        FramePacer.afterPresent();
+    }
+
+    @Group(name = "combatPresentAfter", min = 1)
+    @Inject(
+            method = "traverse()Ljava/lang/String;",
+            at = @At(value = "INVOKE",
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V",
+                    shift = At.Shift.AFTER),
+            require = 0, expect = 0, remap = false
+    )
+    private void ssoptimizer$afterPresentBridged(final CallbackInfoReturnable<String> cir) {
+        FramePacer.afterPresent();
+    }
+
     @Redirect(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Ljava/lang/Thread;sleep(J)V", ordinal = 1),
             remap = false
     )
     private void ssoptimizer$wrapFrameLimitSleep(final long millis) throws InterruptedException {
+        if (FramePacer.shouldSkipVanillaSleep()) {
+            return;
+        }
         if (millis <= 0L) {
             Thread.sleep(millis);
             return;
@@ -89,6 +138,7 @@ public abstract class CombatStateFrameMixin {
 
     @Inject(method = "traverse()Ljava/lang/String;", at = @At("RETURN"), remap = false)
     private void ssoptimizer$endFrameOnReturn(final CallbackInfoReturnable<String> cir) {
+        FramePacer.reset();
         GameFrameTelemetry.endFrame("COMPLETE");
     }
 }

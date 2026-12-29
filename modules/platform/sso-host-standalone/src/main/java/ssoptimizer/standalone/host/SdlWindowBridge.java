@@ -46,6 +46,7 @@ import java.util.Locale;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -97,6 +98,9 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private volatile boolean actualFullscreen;
     private volatile VideoMode pendingFullscreenMode;
     private volatile boolean vsync;
+    private volatile boolean effectiveVsync;
+    private volatile double displayRefreshRateHz;
+    private final AtomicInteger presentationEpoch = new AtomicInteger();
     private volatile boolean resizable;
     private volatile boolean mouseGrabbed;
     private volatile boolean closeRequested;
@@ -201,11 +205,39 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     @Override
     public void vsync(boolean enabled) {
         this.vsync = enabled;
-        runOnVideoThread(() -> {
-            if (!SDLVideo.SDL_GL_SetSwapInterval(enabled ? 1 : 0)) {
-                LOG.warn("设置 SDL VSync={} 失败: {}", enabled, SDLError.SDL_GetError());
+        if (windowHandle == 0L) {
+            this.effectiveVsync = enabled;
+            presentationEpoch.incrementAndGet();
+            return;
+        }
+        runOnVideoThread(() -> applySwapIntervalNow(enabled));
+    }
+
+    @Override
+    public double displayRefreshRateHz() {
+        double cached = displayRefreshRateHz;
+        if (cached > 0.0) {
+            return cached;
+        }
+        if (sdlInitialized) {
+            Thread current = Thread.currentThread();
+            long win = windowHandle;
+            if ((win != 0L && current == videoThread) || (win == 0L && current == sdlInitThread)) {
+                refreshDisplayMetrics(win);
+                return displayRefreshRateHz;
             }
-        });
+        }
+        return cached;
+    }
+
+    @Override
+    public boolean isVSyncEnabled() {
+        return windowHandle != 0L ? effectiveVsync : vsync;
+    }
+
+    @Override
+    public int displayPresentationEpoch() {
+        return presentationEpoch.get();
     }
 
     @Override
@@ -497,10 +529,12 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         }
         var modes = new LinkedHashSet<VideoMode>();
         forEachFullscreenMode(displayId, mode -> modes.add(toVideoMode(mode)));
-        if (modes.isEmpty()) {
-            SDL_DisplayMode desktop = SDLVideo.SDL_GetDesktopDisplayMode(displayId);
-            if (desktop != null) {
-                modes.add(toVideoMode(desktop));
+        SDL_DisplayMode desktop = SDLVideo.SDL_GetDesktopDisplayMode(displayId);
+        if (desktop != null) {
+            modes.add(toVideoMode(desktop));
+            double hz = resolveRefreshRateHz(desktop);
+            if (hz > 0.0 && displayRefreshRateHz <= 0.0) {
+                displayRefreshRateHz = hz;
             }
         }
         return List.copyOf(modes);
@@ -679,6 +713,9 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         actualFullscreen = false;
         pendingFullscreenMode = null;
         vsync = false;
+        effectiveVsync = false;
+        displayRefreshRateHz = 0.0;
+        presentationEpoch.incrementAndGet();
         mouseGrabbed = false;
         closeRequested = false;
         focused = false;
@@ -867,9 +904,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             glContextHandle = ctx;
             windowHandle = win;
 
-            if (!SDLVideo.SDL_GL_SetSwapInterval(vsync ? 1 : 0)) {
-                LOG.warn("建窗后应用 VSync={} 失败: {}", vsync, SDLError.SDL_GetError());
-            }
+            applySwapIntervalNow(vsync);
             if (!title.equals(initialTitle)) {
                 SDLVideo.SDL_SetWindowTitle(win, title);
             }
@@ -1018,6 +1053,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 LOG.warn("退出 SDL 全屏失败: {}", SDLError.SDL_GetError());
             }
             refreshWindowMetrics();
+            applySwapIntervalNow(vsync);
             return;
         }
         if (mode != null && !matchesDesktopResolution(mode)) {
@@ -1029,6 +1065,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             LOG.warn("进入 SDL 全屏失败: {}", SDLError.SDL_GetError());
         }
         refreshWindowMetrics();
+        applySwapIntervalNow(vsync);
         reapplyTextInputAreaIfActive(win);
     }
 
@@ -1239,11 +1276,11 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             }
         });
         pixelDensity = SdlInputState.sanitizePixelDensity(SDLVideo.SDL_GetWindowPixelDensity(win));
-        refreshDesktopAspectRatio(win);
+        refreshDisplayMetrics(win);
         refreshWindowPosition();
     }
 
-    private void refreshDesktopAspectRatio(long win) {
+    private void refreshDisplayMetrics(long win) {
         int displayId = win != 0L ? SDLVideo.SDL_GetDisplayForWindow(win) : 0;
         if (displayId == 0) {
             displayId = SDLVideo.SDL_GetPrimaryDisplay();
@@ -1255,6 +1292,44 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         if (desktop != null && desktop.w() > 0 && desktop.h() > 0) {
             desktopAspectRatio = (float) desktop.w() / (float) desktop.h();
         }
+        SDL_DisplayMode activeMode = SDLVideo.SDL_GetCurrentDisplayMode(displayId);
+        if (activeMode == null) {
+            activeMode = desktop;
+        }
+        if (activeMode != null) {
+            double hz = resolveRefreshRateHz(activeMode);
+            if (hz > 0.0) {
+                double prev = displayRefreshRateHz;
+                displayRefreshRateHz = hz;
+                if (Math.abs(hz - prev) > 0.01) {
+                    presentationEpoch.incrementAndGet();
+                }
+            }
+        }
+    }
+
+    private void applySwapIntervalNow(boolean enabled) {
+        if (windowHandle == 0L || glContextHandle == 0L) {
+            effectiveVsync = enabled;
+            presentationEpoch.incrementAndGet();
+            return;
+        }
+        boolean applied = SDLVideo.SDL_GL_SetSwapInterval(enabled ? 1 : 0);
+        if (!applied) {
+            LOG.warn("设置 SDL VSync={} 失败: {}", enabled, SDLError.SDL_GetError());
+        }
+        effectiveVsync = enabled && applied;
+        presentationEpoch.incrementAndGet();
+    }
+
+    private static double resolveRefreshRateHz(SDL_DisplayMode mode) {
+        int num = mode.refresh_rate_numerator();
+        int den = mode.refresh_rate_denominator();
+        if (num > 0 && den > 0) {
+            return (double) num / (double) den;
+        }
+        float hz = mode.refresh_rate();
+        return hz > 0.0f ? hz : 0.0;
     }
 
     private void refreshWindowPosition() {
@@ -1395,6 +1470,11 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                         keyEvent.timestamp()
                 );
             }
+            case SDLEvents.SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED,
+                 SDLEvents.SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED -> {
+                refreshWindowMetrics();
+                presentationEpoch.incrementAndGet();
+            }
             default -> {}
         }
     }
@@ -1424,6 +1504,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 minimized = false;
                 visible = true;
                 refreshWindowMetrics();
+                presentationEpoch.incrementAndGet();
             }
             case SDLEvents.SDL_EVENT_WINDOW_SHOWN -> visible = true;
             case SDLEvents.SDL_EVENT_WINDOW_HIDDEN -> visible = false;
@@ -1438,13 +1519,19 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             case SDLEvents.SDL_EVENT_WINDOW_RESIZED,
                  SDLEvents.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED -> onWindowMetricsChanged(true, false);
             case SDLEvents.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> onWindowMetricsChanged(true, true);
+            case SDLEvents.SDL_EVENT_WINDOW_DISPLAY_CHANGED -> {
+                refreshWindowMetrics();
+                presentationEpoch.incrementAndGet();
+            }
             case SDLEvents.SDL_EVENT_WINDOW_ENTER_FULLSCREEN -> {
                 actualFullscreen = true;
                 onWindowMetricsChanged(false, false);
+                presentationEpoch.incrementAndGet();
             }
             case SDLEvents.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN -> {
                 actualFullscreen = false;
                 onWindowMetricsChanged(false, false);
+                presentationEpoch.incrementAndGet();
             }
             case SDLEvents.SDL_EVENT_WINDOW_MOUSE_ENTER -> inputState.setMouseInside(true);
             case SDLEvents.SDL_EVENT_WINDOW_MOUSE_LEAVE -> inputState.setMouseInside(false);

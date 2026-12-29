@@ -76,4 +76,31 @@ public interface WindowPlatformBridge {
      * <p>实现必须保证幂等；应在建窗所在的视频线程中调用，避免窗口在退出清理期间滞留无响应。</p>
      */
     void destroyWindow();
+
+    /**
+     * 返回当前窗口所在显示器（建窗前为主显示器）的实际刷新率（Hz），无法获取时返回 {@code 0.0}。
+     *
+     * <p>允许在游戏主线程或渲染线程调用。</p>
+     */
+    default double displayRefreshRateHz() {
+        return 0.0;
+    }
+
+    /**
+     * 返回当前窗口的垂直同步（SwapInterval）是否已启用。
+     *
+     * <p>允许在游戏主线程或渲染线程调用。</p>
+     */
+    default boolean isVSyncEnabled() {
+        return false;
+    }
+
+    /**
+     * 返回窗口呈递配置代次；当垂直同步开关、全屏切换、所在显示器或最小化恢复发生变化时递增。
+     *
+     * <p>帧步调器据此重新探测硬件垂直同步是否生效。允许在游戏主线程或渲染线程调用。</p>
+     */
+    default int displayPresentationEpoch() {
+        return 0;
+    }
 }

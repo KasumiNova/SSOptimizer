@@ -344,7 +344,61 @@ public final class Display {
     }
 
     public static DisplayMode getDesktopDisplayMode() {
-        return BridgeSupport.blockingGet(org.lwjgl.opengl.Display::getDesktopDisplayMode);
+        return BridgeSupport.blockingGet(() -> {
+            final DisplayMode desktop = org.lwjgl.opengl.Display.getDesktopDisplayMode();
+            if (desktop == null || desktop.getFrequency() > 0) {
+                return desktop;
+            }
+            try {
+                final DisplayMode[] available = org.lwjgl.opengl.Display.getAvailableDisplayModes();
+                final WindowPlatformBridge bridge = WindowPlatformBridges.currentOrNull();
+                final double targetRefreshHz = bridge != null ? bridge.displayRefreshRateHz() : 0.0;
+                return selectMatchingDesktopMode(desktop, available, targetRefreshHz);
+            } catch (LWJGLException e) {
+                LOGGER.warn("[SSOptimizer] 查询可用显示模式以补全桌面刷新率失败，继续使用原始桌面模式", e);
+                return desktop;
+            }
+        });
+    }
+
+    static DisplayMode selectMatchingDesktopMode(final DisplayMode desktop,
+                                                 final DisplayMode[] available,
+                                                 final double targetRefreshRateHz) {
+        if (desktop == null || desktop.getFrequency() > 0 || available == null || available.length == 0) {
+            return desktop;
+        }
+        final int targetWidth = desktop.getWidth();
+        final int targetHeight = desktop.getHeight();
+        final boolean hasTargetHz = targetRefreshRateHz > 0.0 && Double.isFinite(targetRefreshRateHz);
+        DisplayMode best = null;
+        double bestHzDiff = Double.POSITIVE_INFINITY;
+        int bestFreq = -1;
+        int bestBpp = -1;
+        for (DisplayMode candidate : available) {
+            if (candidate == null
+                    || candidate.getWidth() != targetWidth
+                    || candidate.getHeight() != targetHeight
+                    || candidate.getFrequency() <= 0) {
+                continue;
+            }
+            final int freq = candidate.getFrequency();
+            final int bpp = candidate.getBitsPerPixel();
+            if (hasTargetHz) {
+                final double diff = Math.abs(freq - targetRefreshRateHz);
+                if (best == null || diff < bestHzDiff - 1e-6
+                        || (Math.abs(diff - bestHzDiff) <= 1e-6 && bpp > bestBpp)) {
+                    best = candidate;
+                    bestHzDiff = diff;
+                    bestFreq = freq;
+                    bestBpp = bpp;
+                }
+            } else if (best == null || freq > bestFreq || (freq == bestFreq && bpp > bestBpp)) {
+                best = candidate;
+                bestFreq = freq;
+                bestBpp = bpp;
+            }
+        }
+        return best != null ? best : desktop;
     }
 
     public static void setDisplayMode(DisplayMode mode) throws LWJGLException {
