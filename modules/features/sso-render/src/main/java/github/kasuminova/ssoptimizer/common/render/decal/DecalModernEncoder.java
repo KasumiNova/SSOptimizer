@@ -15,6 +15,7 @@ import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCache;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.BatchQuadAccessor;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -201,34 +202,33 @@ public final class DecalModernEncoder {
         if (hullTexId <= 0 || w <= 0.0f || h <= 0.0f) {
             return;
         }
+        final SpriteUvAccessor hullAcc = (SpriteUvAccessor) hullSprite;
+        final float rawCx = hullAcc.ssoptimizer$getCenterX();
+        final float rawCy = hullAcc.ssoptimizer$getCenterY();
+        final float cx = resolveHullStencilCenter(rawCx, rawCy, w, true);
+        final float cy = resolveHullStencilCenter(rawCx, rawCy, h, false);
+        final float pivotX = centerX + hullAcc.ssoptimizer$getOffsetX();
+        final float pivotY = centerY + hullAcc.ssoptimizer$getOffsetY();
         final AtlasUvState hullUv = (AtlasUvState) hullSprite;
         final float u0 = hullUv.ssoptimizer$rawTexX();
         final float v0 = hullUv.ssoptimizer$rawTexY();
         final float u1 = u0 + hullUv.ssoptimizer$rawTexWidth();
         final float v1 = v0 + hullUv.ssoptimizer$rawTexHeight();
-        final float cos;
-        final float sin;
-        if (angleDeg == 0.0f) {
-            cos = 1.0f;
-            sin = 0.0f;
-        } else {
-            final double rad = Math.toRadians(angleDeg);
-            cos = (float) Math.cos(rad);
-            sin = (float) Math.sin(rad);
+        ModernSpriteGeometry.emitRotatedQuad(
+                encoder, stencilWritePipeline, BlendMode.DISABLED, hullTexId,
+                pivotX, pivotY, -cx, -cy, w - cx, h - cy, angleDeg,
+                u0, v0, u1, v1,
+                0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+    }
+
+    static float resolveHullStencilCenter(final float rawCenterX,
+                                          final float rawCenterY,
+                                          final float shrunkDimension,
+                                          final boolean xAxis) {
+        if (rawCenterX != -1.0f && rawCenterY != -1.0f) {
+            return xAxis ? rawCenterX : rawCenterY;
         }
-        final float ux = w * cos;
-        final float uy = w * sin;
-        final float vx = -h * sin;
-        final float vy = h * cos;
-        final float ox = centerX - (ux * 0.5f + vx * 0.5f);
-        final float oy = centerY - (uy * 0.5f + vy * 0.5f);
-        encoder.drawQuads(stencilWritePipeline,
-                BlendMode.DISABLED, hullTexId, 1, (dst, off) -> {
-                    ModernSpriteGeometry.writeTexVertex(dst, off, ox, oy, u0, v0, 0xFFFFFFFF);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES, ox + vx, oy + vy, u0, v1, 0xFFFFFFFF);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES * 2, ox + ux + vx, oy + uy + vy, u1, v1, 0xFFFFFFFF);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + TEX_VERTEX_BYTES * 3, ox + ux, oy + uy, u1, v0, 0xFFFFFFFF);
-                });
+        return shrunkDimension * 0.5f;
     }
 
     public static void encodeBaseQuads(final CommandEncoder encoder,

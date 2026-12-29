@@ -99,4 +99,18 @@ class DecalMathTest {
         assertEquals((int) (80 * alpha), (packed >>> 8) & 0xFF);
         assertEquals((int) (240 * alpha), packed & 0xFF);
     }
+
+    @Test
+    void hullStencilCenterHonorsExplicitSpritePivotAndFallsBackToHalfSize() {
+        // 攻势级 288x384、center=(144, 140)，缩减 2 px 后仍须沿用精灵重心而非几何中点 (143, 191)。
+        float cx = DecalModernEncoder.resolveHullStencilCenter(144.0f, 140.0f, 286.0f, true);
+        float cy = DecalModernEncoder.resolveHullStencilCenter(144.0f, 140.0f, 382.0f, false);
+        assertEquals(144.0f, cx);
+        assertEquals(140.0f, cy);
+
+        // 未指定重心 (-1, -1) 或单轴为 -1 时，与 Sprite.render 一致退回缩减后尺寸的一半。
+        assertEquals(143.0f, DecalModernEncoder.resolveHullStencilCenter(-1.0f, -1.0f, 286.0f, true));
+        assertEquals(191.0f, DecalModernEncoder.resolveHullStencilCenter(-1.0f, -1.0f, 382.0f, false));
+        assertEquals(191.0f, DecalModernEncoder.resolveHullStencilCenter(144.0f, -1.0f, 382.0f, false));
+    }
 }
