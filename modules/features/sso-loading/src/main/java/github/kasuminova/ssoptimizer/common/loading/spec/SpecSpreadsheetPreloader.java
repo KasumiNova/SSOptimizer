@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import com.fs.starfarer.loading.LoadingUtils;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -78,7 +80,7 @@ public final class SpecSpreadsheetPreloader {
         private final Function<Callable<JSONArray>, Future<JSONArray>> submitter;
         private final CsvReader reader;
         private final BooleanSupplier aborted;
-        private final ConcurrentHashMap<CsvKey, Future<JSONArray>> preloaded = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<CsvKey, PreloadedCsv> preloaded = new ConcurrentHashMap<>();
 
         Cache(final Function<Callable<JSONArray>, Future<JSONArray>> submitter,
               final CsvReader reader,
@@ -91,10 +93,19 @@ public final class SpecSpreadsheetPreloader {
         void preload(final List<CsvKey> keys) {
             clear();
             for (final CsvKey key : keys) {
-                final Future<JSONArray> future = submitter.apply(() -> reader.read(key));
-                final Future<JSONArray> previous = preloaded.put(key, future);
+                final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef =
+                        new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+                final Future<JSONArray> future = submitter.apply(() -> {
+                    final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
+                    try {
+                        return reader.read(key);
+                    } finally {
+                        capturedRef.set(capture.finish());
+                    }
+                });
+                final PreloadedCsv previous = preloaded.put(key, new PreloadedCsv(future, capturedRef));
                 if (previous != null) {
-                    previous.cancel(true);
+                    previous.future().cancel(true);
                 }
             }
         }
@@ -102,16 +113,18 @@ public final class SpecSpreadsheetPreloader {
         JSONArray consumeOrRead(final String keyColumn, final String path, final boolean reverseOrder)
                 throws IOException, JSONException {
             final CsvKey key = new CsvKey(keyColumn, path, reverseOrder);
-            final Future<JSONArray> future = preloaded.remove(key);
-            if (future == null) {
+            final PreloadedCsv entry = preloaded.remove(key);
+            if (entry == null) {
                 return reader.read(key);
             }
+            final Future<JSONArray> future = entry.future();
             if (aborted.getAsBoolean()) {
                 future.cancel(true);
                 throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while awaiting CSV " + path);
             }
             try {
                 final JSONArray result = future.get();
+                LoadingTraceContext.replayCaptured(entry.capturedAccesses().get());
                 if (REPORTED.compareAndSet(false, true)) {
                     LOGGER.debug("[SSOptimizer] Parallel spec CSV preloading active");
                 }
@@ -129,23 +142,28 @@ public final class SpecSpreadsheetPreloader {
                 }
                 throw e;
             } catch (final ExecutionException e) {
+                LoadingTraceContext.replayCaptured(entry.capturedAccesses().get());
                 rethrowFailure(path, e.getCause());
                 throw new AssertionError("unreachable");
             }
         }
 
         void clear() {
-            final Iterator<Map.Entry<CsvKey, Future<JSONArray>>> iterator = preloaded.entrySet().iterator();
+            final Iterator<Map.Entry<CsvKey, PreloadedCsv>> iterator = preloaded.entrySet().iterator();
             while (iterator.hasNext()) {
-                final Map.Entry<CsvKey, Future<JSONArray>> entry = iterator.next();
+                final Map.Entry<CsvKey, PreloadedCsv> entry = iterator.next();
                 iterator.remove();
-                entry.getValue().cancel(true);
+                entry.getValue().future().cancel(true);
             }
         }
 
         int size() {
             return preloaded.size();
         }
+    }
+
+    private record PreloadedCsv(Future<JSONArray> future,
+                                AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses) {
     }
 
     private static void rethrowFailure(final String path, final Throwable failure) throws IOException, JSONException {

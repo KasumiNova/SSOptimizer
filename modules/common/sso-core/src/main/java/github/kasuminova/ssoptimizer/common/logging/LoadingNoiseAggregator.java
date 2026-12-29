@@ -1,18 +1,19 @@
 package github.kasuminova.ssoptimizer.common.logging;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
-/**
- * 按消息模式聚合加载期 INFO，保留不匹配的消息及 WARN/ERROR。
- * 非聚合消息或高等级日志到达时输出并清空累计计数；入口以 synchronized 保证多线程计数与输出一致。
- */
 public final class LoadingNoiseAggregator {
+    public static final int DEFAULT_RECENT_CAPACITY = 32;
+
     public record NoisePattern(Pattern regex, String label) {
-        boolean matches(String message) {
+        boolean matches(final String message) {
             return regex.matcher(message).find();
         }
     }
@@ -57,37 +58,162 @@ public final class LoadingNoiseAggregator {
 
     private final Map<String, Long> pendingCounts = new LinkedHashMap<>();
     private final Consumer<String> reporter;
+    private final int recentCapacity;
+    private final BooleanSupplier retainRecentCondition;
+    private final ThreadLocal<RecentRing> threadRecent = new ThreadLocal<>();
+    private volatile boolean hasPending;
 
-    public LoadingNoiseAggregator(Consumer<String> reporter) {
-        this.reporter = reporter;
+    public LoadingNoiseAggregator(final Consumer<String> reporter) {
+        this(reporter, DEFAULT_RECENT_CAPACITY, LoadingTraceContext::isTrackingActive);
     }
 
-    public synchronized boolean decideSuppress(String message) {
+    LoadingNoiseAggregator(final Consumer<String> reporter,
+                           final int recentCapacity,
+                           final BooleanSupplier retainRecentCondition) {
+        this.reporter = Objects.requireNonNull(reporter, "reporter");
+        this.recentCapacity = Math.max(0, recentCapacity);
+        this.retainRecentCondition = Objects.requireNonNull(retainRecentCondition, "retainRecentCondition");
+    }
+
+    public boolean decideSuppress(final String message) {
+        return decideSuppress(null, message);
+    }
+
+    public boolean decideSuppress(final String loggerName, final String message) {
         if (message == null || message.isEmpty()) {
             return false;
         }
-        for (NoisePattern pattern : NOISE_PATTERNS) {
-            if (pattern.matches(message)) {
-                pendingCounts.merge(pattern.label(), 1L, Long::sum);
-                return true;
+        final String matchedLabel = matchLabel(message);
+        if (matchedLabel == null) {
+            return false;
+        }
+        synchronized (this) {
+            pendingCounts.merge(matchedLabel, 1L, Long::sum);
+            hasPending = true;
+        }
+        if (recentCapacity > 0) {
+            if (retainRecentCondition.getAsBoolean()) {
+                appendEntryToCurrentThread(formatEntry(loggerName, message));
+            } else {
+                threadRecent.remove();
             }
         }
-        return false;
+        return true;
     }
 
-    public synchronized void flush() {
-        if (pendingCounts.isEmpty()) {
+    public void appendCurrentThreadRecent(final List<String> entries) {
+        if (recentCapacity <= 0 || entries == null || entries.isEmpty()) {
             return;
         }
-        // 汇总日志会重入本过滤器，必须先快照并清空计数，避免递归输出。
-        final Map<String, Long> snapshot = new LinkedHashMap<>(pendingCounts);
-        pendingCounts.clear();
-        for (Map.Entry<String, Long> entry : snapshot.entrySet()) {
+        if (!retainRecentCondition.getAsBoolean()) {
+            threadRecent.remove();
+            return;
+        }
+        for (final String entry : entries) {
+            if (entry != null && !entry.isEmpty()) {
+                appendEntryToCurrentThread(entry);
+            }
+        }
+    }
+
+    public List<String> drainCurrentThreadRecent() {
+        final RecentRing ring = threadRecent.get();
+        if (ring == null || ring.isEmpty()) {
+            threadRecent.remove();
+            return List.of();
+        }
+        final List<String> drained = ring.drain();
+        threadRecent.remove();
+        return drained;
+    }
+
+    public void clearCurrentThreadRecent() {
+        threadRecent.remove();
+    }
+
+    public void flush() {
+        if (!hasPending) {
+            return;
+        }
+        final Map<String, Long> snapshot;
+        synchronized (this) {
+            if (pendingCounts.isEmpty()) {
+                hasPending = false;
+                return;
+            }
+            // 先快照并释放锁，避免持有聚合锁调用日志 Appender 引发锁序反转或递归阻塞。
+            snapshot = new LinkedHashMap<>(pendingCounts);
+            pendingCounts.clear();
+            hasPending = false;
+        }
+        for (final Map.Entry<String, Long> entry : snapshot.entrySet()) {
             reporter.accept(REPORT_PREFIX + entry.getValue() + " " + entry.getKey());
         }
     }
 
-    private static NoisePattern noise(String regex, String label) {
+    private void appendEntryToCurrentThread(final String formattedEntry) {
+        RecentRing ring = threadRecent.get();
+        if (ring == null) {
+            ring = new RecentRing(recentCapacity);
+            threadRecent.set(ring);
+        }
+        ring.add(formattedEntry);
+    }
+
+    private static String matchLabel(final String message) {
+        for (final NoisePattern pattern : NOISE_PATTERNS) {
+            if (pattern.matches(message)) {
+                return pattern.label();
+            }
+        }
+        return null;
+    }
+
+    private static String formatEntry(final String loggerName, final String message) {
+        if (loggerName == null || loggerName.isEmpty()) {
+            return message;
+        }
+        final int dot = loggerName.lastIndexOf('.');
+        final String shortLogger = dot >= 0 && dot + 1 < loggerName.length()
+                ? loggerName.substring(dot + 1)
+                : loggerName;
+        return shortLogger + ": " + message;
+    }
+
+    private static NoisePattern noise(final String regex, final String label) {
         return new NoisePattern(Pattern.compile(regex), label);
+    }
+
+    private static final class RecentRing {
+        private final String[] entries;
+        private int nextIndex;
+        private int size;
+
+        private RecentRing(final int capacity) {
+            this.entries = new String[capacity];
+        }
+
+        private void add(final String entry) {
+            entries[nextIndex] = entry;
+            nextIndex = (nextIndex + 1) % entries.length;
+            if (size < entries.length) {
+                size++;
+            }
+        }
+
+        private boolean isEmpty() {
+            return size == 0;
+        }
+
+        private List<String> drain() {
+            final List<String> result = new ArrayList<>(size);
+            final int start = size < entries.length ? 0 : nextIndex;
+            for (int i = 0; i < size; i++) {
+                result.add(entries[(start + i) % entries.length]);
+            }
+            size = 0;
+            nextIndex = 0;
+            return List.copyOf(result);
+        }
     }
 }

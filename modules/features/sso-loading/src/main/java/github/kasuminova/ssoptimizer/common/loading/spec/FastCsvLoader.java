@@ -5,6 +5,8 @@ import com.fs.starfarer.loading.LoadingUtils;
 import com.fs.util.ResourceLoader;
 import com.fs.util.container.Pair;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceSourceFormatter;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -42,6 +44,16 @@ public final class FastCsvLoader {
 
         final List<Pair<ResourceLoader.ResourceSpec, InputStream>> activeStreams =
                 applyFullOverrides(streams, path);
+        if (LoadingTraceContext.isTrackingActive()) {
+            final boolean fullOverride = activeStreams != streams;
+            LoadingTraceContext.recordResourceAccess(
+                    "CSV",
+                    path,
+                    ResourceSourceFormatter.formatStreams(activeStreams),
+                    fullOverride,
+                    null
+            );
+        }
         final int streamCount = activeStreams.size();
         final String rowSourceKey = LoadingUtils.rowSourceKey;
 
@@ -77,6 +89,7 @@ public final class FastCsvLoader {
                         if (infoLogger != null) {
                             infoLogger.accept("Loading CSV data from [" + work.spec.type + ":" + work.spec.path + "]");
                         }
+                        recordFailedCsvStream(path, work.spec);
                         rethrowStreamFailure(work.failure);
                     }
                 }
@@ -198,6 +211,7 @@ public final class FastCsvLoader {
                 infoLogger.accept("Loading CSV data from [" + spec.type + ":" + spec.path + "]");
             }
             if (work.failure != null) {
+                recordFailedCsvStream(path, work.spec);
                 rethrowStreamFailure(work.failure);
             }
             final JSONArray rows = work.rows;
@@ -220,6 +234,7 @@ public final class FastCsvLoader {
                         continue;
                     }
                     if (!perFileSeen.add(val)) {
+                        LoadingTraceContext.setCurrentRowSource(rowSource);
                         throw new RuntimeException(
                                 "Duplicate key [" + val + " |] while loading [" + path + " from [" + spec.path + "]"
                         );
@@ -240,6 +255,7 @@ public final class FastCsvLoader {
                     }
                     final String compositeKey = keyBuf.toString();
                     if (!perFileSeen.add(compositeKey)) {
+                        LoadingTraceContext.setCurrentRowSource(rowSource);
                         throw new RuntimeException(
                                 "Duplicate key [" + compositeKey + "] while loading [" + path + " from [" + spec.path + "]"
                         );
@@ -280,6 +296,19 @@ public final class FastCsvLoader {
                 }
             }
         }
+    }
+
+    private static void recordFailedCsvStream(final String path, final ResourceLoader.ResourceSpec spec) {
+        if (!LoadingTraceContext.isTrackingActive() || spec == null) {
+            return;
+        }
+        LoadingTraceContext.recordResourceAccess(
+                "CSV",
+                path,
+                List.of(ResourceSourceFormatter.formatSpec(spec)),
+                false,
+                "CSV 文件解析失败"
+        );
     }
 
     private static void rethrowStreamFailure(final Throwable failure) throws IOException, JSONException {

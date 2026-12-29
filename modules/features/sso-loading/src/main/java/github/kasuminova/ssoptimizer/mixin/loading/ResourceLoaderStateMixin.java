@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.StartupFontTexturePreloader;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import github.kasuminova.ssoptimizer.common.logging.SoundMonoNoticeAggregator;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
@@ -34,6 +35,7 @@ public abstract class ResourceLoaderStateMixin {
     @Inject(method = "init", at = @At("HEAD"), remap = false)
     private void ssoptimizer$beginAsyncStartupSounds(final Map<?, ?> session, final CallbackInfo ci) {
         ssoptimizer$lastProgressRenderNanos = 0L;
+        LoadingTraceContext.beginStartupSession();
         GameFrameTelemetry.beginRootLoadStage("RESOURCE_LOADER_INIT", "startup");
         StartupFontTexturePreloader.beginSession();
         StartupSoundLoadScheduler.beginStartupSession();
@@ -100,7 +102,8 @@ public abstract class ResourceLoaderStateMixin {
         GameLoadingState.markLoadingFinished();
         SoundMonoNoticeAggregator.flushPending();
         ResourceIndex.releasePrefetchCache();
-        // 延迟到图鉴加载完成且主菜单首帧就绪后再释放脚本内存缓存与 LWJGL2 元数据。
+        // 延迟到图鉴加载完成且主菜单首帧就绪后再释放脚本内存缓存、LWJGL2 元数据与加载来源登记表。
         GameLoadingState.addTitleScreenReadyHook(JaninoScriptCompilerCoordinator::onTitleScreenReady);
+        GameLoadingState.addTitleScreenReadyHook(LoadingTraceContext::endStartupSession);
     }
 }

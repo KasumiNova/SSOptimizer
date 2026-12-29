@@ -4,10 +4,12 @@ import com.fs.starfarer.loading.WeaponSpreadsheetLoader;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.spec.FastRemovalIdList;
+import github.kasuminova.ssoptimizer.common.loading.spec.SpecClassLabels;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecSpreadsheetPreloader;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -38,10 +40,21 @@ public abstract class WeaponSpreadsheetLoaderMixin {
 
     @Redirect(method = "load()V",
             at = @At(value = "INVOKE",
+                    target = "Lorg/json/JSONArray;getJSONObject(I)Lorg/json/JSONObject;"),
+            require = 1, remap = false)
+    private static JSONObject ssoptimizer$traceWeaponRow(final JSONArray array, final int index) throws JSONException {
+        final JSONObject row = array.getJSONObject(index);
+        SpecClassLabels.traceCsvRow(row, index);
+        return row;
+    }
+
+    @Redirect(method = "load()V",
+            at = @At(value = "INVOKE",
                     target = "Lorg/apache/log4j/Logger;info(Ljava/lang/Object;)V"),
             require = 1, remap = false)
     private static void ssoptimizer$skipVerboseApplyLog(final Logger logger, final Object message) {
-        if (SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE)) {
+        if (SsoConfig.getBoolean(SsoConfigSchema.LOG_VERBOSE)
+                || SsoConfig.getBoolean(SsoConfigSchema.LOG_LOADING_DETAIL)) {
             logger.info(message);
         }
     }

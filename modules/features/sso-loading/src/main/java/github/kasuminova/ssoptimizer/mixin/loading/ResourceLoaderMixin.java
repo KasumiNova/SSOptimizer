@@ -7,6 +7,8 @@ import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderRouteFallback;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderSnapshot;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderThreadState;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceSourceFormatter;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
@@ -103,9 +105,22 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
         }
 
         final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
+        final boolean track = LoadingTraceContext.isTrackingActive();
+        final int[] matchedIndex = track ? new int[]{-1} : null;
         final InputStream stream = snapshot.routeTable().openFirst(
-                path, includeExcluded, sourceFilter, snapshot.fallback());
+                path, includeExcluded, sourceFilter, snapshot.fallback(),
+                matchedIndex == null ? null : idx -> matchedIndex[0] = idx);
         if (stream != null) {
+            if (matchedIndex != null && matchedIndex[0] >= 0 && matchedIndex[0] < snapshot.specCount()) {
+                final String source = ResourceSourceFormatter.formatSpec(snapshot.specAt(matchedIndex[0]));
+                LoadingTraceContext.recordResourceAccess(
+                        "STREAM",
+                        path,
+                        List.of(source),
+                        false,
+                        sourceFilter == null ? null : "sourceFilter=" + sourceFilter
+                );
+            }
             return stream;
         }
         throw new RuntimeException("Error loading [" + path + "] resource, not found in ["
@@ -122,6 +137,15 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
                 (specIndex, stream) -> result.add(new Pair<>(snapshot.specAt(specIndex), stream)),
                 snapshot.fallback());
         if (!result.isEmpty()) {
+            if (LoadingTraceContext.isTrackingActive()) {
+                LoadingTraceContext.recordResourceAccess(
+                        "STREAM",
+                        path,
+                        ResourceSourceFormatter.formatStreams(result),
+                        false,
+                        null
+                );
+            }
             return result;
         }
         throw new RuntimeException("Error loading [" + path + "] resource, not found in ["

@@ -1355,20 +1355,44 @@ public final class ResourceIndex {
                                      final boolean includeExcluded,
                                      final String locationFilter,
                                      final RouteFallback fallback) throws IOException {
+            return openFirst(relPath, includeExcluded, locationFilter, fallback, null);
+        }
+
+        public InputStream openFirst(final String relPath,
+                                     final boolean includeExcluded,
+                                     final String locationFilter,
+                                     final RouteFallback fallback,
+                                     final java.util.function.IntConsumer matchedSpecIndex) throws IOException {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
             final int[] nonIndexed = locationFilter != null
                     ? this.unindexedDirectorySpecIndices
                     : this.nonIndexedSpecIndices;
             final InputStream stream = findFirstMerged(hit, nonIndexed,
-                    slot -> slot.matches(includeExcluded, locationFilter)
-                            ? openFromSnapshot(slot.snapshot, lookup) : null,
-                    specIdx -> fallback == null ? null
-                            : fallback.open(specIdx, relPath, includeExcluded, locationFilter));
+                    slot -> {
+                        if (!slot.matches(includeExcluded, locationFilter)) {
+                            return null;
+                        }
+                        final InputStream opened = openFromSnapshot(slot.snapshot, lookup);
+                        if (opened != null && matchedSpecIndex != null) {
+                            matchedSpecIndex.accept(slot.specIndex);
+                        }
+                        return opened;
+                    },
+                    specIdx -> {
+                        if (fallback == null) {
+                            return null;
+                        }
+                        final InputStream opened = fallback.open(specIdx, relPath, includeExcluded, locationFilter);
+                        if (opened != null && matchedSpecIndex != null) {
+                            matchedSpecIndex.accept(specIdx);
+                        }
+                        return opened;
+                    });
             if (stream != null) {
                 return stream;
             }
-            return probeDynamicOpen(lookup, includeExcluded, locationFilter);
+            return probeDynamicOpen(lookup, includeExcluded, locationFilter, matchedSpecIndex);
         }
 
         public void openAll(final String relPath,
@@ -1776,7 +1800,8 @@ public final class ResourceIndex {
 
         private InputStream probeDynamicOpen(final LookupPath lookup,
                                              final boolean includeExcluded,
-                                             final String locationFilter) throws IOException {
+                                             final String locationFilter,
+                                             final java.util.function.IntConsumer matchedSpecIndex) throws IOException {
             if (!isSafeRelativePath(lookup.normalized)) {
                 return null;
             }
@@ -1787,6 +1812,9 @@ public final class ResourceIndex {
                 if (cachedSlot != null && cachedSlot.matches(includeExcluded, locationFilter)) {
                     final InputStream stream = openLiveDynamic(cachedSlot, lookup, dynamic, lower);
                     if (stream != null) {
+                        if (matchedSpecIndex != null) {
+                            matchedSpecIndex.accept(cachedSlot.specIndex);
+                        }
                         return stream;
                     }
                 }
@@ -1806,6 +1834,9 @@ public final class ResourceIndex {
                             new FileInputStream(node.toFile(slot.snapshot.rootDir)));
                     if (includeExcluded && locationFilter == null) {
                         getOrCreateDynamicRoutes().putIfAbsent(lower, slot);
+                    }
+                    if (matchedSpecIndex != null) {
+                        matchedSpecIndex.accept(slot.specIndex);
                     }
                     return stream;
                 } catch (final FileNotFoundException e) {

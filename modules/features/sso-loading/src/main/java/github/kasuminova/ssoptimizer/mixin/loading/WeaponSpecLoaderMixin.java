@@ -2,8 +2,11 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.starfarer.loading.LoadingUtils;
 import com.fs.starfarer.loading.WeaponSpecLoader;
+import com.fs.starfarer.loading.WeaponSpecStore;
+import com.fs.starfarer.loading.specs.BaseWeaponSpec;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecJsonPreparser;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -60,11 +63,48 @@ public abstract class WeaponSpecLoaderMixin {
         return SpecJsonPreparser.readJson(path);
     }
 
+    @Redirect(
+            method = "loadWeaponSpec(Ljava/lang/String;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/WeaponSpecStore;registerWeaponSpec(Ljava/lang/String;Lcom/fs/starfarer/loading/specs/BaseWeaponSpec;)V"
+            ),
+            require = 2,
+            remap = false
+    )
+    private static void ssoptimizer$traceRegisterWeapon(final String id, final BaseWeaponSpec spec) {
+        if (LoadingTraceContext.isTrackingActive()) {
+            LoadingTraceContext.recordSpecRegistration("WeaponSpec", id, WeaponSpecStore.isWeaponSpec(id));
+        }
+        WeaponSpecStore.registerWeaponSpec(id, spec);
+    }
+
+    @Redirect(
+            method = "loadProjectileSpec(Ljava/lang/String;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/WeaponSpecStore;registerProjectileSpec(Ljava/lang/String;Ljava/lang/Object;)V"
+            ),
+            require = 2,
+            remap = false
+    )
+    private static void ssoptimizer$traceRegisterProjectile(final String id, final Object spec) {
+        if (LoadingTraceContext.isTrackingActive()) {
+            LoadingTraceContext.recordSpecRegistration(
+                    "ProjectileSpec",
+                    id,
+                    WeaponSpecStore.getProjectileSpec(id) != null
+            );
+        }
+        WeaponSpecStore.registerProjectileSpec(id, spec);
+    }
+
     @Unique
     private static void ssoptimizer$loadDirectory(final String directory, final String extension, final String logPrefix,
                                                  final int windowSize, final SpecJsonPreparser.SpecLoader loader)
             throws IOException, JSONException {
         SpecJsonPreparser.load(LoadingUtils.listFilesOfType(directory, extension), windowSize, path -> {
+            LoadingTraceContext.setCurrentItem(logPrefix + path + "]");
             ssoptimizer$logger.info(logPrefix + path + "]");
             loader.load(path);
         });

@@ -248,6 +248,9 @@ public final class SsoConfigSchema {
     public static final ConfigOption LOG_VERBOSE = boolOpt(
             "log.verbose", DIAGNOSTICS, LIVE, false,
             "详细调试日志", "将 SSOptimizer 自身日志级别提升至 DEBUG，便于排查运行期问题。").asAdvanced();
+    public static final ConfigOption LOG_LOADING_DETAIL = boolOpt(
+            "log.loadingDetail", DIAGNOSTICS, LIVE, false,
+            "完整加载日志", "关闭加载期单文件日志折叠，完整输出每条 JSON、CSV 与 Spec 的加载记录；关闭时仍会在加载报错时自动回放报错线程的近期记录。").asAdvanced();
     public static final ConfigOption LOG_SPRITE_STATS = boolOpt(
             "log.spriteStats", DIAGNOSTICS, LIVE, false,
             "Sprite 管线统计日志", "每 10 秒输出现代 Sprite 渲染管线的合批数量、实例占比与回退统计。").asAdvanced();
@@ -278,7 +281,7 @@ public final class SsoConfigSchema {
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
             PROFILER_PRESET, PROFILER_EVENT, PROFILER_COMPRESSION, PROFILER_INTERVAL_MS, PROFILER_WALL_INTERVAL_MS,
             PROFILER_CPU_INTERVAL_US, PROFILER_ALLOCATION_INTERVAL_KB, PROFILER_TRACE_METHOD, PROFILER_HARDWARE_EVENT, PROFILER_HARDWARE_PERIOD,
-            LOG_VERBOSE, LOG_SPRITE_STATS, LOG_BIND_STATS
+            LOG_VERBOSE, LOG_LOADING_DETAIL, LOG_SPRITE_STATS, LOG_BIND_STATS
     );
 
     private static final Map<String, ConfigOption> BY_KEY = buildKeyIndex(ALL_OPTIONS);

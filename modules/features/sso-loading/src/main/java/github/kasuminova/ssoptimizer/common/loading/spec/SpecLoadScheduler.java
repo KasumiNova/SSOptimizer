@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
+import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
@@ -8,6 +10,7 @@ import org.json.JSONException;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -167,8 +170,35 @@ public final class SpecLoadScheduler {
                     CURRENT_ABORTED.set(aborted);
                     final long taskStartedAt = System.nanoTime();
                     final SsoJfrEvents.SsoLoadStageEvent taskStage = GameFrameTelemetry.beginLoadStage("SPEC_TASK", name);
-                    try {
-                        body.run();
+                    try (LoadingTraceContext.TaskScope ignoredTask = LoadingTraceContext.enterTask(name)) {
+                        try {
+                            body.run();
+                        } catch (final TaskAbortedException e) {
+                            if (!aborted.get()) {
+                                logTaskFailure("Spec 加载任务 [" + name + "] 意外中止", e);
+                                failFast(firstFailure, aborted, outcome, runningThreads, e);
+                                throw new CompletionException(e);
+                            }
+                            return;
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            if (!aborted.get()) {
+                                logTaskFailure("Spec 加载任务 [" + name + "] 被中断", e);
+                                failFast(firstFailure, aborted, outcome, runningThreads, e);
+                                throw new CompletionException(e);
+                            }
+                            return;
+                        } catch (final Throwable t) {
+                            if (!aborted.get()) {
+                                logTaskFailure("Spec 加载任务 [" + name + "] 失败", t);
+                                failFast(firstFailure, aborted, outcome, runningThreads, t);
+                                throw new CompletionException(t);
+                            }
+                            if (t instanceof Error error) {
+                                throw error;
+                            }
+                            return;
+                        }
                     } finally {
                         GameFrameTelemetry.endLoadStage(taskStage, 1);
                         if (previousAbortFlag == null) {
@@ -179,29 +209,16 @@ public final class SpecLoadScheduler {
                     }
                     LOGGER.debug("[SSOptimizer] Spec task [" + name + "] finished in "
                             + ((System.nanoTime() - taskStartedAt) / 1_000_000L) + "ms");
-                } catch (final TaskAbortedException e) {
-                    if (!aborted.get()) {
-                        LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 意外中止", e);
-                        failFast(firstFailure, aborted, outcome, runningThreads, e);
-                        throw new CompletionException(e);
-                    }
                 } catch (final InterruptedException e) {
                     Thread.currentThread().interrupt();
                     if (!aborted.get()) {
-                        LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 被中断", e);
+                        logTaskFailure("Spec 加载任务 [" + name + "] 被中断", e);
                         failFast(firstFailure, aborted, outcome, runningThreads, e);
                         throw new CompletionException(e);
                     }
-                } catch (final Throwable t) {
-                    if (!aborted.get()) {
-                        LOGGER.error("[SSOptimizer] Spec 加载任务 [" + name + "] 失败", t);
-                        failFast(firstFailure, aborted, outcome, runningThreads, t);
-                        throw new CompletionException(t);
-                    }
-                    if (t instanceof Error error) {
-                        throw error;
-                    }
                 } finally {
+                    LoadingTraceContext.clearCurrentThreadState();
+                    VanillaLogNoiseConfigurator.clearCurrentThreadSuppressedLogs();
                     runningThreads.remove(current);
                     if (acquired) {
                         gate.release();
@@ -221,6 +238,21 @@ public final class SpecLoadScheduler {
                 }
             });
             return taskFuture;
+        }
+
+        private static void logTaskFailure(final String heading, final Throwable failure) {
+            if (LoadingTraceContext.isCurrentThreadReported()) {
+                LOGGER.error("[SSOptimizer] " + heading, failure);
+                return;
+            }
+            final LoadingTraceContext.ThreadSnapshot snapshot = LoadingTraceContext.snapshotCurrentThread();
+            final List<String> suppressed = VanillaLogNoiseConfigurator.drainCurrentThreadSuppressedLogs();
+            LoadingTraceContext.markCurrentThreadReported();
+            if (snapshot.hasData() || !suppressed.isEmpty()) {
+                LOGGER.error(LoadingTraceContext.formatDiagnosticReport(heading, failure, snapshot, suppressed), failure);
+            } else {
+                LOGGER.error("[SSOptimizer] " + heading, failure);
+            }
         }
 
         private static void failFast(final AtomicReference<Throwable> firstFailure,

@@ -27,9 +27,11 @@ import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadSchedu
 import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.spec.FactionTagIndexSession;
 import github.kasuminova.ssoptimizer.common.loading.spec.SmartQuotesReplacer;
+import github.kasuminova.ssoptimizer.common.loading.spec.SpecClassLabels;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecJsonPreparser;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecSpreadsheetPreloader;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -55,6 +57,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Mixin(targets = GameClassNames.SPEC_STORE_DOTTED)
 public abstract class SpecStoreMixin {
@@ -145,6 +148,82 @@ public abstract class SpecStoreMixin {
             ssoptimizer$industrySpecMap = map;
         }
         return map;
+    }
+
+    @Inject(method = "putSpec(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)V", at = @At("HEAD"), remap = false)
+    private static void ssoptimizer$tracePutSpec(final Class<?> cls,
+                                                 final String id,
+                                                 final Object spec,
+                                                 final CallbackInfo ci) {
+        if (!LoadingTraceContext.isTrackingActive() || cls == null || id == null || id.isEmpty()) {
+            return;
+        }
+        final boolean alreadyExists = SpecStore.getSpecMap(cls).containsKey(id);
+        LoadingTraceContext.recordSpecRegistration(SpecClassLabels.labelOf(cls), id, alreadyExists);
+    }
+
+    @Inject(method = "clearSpecs(Ljava/lang/Class;)V", at = @At("HEAD"), remap = false)
+    private static void ssoptimizer$traceClearSpecs(final Class<?> cls, final CallbackInfo ci) {
+        if (LoadingTraceContext.isTrackingActive() && cls != null) {
+            LoadingTraceContext.clearSpecTypeRegistrations(SpecClassLabels.labelOf(cls));
+        }
+    }
+
+    @Redirect(
+            method = {
+                    "loadSpecsFromJson(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;Lcom/fs/starfarer/loading/ResourceLoaderState;Lcom/fs/starfarer/loading/SpecStore$SpecCreator;)V",
+                    "loadSpecsFromCsv(Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/Class;Lcom/fs/starfarer/loading/ResourceLoaderState;Lcom/fs/starfarer/loading/SpecStore$SpecCreator;)V",
+                    "loadSpecsFromCsv(Ljava/util/List;Ljava/lang/String;Ljava/lang/Class;Lcom/fs/starfarer/loading/ResourceLoaderState;Lcom/fs/starfarer/loading/SpecStore$SpecCreator;)V",
+                    "loadHullMods(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+                    "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+                    "loadSubmarkets(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+                    "loadMarketConditions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V"
+            },
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lorg/json/JSONArray;getJSONObject(I)Lorg/json/JSONObject;"
+            ),
+            require = 7,
+            remap = false
+    )
+    private static JSONObject ssoptimizer$traceCsvRowAccess(final JSONArray array, final int index) throws JSONException {
+        final JSONObject row = array.getJSONObject(index);
+        SpecClassLabels.traceCsvRow(row, index);
+        return row;
+    }
+
+    @Redirect(
+            method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lorg/json/JSONArray;getJSONObject(I)Lorg/json/JSONObject;",
+                    ordinal = 0
+            ),
+            require = 1,
+            remap = false
+    )
+    private static JSONObject ssoptimizer$traceFactionCsvRowAccess(final JSONArray array, final int index)
+            throws JSONException {
+        final JSONObject row = array.getJSONObject(index);
+        SpecClassLabels.traceCsvRow(row, index);
+        return row;
+    }
+
+    @Redirect(
+            method = "loadSkills(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lorg/json/JSONArray;getJSONObject(I)Lorg/json/JSONObject;",
+                    ordinal = 1
+            ),
+            require = 1,
+            remap = false
+    )
+    private static JSONObject ssoptimizer$traceSkillCsvRowAccess(final JSONArray array, final int index)
+            throws JSONException {
+        final JSONObject row = array.getJSONObject(index);
+        SpecClassLabels.traceCsvRow(row, index);
+        return row;
     }
 
     @Overwrite(remap = false)
@@ -331,7 +410,7 @@ public abstract class SpecStoreMixin {
 
         final int windowSize = Math.max(2, SpecLoadScheduler.parallelism() * 2);
         final Iterator<String> fileIterator = files.iterator();
-        final ArrayDeque<Future<HullVariantSpec>> pending = new ArrayDeque<>(windowSize);
+        final ArrayDeque<ssoptimizer$PendingVariant> pending = new ArrayDeque<>(windowSize);
         try {
             while (fileIterator.hasNext() || !pending.isEmpty()) {
                 if (SpecLoadScheduler.isCurrentTaskAborted()) {
@@ -339,12 +418,24 @@ public abstract class SpecStoreMixin {
                 }
                 while (pending.size() < windowSize && fileIterator.hasNext()) {
                     final String path = fileIterator.next();
-                    pending.addLast(StartupWorkers.submit(() -> ssoptimizer$parseVariant(path)));
+                    final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef =
+                            new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+                    final Future<HullVariantSpec> future = StartupWorkers.submit(() -> {
+                        final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
+                        try {
+                            return ssoptimizer$parseVariant(path);
+                        } finally {
+                            capturedRef.set(capture.finish());
+                        }
+                    });
+                    pending.addLast(new ssoptimizer$PendingVariant(path, future, capturedRef));
                 }
-                final Future<HullVariantSpec> future = pending.peekFirst();
+                final ssoptimizer$PendingVariant head = pending.peekFirst();
                 final HullVariantSpec spec;
                 try {
-                    spec = future.get();
+                    spec = head.future().get();
+                    LoadingTraceContext.replayCaptured(head.capturedAccesses().get());
+                    LoadingTraceContext.setCurrentItem("variant: " + head.path());
                 } catch (final InterruptedException e) {
                     Thread.currentThread().interrupt();
                     if (SpecLoadScheduler.isCurrentTaskAborted()) {
@@ -357,6 +448,8 @@ public abstract class SpecStoreMixin {
                     }
                     throw e;
                 } catch (final ExecutionException e) {
+                    LoadingTraceContext.replayCaptured(head.capturedAccesses().get());
+                    LoadingTraceContext.setCurrentItem("variant: " + head.path());
                     SpecLoadScheduler.rethrowSpecFailure(e.getCause());
                     return;
                 }
@@ -366,12 +459,13 @@ public abstract class SpecStoreMixin {
                     if (HullVariantSpecStore.containsVariant(spec.getHullVariantId())) {
                         continue;
                     }
+                    LoadingTraceContext.recordSpecRegistration("HullVariantSpec", spec.getHullVariantId(), false);
                     HullVariantSpecStore.registerVariant(spec, false);
                 }
             }
         } finally {
-            for (final Future<HullVariantSpec> remaining : pending) {
-                remaining.cancel(true);
+            for (final ssoptimizer$PendingVariant remaining : pending) {
+                remaining.future().cancel(true);
             }
         }
 
@@ -501,13 +595,27 @@ public abstract class SpecStoreMixin {
         ssoptimizer$logger.info("Loading ship & fighter variants");
 
         for (final String path : files) {
+            LoadingTraceContext.setCurrentItem("variant: " + path);
             final HullVariantSpec spec = ssoptimizer$parseVariant(path);
             if (spec != null) {
+                LoadingTraceContext.recordSpecRegistration(
+                        "HullVariantSpec",
+                        spec.getHullVariantId(),
+                        HullVariantSpecStore.containsVariant(spec.getHullVariantId())
+                );
                 HullVariantSpecStore.registerVariant(spec, false);
             }
         }
 
         ssoptimizer$fixupStationModules();
         HullVariantSpecStore.loadMissionVariants();
+    }
+
+    @Unique
+    private record ssoptimizer$PendingVariant(
+            String path,
+            Future<HullVariantSpec> future,
+            AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses
+    ) {
     }
 }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
 
 import com.fs.starfarer.loading.LoadingUtils;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
+import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -15,6 +16,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -219,14 +221,24 @@ public final class SpecJsonPreparser {
             while (!closed && pending.size() < windowSize && !remainingPaths.isEmpty()) {
                 checkNotAborted();
                 final String nextPath = remainingPaths.removeFirst();
-                final Future<JSONObject> future = submitter.apply(() -> reader.read(nextPath));
-                pending.addLast(new Pending(nextPath, future));
+                final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef =
+                        new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+                final Future<JSONObject> future = submitter.apply(() -> {
+                    final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
+                    try {
+                        return reader.read(nextPath);
+                    } finally {
+                        capturedRef.set(capture.finish());
+                    }
+                });
+                pending.addLast(new Pending(nextPath, future, capturedRef));
             }
         }
 
         private JSONObject awaitPending(final Pending request) throws IOException, JSONException {
             try {
                 final JSONObject json = request.future().get();
+                LoadingTraceContext.replayCaptured(request.capturedAccesses().get());
                 if (REPORTED.compareAndSet(false, true)) {
                     LOGGER.debug("[SSOptimizer] Parallel spec JSON pre-parsing active with window " + windowSize);
                 }
@@ -243,6 +255,7 @@ public final class SpecJsonPreparser {
                 }
                 throw e;
             } catch (final ExecutionException e) {
+                LoadingTraceContext.replayCaptured(request.capturedAccesses().get());
                 rethrowFailure(request.path(), e.getCause());
                 throw new AssertionError("unreachable");
             }
@@ -293,6 +306,8 @@ public final class SpecJsonPreparser {
         JSONObject read(String path) throws IOException, JSONException;
     }
 
-    record Pending(String path, Future<JSONObject> future) {
+    record Pending(String path,
+                   Future<JSONObject> future,
+                   AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses) {
     }
 }
