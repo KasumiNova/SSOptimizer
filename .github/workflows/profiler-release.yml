@@ -102,6 +102,12 @@ jobs:
           <!doctype html>
           <html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./profile/"></head><body><a href="./profile/">SSOptimizer JFR Profiler</a></body></html>
           EOF
+      - name: Stage forum showcase and its public assets
+        run: |
+          root=tools/profile/web/pages-root
+          mkdir -p "$root/showcase" "$root/assets"
+          cp docs/showcase/{index.html,ssoptimizer-091.png,battle-091.png,benchmark-0.9.1-triple.jpg} "$root/showcase/"
+          cp docs/assets/logo-64.png tools/bench/chart/{rubik.woff2,Rubik-OFL.txt} "$root/assets/"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
