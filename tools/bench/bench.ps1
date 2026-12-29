@@ -14,7 +14,7 @@ $env:PYTHONUTF8 = "1"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RunnerPy = Join-Path $ScriptDir "run_benchmark.py"
 
-$DefaultTargets = @("vanilla", "fr", "fr_vopt", "starcore_full", "sso", "sso_bc")
+$DefaultTargets = @("vanilla", "fr", "fr_vopt", "ct_fr_vopt_hn", "starcore_full_zink", "sso_bc")
 $DefaultHeapMin = "8g"
 $DefaultHeapMax = "8g"
 $DefaultMission = "sb_modded_std"
@@ -22,6 +22,8 @@ $DefaultRes = "1920x1080"
 $DefaultWarmupSec = "30"
 $DefaultMeasureSec = "275"
 $DefaultBattleSize = "1000"
+$DefaultExcludeMods = @("moci_shippack", "moci_mechlib", "moci_filmshield")
+$DefaultExcludeReason = "FastRender 渲染线程分离未桥接 ARBVertexArrayObject，启用 Moci 机甲包时会在战斗中因 Moci_MeleeHitEffects 抛出 No OpenGL context 崩溃（原版与 SSOptimizer 正常）；为保证 6 组阵容均能完赛统一排除"
 
 function Show-Usage {
     Write-Host ""
@@ -41,19 +43,20 @@ function Show-Usage {
     Write-Host "  help      显示本帮助信息"
     Write-Host ""
     Write-Host "默认测试参数:"
-    Write-Host "  目标:     vanilla fr fr_vopt starcore_full sso sso_bc"
+    Write-Host "  目标:     vanilla fr fr_vopt ct_fr_vopt_hn starcore_full_zink sso_bc"
     Write-Host "  堆内存:   -Xms8g -Xmx8g"
     Write-Host "  战役:     sb_modded_std (1000 DP, 1920x1080, 预热 30s + 采样 275s)"
     Write-Host "  基准目录: 环境变量 SSO_BENCH_DIR 或 <脚本目录>\bench_game"
     Write-Host ""
     Write-Host "常用示例:"
     Write-Host "  .\bench.ps1 install --source-game `"D:\Games\Starsector`" --download-missing"
-    Write-Host "  .\bench.ps1 verify"
+    Write-Host "  .\bench.ps1 verify --gpu-profile nvidia"
+    Write-Host "  .\bench.ps1 run --gpu-profile nvidia"
+    Write-Host "  .\bench.ps1 verify --gpu-profile intel"
+    Write-Host "  .\bench.ps1 run --gpu-profile intel"
     Write-Host "  .\bench.ps1 chart --report-dir .\results\desktop"
     Write-Host "  .\bench.ps1 chart --laptop-dir .\results\laptop --desktop-dir .\results\desktop"
-    Write-Host "  .\bench.ps1 run"
-    Write-Host "  .\bench.ps1 run --targets vanilla sso sso_bc --out-dir .\results\custom"
-    Write-Host "  .\bench.ps1 all --source-game `"D:\Games\Starsector`" --download-missing"
+    Write-Host "  .\bench.ps1 all --source-game `"D:\Games\Starsector`" --gpu-profile nvidia --download-missing"
     Write-Host ""
 }
 
@@ -128,6 +131,13 @@ function Build-CommonArgs {
     if (-not (Test-HasArg $UserArgs "--res")) {
         $list += @("--res", $DefaultRes)
     }
+    if (-not (Test-HasArg $UserArgs "--exclude-mods") -and $DefaultExcludeMods.Length -gt 0) {
+        $list += "--exclude-mods"
+        $list += $DefaultExcludeMods
+        if (-not (Test-HasArg $UserArgs "--exclude-reason") -and $DefaultExcludeReason) {
+            $list += @("--exclude-reason", $DefaultExcludeReason)
+        }
+    }
     return $list
 }
 
@@ -179,6 +189,23 @@ function Run-Smoke {
     return (Invoke-BenchPython $PyInfo $argsList)
 }
 
+function Get-ArgValue {
+    param(
+        [string[]]$ArgList,
+        [string]$FlagName
+    )
+    for ($i = 0; $i -lt $ArgList.Length; $i++) {
+        $item = $ArgList[$i]
+        if ($item -eq $FlagName -and ($i + 1) -lt $ArgList.Length) {
+            return $ArgList[$i + 1]
+        }
+        if ($item.StartsWith("$FlagName=")) {
+            return $item.Substring($FlagName.Length + 1)
+        }
+    }
+    return ""
+}
+
 function Run-FullBench {
     param([hashtable]$PyInfo, [string[]]$UserArgs)
     $argsList = Build-CommonArgs $UserArgs
@@ -195,7 +222,9 @@ function Run-FullBench {
     }
     if (-not (Test-HasArg $UserArgs "--out-dir")) {
         $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
-        $outDir = Join-Path (Join-Path $ScriptDir "results") "bench_$stamp"
+        $gpuTag = Get-ArgValue $UserArgs "--gpu-profile"
+        $dirName = if ($gpuTag -and $gpuTag -ne "auto") { "bench_${gpuTag}_$stamp" } else { "bench_$stamp" }
+        $outDir = Join-Path (Join-Path $ScriptDir "results") $dirName
         $argsList += @("--out-dir", $outDir)
     }
     $argsList += $UserArgs

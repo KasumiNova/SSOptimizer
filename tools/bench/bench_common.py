@@ -897,7 +897,38 @@ def save_prep_metrics(bench_dir: Path, metrics: dict[str, Any]) -> None:
     )
 
 
-def _collect_windows_hardware() -> tuple[str, float, str, str, str, str]:
+def apply_windows_gpu_preference(java_executables: list[Path], gpu_profile: str) -> list[str]:
+    """在 Windows 上为指定 java.exe 写入 DirectX UserGpuPreferences（nvidia=2 / intel=1）。"""
+    if not IS_WINDOWS or gpu_profile not in ("nvidia", "intel"):
+        return []
+    pref_val = "GpuPreference=2;" if gpu_profile == "nvidia" else "GpuPreference=1;"
+    applied: list[str] = []
+    try:
+        import winreg  # type: ignore[import-not-found]
+    except ImportError:
+        print("[warn] 当前 Python 缺少 winreg 模块，无法自动设置 Windows 图形首选项", file=sys.stderr)
+        return []
+
+    key_path = r"Software\Microsoft\DirectX\UserGpuPreferences"
+    seen: set[str] = set()
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            for exe in java_executables:
+                if not exe or not exe.is_file():
+                    continue
+                norm = str(exe.resolve())
+                low = norm.lower()
+                if low in seen:
+                    continue
+                seen.add(low)
+                winreg.SetValueEx(key, norm, 0, winreg.REG_SZ, pref_val)
+                applied.append(norm)
+    except OSError as exc:
+        print(f"[warn] 写入 Windows UserGpuPreferences 失败: {exc}", file=sys.stderr)
+    return applied
+
+
+def _collect_windows_hardware(gpu_profile: str = "auto") -> tuple[str, float, str, str, str, str]:
     cpu_model = platform.processor() or "unknown"
     try:
         import winreg
@@ -921,30 +952,31 @@ def _collect_windows_hardware() -> tuple[str, float, str, str, str, str]:
 
     gpu_renderer = "unknown"
     gl_version = "unknown"
-    smi = _find_nvidia_smi()
-    if smi is not None:
-        try:
-            out = subprocess.check_output(
-                [smi, "--query-gpu=name,driver_version", "--format=csv,noheader"],
-                stderr=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=5,
-                creationflags=_win_no_window_flags(),
-            ).strip()
-            if out:
-                first = out.splitlines()[0]
-                parts = [p.strip() for p in first.split(",", 1)]
-                if parts and parts[0]:
-                    gpu_renderer = parts[0]
-                if len(parts) > 1 and parts[1]:
-                    gl_version = f"NVIDIA Driver {parts[1]}"
-        except (OSError, subprocess.SubprocessError) as exc:
-            global _WIN_GPU_WARNED
-            if not _WIN_GPU_WARNED:
-                _WIN_GPU_WARNED = True
-                print(f"[warn] 通过 nvidia-smi 读取 Windows GPU 信息失败，尝试回退 PowerShell 查询: {exc}", file=sys.stderr)
+    if gpu_profile != "intel":
+        smi = _find_nvidia_smi()
+        if smi is not None:
+            try:
+                out = subprocess.check_output(
+                    [smi, "--query-gpu=name,driver_version", "--format=csv,noheader"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=5,
+                    creationflags=_win_no_window_flags(),
+                ).strip()
+                if out:
+                    first = out.splitlines()[0]
+                    parts = [p.strip() for p in first.split(",", 1)]
+                    if parts and parts[0]:
+                        gpu_renderer = parts[0]
+                    if len(parts) > 1 and parts[1]:
+                        gl_version = f"NVIDIA Driver {parts[1]}"
+            except (OSError, subprocess.SubprocessError) as exc:
+                global _WIN_GPU_WARNED
+                if not _WIN_GPU_WARNED:
+                    _WIN_GPU_WARNED = True
+                    print(f"[warn] 通过 nvidia-smi 读取 Windows GPU 信息失败，尝试回退 PowerShell 查询: {exc}", file=sys.stderr)
 
     if gpu_renderer == "unknown":
         try:
@@ -966,10 +998,16 @@ def _collect_windows_hardware() -> tuple[str, float, str, str, str, str]:
             if out:
                 data = json.loads(out)
                 items = data if isinstance(data, list) else [data]
-                chosen = next(
-                    (it for it in items if isinstance(it, dict) and any(k in str(it.get("Name", "")).lower() for k in ("nvidia", "radeon", "geforce", "rtx", "gtx", "arc"))),
-                    items[0] if items else None,
-                )
+                if gpu_profile == "intel":
+                    chosen = next(
+                        (it for it in items if isinstance(it, dict) and "intel" in str(it.get("Name", "")).lower()),
+                        items[0] if items else None,
+                    )
+                else:
+                    chosen = next(
+                        (it for it in items if isinstance(it, dict) and any(k in str(it.get("Name", "")).lower() for k in ("nvidia", "radeon", "geforce", "rtx", "gtx", "arc"))),
+                        items[0] if items else None,
+                    )
                 if isinstance(chosen, dict):
                     gpu_renderer = str(chosen.get("Name") or "unknown")
                     drv = str(chosen.get("DriverVersion") or "").strip()
@@ -991,6 +1029,7 @@ def collect_environment(
     gc_overrides: dict[str, str] | None = None,
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
+    gpu_profile: str = "auto",
 ) -> dict[str, Any]:
     def cmd_out(cmd: list[str], extra_env: dict[str, str] | None = None) -> str:
         try:
@@ -1008,7 +1047,7 @@ def collect_environment(
 
     cpu_cores = os.cpu_count() or 1
     if IS_WINDOWS:
-        cpu_model, mem_total_gb, gpu_renderer, gl_version, os_full, display_session = _collect_windows_hardware()
+        cpu_model, mem_total_gb, gpu_renderer, gl_version, os_full, display_session = _collect_windows_hardware(gpu_profile)
     else:
         cpu_model = "unknown"
         lscpu = cmd_out(["lscpu"], extra_env={**os.environ, "LC_ALL": "C"})
@@ -1080,6 +1119,7 @@ def collect_environment(
         "opengl": gl_version,
         "os": os_full,
         "displaySession": display_session,
+        "gpuProfile": gpu_profile,
         "jre": java_ver,
         "jvmHeapGc": f"-Xms{heap_min} -Xmx{heap_max}, ZGC",
         "gcOverrides": gc_overrides or {},
@@ -1138,7 +1178,7 @@ def fmt_pair_ms(p95: Any, p99: Any) -> str:
 
 
 def format_env_section(title: str, env: dict[str, Any], jre_note: str, mod_prefix: str = "基础启用") -> list[str]:
-    return [
+    lines = [
         f"# {title}",
         "",
         "## 测试环境",
@@ -1151,8 +1191,15 @@ def format_env_section(title: str, env: dict[str, Any], jre_note: str, mod_prefi
         f"- **Java 运行时**：{env['jre']}（{jre_note}）",
         f"- **游戏与模组**：{env['gameVersion']}，{mod_prefix} **{env['modCount']}** 个模组（含 GraphicsLib {env.get('graphicsLibVersion', 'unknown')}）",
         f"- **场景与画面**：{env['mission']}，{env['resolution']}，{env['combatWindow']}",
-        "",
     ]
+    excluded = env.get("excludedMods") or []
+    if excluded:
+        reason = str(env.get("excludeReason") or "").strip()
+        mods_text = ", ".join(f"`{m}`" for m in excluded)
+        suffix = f"（{reason}）" if reason else ""
+        lines.append(f"- **统一排除模组**：{mods_text}{suffix}")
+    lines.append("")
+    return lines
 
 
 def format_metrics_table(

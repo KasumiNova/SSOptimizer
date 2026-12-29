@@ -2,15 +2,17 @@
 """
 SSOptimizer 与社区主流优化方案自动化基准测试编排脚本（支持 Linux 与 Windows）。
 
-在独立隔离的游戏基准目录中，以一致的模组集、JVM 堆/GC 参数、分辨率与基准战役依次评测最多 8 组方案：
-  1. vanilla        : 原版 (Starsector 0.98a-RC8)
-  2. fr             : FastRender v1.0.10
-  3. fr_vopt        : FastRender v1.0.10 + VramOptimizer v1.0.51
-  4. fr_vopt_hn     : FastRender + VramOptimizer + Hypernova v1.9.10
-  5. starcore_only  : 星核引擎 v0.62.0 (独立)
-  6. starcore_full  : 星核引擎 v0.62.0 满配整合 (StarCore + FR + VramOpt + Hypernova)
-  7. sso            : SSOptimizer (单一安装包，默认无损配置)
-  8. sso_bc         : SSOptimizer (开启后台 BC7 纹理压缩)
+在独立隔离的游戏基准目录中，以一致的模组集、JVM 堆/GC 参数、分辨率与基准战役依次评测社区主流方案：
+  1. vanilla            : 原版 (Starsector 0.98a-RC8)
+  2. fr                 : FastRender v1.0.10
+  3. fr_vopt            : FastRender v1.0.10 + VramOptimizer v1.0.51
+  4. fr_vopt_hn         : FastRender + VramOptimizer + Hypernova v1.9.10
+  5. ct_fr_vopt_hn      : Combat Turbo v1.0.0 + FastRender + VramOptimizer + Hypernova
+  6. starcore_only      : 星核引擎 v0.80.4 (独立)
+  7. starcore_full      : 星核引擎 v0.80.4 满配整合 (StarCore + FR + VramOpt + Hypernova)
+  8. starcore_full_zink : 星核引擎 v0.80.4 满配 + Zink (Vulkan B)
+  9. sso                : SSOptimizer (单一安装包，默认无损配置)
+ 10. sso_bc             : SSOptimizer (开启后台 BC7 纹理压缩)
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from bench_common import (  # noqa: E402
     ENV_SOURCE_GAME,
     GC_FLAG_MAP,
     REPO_ROOT,
+    apply_windows_gpu_preference,
     collect_environment,
     detect_host_interference,
     detect_sso_version,
@@ -75,15 +78,42 @@ VOPT_DOWNLOAD_URLS = {
     "linux": "https://github.com/DeCEll-1/VramOptimizer/releases/latest/download/VramOptimizer-linux-x64-sc.zip",
 }
 
-ALL_TARGETS = ["vanilla", "fr", "fr_vopt", "fr_vopt_hn", "starcore_only", "starcore_full", "sso", "sso_bc"]
+CT_DOWNLOAD_URL = (
+    "https://github.com/yaoshisixiang/starsector-combat-turbo/releases/download/v1.0.0/"
+    "starsector-combat-turbo-1.0.0-0.98a.zip"
+)
+
+ALL_TARGETS = [
+    "vanilla",
+    "fr",
+    "fr_vopt",
+    "fr_vopt_hn",
+    "ct_fr_vopt_hn",
+    "starcore_only",
+    "starcore_full",
+    "starcore_full_zink",
+    "sso",
+    "sso_bc",
+]
+
+DEFAULT_TARGETS = [
+    "vanilla",
+    "fr",
+    "fr_vopt",
+    "ct_fr_vopt_hn",
+    "starcore_full_zink",
+    "sso_bc",
+]
 
 TARGET_LABELS = {
     "vanilla": "原版 (Vanilla)",
     "fr": "FastRender v1.0.10",
     "fr_vopt": "FR + VramOptimizer",
     "fr_vopt_hn": "FR + VramOpt + Hypernova",
-    "starcore_only": "星核引擎 v0.62.0 (独立)",
-    "starcore_full": "星核引擎 v0.62.0 满配",
+    "ct_fr_vopt_hn": "CombatTurbo + FR + VOpt + HN",
+    "starcore_only": "星核引擎 v0.80.4 (独立)",
+    "starcore_full": "星核引擎 v0.80.4 满配",
+    "starcore_full_zink": "星核引擎 v0.80.4 满配 + Zink",
     "sso": f"SSOptimizer {SSO_VERSION} (默认)",
     "sso_bc": f"SSOptimizer {SSO_VERSION} (BC7)",
 }
@@ -93,8 +123,10 @@ TARGET_EXTRA_MODS = {
     "fr": [],
     "fr_vopt": ["VramOptimizer"],
     "fr_vopt_hn": ["VramOptimizer", "hypernova_infinite_engine"],
+    "ct_fr_vopt_hn": ["VramOptimizer", "hypernova_infinite_engine", "starsector_combat_turbo"],
     "starcore_only": ["galaxy_kernel"],
     "starcore_full": ["VramOptimizer", "hypernova_infinite_engine", "galaxy_kernel"],
+    "starcore_full_zink": ["VramOptimizer", "hypernova_infinite_engine", "galaxy_kernel"],
     "sso": [],
     "sso_bc": [],
 }
@@ -268,20 +300,32 @@ def _same_drive(a: Path, b: Path) -> bool:
     return bool(da) and da == db
 
 
-def copy_dir_fast(src: Path, dst: Path) -> None:
+def copy_dir_fast(src: Path, dst: Path, exclude_top_names: set[str] | None = None) -> None:
     if dst.is_symlink():
         dst.unlink()
     elif dst.exists():
         shutil.rmtree(dst)
 
-    if not bc.IS_WINDOWS:
+    excludes = exclude_top_names or set()
+    if not bc.IS_WINDOWS and not excludes:
         subprocess.check_call(["cp", "-aL", "--reflink=auto", str(src), str(dst)])
+        return
+
+    if not bc.IS_WINDOWS:
+        dst.mkdir(parents=True, exist_ok=True)
+        for item in src.iterdir():
+            if item.name in excludes:
+                continue
+            subprocess.check_call(["cp", "-aL", "--reflink=auto", str(item), str(dst / item.name)])
         return
 
     dst.mkdir(parents=True, exist_ok=True)
     same_vol = _same_drive(src, dst)
     for root, dirs, files in os.walk(src, followlinks=True):
         rel_root = Path(root).relative_to(src)
+        if rel_root == Path(".") and excludes:
+            dirs[:] = [d for d in dirs if d not in excludes]
+            files = [f for f in files if f not in excludes]
         dst_root = dst / rel_root
         dst_root.mkdir(parents=True, exist_ok=True)
         for d in dirs:
@@ -445,10 +489,49 @@ def fix_linux_case_aliases(bench_dir: Path) -> int:
             subprocess.check_call(["cp", "--reflink=auto", str(real_jar), str(target_path)])
             created += 1
 
+    # 扫描模组源码脚本，为文件名与 public 类型名仅大小写不同的 .java 建立同目录零拷贝别名，
+    # 避免原版 Janino JavaSourceClassLoader 在 Linux 大小写敏感文件系统上抛出 ClassNotFoundException。
+    java_type_re = re.compile(r"\bpublic\s+(?:final\s+|abstract\s+)?(?:class|interface|enum)\s+(\w+)")
+    for mod_dir in sorted(p for p in mods_dir.iterdir() if p.is_dir()):
+        for root, _dirs, files in os.walk(mod_dir):
+            for fn in files:
+                if not fn.endswith(".java"):
+                    continue
+                fp = Path(root) / fn
+                try:
+                    src_text = fp.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                m = java_type_re.search(src_text)
+                if not m:
+                    continue
+                type_name = m.group(1)
+                if type_name != fp.stem and type_name.lower() == fp.stem.lower():
+                    alias_java = fp.with_name(f"{type_name}.java")
+                    if not alias_java.exists():
+                        subprocess.check_call(["cp", "--reflink=auto", str(fp), str(alias_java)])
+                        created += 1
+
     return created
 
 
-def sync_enabled_mods(target: str, bench_dir: Path) -> list[str]:
+def normalize_exclude_mods(raw_items: list[str] | None) -> list[str]:
+    if not raw_items:
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_items:
+        for tok in raw.split(","):
+            mod_id = tok.strip()
+            if not mod_id or mod_id.lower() in ("none", "off", "clear"):
+                continue
+            if mod_id not in seen:
+                seen.add(mod_id)
+                result.append(mod_id)
+    return result
+
+
+def sync_enabled_mods(target: str, bench_dir: Path, exclude_mods: list[str] | None = None) -> list[str]:
     mods_dir = bench_dir / "mods"
     base_path = mods_dir / "enabled_mods.base.json"
     enabled_path = mods_dir / "enabled_mods.json"
@@ -466,8 +549,9 @@ def sync_enabled_mods(target: str, bench_dir: Path) -> list[str]:
     elif not need_dds and dds_live.exists() and not dds_stash.exists():
         dds_live.rename(dds_stash)
 
+    exclude_set = set(normalize_exclude_mods(exclude_mods))
     base_mods = list(json.loads(base_path.read_text(encoding="utf-8")).get("enabledMods", []))
-    merged = list(base_mods)
+    merged = [m for m in base_mods if m not in exclude_set]
     for mod_id in TARGET_EXTRA_MODS.get(target, []):
         if mod_id not in merged:
             merged.append(mod_id)
@@ -550,14 +634,15 @@ def install_sso_runtime(
                     exe.chmod(0o755)
 
         mods_sources: list[Path] = []
-        if sso_mods_staged is not None and sso_mods_staged.is_dir() and any(sso_mods_staged.glob("*.jar")):
-            mods_sources.append(sso_mods_staged)
-        for d in search_dirs:
-            cand = d / "sso-mods"
-            if cand.is_dir() and cand not in mods_sources and any(cand.glob("*.jar")):
-                mods_sources.append(cand)
-        if not mods_sources and bundled_mods_dir is not None and bundled_mods_dir.is_dir():
+        if bundled_mods_dir is not None and bundled_mods_dir.is_dir() and any(bundled_mods_dir.glob("*.jar")):
             mods_sources.append(bundled_mods_dir)
+        else:
+            if sso_mods_staged is not None and sso_mods_staged.is_dir() and any(sso_mods_staged.glob("*.jar")):
+                mods_sources.append(sso_mods_staged)
+            for d in search_dirs:
+                cand = d / "sso-mods"
+                if cand.is_dir() and cand not in mods_sources and any(cand.glob("*.jar")):
+                    mods_sources.append(cand)
         if not mods_sources and source_game is not None:
             source_sso_mods = source_game / "ssoptimizer" / "mods"
             if source_sso_mods.is_dir() and any(source_sso_mods.glob("*.jar")):
@@ -701,6 +786,55 @@ def install_sectorbench_if_needed(
         print(f"[warn] 任务 {mission} 需要 SectorBench 模组，但未在源游戏或 packages 目录中找到 SectorBench-*.zip")
 
 
+def _read_mod_info_version(text: str) -> str:
+    m_str = re.search(r'"version"\s*:\s*"([^"]+)"', text)
+    if m_str:
+        return m_str.group(1).strip()
+    m_obj = re.search(
+        r'"version"\s*:\s*\{[^}]*"major"\s*:\s*(\d+)[^}]*"minor"\s*:\s*(\d+)(?:[^}]*"patch"\s*:\s*(\d+))?',
+        text,
+        re.S,
+    )
+    if m_obj:
+        parts = [m_obj.group(1), m_obj.group(2)]
+        if m_obj.group(3) is not None:
+            parts.append(m_obj.group(3))
+        return ".".join(parts)
+    return ""
+
+
+def _decode_subprocess_bytes(raw: bytes | None) -> str:
+    if not raw:
+        return ""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("gb18030", errors="replace")
+
+
+def _ensure_starcore_mod_synced(bench_dir: Path) -> bool:
+    """确保 mods/galaxy-kernel 与 competitors/starcore 的版本一致，避免源游戏旧版残留导致版本错配。"""
+    sc_root = bench_dir / "competitors" / "starcore"
+    sc_src = sc_root / "mod" / "galaxy-kernel"
+    sc_dst = bench_dir / "mods" / "galaxy-kernel"
+    if not sc_src.is_dir():
+        return False
+    expected_ver_file = sc_root / "config" / "engine-version.txt"
+    expected_ver = expected_ver_file.read_text(encoding="utf-8", errors="ignore").strip() if expected_ver_file.is_file() else ""
+    actual_ver_file = sc_dst / "engine-version.txt"
+    actual_ver = actual_ver_file.read_text(encoding="utf-8", errors="ignore").strip() if actual_ver_file.is_file() else ""
+    agent_ok = (sc_dst / "agent" / "galaxy-kernel-agent.jar").is_file()
+    if sc_dst.is_dir() and agent_ok and (not expected_ver or actual_ver == expected_ver):
+        return False
+    if sc_dst.exists():
+        print(
+            f"[setup] 检测到 mods/galaxy-kernel 版本 ({actual_ver or 'unknown'}) 与已解压 StarCore ({expected_ver or 'unknown'}) 不一致，自动同步更新"
+        )
+        shutil.rmtree(sc_dst)
+    copy_dir_fast(sc_src, sc_dst)
+    return True
+
+
 def install_competitor_packages(
     bench_dir: Path,
     search_dirs: list[Path],
@@ -724,14 +858,19 @@ def install_competitor_packages(
         dl_name = "VramOptimizer-win-x64-sc.zip" if bc.IS_WINDOWS else "VramOptimizer-linux-x64-sc.zip"
         vopt_zip = _download_file(VOPT_DOWNLOAD_URLS[plat], dl_dir / dl_name)
 
+    dds_bin_name = "DDSCreator.exe" if bc.IS_WINDOWS else "DDSCreator"
     if vopt_zip is not None and vopt_zip.is_file():
-        if not vopt_dst.exists():
-            print(f"[setup] 解压 {vopt_zip.name}")
+        expected_dds_bin = vopt_dst / "bin" / dds_bin_name
+        if not vopt_dst.exists() or not expected_dds_bin.is_file():
+            if vopt_dst.exists():
+                print(f"[setup] 检测到现有 mods/VramOptimizer 缺少当前平台可执行文件 {dds_bin_name}，替换为 {vopt_zip.name}")
+                shutil.rmtree(vopt_dst)
+            else:
+                print(f"[setup] 解压 {vopt_zip.name}")
             with zipfile.ZipFile(vopt_zip) as zf:
                 has_root = any(n.startswith("VramOptimizer/") for n in zf.namelist())
                 zf.extractall(mods_dir if has_root else vopt_dst)
     if vopt_dst.is_dir():
-        dds_bin_name = "DDSCreator.exe" if bc.IS_WINDOWS else "DDSCreator"
         dds_creator = vopt_dst / "bin" / dds_bin_name
         if not bc.IS_WINDOWS and dds_creator.is_file():
             dds_creator.chmod(0o755)
@@ -751,7 +890,11 @@ def install_competitor_packages(
                 print(f"        可执行文件: {dds_creator}")
                 print("=" * 64)
                 t0 = time.monotonic()
-                subprocess.run([str(dds_creator)], cwd=str(dds_creator.parent), check=False)
+                dds_kwargs: dict[str, Any] = {"cwd": str(dds_creator.parent), "check": False}
+                if bc.IS_WINDOWS and hasattr(subprocess, "CREATE_NEW_CONSOLE"):
+                    # 独立控制台避免 PowerShell 管道（如 bench.ps1 的 Out-Host）屏蔽 Spectre.Console 交互菜单
+                    dds_kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+                subprocess.run([str(dds_creator)], **dds_kwargs)
                 elapsed = round(time.monotonic() - t0, 3)
                 fc, total_bytes = scan_dir_stats(dds_live)
                 if fc > 0:
@@ -778,36 +921,105 @@ def install_competitor_packages(
     hn_zip = find_latest_package(search_dirs, ["hypernova-*.zip", "Hypernova-*.zip"])
     hn_dst = mods_dir / "hypernova_infinite_engine"
     if hn_zip is not None and hn_zip.is_file():
-        if not hn_dst.exists():
-            print(f"[setup] 解压 {hn_zip.name}")
+        m_ver = re.search(r"hypernova-([0-9.]+)", hn_zip.name, re.I)
+        hn_ver_in_zip = m_ver.group(1) if m_ver else ""
+        hn_ver_installed = ""
+        hn_info = hn_dst / "mod_info.json"
+        if hn_info.is_file():
+            hn_ver_installed = _read_mod_info_version(hn_info.read_text(encoding="utf-8", errors="ignore"))
+        if (not hn_dst.exists()) or (hn_ver_in_zip and hn_ver_installed != hn_ver_in_zip):
+            if hn_dst.exists():
+                print(f"[setup] 更新 Hypernova ({hn_ver_installed or 'unknown'} -> {hn_ver_in_zip}): {hn_zip.name}")
+                shutil.rmtree(hn_dst)
+            else:
+                print(f"[setup] 解压 {hn_zip.name}")
             with zipfile.ZipFile(hn_zip) as zf:
                 zf.extractall(mods_dir)
-        m_ver = re.search(r"hypernova-([0-9.]+)", hn_zip.name, re.I)
-        metrics["hypernovaVersion"] = m_ver.group(1) if m_ver else "1.9.10"
+        metrics["hypernovaVersion"] = hn_ver_in_zip or hn_ver_installed or "1.9.10"
+
+    ct_zip = find_latest_package(
+        search_dirs,
+        ["starsector-combat-turbo-*0.98a*.zip", "starsector-combat-turbo-*.zip"],
+    )
+    ct_dst = mods_dir / "starsector-combat-turbo"
+    if ct_zip is None and not ct_dst.exists() and download_missing:
+        dl_dir = search_dirs[0] if search_dirs else comp_dir
+        ct_zip = _download_file(CT_DOWNLOAD_URL, dl_dir / "starsector-combat-turbo-1.0.0-0.98a.zip")
+    if ct_zip is not None and ct_zip.is_file():
+        ct_ver_in_zip = ""
+        try:
+            with zipfile.ZipFile(ct_zip) as zf:
+                for member in zf.namelist():
+                    if member.endswith("mod_info.json"):
+                        ct_ver_in_zip = _read_mod_info_version(zf.read(member).decode("utf-8", errors="ignore"))
+                        break
+        except (OSError, zipfile.BadZipFile):
+            pass
+        ct_ver_installed = ""
+        ct_info_file = ct_dst / "mod_info.json"
+        if ct_info_file.is_file():
+            ct_ver_installed = _read_mod_info_version(ct_info_file.read_text(encoding="utf-8", errors="ignore"))
+        if (not ct_dst.exists()) or (ct_ver_in_zip and ct_ver_installed != ct_ver_in_zip):
+            if ct_dst.exists():
+                shutil.rmtree(ct_dst)
+            print(f"[setup] 解压 {ct_zip.name}")
+            with zipfile.ZipFile(ct_zip) as zf:
+                has_root = any(n.startswith("starsector-combat-turbo/") for n in zf.namelist())
+                zf.extractall(mods_dir if has_root else ct_dst)
+        if ct_ver_in_zip:
+            metrics["combatTurboVersion"] = ct_ver_in_zip
+    if ct_dst.is_dir() and "combatTurboVersion" not in metrics:
+        ct_info = ct_dst / "mod_info.json"
+        if ct_info.is_file():
+            ct_ver = _read_mod_info_version(ct_info.read_text(encoding="utf-8", errors="ignore"))
+            if ct_ver:
+                metrics["combatTurboVersion"] = ct_ver
 
     sc_zip = find_latest_package(search_dirs, ["StarCore-Engine-*.zip", "starcore-engine-*.zip"])
     sc_root = comp_dir / "starcore"
     sc_mod_dst = mods_dir / "galaxy-kernel"
     if sc_zip is not None and sc_zip.is_file():
-        if not sc_root.exists():
-            print(f"[setup] 解压 {sc_zip.name}")
+        sc_ver_in_zip = ""
+        try:
+            with zipfile.ZipFile(sc_zip) as zf:
+                if "config/engine-version.txt" in zf.namelist():
+                    sc_ver_in_zip = zf.read("config/engine-version.txt").decode("utf-8", errors="ignore").strip()
+        except (OSError, zipfile.BadZipFile):
+            pass
+        sc_ver_installed = ""
+        installed_ver_txt = sc_root / "config" / "engine-version.txt"
+        if installed_ver_txt.is_file():
+            sc_ver_installed = installed_ver_txt.read_text(encoding="utf-8", errors="ignore").strip()
+        need_sc_refresh = (not sc_root.exists()) or (sc_ver_in_zip and sc_ver_in_zip != sc_ver_installed)
+        if need_sc_refresh:
+            if sc_root.exists():
+                shutil.rmtree(sc_root)
+            if sc_mod_dst.exists():
+                shutil.rmtree(sc_mod_dst)
+            print(f"[setup] 解压 {sc_zip.name}" + (f" ({sc_ver_installed} -> {sc_ver_in_zip})" if sc_ver_installed else ""))
             sc_root.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(sc_zip) as zf:
                 zf.extractall(sc_root)
-        if not sc_mod_dst.exists() and (sc_root / "mod" / "galaxy-kernel").is_dir():
-            copy_dir_fast(sc_root / "mod" / "galaxy-kernel", sc_mod_dst)
+        _ensure_starcore_mod_synced(bench_dir)
         ver_txt = sc_root / "config" / "engine-version.txt"
         if ver_txt.is_file():
             metrics["starcoreVersion"] = ver_txt.read_text(encoding="utf-8").strip()
 
         patched_jar = core_dir / "starfarer_obf.starcore.jar"
         converter_jar = sc_root / "dist" / "galaxy-converter.jar"
+        sc_config = sc_root / "config" / "galaxy-kernel.properties"
+        if need_sc_refresh and patched_jar.exists():
+            patched_jar.unlink()
         if not patched_jar.exists() and converter_jar.is_file():
             shutil.copy2((core_dir / "starfarer_obf.jar").resolve(), patched_jar)
             print("[setup] 正在执行 StarCore galaxy-converter.jar patch --profile all")
             t0 = time.monotonic()
+            conv_cmd = [str(java_bin)]
+            if sc_config.is_file():
+                conv_cmd.append(f"-Dstarsector.galaxy.config={sc_config}")
+            conv_cmd.extend(["-jar", str(converter_jar), "patch", "--jar", str(patched_jar), "--profile", "all"])
             proc = subprocess.run(
-                [str(java_bin), "-jar", str(converter_jar), "patch", "--jar", str(patched_jar), "--profile", "all"],
+                conv_cmd,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -821,6 +1033,31 @@ def install_competitor_packages(
             if proc.stdout.strip():
                 print(proc.stdout.strip())
             metrics["starcoreJarConvertSec"] = elapsed
+
+    if bc.IS_WINDOWS:
+        zink_zip = find_latest_package(search_dirs, ["mesa-zink-win-x64-*.zip", "mesa3d-*win*.zip"])
+        zink_base = bench_dir / "starcore-data" / "vulkan"
+        zink_dir = zink_base / "zink"
+        if zink_zip is not None and zink_zip.is_file():
+            has_dlls = (zink_dir / "opengl32.dll").is_file() and (zink_dir / "libgallium_wgl.dll").is_file()
+            if not has_dlls:
+                zink_base.mkdir(parents=True, exist_ok=True)
+                print(f"[setup] 解压 Windows Mesa Zink 驱动包: {zink_zip.name}")
+                with zipfile.ZipFile(zink_zip) as zf:
+                    has_zink_root = any(n.startswith("zink/") for n in zf.namelist())
+                    zf.extractall(zink_base if has_zink_root else zink_dir)
+            m_zink = re.search(r"([0-9]+\.[0-9]+\.[0-9]+)", zink_zip.name)
+            if m_zink:
+                metrics["mesaZinkVersion"] = m_zink.group(1)
+    else:
+        try:
+            zink_env = {**os.environ, "MESA_LOADER_DRIVER_OVERRIDE": "zink", "GALLIUM_DRIVER": "zink"}
+            out = subprocess.check_output(["glxinfo", "-B"], stderr=subprocess.STDOUT, text=True, env=zink_env, timeout=10)
+            m_mesa = re.search(r"Mesa\s+([0-9]+\.[0-9]+\.[0-9]+)", out)
+            if m_mesa:
+                metrics["mesaZinkVersion"] = m_mesa.group(1)
+        except Exception:
+            pass
 
     manifest_probe_marker = bench_dir / ".hypernova_manifest_done"
     run_manifest_py = hn_dst / "hypernova-tools" / "run_manifest.py"
@@ -977,7 +1214,18 @@ def setup_bench_env(
         (mods_dir / "enabled_mods.base.json").write_text(base_json, encoding="utf-8")
         print(f"[setup] 已拷贝指定的 {len(ordered_ids)} 个模组: {ordered_ids}")
     else:
-        copy_dir_fast(src_mods, mods_dir)
+        # 跳过源目录里可能混入的旧版竞品模组或跨平台缓存，统一由后续 install_competitor_packages 按目标版本与平台干净安装
+        copy_dir_fast(
+            src_mods,
+            mods_dir,
+            exclude_top_names={
+                "VramOptimizer",
+                "DDSCache",
+                "galaxy-kernel",
+                "hypernova_infinite_engine",
+                "starsector-combat-turbo",
+            },
+        )
         enabled_path = mods_dir / "enabled_mods.json"
         if not enabled_path.is_file():
             enabled_path.write_text(json.dumps({"enabledMods": []}, indent=2) + "\n", encoding="utf-8")
@@ -1058,6 +1306,59 @@ def write_sso_jvm_args(
     )
 
 
+def _write_starcore_render_backend(bench_dir: Path) -> Path:
+    state_file = bench_dir / "starsector-core" / "render-backend"
+    state_file.write_text(
+        "mode=vulkan\nbackend=vulkan\nstatus=applied\nreason=benchmark\n",
+        encoding="utf-8",
+    )
+    return state_file
+
+
+def _clear_starcore_render_backend(bench_dir: Path) -> None:
+    state_file = bench_dir / "starsector-core" / "render-backend"
+    if state_file.exists():
+        try:
+            state_file.unlink()
+        except OSError:
+            pass
+
+
+def _run_starcore_zink_cli(java_bin: Path, bench_dir: Path, command: str) -> tuple[bool, str]:
+    _ensure_starcore_mod_synced(bench_dir)
+    sc_agent = bench_dir / "mods" / "galaxy-kernel" / "agent" / "galaxy-kernel-agent.jar"
+    if not sc_agent.is_file():
+        return False, f"缺少 {sc_agent}"
+    proc = subprocess.run(
+        [
+            str(java_bin),
+            "-cp",
+            str(sc_agent),
+            "perf.galaxy.render.ZinkDriverCli",
+            command,
+            "--game-root",
+            str(bench_dir),
+        ],
+        capture_output=True,
+        timeout=60,
+    )
+    out = (_decode_subprocess_bytes(proc.stdout) + "\n" + _decode_subprocess_bytes(proc.stderr)).strip()
+    return proc.returncode == 0, out
+
+
+def _apply_gpu_profile_if_needed(bench_dir: Path, java_bin: Path, gpu_profile: str) -> None:
+    if not bc.IS_WINDOWS or gpu_profile not in ("nvidia", "intel"):
+        return
+    exes = [java_bin]
+    bundled_java = bench_dir / "ssoptimizer" / "runtime" / "bin" / "java.exe"
+    if bundled_java.is_file():
+        exes.append(bundled_java)
+    applied = apply_windows_gpu_preference(exes, gpu_profile)
+    if applied:
+        mode_desc = "高性能独显 (NVIDIA, GpuPreference=2)" if gpu_profile == "nvidia" else "节能核显 (Intel, GpuPreference=1)"
+        print(f"[gpu] 已为 {len(applied)} 个 java.exe 写入 Windows 图形首选项 -> {mode_desc}")
+
+
 def clear_target_cache(target: str, bench_dir: Path) -> None:
     if target in ("sso", "sso_bc"):
         cache_dir = bench_dir / "ssoptimizer" / "work" / "cache"
@@ -1066,17 +1367,79 @@ def clear_target_cache(target: str, bench_dir: Path) -> None:
         glib_idx = bench_dir / "ssoptimizer" / "work" / "mods" / "sso-graphicslib" / "normal-cache-index.tsv"
         if glib_idx.exists():
             glib_idx.unlink()
-    if target in ("fr_vopt_hn", "starcore_full"):
+    if target in ("fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink"):
         hn_save_cache = bench_dir / "saves" / "hypernova"
         if hn_save_cache.exists():
             shutil.rmtree(hn_save_cache)
-    if target in ("starcore_only", "starcore_full"):
+    if target == "ct_fr_vopt_hn":
+        ct_log = bench_dir / "mods" / "starsector-combat-turbo" / "logs"
+        if ct_log.exists():
+            shutil.rmtree(ct_log)
+    if target in ("starcore_only", "starcore_full", "starcore_full_zink"):
         sc_log = bench_dir / "mods" / "galaxy-kernel" / "logs"
         if sc_log.exists():
             shutil.rmtree(sc_log)
     log_file = bench_dir / "logs" / "starsector.log"
     if log_file.exists():
         log_file.unlink()
+
+
+_CONFLICT_PATH_TOKENS: tuple[str, ...] = (
+    "ssoptimizer",
+    "ss-optimizer",
+    "ss_optimizer",
+    "starcore",
+    "star-core",
+    "star_core",
+    "galaxy-kernel",
+    "galaxy_kernel",
+)
+
+
+def _path_has_conflict_token(path: Path) -> bool:
+    low = str(path).lower()
+    return any(tok in low for tok in _CONFLICT_PATH_TOKENS)
+
+
+def _resolve_clean_agent_jar(bench_dir: Path) -> Path:
+    """为 Combat Turbo / StarCore 避开带冲突关键词的源码路径，复制实体 bench-agent.jar（禁止符号链接，避免 toRealPath 还原）。"""
+    resolved_src = AGENT_JAR.resolve()
+    if not _path_has_conflict_token(resolved_src):
+        return resolved_src
+    candidates = [
+        bench_dir / "starsector-core" / "bench-agent.jar",
+        Path(tempfile.gettempdir()) / "starsector-bench-runtime" / "bench-agent.jar",
+    ]
+    dst = next((c for c in candidates if not _path_has_conflict_token(c)), candidates[-1])
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    src_st = resolved_src.stat()
+    need_copy = (
+        not dst.is_file()
+        or dst.is_symlink()
+        or dst.stat().st_size != src_st.st_size
+        or int(dst.stat().st_mtime) != int(src_st.st_mtime)
+    )
+    if need_copy:
+        if dst.is_symlink() or dst.exists():
+            dst.unlink()
+        shutil.copy2(resolved_src, dst)
+    return dst
+
+
+def _prepare_agent_output_dir(target: str, phase_name: str, bench_dir: Path, run_out_dir: Path) -> Path:
+    if target not in ("ct_fr_vopt_hn", "starcore_only", "starcore_full", "starcore_full_zink"):
+        return run_out_dir
+    if not _path_has_conflict_token(run_out_dir):
+        return run_out_dir
+    candidates = [
+        bench_dir / ".bench_stage_out" / f"run_{phase_name}",
+        Path(tempfile.gettempdir()) / "starsector-bench-out" / f"run_{phase_name}",
+    ]
+    stage_dir = next((c for c in candidates if not _path_has_conflict_token(c)), candidates[-1])
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    return stage_dir
 
 
 def build_command(
@@ -1124,17 +1487,33 @@ def build_command(
             ], bench_dir, env
         return [str(sso_home / "launch.sh"), "--game", str(bench_dir)], bench_dir, env
 
-    if target not in ("vanilla", "fr", "fr_vopt", "fr_vopt_hn", "starcore_only", "starcore_full"):
+    if target not in ("vanilla", "fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_only", "starcore_full", "starcore_full_zink"):
         raise ValueError(f"Unknown target: {target}")
 
     cmd = [str(java_bin), *build_common_jvm_flags(heap_min, heap_max), GC_FLAG_MAP[gc_name]]
-    use_fr = target in ("fr", "fr_vopt", "fr_vopt_hn", "starcore_full")
-    use_hn = target in ("fr_vopt_hn", "starcore_full")
-    use_sc = target in ("starcore_only", "starcore_full")
+    use_ct = target == "ct_fr_vopt_hn"
+    use_fr = target in ("fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink")
+    use_hn = target in ("fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink")
+    use_sc = target in ("starcore_only", "starcore_full", "starcore_full_zink")
+    use_zink = target == "starcore_full_zink"
 
+    if use_ct:
+        ct_agent = bench_dir / "mods" / "starsector-combat-turbo" / "agent" / "combat-turbo-agent.jar"
+        cmd.append(f"-javaagent:{ct_agent}")
     if use_sc:
         sc_agent = bench_dir / "mods" / "galaxy-kernel" / "agent" / "galaxy-kernel-agent.jar"
         sc_cfg = bench_dir / "mods" / "galaxy-kernel" / "config" / "combat_turbo.properties"
+        sc_galaxy_cfg = bench_dir / "mods" / "galaxy-kernel" / "config" / "galaxy-kernel.properties"
+        if sc_galaxy_cfg.is_file():
+            cmd.append(f"-Dstarsector.galaxy.config={sc_galaxy_cfg}")
+        if use_zink:
+            env["GALLIUM_DRIVER"] = "zink"
+            env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
+            env["STARCORE_RENDER_BACKEND"] = "vulkan"
+            cmd.extend([
+                "-Dstarsector.galaxy.renderBackend=vulkan",
+                "-Dstarsector.galaxy.battle.renderMode=vulkan",
+            ])
         cmd.append(f"-javaagent:{sc_agent}={sc_cfg}")
     if use_hn:
         hn_agent = bench_dir / "mods" / "hypernova_infinite_engine" / "jars" / "hypernova.agent.jar"
@@ -1151,9 +1530,10 @@ def build_command(
     else:
         sanitize_illegal = "true"
 
+    clean_agent_jar = _resolve_clean_agent_jar(bench_dir)
     cp_sep = ";" if bc.IS_WINDOWS else ":"
     cmd.extend([
-        f"-javaagent:{AGENT_JAR}",
+        f"-javaagent:{clean_agent_jar}",
         "-Dbench.enabled=true",
         f"-Dbench.sanitizeIllegalNames={sanitize_illegal}",
         f"-Dbench.mission={mission}",
@@ -1222,8 +1602,52 @@ def _handle_termination_signal(signum: int, _frame: Any) -> None:
     raise SystemExit(128 + signum)
 
 
+FATAL_CRASH_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bERROR\s+(?:\[[^\]]+\]\s+)?com\.fs\.starfarer\.combat\.CombatMain\s*[:\-]"),
+    re.compile(r"\bFATAL\s+(?:\[[^\]]+\]\s+)?com\.fs\.starfarer\."),
+    re.compile(r"#\s*A fatal error has been detected by the Java Runtime Environment:"),
+    re.compile(r'Exception in thread "main"\s+java\.lang\.OutOfMemoryError'),
+)
+
+
+def scan_fatal_crash_line(
+    log_paths: list[Path],
+    offsets: dict[Path, int],
+    min_mtime: float,
+) -> str | None:
+    """增量扫描游戏日志，及时发现触发原版阻塞错误弹窗或 JVM 致命崩溃的异常行。"""
+    for path in log_paths:
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        if st.st_mtime < min_mtime:
+            continue
+        prev_off = offsets.get(path, 0)
+        if st.st_size < prev_off:
+            prev_off = 0
+        if st.st_size == prev_off:
+            continue
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(prev_off)
+                chunk = fh.read(st.st_size - prev_off)
+            offsets[path] = prev_off + len(chunk)
+        except OSError:
+            continue
+        text = chunk.decode("utf-8", errors="replace")
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            for pat in FATAL_CRASH_PATTERNS:
+                if pat.search(line):
+                    return line
+    return None
+
+
 def is_phase_success(phase_name: str, res: dict[str, Any] | None) -> bool:
-    if not isinstance(res, dict) or res.get("timedOut"):
+    if not isinstance(res, dict) or res.get("timedOut") or res.get("fatalError"):
         return False
     if phase_name in ("cold", "smoke"):
         return res.get("exitCode") == 0 and "TITLE_READY" in (res.get("events") or {})
@@ -1236,9 +1660,11 @@ def is_phase_success(phase_name: str, res: dict[str, Any] | None) -> bool:
 
 
 def print_failure_diagnostics(run_out_dir: Path, res: dict[str, Any]) -> None:
+    fatal_err = res.get("fatalError")
+    fatal_suffix = f", fatalError={fatal_err}" if fatal_err else ""
     print(
         f"\n[ERROR] target={res.get('target', '?')} phase={res.get('phase', '?')} "
-        f"FAILED (rc={res.get('exitCode')}, timedOut={res.get('timedOut')})",
+        f"FAILED (rc={res.get('exitCode')}, timedOut={res.get('timedOut')}{fatal_suffix})",
         file=sys.stderr,
     )
     for log_name in ("starsector.log", "process.log"):
@@ -1263,15 +1689,30 @@ def print_failure_diagnostics(run_out_dir: Path, res: dict[str, Any]) -> None:
 def _backfill_vram_from_sectorbench(result: dict[str, Any], sb_data: dict[str, Any]) -> None:
     sb_env = sb_data.get("environment") or {}
     sb_vram = sb_env.get("vram") or {}
-    start_val = sb_vram.get("startValueMb")
-    end_val = sb_vram.get("endValueMb")
-    vals = [float(v) for v in (start_val, end_val) if isinstance(v, (int, float)) and v > 0]
+    metric_kind = str(sb_vram.get("metricKind") or "").upper()
+    total_mb = sb_vram.get("totalMb")
+    raw_start = sb_vram.get("startValueMb")
+    raw_end = sb_vram.get("endValueMb")
+
+    def to_used_mb(val: Any) -> float | None:
+        if not isinstance(val, (int, float)) or val <= 0:
+            return None
+        if metric_kind == "USED":
+            return float(val)
+        if metric_kind == "FREE" and isinstance(total_mb, (int, float)) and total_mb > 0:
+            used = float(total_mb) - float(val)
+            return used if used >= 0 else None
+        return None
+
+    start_val = to_used_mb(raw_start)
+    end_val = to_used_mb(raw_end)
+    vals = [v for v in (start_val, end_val) if v is not None]
     if not vals:
         return
 
     peak_mb = round(max(vals), 1)
     avg_mb = round(sum(vals) / len(vals), 1)
-    start_mb = round(float(start_val), 1) if isinstance(start_val, (int, float)) and start_val > 0 else peak_mb
+    start_mb = round(start_val, 1) if start_val is not None else peak_mb
 
     combat_sys = result.get("combatSys")
     if isinstance(combat_sys, dict) and float(combat_sys.get("peakVramMb") or 0.0) <= 0.0:
@@ -1288,13 +1729,39 @@ def _backfill_vram_from_sectorbench(result: dict[str, Any], sb_data: dict[str, A
         startup_sys["vramSource"] = "sectorbench"
 
 
-def _update_env_from_sectorbench(env_info: dict[str, Any], run_result: dict[str, Any]) -> None:
+def _update_env_from_sectorbench(
+    env_info: dict[str, Any],
+    run_result: dict[str, Any],
+    target: str = "",
+    gpu_profile: str = "auto",
+) -> None:
     sb_env = (run_result.get("sectorBench") or {}).get("environment") or {}
-    gl_renderer = sb_env.get("glRenderer")
-    gl_version = sb_env.get("glVersion")
-    if gl_renderer and env_info.get("gpu") in (None, "", "unknown"):
-        env_info["gpu"] = gl_renderer
-    if gl_version and env_info.get("opengl") in (None, "", "unknown"):
+    gl_renderer = str(sb_env.get("glRenderer") or "").strip()
+    gl_version = str(sb_env.get("glVersion") or "").strip()
+    if gl_renderer:
+        low = gl_renderer.lower()
+        if gpu_profile == "intel" and any(k in low for k in ("nvidia", "geforce", "rtx", "gtx")):
+            print(
+                f"[WARN] target={target} 要求 --gpu-profile intel，但实际 OpenGL 渲染器为 {gl_renderer}！请检查 Windows 图形设置",
+                file=sys.stderr,
+            )
+            run_result["gpuMismatch"] = f"expected=intel actual={gl_renderer}"
+        elif gpu_profile == "nvidia" and "intel" in low and not any(k in low for k in ("nvidia", "geforce", "rtx", "gtx")):
+            print(
+                f"[WARN] target={target} 要求 --gpu-profile nvidia，但实际 OpenGL 渲染器为 {gl_renderer}！请检查 Windows 图形设置",
+                file=sys.stderr,
+            )
+            run_result["gpuMismatch"] = f"expected=nvidia actual={gl_renderer}"
+        if target == "starcore_full_zink":
+            if "zink" in low:
+                print(f"[zink] target={target} 已确认运行于 Mesa Zink: {gl_renderer} ({gl_version})")
+            else:
+                print(f"[WARN] target={target} 期望运行于 Mesa Zink，但实际渲染器为: {gl_renderer} ({gl_version})", file=sys.stderr)
+        elif env_info.get("gpu") in (None, "", "unknown") or gpu_profile != "auto":
+            env_info["gpu"] = gl_renderer
+            if gl_version:
+                env_info["opengl"] = gl_version
+    elif gl_version and env_info.get("opengl") in (None, "", "unknown"):
         env_info["opengl"] = gl_version
 
 
@@ -1314,9 +1781,11 @@ def run_single(
     gc_name: str,
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
+    gpu_profile: str = "auto",
+    exclude_mods: list[str] | None = None,
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
-    sync_enabled_mods(target, bench_dir)
+    sync_enabled_mods(target, bench_dir, exclude_mods=exclude_mods)
     for stale_name in ("events.jsonl", "bench-summary.json", "frametimes.csv", "run-result.json", "starsector.log"):
         stale = run_out_dir / stale_name
         if stale.exists():
@@ -1328,33 +1797,57 @@ def run_single(
         if log_file.exists():
             log_file.unlink()
 
+    if target in ("starcore_only", "starcore_full", "starcore_full_zink"):
+        _ensure_starcore_mod_synced(bench_dir)
+    use_zink = target == "starcore_full_zink"
+    zink_staged_here = False
+    zink_manifest = bench_dir / "starcore-data" / "vulkan" / "zink-staging.properties"
+    if use_zink:
+        _write_starcore_render_backend(bench_dir)
+        if bc.IS_WINDOWS:
+            ok, out = _run_starcore_zink_cli(java_bin, bench_dir, "stage")
+            if not ok:
+                _clear_starcore_render_backend(bench_dir)
+                raise RuntimeError(f"StarCore ZinkDriverCli stage 失败，无法启动 Vulkan B:\n{out}")
+            zink_staged_here = True
+            print(f"[zink] Windows Mesa Zink DLL 已暂存到 starsector-core")
+    else:
+        _clear_starcore_render_backend(bench_dir)
+        if bc.IS_WINDOWS and zink_manifest.is_file():
+            ok, out = _run_starcore_zink_cli(java_bin, bench_dir, "restore")
+            print(f"[zink] 清理上次残留的 Windows Mesa Zink 暂存 (ok={ok})")
+
+    agent_out_dir = _prepare_agent_output_dir(target, phase_name, bench_dir, run_out_dir)
     cmd, cwd, env = build_command(
-        target, bench_dir, java_bin, run_out_dir, mission, resolution,
+        target, bench_dir, java_bin, agent_out_dir, mission, resolution,
         warmup_sec, duration_sec, startup_only, True, gc_name,
         heap_min=heap_min, heap_max=heap_max,
     )
     stdout_path = run_out_dir / "process.log"
     print(
         f"\n[run] target={target} phase={phase_name} gc={gc_name} heap={heap_min}/{heap_max} "
-        f"startupOnly={startup_only} clearCache={clear_cache}"
+        f"gpu={gpu_profile} startupOnly={startup_only} clearCache={clear_cache}"
     )
 
+    use_nvidia_smi = not (bc.IS_WINDOWS and gpu_profile == "intel")
     spawn_wall_ms = int(time.time() * 1000)
     spawn_mono = time.monotonic()
     samples: list[dict[str, Any]] = []
     per_pid_max_cpu: dict[int, float] = {}
-    base_sys_vram_mb = read_sysfs_vram_mb()
+    base_sys_vram_mb = read_sysfs_vram_mb() if use_nvidia_smi else None
     peak_sys_vram_mb = base_sys_vram_mb or 0.0
 
     def update_peak_sys_vram(force: bool = False) -> None:
         nonlocal peak_sys_vram_mb
+        if not use_nvidia_smi:
+            return
         _, cur_sys_vram = bc.query_nvidia_smi_vram_cached(force=force)
         if cur_sys_vram is not None and cur_sys_vram > peak_sys_vram_mb:
             peak_sys_vram_mb = cur_sys_vram
 
     global ACTIVE_CHILD_PROC
-    events_path = run_out_dir / "events.jsonl"
-    summary_path = run_out_dir / "bench-summary.json"
+    events_path = agent_out_dir / "events.jsonl"
+    summary_path = agent_out_dir / "bench-summary.json"
     deadline_mono = spawn_mono + timeout_sec
     combat_budget_applied = startup_only
     completed_mono: float | None = None
@@ -1372,6 +1865,11 @@ def run_single(
         proc = spawn_process_group(cmd, cwd, env, log_fh)
         ACTIVE_CHILD_PROC = proc
         timed_out = False
+        fatal_error_line: str | None = None
+        fatal_detected_mono: float | None = None
+        fatal_log_offsets: dict[Path, int] = {}
+        fatal_watch_paths = [stdout_path, bench_dir / "logs" / "starsector.log"]
+        fatal_min_mtime = (spawn_wall_ms / 1000.0) - 1.0
         try:
             while True:
                 now_ms = int(time.time() * 1000)
@@ -1442,7 +1940,7 @@ def run_single(
                     or (now_mono - last_sample_mono) >= combat_sample_interval_sec
                 )
                 if should_sample_tree and (proc_alive or not samples):
-                    query_vram = not (
+                    query_vram = use_nvidia_smi and not (
                         bc.IS_WINDOWS
                         and (in_combat_window or has_combat_end or (startup_only and has_title_ready))
                     )
@@ -1461,6 +1959,22 @@ def run_single(
                     last_sample_mono = now_mono
 
                 if not proc_alive:
+                    break
+                if fatal_error_line is None:
+                    hit = scan_fatal_crash_line(fatal_watch_paths, fatal_log_offsets, fatal_min_mtime)
+                    if hit is not None:
+                        fatal_error_line = hit
+                        fatal_detected_mono = now_mono
+                if fatal_detected_mono is not None and (now_mono - fatal_detected_mono) >= 2.0:
+                    print(
+                        f"[error] target={target} phase={phase_name} 检测到致命崩溃并疑似挂起于错误弹窗，立即中止进程树: {fatal_error_line}",
+                        file=sys.stderr,
+                    )
+                    terminate_process_tree(proc, force=False)
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        terminate_process_tree(proc, force=True)
                     break
                 if completed_mono is not None and (now_mono - completed_mono) >= 15.0:
                     print(
@@ -1491,8 +2005,20 @@ def run_single(
             if proc.poll() is None:
                 terminate_process_tree(proc, force=True)
                 proc.wait()
+            if zink_staged_here:
+                ok_restore, out_restore = _run_starcore_zink_cli(java_bin, bench_dir, "restore")
+                if not ok_restore:
+                    print(f"[warn] ZinkDriverCli restore 失败:\n{out_restore}", file=sys.stderr)
+            if use_zink:
+                _clear_starcore_render_backend(bench_dir)
+            if agent_out_dir != run_out_dir and agent_out_dir.is_dir():
+                for item in agent_out_dir.iterdir():
+                    if item.is_file():
+                        shutil.copy2(item, run_out_dir / item.name)
 
-    exit_code = 0 if forced_exit_after_complete else proc.returncode
+    exit_code = 0 if (forced_exit_after_complete and fatal_error_line is None) else proc.returncode
+    if fatal_error_line is not None and exit_code == 0:
+        exit_code = -1
     total_wall_s = time.monotonic() - spawn_mono
 
     game_log_src = bench_dir / "logs" / "starsector.log"
@@ -1500,11 +2026,26 @@ def run_single(
     if game_log_src.exists():
         shutil.copy2(game_log_src, run_out_dir / "starsector.log")
         game_log_text = read_log_text(run_out_dir / "starsector.log")
-    if "基准测试统计数据" not in game_log_text and stdout_path.exists():
-        game_log_text = read_log_text(stdout_path)
+    proc_log_text = read_log_text(stdout_path) if stdout_path.exists() else ""
+    if "基准测试统计数据" not in game_log_text and proc_log_text:
+        game_log_text = proc_log_text
+
+    if target in ("ct_fr_vopt_hn", "starcore_only", "starcore_full", "starcore_full_zink") and fatal_error_line is None:
+        combined_check = proc_log_text + "\n" + game_log_text
+        for conflict_sig in (
+            "CONFLICT_SSOPTIMIZER_DETECTED",
+            "CONFLICT_STARCORE_DETECTED",
+            "Combat Turbo disabled by a startup conflict",
+        ):
+            if conflict_sig in combined_check:
+                fatal_error_line = f"检测到竞品启动冲突自禁 ({conflict_sig})，本次数据无效"
+                if exit_code == 0:
+                    exit_code = -1
+                break
 
     events = parse_events(run_out_dir / "events.jsonl")
-    summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+    final_summary_path = run_out_dir / "bench-summary.json"
+    summary = json.loads(final_summary_path.read_text(encoding="utf-8")) if final_summary_path.exists() else {}
     game_pid = summary.get("pid") or (events["TITLE_READY"].get("pid") if "TITLE_READY" in events else None)
 
     result: dict[str, Any] = {
@@ -1514,6 +2055,7 @@ def run_single(
         "heap": {"min": heap_min, "max": heap_max},
         "exitCode": exit_code,
         "timedOut": timed_out,
+        "fatalError": fatal_error_line,
         "spawnWallMs": spawn_wall_ms,
         "totalWallSec": round(total_wall_s, 3),
         "baseSysVramMb": round(base_sys_vram_mb, 1) if base_sys_vram_mb is not None else None,
@@ -1554,9 +2096,10 @@ def run_sso_background_bake(
     gc_name: str,
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
+    exclude_mods: list[str] | None = None,
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
-    sync_enabled_mods(target, bench_dir)
+    sync_enabled_mods(target, bench_dir, exclude_mods=exclude_mods)
     for stale_name in ("events.jsonl", "bench-summary.json", "run-result.json", "starsector.log"):
         stale = run_out_dir / stale_name
         if stale.exists():
@@ -1584,6 +2127,11 @@ def run_sso_background_bake(
     atlas_upgraded_re = re.compile(r"图集页已原地升级为 BC7 压缩纹理:\s*(\S+)")
 
     global ACTIVE_CHILD_PROC
+    fatal_error_line: str | None = None
+    fatal_detected_mono: float | None = None
+    fatal_log_offsets: dict[Path, int] = {}
+    fatal_watch_paths = [stdout_path, log_file]
+    fatal_min_mtime = time.time() - 1.0
     with open(stdout_path, "wb") as log_fh:
         proc = spawn_process_group(cmd, cwd, env, log_fh)
         ACTIVE_CHILD_PROC = proc
@@ -1636,6 +2184,22 @@ def run_sso_background_bake(
 
                 if proc.poll() is not None:
                     break
+                if fatal_error_line is None:
+                    hit = scan_fatal_crash_line(fatal_watch_paths, fatal_log_offsets, fatal_min_mtime)
+                    if hit is not None:
+                        fatal_error_line = hit
+                        fatal_detected_mono = now_mono
+                if fatal_detected_mono is not None and (now_mono - fatal_detected_mono) >= 2.0:
+                    print(
+                        f"[error] target={target} phase=bake 检测到致命崩溃并疑似挂起于错误弹窗，立即中止进程树: {fatal_error_line}",
+                        file=sys.stderr,
+                    )
+                    terminate_process_tree(proc, force=False)
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        terminate_process_tree(proc, force=True)
+                    break
                 if now_mono - spawn_mono > timeout_sec:
                     timed_out = True
                     terminate_process_tree(proc, force=False)
@@ -1662,6 +2226,7 @@ def run_sso_background_bake(
         "target": target,
         "phase": "bake",
         "timedOut": timed_out,
+        "fatalError": fatal_error_line,
         "bakeWallSec": bake_sec,
         "bcFileCount": last_bc_stats[0],
         "bcTotalMb": round(last_bc_stats[1] / (1024.0 * 1024.0), 1),
@@ -1709,6 +2274,39 @@ def collect_sectorbench_report(
     return None
 
 
+def _target_failure_info(target_res: dict[str, Any] | None) -> tuple[bool, str, str]:
+    if not isinstance(target_res, dict):
+        return False, "", ""
+    if target_res.get("status") == "FAIL" or target_res.get("markedFail"):
+        return True, str(target_res.get("failPhase") or "marked"), str(target_res.get("failReason") or "运行失败")
+    for phase in ("cold", "bake", "warm"):
+        if phase in target_res and not is_phase_success(phase, target_res.get(phase)):
+            pr = target_res.get(phase) or {}
+            reason = str(pr.get("fatalError") or "").strip()
+            if not reason:
+                if pr.get("timedOut"):
+                    reason = f"{phase} 阶段超时"
+                else:
+                    rc = pr.get("exitCode")
+                    reason = f"{phase} 阶段异常退出 (rc={rc}，疑似原生崩溃或显存不足)"
+            return True, phase, reason
+    return False, "", ""
+
+
+def _record_target_failure(target_res: dict[str, Any], phase: str, phase_res: dict[str, Any] | None) -> None:
+    pr = phase_res or {}
+    reason = str(pr.get("fatalError") or "").strip()
+    if not reason:
+        if pr.get("timedOut"):
+            reason = f"{phase} 阶段超时"
+        else:
+            rc = pr.get("exitCode")
+            reason = f"{phase} 阶段异常退出 (rc={rc}，疑似原生崩溃或显存不足)"
+    target_res["status"] = "FAIL"
+    target_res["failPhase"] = phase
+    target_res["failReason"] = reason
+
+
 def format_markdown_report(
     env: dict[str, Any],
     results: dict[str, dict[str, Any]],
@@ -1717,9 +2315,23 @@ def format_markdown_report(
     threads = max(1, int(env["logicalThreads"]))
     active_targets = [t for t in targets_order if t in results]
     headers = [TARGET_LABELS.get(t, t) for t in active_targets]
+    fail_map: dict[str, tuple[str, str]] = {}
+    for t in active_targets:
+        failed, f_phase, f_reason = _target_failure_info(results.get(t))
+        if failed:
+            fail_map[t] = (f_phase, f_reason)
 
     def g(target: str, phase: str, *keys: str, default: Any = None) -> Any:
         return bc.nested_get(results.get(target, {}).get(phase, {}), *keys, default=default)
+
+    def or_fail(target: str, formatted: str, *, phase: str = "warm") -> str:
+        if formatted != "N/A":
+            return formatted
+        if target in fail_map:
+            if phase == "cold" and is_phase_success("cold", results.get(target, {}).get("cold")):
+                return formatted
+            return "**FAIL**"
+        return formatted
 
     def fmt_vram(target: str, section: str) -> str:
         val = g(target, "warm", section, "peakVramMb")
@@ -1730,23 +2342,38 @@ def format_markdown_report(
         fallback = g(target, delta_phase, "sysVramDeltaMb")
         if isinstance(fallback, (int, float)) and fallback > 0:
             return f"{bc.fmt_mib_or_gib(float(fallback))} (系统增量)"
-        return "N/A"
+        return "**FAIL**" if target in fail_map else "N/A"
+
+    def fmt_sim_speed(target: str) -> str:
+        val = g(target, "warm", "sectorBench", "overallFrames", "simSpeedPct")
+        if isinstance(val, (int, float)):
+            return f"{float(val):.1f}%"
+        return "**FAIL**" if target in fail_map else "N/A"
+
+    def fmt_max_ms(target: str) -> str:
+        val = g(target, "warm", "sectorBench", "overallFrames", "maxFrameMs")
+        if isinstance(val, (int, float)):
+            return bc.fmt_ms(float(val))
+        return "**FAIL**" if target in fail_map else "N/A"
 
     rows = [
-        ("首次启动耗时（冷缓存）", lambda t: bc.fmt_s(g(t, "cold", "startup", "wallSec"))),
-        ("二次启动耗时（热缓存）", lambda t: bc.fmt_s(g(t, "warm", "startup", "wallSec"))),
-        ("启动期峰值物理内存 (RSS)", lambda t: bc.fmt_gib(g(t, "warm", "startup", "peakRssMb"))),
+        ("完赛状态", lambda t: "**FAIL**" if t in fail_map else "PASS"),
+        ("首次启动耗时（冷缓存）", lambda t: or_fail(t, bc.fmt_s(g(t, "cold", "startup", "wallSec")), phase="cold")),
+        ("二次启动耗时（热缓存）", lambda t: or_fail(t, bc.fmt_s(g(t, "warm", "startup", "wallSec")))),
+        ("启动期峰值物理内存 (RSS)", lambda t: or_fail(t, bc.fmt_gib(g(t, "warm", "startup", "peakRssMb")))),
         ("启动期峰值显存 (VRAM)", lambda t: fmt_vram(t, "startup")),
-        ("战斗平均帧率 (Avg)", lambda t: bc.fmt_fps(g(t, "warm", "summary", "avgFps"))),
-        ("战斗中位帧率 (P50)", lambda t: bc.fmt_fps(g(t, "warm", "summary", "medianFps"))),
-        ("战斗 1% Low 帧率", lambda t: bc.fmt_fps(g(t, "warm", "summary", "p1LowFps"))),
-        ("战斗 0.1% Low 帧率", lambda t: bc.fmt_fps(g(t, "warm", "summary", "p01LowFps"))),
-        ("战斗平均帧时间", lambda t: bc.fmt_ms(g(t, "warm", "summary", "avgFrameMs"))),
-        ("战斗 P95 / P99 帧时间", lambda t: bc.fmt_pair_ms(g(t, "warm", "summary", "p95FrameMs"), g(t, "warm", "summary", "p99FrameMs"))),
-        ("战斗期 CPU 占用（均核）", lambda t: bc.fmt_cpu(g(t, "warm", "combatSys", "avgCores"), threads)),
-        ("战斗期峰值物理内存 (RSS)", lambda t: bc.fmt_gib(g(t, "warm", "combatSys", "peakRssMb"))),
+        ("战斗平均帧率 (Avg)", lambda t: or_fail(t, bc.fmt_fps(g(t, "warm", "summary", "avgFps")))),
+        ("战斗中位帧率 (P50)", lambda t: or_fail(t, bc.fmt_fps(g(t, "warm", "summary", "medianFps")))),
+        ("战斗 1% Low 帧率", lambda t: or_fail(t, bc.fmt_fps(g(t, "warm", "summary", "p1LowFps")))),
+        ("战斗 0.1% Low 帧率", lambda t: or_fail(t, bc.fmt_fps(g(t, "warm", "summary", "p01LowFps")))),
+        ("战斗推进速度 (SimSpeed)", fmt_sim_speed),
+        ("战斗平均帧时间", lambda t: or_fail(t, bc.fmt_ms(g(t, "warm", "summary", "avgFrameMs")))),
+        ("战斗 P95 / P99 帧时间", lambda t: or_fail(t, bc.fmt_pair_ms(g(t, "warm", "summary", "p95FrameMs"), g(t, "warm", "summary", "p99FrameMs")))),
+        ("最大单帧耗时 (Max)", fmt_max_ms),
+        ("战斗期 CPU 占用（均核）", lambda t: or_fail(t, bc.fmt_cpu(g(t, "warm", "combatSys", "avgCores"), threads))),
+        ("战斗期峰值物理内存 (RSS)", lambda t: or_fail(t, bc.fmt_gib(g(t, "warm", "combatSys", "peakRssMb")))),
         ("战斗期峰值显存 (VRAM)", lambda t: fmt_vram(t, "combatSys")),
-        ("战斗期峰值 GTT", lambda t: bc.fmt_mib_or_gib(g(t, "warm", "combatSys", "peakGttMb"))),
+        ("战斗期峰值 GTT", lambda t: or_fail(t, bc.fmt_mib_or_gib(g(t, "warm", "combatSys", "peakGttMb")))),
     ]
 
     lines = bc.format_env_section(
@@ -1787,6 +2414,23 @@ def format_markdown_report(
             )
         else:
             lines.append(f"- **{TARGET_LABELS.get(t, t)}**：未捕获到 GraphicsLib 周期统计行")
+
+    excluded_mods = env.get("excludedMods") or []
+    if excluded_mods:
+        reason = str(env.get("excludeReason") or "").strip()
+        lines.extend(["", "## 兼容性与模组调整备注", ""])
+        lines.append(f"- **已统一关闭的模组**：{', '.join(f'`{m}`' for m in excluded_mods)}")
+        if reason:
+            lines.append(f"- **调整说明**：{reason}")
+
+    if fail_map:
+        lines.extend(["", "## 未完赛 (FAIL) 阵容说明", ""])
+        for t in active_targets:
+            if t not in fail_map:
+                continue
+            f_phase, f_reason = fail_map[t]
+            phase_label = "人工标记跳过" if f_phase == "marked" else f"{f_phase} 阶段失败"
+            lines.append(f"- **{TARGET_LABELS.get(t, t)}**（`{t}`，{phase_label}）：{f_reason}")
     lines.append("")
     return "\n".join(lines)
 
@@ -1799,6 +2443,9 @@ def run_doctor(
     mission: str,
     heap_min: str,
     heap_max: str,
+    gpu_profile: str = "auto",
+    exclude_mods: list[str] | None = None,
+    exclude_reason: str = "",
 ) -> int:
     passed = warned = failed = 0
 
@@ -1830,9 +2477,9 @@ def run_doctor(
     env_probe_java = java_bin if java_bin is not None else Path("java")
     env_info = collect_environment(
         env_probe_java, bench_dir, mission, "1920x1080", 30, 275,
-        heap_min=heap_min, heap_max=heap_max,
+        heap_min=heap_min, heap_max=heap_max, gpu_profile=gpu_profile,
     )
-    report("PASS", f"系统与硬件: {env_info['os']} | CPU: {env_info['cpu']} | GPU: {env_info['gpu']} ({env_info['opengl']})")
+    report("PASS", f"系统与硬件: {env_info['os']} | CPU: {env_info['cpu']} | GPU: {env_info['gpu']} ({env_info['opengl']}) [profile={gpu_profile}]")
 
     mem_gb = float(env_info.get("memoryGiB") or 0.0)
     heap_max_gb = parse_heap_size_gib(heap_max) or 8.0
@@ -1885,7 +2532,17 @@ def run_doctor(
         if base_mods_path.is_file():
             try:
                 base_mods = list(json.loads(base_mods_path.read_text(encoding="utf-8")).get("enabledMods", []))
-                report("PASS", f"enabled_mods.base.json 有效，基础启用 {len(base_mods)} 个模组")
+                excluded_active = [m for m in (exclude_mods or []) if m in base_mods]
+                effective_count = len(base_mods) - len(excluded_active)
+                if excluded_active:
+                    reason_note = f"；原因: {exclude_reason}" if exclude_reason else ""
+                    report(
+                        "PASS",
+                        f"enabled_mods.base.json 有效，原 {len(base_mods)} 个，本次统一排除 {len(excluded_active)} 个 "
+                        f"({', '.join(excluded_active)}{reason_note})，实际基础启用 {effective_count} 个模组",
+                    )
+                else:
+                    report("PASS", f"enabled_mods.base.json 有效，基础启用 {len(base_mods)} 个模组")
                 if mission.startswith("sb_") and "sectorbench" not in base_mods:
                     report("FAIL", f"任务 {mission} 需要启用 sectorbench，但 enabled_mods.base.json 中未包含")
             except (OSError, json.JSONDecodeError) as exc:
@@ -1897,24 +2554,52 @@ def run_doctor(
         sso_home = bench_dir / "ssoptimizer"
         for target in targets:
             missing_items: list[str] = []
-            if target in ("fr", "fr_vopt", "fr_vopt_hn", "starcore_full"):
+            if target in ("fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink"):
                 if not (core_dir / "fr.jar").is_file():
                     missing_items.append("starsector-core/fr.jar")
-            if target in ("fr_vopt", "fr_vopt_hn", "starcore_full"):
+            if target in ("fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink"):
                 if not (mods_dir / "VramOptimizer" / "jars" / "VOpt.jar").is_file():
                     missing_items.append("mods/VramOptimizer/jars/VOpt.jar")
                 if not has_dds:
                     missing_items.append("mods/DDSCache（需运行 DDSCreator 选择 ProcessMods 生成）")
-            if target in ("fr_vopt_hn", "starcore_full"):
+            if target in ("fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink"):
                 if not (mods_dir / "hypernova_infinite_engine" / "jars" / "hypernova.agent.jar").is_file():
                     missing_items.append("mods/hypernova_infinite_engine/jars/hypernova.agent.jar")
                 if not (mods_dir / "hypernova_infinite_engine" / "data" / "config" / "hypernova" / "manifest-v1.json").is_file():
                     missing_items.append("mods/hypernova_infinite_engine/data/config/hypernova/manifest-v1.json")
-            if target in ("starcore_only", "starcore_full"):
+            if target == "ct_fr_vopt_hn":
+                if not (mods_dir / "starsector-combat-turbo" / "agent" / "combat-turbo-agent.jar").is_file():
+                    missing_items.append("mods/starsector-combat-turbo/agent/combat-turbo-agent.jar")
+                if not (mods_dir / "starsector-combat-turbo" / "jars" / "combat-turbo-mod.jar").is_file():
+                    missing_items.append("mods/starsector-combat-turbo/jars/combat-turbo-mod.jar")
+            if target in ("starcore_only", "starcore_full", "starcore_full_zink"):
                 if not (core_dir / "starfarer_obf.starcore.jar").is_file():
                     missing_items.append("starsector-core/starfarer_obf.starcore.jar")
                 if not (mods_dir / "galaxy-kernel" / "agent" / "galaxy-kernel-agent.jar").is_file():
                     missing_items.append("mods/galaxy-kernel/agent/galaxy-kernel-agent.jar")
+                sc_expected_ver_file = bench_dir / "competitors" / "starcore" / "config" / "engine-version.txt"
+                sc_actual_ver_file = mods_dir / "galaxy-kernel" / "engine-version.txt"
+                if sc_expected_ver_file.is_file():
+                    exp_v = sc_expected_ver_file.read_text(encoding="utf-8", errors="ignore").strip()
+                    act_v = sc_actual_ver_file.read_text(encoding="utf-8", errors="ignore").strip() if sc_actual_ver_file.is_file() else "missing"
+                    if exp_v and act_v != exp_v:
+                        missing_items.append(f"mods/galaxy-kernel 版本不匹配 (当前={act_v}, 期望={exp_v})")
+            if target == "starcore_full_zink":
+                if bc.IS_WINDOWS:
+                    zink_dir = bench_dir / "starcore-data" / "vulkan" / "zink"
+                    if not ((zink_dir / "opengl32.dll").is_file() and (zink_dir / "libgallium_wgl.dll").is_file()):
+                        missing_items.append("starcore-data/vulkan/zink/{opengl32.dll,libgallium_wgl.dll}（请提供 mesa-zink-win-x64-*.zip）")
+                    sys_root = Path(os.environ.get("SystemRoot") or r"C:\Windows")
+                    if not (sys_root / "System32" / "vulkan-1.dll").is_file():
+                        missing_items.append("System32/vulkan-1.dll（请安装支持 Vulkan 的显卡驱动）")
+                else:
+                    try:
+                        zink_env = {**os.environ, "MESA_LOADER_DRIVER_OVERRIDE": "zink", "GALLIUM_DRIVER": "zink"}
+                        zink_out = subprocess.check_output(["glxinfo", "-B"], stderr=subprocess.STDOUT, text=True, env=zink_env, timeout=10)
+                        if "zink" not in zink_out.lower():
+                            missing_items.append("Linux Mesa Zink 不可用（glxinfo 未返回 zink 渲染器）")
+                    except Exception as exc:
+                        missing_items.append(f"Linux Mesa Zink 探测失败 ({exc})")
             if target in ("sso", "sso_bc"):
                 if not (sso_home / "agent.jar").is_file():
                     missing_items.append("ssoptimizer/agent.jar")
@@ -1947,10 +2632,16 @@ def run_smoke(
     out_root: Path,
     heap_min: str,
     heap_max: str,
+    gpu_profile: str = "auto",
+    exclude_mods: list[str] | None = None,
 ) -> int:
     print("=" * 68)
-    print(f" SSOptimizer 基准测试快速启动冒烟自检 (--smoke, 超时 {timeout_sec}s)")
+    print(f" SSOptimizer 基准测试快速启动冒烟自检 (--smoke, 超时 {timeout_sec}s, gpu={gpu_profile})")
+    if exclude_mods:
+        print(f" 统一排除模组: {', '.join(exclude_mods)}")
     print("=" * 68)
+
+    _apply_gpu_profile_if_needed(bench_dir, java_bin, gpu_profile)
 
     for w in detect_host_interference():
         print(f"[WARN] {w}")
@@ -1976,6 +2667,8 @@ def run_smoke(
             gc_name=gc_name,
             heap_min=heap_min,
             heap_max=heap_max,
+            gpu_profile=gpu_profile,
+            exclude_mods=exclude_mods,
         )
         ok = is_phase_success("smoke", res)
         if not ok:
@@ -2010,8 +2703,19 @@ def export_portable_kit(
     pkg_dir = kit_dir / "packages"
     sso_mods_dir = pkg_dir / "sso-mods"
     build_dir = kit_dir / "build"
-    for d in (kit_dir, pkg_dir, sso_mods_dir, build_dir):
+    for d in (kit_dir, pkg_dir, build_dir):
         d.mkdir(parents=True, exist_ok=True)
+    # 清理覆盖导出时的旧版包文件，避免新旧版本并存引起混淆。
+    for stale_pattern in (
+        "SSOptimizer-Standalone-*.zip",
+        "StarCore-Engine-*.zip",
+        "starsector-combat-turbo-*.zip",
+        "mesa-zink-win-x64-*.zip",
+    ):
+        for stale in pkg_dir.glob(stale_pattern):
+            stale.unlink(missing_ok=True)
+    if sso_mods_dir.exists():
+        shutil.rmtree(sso_mods_dir)
 
     print(f"[export] 正在导出跨平台便携基准测试套件到: {kit_dir}")
 
@@ -2038,34 +2742,45 @@ def export_portable_kit(
             "SSOptimizer-Standalone-*-windows-x64-obf.zip",
         ],
     )
+    win_sso_has_mods = False
     if win_sso is not None:
         shutil.copy2(win_sso, pkg_dir / win_sso.name)
         included.append(f"packages/{win_sso.name}")
         print(f"[export] 已收入 Windows SSO 发行包: {win_sso.name}")
+        try:
+            with zipfile.ZipFile(win_sso) as zf:
+                bundled = [Path(n).name for n in zf.namelist() if "/mods/" in n and n.endswith(".jar")]
+                if bundled:
+                    win_sso_has_mods = True
+                    included.append(f"SSOMods (已内置于 SSO 发行包: {', '.join(sorted(bundled))})")
+        except (OSError, zipfile.BadZipFile):
+            pass
     else:
         missing.append("SSOptimizer-Standalone-*-windows-x64-obf-with-jdk.zip（Windows 版 SSO 发行包）")
 
-    mods_dirs: list[Path] = []
-    if sso_mods_staged is not None and sso_mods_staged.is_dir():
-        mods_dirs.append(sso_mods_staged)
-    for d in search_dirs:
-        cand = d / "sso-mods"
-        if cand.is_dir() and cand not in mods_dirs:
-            mods_dirs.append(cand)
-    copied_mods: list[str] = []
-    seen_mods: set[str] = set()
-    for md in mods_dirs:
-        for jar in sorted(md.glob("*.jar")):
-            if jar.name in seen_mods:
-                continue
-            shutil.copy2(jar, sso_mods_dir / jar.name)
-            seen_mods.add(jar.name)
-            copied_mods.append(jar.name)
-    if copied_mods:
-        included.append(f"packages/sso-mods/ ({', '.join(copied_mods)})")
-        print(f"[export] 已收入 SSOMods ({len(copied_mods)} 个): {copied_mods}")
-    else:
-        missing.append("packages/sso-mods/*.jar（SSOptimizer 扩展子模组）")
+    if not win_sso_has_mods:
+        sso_mods_dir.mkdir(parents=True, exist_ok=True)
+        mods_dirs: list[Path] = []
+        if sso_mods_staged is not None and sso_mods_staged.is_dir():
+            mods_dirs.append(sso_mods_staged)
+        for d in search_dirs:
+            cand = d / "sso-mods"
+            if cand.is_dir() and cand not in mods_dirs:
+                mods_dirs.append(cand)
+        copied_mods: list[str] = []
+        seen_mods: set[str] = set()
+        for md in mods_dirs:
+            for jar in sorted(md.glob("*.jar")):
+                if jar.name in seen_mods:
+                    continue
+                shutil.copy2(jar, sso_mods_dir / jar.name)
+                seen_mods.add(jar.name)
+                copied_mods.append(jar.name)
+        if copied_mods:
+            included.append(f"packages/sso-mods/ ({', '.join(copied_mods)})")
+            print(f"[export] 已收入 SSOMods ({len(copied_mods)} 个): {copied_mods}")
+        else:
+            missing.append("packages/sso-mods/*.jar（SSOptimizer 扩展子模组）")
 
     sb_zip = sectorbench_zip if (sectorbench_zip and sectorbench_zip.is_file()) else find_latest_package(
         search_dirs, ["SectorBench-*.zip", "sectorbench-*.zip"]
@@ -2103,6 +2818,14 @@ def export_portable_kit(
     else:
         missing.append("packages/hypernova-*.zip（Hypernova 模组）")
 
+    ct_zip = find_latest_package(search_dirs, ["starsector-combat-turbo-*0.98a*.zip", "starsector-combat-turbo-*.zip"])
+    if ct_zip is not None:
+        shutil.copy2(ct_zip, pkg_dir / ct_zip.name)
+        included.append(f"packages/{ct_zip.name}")
+        print(f"[export] 已收入 Combat Turbo: {ct_zip.name}")
+    else:
+        missing.append("packages/starsector-combat-turbo-1.0.0-0.98a.zip（多核无损性能优化，安装时加 --download-missing 可自动下载）")
+
     sc_zip = find_latest_package(search_dirs, ["StarCore-Engine-*.zip", "starcore-engine-*.zip"])
     if sc_zip is not None:
         shutil.copy2(sc_zip, pkg_dir / sc_zip.name)
@@ -2120,11 +2843,19 @@ def export_portable_kit(
         missing.append("packages/VramOptimizer-win-x64-sc.zip（可手动放入 packages/，或在安装时加 --download-missing 自动从 GitHub Release 下载）")
         print("[export] 未在本地找到 Windows 版 VramOptimizer，已在 README.md 注明自动下载方式")
 
+    zink_win = find_latest_package(search_dirs, ["mesa-zink-win-x64-*.zip"])
+    if zink_win is not None:
+        shutil.copy2(zink_win, pkg_dir / zink_win.name)
+        included.append(f"packages/{zink_win.name}")
+        print(f"[export] 已收入 Windows Mesa Zink 驱动包: {zink_win.name}")
+    else:
+        missing.append("packages/mesa-zink-win-x64-*.zip（StarCore Vulkan B 所需的 Mesa Zink DLL）")
+
     readme_lines = [
-        "# SSOptimizer 跨平台便携基准测试套件",
+        f"# SSOptimizer {SSO_VERSION} 跨平台便携基准测试套件",
         "",
         "本目录脱离源码仓库独立运行，支持在 Windows 与 Linux 上一键安装、预检、冒烟验证并运行完整对比基准测试。",
-        "默认使用统一 `-Xms8g -Xmx8g` 堆配置、`1920x1080` 窗口化分辨率、`sb_modded_std`（1000 DP，30 秒预热 + 275 秒采样）以及 6 组核心目标（`vanilla fr fr_vopt starcore_full sso sso_bc`）。",
+        "默认使用统一 `-Xms8g -Xmx8g` 堆配置、`1920x1080` 窗口化分辨率、`sb_modded_std`（1000 DP，30 秒预热 + 275 秒采样）以及 6 组核心目标（`vanilla fr fr_vopt ct_fr_vopt_hn starcore_full_zink sso_bc`）。",
         "",
         "## 已包含文件",
         "",
@@ -2140,23 +2871,24 @@ def export_portable_kit(
         ])
 
     readme_lines.extend([
-        "## Windows 快速上手（PowerShell）",
+        "## Windows 快速上手（PowerShell，支持独显 / 核显分轮测试）",
         "",
-        "请先确保已安装 Python 3（仅使用标准库，不需要安装第三方依赖），接通笔记本电源适配器，并在独立的 PowerShell 或 Windows 终端窗口中执行：",
+        "请先确保已安装 Python 3.9+（仅使用标准库，不需要安装第三方依赖），接通笔记本电源适配器，并在独立的 PowerShell 或 Windows 终端窗口中执行：",
         "",
         "```powershell",
-        "# 1. 隔离克隆游戏并安装全部优化方案（若 packages/ 中没有 Windows 版 VramOptimizer，请加上 --download-missing）",
+        "# 0. 仅需执行一次：隔离克隆游戏并安装全部 6 组方案（含 DDSCreator 贴图烘焙与 Mesa Zink 部署）",
         ".\\bench.ps1 install --source-game \"D:\\Games\\Starsector\" --download-missing",
         "",
-        "# 2. 依次检查环境、电源、文件完整性并快速冒烟启动所有目标",
-        ".\\bench.ps1 verify",
+        "# 1. 第二轮（NVIDIA 独显）：自动将 java.exe 设为高性能独显 -> 预检冒烟 -> 跑完 6 组阵容",
+        ".\\bench.ps1 verify --gpu-profile nvidia",
+        ".\\bench.ps1 run --gpu-profile nvidia",
         "",
-        "# 3. 运行完整基准测试（默认自带断点续跑，结果保存在 results/bench_<时间戳>）",
-        ".\\bench.ps1 run",
-        "",
-        "# 或一步串联安装、预检、冒烟与全量跑分",
-        ".\\bench.ps1 all --source-game \"D:\\Games\\Starsector\" --download-missing",
+        "# 2. 第三轮（Intel 核显）：自动将 java.exe 设为节能核显 -> 预检冒烟 -> 跑完 6 组阵容",
+        ".\\bench.ps1 verify --gpu-profile intel",
+        ".\\bench.ps1 run --gpu-profile intel",
         "```",
+        "",
+        "两轮结果会分别保存在 `results\\bench_nvidia_<时间戳>` 与 `results\\bench_intel_<时间戳>`，均自带 `--resume` 断点续跑。",
         "",
         "## Linux 快速上手（Bash）",
         "",
@@ -2168,9 +2900,9 @@ def export_portable_kit(
         "",
         "## 常用覆盖参数",
         "",
-        "- 仅测试部分目标：`.\\bench.ps1 run --targets vanilla sso sso_bc`",
+        "- 仅测试部分目标：`.\\bench.ps1 run --gpu-profile nvidia --targets vanilla ct_fr_vopt_hn starcore_full_zink sso_bc`",
         "- 修改堆内存：`.\\bench.ps1 run --heap-min 6g --heap-max 6g`",
-        "- 指定输出目录（用于断点续跑同一批次）：`.\\bench.ps1 run --out-dir .\\results\\my_run`",
+        "- 指定输出目录（用于断点续跑同一批次）：`.\\bench.ps1 run --gpu-profile intel --out-dir .\\results\\bench_intel_run1`",
         "- 跳过 VramOptimizer 的 DDSCreator 交互烘焙：在 `install` 后加 `--skip-vopt-bake`",
         "",
         "## 测试注意事项",
@@ -2178,6 +2910,7 @@ def export_portable_kit(
         "1. 笔记本电脑务必插上交流电源并切换至高性能电源模式，电池供电会显著拉低帧率。",
         "2. 请关闭浏览器、录屏软件与编辑器（VSCode / Cursor / Antigravity），在独立系统终端中执行。",
         "3. 测试过程中请勿锁屏、最小化游戏窗口或让系统进入睡眠状态。",
+        "4. `--gpu-profile nvidia|intel` 会自动修改当前用户下基准目录 `java.exe` 的 Windows 图形首选项（`HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences`），并在每组战斗结束后核对 OpenGL 实际渲染器。",
         "",
     ])
 
@@ -2201,7 +2934,26 @@ def parse_gc_overrides(items: list[str]) -> dict[str, str]:
     return overrides
 
 
+def parse_mark_fails(items: list[str]) -> dict[str, str]:
+    marks: dict[str, str] = {}
+    for item in items:
+        if "=" in item:
+            target, reason = (s.strip() for s in item.split("=", 1))
+        else:
+            target, reason = item.strip(), "未完赛（手动标记 FAIL）"
+        if target not in ALL_TARGETS:
+            raise SystemExit(f"--mark-fail 包含未知目标: {target}")
+        marks[target] = reason or "未完赛（手动标记 FAIL）"
+    return marks
+
+
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(line_buffering=True)
+            except (OSError, ValueError) as exc:
+                print(f"[warn] 启用标准流按行刷新失败: {exc}", file=sys.stderr)
     parser = argparse.ArgumentParser(description="SSOptimizer 跨平台自动化基准测试编排脚本")
     parser.add_argument("--bench-dir", type=Path, default=env_path(ENV_BENCH_DIR))
     parser.add_argument("--source-game", type=Path, default=env_path(ENV_SOURCE_GAME))
@@ -2214,7 +2966,8 @@ def main() -> int:
     parser.add_argument("--sso-mods-staged", type=Path, default=SSO_MODS_STAGED_DIR)
     parser.add_argument("--sectorbench-zip", type=Path, default=None, help="指定 SectorBench-*.zip 路径")
     parser.add_argument("--java-bin", type=Path, default=env_path(ENV_JAVA_BIN))
-    parser.add_argument("--targets", nargs="+", default=ALL_TARGETS, choices=ALL_TARGETS)
+    parser.add_argument("--targets", nargs="+", default=DEFAULT_TARGETS, choices=ALL_TARGETS)
+    parser.add_argument("--gpu-profile", default="auto", choices=["auto", "nvidia", "intel"], help="Windows 双显卡目标选择：auto / nvidia / intel")
     parser.add_argument("--gc-override", action="append", default=[], help="单独覆盖某组 GC，如 starcore_full=shenandoah")
     parser.add_argument("--heap-min", default=DEFAULT_HEAP_MIN, help=f"统一最小堆大小（默认 {DEFAULT_HEAP_MIN}）")
     parser.add_argument("--heap-max", default=DEFAULT_HEAP_MAX, help=f"统一最大堆大小（默认 {DEFAULT_HEAP_MAX}）")
@@ -2227,6 +2980,8 @@ def main() -> int:
     parser.add_argument("--bake-timeout-sec", type=int, default=600)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--only-mods", nargs="+", default=None, help="仅拷贝并启用指定的基础模组 ID 列表")
+    parser.add_argument("--exclude-mods", nargs="+", default=[], help="在所有阵容中统一关闭的模组 ID 列表（传 none 表示不排除）")
+    parser.add_argument("--exclude-reason", default="", help="统一关闭模组的原因说明，会同步写入报告与图表备注")
     parser.add_argument("--battle-size", type=int, default=None, help="覆写隔离目录的战场规模（如 1000）")
     parser.add_argument("--download-missing", action="store_true", help="允许从官方 GitHub Release 自动下载缺失的平台对应 VramOptimizer")
     parser.add_argument("--skip-vopt-bake", action="store_true", help="安装时跳过交互式 DDSCreator 烘焙")
@@ -2237,6 +2992,7 @@ def main() -> int:
     parser.add_argument("--fix-case", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--continue-on-error", action="store_true", help="某阶段报错后不中止，继续执行后续目标")
+    parser.add_argument("--mark-fail", action="append", default=[], help="直接将指定阵容标记为 FAIL 并跳过运行，格式 target=原因（如 vanilla=6GiB显存不足崩溃）")
     parser.add_argument("--doctor", action="store_true", help="执行环境、电源、干扰与前置文件完整性预检")
     parser.add_argument("--smoke", action="store_true", help="对选中目标依次执行快速启动冒烟自检")
     parser.add_argument("--export-kit", type=Path, default=None, help="一键导出脱离源码仓库的跨平台便携测试套件")
@@ -2281,6 +3037,9 @@ def main() -> int:
     if args.bench_dir is None:
         parser.error(f"必须通过 --bench-dir 或环境变量 {ENV_BENCH_DIR} 指定基准游戏目录")
 
+    exclude_mods = normalize_exclude_mods(args.exclude_mods)
+    exclude_reason = str(args.exclude_reason or "").strip() if exclude_mods else ""
+
     if args.doctor:
         return run_doctor(
             args.bench_dir,
@@ -2290,9 +3049,13 @@ def main() -> int:
             args.mission,
             args.heap_min,
             args.heap_max,
+            gpu_profile=args.gpu_profile,
+            exclude_mods=exclude_mods,
+            exclude_reason=exclude_reason,
         )
 
     gc_overrides = parse_gc_overrides(args.gc_override)
+    mark_fails = parse_mark_fails(args.mark_fail)
 
     if args.smoke:
         java_bin = resolve_java_bin(args.java_bin, args.source_game, args.bench_dir)
@@ -2314,6 +3077,8 @@ def main() -> int:
             out_root,
             args.heap_min,
             args.heap_max,
+            gpu_profile=args.gpu_profile,
+            exclude_mods=exclude_mods,
         )
 
     if not args.skip_setup:
@@ -2351,6 +3116,8 @@ def main() -> int:
     if args.setup_only:
         return 0
 
+    _apply_gpu_profile_if_needed(args.bench_dir, java_bin, args.gpu_profile)
+
     for w in detect_host_interference():
         print(f"[WARN] {w}")
 
@@ -2360,8 +3127,23 @@ def main() -> int:
     duration_sec = args.warmup_sec + args.measure_sec
     env_info = collect_environment(
         java_bin, args.bench_dir, args.mission, args.res, args.warmup_sec, args.measure_sec,
-        gc_overrides, heap_min=args.heap_min, heap_max=args.heap_max,
+        gc_overrides, heap_min=args.heap_min, heap_max=args.heap_max, gpu_profile=args.gpu_profile,
     )
+    if exclude_mods:
+        base_file = args.bench_dir / "mods" / "enabled_mods.base.json"
+        if base_file.is_file():
+            try:
+                base_list = list(json.loads(base_file.read_text(encoding="utf-8")).get("enabledMods", []))
+                actual_excluded = [m for m in exclude_mods if m in base_list]
+                env_info["modCount"] = sum(1 for m in base_list if m not in set(exclude_mods))
+            except (OSError, json.JSONDecodeError):
+                actual_excluded = list(exclude_mods)
+        else:
+            actual_excluded = list(exclude_mods)
+        env_info["excludedMods"] = actual_excluded if actual_excluded else list(exclude_mods)
+        if exclude_reason:
+            env_info["excludeReason"] = exclude_reason
+        print(f"[config] 全部阵容统一排除模组: {', '.join(env_info['excludedMods'])}" + (f"（{exclude_reason}）" if exclude_reason else ""))
     all_results: dict[str, dict[str, Any]] = {}
     existing_report_path = out_root / "report.json"
     if existing_report_path.exists():
@@ -2369,9 +3151,9 @@ def main() -> int:
             existing_report = json.loads(existing_report_path.read_text(encoding="utf-8"))
             if isinstance(existing_report.get("results"), dict):
                 all_results.update(existing_report["results"])
-                for t_res in all_results.values():
+                for t_name, t_res in all_results.items():
                     if isinstance(t_res, dict) and isinstance(t_res.get("warm"), dict):
-                        _update_env_from_sectorbench(env_info, t_res["warm"])
+                        _update_env_from_sectorbench(env_info, t_res["warm"], target=t_name, gpu_profile=args.gpu_profile)
         except (OSError, json.JSONDecodeError) as exc:
             print(f"[warn] 无法解析已有报告 {existing_report_path}: {exc}", file=sys.stderr)
             if args.resume:
@@ -2393,13 +3175,26 @@ def main() -> int:
             print(f"[skip] target={target} phase={phase} already succeeded")
             return "ok"
         phase_dir = out_root / target / phase
-        target_res[phase] = runner(phase_dir)
+        try:
+            target_res[phase] = runner(phase_dir)
+        except Exception as exc:
+            target_res[phase] = {
+                "target": target,
+                "phase": phase,
+                "exitCode": -1,
+                "timedOut": False,
+                "fatalError": str(exc),
+                "events": {},
+            }
         if phase == "warm":
-            _update_env_from_sectorbench(env_info, target_res[phase])
+            _update_env_from_sectorbench(env_info, target_res[phase], target=target, gpu_profile=args.gpu_profile)
         all_results[target] = target_res
         save_checkpoint()
         if not is_phase_success(phase, target_res[phase]):
             had_failure = True
+            _record_target_failure(target_res, phase, target_res[phase])
+            all_results[target] = target_res
+            save_checkpoint()
             print_failure_diagnostics(phase_dir, target_res[phase])
             if not args.continue_on_error:
                 print(
@@ -2416,6 +3211,23 @@ def main() -> int:
         target_res: dict[str, Any] = dict(prev) if (args.resume and isinstance(prev, dict)) else {}
         gc_name = gc_overrides.get(target, "zgc")
 
+        if target in mark_fails:
+            target_res["status"] = "FAIL"
+            target_res["markedFail"] = True
+            target_res["failPhase"] = target_res.get("failPhase") or "marked"
+            target_res["failReason"] = mark_fails[target]
+            all_results[target] = target_res
+            save_checkpoint()
+            print(f"[fail] target={target} 已标记为 FAIL 并跳过执行: {mark_fails[target]}")
+            continue
+        if args.resume and target_res.get("status") == "FAIL" and target_res.get("markedFail"):
+            print(f"[skip] target={target} 保持既有 FAIL 标记: {target_res.get('failReason', '')}")
+            continue
+        if target_res.get("status") == "FAIL" and not target_res.get("markedFail"):
+            target_res.pop("status", None)
+            target_res.pop("failPhase", None)
+            target_res.pop("failReason", None)
+
         if args.skip_cold:
             print(f"[skip] target={target} phase=cold skipped (--skip-cold)")
         else:
@@ -2424,6 +3236,7 @@ def main() -> int:
                 run_out_dir=d, mission=args.mission, resolution=args.res, warmup_sec=args.warmup_sec,
                 duration_sec=duration_sec, startup_only=True, timeout_sec=args.timeout_sec,
                 clear_cache=True, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
+                gpu_profile=args.gpu_profile, exclude_mods=exclude_mods,
             ))
             if status == "abort":
                 return 1
@@ -2434,7 +3247,7 @@ def main() -> int:
             status = execute_phase(target, "bake", target_res, lambda d: run_sso_background_bake(
                 target=target, bench_dir=args.bench_dir, java_bin=java_bin, run_out_dir=d,
                 mission=args.mission, resolution=args.res, timeout_sec=args.bake_timeout_sec, gc_name=gc_name,
-                heap_min=args.heap_min, heap_max=args.heap_max,
+                heap_min=args.heap_min, heap_max=args.heap_max, exclude_mods=exclude_mods,
             ))
             if status == "abort":
                 return 1
@@ -2446,6 +3259,7 @@ def main() -> int:
             run_out_dir=d, mission=args.mission, resolution=args.res, warmup_sec=args.warmup_sec,
             duration_sec=duration_sec, startup_only=False, timeout_sec=args.timeout_sec,
             clear_cache=False, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
+            gpu_profile=args.gpu_profile, exclude_mods=exclude_mods,
         ))
         if status == "abort":
             return 1

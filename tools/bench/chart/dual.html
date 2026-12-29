@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=1080" />
+    <meta name="viewport" content="width=@@WIDTH@@" />
     <title>SSOptimizer @@VERSION@@ · @@TITLE@@</title>
     <link rel="icon" href="@@LOGO@@" />
     <!-- Rubik
@@ -13,59 +13,82 @@
     </style>
   </head>
   <body>
-    <main>
-      <header>
-        <div class="brand"><img src="@@LOGO@@" alt="" />SSOptimizer <b>@@VERSION@@</b><span>SECTORBENCH　 @@DATE@@</span></div>
-        <h1>@@TITLE@@</h1>
-        <div class="context">@@META@@</div>
-      </header>
-      <section class="hero">
-        <div class="heading"><h2>战斗平均帧率</h2><span>无优化基线　→　SSO BC7</span></div>
-        <div class="pair"></div>
-      </section>
-      <section class="speed">
-        <h2>现实 1 分钟，战斗平均推进多久？</h2>
-        <p>战斗推进速度达到 100% 时，现实每过 1 秒，战斗也推进 1 秒。</p>
-        <div class="pair"></div>
+    <main style="width:@@WIDTH@@px">
+      <div id="cover">
+        <header>
+          <div class="brand">
+            <img src="@@LOGO@@" alt="" />SSOptimizer <b>@@VERSION@@</b>
+            <span>SECTORBENCH <time>@@DATE@@</time></span>
+          </div>
+          <h1>@@TITLE@@</h1>
+          <div class="context">@@META@@</div>
+        </header>
+        <section class="hero">
+          <div class="heading">
+            <h2>战斗平均帧率</h2>
+            <div class="legend">
+              <span class="primary">SSO BC7</span><span class="rival">其他方案中平均帧率最高的一组</span><span class="base">无优化基线</span>
+            </div>
+          </div>
+          <div class="columns"></div>
+          <p class="caption">倍率 = SSO BC7 平均帧率 ÷ 对照方案平均帧率。各平台的趋势图独立缩放。</p>
+        </section>
+        <section class="speed">
+          <div class="heading">
+            <h2>SSO BC7 战斗推进速度</h2><p>现实经过 1 分钟，战斗能推进多少秒？</p>
+          </div>
+          <div class="columns"></div>
+          <p class="caption">正常速度下每分钟推进 60 秒（100%）。对照方案同上，仅比较在指定显卡上完赛的记录。</p>
+        </section>
+      </div>
+      <section class="perf">
+        <div class="heading">
+          <h2>综合战斗指数</h2><p>平均帧率 × 战斗推进速度</p>
+        </div>
+        <p>这是本次横评自定义的指标。战斗推进速度为 50% 时，30 FPS 计为 15 分。分数越高越好。</p>
+        <table>
+          <colgroup></colgroup>
+          <thead></thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+        <p class="caption"></p>
       </section>
       <template id="battle">
         <section class="battle">
-          <div class="heading"><h2></h2><span></span></div>
+          <div class="heading"><h2></h2><p></p></div>
           <div class="specs"><p></p><p>战斗帧率　FPS ↑</p></div>
-          <svg class="chart" width="960" height="304" role="img"></svg>
+          <svg class="chart" role="img"></svg>
           <table>
             <colgroup>
-              <col style="width:218px"><col style="width:110px"><col style="width:158px">
-              <col style="width:119px"><col style="width:124px"><col style="width:114px"><col style="width:117px">
+              <col style="width:23%"><col style="width:12%"><col style="width:16%">
+              <col style="width:11%"><col style="width:12%"><col style="width:13%"><col style="width:13%">
             </colgroup>
             <thead><tr>
-              <th>测试方案</th><th>平均帧率<small>FPS ↑</small></th><th>战斗推进速度<small>100% 为正常速度</small></th>
-              <th>1% Low<small>FPS ↑</small></th><th>0.1% Low<small>FPS ↑</small></th><th>P99 帧时<small>毫秒 ↓</small></th><th>显存<small>GiB ↓</small></th>
+              <th>测试方案</th><th>平均帧率<small>FPS ↑</small></th><th>战斗推进速度<small>正常为 100%</small></th>
+              <th>1% Low<small>FPS ↑</small></th><th>0.1% Low<small>FPS ↑</small></th><th>P99 帧时<small>毫秒 ↓</small></th><th class="mem-col"></th>
             </tr></thead>
             <tbody></tbody>
           </table>
+          <div class="notes"></div>
         </section>
       </template>
       <section class="start">
-        <div class="heading"><h2>启动要等多久？</h2><span>耗时越短越好　·　秒 ↓</span></div>
-        <p id="summary"></p>
+        <div class="heading"><h2>启动等待时间</h2><p>耗时越短越好　·　秒 ↓</p></div>
+        <p>首次等待包含冷启动和必要的离线预处理。二次启动复用缓存，每列用时最短的方案用<strong>金色</strong>标出。</p>
         <table>
-          <colgroup>
-            <col style="width:196px"><col style="width:145px"><col style="width:237px"><col style="width:145px"><col style="width:237px">
-          </colgroup>
-          <thead>
-            <tr><th rowspan="2">测试方案</th><th class="split" colspan="2">笔记本</th><th class="split" colspan="2">台式机</th></tr>
-            <tr><th class="split">首次等待</th><th>二次启动</th><th class="split">首次等待</th><th>二次启动</th></tr>
-          </thead>
+          <colgroup></colgroup>
+          <thead></thead>
           <tbody></tbody>
+          <tfoot></tfoot>
         </table>
-        <p class="fine"></p>
+        <p class="caption"></p>
       </section>
       <footer>
         <h3>测试说明</h3>
         <p><b>场景</b><span>@@SCENE@@</span></p>
         @@NOTES@@
-        <div class="end"><strong>SSOptimizer　@@VERSION@@</strong><span>SectorBench　 /　 @@DATE@@</span></div>
+        <div class="end"><strong>SSOptimizer　@@VERSION@@</strong><a href="https://github.com/KasumiNova/SSOptimizer">github.com/KasumiNova/SSOptimizer</a></div>
       </footer>
     </main>
     <script id="data" type="application/json">

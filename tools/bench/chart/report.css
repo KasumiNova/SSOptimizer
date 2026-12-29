@@ -1227,3 +1227,40 @@ footer b {
     padding: 5px 8px;
   }
 }
+.fail-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #ffd5d8;
+  background: rgba(224, 72, 90, 0.24);
+  border: 1px solid rgba(235, 92, 108, 0.55);
+}
+tr.failed td {
+  color: var(--dim);
+}
+tr.failed td.fail-cell {
+  text-align: left;
+  white-space: normal;
+}
+tr.failed .fail-reason {
+  margin-left: 8px;
+  font-size: 12.5px;
+  color: #e6aeb5;
+}
+.timing.failed .fail-track {
+  background: rgba(224, 72, 90, 0.12);
+  color: #e6aeb5;
+  font-size: 12px;
+  padding: 0 8px;
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legend-row.failed {
+  opacity: 0.62;
+  cursor: default;
+}

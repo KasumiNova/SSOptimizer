@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER_PY="$SCRIPT_DIR/run_benchmark.py"
 
-DEFAULT_TARGETS=(vanilla fr fr_vopt starcore_full sso sso_bc)
+DEFAULT_TARGETS=(vanilla fr fr_vopt ct_fr_vopt_hn starcore_full_zink sso_bc)
 DEFAULT_HEAP_MIN="8g"
 DEFAULT_HEAP_MAX="8g"
 DEFAULT_MISSION="sb_modded_std"
@@ -12,6 +12,8 @@ DEFAULT_RES="1920x1080"
 DEFAULT_WARMUP_SEC="30"
 DEFAULT_MEASURE_SEC="275"
 DEFAULT_BATTLE_SIZE="1000"
+DEFAULT_EXCLUDE_MODS=(moci_shippack moci_mechlib moci_filmshield)
+DEFAULT_EXCLUDE_REASON="FastRender 渲染线程分离未桥接 ARBVertexArrayObject，启用 Moci 机甲包时会在战斗中因 Moci_MeleeHitEffects 抛出 No OpenGL context 崩溃（原版与 SSOptimizer 正常）；为保证 6 组阵容均能完赛统一排除"
 
 show_usage() {
   cat <<'EOF'
@@ -32,7 +34,7 @@ SSOptimizer Linux 基准测试一键工具 (bench.sh)
   help      显示本帮助信息
 
 默认测试参数:
-  目标:     vanilla fr fr_vopt starcore_full sso sso_bc
+  目标:     vanilla fr fr_vopt ct_fr_vopt_hn starcore_full_zink sso_bc
   堆内存:   -Xms8g -Xmx8g
   战役:     sb_modded_std (1000 DP, 1920x1080, 预热 30s + 采样 275s)
   基准目录: 环境变量 SSO_BENCH_DIR 或 <脚本目录>/bench_game
@@ -108,6 +110,12 @@ build_common_args() {
   fi
   if ! has_arg "--res" "$@"; then
     COMMON_ARGS+=(--res "$DEFAULT_RES")
+  fi
+  if ! has_arg "--exclude-mods" "$@" && [ "${#DEFAULT_EXCLUDE_MODS[@]}" -gt 0 ]; then
+    COMMON_ARGS+=(--exclude-mods "${DEFAULT_EXCLUDE_MODS[@]}")
+    if ! has_arg "--exclude-reason" "$@" && [ -n "$DEFAULT_EXCLUDE_REASON" ]; then
+      COMMON_ARGS+=(--exclude-reason "$DEFAULT_EXCLUDE_REASON")
+    fi
   fi
 }
 

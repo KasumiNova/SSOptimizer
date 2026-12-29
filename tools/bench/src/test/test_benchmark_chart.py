@@ -7,7 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from render_benchmark_chart import battle_seconds_per_minute, frame_counts, read_results
+from render_benchmark_chart import (
+    battle_seconds_per_minute,
+    effective_combat_perf,
+    frame_counts,
+    read_results,
+)
 
 
 class ChartDataTest(unittest.TestCase):
@@ -118,8 +123,10 @@ class ChartDataTest(unittest.TestCase):
             "fr": 5,
             "fr_vopt": 15,
             "fr_vopt_hn": 17,
+            "ct_fr_vopt_hn": 17,
             "starcore_only": 6,
             "starcore_full": 18,
+            "starcore_full_zink": 18,
             "sso_bc": 5,
         }
         warm = self.warm_run()
@@ -138,3 +145,78 @@ class ChartDataTest(unittest.TestCase):
         self.assertEqual(rows["sso"]["avg"], 2)
         self.assertEqual(rows["sso"]["speed"], 85)
         self.assertEqual(rows["sso"]["vram"], 1.5)
+
+    def test_effective_combat_perf_uses_unrounded_speed_ratio(self):
+        self.assertAlmostEqual(
+            effective_combat_perf(40.0, {"simSeconds": 264.42, "wallSeconds": 270.0, "simSpeedPct": 97.9}),
+            40.0 * (264.42 / 270.0),
+            places=6,
+        )
+        self.assertAlmostEqual(effective_combat_perf(30.0, {"simSpeedPct": 50.0}), 15.0, places=6)
+        with self.assertRaises(ValueError):
+            effective_combat_perf(-1.0, {"simSpeedPct": 100.0})
+
+    def test_mismatched_adapter_is_identified_without_changing_platform_capacity(self):
+        results = {}
+        for key, total in (("vanilla", 4096), ("fr", 6144), ("sso_bc", 4096)):
+            warm = self.warm_run()
+            results[key] = {"warm": warm}
+            sb = warm["sectorBench"]
+            sb["reportId"] = key
+            sb["overallFrames"].update(simSeconds=0.85, wallSeconds=1.0)
+            raw = dict(
+                sb,
+                missionId="sb_modded_std",
+                validity={},
+                steppedLoad=False,
+                config={"standardBattleSize": 1000},
+                environment={"vram": {"totalMb": total}},
+            )
+            source = self.frames(key, [500] * 4).parent / "sectorbench-report.json"
+            source.write_text(json.dumps(raw), encoding="utf-8")
+        report = {"environment": {"mission": "sb_modded_std"}, "results": results}
+        mismatch = "expected=intel actual=zink Vulkan 1.4(Example GPU (Example Driver))"
+        results["fr"]["warm"]["gpuMismatch"] = mismatch
+        data = read_results(self.root, report, dual=True)
+        self.assertEqual(data["videoMemory"], 4096)
+        other = next(row for row in data["rows"] if row["key"] == "fr")
+        self.assertEqual((other["actualGpu"], other["avg"]), ("Example GPU", 2))
+        self.assertNotIn("vram", other)
+        results["sso_bc"]["warm"]["gpuMismatch"] = mismatch
+        with self.assertRaisesRegex(ValueError, "sso_bc"):
+            read_results(self.root, report, dual=True)
+
+    def test_marked_fail_target_preserved_in_single_and_dual(self):
+        warm = self.warm_run()
+        warm["sectorBench"]["reportId"] = "sso_bc"
+        warm["sectorBench"]["overallFrames"].update(simSeconds=0.85, wallSeconds=1.0)
+        raw = dict(
+            warm["sectorBench"],
+            missionId="sb_modded_std",
+            validity={"warnings": []},
+            steppedLoad=False,
+            config={"standardBattleSize": 1000},
+            environment={"vram": {"totalMb": 6144}},
+        )
+        source = self.frames("sso_bc", [500] * 4).parent / "sectorbench-report.json"
+        source.write_text(json.dumps(raw), encoding="utf-8")
+        report = {
+            "environment": {"mission": "sb_modded_std"},
+            "results": {
+                "vanilla": {
+                    "status": "FAIL",
+                    "markedFail": True,
+                    "failPhase": "warm",
+                    "failReason": "6 GiB 显存不足触发驱动崩溃",
+                },
+                "sso_bc": {"warm": warm},
+            },
+        }
+        for dual in (False, True):
+            with self.subTest(dual=dual):
+                data = read_results(self.root, report, dual=dual)
+                by_key = {row["key"]: row for row in data["rows"]}
+                self.assertTrue(by_key["vanilla"]["failed"])
+                self.assertTrue(by_key["vanilla"]["markedFail"])
+                self.assertEqual(by_key["vanilla"]["failReason"], "6 GiB 显存不足触发驱动崩溃")
+                self.assertEqual(by_key["sso_bc"]["avg"], 2)

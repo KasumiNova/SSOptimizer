@@ -4,19 +4,28 @@ const { rows, seconds, window: span, mission, prep, bake } = JSON.parse($("data"
 const poster = new URLSearchParams(location.search).has("poster");
 document.body.classList.toggle("print", poster);
 
-const vramLabel = rows.some((r) => r.vramSnapshot) ? "显存占用" : "显存峰值";
-const baseline = rows.find((r) => r.key === "vanilla");
-const defaults = rows.find((r) => r.key === "sso");
-const bc7 = rows.find((r) => r.key === "sso_bc");
+const esc = (s) =>
+  String(s ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const validRows = rows.filter((r) => !r.failed);
+const failedRows = rows.filter((r) => r.failed);
+const vramLabel = validRows.some((r) => r.vramSnapshot) ? "显存占用" : "显存峰值";
+const baselineRow = rows.find((r) => r.key === "vanilla");
+const baseline = baselineRow && !baselineRow.failed ? baselineRow : null;
+const defaults = validRows.find((r) => r.key === "sso");
+const bc7 = validRows.find((r) => r.key === "sso_bc");
 const modes = [bc7, defaults].filter(Boolean);
-const others = rows.filter((r) => !modes.includes(r));
+const others = validRows.filter((r) => !modes.includes(r));
 const highest = (items, key) => items.reduce((a, b) => (a[key] >= b[key] ? a : b));
 const fastest = (items, key) => items.reduce((a, b) => (a[key] <= b[key] ? a : b));
-const quickest = fastest(rows, "warm");
+const quickest = fastest(validRows, "warm");
 const coldRuns = rows.filter((r) => r.cold != null);
 const duration = (v) => fmt(v, 2) + " 秒";
 // 海报以平均帧率最高的 SSO 配置为主，所有附属指标都来自这一组。
-let active = highest(modes.length ? modes : rows, "avg");
+let active = highest(modes.length ? modes : validRows, "avg");
 let tab = 0;
 const compare = Boolean(baseline && active !== baseline);
 
@@ -80,7 +89,7 @@ function metrics() {
       "二次启动耗时",
       fmt(a.warm, 2),
       "秒",
-      rows.length === 1
+      validRows.length === 1
         ? ["启动峰值内存", fmt(a.rss, 2) + " GiB"]
         : gap > 0
           ? ["比最快方案多", duration(gap)]
@@ -95,9 +104,13 @@ function metrics() {
     )
     .join("");
   const other = others.length > 1 && modes.length ? highest(others, "avg") : null;
+  const failNote = failedRows.length
+    ? ` 未完赛（FAIL）：${failedRows.map((r) => `${r.name}（${r.failReason || "运行失败"}）`).join("；")}。`
+    : "";
   $("verdict").textContent =
     `${a.name} 的 1% Low 为 ${fmt(a.low)} FPS。` +
-    (other ? `非 SSO 组中，${other.name} 的平均帧率最高，达到 ${fmt(other.avg)} FPS。` : "");
+    (other ? `非 SSO 组中，${other.name} 的平均帧率最高，达到 ${fmt(other.avg)} FPS。` : "") +
+    failNote;
   const delta = baseline?.warm - a.warm;
   $("startline").textContent =
     a.name +
@@ -107,7 +120,7 @@ function metrics() {
       : `用时 ${duration(a.warm)}`) +
     (gap > 0
       ? `，比本轮最快的${quickest.name}多用 ${duration(gap)}。`
-      : rows.length > 1
+      : validRows.length > 1
         ? "，为本轮最快。"
         : "。");
   press("mode", "mode", modes.indexOf(a));
@@ -119,22 +132,28 @@ function timing() {
     if (!measured.length) continue;
     const max = highest(measured, key)[key],
       min = fastest(measured, key)[key];
-    $(key).innerHTML = measured
-      .map((r) => {
-        const pre = key === "first" ? r.pre : 0,
-          rest = r[key] - pre;
-        const color =
-          r === active ? r.color : modes.includes(r) ? "#737ab1" : r[key] === min ? "#e6be91" : "#99abc6";
-        const title =
-          r.name +
-          " · " +
-          (pre ? "离线 " + duration(pre) + " + " : "") +
-          (key === "first" ? "冷启动 " : "热启动 ") +
-          duration(rest);
-        return `<div class="timing ${r === active ? "active" : ""} ${r[key] === min ? "fastest" : ""}" title="${title}">
-        <span>${r.name}</span><div><i style="width:${(pre / max) * 100}%;background:#697184"></i><i style="width:${(rest / max) * 100}%;background:${color}"></i></div><span>${fmt(r[key], 2)}</span></div>`;
-      })
-      .join("");
+    const items = measured.map((r) => {
+      const pre = key === "first" ? r.pre : 0,
+        rest = r[key] - pre;
+      const color =
+        r === active ? r.color : modes.includes(r) ? "#737ab1" : r[key] === min ? "#e6be91" : "#99abc6";
+      const title =
+        r.name +
+        " · " +
+        (pre ? "离线 " + duration(pre) + " + " : "") +
+        (key === "first" ? "冷启动 " : "热启动 ") +
+        duration(rest);
+      return `<div class="timing ${r === active ? "active" : ""} ${r[key] === min ? "fastest" : ""}" title="${esc(title)}">
+      <span>${r.name}</span><div><i style="width:${(pre / max) * 100}%;background:#697184"></i><i style="width:${(rest / max) * 100}%;background:${color}"></i></div><span>${fmt(r[key], 2)}</span></div>`;
+    });
+    if (key === "warm") {
+      for (const r of failedRows) {
+        items.push(
+          `<div class="timing failed" title="${esc(r.failReason || "运行失败")}"><span>${r.name}</span><div class="fail-track">${esc(r.failReason || "未完赛")}</div><span class="fail-badge">FAIL</span></div>`,
+        );
+      }
+    }
+    $(key).innerHTML = items.join("");
   }
   const first = rows.some((r) => r.first != null);
   $("first-block").hidden = !first;
@@ -200,12 +219,12 @@ const groups = [
 ];
 function matrix() {
   const selected = poster ? ["avg", "speed", "low", "tail", "ms", "p95", "p99", "vram", "core"] : groups[tab];
-  const keys = selected.filter((k) => rows.some((r) => r[k] != null));
+  const keys = selected.filter((k) => validRows.some((r) => r[k] != null));
   const best = {};
   const headings = keys
     .map((k) => {
       const [title, unit] = columns[k],
-        values = rows.map((r) => r[k]).filter((v) => v != null);
+        values = validRows.map((r) => r[k]).filter((v) => v != null);
       if (unit.includes("↑")) best[k] = Math.max(...values);
       if (unit.includes("↓")) best[k] = Math.min(...values);
       return `<th class="${k === "avg" ? "bcol" : ""}">${title}<small>${unit}</small></th>`;
@@ -213,6 +232,9 @@ function matrix() {
     .join("");
   const body = rows
     .map((r) => {
+      if (r.failed) {
+        return `<tr class="failed"><td>${r.name}</td><td class="fail-cell" colspan="${keys.length}"><span class="fail-badge">FAIL</span><span class="fail-reason">${esc(r.failReason || "运行失败，未完赛")}</span></td></tr>`;
+      }
       const cells = keys
         .map((k) => {
           const value = r[k],
@@ -234,36 +256,40 @@ function matrix() {
 }
 
 const svg = $("trace");
-const shown = new Set(rows);
+const shown = new Set(validRows);
 let frame = -1,
   plot,
   highlight;
-const filters = { all: rows, others };
-$("filter").hidden = !modes.length || rows.length < 3;
+const filters = { all: validRows, others };
+$("filter").hidden = !modes.length || validRows.length < 3;
 document.querySelector("[data-show=pair]").hidden = !compare;
 document.querySelector("[data-show=others]").hidden = !others.length;
 const legend = document.querySelector(".legend-body");
 legend.innerHTML = rows
-  .map(
-    (r, i) =>
-      `<button style="--color:${r.color}" class="legend-row ${modes.includes(r) ? "primary" : ""}" data-id="${i}"><span class="key"><i></i>${r.name}</span><b>${fmt(r.avg)}</b></button>`,
+  .map((r, i) =>
+    r.failed
+      ? `<button style="--color:${r.color}" class="legend-row failed" data-id="${i}" disabled title="${esc(r.failReason || "未完赛")}"><span class="key"><i></i>${r.name}</span><b class="fail-badge">FAIL</b></button>`
+      : `<button style="--color:${r.color}" class="legend-row ${modes.includes(r) ? "primary" : ""}" data-id="${i}"><span class="key"><i></i>${r.name}</span><b>${fmt(r.avg)}</b></button>`,
   )
   .join("");
 
 function updateLegend() {
-  for (const btn of legend.children) btn.setAttribute("aria-pressed", String(shown.has(rows[btn.dataset.id])));
-  filters.pair = [active, baseline];
+  for (const btn of legend.children) {
+    const r = rows[btn.dataset.id];
+    btn.setAttribute("aria-pressed", String(!r.failed && shown.has(r)));
+  }
+  filters.pair = baseline ? [active, baseline] : [active];
   const selected = Object.keys(filters).find(
     (key) => filters[key].length === shown.size && filters[key].every((r) => shown.has(r)),
   );
   press("filter", "show", selected);
-  $("toggle").textContent = `已显示 ${shown.size} / ${rows.length} 组`;
+  $("toggle").textContent = `已显示 ${shown.size} / ${validRows.length} 组`;
 }
 
 function chart() {
   plot = drawTrace(
     svg,
-    rows.filter((r) => shown.has(r)),
+    validRows.filter((r) => shown.has(r)),
     seconds,
     span,
     active,
@@ -275,7 +301,7 @@ function chart() {
 function inspect(n) {
   frame = Math.min(seconds * 2, Math.max(0, Math.round(n)));
   const x = plot.X(frame / 2);
-  const visible = rows.filter((r) => shown.has(r));
+  const visible = validRows.filter((r) => shown.has(r));
   $("cursor").innerHTML =
     `<path stroke="#afb6c6" opacity=".7" d="M${x} ${plot.top}V${plot.bottom}"/>` +
     visible
@@ -346,6 +372,7 @@ $("filter").onclick = (e) => {
 };
 for (const btn of legend.children) {
   const r = rows[btn.dataset.id];
+  if (r.failed) continue;
   btn.onclick = () => {
     if (shown.has(r)) {
       if (shown.size === 1) return;

@@ -3,7 +3,7 @@
 const { join } = require("node:path");
 const { spawn } = require("node:child_process");
 const { writeFileSync } = require("node:fs");
-const [profile, url, report, secondary, widthArg, scaleArg, mode] = process.argv.slice(2);
+const [profile, url, report, overview, widthArg, scaleArg, mode] = process.argv.slice(2);
 const width = Number(widthArg),
   scale = Number(scaleArg);
 const dual = mode === "dual";
@@ -71,17 +71,26 @@ async function capture() {
   await send("Runtime.enable");
   await send("Page.setLifecycleEventsEnabled", { enabled: true });
   // 窄图等比缩小桌面排版，避免把可滚动的手机表格截断。
-  const layoutWidth = dual ? 1080 : Math.max(1440, width);
-  await send("Emulation.setDeviceMetricsOverride", {
-    width: layoutWidth,
-    height: 1200,
-    deviceScaleFactor: (scale * width) / layoutWidth,
-    mobile: false,
-  });
+  let layoutWidth = Math.max(1440, width);
+  const sizePage = () =>
+    send("Emulation.setDeviceMetricsOverride", {
+      width: layoutWidth,
+      height: 1200,
+      deviceScaleFactor: (scale * width) / layoutWidth,
+      mobile: false,
+    });
+  if (!dual) await sizePage();
   const nav = await send("Page.navigate", { url: url + "?poster" });
   if (nav.errorText) throw new Error(nav.errorText);
   loaderId = nav.loaderId;
   if (!loaded.has(loaderId)) await ready;
+  if (dual) {
+    const measured = await send("Runtime.evaluate", {
+      expression: 'document.querySelector("main").offsetWidth',
+    });
+    layoutWidth = measured.result.value;
+    await sizePage();
+  }
   const layout = await send("Runtime.evaluate", {
     expression: `(async()=>{
       await document.fonts.ready;
@@ -90,16 +99,18 @@ async function capture() {
 
       if(![...document.fonts].some(f=>f.family==="Rubik"&&f.status==="loaded")) throw Error("Rubik 字体加载失败");
       if(${dual}) {
-        if(document.querySelectorAll(".battle .chart path[stroke-linejoin]").length!==document.querySelectorAll(".battle tbody tr").length
-           || document.querySelectorAll(".battle").length!==2 || !document.querySelector(".start tbody tr"))
-          throw Error("双设备战斗曲线或明细缺失");
+        const battles = document.querySelectorAll(".battle");
+        if(battles.length<2 || battles.length!==document.querySelectorAll(".spark:has(path[stroke-linejoin])").length
+           || [...battles].some(b=>b.querySelectorAll(".chart path[stroke-linejoin]").length!==b.querySelectorAll("tbody tr[data-plotted]").length)
+           || !document.querySelector(".start tbody tr") || !document.querySelector(".perf tbody tr"))
+          throw Error("多设备战斗曲线或明细缺失");
         const clipped = [...document.querySelectorAll("main, main *")].find(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1);
         if(clipped) throw Error("海报内容超出宽度 " + clipped.tagName + " " + clipped.innerText?.slice(0,60));
-        return [document.querySelector("main").offsetHeight];
+      } else {
+        const table = document.querySelector(".scroll");
+        if(!document.querySelector("#trace path") || !table || table.scrollWidth>table.clientWidth)
+          throw Error("帧率曲线或表格未完整绘制");
       }
-      const table = document.querySelector(".scroll");
-      if(!document.querySelector("#trace path") || !table || table.scrollWidth>table.clientWidth)
-        throw Error("帧率曲线或表格未完整绘制");
       return ["main","#cover"].map(s=>Math.ceil(document.querySelector(s).getBoundingClientRect().height));
     })()`,
     awaitPromise: true,
@@ -109,10 +120,12 @@ async function capture() {
   if (errors.length) throw new Error(JSON.stringify(errors));
   const [full, cover] = layout.result.value;
   // JPG 面向上传，最大宽度 1440 像素，复用同一份排版。
-  for (const [filename, height, jpeg] of [
+  const images = [
     [report, full, false],
-    [secondary, dual ? full : cover, dual],
-  ]) {
+    [overview, cover, false],
+  ];
+  if (dual) images.push([report.replace(/\.png$/i, ".jpg"), full, true]);
+  for (const [filename, height, jpeg] of images) {
     const { data } = await send("Page.captureScreenshot", {
       ...(jpeg ? { format: "jpeg", quality: 94 } : { format: "png" }),
       captureBeyondViewport: true,
