@@ -101,7 +101,7 @@
 | --- | --- | --- | --- |
 | `loading.lazyTexture` | `true` | 重启生效 | 纹理按需驻留与懒加载，结合 `TexturePreparationRegistry` 预解码 |
 | `loading.scriptCache` | `true` | 重启生效 | 启用 Janino 脚本字节码磁盘缓存与异步写入 |
-| `loading.deferredScriptLoading` | `true` | 重启生效 | 优先加载全局插件与模组入口类，普通脚本后台低优先级预热 |
+| `loading.deferredScriptLoading` | `false` | 重启生效 | 默认关闭；开启后仅优先初始化全局插件与模组入口类，其余普通脚本转为后台低优先级预热（可能与依赖普通脚本静态初始化块的模组冲突） |
 | `loading.scriptSandbox` | `true` | 重启生效 | 将模组 JAR 纳入原版 `ScriptClassLoader` 安全检查 |
 | `loading.parallelSound` | `true` | 重启生效 | 启动期并行预加载并解码音频资源 |
 | `loading.specPrefetchMb` | `512` | 重启生效 | 启动期异步预读 `data/` 配置文件的内存预算上限（`0..2048 MiB`） |

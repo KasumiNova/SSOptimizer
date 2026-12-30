@@ -30,10 +30,11 @@ import java.util.function.Consumer;
  */
 public final class SsoConfig {
     public static final String CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
-    public static final int SCHEMA_VERSION = 5;
+    public static final int SCHEMA_VERSION = 6;
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V3 = 3;
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V4 = 4;
     private static final int SCHEMA_VERSION_FONT_TIERS_V5 = 5;
+    private static final int SCHEMA_VERSION_DEFERRED_SCRIPT_DEFAULT_V6 = 6;
     private static final String LEGACY_FONT_SIZE_SCALE_KEY = "font.sizeScale";
     private static final int LEGACY_V2_FONT_SIZE_SCALE = 95;
     private static final int LEGACY_V2_FONT_VERTICAL_OFFSET = 2;
@@ -41,6 +42,7 @@ public final class SsoConfig {
     private static final int LEGACY_V4_FONT_VERTICAL_OFFSET = 0;
     private static final int LEGACY_V4_FONT_SMALL_SIZE_SCALE = 100;
     private static final int LEGACY_V4_FONT_CJK_SIZE_SCALE = 95;
+    private static final boolean LEGACY_V5_DEFERRED_SCRIPT_LOADING = true;
     private static final String DEFAULT_FILE_NAME = "ssoptimizer.json";
 
     private static final Logger LOGGER = Logger.getLogger(SsoConfig.class);
@@ -272,6 +274,13 @@ public final class SsoConfig {
             migrateLegacyDefault(resolved, SsoConfigSchema.FONT_SMALL_SIZE_SCALE, LEGACY_V4_FONT_SMALL_SIZE_SCALE);
             migrateLegacyDefault(resolved, SsoConfigSchema.FONT_CJK_SIZE_SCALE, LEGACY_V4_FONT_CJK_SIZE_SCALE);
             migrateLegacyGlobalFontSizeScale(valuesObj, sourceVersion, resolved);
+        }
+        if (sourceVersion < SCHEMA_VERSION_DEFERRED_SCRIPT_DEFAULT_V6) {
+            migrateLegacyDefault(
+                    resolved,
+                    SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING,
+                    LEGACY_V5_DEFERRED_SCRIPT_LOADING
+            );
         }
 
         return new ParseResult(SsoConfigData.fromNormalizedMap(resolved), needsMigration);

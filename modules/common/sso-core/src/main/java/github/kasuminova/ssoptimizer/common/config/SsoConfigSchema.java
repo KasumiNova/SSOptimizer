@@ -109,8 +109,8 @@ public final class SsoConfigSchema {
             "loading.scriptCache", LOADING, RESTART_REQUIRED, true,
             "脚本编译磁盘缓存", "缓存 Janino 动态编译生成的模组脚本字节码，加快二次启动速度。").asAdvanced();
     public static final ConfigOption LOADING_DEFERRED_SCRIPT_LOADING = boolOpt(
-            "loading.deferredScriptLoading", LOADING, RESTART_REQUIRED, true,
-            "脚本分级延迟预热", "启动期优先加载全局插件与模组入口类，其余普通脚本转为后台低优先级预热，缩短启动等待时间。").asAdvanced();
+            "loading.deferredScriptLoading", LOADING, RESTART_REQUIRED, false,
+            "脚本分级延迟预热", "启动期仅优先初始化全局插件与模组入口类，其余普通脚本转为后台低优先级预热；依赖普通脚本静态初始化块在启动期注册数据的模组可能出现兼容问题（默认关闭）。").asAdvanced();
     public static final ConfigOption LOADING_SCRIPT_SANDBOX = boolOpt(
             "loading.scriptSandbox", LOADING, RESTART_REQUIRED, true,
             "模组脚本安全沙盒", "将模组 JAR 类纳入原版 ScriptClassLoader 的反射与文件访问安全检查，便于模组兼容原版游戏；关闭后模组类直接在宿主域加载。").asAdvanced();

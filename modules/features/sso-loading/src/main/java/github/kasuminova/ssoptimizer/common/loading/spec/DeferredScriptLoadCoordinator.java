@@ -185,7 +185,6 @@ public final class DeferredScriptLoadCoordinator {
             final Set<String> registeredInRepository = new HashSet<>();
             final Set<String> deferredScripts = new LinkedHashSet<>();
 
-            boolean initialBatchConsumed = false;
             boolean pluginsSynced = false;
 
             while (true) {
@@ -207,11 +206,6 @@ public final class DeferredScriptLoadCoordinator {
                 }
 
                 final List<String> batch = bridge.drainScriptNames();
-                if (!initialBatchConsumed) {
-                    // startLoadingThread 之前由 ResourceLoaderState 注册的均为模组入口类。
-                    addNonBlank(priorityTargets, batch);
-                    initialBatchConsumed = true;
-                }
 
                 for (final String className : batch) {
                     if (isSessionCancelled(generation)) {

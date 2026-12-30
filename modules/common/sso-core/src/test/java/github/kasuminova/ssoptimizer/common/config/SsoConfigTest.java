@@ -166,4 +166,40 @@ class SsoConfigTest {
         assertEquals(95, v5Kept.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
         assertEquals(3, v5Kept.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
     }
+
+    @Test
+    void migratesLegacyDeferredScriptLoadingDefaultAndPreservesExplicitV6Choice() {
+        final String legacyV5DefaultTrueJson = """
+                {
+                  "schemaVersion": 5,
+                  "values": {
+                    "loading.deferredScriptLoading": true
+                  }
+                }
+                """;
+        final SsoConfigData migratedV5 = SsoConfig.parseJson(legacyV5DefaultTrueJson, "test-v5-deferred-true");
+        assertFalse(migratedV5.getBoolean(SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING));
+
+        final String legacyV5FalseJson = """
+                {
+                  "schemaVersion": 5,
+                  "values": {
+                    "loading.deferredScriptLoading": false
+                  }
+                }
+                """;
+        final SsoConfigData keptV5False = SsoConfig.parseJson(legacyV5FalseJson, "test-v5-deferred-false");
+        assertFalse(keptV5False.getBoolean(SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING));
+
+        final String v6ExplicitTrueJson = """
+                {
+                  "schemaVersion": 6,
+                  "values": {
+                    "loading.deferredScriptLoading": true
+                  }
+                }
+                """;
+        final SsoConfigData keptV6True = SsoConfig.parseJson(v6ExplicitTrueJson, "test-v6-deferred-true");
+        assertTrue(keptV6True.getBoolean(SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING));
+    }
 }
