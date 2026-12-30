@@ -1207,7 +1207,7 @@ public final class ResourceIndex {
             if (!node.isDirectory()
                     && node.size > 0L
                     && node.size <= PREFETCH_FILE_MAX_BYTES
-                    && node.relPath.startsWith(PREFETCH_PREFIX)) {
+                    && node.relPath.regionMatches(true, 0, PREFETCH_PREFIX, 0, PREFETCH_PREFIX.length())) {
                 eligible.add(node);
             }
         }
@@ -1922,6 +1922,7 @@ public final class ResourceIndex {
         private final Map<String, IndexedNode>       entries;
         private final Map<String, IndexedNode>       lowercaseEntries;
         private final Map<String, IndexedNode[]>     children;
+        private final Map<String, IndexedNode[]>     lowercaseChildren;
         private volatile ConcurrentMap<String, byte[]> prefetched;
         private volatile ConcurrentHashMap<String, IndexedNode> dynamicEntries;
 
@@ -1943,6 +1944,25 @@ public final class ResourceIndex {
                 }
             }
             this.lowercaseEntries = mixedCase == null ? Map.of() : mixedCase;
+            Map<String, IndexedNode[]> mixedCaseChildren = null;
+            for (final Map.Entry<String, IndexedNode[]> entry : children.entrySet()) {
+                final String dirKey = entry.getKey();
+                final String lowerDir = toLowerCaseIfNeeded(dirKey);
+                if (!lowerDir.equals(dirKey)) {
+                    if (mixedCaseChildren == null) {
+                        mixedCaseChildren = new HashMap<>(16);
+                    }
+                    mixedCaseChildren.merge(lowerDir, entry.getValue(), RootSnapshot::mergeSortedNodes);
+                }
+            }
+            this.lowercaseChildren = mixedCaseChildren == null ? Map.of() : mixedCaseChildren;
+        }
+
+        private static IndexedNode[] mergeSortedNodes(final IndexedNode[] a, final IndexedNode[] b) {
+            final IndexedNode[] merged = Arrays.copyOf(a, a.length + b.length);
+            System.arraycopy(b, 0, merged, a.length, b.length);
+            Arrays.sort(merged, Comparator.comparing(node -> node.relPath));
+            return merged;
         }
 
         private static String buildNormalizedRootPrefix(final File rootDir) {
@@ -2058,8 +2078,24 @@ public final class ResourceIndex {
         }
 
         private IndexedNode[] childrenNodes(final String relDir) {
-            final IndexedNode[] nodes = children.get(relDir);
-            return (nodes == null || nodes.length == 0) ? null : nodes;
+            IndexedNode[] nodes = children.get(relDir);
+            if (nodes != null) {
+                return nodes.length == 0 ? null : nodes;
+            }
+            final String lower = toLowerCaseIfNeeded(relDir);
+            if (!lower.equals(relDir)) {
+                nodes = children.get(lower);
+                if (nodes != null) {
+                    return nodes.length == 0 ? null : nodes;
+                }
+            }
+            if (!lowercaseChildren.isEmpty()) {
+                nodes = lowercaseChildren.get(lower);
+                if (nodes != null) {
+                    return nodes.length == 0 ? null : nodes;
+                }
+            }
+            return null;
         }
 
         private List<Entry> children(final String relDir) {
