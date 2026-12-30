@@ -1,142 +1,125 @@
-# SSOptimizer 调试能力扩展设计（Debug Server / 动态脚本 / MCP）
+# SSOptimizer 调试能力设计（Debug Server / 动态脚本 / HotSwap）
 
-> 状态：P1–P4 已实现并验证（2026-09-07）。P5（MCP / Kotlin）延期。
-> 实测修正记录：
-> - 脚本编译器获取：RFB 自定义系统类加载器下 `ToolProvider.getSystemJavaCompiler()`
->   返回 null，须回退 `ServiceLoader.load(ModuleLayer.boot(), JavaCompiler.class)`
->   （jdk.compiler 提供者声明在 module-info，类加载器路径 ServiceLoader 不可见）；
-> - 主线程排空锚点：`AppDriver.begin` 只调一次、`BaseGameState.traverse` 只在状态
->   切换间调一次（帧 while 循环在 traverse 内部），均不可用；实际锚点为 traverse
->   循环体内的 `SoundManager.advance(FFFFFI)V` 调用点（空转分支亦每迭代必达）；
-> - 自 attach：`jdk.attach.allowAttachSelf` 在 zulu25 启动期读取，运行期
->   setProperty 无效，hotswap 需要启动参数携带该属性（非 -javaagent）；
->   RFB 系统类加载器下 loadAgent 实测可用。
+> 状态：核心能力已实现并合入主线（`:modules:features:sso-debug`），包含本地 HTTP JSON-RPC 服务、L1 内存编译脚本引擎、主线程任务排空、L2 自 attach 方法体热替换与 `dev` 调试热重载类变换通道。独立 debug MCP 服务器与 Kotlin 脚本编译器按需加载保持延期，暂未实施。
 
 ## 1. 背景与目标
 
-当前实机验收只有「重启游戏 + automation 场景」一条通道，迭代周期以分钟计。
-Agent 调试场景需要秒级反馈：改一段逻辑 → 立刻在游戏内执行 → 读回状态。
-本设计在 SSOptimizer 内建一套**默认关闭**的调试服务端，首轮对外提供：
+实机功能验收依赖重启游戏配合 `sso-automation` 场景完成，单轮验证耗时通常在分钟级。在排查运行期问题或进行 Agent 交互式调试时，需要秒级反馈循环：修改一小段诊断代码，立刻在运行中的游戏 JVM 内编译并执行，直接读取游戏状态或替换方法体。
 
-1. 动态脚本编译执行接口（Java 初版，Kotlin 后续）——秒级行为验证；
-2. JVM 类热重载调试接口——L1 脚本类加载器重载（首轮）+ L2 方法体 hotswap（次轮）；
-3. HTTP RPC 接口 + 两份 Agent SKILL 使用文档（script-debug / hotreload）；
-4. MCP 服务器——**延期**，本文仅记录预期设计（见 §3.5）。
+`:modules:features:sso-debug` 在 SSOptimizer 内建了一套**默认关闭**的本地调试服务端，提供以下能力：
 
-## 2. 可行性依据（已核实的环境事实）
+1. **动态脚本引擎（L1 热重载）**：通过 JDK 内置 `javax.tools.JavaCompiler` 在内存中编译 Java 源码，以独立类加载器加载并注册为命名句柄；同名重编译即替换实例，不触碰已加载的游戏类。
+2. **方法体热替换（L2 HotSwap）**：经 `jdk.attach` 运行期自 attach 获取 `Instrumentation`，对已加载类执行 `redefineClasses` 替换方法体。
+3. **`dev` 调试热重载变换通道**：开启 `-Dssoptimizer.dev.hotswapTransform=true` 后挂载 `HotswapClassTransformer`，在 IDEA JDWP HotSwap 或 `redefineClasses` 重定义已加载类时，重新执行 `LaunchClassLoader` 的既有字节码变换链，避免热重载绕过渲染线程分离或 ASM/Mixin。
+4. **本地 HTTP JSON-RPC 2.0 接口与 Agent SKILL 文档**：面向本地调试客户端与代码 Agent，通过 `curl` 直接调用 `/rpc`，不依赖 MCP 客户端。
 
-| 事实 | 来源 | 结论 |
+## 2. 环境基础与实测事实
+
+| 事实 | 来源或实测结果 | 设计结论 |
 | --- | --- | --- |
-| 游戏运行在 zulu25 **完整 JDK**（非 JRE） | `zulu25_linux/bin/javac`、`jmods/jdk.compiler.jmod`、`jdk.attach.jmod`、`jdk.httpserver.jmod` 均存在 | `javax.tools` 编译、自 attach、内嵌 HTTP 服务全部可行，零新增运行时要求 |
-| 游戏 classpath 自带 `janino.jar` + `commons-compiler-jdk.jar` | 游戏根目录 jar 清单 | 备选轻量编译器；初版不依赖（JDK compiler 更完整） |
-| sso-core 已有 `VtWorkers` 虚拟线程门面、`ServiceRegistry` 跨域服务 | `common/concurrent/VtWorkers` | HTTP 服务线程模型、跨模块服务暴露均有现成模式 |
-| sso-app 已有 shade 依赖通道（fastutil/jctools/zstd-jni） | `sso-app/build.gradle.kts` | Gson（约 300KB、零传递依赖）可直接 shade 进 coremod jar |
-| automation 模块已有「系统属性配置 + Mixin 入口」范式 | `AutomationConfig`、`TitleScreenAutomationMixin` | DebugConfig 沿用同一范式 |
-| JDK 自 attach 无需启动参数：`jdk.attach.allowAttachSelf` 是运行期读取的系统属性，`System.setProperty` 后置即可attach 自身 | jdk.attach 实现（ByteBuddy 等同款路径） | L2 hotswap 不需要 `-javaagent` 启动参数，满足纳入条件 |
+| 游戏运行在完整 Zulu Java 25 JDK 上 | 包含 `jdk.compiler`、`jdk.attach`、`jdk.httpserver` 模块 | `javax.tools` 内存编译、自 attach 与内嵌 HTTP 服务均零额外运行时依赖 |
+| RFB 自定义系统类加载器下的编译器查找 | `ToolProvider.getSystemJavaCompiler()` 可能返回 `null`，因 `jdk.compiler` 服务提供者声明在 boot 模块层 | `ScriptCompiler` 优先调用 `ToolProvider.getSystemJavaCompiler()`，返回 `null` 时回退 `ServiceLoader.load(ModuleLayer.boot(), JavaCompiler.class)` |
+| `jdk.attach.allowAttachSelf` 读取时机 | JDK 25 在 JVM 启动期读取该属性，运行期调用 `System.setProperty` 无效 | 必须作为 JVM 启动参数传入 `-Djdk.attach.allowAttachSelf=true`；Standalone 启动器（`GameProcess`）已默认注入该参数与 `-XX:+EnableDynamicAgentLoading`（非 `-javaagent`） |
+| 主线程循环排空锚点 | `AppDriver.begin` 只执行一次，`BaseGameState.traverse` 仅在状态切换间调用，帧循环在 `traverse` 内部 | `MainThreadTasksDrainMixin` 同时注入 `BaseGameState` 与 `CombatState` 的 `traverse` 循环内两个调用点：`SoundManager.advance(FFFFFI)V`（覆盖空转分支）与 `InputState.getEvents()`（覆盖正常渲染分支） |
+| 窗口失焦空转暂停 | 窗口未聚焦时游戏默认按 `idleWhileWindowNotVisible` 暂停主循环，导致 `main` 模式脚本超时 | 启用 `ssoptimizer.debug.enabled` 或 `ssoptimizer.debug.nowindowidle` 时，`GameStateNoWindowIdleMixin` 拦截 `StarfarerSettings.getBoolean("idleWhileWindowNotVisible")` 返回 `false` |
+| 已有并发与序列化基础设施 | `sso-util` 提供 `VtWorkers`，`sso-core` 提供 `ServiceRegistry`，`sso-app` 已打包 Gson | HTTP 处理器与默认 `new` 模式脚本运行在虚拟线程，JSON 编解码直接复用 Gson |
 
-## 3. 架构决策
+## 3. 架构与当前实现
 
-### 3.1 模块划分：新设 `:modules:internal:sso-debug`
+### 3.1 模块边界：`:modules:features:sso-debug`
 
-不复用 sso-automation。两者生命周期与受众不同：
+`sso-debug` 独立于 `:modules:features:sso-automation` 维护，两者生命周期与职责完全分离：
 
-- sso-automation：一次性验收流程（烟测/基准），跑完即终，是「唯一实机验收通道」，保持纯净；
-- sso-debug：常驻 localhost 服务，面向交互式 Agent 调试，默认关闭
-  （`-Dssoptimizer.debug.enabled=true` 才启动）。
+- `sso-automation`：一次性验收与基准流程，执行完毕自动退出，保持实机验收通道纯净；
+- `sso-debug`：常驻本地调试服务，默认关闭，仅在显式启用 `-Dssoptimizer.debug.enabled=true` 或 `-Dssoptimizer.dev.hotswapTransform=true` 时生效。
 
-sso-debug 只依赖 sso-api + sso-core，符合模块地图约束；对游戏状态的读取经
-sso-api 接口与编译期 named jar 类型完成，不反向依赖功能模块。
+`sso-debug` 仅依赖 `sso-core` 与 `sso-api`（`DebugScript`、`DebugContext`），不反向依赖其他功能模块；由 `sso-app` 的 `SharedBootstrap.install(...)` 负责注册热重载字节码变换回调并调用 `DebugServerBootstrap.startIfEnabled()`。
 
-### 3.2 传输层：jdk.httpserver + Gson
+### 3.2 配置与传输层（`DebugConfig` / `DebugServer` / `DebugRpcRouter`）
 
-- 单端口 HTTP（默认 127.0.0.1:8471，可配），JSON-RPC 2.0 风格单端点 `/rpc`；
-- **JSON 序列化使用 Gson**：现代 API、注解式字段映射、与 Java record 兼容好；
-  经 sso-app 既有 shade 通道打进 coremod jar（约 300KB、零传递依赖），
-  不使用游戏 classpath 自带的 org.json（API 陈旧、无类型映射）；
-- 认证：启动时生成随机 token 写入 `<outputDir>/debug-token`，请求头
-  `Authorization: Bearer` 校验；只绑回环地址；
-- 服务端线程：`VtWorkers` 虚拟线程执行处理器，阻塞 IO 不进主线程/渲染线程。
+`DebugConfig` 从系统属性读取配置：
 
-### 3.3 动态脚本引擎（核心原语，同时是 L1 热重载）
+| 属性 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ssoptimizer.debug.enabled` | `false` | 是否启动本地 HTTP 调试服务；开启时同时禁用窗口失焦空转暂停 |
+| `ssoptimizer.debug.port` | `8471` | 绑定端口；占用时递增重试最多 10 个端口（`8471`–`8480`），设 `0` 时绑定临时端口；全部失败直接抛出异常 |
+| `ssoptimizer.debug.outputDir` | `<user.dir>/ssoptimizer-debug-output` | 调试输出目录，用于存放 `debug-token` 与临时生成的 `hotswap-agent.jar` |
+| `ssoptimizer.debug.token` | 空（自动生成 48 位随机十六进制字符串） | 自定义 Bearer 鉴权令牌 |
+| `ssoptimizer.debug.nowindowidle` | `false` | 单独禁用窗口失焦空转暂停（无需启动 HTTP 服务） |
+| `ssoptimizer.dev.hotswapTransform` | `false` | 开启 `dev` 调试热重载类变换器（需启动参数带 `-Djdk.attach.allowAttachSelf=true`） |
 
-- **编译**：`javax.tools.JavaCompiler`（jdk.compiler），`--release` 对齐 25，
-  classpath 拼 LaunchClassLoader 可见的全部 jar（游戏 named jar + coremod 自身）；
-- **隔离**：每次编译产出落入新的 `URLClassLoader`（父加载器 = sso-debug 模块加载器），
-  句柄化注册（`scriptId → {classLoader, instance, version}`）；
-- **重载语义**：同名 scriptId 再编译即新建 loader 与实例替换旧句柄，旧 loader 随引用
-  解除被 GC——这就是脚本级热重载，完全自包含，不触碰任何已加载游戏类；
-- **脚本契约**：实现 `DebugScript` 接口（sso-api 暴露），
-  `Object invoke(DebugContext ctx, Map<String,Object> args)`；
-  `DebugContext` 提供游戏入口句柄（CombatEngine/CampaignEngine 当前实例、
-  Global 门面、日志、主线程调度器）；
-- **执行线程选项**（`threadMode` 参数，RPC 与 API 双侧暴露）：
-  - `new`（**默认**）：脚本在专用新线程执行，不阻塞游戏主循环；适合只读采样、
-    日志dump、遥测分析等无副作用场景；
-  - `main`：投递到游戏主线程下一帧执行，脚本与游戏逻辑串行，**用于规避业务
-    状态的竞态**（读写实体、修改战役状态等必须与主循环互斥的操作）；
-  - 脚本内禁止自行起线程操作 GL；渲染态操作由主线程模式下的 GL 段保证。
-- **Kotlin（后续）**：`kotlin-compiler-embeddable` 约 80MB，shade 进 coremod jar
-  不可接受。方案：编译器作为独立可选 jar 置于 `mods/ssoptimizer/debug/`，
-  首次编译 Kt 脚本时按需 URLClassLoader 加载；未放置则 Kt 端点返回明确错误。
+传输层实现要点：
 
-### 3.4 JVM 类热重载分级
+- 使用 `com.sun.net.httpserver.HttpServer` 仅绑定回环地址 `127.0.0.1`，由 `VtWorkers::submit` 派发请求到虚拟线程处理，不占用游戏主线程或渲染线程；
+- 仅暴露 `POST /rpc` 单端点（非 POST 返回 `405`），要求请求头携带 `Authorization: Bearer <token>`（未通过返回 `401`）；
+- 启动后将生效的 token 写入 `<outputDir>/debug-token`，在 POSIX 文件系统上设置 `rw-------`（`0600`）权限，非 POSIX 环境记录调试日志并保留普通文件；
+- `DebugRpcRouter` 实现单对象 JSON-RPC 2.0 分发（非对象 `params` 视作 `null`），标准错误码包括 `-32700`（解析失败）、`-32600`（请求非法）、`-32601`（方法不存在）、`-32603`（内部执行异常）。
 
-| 级别 | 能力 | 机制 | 计划 |
+### 3.3 已实现的 JSON-RPC 端点
+
+当前 `DebugRpcRouter` 与 `ScriptRegistry` 共注册 7 个方法：
+
+| 方法 | 参数（`params`） | 返回字段 | 说明 |
 | --- | --- | --- | --- |
-| L1 脚本类重载 | 编译→替换脚本实例 | §3.3 类加载器隔离 | 首轮交付 |
-| L2 方法体 hotswap | 已加载类的方法体替换（HotSpot 限制：不可增删成员/改签名） | 运行期自 attach：`System.setProperty("jdk.attach.allowAttachSelf","true")` → 生成微型 agent jar 至临时目录 → `VirtualMachine.loadAgent` → `Instrumentation.redefineClasses` | 次轮交付 |
-| L3 全形态重载 | 增删方法/字段 | DCEVM / JBR 增强 hotswap，需换运行时 | 不做 |
+| `ping` | 无 | `pong`, `time` | 存活性探测与服务端毫秒时间戳 |
+| `version` | 无 | `name`, `version`, `protocol` | 返回服务端名称、实现版本与协议号（`1`） |
+| `debug_stats` | 无 | `drainCount`, `scripts` | 返回主线程排空计数与已注册脚本数量；`drainCount` 持续增长表明主循环活跃 |
+| `script_compile` | `scriptId`, `className`, `source` | `scriptId`, `className`, `version`, `compiledAt` | 内存编译 Java 源码并注册或替换句柄，版本号自增 |
+| `script_invoke` | `scriptId`, `args?`, `threadMode?` | 脚本返回值的 JSON 序列化结果 | 调用已注册脚本；`threadMode` 支持 `new`（默认）与 `main` |
+| `script_list` | 无 | `[{scriptId, className, version, compiledAt}, ...]` | 列出当前已注册的全部脚本句柄 |
+| `hotswap` | `className`, `source` | `className`, `redefined` | 编译源码并对已加载的目标主类执行 L2 方法体热替换 |
 
-L2 已确认**不需要 `-javaagent` 启动参数**（自 attach 全程运行期完成），
-满足纳入条件。与 AGENTS.md「禁止 javaagent 类变换通道」的关系：该条款针对
-游戏类持久改写（必须走 RFB/LaunchWrapper + Mixin），L2 是调试会话内的方法体级
-临时替换，不产出持久变换、不改类结构。实施 L2 时在 AGENTS.md 增补
-「调试会话 hotswap」例外条款，明确边界：仅限 sso-debug 模块、仅方法体重定义、
-仅调试模式启用。
+### 3.4 动态脚本引擎（L1 热重载）
 
-### 3.5 MCP 服务器（延期，仅记录预期）
+- **内存编译**：`ScriptCompiler` 构造包含 `java.class.path` 与整条类加载器链（涵盖 `LaunchClassLoader.getSources()` 和 `URLClassLoader.getURLs()`）的编译 classpath，通过 `MemoryFileManager` 将编译产出的 `.class` 字节直接保存在内存中，并在 `try-with-resources` 中关闭 `StandardJavaFileManager` 以防 ZIP 句柄泄漏。
+- **隔离加载与热重载**：`ScriptRegistry` 为每次编译创建独立的 `ScriptClassLoader`（父加载器为 `DebugContextImpl.class.getClassLoader()`），直接用 `defineClass` 定义编译产出的全部类字节，实例化实现 `github.kasuminova.ssoptimizer.api.debug.DebugScript` 的公开无参类，并存入 `ConcurrentHashMap<String, ScriptHandle>`。同名 `scriptId` 再次编译时递增版本号并替换旧句柄，旧类加载器在不再被引用后由 GC 回收。
+- **脚本接口**：脚本实现 `Object invoke(DebugContext ctx, Map<String, Object> args)`。`DebugContext`（定义于 `:modules:api:sso-api`）提供三项能力：`gameClassLoader()`、`log(String)`（写入 `SSOptimizer.DebugScript` 日志器）与 `service(Class<T>)`（查询 `ServiceRegistry` 注册的跨模块服务）。游戏状态（如 `Global.getSettings()`、`Global.getCombatEngine()`、`Global.getSector()`）直接通过编译期可见的游戏类型访问。
+- **执行线程模式（`ThreadMode`）**：
+  - `new`（默认）：提交至 `VtWorkers` 虚拟线程执行并等待结果，不阻塞游戏主循环；适合只读采样、日志输出和无副作用查询。
+  - `main`：通过 `MainThreadTasks.call(...)` 投递到主线程队列，由 `MainThreadTasksDrainMixin` 在帧循环中串行执行；用于读写游戏实体、战役状态或 UI 组件，避免并发竞态。主循环若在 10 秒内未排空队列会快速超时报错。
+  - 脚本内不得自行启动新线程调用 OpenGL；调试脚本不做沙箱限制，仅限本地可信环境使用。
 
-首轮不实现，后续按此预期补建：
+### 3.5 JVM 类热重载分级与 `HotswapClassTransformer` 边界
 
-- 协议：MCP 2025-03-26 Streamable HTTP，`POST /mcp`（JSON-RPC）+ `GET /mcp`（SSE 通知流）；
-- 方法子集：`initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`ping`；
-- tools 预期：`script_compile`、`script_invoke`、`script_list`、`hotswap`、
-  `game_state_query`、`telemetry_query`（复用 automation 遥测）、
-  `screenshot`（复用 FramebufferCapture）；
-- resources 预期：调试日志尾部、automation 遥测 JSON、脚本句柄清单；
-- 不做：prompts、sampling、elicitation、OAuth（回环 + token 已足）；
-- 与 HTTP RPC 的关系：MCP 端点复用同一服务内核，仅加协议适配层。
+| 级别 | 能力 | 实现机制 | 当前状态 |
+| --- | --- | --- | --- |
+| L1 脚本类重载 | 编译源码并替换脚本句柄实例 | `ScriptCompiler` + 独立 `ScriptClassLoader` | 已实现 |
+| L2 方法体 HotSwap | 替换已加载类的方法体（HotSpot 限制：不可增删成员、不可改签名、已建实例字段布局不变） | `HotswapSupport` 在 `<outputDir>/hotswap-agent.jar` 生成微型 agent JAR，通过 `VirtualMachine.attach` + `loadAgent` 获取 `Instrumentation`，再调用 `redefineClasses` | 已实现 |
+| `dev` 热重载变换器 | 在 IDEA JDWP HotSwap 或 `redefineClasses` 期间重跑既有字节码变换链 | `DebugServerBootstrap.installHotswapTransformIfEnabled()` 挂载 `HotswapClassTransformer` | 已实现 |
+| L3 全形态重载 | 增删方法与字段 | 需 DCEVM / JBR 等增强 JVM 运行时 | 不纳入范围 |
 
-### 3.6 Agent SKILL 两份（项目级 `.kimi-code/skills/`）
+**与常规类加载规则的严格边界**（与仓库根 `AGENTS.md` 一致）：
 
-- `workflow-ssoptimizer-script-debug`：script 编译/调用/重载的调用约定、
-  threadMode 选择准则（默认 new；改游戏状态必须 main）、DebugContext 可用
-  句柄清单、常见配方（打印实体状态、临时 patch 一个判定、截图对比）；
-- `workflow-ssoptimizer-hotreload`：L1 重载流程、L2 hotswap 的限制清单
-  （仅方法体/不可改签名/已建实例字段不变）与失败判读。
+1. SSOptimizer 禁止使用 `-javaagent:` 作为常规类加载变换通道；`sso-debug` 的自 attach 仅限调试会话启用，正式发行包默认完全关闭。
+2. `HotswapClassTransformer.transform(...)` 在常规类加载路径（`classBeingRedefined == null`）直接返回 `null`，绝不介入常规类加载，仅在已加载类发生重定义且类加载器匹配目标 `LaunchClassLoader` 时，通过 `BytecodeTransformPipeline` 重新执行既有变换链。
+3. 变换器内置前缀排除表（`java/`、`jdk/`、`sun/`、`javax/`、`org/lwjgl/`、`org/spongepowered/`、`com/llamalad7/mixinextras/`、`net/minecraft/launchwrapper/`、`com/gtnewhorizons/retrofuturabootstrap/`、`github/kasuminova/flare2d/bridge/opengl/`、`github/kasuminova/ssoptimizer/util/`、`ssoptimizer/standalone/`）与 `ThreadLocal` 重入保护，避免触发递归变换或破坏基础设施类。
+4. `hotswap` RPC 仅重定义 `className` 指定的主类；若源码编译产生了额外的嵌套类或辅助类，会记录警告日志提示新辅助类不会被重定义。
 
-SKILL 内命令走 `curl` 直连 HTTP RPC 端点，不依赖任何 MCP 客户端能力。
+### 3.6 MCP 与 Kotlin 脚本现状（延期项）
 
-## 4. 分期实现计划
+- **独立 debug MCP 服务器（未实现，保持延期）**：当前 `sso-debug` 仅提供 `/rpc` HTTP JSON-RPC 端点，不内置 `/mcp` 服务端。离线性能分析领域的 MCP stdio 服务器已由 `tools/profile`（`sso-profile mcp`，遵循 MCP `2025-11-25` 规范，提供 19 个只读分析与会话管理工具）独立实现，与游戏内实时调试服务职责分离。若未来需要为 `sso-debug` 增加 MCP 适配层，可复用 `DebugRpcRouter` 内核扩展 `POST /mcp` 与资源只读端点。
+- **Kotlin 动态脚本（未实现，保持延期）**：`kotlin-compiler-embeddable` 体积约 80 MB，不适合打包进核心产物；预期保留为按需外部 JAR 扩展方案，当前仅支持 Java 脚本。
 
-| 期 | 内容 | 验收 |
+### 3.7 Agent SKILL 文档
+
+项目级调试工作流文档位于 `.agent/skills/`，均通过 `curl` 直接访问 `/rpc`：
+
+- `.agent/skills/workflow-ssoptimizer-script-debug/SKILL.md`：说明调试服务启用方式、token 读取、`ping`/`version`/`debug_stats`/`script_compile`/`script_invoke`/`script_list`/`hotswap` 端点用法、`threadMode` 选择准则与常见脚本配方；
+- `.agent/skills/workflow-ssoptimizer-hotreload/SKILL.md`：说明 L1 与 L2 热重载的选用边界、`hotswap` RPC 调用格式、HotSpot 重定义限制清单与常见错误判读。
+
+## 4. 实施里程碑状态
+
+| 阶段 | 内容 | 当前状态 |
 | --- | --- | --- |
-| P1 骨架 | sso-debug 模块、DebugConfig（enabled/port/token）、Gson shade 接线、HTTP 服务、`ping`/`version` RPC、注册进 settings.gradle.kts 与 sso-app 装配、AGENTS.md 模块地图更新 | 单元测试（配置解析/端点鉴权/Gson 编解码）+ smoke 启动带 `-Dssoptimizer.debug.enabled=true` 后 curl ping 通 |
-| P2 脚本引擎 | Java 编译管线、句柄注册表、L1 重载、threadMode（new 默认/main）、`script_compile`/`script_invoke`/`script_list` RPC | 单元测试（编译→调用→重编译→新行为生效；main 模式与主线程串行断言）+ 游戏内脚本读回 FPS |
-| P3 SKILL | 两份 SKILL 落 `.kimi-code/skills/` | 按 SKILL 配方完成一次实机脚本调试 |
-| P4 L2 hotswap | 自 attach + redefineClasses、`hotswap` RPC、AGENTS.md 例外条款 | 单元测试（方法体重定义后新行为生效）+ 游戏内热替换一处调试方法体验证 |
-| P5（后续） | MCP 服务器（§3.5）/ Kotlin 编译器按需加载 | 视排期 |
+| P1 骨架 | `:modules:features:sso-debug` 模块、`DebugConfig`、`DebugServer`、`DebugRpcRouter`（`ping`/`version`）、`SharedBootstrap` 装配 | 已完成 |
+| P2 脚本引擎 | `ScriptCompiler`、`ScriptRegistry`、L1 重载、`ThreadMode`（`new`/`main`）、`MainThreadTasks` 与 `MainThreadTasksDrainMixin`、`GameStateNoWindowIdleMixin`、`script_compile`/`script_invoke`/`script_list`/`debug_stats` RPC | 已完成 |
+| P3 Agent SKILL | `.agent/skills/workflow-ssoptimizer-script-debug/` 与 `.agent/skills/workflow-ssoptimizer-hotreload/` | 已完成 |
+| P4 L2 HotSwap 与热重载变换 | `HotswapAgent`、`HotswapSupport`、`hotswap` RPC、`HotswapClassTransformer`、`BytecodeTransformPipeline`、`ssoptimizer.dev.hotswapTransform` | 已完成 |
+| P5 扩展项 | `sso-debug` 独立 MCP 适配层、Kotlin 脚本编译器按需加载 | 延期未实施 |
 
-## 5. 风险与开放问题
+## 5. 使用注意事项与已知限制
 
-1. **脚本 classpath 完整性**：LaunchClassLoader 的 jar 清单需运行时枚举
-   （`java.class.path` 在 RFB 体系下不全），P2 需实测编译可见性，缺口用
-   模块自身编译期 classpath 显式补齐；
-2. **自 attach 的 JDK 版本敏感性**：`jdk.attach.allowAttachSelf` 运行期
-   setProperty 的路径在 JDK 9+ 各发行版行为一致（ByteBuddy 依赖此路径多年），
-   但属未标准化行为，P4 开工先在 zulu25 上做一次最小验证；
-3. **GL 线程安全**：脚本在主线程模式下可触碰渲染状态，调试接口本身是
-   「受信任的破坏力」，不做沙箱；SKILL 文档明示仅限本地调试；
-4. **端口冲突**：默认端口被占时递增重试 8471–8480，全失败则启动期报错关闭
-   （不留静默兜底）；
-5. **Kotlin 编译器分发**：80MB 可选 jar 的分发渠道未定（随 release 附件 / 用户自放）。
+1. **自 attach 启动参数**：JDK 25 必须在启动参数中携带 `-Djdk.attach.allowAttachSelf=true`。使用 Standalone 启动器启动时该参数已默认注入；在非 Standalone 自定义命令行或测试环境中调用 `hotswap` 或启用 `ssoptimizer.dev.hotswapTransform` 时须显式传入。
+2. **仅限本地可信调试**：服务虽仅绑定 `127.0.0.1` 并要求随机 token 鉴权，但编译执行的脚本拥有游戏进程完整权限，切勿在面向玩家的正式配置中开启。
+3. **重定义与 Mixin/ASM 的关系**：开启 `ssoptimizer.dev.hotswapTransform=true` 后，IDEA JDWP HotSwap 或 `redefineClasses` 会重跑 `LaunchClassLoader` 的变换链；未开启时直接通过 `hotswap` RPC 替换已被 Mixin/ASM 改写过的类会覆盖掉既有织入字节码，因此不建议在未启用热重载变换器时直接热替换已织入的游戏热路径类。
+4. **端口占用行为**：默认从 `8471` 起最多连续尝试 10 个端口（`8471`–`8480`）；全部被占用时启动直接报错并回滚服务状态，不做静默跳过。

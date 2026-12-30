@@ -1,245 +1,230 @@
 # SSOptimizer 系统属性清单
 
-本文档盘点 SSOptimizer 运行时读取的全部 `-Dssoptimizer.*` JVM 系统属性，供配置参考与后续维护核对。
+本文档盘点 SSOptimizer 当前仓库实际读取与写入的全部 JVM 系统属性（`-Dssoptimizer.*` 及关键宿主/原版属性），涵盖 `modules/` 与 `mods/` 各模块，供启动排障、自动化脚本与后续维护核对。
 
-这些属性是用户可配置的稳定 ABI：**不收敛改名、保持用户兼容**。任何语义调整都应保留原属性名与默认值行为，需要行为变更时优先新增属性，破坏性改动只允许在显式声明的大版本迁移中发生。本清单对应 **coremod 化后（NanoForge coremod 取代 javaagent 通道）** 的代码状态，读取位置相对 `app/src/main/java`。
+> **架构变化说明**：当前项目已全面迁移至 Standalone 独立启动器与多模块 Gradle 架构，绝大多数面向玩家和日常调优的功能开关（渲染、战斗、战役、加载、字体、输入法、存档、性能分析、诊断日志，共 74 项）已统一收归至 `ssoptimizer.json`（由 `SsoConfig` 与 `SsoConfigSchema` 管理，当前 `schemaVersion = 5`，支持游戏内设置面板修改及热生效/重启生效）。JVM 系统属性现在仅保留**配置文件定位、目录覆盖、渲染/调试诊断、自动化与基准测试、Standalone 启动器与宿主进程通信**等运行前或开发排障选项。
 
-## 默认值约定（以代码为准）
+## 默认值与传递约定
 
 | 读取方式 | 未设置时行为 |
-|---|---|
+| --- | --- |
 | `Boolean.getBoolean(key)` | `false` |
-| `System.getProperty(key, "x")` | `"x"` |
-| `System.getProperty(key)` | `null`（各读取点的 null 语义见下，通常回退到自动探测或默认路径） |
-| `Integer.getInteger(key, n)` / `Long.getLong(key, n)` | `n`（部分读取点还带下限钳制，见各条目） |
 | `Boolean.parseBoolean(System.getProperty(key, "true"))` | `true` |
+| `Boolean.parseBoolean(System.getProperty(key, "false"))` | `false` |
+| `System.getProperty(key, "x")` | `"x"` |
+| `System.getProperty(key)` | `null`（通常自动探测或使用默认路径） |
+| `Integer.getInteger(key, n)` / `Integer.parseInt(...)` | 默认整数 `n`（非法值按各读取点处理，详见对应条目） |
 
-## ASM 与 Mixin 改写开关
+Standalone 启动器转发规则（`modules/platform/sso-standalone/.../JvmSettings.java` 与 `GameProcess.java`）：启动器会把当前进程中满足 `ssoptimizer.*` 前缀、且不属于 `ssoptimizer.standalone.*` 与 `ssoptimizer.native.path*` 的系统属性自动传递到游戏子进程。
 
-引擎级改写都支持 `-Dssoptimizer.disable.<key>=true` 单独禁用。ASM 处理器的开关由 `bootstrap/SSOptimizerCorePlugin.java` 的 `registerIf` 与 `registerSystemIf` 在注册时读取；Mixin 的开关由 `mixin/SSOptimizerMixinConfigPlugin` 在织入期读取。
+---
 
-引擎级 key：
+## 1. 核心配置、限帧与原生库（`sso-core`）
 
-| 属性 | 对应处理器 | 作用 |
-|---|---|---|
-| `ssoptimizer.disable.launcherdirectstart` | `LauncherDirectStartProcessor` | 跳过启动器直启注入（配套运行时属性见「启动器」节） |
-| `ssoptimizer.disable.textureloader` | `TextureLoaderMixin`、`TextureLoaderUploadMixin`、`TextureLoaderUploadDirectMixin` | 跳过 TextureLoader 像素转换、尺寸计算、路径加载、图片解码与纹理上传优化（Mixin 织入期门控，上传 Mixin 按渲染线程模式二选一） |
-| `ssoptimizer.disable.linuxdisplayime` | `LinuxDisplayImeProcessor` | 跳过 Linux 显示层 IME 注入 |
-| `ssoptimizer.disable.linuxkeyboardime` | `LinuxKeyboardImeProcessor` | 跳过 Linux 键盘 IME 注入 |
-| `ssoptimizer.disable.windowsdisplayime` | `WindowsDisplayImeProcessor` | 跳过 Windows 显示层 IME 注入 |
-| `ssoptimizer.disable.tooltiptextfieldime` | `TooltipTextFieldFactoryMixin` | 跳过提示框文本域 IME 注入（Mixin 织入期门控，`SSOptimizerMixinConfigPlugin`） |
-| `ssoptimizer.disable.settingstextfieldime` | `SettingsTextFieldFactoryMixin` | 跳过设置页文本域 IME 注入（Mixin 织入期门控） |
-| `ssoptimizer.disable.textfieldimplime` | `TextFieldImplementationMixin` | 跳过文本域实现 IME 注入（Mixin 织入期门控） |
-| `ssoptimizer.disable.originalfontstream` | `OriginalFontResourceStreamMixin` | 跳过原版字体资源流替换（Mixin 织入期门控） |
-| `ssoptimizer.disable.caseinsensitiveresource` | `ResourceLoaderOpenStreamFallbackMixin` | 跳过大小写不敏感资源回退（Mixin 织入期门控） |
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.config.file` | String | 当前工作目录 `ssoptimizer.json`（Standalone 默认注入 `<work>/ssoptimizer.json`） | `SsoConfig` 静态初始化 | 指定统一配置文件路径；显式指定且文件不存在时自动写出默认配置 | `modules/common/sso-core/src/main/java/github/kasuminova/ssoptimizer/common/config/SsoConfig.java` |
+| `ssoptimizer.framePacer.enabled` | boolean | `true` | `FramePacer` 静态初始化 | 启用高精度软件限帧与 VSync 失效自动切换；设 `false` 停用 `FramePacer` 并保持原版限帧行为 | `modules/common/sso-core/src/main/java/github/kasuminova/ssoptimizer/common/frame/FramePacer.java` |
+| `ssoptimizer.native.path.<module>` | String | `null`（回退 `<modsDir>/ssoptimizer/native/<平台>/libssoptimizer_<module>.<ext>`） | 各原生模块按需加载 | 覆盖指定原生模块的动态库路径（`<module>` 为 `render`、`loading`、`texcompress`、`font`、`ime`）；Standalone 启动器自动为这 5 个模块注入路径 | `modules/common/sso-core/src/main/java/github/kasuminova/ssoptimizer/common/runtime/NativeLibraryResolver.java`、`modules/platform/sso-standalone/src/main/java/ssoptimizer/standalone/launch/PlatformFiles.java` |
+| `ssoptimizer.native.path` | String | `null` | `render` 原生库加载 | 仅对 `render` 模块生效，作为 `ssoptimizer.native.path.render` 未设置时的通用路径覆盖 | `modules/common/sso-core/src/main/java/github/kasuminova/ssoptimizer/common/runtime/NativeLibraryResolver.java` |
 
-> 注：批次 1 已把 Sprite/BitmapFontRenderer/TexturedStrip/ContrailEngine/CollisionGridQuery/粒子三件套/TextureObject/LoadingUtils/LinuxEvent 的处理器迁移为 Mixin（`mixins.ssoptimizer.json` 对应条目），相关 `ssoptimizer.disable.*` 开关随 ASM 注册一并移除，不再可配置。
+---
 
-## 字体
+## 2. 渲染桥接与诊断（`flare2d-glbridge`）
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.font.ttf.enable` | `true` | 启用 TTF 生成的字体覆盖（替代原版位图字体资源流） | `common/font/OriginalGameFontOverrides.java:71` |
-| `ssoptimizer.font.ttf.dir` | 无（`null` → `<工作目录>/<mods>/ssoptimizer/fonts`） | 自定义 TTF 字体源目录 | `common/font/OriginalGameFontOverrides.java:165` |
-| `ssoptimizer.font.ttf.debug` | `false` | 开启字体覆盖命中/未命中调试日志 | `common/font/OriginalGameFontOverrides.java:47,59,64,147` |
-| `ssoptimizer.font.export` | `false` | 导出生成的 BMFont 产物与 manifest（A/B 检查用） | `common/font/FontArtifactExporter.java:25` |
-| `ssoptimizer.font.export.dir` | 无（`null` → `<工作目录>/ssoptimizer-font-export`） | 指定导出目录；设置该属性本身即视为开启导出 | `common/font/FontArtifactExporter.java:23,56` |
-| `ssoptimizer.font.screenscale.override` | 无（`null` 或非正数 → 自动解析） | 强制指定屏幕缩放倍率，用于字体图集生成 | `common/font/EffectiveScreenScale.java:44` |
-| `ssoptimizer.font.rasterizer` | `"auto"` | 字体光栅化后端：`native` / `auto`（P4 起 TTF 路径仅 native，其它取值按 `auto` 处理） | `common/font/NativeFontRasterizer.java:26` |
-| `ssoptimizer.font.hint` | `"auto"` | 字体 hint 模式 | `common/font/NativeFontRasterizer.java:129` |
-| `ssoptimizer.font.forceautohint` | `"auto"` | 强制 autohint 模式 | `common/font/NativeFontRasterizer.java:145` |
-| `ssoptimizer.disable.fontcache` | `false` | 禁用生成的字体包持久缓存 | `common/font/FontPackCache.java:35` |
-| `ssoptimizer.fontcache.dir` | 无（`null` → `<mods>/ssoptimizer/cache/fonts/zstd/v6`） | 自定义字体包缓存目录 | `common/font/FontPackCache.java:181` |
-| `ssoptimizer.font.atlas.pageSize` | `2048` | TTF 动态字形图集单页边长（像素，GL_ALPHA8） | `common/font/atlas/DynamicGlyphAtlas.java` |
-| `ssoptimizer.font.atlas.maxPages` | `32` | 图集全局页数上限，超限按 (face, sizeBucket, strokeBucket) 整组 LRU 淘汰 | `common/font/atlas/DynamicGlyphAtlas.java` |
-| `ssoptimizer.font.atlas.debug` | `false` | 图集命中/未命中/页数/上传量诊断日志 | `common/font/atlas/FontAtlasDiagnostics.java` |
-| `ssoptimizer.font.stroke.synthesize` | `true` | TTF 源下描边/边框在栅格化层合成（单 pass 剪影）；false 回退原版多 pass | `common/font/layout/TextLayoutEngine.java` |
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.render.disablePersistentBuffer` | boolean | `false` | `BridgeSupport` 静态初始化 | 禁用持久映射环形流缓冲（`ARB_buffer_storage`），改用常规流缓冲上传，用于排查特定驱动兼容性 | `modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/state/BridgeSupport.java` |
+| `ssoptimizer.render.diagnosticsLog` | boolean | `false` | `RenderQueueImpl` 静态初始化 | 开启渲染队列周期性合批中断与管线诊断日志输出 | `modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderQueueImpl.java` |
+| `ssoptimizer.render.gpuTimingLog` | boolean | `false` | `RenderQueueImpl` 静态初始化 | 与 `ssoptimizer.render.diagnosticsLog` 任一为 `true` 时即开启渲染诊断与 GPU 计时日志 | `modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderQueueImpl.java` |
 
-## 纹理/加载
+---
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.disable.texturecache` | `false` | 禁用纹理像素转换磁盘缓存（Zstd 压缩，MD5 校验） | `common/loading/TextureConversionCache.java:58` |
-| `ssoptimizer.texturecache.dir` | 无（`null` → `<mods>/ssoptimizer/cache/textures/zstd/v4`） | 自定义纹理缓存目录 | `common/loading/TextureConversionCache.java:332` |
-| `ssoptimizer.texturecache.memory.maxbytes` | `67108864`（64 MiB，下限 0） | 纹理缓存内存上限 | `common/loading/TextureConversionCache.java:347` |
-| `ssoptimizer.disable.texturecache.warmup` | `false` | 禁用启动期后台把磁盘缓存预热到内存 | `common/loading/TextureConversionCache.java:191` |
-| `ssoptimizer.disable.npot` | `false` | 禁用 NPOT 探测，纹理尺寸统一向上取 2 的幂 | `common/loading/TextureDimensionSupport.java:34` |
-| `ssoptimizer.force.npot` | `false` | 强制启用 NPOT，跳过 GL 能力探测 | `common/loading/TextureDimensionSupport.java:37` |
-| `ssoptimizer.texcompress.enable` | `true` | GPU 纹理压缩（BC 族）总开关；false 时整特性视为不可用（全程未压缩路径） | `common/loading/TextureCompressionSupport.java` |
-| `ssoptimizer.texcompress.format` | `auto` | 压缩格式收窄：`auto`（bc7 优先、bc3 回退）/ `bc7` / `bc3`（强制 bc3 时即便 bc7 可用也用 BC3） | `common/loading/TextureCompressionSupport.java` |
-| `ssoptimizer.texcompress.quality` | `normal` | 后台压缩质量档：`fast` / `normal` / `high`，投递压缩任务时读取 | `common/loading/TextureCompressionScheduler.java` |
-| `ssoptimizer.texcompress.highQualityPaths` | 空 | 高质量路径模式（逗号分隔子串，大小写不敏感）：命中的贴图强制 `high` 质量档，优先于全局 `quality`。默认空——背景/特效类贴图实测 high 档 BC7 仍有可见色阶，已由 `excludePaths` 默认排除面绕过压缩；本属性留给「宁可压缩也要省显存」的自定义场景 | `common/loading/TextureCompressionScheduler.java` |
-| `ssoptimizer.texcompress.excludePaths` | `background,starscape,nebula,illustration,/fx/` | 压缩排除路径模式（逗号分隔子串，大小写不敏感）：命中的贴图完全不压缩，保持 RGBA8 上传。默认排除背景/插画/星云/特效类大面积平滑渐变贴图（实测色阶不可接受）；置空字符串恢复全量压缩 | `common/loading/TextureCompressionEligibility.java` |
-| `ssoptimizer.texcompress.mode` | `background` | 压缩时机：`background`（后台线程压缩，首轮未压缩上传）/ `eager`（加载时同步压缩，首轮即压缩形态上传，首轮加载耗时显著增加，建议搭配 `quality=fast`） | `common/loading/TextureCompressionSupport.java` |
-| `ssoptimizer.texcompress.hotreload` | `true` | 热重传：后台压缩完成后，已驻留的未压缩纹理进入待升级队列；绑定路径按时间间隔与单次预算主动排空队列并原地重传，不依赖同一纹理再次绑定 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.texcompress.bc1ForOpaque` | `false` | BC1 显存优先：BC7 可用时，实际像素全不透明的大图（最长边 ≥256）也选 BC1（画质换显存）；BC3 回退场景下非 FULL alpha 的大图走 BC1，不受此开关影响 | `common/loading/TextureCompressionSupport.java` |
-| `ssoptimizer.texcompress.deferredPrepass` | `true` | 延迟上传（deferred）纹理的后台压缩预处理：不持有像素、等首绑的纹理提前在后台完成解码+转换+压缩，首绑直接吃压缩缓存 | `common/loading/TextureCompressionScheduler.java` |
-| `ssoptimizer.bctexcache.dir` | 无（`null` → `<mods>/ssoptimizer/cache/textures-bc/<formatTag>/v1`） | 自定义压缩纹理（SSOBC+zstd）缓存根目录（覆盖后仍按 formatTag/v1 分层） | `common/loading/CompressedTextureCache.java` |
-| `ssoptimizer.bctexcache.memory.maxbytes` | `67108864`（64 MiB，下限 0） | 压缩纹理缓存内存上限 | `common/loading/CompressedTextureCache.java` |
-| `ssoptimizer.disable.nativepngdecoder` | `false` | 禁用 JNI 原生 PNG 解码器 | `common/loading/NativePngDecoder.java:57` |
-| `ssoptimizer.disable.lazytextureupload` | `false` | 禁用惰性纹理上传（启动只留元数据，首次绑定才传 GPU） | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.lazytextureupload.minimalstartup` | `true` | 最小化启动纹理（managed 图形资源且 ≥ trackminbytes）延迟上传 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.lazytextureupload.minbytes` | `1048576`（1 MiB，下限 262144） | GPU 估算字节数低于此值的纹理不延迟上传 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.lazytextureupload.trackminbytes` | `65536`（64 KiB，下限 16384） | 纳入驻留跟踪的最小 GPU 字节数 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.lazytextureupload.idleunloadmillis` | `0` | 纹理空闲多少毫秒后卸载（0 = 不按空闲卸载） | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.lazytextureupload.previewprotectmillis` | `300000`（5 分钟） | 舰船/空间站/武器预览纹理的额外保护期，不被空闲卸载 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.lazytextureupload.sweepintervalmillis` | `1000`（下限 250） | 驻留扫描周期 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.texturecomposition.reportintervalmillis` | `5000` | 纹理组成报告输出周期 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.texturemanager.logintervalmillis` | `15000` | 纹理管理器汇总日志周期 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.texturecomposition.reportfile` | `"ssoptimizer-texture-composition.tsv"` | 纹理组成报告文件路径 | `common/loading/TextureResidencyPolicy.java` |
-| `ssoptimizer.atlas.shipweapon` | `true` | 舰船/武器贴图动态图集总开关。settings.json graphics 段引用的贴图构建期整体排除（模组裸 UV 消费面）；`getTextureId` 不感知图集（模组消费者恒拿独立纹理 id），图集 id 仅经 `AtlasTextureResolver` 对 Sprite 渲染路径可见 | `common/render/atlas/ShipWeaponAtlas.java:62` |
-| `ssoptimizer.atlas.shipweapon.dumpdir` | 无（`null` → 不导出） | 图集构建时把每页写成 PNG 到指定目录，供检查空间利用率 | `common/render/atlas/ShipWeaponAtlas.java:63` |
-| `ssoptimizer.texture.tracepath` | 空（关闭） | 定点诊断：路径含该子串的纹理在 getTextureId/bindTexture 时输出 INFO 轨迹；特殊值 `ALL` 每路径记一次并附调用栈 | `common/loading/TextureBinding.java:29` |
-| `ssoptimizer.loading.workerClass` | `github.kasuminova.ssoptimizer.common.loading.ParallelImagePreloadWorker` | 自定义延迟图片预加载 worker 类（须实现 `Runnable` 且有无参构造） | `common/loading/ParallelImagePreloadCoordinator.java:57` |
-| `ssoptimizer.loading.parallelism` | `max(2, CPU 核数/2)`（下限 1） | 延迟图片预加载并行度；Wave 3 起兼作 Spec DAG 加载与 Variant 解析（`SpecLoadScheduler` / `SpecStoreMixin.loadVariants`）的 Semaphore 最大并发闸门（任务跑在 VtWorkers 虚拟线程上，闸门约束加载期 CPU/磁盘争抢） | `common/loading/ParallelImagePreloadCoordinator.java:77`，`common/loading/SpecLoadScheduler.java` |
-| `ssoptimizer.disable.parallelpreload` | `false` | 禁用并行图片预加载（并行度降为 1） | `common/loading/ParallelImagePreloadCoordinator.java:73` |
+## 3. 字体、压缩纹理与脚本目录（`sso-font`、`sso-loading`）
 
-## 声音加载
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.font.ttf.dir` | String | `<modsDir>/ssoptimizer/fonts`（Standalone 默认注入 `<home>/fonts`） | 解析 TTF 字体目录时 | 覆盖自定义 TTF 字体文件目录 | `modules/features/sso-font/src/main/java/github/kasuminova/ssoptimizer/common/font/OriginalGameFontOverrides.java` |
+| `ssoptimizer.bctexcache.dir` | String | `<modsDir>/ssoptimizer/cache/textures-bc`（Standalone 默认注入 `<cache>/textures-bc`） | 读写 BC 压缩纹理缓存时 | 覆盖 BC 压缩纹理（SSOBC + Zstd）缓存根目录，其下仍按 `<formatTag>/v1` 分层 | `modules/features/sso-loading/src/main/java/github/kasuminova/ssoptimizer/common/loading/texture/compress/CompressedTextureCache.java` |
+| `ssoptimizer.scriptcache.dir` | String | `<modsDir>/ssoptimizer/cache/scripts/janino/v2-rt`（Standalone 默认注入 `<cache>/scripts/janino`） | 读写 Janino 脚本缓存时 | 覆盖 Janino 模组脚本字节码磁盘缓存目录 | `modules/features/sso-loading/src/main/java/github/kasuminova/ssoptimizer/common/loading/spec/JaninoScriptCompilerCoordinator.java` |
+| `ssoptimizer.janino.lwjgl2.jars` | String | `null`（自动读取 `<ssoptimizer.standalone.game>/starsector-core/` 或当前目录下的 `lwjgl.jar` 与 `lwjgl_util.jar`） | 首次编译脚本解析 LWJGL 2 元数据时 | 指定 Janino 编译期用于提供原版 LWJGL 2 类元数据的 JAR 列表（以 `File.pathSeparator` 分隔），仅解析 `.class` 不加载到 JVM | `modules/features/sso-loading/src/main/java/github/kasuminova/ssoptimizer/common/loading/spec/Lwjgl2ClassArchive.java` |
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.disable.parallelsoundload` | `false` | 禁用声音文件并行预读 | `common/loading/sound/ParallelSoundLoadCoordinator.java:135,185` |
-| `ssoptimizer.soundload.parallelism` | `max(2, CPU 核数/2)`（下限 1） | 声音预读最大并发闸门（Semaphore 许可数；Wave 3 起预读任务跑在 VtWorkers 虚拟线程上，闸门约束磁盘带宽与在途内存——在途字节不计入 cache.maxbytes 账目） | `common/loading/sound/ParallelSoundLoadCoordinator.java:407` |
-| `ssoptimizer.soundload.cache.maxbytes` | `134217728`（128 MiB，下限 0） | 声音预读内存缓存上限 | `common/loading/sound/ParallelSoundLoadCoordinator.java:365` |
+> 注：`GameProcess` 在默认目录映射中仍向子进程注入 `ssoptimizer.fontcache.dir=<cache>/fonts`，但旧版静态 BMFont 磁盘缓存类 `FontPackCache` 已随 TTF 动态字形图集化移除，当前游戏运行期不再读取该属性。
 
-## 脚本编译缓存
+---
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.scriptcache.dir` | 无（`null` → `<mods>/ssoptimizer/cache/scripts/janino/v2`，分离渲染模式为 `v2-rt`） | Janino 脚本字节码缓存目录 | `common/loading/script/JaninoScriptCompilerCoordinator.java:575` |
-| `ssoptimizer.disable.scriptcache` | `false` | 禁用脚本字节码磁盘缓存（每次重新编译） | `common/loading/script/JaninoScriptCompilerCoordinator.java:122,177` |
-| `ssoptimizer.disable.scriptprewarm` | `false` | 禁用首次脚本加载时的后台并行预编译 | `common/loading/script/JaninoScriptCompilerCoordinator.java:196` |
-| `ssoptimizer.scriptcompile.parallelism` | `max(2, CPU 核数/2)`（下限 1） | 脚本预编译最大并发闸门（Semaphore 许可数；Wave 3 起预热任务跑在 VtWorkers 虚拟线程上，闸门约束在途编译器实例的堆内存尖峰） | `common/loading/script/JaninoScriptCompilerCoordinator.java:598` |
+## 4. 调试服务与热重载（`sso-debug`）
 
-## 存档/XStream
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.debug.enabled` | boolean | `false` | 启动期装配（`SharedBootstrap`）与 Mixin 初始化 | 启用本地 HTTP JSON-RPC 调试服务（`127.0.0.1`），同时禁用窗口失焦空转暂停 | `modules/features/sso-debug/src/main/java/github/kasuminova/ssoptimizer/common/debug/DebugConfig.java`、`mixin/debug/GameStateNoWindowIdleMixin.java` |
+| `ssoptimizer.debug.port` | int | `8471` | 启动期（服务启动时） | 调试服务监听端口；被占用时递增尝试最多 10 个端口（`8471`–`8480`），设 `0` 绑定临时端口 | `modules/features/sso-debug/src/main/java/github/kasuminova/ssoptimizer/common/debug/DebugConfig.java`、`DebugServer.java` |
+| `ssoptimizer.debug.outputDir` | String | `<user.dir>/ssoptimizer-debug-output` | 启动期（服务启动或 HotSwap 时） | 调试输出目录，用于保存 `debug-token`（POSIX `0600`）与临时生成的 `hotswap-agent.jar` | `modules/features/sso-debug/src/main/java/github/kasuminova/ssoptimizer/common/debug/DebugConfig.java` |
+| `ssoptimizer.debug.token` | String | `""`（随机生成 48 位十六进制令牌） | 启动期（服务启动时） | 显式指定 Bearer 鉴权令牌 | `modules/features/sso-debug/src/main/java/github/kasuminova/ssoptimizer/common/debug/DebugConfig.java`、`DebugServer.java` |
+| `ssoptimizer.debug.nowindowidle` | boolean | `false` | `GameStateNoWindowIdleMixin` 类初始化 | 单独禁止窗口失焦时暂停主循环（拦截 `idleWhileWindowNotVisible` 返回 `false`），无需启动 HTTP 服务 | `modules/features/sso-debug/src/main/java/github/kasuminova/ssoptimizer/mixin/debug/GameStateNoWindowIdleMixin.java` |
+| `ssoptimizer.dev.hotswapTransform` | boolean | `false` | 启动期装配（`SharedBootstrap`） | 挂载 `HotswapClassTransformer`，在 IDEA JDWP HotSwap 或 `redefineClasses` 期间重跑 `LaunchClassLoader` 既有变换链（不介入常规类加载，要求启动参数带 `-Djdk.attach.allowAttachSelf=true`） | `modules/features/sso-debug/src/main/java/github/kasuminova/ssoptimizer/common/debug/DebugServerBootstrap.java` |
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.disable.xstream.fastfieldaccess` | `false` | 禁用 XStream 字段访问快路径（禁用后字段读写记录日志并抛出 `ObjectAccessException`，不再回退反射） | `common/save/XStreamFieldAccessHelper.java:28` |
-| `ssoptimizer.disable.txw2.queuedwriter` | `false` | 禁用 txw2 XML 批量队列写入器 | `common/save/Txw2CompactXmlWriterHelper.java:44` |
-| `ssoptimizer.txw2.queuedwriter.queuecapacity` | `16384`（下限 256） | 批量队列事件容量 | `common/save/Txw2CompactXmlWriterHelper.java:50` |
-| `ssoptimizer.txw2.queuedwriter.batchsize` | `256`（下限 16） | 批量队列批大小 | `common/save/Txw2CompactXmlWriterHelper.java:51` |
-| `ssoptimizer.save.referenceid.cache.max` | `1048576`（1 << 20，向上取 chunk 边界） | XStream reference-id 预计算上限 | `common/save/XStreamReferenceIdHelper.java:237` |
-| `ssoptimizer.disable.save.terrain.zstd` | `false` | 禁用地形 tile Zstd 写入格式（回退原版 Deflater 载荷） | `common/save/TerrainTileCompressionHelper.java:176` |
-| `ssoptimizer.disable.save.progress.overlay` | `false` | 禁用保存/读档进度界面回放 | `common/save/SaveProgressOverlayCoordinator.java:85,124,149,166,202,232,255,275` |
-| `ssoptimizer.save.progress.fps` | `0`（≤0 时按显示器刷新率） | 覆盖保存/读档进度界面目标刷新率（fps） | `common/save/SaveProgressOverlayCoordinator.java:418` |
-| `ssoptimizer.save.modloadtiming` | `false` | 读档后处理阶段模组 `onGameLoad` 逐项计时（读档结束输出 TOP 15 汇总日志） | `common/save/ModPluginLoadTimer.java` |
+---
 
-## 渲染
+## 5. 自动化、基准测试、抓帧诊断与启动直启（`sso-automation`）
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.render.allowFinish` | `false` | 战斗渲染循环中强制调用 `glFinish()`（调试用 GPU 同步） | `common/render/CombatStateTraversalHook.java:20` |
-| `ssoptimizer.render.shipengine.enable` | `true` | 舰船引擎火焰合批渲染总开关（设 `false` 回退立即模式等价路径） | `common/render/ShipEngineRenderToggle.java:10-11` |
-| `ssoptimizer.render.shipengine.mode` | `"vbo"` | 引擎合批模式：`vbo` / `immediate`（GL 能力不足自动降级；曾有的 `instanced` 模式因游戏上下文内属性获取异常已移除） | `common/render/engine/GlCapability.java`，`EngineBatchImpl.java` |
-| `ssoptimizer.render.shipengine.stats` | `false` | 引擎合批周期统计日志（每 300 次渲染输出实例数与 display list 回退计数） | `common/render/engine/EngineBatchImpl.java` |
-| `ssoptimizer.render.warroomtasks.enable` | `true` | 指挥界面任务连线帧内合批（`TaskIconManager.render` 边界收集，单次提交） | `common/render/warroom/WarroomTaskLineBatch.java` |
-| `ssoptimizer.render.spritebatch.stats` | `false` | Sprite 合批 P0 量化统计（只统计不改绘制）：战斗作用域内每 300 帧输出 quad 数/分组数/保序 run/禁区命中率 | `common/render/spritebatch/SpriteBatchStats.java`，`SpriteGroupStats.java` |
-| `ssoptimizer.render.spritebatch.enable` | `true` | Sprite 流式保序合批总开关（false 全部透传原版 `SpriteRenderHelper` 路径） | `common/render/spritebatch/SpriteBatchImpl.java`，`SpriteBatch.java` |
-| `ssoptimizer.render.shield.enable` | `true` | 护盾渲染优化开关（旋转递推 + 顶点缓存 + 合批） | `common/render/shield/ShieldRenderHelper.java` |
-| `ssoptimizer.render.shield.algo` | `"recurrence"` | 护盾顶点算法：`recurrence` / `raycast`（对照实现，实测约 8 倍劣化） | `common/render/shield/ShieldArcGeometry.java` |
-| `ssoptimizer.render.shipmasktess.enable` | `true` | Ship 蒙版三角化缓存开关（耳切 + WeakHashMap 缓存；false 走原 GLU 路径） | `common/render/tessellation/ShipMaskTessellationToggle.java` |
-| `ssoptimizer.render.contrail.lod` | `true` | 战役尾迹视口距离 LOD 总开关（false 时视口外舰队尾迹照常渲染，回退原版行为） | `common/render/campaign/CampaignContrailFrame.java:10-11` |
-| `ssoptimizer.render.contrail.lod.margin` | `3000` | 尾迹 LOD 视口外扩边距：舰队位置超出可视矩形该边距时整条尾迹跳过渲染；默认远大于尾迹实际长度，屏幕边缘无可见截断 | `common/render/campaign/CampaignContrailFrame.java:13-14` |
-| `ssoptimizer.render.contrail.maxpoints` | `256`（≤0 关闭上限） | 单条战役尾迹点数上限：超限后 `ContrailEngineV2.addPoint` 丢弃新点（旧点照常老化移除），约束 hyperspace/冲刺补点膨胀；稳态百级点数不触发 | `common/render/campaign/CampaignContrailPointCap.java:6-7`，`mixin/render/ContrailEngineV2Mixin.java` |
-| `ssoptimizer.textdiagnostics.enable` | `false` | 启用 v2 文本渲染诊断统计（render 接管的 pass/quad 聚合） | `common/render/engine/TextLayoutDiagnostics.java` |
-| `ssoptimizer.textdiagnostics.logintervalmillis` | `5000` | 文本渲染诊断汇总日志周期（≤0 停用） | `common/render/engine/TextLayoutDiagnostics.java` |
-| `ssoptimizer.renderthread.glErrorProbe` | `"off"` | RT 管线 GL 错误探针：`frame`（每帧末尾排空滞留 glGetError 并记 WARN）/ `command`（逐命令排空，重，仅定位用；该模式下录制侧把命令包装为 `ProbeSiteCommand` 捕获录制点堆栈，出错时输出去重后的录制点）。用于定位「滞留 GL 错误被模组健康校验（如 BoxUtil aux 线程 glInit）读到」类问题 | `flare2d/bridge/opengl/queue/RenderQueueImpl.java`（`GL_ERROR_PROBE_PROPERTY`）、`ProbeSiteCommand.java` |
-| `ssoptimizer.renderthread.stallPolicy` | `"warn"` | 阻塞式 GL 调用熔断策略（窗口 60 帧内 stall 帧 ≥30 触发）：`warn` 记限频 WARN（10s 冷却，附窗口统计与累计阻塞站点 top5）后放行——调用仍被正确服务，仅失去管线并行收益；`crash` 直接抛 `IllegalStateException`（开发排障用，非法值按 warn 处理并记 WARN） | `flare2d/bridge/opengl/queue/RenderQueueImpl.java`（`STALL_POLICY_PROPERTY`）、`StallDetector.java` |
-| `ssoptimizer.render.deferredGlEnd` | `true` | glEnd 延迟落帧：顶点流段在 glEnd 只记 OP_END，落帧推迟到非流式命令/帧尾/容量阈值（false 回退每 glEnd 立即落帧）；auxNative 路径强制保持立即落帧 | `bridge/opengl/BridgeSupport.java`、`GL11.java` |
-| `ssoptimizer.render.deferredGlEnd.thresholdBytes` | `1048576`（1MB） | 延迟落帧容量阈值：挂起流字节数达到即落帧兜底 | `bridge/opengl/BridgeSupport.java` |
-| `ssoptimizer.render.streamMatrixOps` | `true` | 流内矩阵指令：glPushMatrix/glPopMatrix/glLoadIdentity/glTranslatef/glRotatef/glScalef/glMatrixMode 在簿记后编码进顶点流（false 回退逐条 enqueue 老路径，glMatrixMode 回退路径保留去重）；auxNative 路径强制保持 enqueue 立即执行 | `bridge/opengl/BridgeSupport.java`、`GL11.java`、`VertexStream.java` |
+### 5.1 自动化场景与存读档循环
 
-## 线程资源
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.automation.enabled` | boolean | `false` | 标题界面帧循环与启动器兼容检查 | 启用游戏内自动化驱动；同时抑制启动器不兼容提示弹窗 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/automation/AutomationConfig.java`、`sso-standalone/.../GameBuildCheck.java` |
+| `ssoptimizer.automation.scenario` | String | `""` | 标题界面帧循环 | 指定自动化场景 ID（例如 `save_load_cycle`） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/automation/AutomationConfig.java`、`mixin/automation/TitleScreenAutomationMixin.java` |
+| `ssoptimizer.automation.outputDir` | String | `<user.dir>/ssoptimizer-automation-output` | 写出自动化遥测或产物时 | 自动化输出目录（如 `saveload-telemetry.json`） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/automation/AutomationConfig.java` |
+| `ssoptimizer.automation.saveload.saveDir` | String | `""`（`save_load_cycle` 必填） | 触发 `save_load_cycle` 时 | 目标存档目录名（相对 `<user.dir>/saves/`）或绝对路径；为空时抛出异常 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/automation/SaveLoadCycleDriver.java` |
+| `ssoptimizer.automation.saveload.settleFrames` | int | `30` | 触发 `save_load_cycle` 时 | 标题界面等待稳定的帧数，达到后开始读档 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/automation/SaveLoadCycleDriver.java` |
+| `ssoptimizer.automation.saveload.saveAfterLoad` | boolean | `true` | 读档完成后 | 读档成功后是否立即执行一次完整保存并记录 `saveMs`（成功退出码 `0`，保存失败退出码 `3`） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/automation/SaveLoadCycleDriver.java` |
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.workers.threads` | `max(cores-1, 1)` | 战斗 AI 帧内工作线程数，线程名为 `SSOptimizer-Shared-Worker-N`。值无效时记录警告并使用默认值 | `common/concurrent/SharedFrameWorkers.java` |
+### 5.2 自动基准测试（`BenchmarkConfig`）
 
-> Wave 3（B/C 类线程迁移）：后台 IO 阻塞与一次性批任务统一走 `common/concurrent/VtWorkers` 虚拟线程门面（ResourceIndex 快照/预读、声音预读、Spec DAG/Variant 解析、Janino 预热、图集解码、字体 CJK 预热、txw2 队列写线程）。原「固定池大小」属性的取舍见各条目：保护真实资源瓶颈的（`soundload.parallelism` / `loading.parallelism` / `scriptcompile.parallelism`）保留为 Semaphore 最大并发闸门，默认值与含义不变；仅约束平台线程数的（ResourceIndex 预读池）直接移除。有意不迁移：`TextureCompressionScheduler`（MIN_PRIORITY + 让步语义）、`RenderQueueImpl` 渲染线程（GL 上下文亲和）、全部 shutdown hook（关停阶段虚拟线程调度器已停用），均已在对应类 javadoc/注释标注。
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.bench.enabled` | boolean | `false` | 基准驱动初始化 | 启用自动战斗/启动基准模式 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.mission` | String | `"gl_benchmark"` | 基准驱动初始化 | 指定要自动运行的战斗任务（Mission）ID | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.durationSec` | int | `90` | 基准驱动初始化 | 正式采样时长（秒） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.warmupSec` | int | `20` | 基准驱动初始化 | 采样前预热时长（秒） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.screenshotIntervalSec` | int | `15` | 基准驱动初始化 | 周期性截图间隔（秒） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.profiler.enabled` | boolean | `true` | 基准驱动初始化 | 是否同时启用 `BenchmarkProfiler`（async-profiler）采集 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.profiler.event` | String | `"wall"` | 基准驱动初始化 | 基准采集的 async-profiler 事件类型 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.outputDir` | String | `<user.dir>/ssoptimizer-bench-output` | 基准驱动初始化 | 基准报告、截图与 JFR 输出目录 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.exit` | boolean | `true` | 基准结束时 | 基准跑完后是否自动退出游戏进程 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
+| `ssoptimizer.bench.startupOnly` | boolean | `false` | 基准驱动初始化 | 仅测量冷启动耗时，进入标题界面后即输出并结束 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/BenchmarkConfig.java` |
 
-## 战役逻辑
+### 5.3 指定帧抓取诊断（`DebugFrameCapture`）
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.campaign.combatPairing` | `true` | 交战检测格网分桶等价剪枝（结果集合与原版 O(F²) 双层循环完全一致；false 回退原版路径） | `common/campaign/CombatPairingGridHelper.java` |
-| `ssoptimizer.campaign.tacticalPrefilter` | `false` | TacticalModule 可见性扫描距离预过滤（逐字复刻原版距离 NONE 出口的等价剪枝；默认关，开启前见 `campaign-fleet-density-optimization.md` B5） | `common/campaign/TacticalVisibilityPrefilter.java` |
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.debug.framecapture.dir` | String | `null`（未设置即停用） | `DebugFrameCapture` 类初始化 | 指定帧抓取 PNG 输出目录；启用后在指定帧号抓取 `GL_FRONT` 与 `GL_BACK` 帧缓冲并记录 GL 状态与错误 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/DebugFrameCapture.java` |
+| `ssoptimizer.debug.framecapture.frame` | int | `600` | `DebugFrameCapture` 类初始化 | 单个抓帧目标帧号（未设置 `frames` 列表时生效） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/DebugFrameCapture.java` |
+| `ssoptimizer.debug.framecapture.frames` | String | `null` | `DebugFrameCapture` 类初始化 | 逗号分隔的多个目标帧号列表（如 `"120,300,600"`），设置后覆盖 `frame` | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/bench/DebugFrameCapture.java` |
 
-## 战斗逻辑
+### 5.4 启动器自动直启（`LauncherDirectStarter`）
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.collisionGridBvh` | `true` | CollisionGrid 扁平 BVH 查询优化（false 回退 fastutil 网格收集路径） | `common/combat/ai/grid/CollisionGridBvhImpl.java` |
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.launcher.autostart` | boolean | `false` | 启动器入口与 `StarfarerLauncher` 启动阶段 | 跳过启动器界面直接进入游戏（Standalone `Main` 同时将其视为 `--direct`） | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/launcher/LauncherDirectStarter.java`、`sso-standalone/.../Main.java` |
+| `ssoptimizer.launcher.autostart.res` | String | `null`（回退 `startRes`） | `tryDirectStart` | 直启分辨率，格式 `WxH` | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/launcher/LauncherDirectStarter.java` |
+| `ssoptimizer.launcher.autostart.fullscreen` | boolean | `false`（优先读 `startFS`） | `tryDirectStart` | 直启全屏开关 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/launcher/LauncherDirectStarter.java` |
+| `ssoptimizer.launcher.autostart.sound` | boolean | `true`（优先读 `startSound`） | `tryDirectStart` | 直启声音开关 | `modules/features/sso-automation/src/main/java/github/kasuminova/ssoptimizer/common/launcher/LauncherDirectStarter.java` |
 
-## 战役经济
+---
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.econ.advance.interval` | `2` | 市场推进降频间隔：每 N 次经济推进以累计 dt 转发一次真实 `Market.advance`（1=逐帧转发即关闭；非法值按 1 处理并记 WARN 一次） | `common/campaign/econ/MarketAdvanceThrottleHelper.java` |
+## 6. Standalone 启动器、SDL 窗口与宿主属性（`sso-standalone`、`sso-host-standalone`）
 
-市场回调可写入舰队路线和战役脚本集合，所有市场必须在战役线程按原顺序推进。旧实例中的 `ssoptimizer.econ.advance.parallel` 不再生效。
+### 6.1 启动器控制属性
 
-## IME 输入法
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.disabled` | boolean | `false` | `Main.run` | 设为 `true` 时禁用 SSOptimizer（等价命令行 `--no-sso`） | `modules/platform/sso-standalone/src/main/java/ssoptimizer/standalone/launch/Main.java` |
+| `ssoptimizer.launcher.noDialog` | boolean | `false` | 兼容检查失败时 | 禁止弹出桌面不兼容警告对话框，仅写控制台与诊断日志 | `modules/platform/sso-standalone/src/main/java/ssoptimizer/standalone/launch/GameBuildCheck.java` |
+| `ssoptimizer.benchmark.enabled` | boolean | `false` | 兼容检查失败时 | 仅用于 `GameBuildCheck` 判定无头基准场景以抑制交互弹窗（游戏内基准主开关为 `ssoptimizer.bench.enabled`） | `modules/platform/sso-standalone/src/main/java/ssoptimizer/standalone/launch/GameBuildCheck.java` |
+| `ssoptimizer.version` | String | JAR Manifest 实现版本 | `LaunchFiles.prepare` | 覆盖写入启动计划文件的 SSOptimizer 版本号 | `modules/platform/sso-standalone/src/main/java/ssoptimizer/standalone/launch/LaunchFiles.java` |
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.ime.enable` | `true` | IME 输入法功能总开关 | `common/input/ime/ImeProperties.java:19` |
-| `ssoptimizer.ime.backend` | `"auto"` | IME 后端：`linux-xim` / `windows-imm` / `none` / `auto` | `common/input/ime/ImeProperties.java:23` |
-| `ssoptimizer.ime.diagnostics` | `false` | 启用 IME 诊断日志 | `common/input/ime/ImeProperties.java:37` |
+### 6.2 SDL3 窗口配置属性（`SdlWindowSpec`）
 
-## 启动器
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.window.width` | int | `1280`（须正整数） | 创建 SDL 窗口时 | 初始窗口宽度（像素）；从统一启动器交接至游戏阶段时由 `GameProcess` 自动覆写 | `modules/platform/sso-host-standalone/src/main/java/ssoptimizer/standalone/host/SdlWindowSpec.java` |
+| `ssoptimizer.window.height` | int | `720`（须正整数） | 创建 SDL 窗口时 | 初始窗口高度（像素） | `modules/platform/sso-host-standalone/src/main/java/ssoptimizer/standalone/host/SdlWindowSpec.java` |
+| `ssoptimizer.window.fullscreen` | boolean | `false` | 创建 SDL 窗口时 | 是否全屏启动 | `modules/platform/sso-host-standalone/src/main/java/ssoptimizer/standalone/host/SdlWindowSpec.java` |
+| `ssoptimizer.window.aaSamples` | int | `0`（须非负整数） | 创建 SDL 窗口时 | MSAA 抗锯齿采样数 | `modules/platform/sso-host-standalone/src/main/java/ssoptimizer/standalone/host/SdlWindowSpec.java` |
+| `ssoptimizer.window.undecorated` | boolean | `false` | 创建 SDL 窗口时 | 是否无边框窗口（同时兼容 `org.lwjgl.opengl.Window.undecorated`） | `modules/platform/sso-host-standalone/src/main/java/ssoptimizer/standalone/host/SdlWindowSpec.java` |
+| `ssoptimizer.sdl.videoDriver` | String | `null`（`""` 或 `"auto"` 表示自动） | 创建 SDL 窗口前 | 显式指定 SDL3 视频驱动（如 `wayland`、`x11`、`windows`） | `modules/platform/sso-host-standalone/src/main/java/ssoptimizer/standalone/host/SdlWindowSpec.java` |
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.launcher.autostart` | `false` | 启动器自动直启游戏（跳过启动器 UI，调用原生静态启动方法） | `common/launcher/LauncherDirectStarter.java:26` |
-| `ssoptimizer.launcher.autostart.res` | 无（`null` → 回退 `startRes`，再空则放弃） | 自动启动分辨率，格式 `WxH` | `common/launcher/LauncherDirectStarter.java:65` |
-| `ssoptimizer.launcher.autostart.fullscreen` | `false`（回退属性，优先读 `startFS`） | 自动启动全屏标志 | `common/launcher/LauncherDirectStarter.java:37` |
-| `ssoptimizer.launcher.autostart.sound` | `true`（回退属性，优先读 `startSound`） | 自动启动声音标志 | `common/launcher/LauncherDirectStarter.java:38` |
+> 注：`GameProcess.applyHandoffProperties` 在进程交接时还会设置 `ssoptimizer.window.screenScale`，当前宿主侧未主动读取该属性。
 
-## 自动化
+### 6.3 启动器与宿主内部属性（自动注入，勿手工篡改）
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.automation.enabled` | `false` | 游戏内自动化总开关 | `common/automation/AutomationConfig.java:39` |
-| `ssoptimizer.automation.scenario` | `"arc_flare_aod7_basic"` | 自动化场景 ID | `common/automation/AutomationConfig.java:40` |
-| `ssoptimizer.automation.outputDir` | `""`（空 → `<工作目录>/ssoptimizer-automation-output`） | 自动化输出目录（截图、telemetry） | `common/automation/AutomationConfig.java:41-44` |
-| `ssoptimizer.automation.requireScreenshotFile` | `false` | 强制要求真实截图文件（验收验证用） | `common/automation/AutomationConfig.java:45` |
-| `ssoptimizer.automation.saveload.saveDir` | 无（必填，否则报错退出） | `save_load_cycle` 场景的目标存档目录名（`<游戏目录>/saves/` 下）或绝对路径 | `common/automation/SaveLoadCycleDriver.java` |
-| `ssoptimizer.automation.saveload.settleFrames` | `30` | 标题界面稳定帧数，达到后才触发读档 | `common/automation/SaveLoadCycleDriver.java` |
-| `ssoptimizer.automation.saveload.saveAfterLoad` | `true` | 读档成功后是否立即执行完整保存（写侧基线采集） | `common/automation/SaveLoadCycleDriver.java` |
+| 属性 | 写入方 | 读取方 | 作用 |
+| --- | --- | --- | --- |
+| `ssoptimizer.standalone.game` | `GameProcess` | `StandaloneTweaker`、`Lwjgl2ClassArchive` | 游戏安装根目录路径 |
+| `ssoptimizer.standalone.home` | `GameProcess` | `StandaloneTweaker`、`FlavorHost`（`dev`） | Standalone 宿主根目录路径 |
+| `ssoptimizer.standalone.plan` | `GameProcess` | `LaunchPlan` | 本次启动生成的计划属性文件路径 |
+| `ssoptimizer.standalone.stage` | `GameProcess` | `StandaloneStage` | 当前运行阶段（`unified` 或 `game`） |
+| `ssoptimizer.standalone.handoff` | `GameProcess` | `StandaloneStage` | 启动器与游戏进程之间的交接文件路径 |
+| `ssoptimizer.standalone.namespace` | `FlavorHost`（`dev` / `obf`） | `TerrainTileCompressionHelper` 等 | 标记当前运行命名空间（`dev` 或 `obf`）；`obf` 模式下自动禁用地形 Zstd 写入以保持与原版存档互通 |
+| `ssoptimizer.standalone.profile` | `StandaloneTweaker` | 诊断与宿主内部 | 标记当前游戏构建 profile（来自 `LaunchPlan.profile`） |
 
-> `save_load_cycle` 场景（`ssoptimizer.automation.scenario=save_load_cycle`）：标题界面直接同步读档并计时，随后（默认）执行一次完整保存，遥测写入 `<outputDir>/saveload-telemetry.json`（含 `success`/`loadMs`/`unmarshalMs`/`saveMs`/`saveError`/`error`），随后自动退出（成功 exit 0，保存失败 exit 3）。用于存档读写性能基准与回归冒烟，与 mission 类场景互斥分发（见 `mixin/automation/TitleScreenAutomationMixin.java`）。写侧会真实覆写目标存档目录，`tools/save_load_smoke.sh` 会先把目标存档复制为 `_ssbench` 后缀的 scratch 副本再运行。
+### 6.4 关键非 `ssoptimizer.*` 宿主与原版属性
 
-## native
+| 属性 | 注入/读取方 | 作用 |
+| --- | --- | --- |
+| `launchDirect` / `startRes` / `startFS` / `startSound` | `Main`、`GameProcess`、`LauncherDirectStarter` | Starsector 原版直启开关、分辨率、全屏与声音参数 |
+| `com.fs.starfarer.settings.paths.{saves,screenshots,mods,logs}` | `GameProcess` 注入；`NativeLibraryResolver`、`OriginalGameFontOverrides`、`CompressedTextureCache`、`JaninoScriptCompilerCoordinator`、`EffectiveScreenScale`、`CaseInsensitiveResourceFallback`、`TextureManagementReport` 读取 | 游戏目录路径；各项默认目录和缓存路径均以此为准 |
+| `jdk.attach.allowAttachSelf` | `GameProcess` 默认注入 `true`；`HotswapSupport`、`DebugServerBootstrap` 检查 | 允许运行期通过 `jdk.attach` 附加自身进程（仅在 JVM 启动期生效） |
+| `sun.java2d.uiScale` | `EffectiveScreenScale` 读取 | 桌面高 DPI 缩放倍率参考值 |
+| `org.lwjgl.opengl.Window.undecorated` | `SdlWindowBridge` 读取 | 原版 LWJGL 2 无边框窗口属性兼容 |
+| `mixin.service` | `StandaloneTweaker` 在启用 SSOMod Mixin 且未设置时写入 | 指定 `SsoMixinService` 供沙盒模组 Mixin 使用 |
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.native.path` | 无（`null` → `<mods>/ssoptimizer/native/<平台>/libssoptimizer.<ext>`） | 原生库路径覆盖；指定且为常规文件时优先使用 | `common/render/runtime/NativeLibraryResolver.java:16` |
+---
 
-## 日志
+## 7. SSOMod 扩展与离线基准工具
 
-| 属性 | 默认值 | 作用 | 读取位置 |
-|---|---|---|---|
-| `ssoptimizer.logging.vanilla.level` | `"WARN"` | 原版启动/加载期 INFO 噪音日志阈值（默认对 17 个高频原版 logger 保持 INFO 可见并装配消息级聚合过滤器：逐条压制「Loading …/Class … already loaded/Cleaned buffer …」等刷屏行，加载期结束后 flush 成「Loaded N <分类>」汇总行，WARN/ERROR、not-found 诊断与 SSOptimizer 自身日志不受影响；设 `INFO`/`DEBUG` 恢复完整原版加载日志） | `common/logging/VanillaLogNoiseConfigurator.java:66` |
+### 7.1 `mods/sso-graphicslib`
 
-## 已移除属性
+| 属性 | 类型 | 默认值 | 生效时机 | 作用 | 读取位置 |
+| --- | --- | --- | --- | --- | --- |
+| `ssoptimizer.glib.disableBindless` | boolean | `false` | `DirectMrtRenderer` 初始化 Bindless 管线时 | 设为 `true` 时禁用 `ARB_bindless_texture` 路径，回退多槽位 Instanced 管线 | `mods/sso-graphicslib/src/main/java/github/kasuminova/ssoglib/render/direct/DirectMrtRenderer.java` |
+| `ssoptimizer.glib.bindless` | String | `null` | `DirectMrtRenderer` 初始化 Bindless 管线时 | 设为 `"false"`（不区分大小写）时同样禁用 Bindless 路径 | `mods/sso-graphicslib/src/main/java/github/kasuminova/ssoglib/render/direct/DirectMrtRenderer.java` |
 
-| 属性 | 曾用语义 |
-|---|---|
-| `ssoptimizer.disable.astdautomation` | 禁用旧版针对 Asteria Directorate 的战斗遥测注入 |
-| `ssoptimizer.disable.dcr` | 仅禁用旧版 DCR 的批量写入 Mixin，压缩替换仍生效。含旧版 Zstd 战报的存档见[兼容警告](dcr-load-optimization.md) |
-| `ssoptimizer.logging.lunalib.level` | 指定旧版 LunaLib 专用日志阈值 |
+### 7.2 离线存档基准工具（`sso-save` `saveBench` 源集，不进入游戏运行期）
 
-以下属性随 **javaagent 运行时 remap 通道** 一并删除（coremod 化后相关类 `RuntimeRemapContext`、`RemappedClasspathInstaller` 已删除，当前代码无任何残留，传入会被忽略）：
+仅在运行 `modules/features/sso-save/src/saveBench/java/.../SaveBenchMain.java` 离线读档/写档基准时读取：`sso.savebench.gameDir`、`sso.savebench.saveDir`、`sso.savebench.mode`（默认 `roundtrip`）、`sso.savebench.profile`（默认 `true`）、`sso.savebench.profile.event`（默认 `cpu`）、`sso.savebench.outputDir`。
 
-| 属性 | 曾用语义 | 移除原因 |
-|---|---|---|
-| `ssoptimizer.deobf.full` | 全量 deobf 模式开关（agent 启动期全类覆写为反混淆类名） | 依赖 agent 的启动期全类覆写通道，随 remap 通道删除 |
-| `ssoptimizer.remappedclasspath.exportdir` | remap classpath 导出目录（调试用） | 同上 |
+---
 
-以下属性随 **线程资源统合（Wave 1+2）** 删除（AI / Econ 独立工作池合并为 `SharedFrameWorkers` 共享池，当前代码无任何残留，传入会被忽略）：
+## 8. 已迁移至 `ssoptimizer.json` 或彻底移除的历史属性
 
-| 属性 | 曾用语义 | 移除原因 |
-|---|---|---|
-| `ssoptimizer.ai.parallel.threads` | AI 并行工作线程数 | 两域独立池合并，统一为 `ssoptimizer.workers.threads` |
-| `ssoptimizer.econ.advance.parallel.threads` | 市场并行工作线程数 | 同上 |
+### 8.1 已迁移至 `ssoptimizer.json`（`SsoConfigSchema`）
+
+下列历史系统属性在当前源码中已不再读取，传入将被忽略；请改为在游戏内设置面板或 `ssoptimizer.json` 的 `values` 对象中修改对应配置项：
+
+| 历史系统属性 | 对应 `ssoptimizer.json` 配置项 |
+| --- | --- |
+| `ssoptimizer.font.ttf.enable` | `font.ttfEnable` |
+| `ssoptimizer.font.rasterizer` | `font.rasterizer` |
+| `ssoptimizer.font.hint` | `font.hinting` |
+| `ssoptimizer.texcompress.enable` | `loading.texCompress`（默认改为 `false`） |
+| `ssoptimizer.texcompress.format` | `loading.texCompressFormat` |
+| `ssoptimizer.texcompress.quality` | `loading.texCompressQuality` |
+| `ssoptimizer.texcompress.bc1ForOpaque` | `loading.texCompressBc1Opaque` |
+| `ssoptimizer.disable.lazytextureupload` | `loading.lazyTexture`（布尔语义取反） |
+| `ssoptimizer.disable.parallelsoundload` | `loading.parallelSound`（布尔语义取反） |
+| `ssoptimizer.disable.scriptcache` | `loading.scriptCache`（布尔语义取反） |
+| `ssoptimizer.disable.scriptprewarm` | `loading.deferredScriptLoading`（布尔语义取反） |
+| `ssoptimizer.atlas.shipweapon` | `render.weaponAtlas` |
+| `ssoptimizer.render.shipengine.enable` | `render.shipEngineBatch` |
+| `ssoptimizer.render.warroomtasks.enable` | `render.warroomTasks` |
+| `ssoptimizer.render.spritebatch.enable` | `render.spriteInstanced` |
+| `ssoptimizer.render.spritebatch.stats` | `log.spriteStats` |
+| `ssoptimizer.render.shield.enable` | `render.shieldOpt` |
+| `ssoptimizer.render.shipmasktess.enable` | `render.shipMaskTess` |
+| `ssoptimizer.render.contrail.lod` | `render.contrailLod` |
+| `ssoptimizer.render.contrail.maxpoints` | `render.contrailMaxPoints` |
+| `ssoptimizer.workers.threads` | `runtime.workerThreads` |
+| `ssoptimizer.campaign.combatPairing` | `campaign.combatPairing` |
+| `ssoptimizer.campaign.tacticalPrefilter` | `campaign.tacticalPrefilter` |
+| `ssoptimizer.collisionGridBvh` | `combat.collisionBvh` |
+| `ssoptimizer.econ.advance.interval` | `campaign.marketAdvanceInterval` |
+| `ssoptimizer.ime.enable` | `ime.enable` |
+| `ssoptimizer.ime.backend` | `ime.backend`（枚举值更新为 `auto` / `fcitx5` / `sdl` / `none`） |
+| `ssoptimizer.disable.txw2.queuedwriter` | `save.queuedXmlWriter`（布尔语义取反） |
+| `ssoptimizer.disable.save.terrain.zstd` | `save.terrainZstd`（布尔语义取反） |
+| `ssoptimizer.save.progress.fps` | `save.progressFps` |
+| `ssoptimizer.logging.vanilla.level` | `log.loadingDetail`（完整加载日志开关）与 `log.verbose`（调试日志开关） |
+
+### 8.2 已彻底移除的属性
+
+以下历史属性已随旧管线、旧架构或参数固定化从源码中完全删除，传入不再产生任何效果：
+
+| 类别 | 已移除属性 | 移除原因 |
+| --- | --- | --- |
+| 旧引擎级 `disable.*` 门控 | `ssoptimizer.disable.launcherdirectstart`、`ssoptimizer.disable.textureloader`、`ssoptimizer.disable.linuxdisplayime`、`ssoptimizer.disable.linuxkeyboardime`、`ssoptimizer.disable.windowsdisplayime`、`ssoptimizer.disable.tooltiptextfieldime`、`ssoptimizer.disable.settingstextfieldime`、`ssoptimizer.disable.textfieldimplime`、`ssoptimizer.disable.originalfontstream`、`ssoptimizer.disable.caseinsensitiveresource`、`ssoptimizer.disable.astdautomation`、`ssoptimizer.disable.dcr`、`ssoptimizer.disable.fontcache`、`ssoptimizer.disable.texturecache`、`ssoptimizer.disable.texturecache.warmup`、`ssoptimizer.disable.npot`、`ssoptimizer.disable.nativepngdecoder`、`ssoptimizer.disable.parallelpreload`、`ssoptimizer.disable.xstream.fastfieldaccess`、`ssoptimizer.disable.save.progress.overlay` | 旧 NanoForge coremod 时代按处理器逐项关闭的开关随架构重构、`SsoConfig` 统一化或旧管线清理移除 |
+| 旧字体与图集调试 | `ssoptimizer.font.ttf.debug`、`ssoptimizer.font.export`、`ssoptimizer.font.export.dir`、`ssoptimizer.font.screenscale.override`、`ssoptimizer.font.forceautohint`、`ssoptimizer.fontcache.dir`（运行期不再读）、`ssoptimizer.font.atlas.pageSize`、`ssoptimizer.font.atlas.maxPages`、`ssoptimizer.font.atlas.debug`、`ssoptimizer.font.stroke.synthesize` | TTF 动态字形图集与新排版参数统一由 `SsoConfig` 与内部常量管理 |
+| 旧纹理、加载与音频微调 | `ssoptimizer.texturecache.dir`、`ssoptimizer.texturecache.memory.maxbytes`、`ssoptimizer.force.npot`、`ssoptimizer.texcompress.highQualityPaths`、`ssoptimizer.texcompress.excludePaths`、`ssoptimizer.texcompress.mode`、`ssoptimizer.texcompress.hotreload`、`ssoptimizer.texcompress.deferredPrepass`、`ssoptimizer.bctexcache.memory.maxbytes`、`ssoptimizer.lazytextureupload.{minimalstartup,minbytes,trackminbytes,idleunloadmillis,previewprotectmillis,sweepintervalmillis}`、`ssoptimizer.texturecomposition.{reportintervalmillis,reportfile}`、`ssoptimizer.texturemanager.logintervalmillis`、`ssoptimizer.atlas.shipweapon.dumpdir`、`ssoptimizer.texture.tracepath`、`ssoptimizer.loading.{workerClass,parallelism}`、`ssoptimizer.soundload.{parallelism,cache.maxbytes}`、`ssoptimizer.scriptcompile.parallelism` | 加载、纹理压缩、驻留与音频预读策略已固化或迁移至 `SsoConfig`（如 `loading.texCompressThreads`、`loading.specPrefetchMb`、`log.bindStats`） |
+| 旧渲染与渲染队列微调 | `ssoptimizer.render.allowFinish`、`ssoptimizer.render.shipengine.{mode,stats}`、`ssoptimizer.render.shield.algo`、`ssoptimizer.render.contrail.lod.margin`、`ssoptimizer.textdiagnostics.{enable,logintervalmillis}`、`ssoptimizer.renderthread.{glErrorProbe,stallPolicy}`、`ssoptimizer.render.deferredGlEnd`、`ssoptimizer.render.deferredGlEnd.thresholdBytes`、`ssoptimizer.render.streamMatrixOps` | 已随 Flare2D 统一渲染底座与常驻流式编码重构移除或固化为默认行为 |
+| 旧存档、自动化、IME、日志与线程 | `ssoptimizer.txw2.queuedwriter.{queuecapacity,batchsize}`、`ssoptimizer.save.referenceid.cache.max`、`ssoptimizer.save.modloadtiming`、`ssoptimizer.automation.requireScreenshotFile`、`ssoptimizer.ime.diagnostics`、`ssoptimizer.logging.lunalib.level`、`ssoptimizer.deobf.full`、`ssoptimizer.remappedclasspath.exportdir`、`ssoptimizer.ai.parallel.threads`、`ssoptimizer.econ.advance.parallel`、`ssoptimizer.econ.advance.parallel.threads` | 已随 javaagent 通道清理、共享工作池统合、存档参数固化与自动化精简移除 |

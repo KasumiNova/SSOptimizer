@@ -1,276 +1,165 @@
 # 字体渲染体系重写设计（Font Rendering Rewrite）
 
-状态：**除图集上下文代际重建外已落地**。P1-P5 已于 2026-08 完成，图集统一接入
-`TextureContextTracker` 的代际重建列为 P6 待办。v2 管线（TextLayoutEngine + TextStreamEmitter
-+ TTF 动态图集）为唯一文本渲染路径并实机验证通过；P4 已拆除 legacy 路径（drawGlyph @Overwrite、
-RuntimeScaledFontCache 反射换字体、`ssoptimizer.font.engine` 开关、fnt overlay、Java2D 降级链）；
-P5 描边/阴影栅格化合成已随 P3 观感对齐工作一并实现（见 §7 阶段表）。
+> 状态：**已完成并全面上线**。`sso-font` 已彻底移除旧位图覆盖、反射换字体与磁盘字形缓存，成为完全脱离 `sso-render` 依赖的独立字体模块，直接通过 `flare2d-glbridge` 与 Flare2D 声明式着色器管线渲染全部游戏文本，并配套游戏内字体选择器（`FontPickerDialog`）与 23 项字体及输入法配置。
 
-## 1. 背景与动机
+## 1. 背景与重写目标
 
-重写前 sso-font 是「不重写渲染器」的渐进路线：资源层拦截（`OriginalFontResourceStreamProcessor` →
-内存生成 BMFont）+ 渲染层 `drawGlyph` @Overwrite + 运行时换字体实例（`RuntimeScaledFontCache`）。
-它解决了 CJK 与高清化，但积累了结构性问题（以下均为重写前的历史描述，相关代码已随 P4 拆除）：
+早期方案在不重写游戏文本渲染器的前提下，采用资源流拦截生成内存 BMFont、覆写 `drawGlyph` 和反射替换缩放字体实例的方式支持高分辨率与 CJK 字符。随着项目演进，该路线暴露出明显局限：针对原版混淆度量怪癖的补丁脆弱难维护、反射违背项目零反射规范、非 1.0 缩放仍停留在位图放大采样阶段，且缺少统一的描边合成与渲染线程着色器发射能力。
 
-1. **度量反向工程堆**：`encodedXAdvanceForRuntimeLayout`（xadvance = advance − xoffset）、
-   `reconcileGlyphBox` 并集、victor 小写替换、`{`/`}` 空格化——每一条都是对原版混淆布局怪癖的
-   事后适配，游戏版本/字体族一变就脆断。
-2. **换字体实例方案违反项目铁律**：`RuntimeScaledFontCache` 用反射 + 签名猜测调用
-   `BitmapFontManager`，属于全局规范禁止项，必须随重写一并移除。
-3. **位图缩放问题域仍在**：`scale ≠ 1.0` 时仍是位图放缩采样，「高清」依赖 scale-bucket 重新生成
-   整套图集，内存与生成成本随 bucket 数线性增长。
-4. **渲染线程分离模式下 native 发射被禁用**（`glReady=false`），性能目标在默认配置打折。
-5. **display list 缓存语义**仍是隐患温床（编译窗口按值捕获问题刚修过一轮）。
+重写后的新体系达成以下目标：
 
-重写目标：**真正的高清字体渲染**——从 TTF 直接驱动，自研布局引擎复刻原版文本语义，
-字形按目标像素尺寸精确栅格化进动态图集，发射走渲染线程 vertex stream，彻底脱离
-immediate mode / display list / 位图缩放体系。
+1. **TTF 动态精确栅格化**：由 `native-font`（FreeType）按目标设备像素尺寸精确栅格化字形与轮廓描边，写入共享多页 `GL_ALPHA8` 动态图集，彻底摆脱位图放大模糊与离线磁盘字形缓存；
+2. **自研纯计算排版引擎**：`TextLayoutEngine` 完整复刻原版 BMFont 文本语义（占位符、Victor 大写映射、逐字颜色与选区高亮、下划线、斜体剪切、CJK 断行禁则、紧凑字重），产出的紧凑布局 `CachedTextLayout` 可按渲染器实例跨帧缓存，并在静止文本二次命中时缓存 20 字节交错顶点快照；
+3. **模块解耦与现代着色器发射**：`sso-font` 仅依赖 `sso-core` 与 `flare2d-glbridge`（不再依赖 `sso-render`），直接经 `FontDraw` / `FontTextDraw` 提交 Flare2D 声明式管线，无 `GLListManager` 显示列表录制，无立即模式开销；
+4. **原生支持用户自定义字体与实时热更新**：内置游戏内 `FontPickerDialog` 字体选择弹窗，支持扫描 `ssoptimizer/fonts/`（由启动器经 `-Dssoptimizer.font.ttf.dir` 指定，未设置时代码层默认回退 `mods/ssoptimizer/fonts/`）与操作系统已安装字体，21 项字体配置中有 19 项支持保存后即时热生效。
 
-## 2. 原版渲染管线事实基线（已逆向证实）
+---
 
-来源：`runtime-text-phase2-entrypoints.md` + named 源码（`com.fs.graphics.font.BitmapFontRenderer`，
-混淆名 `com.fs.graphics.super.Object`）。
-
-- fnt 是标准 BMFont 文本格式，char id 即 Unicode 码点直接索引 `glyphs[]`；引擎硬编码单页；
-  kerning 段可选。原版 insignia/victor 已含全量 CJK（6800+ 字形）。
-- 整段文本在**单个** `glBegin(GL_QUADS)` 内逐字形发射，每字形 8 次 GL 调用；换行打断 batch；
-  变色/选区高亮在 batch 内顶点级 `glColor4ub` 切换；下划线用 `_` 字形拉伸 quad。
-- 阴影 = 整段第二遍偏移绘制（`shadowOffsetX/Y`）；边框 = 4 向 ±1px 偏移共 4 遍；
-  `shadowCopies` 轮廓 = 每字形额外 N 个放大副本；compact font（victor/orbitron12condensed）
-  整段画 3 遍。
-- `len>10` 或 `len*(shadowCopies+1)>20` 且无选区时整段录制 display list（池化、每帧回收）。
-- 全局缩放：`globalTextScale`（= 屏幕缩放）× `scale = 请求字号/名义字号`。
-- CJK 断行：`drawTextWrappedCjk`（`Character.isIdeographic` + 标点禁则）。
-- 特殊字形：`{`(123)/`}`(125) 在原版 fnt 中是 1×3 零像素占位符，**布局语义 = 空格**
-  （xadvance 继承空格）；部分字形为 1×1 占位符需原样保留度量；victor 族小写渲染为大写。
-- 缺失字形 fallback 到 `glyphs[63]`（'?'）。
-
-## 3. 方案选型
-
-### 3.1 候选对比
-
-| 方案 | 原理 | 优点 | 缺点 |
-|---|---|---|---|
-| **A. 动态字形图集（推荐）** | FreeType 按目标像素尺寸精确栅格化 → alpha 图集 → 普通纹理 quad | 任意缩放下像素级精确；小字号质量优于 MSDF；无 shader 依赖，兼容固定管线与渲染线程桥；FreeType 已在 native-font 落地 | 需要图集管理与逐 size-bucket 缓存；首次出现字形有栅格化延迟（可异步） |
-| B. MSDF/SDF | 离线/在线生成多通道距离场图集 + fragment shader 重建边缘 | 单图集全缩放；缩放零成本 | 需 shader 管线（渲染线程桥目前无 shader 路径）；CJK 6800+ 字形 MSDF 生成成本高（msdfgen）；小字号需精调 pxRange，质量仍不及精确栅格化 |
-| C. Cosmic Text 等现成排版引擎 | Rust 排版栈经 JNI 接入 | 复杂文排（双向/ shaping）开箱即用 | 游戏文本是单语向简单排版，引入整套 Rust 工具链与 JNI 面得不偿失；HarfBuzz 级 shaping 对本项目无需求 |
-
-**决策：方案 A（动态字形图集）为 v1 主干（已与用户定案：FT 后端）**。MSDF 作为远期可选升级
-记录在案（若未来渲染线程获得 shader 路径且出现「单一分辨率图集全覆盖」诉求再评估），
-Cosmic Text 明确不采用。与现代浏览器文本栈（Chrome = HarfBuzz 整形 + FreeType/DirectWrite
-精确尺寸栅格化 + 字形图集）同构裁剪：去掉本项目无需求的 shaping 与平台原生后端。
-
-### 3.1.1 离线观感验证（2026-08，已执行）
-
-离线流水线：`.dev/font-offline-test/`（venv + freetype-py；msdfgen 静态库 + 自写 harness
-`harness/glyph_msdf.cpp`；图表脚本 `chartgen.py`）。对项目全部 6 个 TTF（insignia/orbitron×3/
-Oxanium/MiSans）在 12/16/24/48px 及 96px 放大档生成对比图：`out/chart_*.png`（暗底白字，
-贴近游戏 UI 实景观感）。三路实现均为「该库最高质量档」：FT=LIGHT hinting 精确尺寸灰度 AA；
-SDF=`FT_RENDER_MODE_SDF` 64px 图集重采样；MSDF=msdfgen 64px/pxRange4 图集 + median 重建。
-
-实测结论：
-
-1. **FT 精确尺寸**：全档位观感最佳。12/16px 因 hinting 边缘锐利、笔画对比清晰；96px 无瑕疵。
-   方案 A 的观感上限成立。
-2. **SDF@64**：全档位可用、笔画均匀；小字号略糊（无 hinting），96px 放大依然平滑仅尖角略圆。
-   实现成本最低（FreeType 内置），可作廉价备选/降级路径。
-3. **MSDF@64**：24/48px 边缘最锐利，但小字号笔画粘连（CJK 尤其明显），96px 放大暴露角部毛刺
-   （未开 errorCorrection + 双线性放大所致）。要可用需 shader 管线 + errorCorrection 调参 +
-   逐字号 pxRange 校准，投入产出比不支持 v1 采用。
-
-方案 A 的另一个实证优势：96px 放大档下 SDF/MSDF 单图集路线已接近其质量极限，
-而精确栅格化无此上限。
-
-方案 A 的关键配套决策：**scale 量化分桶**。沿用最原型 `TextScaleBuckets`（0.5~4.0，步进 0.125），
-栅格化按 `名义字号 × globalTextScale × bucket` 取整后的目标像素尺寸执行，bucket 内图集复用；
-bucket 数量由 LRU 上限约束（见 §4.3）。
-
-### 3.2 与现有 FreeType 资产的关系
-
-native-font 已有 `nativeCreateFace/nativeRasterizeGlyph`（hint 四档、AA/MONO、度量输出完整）。
-重写在其上**扩展**而非重起炉灶：
-
-- 新增 outline/stroke 栅格化（`FT_Stroker`）——用于边框/阴影/outline 效果直接在栅格化层合成，
-  避免原版「整段多遍绘制」的重复发射。
-- 新增批量栅格化接口（一次 JNI 调用栅格化一组 codepoint），摊薄 JNI 边界成本。
-- SDF 输出模式留扩展位，v1 不实现。
-
-## 4. 架构分层
+## 2. 模块架构与分层
 
 ```
-┌─ 接入层  ResourceLoader.openStream 拦截（保留，仅供给原版 BitmapFontManager 数据）
-│          + BitmapFontRenderer.render() 族 @Overwrite（新接管点）
-├─ 布局层  TextLayoutEngine（新）：复刻原版文本语义，产出 glyph run 序列
-├─ 字形源层  GlyphSource 接口：
-│            ├─ DynamicGlyphAtlas（TTF 字体：native FreeType 精确栅格化 + 动态图集）
-│            └─ BitmapGlyphSource（mod 自带位图字体：原版 page 直读，无 TTF 源）
-├─ 栅格化层  native-font（FreeType 扩展：stroke/outline、批量接口）
-└─ 发射层  渲染线程 vertex stream（VertexArrayBatch），按纹理分组合并 draw call，
-           无 display list、无 immediate mode
+接入层（sso-font Mixin，6 个切入点）
+├── BitmapFontRendererMixin     接管 render() / setFontSize() / setAlpha()，维护每实例 CachedTextLayout
+├── BitmapFontMetricsMixin      接管 getGlyph / getKerning 等度量查询，与 TTF 排版保持严格一致
+├── BitmapFontSourceCacheMixin  在 BitmapFont 上缓存 GlyphProvider 引用与修订号，并支持动态扩充 glyphs[]
+├── BitmapFontManagerMixin      加载字体与资源路径追踪
+├── FloatingTextFontMixin       标记战场飘字等动态缩放文本走独立 3 档分桶
+└── TextFieldGlyphCoverageMixin 扩展文本输入框的字符覆盖判定，配合输入法直接输入中文
+
+字形源与排版层（零 GL 依赖）
+├── OriginalGameFontOverrides   27 个原版 .fnt 精准接管表与标准英文基准度量
+├── FontGlyphSources            配置热监听、共享图集管理、TtfGlyphProvider / BitmapFontGlyphProvider 分派
+├── TtfGlyphProvider            FreeType 多字体回退链、视觉高度校准、虚拟线程 256 字形分批预热
+├── TextScaleBuckets            常规 10 档缩放分桶 + 飘字 3 档分桶 + 0.5px 描边量化
+├── TextLayoutEngine            纯计算排版引擎，产出不可变 CachedTextLayout / PackedText
+└── FontLibraryImpl             扫描 fonts 目录与操作系统字体，供设置界面与 FontPickerDialog 使用
+
+动态图集与原生光栅化层
+├── DynamicGlyphAtlas           多页共享 GL_ALPHA8 图集（默认 2048² × 最多 16 页）、组优先页与 LRU 整页淘汰
+├── GlyphAtlasPage              单页 CPU staging 缓冲与脏矩形合并上传（FontAtlasGl）
+└── native-font (FreeType)      轮廓描边合并、非对称微加粗、256 项 Gamma LUT、SFNT 族名与 CJK 探测
+
+发射层（仅依赖 flare2d-glbridge / flare2d）
+├── TextStreamEmitter           将 PackedText 路由至 FontDraw，异常或兼容态退回桥接流
+├── FontDraw                    Flare2D GL 3.3 声明式管线（font_alpha_quad / font_rgba_quad）与固定管线回退
+└── FontTextDraw                20B/顶点交错布局编码、静止文本二次命中顶点字节缓存（上限 512 quad）
 ```
 
-### 4.1 接管层：从 drawGlyph 上提到主循环
+---
 
-现有接管点 `drawGlyph` 已丢失 codepoint/font identity（phase2 文档结论）。重写改为
-**@Overwrite `BitmapFontRenderer.render()` 及 `drawTextWrapped*` 族入口**，在保留
-codepoint + kerning + scale 的层级完整接管：
+## 3. 原生 FreeType 光栅化与质量增强
 
-- `render(String, x, y, ...)`、`drawTextWrapped`、`drawTextWrappedCjk` 等公开入口全部
-  由新布局引擎接管；原版私有主循环不再执行。
-- `BitmapFontRenderer` 的公开 API（setText/setFontSize/setTextColor/invalidateList 等）
-  保持语义不变——mod 经游戏 API 拿到的 renderer 行为透明升级。
-- display list 机制对该类**整体失效**（新实现不录制列表），同步消除一类编译窗口隐患。
-- 原 `drawGlyph` @Overwrite 与新 @Overwrite 互斥，迁移时旧 Mixin 整段移除。
+原生库 `libssoptimizer_font`（源码位于 [ssoptimizer_font_rasterizer.cpp](file:///home/hikari_nova/VSCodeProjects/SSOptimizer/modules/features/sso-font/native/src/main/cpp/ssoptimizer_font_rasterizer.cpp)）封装了完整的 FreeType 光栅化管线：
 
-### 4.2 布局层：TextLayoutEngine
+1. **轮廓描边合并（消除多遍位图毛边）**：
+   - 原版通过 4 向 ±1px 偏移或缩放副本多遍叠加绘制描边，在非 1.0 缩放下必然产生错位采样的阶梯毛边。
+   - `rasterizeGlyphStroked` 在渲染填充前复制独立矢量轮廓，使用 `FT_Stroker`（`FT_STROKER_LINECAP_ROUND` / `FT_STROKER_LINEJOIN_ROUND`）调用 `FT_Glyph_StrokeBorder` 扩张外轮廓，分别栅格化填充位图与描边位图后，在原生侧以两者的联合包围盒逐像素取 `max(fill, stroke)` 合并产出单张精确尺寸的描边剪影字形。
+   - 绘制时按「先绘描边剪影、再绘填充字形」两遍精确发射，并按层数重聚合原版预分解的 alpha；第三方模组自带位图字体（无 TTF 源）则保留多遍位图路径，观感与原版一致。
+2. **非对称微加粗（`font.weight`）**：
+   - 在 `loadPreparedGlyph` 中，当 `emboldenPx > 0.001f` 时调用 `FT_Outline_EmboldenXY`：横向按 `100%` 目标增粗量扩张，纵向限制为 `60%`，防止小字号方块汉字的内部留白被水平笔画堵死，并同步向 `advance` 追加 `strengthX / 2`。
+   - 粗体与大号展示字族同时结合角色内建轻微加粗（如 `ROLE_BOLD_EMBOLDEN_LOGICAL_PX = 0.28f`、`ROLE_DISPLAY_EMBOLDEN_LOGICAL_PX = 0.14f`），保持字重层级分明。
+3. **256 项 Gamma LUT（`font.gamma`）**：
+   - 创建字面句柄时预计算 256 项查找表 `gammaLut`，按 $v' = \text{round}((v / 255)^{1 / \gamma} \times 255)$ 校正非单色抗锯齿灰阶覆盖率（默认 $\gamma = 1.45$），有效缓解深色背景下浅色文字在 1x 缩放时偏细发虚的问题。
+4. **跨平台文件访问与字体元数据扫描**：
+   - Windows 平台支持超 `MAX_PATH` 长路径，采用 `CreateFileW` + `MapViewOfFile` + `FT_New_Memory_Face` 直接内存映射加载字体；Linux 使用 `FT_New_Face`。
+   - 提供 `inspectFontFaces` 接口枚举 TTC/TTF 中的全部子字面（最多 64 个），读取 Microsoft Unicode SFNT 本地化族名（优先简体中文名称）并检测常用 CJK 码点覆盖，供 `FontLibraryImpl` 与 `FontPickerDialog` 展示与筛选。
 
-纯计算、零 GL 依赖，产出 `(glyphId, penX, penY, color, flags)` 序列。必须复刻的原版语义
-（每条配单元测试，基准 = 原版 fnt 度量）：
+---
 
-1. `{`/`}` 及 1×1 占位符：零尺寸、xadvance 继承空格，不发射 quad（逻辑同
-   `TtfBmFontGenerator.preservedSourceMetric`，上提到布局层成为一等语义）。
-2. victor 族小写→大写映射（查字形前转换）。
-3. 变色/选区高亮：run 级颜色切换（不再顶点级 glColor，改为 run 分段发射）。
-4. 下划线：`_` 字形拉伸 quad（或布局层直接产矩形，二选一，实现时以原版像素对齐为准）。
-5. 阴影/边框/outline/compact 多遍：布局层产出**多 pass 的 run 序列**（每 pass 一组偏移/颜色），
-   发射层合并执行。**描边定案走栅格化层 stroke 合成**（见 §4.5），布局层只为位图字体
-   （BitmapGlyphSource，无 TTF 源无法重栅格化）保留多 pass 复刻路径。
-6. CJK 断行与标点禁则：复刻 `drawTextWrappedCjk` 规则。
-7. kerning：查表前移——TTF 字体用 FreeType 的 kerning/（或保留原版 fnt kerning 表，实现时对比选择，
-   以视觉一致为准）；位图字体用原版表。
-8. 缺失字形 fallback `'?'`。
-9. `globalTextScale × 请求/名义 scale` 换算进 size-bucket，布局坐标按浮点累积、发射前像素对齐
-   （沿用 `snapToPixel` 策略，victor 类像素字体强制对齐）。
-10. 动态缩放文本（伤害浮字等）：尺寸动画在 bucket 粒度内连续缩放，见 §4.6。
+## 4. 27 个原版字体接管、高 DPI 分桶与预热机制
 
-### 4.3 字形源层：GlyphSource
+### 4.1 27 个原版 `.fnt` 接管表
 
-接口（sso-font 内部，经 sso-api 暴露与否视跨域需求——v1 预计仅 font 域内使用）：
+[OriginalGameFontOverrides.java](file:///home/hikari_nova/VSCodeProjects/SSOptimizer/modules/features/sso-font/src/main/java/github/kasuminova/ssoptimizer/common/font/OriginalGameFontOverrides.java) 精确登记了游戏全部 **27 个原版 `.fnt` 文件**，并内建原版英文标准名义字号、行高、基线与目标大写字母高度，避免被不同汉化包改动过的 `.fnt` 头文件干扰排版：
 
-- `GlyphBitmap request(codePoint, sizeBucket)` → 命中返回图集槽位（uv + 度量）；未命中同步
-  栅格化（FreeType 微秒级，可接受）或标记 pending 并返回 fallback，由后台线程补齐后置脏。
-- **DynamicGlyphAtlas**：key = (fontFace, sizeBucket, codePoint)；图集页 2048² 起步、按需扩页；
-  LRU 以 (face, bucket) 为粒度整体淘汰；`glTexSubImage2D` 脏矩形上传（渲染线程侧执行，
-  经现有 render queue 提交，逻辑线程只写 staging buffer）。
-- **BitmapGlyphSource**：mod 自带 fnt 无 TTF 源时，直接读原版 page 贴图发射（即「不重写其数据源，
-  只重写其发射路径」），保证 mod 字体不劣化。
-- 字体身份判定：资源路径命中 `OriginalGameFontOverrides.OVERRIDES` 表 → TTF 源；否则位图源。
-  覆盖表 v1 维持原版字体族范围，后续可开放 mod 注册 TTF 源（api 层加注册接口，本轮不做）。
+- **Insignia 正文字族（11 个）**：`insignia12`、`insignia12a`、`insignia12bold`（`COMPACT`）；`insignia15LTaa`、`insignia16`、`insignia16a`、`insignia17LTaa`、`insignia17LTAaa`（`BODY`）；`insignia21LTaa`、`insignia25LTaa`、`insignia42LTaa`（`LARGE`）。
+- **Orbitron 标题字族（11 个）**：`orbitron10`、`orbitron12condensed`、`orbitron12`、`orbitron12bold`、`orbitron16`（`COMPACT`）；`orbitron20`、`orbitron20aa`、`orbitron24aa`、`orbitron20bold`、`orbitron20aabold`、`orbitron24aabold`（`LARGE`）。
+- **Victor 战术小字族（5 个）**：`victor10`、`victor12`、`victor14`、`victor16`、`victor21`（`SMALL`，默认主西文字体 `Oxanium-Medium.ttf`，保留原版小写转大写语义）。
 
-### 4.4 发射层
+未在接管表中的第三方模组自定义位图字体自动回退 `BitmapFontGlyphProvider`，直接复用其原版页面纹理并通过新发射管线绘制。
 
-- glyph quad 直接写入渲染线程 vertex stream（`VertexArrayBatch`），按图集纹理分组合并
-  draw call；文本与 sprite 共用同一批发射基础设施。
-- 阴影/边框多 pass 在同一纹理分组内顺序追加，批次边界自然对齐，**顺序确定性由 stream 顺序保证**
-  （不再有 display list 按值捕获窗口）。
-- 图集贴图需纳入统一的上下文代际管理。现有 `FontGlyphSources` 已通过
-  `GlDispatch.registerContextRecreatedListener` 触发 `DynamicGlyphAtlas.onContextRecreated`，
-  `GlyphAtlasPage` 保留 CPU staging 并将整页标脏，`DynamicGlyphAtlas` 递增 `textureGeneration`；
-  但图集尚未接入 `TextureContextTracker`，统一两套代际重建语义列为 P6 待办。
+### 4.2 高 DPI 10 档分桶与飘字 3 档分桶
 
-### 4.5 描边毛边：根因与对策（已定案）
+[TextScaleBuckets.java](file:///home/hikari_nova/VSCodeProjects/SSOptimizer/modules/features/sso-font/src/main/java/github/kasuminova/ssoptimizer/common/font/layout/TextScaleBuckets.java) 放弃了早期 0.125 步进 28 档的过密设计，改用紧凑离散分桶：
 
-原版描边的两种实现（BitmapFontRenderer 逆向事实）：
+- **常规 UI 与文本（10 档）**：`0.500`、`0.750`、`1.000`、`1.250`、`1.500`、`1.750`、`2.000`、`2.500`、`3.000`、`4.000`；按 `有效屏幕缩放 × 请求字号 / 名义字号` 吸附至最近分桶。
+- **动态缩放与飘字文本（3 档）**：`1.000`、`1.500`、`2.000`；由 `FloatingTextFontMixin` 显式标记或由 `AnimatedFontSize` 运行期检测连续字号变化后自动切换，防止伤害飘字动画在多档间高频切换打爆图集。
+- **描边宽度量化**：`quantizeStrokeDevicePx` 按 `0.5` 设备像素步进量化，确保缓存键、光栅化半径与绘制外扩完全一致。
 
-- **border 模式**：整段文本以 ±1px 四向偏移共画 **4 遍**；
-- **shadowCopies/outline**：`drawGlyph` 内每字形额外画 N 个按 `shadowScale` **放大**的副本。
+### 4.3 无磁盘缓存、多页动态图集与虚拟线程 256 字形分批预热
 
-毛边根因：这两种都是「同一张位图 alpha、多个偏移/缩放副本叠加混合」。副本的偏移量是
-**位图像素空间**的整数，落到屏幕上经 `scale ≠ 1` 映射后不对齐目标像素格——每个副本各自被
-双线性采样一遍，边缘覆盖率互相错位叠加，亮度沿轮廓周期性强弱起伏，视觉上就是毛边/阶梯感；
-放大副本还会继承底图的低分辨率块状伪影。这是多 pass 位图描边的结构性缺陷，调 blend/对齐
-参数只能缓解不能消除。
+当前版本**不存在任何磁盘字形缓存**（早期 `FontPackCache` 与 `game-fonts/fnt/` 覆盖文件机制已全部移除），冷启动与运行期依赖三层内存/显存加速：
 
-对策（TTF 源字体，**已实现**，默认开启）：**描边在栅格化层合成**，不再多 pass 叠位图——
+1. **多页共享 `GL_ALPHA8` 动态图集（`DynamicGlyphAtlas`）**：
+   - 单页默认 2048² 单通道 `GL_ALPHA8`（仅占 4 MiB 显存），上限 16 页；
+   - 按 `(faceKey, sizeBucketMillis, strokeBucketMillis)` 维护组优先页，尽量让同一字体的填充与描边命中同一纹理页减少批次切换；
+   - 满页时通过 `retainForDraw` 跳过正在绘制的页，按访问时间戳 LRU 淘汰整页并回收页对象，同时递增 `textureGeneration` 自动失效 `TtfGlyphProvider` 槽位缓存与渲染器布局缓存；
+   - 脏区域在 `GlyphAtlasPage` 合并后经 `FontAtlasGl.uploadAlphaRects` 以 `glTexSubImage2D` 批量上传；当 OpenGL 上下文重建时，`GlDispatch` 回调触发 `DynamicGlyphAtlas.onContextRecreated()`，基于页内保留的 CPU staging 缓冲自动整页标脏重传。
+2. **虚拟线程 256 字形分批预热（`TtfGlyphProvider.startWarmup`）**：
+   - 首次解析某个 `TtfGlyphProvider` 时，启动一个命名虚拟线程 `SSOptimizer-FontWarmup-<font>`；
+   - 收集全部可见 ASCII 字符（33~126）以及原版 `.fnt` 中已声明的 CJK 与全角字符，以 **`WARMUP_BATCH_SIZE = 256`** 为单位分批调用原生批量光栅化接口写入共享图集；若期间用户修改配置导致 `configRevision` 递增，预热循环立即安全中止。
+3. **静止文本跨帧布局与 20B 顶点快照缓存（`BitmapFontRendererMixin` + `FontTextDraw`）**：
+   - 无复杂选区与逐词变色的常规文本在 `BitmapFontRendererMixin` 中按渲染器实例缓存不可变的 `CachedTextLayout`（含紧凑 `PackedText`）；
+   - [FontTextDraw.java](file:///home/hikari_nova/VSCodeProjects/SSOptimizer/modules/features/sso-font/src/main/java/github/kasuminova/ssoptimizer/common/font/gl/FontTextDraw.java) 在每顶点 **20 字节**（`x, y, u, v, RGBA8`）编码路径上实现二次命中静态快照缓存：对于不超过 `512` 个 quad 的文本，当连续两次绘制的 `(offsetX, offsetY, shadowColor, strokeColor, fillColor)` 位模式完全一致时，将展开好的交错顶点字节直接缓存在 `PackedText.cachedVertexBytes` 中，后续每一帧直接整块拷贝进 `CommandEncoder`，跳过全部逐字展开计算。
 
-- native-font 用 `FT_Stroker` 对轮廓按目标像素尺寸的描边宽度扩张，栅格化出「描边剪影」
-  字形（FreeType AA，边缘覆盖率精确到亚像素）——落地为
-  `NativeFontRasterizer.rasterizeGlyphStroked` / 批量 `rasterizeGlyphs`；
-- 发射时两个 quad：描边剪影 quad 用描边色（通常黑）垫底，填充字形 quad 用文本色盖顶。
-  两者都在**精确目标尺寸**下栅格化，无偏移采样、无缩放副本，毛边从根上消除——落地为
-  `TextLayoutEngine.layoutWithStrokeSynthesis`（开关 `ssoptimizer.font.stroke.synthesize`，默认 on）；
-- cache key 增加描边宽度档位（量化到 0.5px 步进），同色异宽的描边字形各占槽位——落地为
-  `TextScaleBuckets.quantizeStrokeDevicePx`；
-- 阴影（单纯偏移黑副本）维持「第二 pass 偏移发射」，但偏移换算改在**屏幕像素空间**取整
-  （`TextLayoutEngine` 的 snapX/snapY），消除位图空间偏移的错位采样；
-- 原版 `setAlpha` 的多层叠画 alpha 预分解在单层合成路径上按层数重聚合
-  （`recombineLayers`/`recombineSplitAlpha`），保证 alpha<1 文本与原版不透明度一致；
-- 位图字体（mod 自带）无法重栅格化，保留多 pass 路径，观感与原版持平。
+---
 
-### 4.6 动态缩放文本（伤害浮字等）
+## 5. Flare2D 着色器发射路径
 
-问题：`scale` 逐帧连续变化的文本（伤害浮字缩放动画、界面缩放过渡），若按瞬时 scale 逐帧
-换 size-bucket，会在 bucket 边界跳变且栅格化/缓存被动画打爆。
+[FontDraw.java](file:///home/hikari_nova/VSCodeProjects/SSOptimizer/modules/features/sso-font/src/main/java/github/kasuminova/ssoptimizer/common/font/gl/FontDraw.java) 直接依托 `flare2d-glbridge` 与 Flare2D 底座提交绘制，不依赖 `sso-render`：
 
-对策（按是否可预见缩放范围分两档）：
+- **现代路径（GL 3.3+ 且非 Windows Intel 兼容保护）**：
+  - 首次绘制触发异步探测，在渲染线程注册两条 Flare2D 声明式管线：`font_alpha_quad`（针对 `GL_ALPHA8` 图集纹理，片段着色器输出 `vec4(vColor.rgb, vColor.a * texture(uTex, vUv).a)`，精确复刻固定管线 `GL_MODULATE` 对单通道 Alpha 纹理的行为）和 `font_rgba_quad`（针对第三方模组 RGBA 位图字体）；
+  - 通过独立 `CommandEncoderPool` 录制 `CommandSegment`，尾部调用 `recordLegacy` 还原兼容域纹理、混合与当前颜色，随后经 `BridgeSupport.submitCommandSegment` 汇入渲染帧。
+- **兼容与回退路径**：
+  - 在 Windows Intel 原生驱动、无 GL 3.3 环境、显示列表编译期或 `SimulatedGlState` 指示存在非标准固定管线状态时，自动通过 `GlDispatch.submit(VertexBatchCommand.owned(draw::replay))` 或 `TextStreamEmitter` 的桥接流提交，保证所有硬件与模组场景正常显示。
 
-1. **超采样降采样（默认，无 shader 依赖）**：对已知有缩放动画的文本类别，按动画幅度上限
-   取 bucket（如动画范围 1.0~2.0 → 直接栅格化 2.0 档），播放期间向下缩放采样。位图降采样
-   观感良好（等效 2× 超采样），升采样只在超过上限时发生，退化温和。
-2. **bucket 吸附 + 上限钳制（其余动态文本）**：瞬时 scale 吸附到最近 bucket，仅当超出
-   bucket 覆盖带才重栅格化；连续动画自然收敛到少数几个 bucket。
+---
 
-不在 v1 引入 SDF 字形解决此问题：固定管线无 shader 路径，SDF 平滑重建必须 shader
-（smoothstep + fwidth），无 shader 只能用 alpha test 硬边，观感反而不如超采样降采样。
-渲染线程桥未来若获得 shader 能力再评估（与 MSDF 升级评估合并）。
+## 6. 用户自定义字体与 `SsoConfigSchema` 配置面
 
-**bucket 需求面与显存估算（论证备查）**：bucket key = 名义字号 × 屏幕缩放，而名义字号是
-游戏固定枚举（每字体族 5~7 档）、屏幕缩放在一次会话内基本不变、栅格化按需惰性——实际活跃
-bucket ≈ 每字体族 5~7 个，而非理论上限 28 个，无需为「多份样本」担心。显存量级：CJK 全量
-6800 字形 × 24px 档 8-bit alpha ≈ 4MB/bucket，2.0 屏幕缩放翻倍至 ~16MB/bucket；全族全档位
-打满也仅几十 MB，相对游戏贴图图集（数百 MB）是零头，另有 (face, bucket) 粒度 LRU 淘汰兜底。
-小字号不走「单份高分辨率样本降采样」的原因：hinting 信息在降采样中被平均掉、笔画发虚
-（离线图表已实测 SDF@64→12px 明显软于 FT 精确 12px，位图降采样同理），小字号必须精确栅格化。
+### 6.1 游戏内字体选择器（`FontPickerDialog`）
 
-## 5. 兼容性保证
+用户自定义字体功能已完整实现，不再依赖外部 JSON 文件：
 
-1. **特殊文本语义**：`{`/`}` 空格化、1×1 占位符、victor 大小写、`?` fallback——布局层逐项复刻
-   + 单元测试（基准度量取自原版 fnt，测试直接调布局引擎验证 run 序列，不做纯源码 contain）。
-2. **模组接入点**：
-   - 经游戏 API（`Fonts`/`BitmapFontRenderer`）的 mod 文本：透明升级，无需适配。
-   - mod 自带字体路径：走 BitmapGlyphSource，行为不变。
-   - LunaLib 和 GraphicsLib 可作为游戏字体 API 的外部回归样本。
-3. **资源层双轨退役（P4 已执行）**：`game-fonts/fnt/` 部署期覆盖原版文件的 overlay 机制
-   （与汉化包互踩的来源）已随新管线下线——fnt 数据改为运行时内存供给（保留 openStream 拦截），
-   游戏根目录不再被覆写，`game-fonts/fnt/` 仅保留作测试 fixture。
-4. **反射清除（P4 已执行）**：`RuntimeScaledFontCache` 及其反射调用已整体删除。
-5. **配置迁移**：`ssoptimizer.font.ttf.enable/profile/rasterizer` 等属性保留语义；
-   `runtimescale.*` 族随 RuntimeScaledFontCache 删除；新增 `ssoptimizer.font.atlas.*`
-   （页尺寸/淘汰上限）与描边合成开关。`system-properties.md` 同步更新。
+- **字体发现（`FontLibraryImpl`）**：扫描 `ssoptimizer/fonts/`（Standalone 启动器通过 `-Dssoptimizer.font.ttf.dir` 指定，未显式传参时代码层默认回退 `mods/ssoptimizer/fonts/`）以及 Linux / Windows 操作系统字体目录，调用 `NativeFontRasterizer.inspectFontFaces` 解析本地化名称、样式与 CJK 支持状态；
+- **图形选择弹窗（`FontPickerDialog`）**：位于 `sso-core` 的设置面板内，基于原版 `ButtonDialog` 与 `TitledPanel` 构建，提供关键字搜索、来源筛选（全部 / `fonts` 目录 / 系统字体）、仅看中文字体过滤、刷新扫描与恢复默认功能；
+- **即时热生效**：在设置面板保存后，`FontGlyphSources` 监听 `SsoConfig` 变更，重建全部活跃 `TtfGlyphProvider` 的 FreeType 句柄、清空并重置 `DynamicGlyphAtlas` 滤波模式并递增 `sourceRevision`，所有界面文字下一帧即刻切换。
 
-## 6. 用户自定义字体（远期功能，本轮不实施）
+### 6.2 `SsoConfigSchema` 字体与输入法配置清单（共 23 项）
 
-在重写管线之上向用户开放「替换游戏内字体」能力。设计要点：
+`SsoConfigSchema` 的 `FONT_IME` 分类当前包含 **21 项字体配置与 2 项输入法配置（合计 23 项）**：
 
-- **配置载体**：`mods/ssoptimizer/font-overrides.json`（或并入既有 profile），声明
-  原版字体族（insignia/orbitron/victor 各字号）→ 用户 TTF 路径的映射，以及 CJK 回退链
-  （默认 MiSans，可替换为任意用户字体）。留空 = 现行 `original-match` 行为。
-- **字体源目录**：用户字体放 `mods/ssoptimizer/fonts/` 子目录，与打包字体同机制解析；
-  文件缺失/损坏时记日志并回退该族默认映射，不留静默失败。
-- **缓存失效**：FontPackCache 指纹已含字体文件 SHA-256，用户换字体后自动失效重建，
-  无需手动清缓存。
-- **约束**：用户字体仅改变字形源，不改变原版度量语义——`{`/`}` 空格化、占位符保留等
-  布局层规则与字体无关，保证 UI 不错位；度量差异（xadvance 等）按新字体真实值布局。
-- **UI 入口（远期）**：如需图形界面，使用项目自己的游戏内设置面板；当前方案使用配置文件。
+| 分类 | 配置键 | 默认值 | 生效方式 | 说明 |
+| --- | --- | --- | --- | --- |
+| 字体开关与后端 | `font.ttfEnable` | `true` | 重启生效 | 启用 TTF 动态字形图集替代原版位图字体 |
+| 字体开关与后端 | `font.rasterizer` | `auto` | 重启生效 | 光栅化后端（`auto` / `native`） |
+| 中文字体选择 | `font.cjkFont` | `default` | 即时生效 | 正文（Insignia）及全局默认中文字体 |
+| 中文字体选择 | `font.titleCjkFont` | `default` | 即时生效 | Orbitron 标题与按钮中文字体覆盖 |
+| 中文字体选择 | `font.monoCjkFont` | `default` | 即时生效 | Victor 战术小字与 HUD 中文字体覆盖 |
+| 西文字体选择 | `font.uiFont` | `default` | 即时生效 | 界面与正文西文字体 |
+| 西文字体选择 | `font.titleFont` | `default` | 即时生效 | Orbitron 标题西文字体覆盖 |
+| 西文字体选择 | `font.monoFont` | `default` | 即时生效 | Victor 战术等宽西文字体覆盖（默认 Oxanium） |
+| 轮廓与抗锯齿 | `font.outlineWidth` | `100` | 即时生效 | 轮廓描边逻辑宽度（`0..200`，对应 `0.00..2.00 px`） |
+| 轮廓与抗锯齿 | `font.outlineAlpha` | `65` | 即时生效 | 轮廓描边不透明度（`0..100%`） |
+| 轮廓与抗锯齿 | `font.gamma` | `145` | 即时生效 | 抗锯齿覆盖率 Gamma 补偿（`100..240`，对应 `1.00..2.40`） |
+| 轮廓与抗锯齿 | `font.weight` | `0` | 即时生效 | FreeType 非对称轮廓微加粗（`0..100`，对应 `0.00..1.00 px`） |
+| 分档字号缩放 | `font.largeSizeScale` | `95` | 即时生效 | 大字与标题缩放（`75..135%`） |
+| 分档字号缩放 | `font.bodySizeScale` | `100` | 即时生效 | 界面正文缩放（`75..135%`） |
+| 分档字号缩放 | `font.compactSizeScale` | `100` | 即时生效 | 标签与按钮小字缩放（`75..135%`） |
+| 分档字号缩放 | `font.smallSizeScale` | `95` | 即时生效 | Victor 战术像素小字独立缩放（`75..135%`） |
+| 分档字号缩放 | `font.cjkSizeScale` | `100` | 即时生效 | 中文字体相对西文的视觉比例微调（`75..135%`） |
+| 排版与采样微调 | `font.letterSpacing` | `0` | 即时生效 | 水平字距整数像素增量（`-2..+6 px`） |
+| 排版与采样微调 | `font.verticalOffset` | `-3` | 即时生效 | 垂直基线偏移（`-20..+20`，每档 `0.2 px`，即 `-4.0..+4.0 px`） |
+| 排版与采样微调 | `font.hinting` | `auto` | 即时生效 | FreeType 微调模式（`auto` / `light` / `normal` / `mono` / `none`） |
+| 排版与采样微调 | `font.filterMode` | `auto` | 即时生效 | 图集纹理采样滤波（`auto` / `linear` / `nearest`） |
+| 输入法集成 | `ime.enable` | `true` | 重启生效 | 启用系统输入法文本输入与游戏内候选框 |
+| 输入法集成 | `ime.backend` | `auto` | 重启生效 | 输入法后端（`auto` / `fcitx5` / `sdl` / `none`） |
 
-## 7. 实施阶段（建议）
+### 6.3 与 `sso-ime` 输入法链路协同
 
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| P1 | TextLayoutEngine 纯计算实现 + 原版语义测试套件（§4.2 全部条目）；BitmapGlyphSource 位图直发路径 | ✅ 完成 |
-| P2 | 发射层接入 vertex stream + `render()` @Overwrite 切换（位图字体先行，TTF 字体暂走旧路径） | ✅ 完成 |
-| P3 | DynamicGlyphAtlas + native FreeType 扩展（批量/stroke）+ TTF 字体切换 | ✅ 完成 |
-| P4 | 旧路径拆除：drawGlyph @Overwrite、RuntimeScaledFontCache（反射）、fnt overlay、双后端降级链 | ✅ 完成（2026-08） |
-| P5 | 描边/阴影栅格化合成（多 pass → 单 pass）A/B 优化 | ✅ 完成（2026-08，实现随 P3 观感对齐一并落地；视觉无回归已经实机验证，automation 基准留档为可选后续） |
-| P6 | 图集接入 `TextureContextTracker` 上下文代际重建，统一其与 `GlDispatch` 重建回调的失效语义 | 待办：显示模式切换后纹理 id、槽位缓存与 CPU staging 整页回传保持一致 |
+与字体渲染配套的输入法模块 `sso-ime` 已统一采用 **Fcitx5 D-Bus + SDL3** 双后端架构（取代早期 XIM / IMM 设想）：
 
-每阶段独立可部署、可回滚（配置开关切回旧路径，开关随 P4 完成移除——已执行，`ssoptimizer.font.engine` 已删除）。
-
-## 8. 风险与开放问题
-
-- **像素级一致的验证成本**：阴影偏移、宽高比补偿等原版怪癖（`fallbackRenderGlyphQuad` 逐字节
-  复刻过一轮）需逐项迁移到布局层测试基准；建议先用位图路径（P1/P2）锁定布局正确性，再动字形源。
-- **首次栅格化卡顿**：CJK 大字符集冷启动时可预栅格化常用字（按原版 fnt char 表预热），
-  或接受首帧 pending-fallback；实现时按诊断数据定。
-- **渲染线程 shader 路径**：若未来上 MSDF，需要先在渲染线程桥建立 shader 程序管理能力，
-  属独立前置工程。
+- **Linux 优先 Fcitx5 D-Bus（`Fcitx5DbusImeBackend` + `ssoptimizer_fcitx5_dbus.cpp`）**：经 D-Bus 获取预编辑串与候选词列表，直接通过 `ImeCandidatePanelRenderer` 和 `ImePreeditOverlayRenderer` 在游戏窗口内自绘候选框与光标预编辑叠层，避免全屏/无边框窗口下原生候选框遮挡或错位；
+- **跨平台 SDL3 后端（`SdlImeBackend`）**：Windows 及非 Fcitx5 环境下自动使用 SDL3 原生文本输入接口；
+- `sso-font` 侧的 `TextFieldGlyphCoverageMixin` 确保输入框接受 TTF 字形源所覆盖的全部 Unicode 字符，用户可直接在游戏内任意输入框流畅输入中文。

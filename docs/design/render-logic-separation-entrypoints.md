@@ -1,92 +1,48 @@
-# 渲染/逻辑线程分离：首轮切入点方案（第二轮调查）
+# 渲染与逻辑线程分离：切入点调研与现行架构对照
 
-前置文档：`render-logic-separation-feasibility.md`（首轮可行性结论：直接双线程不可行，
-硬阻塞 5 项）。本文档在参考项目 **starsector-render（Fast Rendering, FR v0.8.4）** 调研基础上给出首轮可落地方案。
+> **文档性质与当前状态（v0.9.3）：第二轮切入点调研记录保留，现行分离架构已常驻启用并独立为 `:modules:common:flare2d-glbridge`** · 2026-12-30
+>
+> 本文档承接首轮可行性调研（[render-logic-separation-feasibility.md](render-logic-separation-feasibility.md)），记录早期参考 **starsector-render（Fast Rendering, FR v0.8.4）** 确立「主线程录制、独立渲染线程执行 GL」路线的核心思路，并逐项对照 `v0.9.3` 现行实现（已取消早期 `NanoForge`、`Direct` 双轨变体与旧 C++ JNI 批量绘制方案）。
 
-## 关键认知修正：FR 不是「双线程并行」，而是「GL 执行迁移」
+## 1. 核心认知转折：从「双线程并行」转向「GL 执行迁移」
 
-FR 的架构与「逻辑线程/渲染线程各自推进」有本质区别：
+与把 `advance` 和 `render` 拆成两个并行线程不同，「GL 执行迁移」模型具备清晰的单线程游戏状态边界：
 
-- **主线程**：原版主循环不变——advance、实体增删、输入、**render 遍历全部留在主线程**；
-  唯一变化是所有 GL 调用被改写成**命令录制**（塞入当前帧命令队列）。
-- **FR-Render 线程**：唯一持有 GL 上下文的线程，只执行录制的命令（含 `Display.update` 本身）；
-  `Display.create` 被延迟到渲染线程执行，**主线程从头到尾没有 GL context**。
-- **同步**：双缓冲命令帧 + `swapFramesAndSync`——提交第 N 帧后只等第 N-1 帧的 Future，
-  形成一帧流水线重叠。
+- **主线程**：保持游戏原版主循环不变（`advance`、实体增删、输入处理、第三方回调与原版 `render` 遍历全部留在主线程），唯一变化是所有 LWJGL OpenGL 调用被改写为命令录制，自有现代渲染路径则通过冻结提取和 `CommandEncoder` 提交只读 `CommandSegment`。
+- **独立渲染线程（`SSOptimizer-Render`）**：唯一持有主 OpenGL 上下文的线程，负责顺序回放帧内异构条目（`GlCommand` 与复合 `CommandSegment`）以及执行 `Display.create` / `Display.update`；主线程从头到尾不持有 GL 上下文。
+- **帧间同步**：双缓冲命令帧配合 `swapFramesAndSync`，提交第 N 帧后只等待第 N-1 帧的完成凭证，形成稳定的一帧流水线重叠。
 
-由此首轮调查的 5 项硬阻塞**全部不发生**：游戏状态读写仍在单线程（主线程），渲染线程
-只碰快照化的命令数据，不遍历实体容器、不读游戏对象。render 内的状态写（Ship.render
-的 visible/location 写后恢复等）照旧在主线程执行，因为 GL 已被延迟，不存在竞争。
+由此，首轮调研发现的 5 项硬阻塞全部不触发：游戏实体状态读写依然单线程执行，渲染线程只读取快照后的字节流与不可变 CPU 数据页。
 
-## FR 的关键机制（可直接借鉴清单）
+## 2. 参考机制与 v0.9.3 现行实现对照
 
-| 机制 | FR 实现 | 我们的对应资产 |
-|---|---|---|
-| GL 调用接管 | javaagent 常量池改写：GL11~GL44/Display/GLContext → bridge 类（游戏类与模组类两套改写表） | **NanoForge ASM 常量池/指令改写**，严格更强（无需 proxy 占位类/Krakatau 补丁那套 obf 攻坚工程） |
-| 命令队列 | `Executor/Frame/Pool` 双缓冲 + `swapFramesAndSync`（等上一帧 Future） | 可整体照抄骨架（约 200 行级） |
-| immediate mode | `VertexInterceptor`：glVertex 按 CPU modelview 当场变换存 scratchpad，glEnd 转 `glDrawArrays` | 我们已有 native 顶点烘焙（SpriteBatch MVP 烘焙），可直接落 native 批量缓冲 |
-| 矩阵栈 | `TransformManager + MatrixStack` 纯 CPU 模拟 MODELVIEW | 已有 MVP 合成逻辑可迁移；主线程无 context 后矩阵读取**必须**来自仿真栈 |
-| GL getter | 主线程侧状态仿真（AttribTracker/TextureTracker/ShaderTracker），未知 pname 才阻塞取回 | 照搬；这是「getter 打穿管线」的唯一解法 |
-| 资源 id | `ResourceGenerator` 预生成 stash（主线程 pop，空才阻塞） | 照搬；直接解「advance 内 Ship.init 分配 VBO」硬阻塞 |
-| buffer 参数 | `BufferPool` 录制时深拷贝（2 的幂分级池） | 照搬 |
-| 显示列表 | `ListManager` 命令帧重放 | 按需（原版 GLListManager 路径） |
-| 熔断 | `StallDetector`：60 帧窗口 stall ≥30 帧触发熔断信号，策略分级——默认限频 WARN 放行（`ssoptimizer.renderthread.stallPolicy`），`crash` 模式抛异常 | 照搬窗口/阈值参数；处置从 FR 的直接抛异常改为策略化（玩家环境的击穿源是第三方模组，崩溃不解决任何问题，告警保留定位能力） |
-| 分层归并 | `commitLayer` 按 (mode, texture, blend) 分组批量绘制 | 与我们段内归并量化方向一致，FR 实证了层内重排在视觉上是可接受的 |
-| 帧尾 vsync | sleep 粗调 + 自旋精调的微秒级同步 | 照搬 |
+| 机制维度 | 早期 FR 参考机制 | v0.9.3 现行实现（`flare2d` + `flare2d-glbridge` + `sso-core`） |
+| --- | --- | --- |
+| GL 调用接管 | javaagent 常量池改写（两套改写表） | 由 Standalone 宿主 RFB/LaunchWrapper 变换链中的 [RenderThreadRedirectTransformer](../../modules/common/sso-core/src/main/java/github/kasuminova/ssoptimizer/asm/render/RenderThreadRedirectTransformer.java) 与 [RenderThreadRedirector](../../modules/common/sso-core/src/main/java/github/kasuminova/ssoptimizer/asm/render/RenderThreadRedirector.java) 完成；禁止常规 `-javaagent:`；镜像类由 `GenerateGlBridgeTask` 在构建期全量生成到 `:modules:common:flare2d-glbridge` 并通过 `META-INF/ssoptimizer-gl-mirrors.list` 索引 |
+| 命令队列与续跑 | `Executor/Frame/Pool` 双缓冲与 `swapFramesAndSync` | 位于 `:modules:common:flare2d-glbridge` 的 `queue/` 包：`RenderQueueImpl`、`RenderFrame`（支持有序异构条目与双层游标）、`FramePool`、`ContinuationTask`（挂起时独立接管未消费段游标与释放权，原帧安全回池） |
+| Immediate 模式与现代绘制 | `VertexInterceptor` CPU 变换后转 `glDrawArrays` | 游戏本体、粒子、引擎、尾迹、护盾、字体与 SSOMod 全面迁入 Flare2D 声明式管线（`CommandEncoder` / `CommandSegment`、`Standard2DPipelines`、Tier 1 / 2A / 2B 三级回放后端）；桥接层对第三方与遗留 Sprite 流由 `SpriteStreamEmitter` + `ModernSpriteBackend`（`INSTANCED` / `QUAD_MULTI` / `VBO` 三模式）加速，通用即时模式由 `VertexArrayBatch` 与 `ImmediateVertexSink` 保序回放 |
+| 矩阵与状态去重 | `TransformManager + MatrixStack` | 录制侧采用 `VertexStream` 流内矩阵与状态指令 + `StateDedup`（已升级为 shadow-state 跨命令去重）；`ModernSpriteBackend` 通过 `SpriteMatrixStack` 折叠 2D 仿射变换；回放侧由 Flare2D `GlStateTracker` 作为唯一双域状态事实源 |
+| GL Getter 仿真 | 主线程 `AttribTracker` 等仿真，未知 pname 阻塞取回 | `SimulatedGlState` + `GlStateSnapshot` 缓存常用绑定与能力常量；未覆盖的固定下限 16 缓冲查询经 `GetBufferFill` 防护，阻塞热点由 `StallDetector` 统计 |
+| 对象 ID 预取 | `ResourceGenerator` 预生成缓冲 ID | `GlIdStash` 覆盖 6 类对象（Buffer、Texture、VAO、FBO、RBO、Sampler），低水位批量向渲染线程预取，主线程无阻塞弹出 |
+| Buffer 参数快照 | `BufferPool` 2 的幂分级池 | `sso-util` 的 `BufferSnapshotPool` 统一建立在 `DirectBufferPool` 之上，经 `DirectBufferLease` 确定性释放原生内存，并受 `auditDirectBuffers` 硬门禁校验 |
+| 显示列表 | `ListManager` 命令帧重放 | `DisplayListEffectTracker` 精确记录显示列表状态副作用，`RenderExecutionState` 维护编译窗口，`RetainedListManager` / `RetainedStreamCache` 处理静态列表留存 |
+| 阻塞告警策略 | `StallDetector` 触发直接崩溃 | `StallDetector` 保留滑动窗口检测，但仅输出限频 `WARN` 与调用点/pname 统计辅助定位（`RenderQueueImpl` 固定不因第三方模组同步查询崩溃，早期 `stallPolicy=crash` 构想已废弃） |
+| 帧尾步调与呈递保护 | sleep + 自旋微秒级同步 | 由高精度帧步调器（内核纳秒级休眠）配合 `Display.update` 与 `DisplayPresentationGuard`（最小化跳过 + 恢复后重绑与 4 帧同步）稳定控制呈递 |
 
-## 模组兼容性风险（FR 已知问题对我们的预警）
+## 3. 模组兼容性问题与现行通用解法
 
-用户已知 FR 与 BoxUtil 有兼容问题。FR 代码中的对应痕迹与根因：
+所有进入变换链的游戏类与模组类一律遵循同一套 GL 镜像与上下文规则，禁止针对第三方模组编写白名单或特化分支；GraphicsLib、LazyLib 与 BoxUtil 仅作为外部回归验证样本。
 
-1. **模组自建线程/上下文**（BoxUtil 的 SharedDrawable + glFenceSync）：FR 靠
-   `ContextManager.createAuxContext` + fence 桥（glWaitSync 入队带 fence 引用防乱序死锁）+
-   `execMutex` 全局串行化硬救回来的，属于高成本适配。我们曾按「折叠为登记对象」
-   初版处理，实机证实折叠模型下双命令流指令级交错互污染（BoxUtil 管线模组
-   拖尾采到 ShipWeaponAtlas 图集平铺）；已改为解折叠：`SharedDrawable` 创建真实
-   共享上下文，aux 线程原生直执，fence 恢复真实 GPU 序语义
-   （见 bridge `SharedDrawable`/`GL32` javadoc）。
-2. **模组每帧读 GL 状态**：每个未仿真 pname 都是一次全管线 drain，FR 靠不断扩充仿真覆盖
-   面解决（changelog 里多次事故）。我们的状态仿真必须先盘点游戏+常用模组实际查询的 pname 集合。
-3. **glFlush/glFinish 即时语义**：FR 抹成 no-op（语义在帧同步点统一保证）。
-4. **VBO + 显示列表组合**：FR 用 `glGetString(GL_EXTENSIONS)` 剥掉 ARB_vertex_buffer_object
-   骗原版走非 VBO 路径。我们已有 DynamicVBO 体系，走「全接管」路线，不需要这招。
-5. **绕开 LWJGL 静态入口的模组**（反射/自绑 native）：任何方案都管不了，声明为不支持项。
+1. **模组自建共享上下文线程（如 `SharedDrawable` + `GLSync`）**：早期曾尝试把 `SharedDrawable` 折叠为伪登记对象，但实机暴露双命令流交错污染纹理状态的问题。现行 [SharedDrawable](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/mirror/SharedDrawable.java) 创建真实共享 OpenGL 上下文，并将 `makeCurrent()` 成功的线程标记为 aux 原生线程（直接内联执行真实 GL），通过 `AUX_SUBMISSION_EPOCH` 失效主录制线程的受影响状态；`GL32` / `ARBSync` 使用双层 `FrameFence` + 真实 `glFenceSync` / `glWaitSync`（支持零超时轮询、`GL_SYNC_STATUS` 与 `NativeSyncOpsImpl` glad 加速）；在 Windows Intel 驱动上通过 `GlDriverProfile.requireSharedContextLock()` 对主渲染线程与 aux 线程加互斥保护。显示模式切换重建主上下文后，旧共享上下文按 OpenGL 规范失效，调用方须重新创建。
+2. **模组每帧查询 GL 状态**：依靠 `SimulatedGlState` 扩大高频只读状态与绑定查询的本地命中率，并由 `UniformLookup` 缓存 `glGetUniformLocation*`，将阻塞回读压至极低频率。
+3. **VBO 与缓冲映射**：现行架构不再使用旧 `DynamicVBO` 体系，也不欺骗原版隐藏扩展，而是由 Flare2D `StreamingRingBuffer` 统一管理现代流缓冲，桥接层由 `BufferMapEmulator` 与 `RealMappingRegistry` 维护遗留与外部映射语义。
+4. **绕开 LWJGL 静态入口的原生调用**：若第三方模组通过反射或自绑原生库绕开 LWJGL 静态方法，任何字节码重定向方案均无法截获，声明为不支持范围。
 
-## 首轮切入点方案（最小可行切法）
+## 4. 切入点四步计划的完成情况与后续演进
 
-**目标**：FR 式骨架落地——GL 执行收拢到渲染线程，主线程逻辑+录制，一帧流水线重叠。
-**明确不做**：真·render/advance 读并行（状态快照双缓冲）——FR 也没做，是后续轮次的事。
+早期文档规划的四步切入路线已全部完成并超越初版目标：
 
-按依赖序分四步，每步独立可验证：
-
-1. **GL 调用盘点与 bridge 骨架**
-   - 盘点 named 源码 + GraphicsLib 实际调用的 GL11/GL15/GL30 方法子集（grep 全量）；
-   - bridge 类（org.lwjgl.opengl.GL11 等签名镜像）+ `Executor/Frame/Pool` 双缓冲队列
-     + `swapFramesAndSync`；帧尾用 Mixin 把 `Display.update` 调用点替换为 `Sync.syncAndUpdate`。
-2. **ASM 重定向**
-   - NanoForge ASM 改写 INVOKESTATIC/GETSTATIC owner：`org/lwjgl/opengl/GL11` → bridge GL11、
-     `Display` → bridge Display；游戏类与模组类统一走 LaunchClassLoader 覆盖。
-   - `Display.create` 延迟到渲染线程执行（`exec.wait` 模式），主线程零 context。
-3. **主线程侧状态仿真 + immediate 顶点拦截**
-   - CPU 矩阵栈（MODELVIEW 全操作）+ 投影；immediate 顶点当场变换入批量缓冲，glEnd 转 draw 命令；
-   - getter 仿真（按第 1 步盘点结果覆盖）；资源 id 预生成 stash；BufferPool 快照。
-4. **既有优化资产迁移**
-   - SpriteBatch：收集端改读仿真状态（矩阵/stencil/scissor/FBO 全部来自仿真，零 GL），
-     flush 从「直接 native GL」改为「提交 run 命令」，渲染线程执行 native 绘制——
-     收集/flush 分离的既有架构天然契合，这是我们对 FR 的差异化优势；
-   - EngineBatch/Shield/Contrail/字体等 native 直通路径同样改为「主线程收集、渲染线程执行」。
-
-**验证标准**：gl_benchmark 120s 跑通无 CME、截图正确；主线程渲染段耗时（CombatEngine.render
-46.2%）大部分转移到渲染线程；帧耗时 ≈ max(逻辑, 渲染执行) + 同步开销，理论上限约 1.5~1.8x，
-实际预期受录制开销与驱动时间影响打折。
-
-**首轮后的路线**：容器快照视图（ObjectRepository/LayeredRenderer 不可变快照）→
-render 读并行 → 真·双线程。FR 未覆盖这部分，无可抄方案，需自行设计。
-
-## 风险清单
-
-- **录制开销必须显著低于直接 GL**：FR 已实证可行（命令批量化 + 层归并），但我们的
-  native 单次 JNI 路径已很便宜，录制化后需基准对比确认无回退。
-- **模组 GL 覆盖面**：所有进入渲染重定向链的类按同一套 GL 调用规则处理。GraphicsLib 和 LazyLib 可用作外部回归样本；出现主线程缺少上下文时，应定位未覆盖的调用。
-- **基准/截图工具链**：我们的自动化截图与 profiler 读像素路径需迁移到渲染线程。
-- **共享 OpenGL 上下文**：BoxUtil 曾用于验证 `SharedDrawable` 和 GPU fence。显示模式切换重建主上下文后，共享上下文可能失效，调用方须重新创建。
+1. **GL 调用全量覆盖与桥接骨架**：已完成并升级为构建期 `GenerateGlBridgeTask` 自动生成 208 个镜像源码类（索引 214 个镜像类），独立封装为 `:modules:common:flare2d-glbridge`。
+2. **ASM 重定向与延迟上下文创建**：已由 `RenderThreadRedirectTransformer` / `RenderThreadRedirector` 与 `mirror.Display` 完成，渲染线程分离已成为项目常驻底层能力，不再维护旧 Direct 双轨变体。
+3. **录制侧状态仿真、去重与顶点流**：`SimulatedGlState`、`StateDedup`（shadow-state 跨命令去重）、`GlIdStash` 与四级 `VertexStreamBufferPool`（含 L2 SPSC 返还队列）均已上线运行。
+4. **既有优化资产迁移与后续并行路线**：早期设想的「保留旧 C++ JNI 批量绘制并仅改为渲染线程调用」已被更彻底的 Flare2D 现代渲染架构取代；`sso-render`、`sso-font`、`sso-save`、`sso-loading` 以及 `sso-graphicslib` / `sso-magiclib` 均已迁入 Flare2D 管线（`sso-render` 经 `auditGlCalls` 保证零直接 LWJGL 调用）。后续并行演进也未走高风险的活对象双缓冲路线，而是以「主线程冻结提取 -> Stride 并行纯编码 -> 按逻辑槽位顺序提交 `CommandSegment`」（`flare2d.parallel` + `ModernEntityRenderDispatcher`）完成交付。

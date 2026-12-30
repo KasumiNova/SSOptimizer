@@ -1,148 +1,168 @@
 # Flare2D 统一渲染架构与迁移计划
 
-> **代码交付状态：P0～P6 与 0.7.0 渲染架构调整已完成**　·　**运行验收状态：单元与审计全绿，真实驱动状态探针复核与实机长程对照持续维护中**　·　2026-12-27
+> **代码交付状态（v0.9.3）：P0～P6 及 0.7～0.9 渲染架构演进已全部完成** · **验证状态：算法单元测试、`auditGlCalls` 与 `auditDirectBuffers` 门禁全绿，离线真实 GL 基准（`tools/flare2d-bench`）与跨平台实机对照持续维护** · 2026-12-30
 >
-> 适用范围为常驻开启的渲染线程分离架构、Flare2D（`:modules:common:flare2d`）、独立桥接库（`:modules:common:flare2d-glbridge`）和仓库内使用它们的 SSOMod。下文将历史基线盘点、当前模块分工、已确认架构决策与交付/验收状态分开记录，所有性能收益均以实测为准。
+> 本文档涵盖常驻启用的渲染线程分离架构、Flare2D（`:modules:common:flare2d`）、独立桥接库（`:modules:common:flare2d-glbridge`）、游戏渲染模块（`:modules:features:sso-render`）以及仓库内接入 Flare2D 的内置 SSOMod。下文把历史基线盘点、现行模块边界、核心特性与分阶段实施记录分开说明，性能结论均以实测数据为准。
 
 ## 1. 架构决策总览
 
-**核心原则：让 Flare2D 统一定义绘制、资源、状态与回放规则，同时保留 SSO 现有的一条物理渲染队列。** RenderBridge 继续为原版与第三方模组解释 LWJGL 调用。现代绘制与 Legacy 操作共享同一条有序执行流，各自采用最合适的数据布局。
+**核心原则：由 Flare2D 统一定义绘制、资源、状态与回放规则，同时保留 SSO 唯一一条物理渲染队列。** `flare2d-glbridge` 继续为游戏本体与第三方模组解释 LWJGL 调用。现代绘制与 Legacy 操作共享同一条有序执行流，各自使用最合适的数据布局。
 
-**规划范围**：本轮规划完整覆盖 **P0～P6**（从基线盘点、统一绘制提交、消除重复状态与直调，一直推进到无展平命令段交接与数据驱动的多线程指令编码）。**P7（局部 RenderGraph）与 P8（独立 Vulkan 后端）**列为远期备选，因此现代接口只做轻量 GL 隔离（使用框架枚举与强类型句柄，着色器保持 GLSL），不为远期 Vulkan 提前引入重型抽象。
+**规划范围**：本轮规划完整覆盖 **P0～P6**（从基线盘点、统一绘制提交、消除重复状态与直调，推进到无展平命令段交接与数据驱动的多线程指令编码），并在 0.7～0.9 版本中进一步补齐了三级回放后端、预乘归并合批、非持久延迟合并上传、Windows Intel 核显兼容保护、直接内存治理与 GPU 计时诊断。**P7（局部 RenderGraph）与 P8（独立 Vulkan 后端）**仍列为远期备选，因此现代接口保持轻量 GL 隔离（使用框架枚举与强类型句柄，着色器保持 GLSL），不为远期 Vulkan 提前引入重型抽象。
 
 | 编号 | 已确认决策 | 关键约束 |
 | --- | --- | --- |
-| D1 | Flare2D 管回放与状态，SSO 管物理队列和上下文线程 | 帧中查询、跨线程 `FrameFence`、挂起续跑继续在同一物理队列内推进，不另建第二条渲染线程或队列 |
-| D2 | P1～P4 由 Flare2D 提供帧级 `ReplaySession` 与只读 `CommandSegment`，`RenderFrame` 持有有序异构段；P5 再评估是否将 Legacy 载荷合并进 `CommandList` | 整帧共享一个打开中的 `ReplaySession`，不再每片退出都强制调用 `ensureLegacy()`；Bridge 字节流原样交接，避免逐调用包装 |
-| D3 | 录制端模拟状态归 Bridge，回放端唯一状态基线与实际绑定归 `GlStateTracker` | 删除 `RenderExecutionState` 中与 `GlStateTracker` 重合的状态字段；遇 `unknown` 且现代绘制必须覆写时，先按需单字段 `glGet` 一次建立权威基线，绝不把 `0`/`false` 当作通用恢复值 |
-| D4 | 编码器写线程独占 CPU 数据页消除二次拷贝；普通绘制由回放期统一分槽合批，专项多纹理/索引绘制按显式绑定表直接上传 | 淘汰业务层重复分槽器；普通单纹理绘制支持跨切片合批并在写入 GPU 映射环缓冲时顺手填槽位；Engine、MRT、Trail 等按显式绑定表提交不做重分槽 |
-| D5 | 拆分 `FlareDevice` 公开权限与受限宿主接口 | 公开给业务层与 SSOMod 的 `FlareDevice` 仅暴露能力快照、管线/资源管理、`CommandEncoder` 和显式 `NativeInterop`；`GlBackend`、`GlStateTracker`、`ReplaySession` 收进受限宿主接口 |
-| D6 | P6 采用渐进式、数据驱动的多线程编码 | 先把粒子、引擎、尾迹、弹丸、导弹、MRT 等迁入“主线程冻结提取 -> Stride 纯编码 -> 槽位按序发布”；`Ship.render()` 在 P5 后按 JFR 热点再决定拆分子项提取或移除活对象并行 |
-| D7 | 明确区分 GPU fence 等待失败与超时；构建期字节码审计门禁常驻 `check` | `GL_WAIT_FAILED` 直接报错走帧失败通道；超时重试至上限后记录 ERROR、废弃当前持久环缓冲并切到 orphan 流缓冲，绝不覆写旧区间；`auditGlCalls` 禁止白名单外任何新增 LWJGL 直接调用 |
+| D1 | Flare2D 负责回放与状态，SSO 负责物理队列和上下文线程 | 帧中查询、跨线程 `FrameFence`、挂起续跑继续在同一物理队列内推进，不另建第二条渲染线程或队列 |
+| D2 | 由 Flare2D 提供帧级 `ReplaySession` 与复合 `CommandSegment`，`RenderFrame` 持有有序异构条目 | 整帧共享一个打开中的 `ReplaySession`，不再在每个切片退出时强制调用 `ensureLegacy()`；Bridge 字节流原样交接，不逐条包装为独立对象 |
+| D3 | 录制端模拟状态归 Bridge，回放端唯一状态基线与实际绑定归 `GlStateTracker` | 删除 `RenderExecutionState` 中与 `GlStateTracker` 重合的状态字段；遇到 `unknown` 且现代绘制必须覆写时，先按需执行一次单字段 `glGet` 建立准确基线，绝不把 `0` 或 `false` 当作通用恢复值 |
+| D4 | 编码器独占 CPU 数据页消除二次拷贝；普通绘制在回放期统一分槽合批，专项多纹理或索引绘制按显式绑定表直接上传 | 淘汰业务层重复分槽器；普通绘制支持跨切片合批并在写入 GPU 流缓冲时填入槽位与混合编码；Engine、MRT、Trail 等按显式绑定表或共享 Quad EBO 提交 |
+| D5 | 拆分公开 `FlareDevice` 与受限宿主接口 `FlareGlHost` | 公开给业务层与 SSOMod 的 `FlareDevice` 仅暴露能力快照、管线与资源管理、`CommandEncoder` 和显式 `NativeInterop`；`GlBackend`、`GlStateTracker`、`ReplaySession` 与 `StreamingRingBuffer` 收进受限宿主接口 `FlareGlHost` |
+| D6 | 采用渐进式、数据驱动的多线程编码 | 战斗实体、粒子、引擎、尾迹与专项 SSOMod 均走「主线程冻结提取 -> Stride 并行纯编码 -> 按逻辑槽位顺序发布」；早期在工作线程直接调用活对象 `render()` 的次级切片路径已彻底移除 |
+| D7 | 严格区分 GPU fence 等待失败与超时；构建期字节码审计门禁常驻 `check` | `GL_WAIT_FAILED` 直接报错走帧失败恢复路径；超时重试至上限后记录 `ERROR`、废弃当前持久环缓冲并切换到非持久动态 VBO，绝不覆写旧区间；`auditGlCalls` 与 `auditDirectBuffers` 常驻 `check` 校验 |
 
-## 2. 基线现状与 P0 盘点结果
+## 2. 历史基线盘点与当前审计现状
 
-下表链接指向仓库当前文件（基线 `b7c802b7`）。
+### 2.1 P0 历史基线与现行演进对照
 
-### 2.1 核心模块现状与痛点
+下表记录 P0 盘点时的主要痛点，以及这些入口在 `v0.9.3` 中的最终归属与现状：
 
-| 基线入口 | 目前的职责 | 迁移时必须处理的细节 |
+| 入口（历史 -> 现行） | P0 时的主要痛点 | 现行实现（v0.9.3） |
 | --- | --- | --- |
-| [FlareDevice](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/FlareDevice.java)、[FlareDeviceImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/FlareDeviceImpl.java#L315) | 注册管线、管理上下文纪元、上传实例并回放合批 | 仓库内尚无生产路径经由 `execute(CommandList)` 提交；公开接口直接暴露 `backend()`、`stateTracker()`、`streamingBuffer()`；每次 `executeAll` 退出都强制恢复 Legacy，切断跨片合批 |
-| [CommandListImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/command/CommandListImpl.java#L66)、[FlareDeviceImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/FlareDeviceImpl.java#L248) | 数组分列存储实例绘制和 `Runnable`，录制与回放暂存各复制一次 | 现有提交路径会引发两次以上 `arraycopy`，必须改为编码器原地写入可复用 CPU 数据页并一次拷贝到 GPU 环缓冲 |
-| [ModernSpriteBackend](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/sprite/ModernSpriteBackend.java#L482)、[EngineNativeExecutor](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/draw/EngineNativeExecutor.java#L527) | 自行准备管线、控制上传、绑定与绘制 | Sprite 会话结束时必须保留最后逻辑纹理、混合参数和当前颜色；Engine 使用索引绘制且直接写持久映射缓冲 |
-| [RenderExecutionState](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/state/RenderExecutionState.java#L882)、[GlStateTrackerImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/state/GlStateTrackerImpl.java#L423) | 前者维护并双写大量 GL 字段，后者跟踪双域差异 | 存在大面积重复字段与双写；`GlStateTrackerImpl.ensureLegacy()` 当前会把 `unknown` 状态重置为 `0`/`false` 并改标为已知 |
-| [GL11](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/mirror/GL11.java#L1194)、[VertexBatchCommand](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/batch/VertexBatchCommand.java#L39) | 主录制线程模拟查询，次级切片拒绝部分查询，开放图元与显示列表有专用规则 | 不能在开放图元或显示列表编译窗口内插入状态恢复，不能将查询推迟到帧尾 |
-| [RenderThreadExecutorImpl](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/internal/RenderThreadExecutorImpl.java#L39)、[DirectMrtRenderer](../../mods/sso-graphicslib/src/main/java/github/kasuminova/ssoglib/render/direct/DirectMrtRenderer.java#L356) | 提供原生提交通道，专项绘制自行保存并恢复 FBO 与属性栈 | 录制端去重失效、回放端状态跟踪与局部缓存失效三处分散维护，需要统一按原生段声明的实际影响同步 |
-| 旧 `ParallelShipSliceCoordinator`、`SecondarySliceRecorder`（已移除） | Stride 线程直接调用 `Ship`/`Missile`/`BallisticProjectile` 活对象 `render()`，失败时丢弃切片回主线程重跑 | 已调用的 Java 对象可能已有副作用，丢弃 GL 命令无法撤销副作用；已在 0.7.0 审查修订中彻底下线并清除整套次级切片路径 |
-| [RenderQueueImpl](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderQueueImpl.java#L476)、[RenderFrame](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderFrame.java#L47) | 持 `frameLock` 追加命令，负责合并相邻同类命令、挂起续跑与失败丢弃 | `runOrRequeue` 把尾部交给 `ContinuationTask` 后原帧仍会执行 `frame.complete()` 并回池，P5 必须让续跑任务接管未消费段游标与数据页所有权 |
-| [StreamingRingBufferImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/memory/StreamingRingBufferImpl.java#L222)、[RenderThreadExecutor](../../modules/api/sso-api/src/main/java/github/kasuminova/ssoptimizer/api/render/RenderThreadExecutor.java) | 段复用依赖 GPU fence，外部纹理有删除前监听与待升级查询 | `waitAndDeleteSync` 在超时或 `GL_WAIT_FAILED` 时仅打告警就继续发放同一区间，存在覆写 GPU 在读内存的风险 |
+| 旧 `FlareDeviceImpl` -> [FlareDevice](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/FlareDevice.java)、[FlareGlHostImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/host/FlareGlHostImpl.java) | 公开接口直接暴露底层后端与状态跟踪器，每次退出都强制恢复 Legacy | 已拆分为公开视图 `PublicFlareDeviceView` 与受限宿主 `FlareGlHost`；整帧共享 `ReplaySession`，支持跨段合批与三级回放后端 |
+| 旧 `CommandListImpl` -> [CommandEncoderImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/command/CommandEncoderImpl.java)、[CommandSegment](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/command/CommandSegment.java) | 录制与回放多次 `arraycopy` | 已彻底移除 `CommandListImpl`；编码器原地写入可复用堆内 CPU 数据页，封口后交接只读复合 `CommandSegment` |
+| [ModernSpriteBackend](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/sprite/ModernSpriteBackend.java)、[EngineNativeExecutor](../../modules/features/sso-render/src/main/java/github/kasuminova/ssoptimizer/common/render/engine/EngineNativeExecutor.java) | 各自编译管线、手写上传与重复状态写入 | `ModernSpriteBackend` 迁入 `flare2d-glbridge`，支持 `INSTANCED` / `QUAD_MULTI` / `VBO` 三模式与延迟合并上传；`EngineNativeExecutor` 全面改为通过 `CommandEncoderPool` 编码进 `CommandSegment` |
+| [RenderExecutionState](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/state/RenderExecutionState.java)、[GlStateTrackerImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/state/GlStateTrackerImpl.java) | 两处存在大面积重复字段与双写，`unknown` 状态会被误重置为 `0` | `RenderExecutionState` 已删除所有重合字段，仅保留纹理矩阵栈、属性栈、显示列表副作用与纹理类型表；回放端统一以 `GlStateTracker` 为唯一事实源 |
+| [GL11](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/mirror/GL11.java)、[VertexBatchCommand](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/batch/VertexBatchCommand.java) | 主线程与次级切片规则分散，开放图元与显示列表易受状态恢复干扰 | 已迁入 `flare2d-glbridge`；配合 `DisplayListEffectTracker`、`StateDedup`（升级为 shadow-state 跨命令去重）与 `LegacyFixedFunctionDraw` 保持精确语义 |
+| [RenderThreadExecutorImpl](../../modules/features/sso-render/src/main/java/github/kasuminova/ssoptimizer/common/render/RenderThreadExecutorImpl.java)、[DirectMrtRenderer](../../mods/sso-graphicslib/src/main/java/github/kasuminova/ssoglib/render/direct/DirectMrtRenderer.java) | 原生段手工 `glPushAttrib`、自管 FBO 与着色器编译，状态失效分散 | `DirectMrtRenderer`、`DirectLightAndBloomRenderer` 与 `DirectTrailRenderer` 均已接入 `FlareDevice`、声明式 `RenderPass` 与受控原生互操作 |
+| 旧 `ParallelShipSliceCoordinator` / `SecondarySliceRecorder` -> [ModernEntityRenderDispatcher](../../modules/features/sso-render/src/main/java/github/kasuminova/ssoptimizer/common/render/entity/ModernEntityRenderDispatcher.java) | 工作线程直接调用活对象 `render()`，失败重录存在重复 Java 副作用 | 旧活对象次级切片路径已彻底移除；改为跨层强屏障调度器 + 冻结提取 + Stride 并行纯编码 |
+| [RenderQueueImpl](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderQueueImpl.java)、[RenderFrame](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderFrame.java) | 挂起续跑时原帧仍会回池并提前完成 Future | 已迁入 `flare2d-glbridge`；支持有序异构条目、双层游标跨段合批、`ContinuationTask` 独立接管未消费段游标与释放权，并集成 `RenderGpuTimer` 与 `FlareJfrEvents` |
+| [StreamingRingBufferImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/memory/StreamingRingBufferImpl.java) | fence 超时或失败时仅打告警就继续覆写区间 | 已严格区分 `GL_WAIT_FAILED` 与超时，超时废弃旧持久缓冲并切动态非持久 VBO，同时支持 `GL_MAP_UNSYNCHRONIZED_BIT` 线性追加与固定容量 orphan 回退 |
 
-### 2.2 P0 全仓字节码审计基线（已纳入 `auditGlCalls` 门禁）
+### 2.2 全仓字节码审计门禁（`auditGlCalls` 与 `auditDirectBuffers`）
 
-通过 `build-logic` 中的 ASM 字节码审计任务（[AuditGlCallsTask.kt](../../build-logic/src/main/kotlin/sso/AuditGlCallsTask.kt)）扫描全部 `:modules:*` 与 `:mods:*` 的主源码编译产物，基线白名单记录在 [gl-call-audit-allowlist.json](../../gradle/gl-call-audit-allowlist.json)。编译期常量内联不计入调用，仅统计字节码中实际访问 `org.lwjgl.opengl.*` 与 `org.lwjgl.util.glu.*` 方法、字段或 `InvokeDynamic` 句柄的顶层类。
+通过 `build-logic` 中的 ASM 字节码审计任务（[AuditGlCallsTask.kt](../../build-logic/src/main/kotlin/sso/AuditGlCallsTask.kt) 与 [AuditDirectBuffersTask.kt](../../build-logic/src/main/kotlin/sso/AuditDirectBuffersTask.kt)）扫描全部 `:modules:*` 与 `:mods:*` 的主源码编译产物，门禁任务已挂入 `check` 与 `qualityGateLocal`。
 
-- **构建期自动生成镜像**：`207` 个类（来自 `GenerateGlBridgeTask` 产物，由任务按生成目录精确核对，不入白名单，不使用通配符放行）。
-- **已登记生效白名单**：`94` 个顶层类，未授权 `0`，过期条目 `0`。
+1. **`auditGlCalls`（LWJGL 直接调用审计）**：
+   - 仅统计字节码中实际访问 `org.lwjgl.opengl.*` 与 `org.lwjgl.util.glu.*` 方法、字段或 `InvokeDynamic` 句柄的顶层类（编译期常量内联不计入）。
+   - **额外硬约束**：对 `:modules:features:sso-render` 显式禁止直接引用 `org/lwjgl/opengl/` 与 `github/kasuminova/flare2d/bridge/opengl/mirror/`。
+   - **构建期自动生成镜像**：`GenerateGlBridgeTask` 产出 `208` 个生成源码类（18 个 `*Gen` 基类 + 190 个纯生成类，任务按生成目录精确核对，不进入白名单，不使用通配符放行）。
+   - **白名单现状**（[gl-call-audit-allowlist.json](../../gradle/gl-call-audit-allowlist.json)）：已由 P0 基线的 `94` 个顶层类压降至 **`45` 个顶层类**，全部 `targetPhase` 为 `keep`，未授权 `0`，过期条目 `0`。
 
-| 分类 | 类数 | 说明 | 目标阶段分布 |
-| --- | ---: | --- | --- |
-| `gl-backend` | 1 | `Lwjgl3GlBackend`，Flare2D 唯一底层 GL 实现 | `keep`: 1 |
-| `window-host` | 2 | `SdlSharedContext`、`SdlWindowBridge`，SDL3 窗口与上下文宿主 | `keep`: 2 |
-| `bridge-mirror` | 20 | `bridge/opengl/` 下的手写 LWJGL 镜像子类与 `Display`/`GLContext`/`SharedDrawable`/`Util` | `keep`: 20 |
-| `bridge-interpreter` | 14 | 顶点批回放器、同步/映射仿真、`BridgeSupport`、`RenderExecutionState`、`RenderQueueImpl` 错误探针 | `keep`: 12，`P3`: 2（`VertexArrayBatch`、`RenderExecutionState`） |
-| `direct-required` | 5 | 非分离 Direct 模式或窗口状态必需入口（`DirectTextEmitter`、`SpriteAtlasMixin`、`InputStateModifierSyncMixin`、`ImeCaretLocator`、`SaveProgressOverlayCoordinator`） | `keep`: 5 |
-| `native-interop` | 11 | 显存/能力探测、纹理按需驻留、帧捕获读回、RBO 回收、GLU 辅助 | `keep`: 1（`VramProbe`），`P4`: 10 |
-| `legacy-migrate` | 41 | 需迁移至 Flare2D 的业务绘制、状态辅助、纹理上传与专项 SSOMod 渲染器 | `P1`: 3，`P2`: 2，`P4`: 36 |
+| 分类 | P0 基线类数 | v0.9.3 类数 | 说明 |
+| --- | ---: | ---: | --- |
+| `gl-backend` | 1 | 1 | `Lwjgl3GlBackend`，Flare2D 唯一底层 GL 实现 |
+| `window-host` | 2 | 2 | `SdlSharedContext`、`SdlWindowBridge`，SDL3 窗口与上下文宿主 |
+| `bridge-mirror` | 20 | 20 | `:modules:common:flare2d-glbridge` 下的手写 LWJGL 镜像子类与 `Display` / `GLContext` / `SharedDrawable` / `Util` |
+| `bridge-interpreter` | 14 | 14 | 均位于 `:modules:common:flare2d-glbridge`（顶点批回放器、`LegacyFixedFunctionDraw`、同步与映射仿真、`BridgeSupport`、`GlStateSnapshot`、`GluSupport`、`UniformLookup`、`RenderQueueImpl` 错误探针） |
+| `direct-required` | 5 | 5 | 第三方录制流衔接或窗口状态读取入口（`DistortionShaderMixin`、`LightShaderMixin`、`InputStateModifierSyncMixin`、`ImeCandidatePanelRenderer`、`ImeCaretLocator`） |
+| `native-interop` | 11 | 3 | `DebugFrameCapture`、`FramebufferCapture`（`sso-automation` 帧捕获读回）以及 `ShipMaskMeshCache`（`sso-render` 纯 CPU GLU 凹多边形剖分，零 OpenGL GPU 调用） |
+| `legacy-migrate` | 41 | 0 | 全部 41 个旧业务直调类已完成迁移或清理 |
 
-**同步点与资源归还基线清单**：
-- **原生提交入口**：`NativeRenderCommand`（`EngineNativeRenderCommand`、`RenderThreadExecutorImpl`）、`RenderThreadExecutor`（`GlibRuntimeBridge`、`MagicLibRuntimeBridge`、`DirectMrtRenderer`、`DirectLightAndBloomRenderer`、`DirectTrailRenderer`、`LightShaderMixin`）。
-- **状态追踪写入点**：`GlStateTracker`、`RenderExecutionState`、`StateDedup`、`SimulatedGlState`。
-- **同步与释放点**：`RenderQueue.swapFramesAndSync` / `flushFrameSegment`、`FrameFence`（`SignalFenceCommand`、`WaitFenceCommand`）、`DiscardableGlCommand`（`DrawCommand`、`VertexBatchCommand`、`CampaignArrayDraw`、`ContrailDraw`、`ParticleBatchGl`、`WeaponAtlasTextureUpload`）、`StreamingRingBuffer`、`RenderThreadExecutor.registerTextureDeleteListener` 与 `TextureResidency.isTexturePendingUpgrade`。
+2. **`auditDirectBuffers`（直接内存与堆外缓冲审计）**：
+   - 全仓生产代码禁止散落调用 `ByteBuffer.allocateDirect(...)`、`BufferUtils.create*Buffer(...)`、`MemoryUtil.memAlloc*/memAlignedAlloc*/memCalloc*/memRealloc*` 或绕过统一池私自创建 `java.lang.foreign.Arena`（白名单仅限 `DirectBufferPool` 与 `LwjglNativeBufferAllocator`）。
+   - 纯 CPU 暂存与跨线程命令录制一律使用堆内 `ByteBuffer.allocate(...)` 或 `byte[]`；OpenGL / JNI 边界统一经 `sso-util` 的 `DirectBufferPool`（短生命周期 `try (DirectBufferLease ...)`、长生命周期可扩容 `ResizableDirectBuffer`、极小进程单例 `allocatePermanent`，独立 SSOMod 经 Flare2D 的 `NativeDirectBuffers` 门面复用全局池）申请并在 `close()` 中确定性归还原生内存。
 
-### 2.3 P0 双设备性能基线引用
+### 2.3 双设备性能基线引用
 
-同机对照沿用 0.6.0 已采集的实机标准基准报告（`sb_modded_std` 1000 DP、`1920x1080` 窗口化、`-Xms8g -Xmx8g -XX:+UseZGC`、预热 30s + 采样 275s）：
+同机对照沿用标准化实机基准流程（`sb_modded_std` 1000 DP、`1920x1080` 窗口化、`-Xms8g -Xmx8g -XX:+UseZGC`、预热 30s + 采样 275s），同时在 `tools/flare2d-bench/` 维护离线真实 OpenGL 微基准套件用于快速验证驱动开销与合批效率：
 
-| 设备 | 报告路径 | 模组数 | SSO 默认（Avg / P50 / 1% Low） | SSO BC7（Avg / P50 / 1% Low） |
+| 设备 | 历史 P0 基线报告 | 模组数 | SSO 默认（Avg / P50 / 1% Low） | SSO BC7（Avg / P50 / 1% Low） |
 | --- | --- | ---: | --- | --- |
 | Linux 台式机（Ryzen 9 9950X / RX 7900 XT / Mesa 26.3.1） | [report.md](../../tools/bench/results/bench_20261226_175225/report.md) | 100 | 117.8 / 125.6 / 52.7 FPS | 127.7 / 134.1 / 57.7 FPS |
-| Windows 笔记本（i5-12500H / RTX 3060 Laptop / Driver 576.02） | `.dev/bench_20261226_163635/report.md`（本地未入库目录） | 103 | 45.2 / 49.1 / 19.3 FPS | 53.1 / 56.6 / 21.2 FPS |
+| Windows 笔记本（i5-12500H / RTX 3060 Laptop / Driver 576.02） | 本地基线记录（未入库目录） | 103 | 45.2 / 49.1 / 19.3 FPS | 53.1 / 56.6 / 21.2 FPS |
 
-相关历史设计包括 [并行录制](render-parallel-recording.md)、[状态去重](render-state-dedup.md)、[GL 镜像生成](gl-bridge-full-mirror.md)、[原生命令](native-render-command.md) 和 [持久映射写入](mapped-write-bridge.md)。历史文档中的待办与旧数字不作为当前验收基线。
+相关专题文档包括 [并行录制演进](render-parallel-recording.md)、[状态去重](render-state-dedup.md)、[GL 全量镜像生成](gl-bridge-full-mirror.md)、[原生渲染命令演进](native-render-command.md) 与 [持久映射写入桥归档](mapped-write-bridge.md)。历史文档中的旧数字与阶段性待办不作为当前验收基线。
 
 ## 3. 模块边界与一帧的数据流
 
-借鉴 Blaze3D 将场景提取和绘制分开的思路，SSO 额外显式划分命令编码阶段。每个第三方回调都可能修改后续场景，因此提取与编码按区间交替发生。
+借鉴 Blaze3D 将场景提取和绘制分开的思路，SSO 显式划分了冻结提取、多线程纯编码、队列交接与帧级连续回放四个阶段。由于第三方回调可能修改后续场景，主线程在遇到未知插件回调或强屏障时切分提取区间。
 
 ```text
-游戏遍历与窗口生命周期                                      SSO
-  ├─ 自有绘制 → 冻结几何、相机、材质数据 → Stride 编码 ┐
-  ├─ 第三方回调 → RenderBridge 捕获并解释 LWJGL 调用    ├─ 按逻辑位置交接
-  └─ SSOMod → 声明式绘制、传输或受控原生段             ┘
+游戏遍历与窗口生命周期                                       SSO / Flare2D
+  ├─ 自有绘制 -> 冻结几何、相机、材质数据 -> Stride 纯编码 ┐
+  ├─ 第三方回调 -> flare2d-glbridge 捕获并解释 LWJGL 调用  ├─ 按逻辑槽位顺序交接
+  └─ SSOMod -> 声明式绘制、传输或受控 NativeInterop 段     ┘
                              ↓
-            封口的命令段与控制事件                         Flare2D / SSO
+            封口的只读复合 CommandSegment 与控制事件         Flare2D / Bridge
                              ↓
-            RenderQueue 交接、背压、唤醒和呈现              SSO
+            RenderQueue 交接、背压、唤醒与呈递守护           flare2d-glbridge
                              ↓
-            帧级 ReplaySession 连续回放、合批与状态切换     Flare2D
+            帧级 ReplaySession 连续回放、预乘合批与延迟上传   Flare2D
                              ↓
-            GL 上下文线程提交 → GPU 完成后回收区间          GL 后端
+            GL 上下文线程提交 -> GPU Fence 完成后回收区间    Lwjgl3GlBackend
 ```
 
-| 位置 | 拥有的决策 | 边界 |
+| 模块位置 | 核心职责 | 依赖与边界约束 |
 | --- | --- | --- |
-| `:modules:common:flare2d` | 公开设备、受限宿主接口、资源视图、管线、编码器、合批规划、三级回放后端（Tier 1 / Tier 2A / Tier 2B）、帧级回放会话、GL 后端与 GPU 区间回收 | 保持零游戏依赖，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar`。不得引用 SSO、游戏类、Mixin 或 SSOMod |
-| `:modules:common:flare2d-glbridge` | 构建期生成 LWJGL 镜像与手写桥接子类、物理渲染队列、复合 `CommandSegment` 回放调度、状态仿真与同步原语 | 保持零游戏类与零 SSO 核心依赖，独立打包为 `ssoptimizer/lib/flare2d-glbridge-<version>.jar`，通过受限宿主接口驱动 `ReplaySession` |
-| `:modules:features:sso-render` | Starsector 游戏对象绘制优化、冻结提取与 Stride 纯编码分派 | 全面通过 Flare2D 与 `BridgeSupport` 渲染，禁止直接引用 `org.lwjgl.opengl.*` 或存放泛用型渲染框架，由 `auditGlCalls` 强制校验 |
-| `:modules:api:sso-api` 与 `:modules:platform:sso-app` | 前者保留零第三方依赖，后者在 [SharedBootstrap](../../modules/platform/sso-app/src/main/java/github/kasuminova/ssoptimizer/bootstrap/SharedBootstrap.java#L139) 注册服务 | 沿用 `SsoModContext` 获取服务；公开注册 `FlareDevice`，受限宿主接口仅供内部使用 |
-| `sso-loading`、`sso-font`、`sso-ime`、`sso-save`、SSOMod | 资源内容、布局、专项算法、绘制参数 | 正常绘制经 `CommandEncoder` 提交；原生操作走显式声明状态的 `NativeInterop` 入口，不另建渲染队列 |
+| `:modules:common:flare2d` | 公开 `FlareDevice`、受限 `FlareGlHost`、管线与资源管理、`CommandEncoder` / `CommandSegment`、三级回放后端（Tier 1 / Tier 2A / Tier 2B）、`ReplaySession`、预乘多纹理合批、延迟合并上传、并行编排原语（`flare2d.parallel`）、`Lwjgl3GlBackend`、`StreamingRingBuffer`、`NativeDirectBuffers` | 零游戏依赖，仅依赖 `stride` 与 `sso-util`，独立打包为 `ssoptimizer/lib/flare2d-<version>.jar` |
+| `:modules:common:flare2d-glbridge` | 构建期生成的 LWJGL 镜像（`GenerateGlBridgeTask`）与手写桥接子类、物理渲染队列（`RenderQueueImpl`）、复合段回放调度、`SimulatedGlState` / `StateDedup` / `RenderExecutionState`、`ModernSpriteBackend`、异步句柄预取池（`GlIdStash`）、驱动档案（`GlDriverProfile`）、最小化呈递守护（`DisplayPresentationGuard`）、GPU 计时与 JFR 诊断，以及原生同步/窗口状态库 `native-render`（`modules/common/flare2d-glbridge/native/`） | 零游戏类与零 SSO 核心依赖，经 `api` 引入 `flare2d` 并仅依赖 `sso-util`，独立打包为 `ssoptimizer/lib/flare2d-glbridge-<version>.jar`；原生库由 `GlBridgeNativeRuntime` 在系统类加载域加载 |
+| `:modules:features:sso-render` | Starsector 游戏对象渲染优化：`Standard2DPipelines`、`ModernEntityRenderDispatcher`、战斗/战役尾迹、引擎尾焰、粒子、护盾、贴花、雷达与船体遮罩 | 全面通过 Flare2D 与 `BridgeSupport` 渲染，严禁直接引用 `org.lwjgl.opengl.*` 或 `flare2d.bridge.opengl.mirror.*`，由 `auditGlCalls` 强制拦截 |
+| `:modules:api:sso-api` 与 `:modules:platform:sso-app` | `sso-api` 保持零第三方依赖；`sso-app` 在 [SharedBootstrap](../../modules/platform/sso-app/src/main/java/github/kasuminova/ssoptimizer/bootstrap/SharedBootstrap.java#L139) 注册公开 `FlareDevice`、配置 `GlBridgeRuntime` 与 `RenderThreadExecutor` | 受限宿主接口 `FlareGlHost` 仅限内部桥接与回放器持有，公开 `FlareDevice` 无法强转回 `FlareGlHost` |
+| `sso-loading`、`sso-font`、`sso-ime`、`sso-save`、内置 SSOMod | 资源加载与驻留、TTF 动态字形图集与文本绘制（`FontDraw`）、输入法候选框、存读档覆盖层、专项模组加速 | 仓库内三大内置 SSOMod 中，`sso-graphicslib`（MRT / 光照 / 泛光与法线）与 `sso-magiclib`（拖尾）均通过 `SsoModContext.findService(FlareDevice.class)` 接入 Flare2D；`sso-fwlib` 负责 FWLib 运行兼容，不涉及渲染提交 |
 
-**接入约束**：保持 [AGENTS.md](../../AGENTS.md) 的单向依赖、Mixin 优先与生成代码规则。GL 镜像入口的变化集中在 [GenerateGlBridgeTask](../../build-logic/src/main/kotlin/sso/GenerateGlBridgeTask.kt)，不手改生成类。核心依据调用语义选择处理方式，不按第三方模组 ID、版本或类名特判。渲染线程分离为项目常驻基础能力，不再维护 Direct 双轨变体或平行固定管线回退；硬件兼容保护统一由 Flare2D 三级回放后端处理。
+**接入约束**：严格遵守 [AGENTS.md](../../AGENTS.md) 的单向分层依赖、Mixin 优先与禁止提交生成代码规则。GL 镜像入口的变更集中在 [GenerateGlBridgeTask.kt](../../build-logic/src/main/kotlin/sso/GenerateGlBridgeTask.kt)。渲染线程分离是项目常驻基础能力，不再维护 Direct 双轨变体或平行固定管线回退；硬件能力差异与 Windows Intel 核显保护由 Flare2D 三级回放后端与 `GlDriverProfile` 统一处理。
 
-## 4. 现代绘制接口蓝图
+## 4. 现代绘制接口与核心特性
 
 ### 4.1 权限分层：公开 `FlareDevice` 与受限 `FlareGlHost`
 
-现代描述层采用轻量 GL 隔离：公开接口使用框架自带枚举与强类型资源句柄，不暴露 `GL11.*` 整数常量与原生 OpenGL 句柄；着色器继续直接采用 GLSL 源码，不提前引入 SPIR-V。
+现代接口采用轻量 GL 隔离：公开 API 使用框架枚举与强类型句柄，不暴露原生 OpenGL 句柄；着色器继续直接采用 GLSL 源码。
 
-| 接口或数据 | 可见范围 | 核心职责与保证 |
+| 接口或组件 | 可见范围 | 核心职责与保证 |
 | --- | --- | --- |
-| `FlareDevice`（公开） | 业务模块与 SSOMod | 只读能力快照 `capabilities()`、管线注册/注销、纹理/缓冲/Pass 目标管理、`createEncoder()` 申请独占编码器、显式 `NativeInteropDescriptor` 声明入口。不暴露 `GlBackend`、`GlStateTracker`、`ReplaySession` 与 `StreamingRingBuffer` |
-| `FlareGlHost`（受限内部接口） | 仅 `sso-render` 队列回放器与 Bridge 解释器 | 持有 `GlBackend`、`GlStateTracker`、`StreamingRingBuffer`、上下文纪元切换 `onContextRecreated()` 与创建/驱动帧级 `ReplaySession` |
-| `CommandEncoder` | 录制线程独占 | 提供可复用 CPU 数据页的原地写入区间（消除二次拷贝），编码普通绘制、索引绘制、实例化绘制、显式绑定表绘制、上传/复制/清除/读回以及受控 `NativeInterop` 段；封口后禁止再写，产出只读 `CommandSegment` |
-| `CommandSegment` | 只读交接单元 | 携带已封口的命令流、CPU 数据页引用、资源引用代次、可选出口逻辑状态摘要与页归还钩子；封口后线程安全只读，不要求每段退出恢复 GL 状态 |
-| `ReplaySession` | 仅渲染线程（每帧一个） | 跨连续 `CommandSegment` 维持当前活跃管线、合并窗口和现代域状态；仅在遇到冲突的 Legacy/原生段、查询或帧尾时刷出挂起批次并按需同步 Legacy 状态 |
-| `RenderPass` | `CommandEncoder` 内作用域 | 声明有序颜色附件、深度模板附件、加载与保存行为（Clear / Load / DontCare、Store / DontCare）、视口与裁剪；校验附件尺寸与格式兼容性，跨段不得重复清除需保留的内容 |
-| `RenderPipelineDescriptor` | 管线注册时提供 | GLSL 源码、顶点布局、图元拓扑、静态混合/深度/模板/AlphaTest 状态、采样器槽位声明与多纹理重映射策略；设备拥有线程串行注册并发布不可变快照，真实 GL 编译留在上下文线程懒执行 |
+| `FlareDevice`（公开） | 业务模块与 SSOMod | 暴露只读能力快照 `capabilities()`、管线注册与注销、2D 纹理上传与原地压缩替换、离屏 `RenderTarget` 创建、`createEncoder()` 与受控 `NativeInterop`。由 `PublicFlareDeviceView` 隔离实现，调用方无法强转为 `FlareGlHost` |
+| `FlareGlHost`（受限内部接口） | 仅 `flare2d-glbridge` 队列回放器与 Sprite 后端 | 持有 `GlBackend`、`GlStateTracker`、`StreamingRingBuffer`、共享静态 Quad EBO（`sharedQuadEbo`）、非持久/兼容回退开关、上下文纪元切换 `onContextRecreated()` 与帧级 `ReplaySession` |
+| `CommandEncoder` | 录制线程独占 | 复用堆内 CPU 数据页原地写入普通绘制、共享 Quad 绘制、索引绘制、实例化绘制、多纹理绘制、上传/复制/清除以及受控原生互操作段；封口后禁止再写，产出只读复合 `CommandSegment` |
+| `CommandSegment` | 只读交接单元 | 携带封口后的命令流、CPU 数据页引用、可选出口逻辑状态摘要与幂等释放钩子；支持嵌套复合段零展平交接，不要求每段退出都恢复 GL 状态 |
+| `ReplaySession` | 仅渲染线程（每帧共享） | 跨连续 `CommandSegment` 维持活跃批次、合并窗口与现代域状态；在遇到冲突的 Legacy 命令、查询或帧尾时刷出挂起批次并按需同步 Legacy 状态 |
+| `RenderPassDescriptor` / `RenderPassScope` | `CommandEncoder` 内作用域 | 声明有序颜色附件、深度模板附件、`LoadOp`（Clear / Load / DontCare）与 `StoreOp`（Store / DontCare）、视口与裁剪，校验附件尺寸与格式兼容性 |
+| `RenderPipelineDescriptor` | 管线注册时提供 | GLSL 源码（可选 GL 2.1 回退源码）、`Standard2DProfile` 声明、`VertexLayout`、`PrimitiveTopology`、混合/深度/模板/AlphaTest 状态与多纹理槽位声明；真实 GL 编译在渲染线程懒执行 |
 
-每个编码器同一时刻至多有一个开放 `RenderPass`。结束 Pass 关闭附件使用范围，封口命令段结束写入，提交将所有权交给队列，三者均不隐含 GPU 等待。跨切片合批只适用于同一逻辑 Pass 内的连续兼容绘制。
+### 4.2 三级回放后端（Tier 1 / Tier 2A / Tier 2B）
 
-### 4.2 数据页、合批规划与两种提交模式
+Flare2D 在 [FlareGlHostImpl](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/host/FlareGlHostImpl.java) 与 [Tier2ReplayHelper](../../modules/common/flare2d/src/main/java/github/kasuminova/flare2d/host/Tier2ReplayHelper.java) 中内置统一的三级回放后端，取代历史上的 Direct / 固定管线平行变体：
 
-为彻底消除现有 `CommandListImpl` 与 `FlareDeviceImpl` 之间的多次 `arraycopy`，所有绘制按两种明确模式提交：
+| 层级 | 触发条件 | 渲染实现机制 |
+| --- | --- | --- |
+| **Tier 1（现代 GL 3.3+）** | 驱动支持 GL 3.3 且未启用兼容回退 | 使用现代 GLSL 330 compatibility 着色器、每管线独立 VAO、`StreamingRingBuffer` 持久映射或非持久线性追加上传、多纹理采样器与预乘归并合批 |
+| **Tier 2A（标准 2D 兼容加速）** | 驱动仅支持 GL 1.5～3.2 或开启兼容回退，且管线声明了 `Standard2DProfile`（`SOLID_COLOR` / `TEXTURED_COLOR` / `TEXTURED_COLOR_ALPHA_DISCARD`） | 绕过自定义着色器，复用 Flare2D 共享流 VBO + 共享静态 Quad EBO 与固定功能管线状态进行批量提交；支持 VAO 时启用私有 Tier2 VAO 隔离，无 VAO 时完整捕获并恢复客户端顶点/纹理坐标/颜色数组指针 |
+| **Tier 2B（GL 2.1 自定义着色器回退）** | 驱动低于 GL 3.3 且非标准 2D 管线（如自定义特效），管线提供 `ShaderSource` GL 2.1 回退源码 | 使用 GL 2.1 兼容着色器配合私有 VAO 或无 VAO 通用顶点属性保存恢复逻辑执行绘制，保证特种着色器在老旧驱动上行为正确 |
 
-1. **自动合批单纹理模式（Sprite、粒子、文字、简单 2D 图元）**：
-   - 编码期：调用方从 `CommandEncoder` 申请页内原地写入区间，直接写入打包后的实例/顶点字节，并附带逻辑纹理引用、混合模式与状态摘要；业务层不再维护独立纹理分槽器。
-   - 回放期：`ReplaySession` 内的统一合批规划器合并相邻兼容绘制（包括跨切片的同类绘制），在将 CPU 页数据一次性写入 GPU 持久映射环缓冲时顺手写入分配好的纹理槽位索引，避免中间 `stagingBuffer` 拷贝。
-   - 合批判定顺序：先检查目标 Pass、顺序、副作用与资源写入冲突（同一纹理原地改写前后不得合并），再比较管线、视口、裁剪、混合、模板、参数与几何布局，最后检查槽位与单批容量上限。严禁对透明绘制跨对象重排。
-2. **显式绑定表与索引模式（Engine、GraphicsLib MRT、MagicLib Trail）**：
-   - 编码期：调用方原地写入几何或实例数据页，并显式提供纹理绑定表（或 Bindless SSBO 范围）、静态/动态索引缓冲与 `baseVertex` / `baseInstance` 参数。
-   - 回放期：`ReplaySession` 不重新分配纹理槽位，直接完成管线准备、状态差分、一次上传与索引/实例化绘制。
+### 4.3 合批规划、预乘归并、4 槽多纹理与延迟合并上传
 
-**首两条验证路径要消除的重复逻辑**：
-- **P1（Sprite + Engine）**：保留上层对图集 UV、矩阵、颜色与 `renderNoBind` 的语义解释，将实例范围、逻辑纹理和出口可见状态（最后绑定纹理、混合参数、当前颜色）交给框架统一执行；合并 `ModernSpriteBackend` 与 `EngineNativeExecutor` 中重复的管线懒编译、VAO 配置、状态追踪和上传逻辑，删除旧分槽器和重复状态写入。
-- **P2（GraphicsLib MRT）**：以 `DirectMrtRenderer` 验证 `RenderPass`（3 颜色附件 + 模板 + 逐附件写掩码 + Clear/Load 语义）与显式绑定表/Bindless 提交，删除 `DirectMrtRenderer` 内部手工 `glPushAttrib`、FBO 保存恢复和着色器编译工具。
+1. **Alpha / Additive 预乘归并合批与 4 槽多纹理**：
+   - 在 `Standard2DPipelines` 与 `FlareGlHostImpl` 中，支持将相邻的标准 Alpha（`SRC_ALPHA, ONE_MINUS_SRC_ALPHA`）与 Additive（`SRC_ALPHA, ONE`）绘制统一切换为预乘混合状态 `BlendMode.PREMULTIPLIED_ALPHA`（`ONE, ONE_MINUS_SRC_ALPHA`），把混合模式编码进顶点槽位属性（`slot | BLEND_MODE_CODE_ALPHA(0)` / `slot | BLEND_MODE_CODE_ADDITIVE(16)`），片段着色器输出 `vec4(c.rgb * c.a, c.a)` 或 `vec4(c.rgb * c.a, 0.0)`，从而在不打乱透明绘制顺序的前提下跨混合模式合批。
+   - 标准世界空间 2D 管线与 `ModernSpriteBackend` 的 `QUAD_MULTI` 模式均采用 **4 槽位多纹理着色器**（`uTextures[4]` 配合分支树采样，避免老驱动动态索引采样器数组缺陷），配合**动态模板参考值**（`stencilRefOverride`）减少跨贴图与跨模板对象的切批次数。
+2. **`ModernSpriteBackend` 三模式与 2D 仿射矩阵折叠**：
+   - `ModernSpriteBackend`（位于 `flare2d-glbridge`）配合 `SpriteBatchPlanner` 与 `SpriteMatrixStack` 处理游戏与第三方模组的 Sprite 流，支持 2D 仿射平移/绕 Z 旋转/缩放折叠，并按驱动能力和状态自动选择三种会话模式：
+     - **`INSTANCED`**：16 纹理槽位实例化着色器（48 字节/实例，依赖 `gl_VertexID` 与 `glDrawArraysInstancedBaseInstance`），适用于支持完整现代实例化的独立显卡驱动；
+     - **`QUAD_MULTI`**：4 纹理槽位展开 Quad 着色器（24 字节/顶点，共享静态 Quad EBO），内置 Alpha / Additive 预乘归并，绕开部分驱动对纯实例无顶点属性 VAO 和 16 槽位 switch 的缺陷；
+     - **`VBO`**：单纹理展开 Quad（20 字节/顶点）+ 静态 Quad EBO 回退路径，供自定义外部着色器或低能力驱动使用。
+3. **非持久动态 VBO 与 Deferred Upload（延迟合并上传）**：
+   - 当驱动不支持 `ARB_buffer_storage` 持久映射，或 `GlDriverProfile.avoidPersistentBufferMapping()` 主动关闭持久映射时，`StreamingRingBufferImpl` 自动切入动态非持久 VBO 路径：优先以 `glMapBufferRange(GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT)` 按步长对齐线性追加写入，到达尾部时整块 orphan（`glBufferData(null)`）重置游标；若驱动不支持无同步映射，则回退为固定容量 orphan + `glBufferSubData`。
+   - 为降低非持久模式下逐小批调用 `glMapBufferRange` / `glUnmapBuffer` 的驱动往返成本，`FlareGlHostImpl`（`deferredBatchWriter`，单块上限 256 批 / 512 KiB）与 `ModernSpriteBackend`（`deferredVbo*`、`deferredQuadMulti*` 以及单批 `VertexArrayBatch` 级 `preUpload*` 预展开）会将多个兼容或异构小批次的顶点先拼装到堆内缓冲区，再一次性通过单次映射写入 GPU 流缓冲并连续发射多次绘制调用。
 
-### 4.3 物理队列与回放器的分阶段交接
+### 4.4 Windows Intel 核显保护与最小化呈递守护
 
-- **P1～P4 形态**：`RenderQueueImpl` 的 `RenderFrame` 演进为持有有序异构段（`FlareCommandSegment`、`BridgeLegacySegment`、`NativeInteropSegment`）与控制事件。渲染线程开始回放一帧时，从 `FlareGlHost` 打开一个帧级 `ReplaySession`：
-  - 遇到 `FlareCommandSegment` 直接交由 `session.execute(segment)` 连续消费与跨段合批；
-  - 遇到 `BridgeLegacySegment` 由 `sso-render` 的 Bridge 解释器消费；可现代化的 Sprite 绘制直接经 `session` 增量入口并入当前活跃批次，真正需要传统 GL 的操作先通知 `session` 按需刷出冲突批次并同步依赖的 Legacy 状态；
-  - 遇到 `NativeInteropSegment` 先同步它声明读取的状态，执行完成后接纳它声明的确定写入并失效其余受影响字段。
-- **P5 评估点**：当 P5 重构 `RenderFrame` 消除 `submitBatch` 展平拷贝并接管续跑段游标时，再依据 P1～P4 的实际代码复杂度决定是否把 Legacy 字节流载荷与回收钩子直接收编进统一的 `CommandSegment`，彻底移除 `RenderFrame` 中的两层段分发。
+1. **驱动特征档案（[GlDriverProfile](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/state/GlDriverProfile.java)）**：
+   - 仅精确匹配 Windows 原生 Intel OpenGL ICD（排除 Linux Mesa、Zink、llvmpipe 软件/转换层），自动启用五项保护策略（可通过 `GlBridgeRuntime.configureForceModernPipelineOnIntel` 覆盖测试）：
+     - `requireSharedContextLock()`：在主渲染线程任务边界与 `SharedDrawable` aux 原生调用之间加互斥锁，避免并发进入 Intel ICD 导致显存损坏；
+     - `avoidClientVertexArrays()`：避开在 VAO 0 上交替提交持久化 VBO 与客户端顶点数组导致的星云/四边形拉伸，批内 `OP_DRAW` 改走 `ImmediateVertexSink`；
+     - `avoidInstancedSpriteShader()`：禁用依赖 `gl_VertexID` 的纯实例 Sprite 着色器，改走 VBO / `QUAD_MULTI` + 静态 Quad EBO 路径；
+     - `avoidPersistentBufferMapping()`：关闭持久映射缓冲（规避老代次一致性缺陷与 Gen12+ 上 `glFenceSync` 强制刷出停顿），切入非持久动态 VBO + 延迟合并上传；
+     - `maxSafeAtlasTextureSize()`：将单张图集纹理安全边长限制为 `4096`（约 85 MiB，避免 8192 平方含 mipmap 在核显共享内存下分配失败）。
+2. **最小化与恢复呈递状态机（[DisplayPresentationGuard](../../modules/common/flare2d-glbridge/src/main/java/github/kasuminova/flare2d/bridge/opengl/state/DisplayPresentationGuard.java)）**：
+   - 配合 `native-render` 中的 `NativeWindowState`（Win32 `IsIconic` / `IsWindowVisible` / `GetClientRect` 探测），在窗口最小化或 0×0 尺寸期间跳过 `SwapBuffers`（`SKIP_MINIMIZED`）；窗口从最小化恢复后先跳过过渡帧并重绑上下文表面（`SKIP_AND_REBIND`），随后连续 4 帧执行 `glFinish` 并要求主录制线程等待本帧呈递完成（`PRESENT_SYNC`），消除与 Windows DWM / SwapChain 重建之间的竞态撕裂或黑屏。
 
-命令段的生命周期为 `写入中 -> 已封口 -> 已交接 -> 回放中 -> 已消费`。拒绝发生在交接前，取消由当前所有者释放一次性数据页；续跑保留当前段列表与段游标。上下文纪元变更后，禁止旧纪元段发布给新设备。
+### 4.5 物理队列与回放器的零展平交接
+
+`RenderQueueImpl` 中的 `RenderFrame` 直接持有有序异构条目（`GlCommand` 与复合 `CommandSegment`）。渲染线程回放一帧时，使用从 `FlareGlHost` 获取的帧级 `ReplaySession`：
+
+- 遇到 `CommandSegment` 时经双层逻辑游标直接连续消费并跨段合批，避免临时中间数组展平拷贝；
+- 遇到 `VertexBatchCommand` 等 Legacy 桥接命令时，可现代化的 Sprite 流由 `ModernSpriteBackend` 直接并入活跃会话，需要固定管线或外部着色器的操作按需通知 `ReplaySession` 刷出挂起批次并同步所依赖的 Legacy 状态；
+- 遇到受控原生互操作段时，先同步它声明读取的状态，执行结束后接纳确定写入并失效其余受影响字段。
+
+命令段的生命周期为 `写入中 -> 已封口 -> 已交接 -> 回放中 -> 已消费`。提交失败由调用方释放数据页，回放结束或帧丢弃时释放权幂等唯一；挂起续跑时 `ContinuationTask` 独立接管未消费条目、双层游标与完成凭证，原帧安全归还 `FramePool`。
 
 ## 5. Legacy 与现代绘制如何共存
 
@@ -150,15 +170,15 @@
 
 | 状态 | 唯一维护者 | 职责 |
 | --- | --- | --- |
-| 录制端模拟状态 | Bridge 主录制线程（工作线程只读冻结输入） | 回答可模拟的 `glGet*` 查询与录制期去重 |
-| 回放端 Legacy 基线 | Flare2D `GlStateTracker`（接收 Bridge 解释出的逻辑效果） | 记录原始调用执行到这里应当留下的状态 |
+| 录制端模拟状态 | `flare2d-glbridge` 主录制线程（`SimulatedGlState` + `StateDedup`） | 回答可模拟的 `glGet*` 查询与录制期 shadow-state 跨命令去重 |
+| 回放端 Legacy 基线 | Flare2D `GlStateTracker`（接收 Bridge 与 `RenderExecutionState` 提交的逻辑效果） | 记录原始调用执行到当前位置应当留下的状态 |
 | 回放端实际绑定 | 同一个 `GlStateTracker`（由渲染线程更新） | 记录驱动当前实际绑定，计算最小差分提交 |
 
 **状态治理规则**：
-1. 逐组（纹理与活动单元、混合与颜色、程序与 VAO、缓冲、读写 FBO、深度模板与裁剪）把回放端状态彻底集中到 `GlStateTracker`，同步删除 `RenderExecutionState` 中所有重合的镜像字段与双写逻辑；`RenderExecutionState` 仅保留矩阵栈、属性栈、显示列表副作用与 2D 纹理类型表，向 `GlStateTracker` 提交可见效果。
-2. **严格区分已知 `0` 与 `unknown`**：仓库内所有 `NativeInterop` 段必须显式声明自己读取、修改与保留的状态集合，尽量不制造 `unknown`；若仍遇到外部未知调用导致某字段变为 `unknown`，且现代绘制必须修改该字段（不能像高号纹理槽那样避让），则**在覆写前按需执行一次单字段 `glGet`**（读驱动 CPU 侧状态影子，建立权威基线），然后再写入现代值。正常经由 Bridge 的路径全程零 `glGet`，同时 100% 杜绝将未知第三方状态错误重置为 `0` 或 `false`。
-3. 现代绘制临时借用物理纹理槽无需改写 Legacy 基线；但替代原版绘制所承诺的逻辑效果（例如 Sprite 最后一次逻辑绑定纹理、混合参数、当前颜色）必须写入 Legacy 基线，并延迟到下一位真正依赖它的消费者前才应用到驱动。
-4. 录制端去重仅在同一连续区间内有效，保留 `commitSeq` 相邻性语义；外部原生写入、辅助线程提交与未知切片会切断受影响字段的去重。诊断探针不得吞掉调用方应当读取的 GL 错误。
+1. 回放端通用状态（纹理与活动单元、混合因子与方程、颜色掩码、程序与 VAO、缓冲、读写 FBO、深度、双面模板与裁剪）全部集中到 `GlStateTracker`。`RenderExecutionState` 不再保存重复镜像字段，仅维护纹理矩阵栈、属性栈、显示列表副作用、程序管线绑定与纹理类型表。
+2. **严格区分已知 `0` 与 `unknown`**：遇到外部未知调用导致某字段变为 `unknown`、且现代绘制必须覆写该字段时，覆写前按需执行一次单字段 `glGet` 建立准确基线，再写入现代值。正常经由 Bridge 的路径全程零 `glGet`，杜绝把未知第三方状态误重置为 `0` 或 `false`。
+3. 现代绘制临时借用高号物理纹理槽无需改写 Legacy 基线；替代原版绘制所承诺的逻辑效果（例如 Sprite 最后绑定纹理、混合参数、当前颜色）必须写入 Legacy 基线，并延迟到下一位依赖它的消费者前再同步给驱动。
+4. 录制端 `StateDedup` 在主线程连续提交非冲突命令时推进 `expectedCommitSeq` 实现跨命令 shadow-state 去重；外部原生写入、aux 辅助线程提交或未知影响会按 `GlDispatch.STATE_IMPACT_*` 局部或全量失效。
 
 ### 5.2 Bridge 分类与作用域规则
 
@@ -166,14 +186,14 @@
 
 | 输入 | 处理方式 | 顺序与等待 |
 | --- | --- | --- |
-| 状态已知且可证明等价的完整图元 | 转为现代绘制，保留矩阵、混合、纹理与当前颜色等出口效果 | 经 `ReplaySession` 与相邻现代段合批 |
+| 状态已知且可证明等价的完整 Sprite 与 2D 图元 | 经 `SpriteStreamEmitter` / `ModernSpriteBackend` 或 `CommandEncoder` 转为现代绘制，保留出口逻辑效果 | 经 `ReplaySession` 或 Sprite 会话连续合批 |
 | 固定功能操作、外部 Shader、显示列表 | 参数快照留在紧凑 Legacy 字节流段，由 Bridge 解释器按序执行 | 保序回放，不阻塞主线程 |
 | `glBegin` 至 `glEnd`、显示列表编译窗口 | 维持完整作用域，区分只编译与编译并执行 | 禁止在作用域内插入状态恢复、现代合批或查询 |
-| 可模拟 `glGet*` 与能力常量 | 由录制端可信状态或本纪元能力快照直接回答 | 主线程本地返回；次级编码器只读冻结值 |
-| 依赖驱动的查询、CPU 立即读像素 | 收齐至查询点的连续前缀，结束冲突批次后提交前缀与查询 | 仅等待该前缀完成并传播异常，不提前执行后续绘制 |
+| 可模拟 `glGet*` 与能力常量 | 由 `SimulatedGlState` 或本纪元能力快照直接回答 | 主线程本地返回 |
+| 依赖驱动的查询、CPU 立即读像素 | 收齐至查询点的连续前缀，刷出冲突批次后提交前缀与查询 | 仅等待该前缀完成并传播异常，不提前执行后续绘制 |
 | PBO 异步读回 | 记录目标缓冲、偏移、范围与像素布局 | 延迟到真正读取数据时同步 |
-| 显式原生 GL 段（`NativeInterop`） | 在受控入口执行，声明可读、可写与保留的状态和资源；未声明按未知影响处理 | 入口同步依赖，出口接纳确定写入并失效其余受影响字段 |
-| 客户端数组与指针 | 在绘制消费时捕获所需数据；绑定 VBO/EBO/PBO 时按缓冲偏移解释 | 禁止跨线程借用可能被主线程改写的用户内存 |
+| 受控原生互操作段（`NativeInterop`） | 在受控入口执行，声明可读、可写与保留的状态和资源；未声明按未知影响处理 | 入口同步依赖，出口接纳确定写入并失效其余受影响字段 |
+| 客户端数组与指针 | 在绘制消费时经 `PointerSnapshotGroup` 捕获数据；绑定 VBO/EBO/PBO 时按缓冲偏移解释 | 禁止跨线程借用可能被主线程改写的用户内存 |
 
 ### 5.3 混合序列判定样例
 
@@ -194,17 +214,17 @@
 | 对象 | 所有者及有效期 | 回收与失效 |
 | --- | --- | --- |
 | 自有资源 | 设备创建，命令段引用资源及代次 | 注销后停止发放新引用；最后一次消费前不得复用其身份或存储 |
-| 导入资源 | 外部拥有，互操作层记录类型、名称、上下文纪元与代次 | 观察删除前通知释放常驻句柄；同一数字 ID 再次出现必须递增代次，框架不得擅自删除外部资源 |
+| 导入资源 | 外部拥有，互操作层记录类型、名称、上下文纪元与代次 | 通过 `TextureDeleteNotifier` 监听删除前通知并释放常驻句柄；同一数字 ID 再次出现递增代次，框架不擅自删除外部资源 |
 | 原地更新 | 同一资源身份内的有序内容修改 | 上传、复制、BC7 原地升级与绘制按顺序执行；复用 [TextureResidency](../../modules/features/sso-loading/src/main/java/github/kasuminova/ssoptimizer/common/loading/texture/residency/TextureResidency.java) 待升级信号，防止过早创建不可变 Bindless 句柄 |
-| CPU 数据页 | 编码器独占，封口后随段转移所有权 | 最后一位 CPU 消费者读完或未执行段被丢弃后归还池；续跑引用的页继续保留 |
+| CPU 数据页 | 编码器独占（堆内分配），封口后随段转移所有权 | 最后一位 CPU 消费者读完或未执行段被丢弃后归还 `CommandEncoderPool`；续跑引用的页继续保留 |
 | GPU 上传区间 | 渲染线程分配，带偏移、长度、对齐与最后使用点 | 在最后一次引用它的绘制后建立 GPU fence，完成后才允许覆写；不得以帧 Future 推断 GPU 完成 |
 
-**`StreamingRingBuffer` 故障处理策略（P1 实施）**：
-- 严格区分等待成功、等待超时与 `GL_WAIT_FAILED`，**任何情况下绝不覆写未确认完成的持久缓冲区间**。
-- 遇到 `GL_WAIT_FAILED`（表明上下文或同步对象异常）：立即删除失效同步对象，记录包含上下文纪元与区间信息的 `ERROR` 日志，直接抛出受控异常走渲染队列的帧失败与恢复通道。
-- 遇到等待超时：先按有限次数分段重试；达到上限仍未完成时，记录 `ERROR` 日志，标记当前持久环缓冲作废（不再向其分配任何新区间，留待上下文重建或延迟确认后释放），并切换到安全的 orphan 流缓冲路径承接本次及后续上传，既避免覆写 GPU 在读内存，也避免偶发驱动长卡顿直接中断游戏。
+**`StreamingRingBuffer` 故障处理策略**：
+- 严格区分等待成功、等待超时与 `GL_WAIT_FAILED`，任何情况下绝不覆写未确认完成的持久缓冲区间。
+- 遇到 `GL_WAIT_FAILED`：立即删除失效同步对象，记录包含上下文纪元与区间信息的 `ERROR` 日志，抛出受控异常走渲染队列的帧失败恢复路径。
+- 遇到等待超时：按有限次数分段重试（每段 1s，最多 10 次）；达到上限仍未完成时记录 `ERROR` 日志，将旧持久缓冲登记进 `retiredPersistentBuffers`（留待销毁或上下文重建时安全释放，不再分配任何新区间），并立刻创建新的可变动态 VBO 承接后续上传。
 
-上下文重建时停止发布旧纪元段，处理未完成查询、续跑与资源释放，作废全部管线、缓存与句柄后再发布新纪元能力。旧纪元段被拒绝时记录错误并通知等待者，不静默丢帧。
+上下文重建时停止发布旧纪元段，处理未完成查询、续跑与资源释放，重置 `DisplayPresentationGuard`、作废全部管线、缓存与句柄后再发布新纪元能力。
 
 ### 6.2 完成事件与续跑所有权
 
@@ -216,109 +236,108 @@
 | 查询返回或段回放完成 | 对应结果就绪，或该段 CPU 消费结束 | 其他段完成或 GPU 空闲 |
 | GPU fence 完成 | fence 之前提交的 GPU 工作结束 | 后续引用也已结束 |
 
-基线 [RenderQueueImpl](../../modules/features/sso-render/src/main/java/github/kasuminova/flare2d/bridge/opengl/queue/RenderQueueImpl.java#L476) 中，`runOrRequeue` 挂起续跑时原帧仍会完成并回池。P5 改为由续跑任务接管未消费段列表、当前段游标、依赖与结果通知，禁止从已回池帧取引用，也不得以原帧 Future 作为尾部完成凭证。
+在 `RenderQueueImpl` 中，当帧内命令因依赖未就绪挂起（`SuspendFrameException`）时，`ContinuationTask` 完整接管未消费条目列表、双层段游标、依赖与完成凭证；原帧立即安全归还 `FramePool`，绝不从已回池帧读取引用，也不以原帧 Future 替代尾部完成信号。
 
 ### 6.3 等待与失败规则
 
-1. 提交返回成功才转移所有权；整段拒绝时调用方自行释放数据页，严禁双重释放。执行、丢弃、取消与队列关闭必须分别覆盖一次性资源。
+1. 提交返回成功才转移所有权；整段拒绝时调用方自行释放数据页，严禁双重释放。执行、丢弃、取消与队列关闭均幂等覆盖一次性资源。
 2. 区分帧中 `flushFrameSegment` 与帧尾 `swapFramesAndSync`；同步查询只提交并等待自身所需前缀，不覆盖上一帧背压锚点。渲染线程内的合法同步调用原位执行。
-3. 保留辅助生产者提交顺序、失效纪元与跨线程 `FrameFence`；禁止渲染线程持锁等待生产者。
-4. 续跑游标只指向第一个尚未执行的安全控制点，不得重试持有一次性资源且已部分执行的绘制。保留 `GlDispatch.canSubmitOwnedDraw` 作用域限制与 `NativeRenderCommand` 禁止在显示列表编译期入队的约束。
-5. 异常保留首个根因及清理异常，日志附带帧序号、命令段、指令位置、上下文纪元与资源身份；取消未发布任务并唤醒所有等待者，明确区分成功与失败结果。绝不重跑已产生 Java 副作用的回调。
+3. 保留辅助生产者提交顺序、aux 提交纪元（`AUX_SUBMISSION_EPOCH`）与跨线程 `FrameFence`；禁止渲染线程持锁等待生产者。
+4. 续跑游标只指向第一个尚未执行的安全控制点，不重试持有一次性资源且已部分执行的绘制。保留 `GlDispatch.canSubmitOwnedDraw` 作用域限制，并禁止在显示列表编译期提交现代命令段。
+5. 异常保留首个根因及清理异常，日志附带帧序号、命令段、指令位置、上下文纪元与资源身份；取消未发布任务并唤醒所有等待者。绝不重跑已产生 Java 副作用的回调。
 
-## 7. 多线程指令构建（P5～P6）
+## 7. 多线程指令构建（P5～P6 及后续演进）
 
-### 7.1 场景切分与渐进式迁移策略
+### 7.1 场景切分与冻结提取策略
 
 ```text
-主线程     提取 A、B 并预留槽 0、1 -> 执行模组回调 2 -> 提取 C 并预留槽 3
-工作线程   编码 1 完成 -> 编码 0 完成 -> 编码 3 完成
+主线程     按图层扫描，冻结提取 A、B 并预留槽 0、1 -> 执行强屏障模组回调 2 -> 冻结提取 C 并预留槽 3
+工作线程   Stride 并行纯编码 1 -> 编码 0 -> 编码 3（同时与主线程安全串行实体重叠）
 回放顺序   0 -> 1 -> 2 -> 3
 ```
 
-1. 按图层遍历位置预留逻辑槽位，只提前提取能证明不受中间回调影响的数据；相机、材质、矩阵、顶点与资源引用冻结后才交给 Stride 工作线程。
-2. 未知第三方 Java 回调只在主线程原位置调用一次。回调内遇到同步查询时切分并提交前缀子段，查询绝不依赖未来槽位（避免回调等待槽 3 而槽 3 又等待回调返回的死锁）。
-3. Stride 工作线程只执行纯计算与命令编码（写线程独占 CPU 数据页），禁止阻塞等待渲染线程、重入游戏对象或并发注册管线。
-4. 槽位状态明确区分未完成、已就绪、空段、失败与取消。第一轮保留单次汇合点交接连续段引用；仅当实测汇合等待显著时，再按连续就绪前缀提前发布。
-5. **活对象并行的最终处置**：粒子、引擎尾焰、战斗尾迹、MagicLib Trail 与 GraphicsLib MRT 均已走「主线程冻结提取 -> Stride 并行纯编码 -> 槽位按序发布」路径。原 `ParallelShipSliceCoordinator` 与 `SecondarySliceRecorder` 在工作线程中直接调用活游戏对象 `render()` 并按失败丢弃重录，存在跨串行回调乱序与重录重复 Java 副作用的固有风险，已在 0.7.0 审查修订中彻底下线并删除整套次级切片路径；后续若需对舰船绘制做多线程分担，仅允许以冻结提取加纯编码的方式重新设计。
+1. **战斗图层跨层强屏障调度**：[ModernEntityRenderDispatcher](../../modules/features/sso-render/src/main/java/github/kasuminova/ssoptimizer/common/render/entity/ModernEntityRenderDispatcher.java) 在主线程按 `CombatEngineLayers` 顺序扫描实体，遇到第三方插件或跨层系统渲染器作为强屏障切分；在安全区间内利用 Stride `JobScheduler.executeWithCallerWork` 将现代并行编码与主线程安全串行实体重叠执行，并严格按原始槽位顺序提交 `CommandSegment`。
+2. **数据驱动的纯编码**：舰船（`ShipModernEncoder`）、武器（`WeaponModernEncoder`、`WeaponStencilWavePlanner`）、导弹、实弹（`BallisticProjectileEncoder`）、等离子弹、电弧（`EmpArcModernEncoder`）、粒子（`ParticleParallelCoordinator`）、战斗尾迹、引擎尾焰以及 `sso-graphicslib` / `sso-magiclib` 均遵循「主线程冻结只读输入 -> Stride 工作线程独占 `CommandEncoder` 写入堆内 CPU 数据页 -> 按逻辑槽位顺序提交」。
+3. **活对象并行的最终处置**：早期在工作线程直接调用活游戏对象 `render()` 并按失败丢弃重录的次级切片路径（旧 `ParallelShipSliceCoordinator` 与 `SecondarySliceRecorder`）已在 0.7.0 审查修订中彻底下线并删除，全面由上述冻结提取与 `ModernEntityRenderDispatcher` 取代。
 
-### 7.2 内存布局
+### 7.2 内存布局与诊断观测
 
-沿用分列数组与紧凑字节流，每位编码者独占数据页与游标，跨段合流仅交接引用。工作线程只写 CPU 私有页，由渲染线程在回放时写入 GPU 持久映射环缓冲，不在工作线程直接并发写 GPU 映射内存。复用现有 Stride 工作池并维持帧间背压，不通过积压额外帧换取平均帧率。
+- 每位编码者从 `CommandEncoderPool` 独占获取编码器与堆内 CPU 数据页，跨段合流仅交接 `CommandSegment` 引用，零二次拷贝；GPU 上传全部由渲染线程统一完成，工作线程绝不直接写入 GPU 映射内存。
+- 复用 `SharedFrameWorkers` 中的 Stride 工作池并维持帧间背压，不通过积压额外帧换取平均帧率。
+- 渲染线程集成 `RenderGpuTimer`（异步硬件 `GL_TIMESTAMP` 查询环）与 `FlareJfrEvents`（`FlareGpuTimingEvent`、`FlareDiagnosticsEvent`），配合 `tools/flare2d-bench/` 离线真实 OpenGL 基准工具定位断批原因、驱动单调用成本与上传耗时。
 
-## 8. 分阶段实施计划与完成条件
+## 8. 分阶段实施记录与交付状态
 
-阶段按依赖顺序推进。每个阶段迁移完成即在同轮删除被替代的执行逻辑、旧配置与零引用映射常量，并同步删减 [gl-call-audit-allowlist.json](../../gradle/gl-call-audit-allowlist.json) 中的过期条目（由 `auditGlCalls` 双向校验强制保证）。
+每个阶段迁移完成后均在同轮删除被替代的旧执行路径、旧配置与零引用映射常量，并同步删减 [gl-call-audit-allowlist.json](../../gradle/gl-call-audit-allowlist.json) 中的过期条目。
 
-| 阶段 | 代码交付状态 | 运行验收状态 | 改动范围与交付物 |
+| 阶段 | 代码交付状态 | 验证状态 | 主要交付内容 |
 | --- | --- | --- | --- |
 | **P0　基线盘点与审计门禁** | 已交付 | 已通过 | 固定源码与双设备基准索引；在 `build-logic` 上线基于 ASM 的 `auditGlCalls` / `reportGlCallAudit` 任务与单元测试；建立精确白名单挂入 `check` 与 `qualityGateLocal` |
-| **P1　权限拆分、安全环缓冲与 Sprite/Engine 统一提交** | 已交付 | 单元与探针已验 | 拆分公开 `FlareDevice` 与受限 `FlareGlHost`；修复 `StreamingRingBuffer` 超时与 `GL_WAIT_FAILED` 故障处理，并支持动态非持久 VBO 线性追加；引入 `ReplaySession`、`CommandEncoder` 原地数据页与统一合批规划；将 `ModernSpriteBackend`、`EngineNativeExecutor`、`EngineBatch` 迁入新路径 |
-| **P2　声明式 `RenderPass` 与 MRT 验证** | 已交付 | 单元与探针已验 | 在 `flare2d.pass` 实现 `RenderTarget`、`RenderPassDescriptor`、`RenderPassScope` 与 `LoadOp`/`StoreOp`；补齐整数顶点属性、`fragDataOutputs`、32 槽位、uniform 缓存与双面模板分离保存恢复；迁移 `DirectMrtRenderer` |
-| **P3　合并 Legacy 与现代回放，完成状态去重** | 已交付 | 单元与探针已验 | `RenderFrame` 升级为有序异构条目容器（`GlCommand` 与复合 `CommandSegment`），`RenderQueueImpl` 绑定整帧共享的 `ReplaySession`；`VertexArrayBatch` 迁入 `GlBackend` 与 `LegacyFixedFunctionDraw`；删除 `RenderExecutionState` 重合镜像字段；补齐双面模板与混合方程 `INHERIT_EQUATION` 恢复 |
-| **P4　全仓绘制规范化、独立 `flare2d-glbridge` 与分离常驻** | 已交付 | 单元与审计已验 | 拆出零游戏依赖的独立 `:modules:common:flare2d-glbridge` 库；渲染线程分离提升为常驻能力并移除 Direct 双轨变体；彻底剔除 `sso-render`、`sso-font`、`sso-save`、`sso-loading` 与专项 SSOMod 中的直接 LWJGL 调用；上线 Flare2D 三级回放后端（Tier 1 / Tier 2A / Tier 2B，含私有 VAO 隔离与无 VAO 客户端状态恢复）；`auditGlCalls` 生效白名单降至 45 类（207 个生成镜像类），未授权与过期均为 0 |
-| **P5　无展平复合命令段交接与续跑接管** | 已交付 | 单元已验 | `CommandSegment` / `CommandEncoder` 支持复合段与幂等释放，淘汰临时中间数组包装；`RenderQueueImpl` 升级为双层逻辑游标与跨段前瞻合批，重构 `ContinuationTask` 独立接管未消费条目、游标与完成凭证；消除冗余 `glFlush` 并修复 `GL32` 零超时轮询、`GL_SYNC_STATUS` 与辅助线程提交纪元绑定 |
-| **P6　冻结提取与渐进式并行编码** | 已交付 | 单元与实机已验 | 在 `flare2d.parallel` 建立 `SlotState`、`CommandEncoderPool`、`OrderedSlotBatch` 与 `FrozenFramePlan`；战斗尾迹、引擎尾焰、粒子与 MagicLib Trail 均走冻结提取加 Stride 纯编码；彻底下线旧活对象并行录制（`ParallelShipSliceCoordinator` 与 `SecondarySliceRecorder` 全链路）消除跨串行回调乱序与重录副作用 |
+| **P1　权限拆分、安全环缓冲与 Sprite/Engine 统一提交** | 已交付 | 已通过 | 拆分公开 `FlareDevice` 与受限 `FlareGlHost`；完善 `StreamingRingBuffer` 超时与 `GL_WAIT_FAILED` 故障处理，支持动态非持久 VBO 线性追加；引入 `ReplaySession`、`CommandEncoder` 原地数据页与统一合批规划；迁入 `ModernSpriteBackend` 与 `EngineNativeExecutor` |
+| **P2　声明式 `RenderPass` 与 MRT 验证** | 已交付 | 已通过 | 在 `flare2d.pass` 实现 `RenderTarget`、`RenderPassDescriptor`、`RenderPassScope` 与 `LoadOp` / `StoreOp`；补齐整数顶点属性、`fragDataOutputs`、32 槽位、uniform 缓存与双面模板分离保存恢复；迁移 `DirectMrtRenderer` |
+| **P3　合并 Legacy 与现代回放，完成状态去重** | 已交付 | 已通过 | `RenderFrame` 升级为有序异构条目容器，`RenderQueueImpl` 绑定整帧共享的 `ReplaySession`；`VertexArrayBatch` 迁入 `GlBackend` 与 `LegacyFixedFunctionDraw`；删除 `RenderExecutionState` 重合镜像字段；补齐双面模板与混合方程 `INHERIT_EQUATION` 恢复 |
+| **P4　全仓绘制规范化、独立 `flare2d-glbridge` 与分离常驻** | 已交付 | 已通过 | 拆出零游戏依赖的独立 `:modules:common:flare2d-glbridge` 库与 `native-render` 原生子模块；渲染线程分离升级为常驻能力并移除 Direct 双轨变体；彻底剔除 `sso-render`、`sso-font`、`sso-save`、`sso-loading` 与专项 SSOMod 中的直接 LWJGL 调用；上线 Flare2D 三级回放后端（Tier 1 / Tier 2A / Tier 2B）；生效白名单压降至 45 类 |
+| **P5　无展平复合命令段交接与续跑接管** | 已交付 | 已通过 | `CommandSegment` / `CommandEncoder` 支持复合段与幂等释放；`RenderQueueImpl` 升级为双层逻辑游标与跨段前瞻合批，重构 `ContinuationTask` 独立接管未消费条目、游标与完成凭证；消除冗余 `glFlush` 并修复 `GL32` 零超时轮询、`GL_SYNC_STATUS` 与 aux 提交纪元同步 |
+| **P6　冻结提取与渐进式并行编码** | 已交付 | 已通过 | 在 `flare2d.parallel` 建立 `SlotState`、`CommandEncoderPool`、`OrderedSlotBatch` 与 `FrozenFramePlan`；上线 `ModernEntityRenderDispatcher` 与现代实体/粒子/尾迹/引擎并行编码器，彻底移除旧活对象并行录制路径 |
+| **0.8～0.9 渲染演进** | 已交付 | 已通过 | 上线 Alpha/Additive 预乘归并合批与 4 槽多纹理、`ModernSpriteBackend` 三模式（`INSTANCED` / `QUAD_MULTI` / `VBO`）与 2D 矩阵折叠、非持久 Deferred Upload 延迟合并上传、Windows Intel 核显保护（`GlDriverProfile`）与最小化恢复同步守护（`DisplayPresentationGuard`）、`DirectBufferPool` 与 `auditDirectBuffers` 硬门禁、`RenderGpuTimer` / `FlareJfrEvents` 诊断与 `tools/flare2d-bench` 离线基准 |
 | **P7（远期备选）　局部 RenderGraph 评估** | 未启动 | 未开始 | 仅针对附件关系完整声明的光照/后处理区间对照顺序 Pass |
 | **P8（远期备选）　独立纯现代 Vulkan 后端** | 未启动 | 未开始 | 在纯现代子集上评估独立后端可行性 |
 
 ### 8.1 构建期规范审计规则
 
-- 审计实现位于 [GlCallBytecodeScanner.kt](../../build-logic/src/main/kotlin/sso/GlCallBytecodeScanner.kt)、[GlCallAuditModel.kt](../../build-logic/src/main/kotlin/sso/GlCallAuditModel.kt)、[AuditGlCallsTask.kt](../../build-logic/src/main/kotlin/sso/AuditGlCallsTask.kt) 与 [GlCallAuditPlugin.kt](../../build-logic/src/main/kotlin/sso/GlCallAuditPlugin.kt)，算法与解析规则由 [GlCallAuditTest.kt](../../build-logic/src/test/kotlin/sso/GlCallAuditTest.kt) 覆盖。
-- 审计直接扫描编译后 `.class` 的方法调用、字段访问和 `InvokeDynamic` 句柄，不依赖源码字符串、运行期反射或 javaagent。
-- 白名单 [gl-call-audit-allowlist.json](../../gradle/gl-call-audit-allowlist.json) 严格要求精确到顶层类全限定名，禁止通配符、禁止按整个包或整个 SSOMod 放行；构建期同时校验**未授权新增调用**与**已迁移却未删除的过期条目**。
-- 可随时执行 `./gradlew auditGlCalls`（门禁检查，已挂入 `check` 与 `qualityGateLocal`）或 `./gradlew reportGlCallAudit`（输出按分类与目标阶段统计的只读进度报告）。
-- JNI 与持久映射内存写入的顺序正确性仍需在代码审查与专项集成验收中单独核对。
+- **GL 调用审计**：实现位于 [GlCallBytecodeScanner.kt](../../build-logic/src/main/kotlin/sso/GlCallBytecodeScanner.kt)、[GlCallAuditModel.kt](../../build-logic/src/main/kotlin/sso/GlCallAuditModel.kt)、[AuditGlCallsTask.kt](../../build-logic/src/main/kotlin/sso/AuditGlCallsTask.kt) 与 [GlCallAuditPlugin.kt](../../build-logic/src/main/kotlin/sso/GlCallAuditPlugin.kt)。白名单 [gl-call-audit-allowlist.json](../../gradle/gl-call-audit-allowlist.json) 精确到顶层类全限定名，构建期双向校验未授权新增调用与过期条目，并对 `:modules:features:sso-render` 额外禁止引用 `org/lwjgl/opengl/` 与 `mirror/`。
+- **直接内存审计**：实现位于 [AuditDirectBuffersTask.kt](../../build-logic/src/main/kotlin/sso/AuditDirectBuffersTask.kt)，禁止白名单外任何生产类直接分配堆外缓冲或绕过 `DirectBufferPool` 私建 `Arena`。
+- 可随时执行 `./gradlew auditGlCalls`、`./gradlew reportGlCallAudit` 与 `./gradlew auditDirectBuffers`。
 
 ## 9. 验证设计与性能遥测
 
 ### 9.1 验收场景矩阵
 
-单元测试严格遵守项目规范，只覆盖算法与结构解析（例如状态差分、未知基线读取决策、相邻合批判定、段顺序与槽位状态机、环形偏移分配、代次识别、字节码审计扫描与白名单解析），放在所属模块的 `src/test/` 下。真实驱动、线程交接、第三方回调与装配走集成运行和自动化采集。
+单元测试严格遵守项目规范，仅覆盖算法与结构解析逻辑（状态差分、未知基线读取决策、预乘与动态模板合批判定、Tier 2 回放状态机、段顺序与槽位状态机、环形偏移分配、驱动档案与最小化呈递状态机、字节码审计扫描与白名单解析），放在所属模块的 `src/test/` 下。
 
 | 编号 | 构造方式 | 通过证据 |
 | --- | --- | --- |
-| T1　绘制与合批 | 固定输入，连续绘制半透明 A、B、A，改变裁剪、混合与纹理槽容量，在兼容与不兼容边界切片 | 串行对照与目标像素完全一致；兼容切片边界不强制切批，记录每次切批原因 |
+| T1　绘制与合批 | 固定输入，连续绘制半透明与 Additive A、B、A，覆盖 4 槽多纹理、预乘归并、动态模板与兼容/不兼容切片边界 | 串行对照与目标像素一致；兼容切片边界不强制切批，记录每次切批原因 |
 | T2　可见状态 | 执行第 5.3 节序列，叠加活动纹理单元切换、未知初值、颜色与混合继承 | 返回 B，后续分别采样 B、C；未知初值覆写前精确读取驱动值，无误重置为 `0`；已知查询无新增阻塞 |
-| T3　附件与查询 | 多附件加模板遮罩，切换不同读写 FBO，交替使用 CPU 读回、PBO 延迟消费与原生段 | 读回对应位置的附件内容，后续写入不提前；记录前缀提交范围与等待时间 |
+| T3　附件与查询 | 多附件加双面模板遮罩，切换不同读写 FBO，交替使用 CPU 读回、PBO 延迟消费与原生段 | 读回对应位置的附件内容，后续写入不提前；记录前缀提交范围与等待时间 |
 | T4　旧接口兼容 | 覆盖开放图元、嵌套属性栈、显示列表两种编译模式、客户端数组复用与缓冲偏移 | 对照像素、current 属性、GL 错误与列表副作用；数组绘制后修改不污染已捕获内容 |
-| T5　资源代次与环缓冲 | 交错绘制、局部上传、BC7 升级、删除、数字 ID 复用、上下文重建；缩小环形容量迫使回绕，注入 GPU 超时与 `GL_WAIT_FAILED` | 旧绘制读旧内容、新绘制读新内容；`GL_WAIT_FAILED` 准确报帧失败，超时后废弃旧持久缓冲并切 orphan，绝不覆写 GPU 在读区间 |
-| T6　失败与续跑 | 交替辅助上下文写入与主线程查询，延迟 fence、拒绝提交、取消工作、模拟管线编译失败、上下文丢失与关闭队列 | 已执行部分不重放，未消费数据页只释放一次；所有等待者收到结果或明确异常，无悬挂页与死锁 |
-| T7　并行与副作用 | 固定输入和随机种子，打乱工作线程完成顺序并插入空段；合成回调累加计数、修改后续对象并执行同步查询 | 回调次数与顺序与串行一致，后续提取读取到修改值，查询不等待未来槽位，重复运行无死锁 |
-| T8　装配与运行模式 | Windows、Linux 发行装配，覆盖分离模式开关、专项 SSOMod 启停、窗口重建与真实模组混用 | 无重复类定义或链接错误；分离模式走统一路径，Direct 模式保留原有行为 |
-| T9　性能对照 | 同设备交替运行基线与候选版本，覆盖纯现代批次、现代/Legacy 高频交替、密集查询与 `sb_modded_std` 1000 DP 混战 | 记录每轮原始帧时间、中位数与波动范围，区分主线程、回放、等待与复制字节开销 |
+| T5　资源代次与环缓冲 | 交错绘制、局部上传、BC7 升级、删除、数字 ID 复用、上下文重建；缩小环形容量迫使回绕，注入 GPU 超时与 `GL_WAIT_FAILED`，验证非持久 Deferred Upload | 旧绘制读旧内容、新绘制读新内容；`GL_WAIT_FAILED` 准确报帧失败，超时后废弃旧持久缓冲并切动态 VBO，绝不覆写 GPU 在读区间 |
+| T6　失败、续跑与最小化恢复 | 交替辅助上下文写入与主线程查询，延迟 fence、拒绝提交、模拟异常与队列关闭；反复最小化与恢复窗口 | 已执行部分不重放，未消费数据页只释放一次；`DisplayPresentationGuard` 正常触发跳过与 4 帧恢复同步，无黑屏或撕裂 |
+| T7　并行与副作用 | 固定输入与随机种子，打乱工作线程完成顺序并插入强屏障回调与同步查询 | 回调次数与顺序与串行一致，后续提取读取到修改值，查询不等待未来槽位，重复运行无死锁 |
+| T8　装配与三级后端 | Windows、Linux 发行装配，覆盖 Tier 1 / Tier 2A / Tier 2B、Windows Intel 驱动保护模式、专项 SSOMod 启停与窗口重建 | 无重复类定义或链接错误；各级回放后端像素一致，常驻分离模式运行稳定 |
+| T9　性能对照 | 离线运行 `tools/flare2d-bench` 四组微基准 + 同设备交替运行游戏 `sb_modded_std` 1000 DP 混战 | 记录每轮原始帧时间、中位数与波动范围，区分主线程、回放、GPU 时间与上传字节开销 |
 
-模块算法测试命令：
+模块算法测试与门禁命令：
 
 ```bash
 ./gradlew -p build-logic test
-./gradlew :modules:common:flare2d:test :modules:features:sso-render:test
+./gradlew :modules:common:flare2d:test :modules:common:flare2d-glbridge:test :modules:features:sso-render:test
 ./gradlew :modules:features:sso-font:test :mods:sso-graphicslib:test :mods:sso-magiclib:test
-./gradlew auditGlCalls
+./gradlew auditGlCalls auditDirectBuffers
 ```
 
 ### 9.2 遥测维度
 
-沿用 [Bench 工具](../../tools/bench/README.md) 同机交替对照流程（至少三对样本评估波动，不做单轮最佳值验收）：
+沿用 [Bench 工具](../../tools/bench/README.md) 同机交替对照流程（至少三对样本评估波动，不做单轮最佳值验收），并结合 `RenderGpuTimer`、`FlareJfrEvents` 与 `tools/flare2d-bench/` 排查回归：
 
 | 维度 | 采集指标 | 重点排查的退化 |
 | --- | --- | --- |
-| 线程 | 提取、编码、最长任务、汇合等待、队列背压、回放与 GPU 时间 | 主线程减负却把成本转嫁给回放或拉高输入延迟 |
+| 线程 | 提取、编码、最长任务、汇合等待、队列背压、回放与 GPU 硬件时间戳 | 主线程减负却把成本转嫁给回放或拉高输入延迟 |
 | 命令 | 逻辑绘制数、实际提交数、切批原因、跨片合批率、段数与状态恢复次数 | 碎片化切批或频繁退出/重入现代域 |
 | Legacy | 转换、保序解释、原生段、模拟查询命中、同步查询次数与等待耗时 | 低频未知调用引发整帧阻塞或高频 `glGet` |
-| 内存 | 每帧复制与上传字节、CPU 数据页峰值、环形回绕与 GPU fence 等待 | 重复打包、数据页泄漏或意外降级到 orphan |
-| 玩家体验 | 帧时间 P50/P95/P99、1% Low、长帧数与战斗推进速度 | 均帧提升但交火尖刺加剧 |
+| 内存 | 每帧复制与上传字节、堆内数据页峰值、直接内存池峰值、环形回绕与 GPU fence 等待 | 重复打包、数据页泄漏或意外降级到 `glBufferSubData` |
+| 玩家体验 | 帧时间 P50 / P95 / P99、1% Low、长帧数与战斗推进速度 | 均帧提升但交火尖刺加剧 |
 
 ## 10. 评审决策记录
 
-本节记录 2026-12-26 评审中确认的全部架构决定；后续实施若需调整其中任何一项，须先补充反例或实测证据并同步更新本文档。
+本节记录评审中确认并已全部实装的核心架构决定；后续若需调整其中任何一项，须先补充反例或实测证据并同步更新本文档。
 
 | 编号 | 评审议题 | 最终结论 | 关联阶段 | 验收依据 |
 | --- | --- | --- | --- | --- |
-| R1 | 目标范围与 Vulkan 预留深度 | 本轮规划到 P6；现代接口做轻量 GL 隔离（框架枚举与强类型句柄，着色器维持 GLSL）；P7 RenderGraph 与 P8 Vulkan 列为远期备选 | P0～P6 | 第 4 节接口清单与编译验证 |
-| R2 | 物理队列与回放器对接方式 | 由 Flare2D 提供帧级 `ReplaySession` 与复合 `CommandSegment`，`RenderFrame` 持有有序异构条目（`GlCommand` 与复合 `CommandSegment`）配合 `CommandEncoder.recordLegacy` / `recordExternal` 轻量互操作，通过双层游标实现零展平跨段合批与续跑接管，不将全量 Legacy 桥接方法并入 `CommandSegment` | P1～P5 | T1、T4、T6、T9 |
-| R3 | 数据页与多纹理合批模型 | 编码器提供可复用 CPU 页原地写入消除二次拷贝；普通单纹理绘制由 Flare2D 回放期统一合批并在写入 GPU 环缓冲时顺手填槽位；专项多纹理/索引/Bindless 绘制按显式绑定表直接上传 | P1、P2、P4 | T1、T9（每帧拷贝字节对照） |
-| R4 | 重复状态与 `unknown` 恢复策略 | 删除 `RenderExecutionState` 重合镜像字段，仅保留矩阵栈、属性栈、显示列表与纹理类型表；内部原生段显式声明状态影响；遇到 `unknown` 且现代绘制必须覆写时，覆写前按需单字段 `glGet` 一次建立权威基线 | P1～P3 | T2、T3、T4 |
-| R5 | SSOMod 与业务层 API 权限边界 | 拆分公开 `FlareDevice`（能力快照、管线/资源、`CommandEncoder`、显式 `NativeInterop`）与受限宿主接口 `FlareGlHost`（`GlBackend`、`GlStateTracker`、`ReplaySession`） | P1、P4 | 编译期类型边界 + `auditGlCalls` |
-| R6 | P6 多线程构建与活对象并行处置 | 渐进式、数据驱动：粒子、引擎、尾迹、MRT 与 Trail 均走主线程冻结提取与 Stride 纯编码；原活对象并行录制（`ParallelShipSliceCoordinator` / `SecondarySliceRecorder`）已在 0.7.0 审查修订中彻底下线清除 | P5、P6 | T7、T9、JFR 热点报告 |
-| R7 | GPU fence 故障与构建期审计策略 | `StreamingRingBuffer` 遇 `GL_WAIT_FAILED` 抛异常走帧失败，遇超时重试至上限后记录 ERROR、废弃当前持久环缓冲并切 orphan；P0 上线精确到类的字节码白名单并挂入 `check` | P0、P1 | T5、`auditGlCalls`、`./gradlew -p build-logic test` |
+| R1 | 目标范围与 Vulkan 预留深度 | 本轮覆盖 P0～P6 与 0.8～0.9 渲染演进；现代接口做轻量 GL 隔离（框架枚举与强类型句柄，着色器维持 GLSL）；P7 RenderGraph 与 P8 Vulkan 列为远期备选 | P0～P6 | 第 4 节接口清单与编译验证 |
+| R2 | 物理队列与回放器对接方式 | 由 Flare2D 提供帧级 `ReplaySession` 与复合 `CommandSegment`，`RenderFrame` 持有有序异构条目（`GlCommand` 与复合 `CommandSegment`）配合双层游标实现零展平跨段合批与续跑接管，不将全量 Legacy 桥接方法并入 `CommandSegment` | P1～P5 | T1、T4、T6、T9 |
+| R3 | 数据页、多纹理与非持久上传模型 | 编码器原地写入可复用堆内 CPU 数据页消除二次拷贝；普通绘制由回放期统一合批并支持 4 槽多纹理与预乘归并；非持久动态 VBO 启用 Deferred Upload 延迟合并上传降低驱动映射次数 | P1、P2、P4、0.8～0.9 | T1、T5、T9 |
+| R4 | 重复状态与 `unknown` 恢复策略 | 删除 `RenderExecutionState` 重合镜像字段，统一以 `GlStateTracker` 为回放端唯一事实源；内部原生段显式声明状态影响；遇到 `unknown` 且现代绘制必须覆写时，覆写前按需单字段 `glGet` 一次建立准确基线 | P1～P3 | T2、T3、T4 |
+| R5 | SSOMod 与业务层 API 权限边界 | 拆分公开 `FlareDevice` 与受限宿主接口 `FlareGlHost`，`sso-render` 经 `auditGlCalls` 硬禁止直接调用 `org.lwjgl.opengl.*` 与 `mirror.*` | P1、P4 | 编译期类型边界 + `auditGlCalls` |
+| R6 | 并行编码与活对象并行处置 | 全部采用主线程冻结提取与 Stride 纯编码（`ModernEntityRenderDispatcher`、`flare2d.parallel`）；原活对象并行录制路径已彻底删除 | P5、P6 | T7、T9、JFR 热点报告 |
+| R7 | GPU fence 故障、硬件兼容与审计策略 | `StreamingRingBuffer` 遇 `GL_WAIT_FAILED` 抛异常走帧失败，遇超时废弃旧持久缓冲并切动态 VBO；硬件与 Windows Intel 兼容由三级回放后端、`GlDriverProfile` 与 `DisplayPresentationGuard` 统一处理；`auditGlCalls` 与 `auditDirectBuffers` 挂入 `check` | P0、P1、P4、0.8～0.9 | T5、T6、T8、构建审计门禁 |
